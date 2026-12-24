@@ -42,22 +42,27 @@ fn placement(values: &[core::Value]) -> Placement {
 fn generated_rack_instances_preserve_exact_order_and_named_placements() {
     let document = prepare(MODEL).unwrap();
     for (scenario, guarded) in [("permissive", false), ("guarded", true)] {
-        let selected = elaborate(document.tree.root(), scenario, "Available").unwrap();
-        let SelectedQuery::Behavior { model, .. } = &selected.plan else {
-            panic!("expected a behavior query")
-        };
         let expected: Vec<_> = placements()
             .filter(|p| p.admitted() && (!guarded || p.survives_rack_a()))
             .collect();
         assert_eq!(expected.len(), if guarded { 12 } else { 48 });
-        let mut generated = Vec::new();
-        let flow = model
-            .visit_admissible(&core::Meter::new(Some(DEFAULT_WORK_LIMIT)), |values| {
-                generated.push(placement(values));
-                Ok(ControlFlow::<()>::Continue(()))
-            })
-            .unwrap();
-        assert_eq!(flow, ControlFlow::Continue(()));
-        assert_eq!(generated, expected);
+        for mode in [core::GenerationMode::Generic, core::GenerationMode::Auto] {
+            let mut selected = elaborate(document.tree.root(), scenario, "Available").unwrap();
+            let SelectedQuery::Behavior { model, .. } = &mut selected.plan else {
+                panic!("expected a behavior query")
+            };
+            let meter = core::Meter::new(Some(DEFAULT_WORK_LIMIT));
+            // Rack has no unfixed acyclic relation for Auto to specialize.
+            assert!(!model.set_generation(mode, &meter).unwrap());
+            let mut generated = Vec::new();
+            let flow = model
+                .visit_admissible(&meter, |values| {
+                    generated.push(placement(values));
+                    Ok(ControlFlow::<()>::Continue(()))
+                })
+                .unwrap();
+            assert_eq!(flow, ControlFlow::Continue(()), "{scenario} {mode:?}");
+            assert_eq!(generated, expected, "{scenario} {mode:?}");
+        }
     }
 }

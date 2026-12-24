@@ -1,6 +1,6 @@
 use model_workbench::{
-    Atom, Binding, DiagnosticKind, Instance, Outcome, Value, check, check_instance, encode_trace,
-    prepare, replay,
+    Atom, Binding, CheckOptions, DiagnosticKind, GenerationEngine, GenerationMode, Instance,
+    Outcome, Value, check, check_instance, check_with_options, encode_trace, prepare, replay,
 };
 
 #[path = "fixtures/rack_oracle.rs"]
@@ -145,9 +145,28 @@ fn rack_placements_match_the_729_candidate_oracle_and_replay() {
     assert_eq!(safe, expected_safe);
     assert_eq!(guarded, expected_safe);
 
-    let first = check(&document, "permissive", "Available", None).unwrap();
-    assert_eq!(first.outcome, Outcome::Violation);
-    assert_eq!(first.instance, Some(instance(expected_failures[0], false)));
+    let mut traces = Vec::new();
+    let expected_instance = instance(expected_failures[0], false);
+    for generation in [GenerationMode::Generic, GenerationMode::Auto] {
+        let first = check_with_options(
+            &document,
+            "permissive",
+            "Available",
+            &CheckOptions {
+                generation,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(first.outcome, Outcome::Violation);
+        assert_eq!(first.instance.as_ref(), Some(&expected_instance));
+        let trace = encode_trace(&first).unwrap();
+        let replayed = replay(&document, &trace, None).unwrap();
+        assert_eq!(replayed.instance, expected_instance);
+        assert_eq!(Some(&replayed.witness), first.witness.as_ref());
+        traces.push(trace);
+    }
+    assert_eq!(traces[0], traces[1]);
 }
 
 #[test]
@@ -188,4 +207,72 @@ fn names_distinguish_same_rack_hosts_even_when_both_placements_survive() {
     let guarded = check(&document, "guarded", "Available", None).unwrap();
     assert_eq!(guarded.outcome, Outcome::Holds);
     assert_eq!(guarded.stats.admissible_instances, 12);
+}
+
+#[test]
+fn static_rack_late_match_and_exhaustion_respect_generation_budget() {
+    let declarations = r#"
+  predicate LatePlacement = primary[j0] == h2 and standby[j0] == h1
+  predicate SameHost = primary[j0] == standby[j0]
+
+  find instance LatePlacement in permissive
+  find instance LatePlacement in guarded
+  find instance SameHost in permissive
+  find instance SameHost in guarded
+"#;
+    let (model, trailing) = MODEL.rsplit_once('}').unwrap();
+    assert!(trailing.trim().is_empty());
+    let document = prepare(&format!("{model}{declarations}}}")).unwrap();
+
+    for (scenario, guarded) in [("permissive", false), ("guarded", true)] {
+        let expected: Vec<_> = placements()
+            .filter(|candidate| candidate.admitted() && (!guarded || candidate.survives_rack_a()))
+            .collect();
+        let later = expected
+            .iter()
+            .position(|candidate| candidate.primary[0] == 2 && candidate.standby[0] == 1)
+            .unwrap();
+        assert!(later > 0);
+        let late_instance = instance(expected[later], guarded);
+
+        for generation in [GenerationMode::Generic, GenerationMode::Auto] {
+            for (property, outcome, instance, admitted) in [
+                (
+                    "LatePlacement",
+                    Outcome::InstanceFound,
+                    Some(&late_instance),
+                    later + 1,
+                ),
+                ("SameHost", Outcome::InstanceNotFound, None, expected.len()),
+            ] {
+                let check = |work_limit| {
+                    check_with_options(
+                        &document,
+                        scenario,
+                        property,
+                        &CheckOptions {
+                            generation,
+                            work_limit,
+                            ..Default::default()
+                        },
+                    )
+                    .unwrap()
+                };
+                let report = check(None);
+                assert_eq!(report.engine, GenerationEngine::Generic);
+                assert_eq!(report.outcome, outcome);
+                assert_eq!(report.instance.as_ref(), instance);
+                assert_eq!(report.stats.admissible_instances, admitted as u64);
+                assert_eq!(report.stats.transition_work, 0);
+
+                let limit = report.stats.work.checked_sub(1).unwrap();
+                let cutoff = check(Some(limit));
+                assert_eq!(cutoff.outcome, Outcome::Cutoff);
+                assert!(cutoff.instance.is_none());
+                assert_eq!(cutoff.stats.work, limit);
+                assert_eq!(cutoff.stats.structural_work, limit);
+                assert_eq!(check(Some(report.stats.work)).outcome, outcome);
+            }
+        }
+    }
 }
