@@ -22,6 +22,11 @@ models/durable-inbox
 models/print-shop
 models/photo-submission
 models/library-enrollment
+models/numbered-tickets
+models/copied-logbook
+models/replacement-binders
+models/shortest-queue
+models/room-four
 ```
 
 Package, rollback and lock expectations also have Alloy/Quint references. Retry, rack, startup, fencing and quorum checks use independent finite oracles. These are bounded conformance controls, with their limits explained on each page. For a guided sequence, start with [service startup](tutorial.md); for the underlying vocabulary, read [foundations](foundations.md).

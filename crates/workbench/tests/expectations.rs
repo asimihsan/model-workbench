@@ -137,6 +137,63 @@ fn expect_is_a_keyword_and_takes_exactly_one_word() {
     }
 }
 
+/// Catalog entries whose queries declare no outcome, so there is nothing to compare.
+/// Every query of every other entry has to declare one.
+const WITHOUT_EXPECTATIONS: [&str; 10] = [
+    "durable-inbox",
+    "fair-lock",
+    "fencing",
+    "flexible-paxos",
+    "packages",
+    "rack-failover",
+    "retry-ack",
+    "rollback",
+    "startup",
+    "two-phase-commit",
+];
+
+/// How many queries the other entries declare together.
+const JUDGED_QUERIES: usize = 88;
+
+#[test]
+fn bundled_examples_reach_every_outcome_they_declare() {
+    let catalog: serde_json::Value =
+        serde_json::from_str(include_str!("../../../examples/catalog.json")).unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut undeclared = std::collections::BTreeSet::from(WITHOUT_EXPECTATIONS);
+    let mut unmet = Vec::new();
+    let mut judged = std::collections::BTreeMap::new();
+    for entry in catalog["examples"].as_array().unwrap() {
+        let id = entry["id"].as_str().unwrap();
+        let source = std::fs::read_to_string(root.join(entry["source"].as_str().unwrap())).unwrap();
+        let document = prepare(&source).unwrap();
+        let queries = describe(&document).unwrap().queries;
+        assert!(!queries.is_empty(), "{id} asks no question");
+        let skipped = undeclared.remove(id);
+        for query in queries {
+            let name = format!("{id}: {} in {}", query.property, query.scenario);
+            assert_eq!(query.expectation.is_none(), skipped, "{name}");
+            if skipped {
+                continue;
+            }
+            *judged.entry(id).or_insert(0) += 1;
+            let report = check(&document, &query.scenario, &query.property, None).unwrap();
+            if report.judgement() != Some(Judgement::Met) {
+                unmet.push(format!("{name} got {:?}", report.outcome));
+            }
+        }
+    }
+    assert!(undeclared.is_empty(), "not in the catalog: {undeclared:?}");
+    assert!(unmet.is_empty(), "{unmet:#?}");
+    assert_eq!(
+        judged.values().sum::<usize>(),
+        JUDGED_QUERIES,
+        "the number of judged queries changed. If you added or removed queries on \
+         purpose, set JUDGED_QUERIES to the new number. Otherwise, restore the \
+         missing query. Queries by example: {judged:#?}"
+    );
+}
+
 fn expectation(kind: QueryKind) -> impl Strategy<Value = Option<Expectation>> {
     let [a, b] = Expectation::for_kind(kind);
     prop_oneof![Just(None), Just(Some(a)), Just(Some(b))]

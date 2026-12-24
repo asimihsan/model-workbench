@@ -1,0 +1,100 @@
+// Visitors take a number at the door and file a form later, when it is complete.
+// A clerk reads the filed forms and keeps a bookmark at the last number read.
+model NumberedTickets {
+  enum Number { One, Two, Three }
+  enum Bookmark { Start, At(Number) }
+  // Left looks the same as Writing from behind the desk. Only the model knows.
+  // Void(true) belongs to a visitor who is still writing.
+  enum Ticket { Unissued, Writing, Left, Filed, Void(Bool) }
+
+  const numberAtDesk: Bool
+  const stopAtGap: Bool
+  const voidLateTickets: Bool
+  const refuseVoidTickets: Bool
+
+  var tickets: TotalMap<Number, Ticket>
+  var bookmark: Bookmark
+  var read: Set<Number>
+
+  init {
+    (all n in Number: tickets[n] == Unissued) and bookmark == Start and read == {}
+  }
+
+  fn before(a: Number, b: Number): Bool = a != b and (a == One or b == Three)
+  fn pending(n: Number): Bool = tickets[n] == Writing or tickets[n] == Left
+  fn passed(n: Number): Bool = match bookmark {
+    Start => false,
+    At(last) => n == last or before(n, last)
+  }
+
+  // At the desk, one visitor takes a number and files before the next is served.
+  action takeNumber(n: Number) when tickets[n] == Unissued
+    and (all m in Number: before(m, n) implies tickets[m] != Unissued)
+    and (not numberAtDesk or (all m in Number: not pending(m))) {
+    tickets := put(tickets, n, Writing)
+  }
+  action fileForm(n: Number) when tickets[n] == Writing {
+    tickets := put(tickets, n, Filed)
+  }
+  // A visitor who gives up at the desk hands the number back.
+  action goHome(n: Number) when tickets[n] == Writing {
+    tickets := put(tickets, n, if numberAtDesk then Unissued else Left)
+  }
+  action voidTicket(n: Number) when voidLateTickets and pending(n) {
+    tickets := put(tickets, n, Void(tickets[n] == Writing))
+  }
+  action fileVoidTicket(n: Number) when not refuseVoidTickets and tickets[n] == Void(true) {
+    tickets := put(tickets, n, Filed)
+  }
+
+  // The clerk takes the lowest filed number after the bookmark.
+  // With stopAtGap, every number before it must be read or void.
+  fn blocks(m: Number): Bool =
+    tickets[m] == Filed or (stopAtGap and not (tickets[m] is Void))
+  action readForm(n: Number) when tickets[n] == Filed and not passed(n)
+    and (all m in Number: (before(m, n) and not passed(m)) implies not blocks(m)) {
+    read := read union {n}
+    bookmark := At(n)
+  }
+
+  invariant NoFormSkipped =
+    all n in Number: (tickets[n] == Filed and passed(n)) implies n in read
+  invariant NobodyBlocksDesk = all n in Number: tickets[n] != Left
+  temporal EveryFormRead =
+    all n in Number: always((tickets[n] == Filed) implies eventually(n in read))
+  predicate AllRead = all n in Number: n in read
+  predicate TwoWriting = tickets[One] == Writing and tickets[Two] == Writing
+  predicate ReadPastVoid = tickets[One] is Void and Two in read
+
+  // Every visitor who stays files in the end, and the clerk keeps working.
+  scenario HighestNumber {
+    bind numberAtDesk = false
+    bind stopAtGap = false
+    bind voidLateTickets = false
+    bind refuseVoidTickets = true
+    assume all n in Number: weak_fair(fileForm(n))
+    assume all n in Number: weak_fair(readForm(n))
+  }
+  scenario NumberAtDesk extends HighestNumber { bind numberAtDesk = true }
+  scenario StopAtGap extends HighestNumber { bind stopAtGap = true }
+  scenario VoidLateTickets extends StopAtGap {
+    bind voidLateTickets = true
+    assume all n in Number: weak_fair(voidTicket(n))
+  }
+  scenario VoidStillAccepted extends VoidLateTickets { bind refuseVoidTickets = false }
+
+  check NoFormSkipped in HighestNumber expect violation
+  check NoFormSkipped in NumberAtDesk expect holds
+  check NobodyBlocksDesk in NumberAtDesk expect holds
+  check EveryFormRead in NumberAtDesk expect holds
+  find reachable AllRead in NumberAtDesk expect found
+  find reachable TwoWriting in NumberAtDesk expect unreachable
+  check NoFormSkipped in StopAtGap expect holds
+  find reachable TwoWriting in StopAtGap expect found
+  find reachable AllRead in StopAtGap expect found
+  check EveryFormRead in StopAtGap expect violation
+  check NoFormSkipped in VoidLateTickets expect holds
+  check EveryFormRead in VoidLateTickets expect holds
+  find reachable ReadPastVoid in VoidLateTickets expect found
+  check NoFormSkipped in VoidStillAccepted expect violation
+}

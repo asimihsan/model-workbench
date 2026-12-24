@@ -1,0 +1,73 @@
+// Dr Reed moves to another room, and another doctor takes over room 4.
+// The front desk still has the old room number on Dr Reed's card.
+model RoomFour {
+  enum Room { Room4, Room7 }
+  enum Doctor { Reed, Hill }
+  enum Inside { Nobody, Works(Doctor) }
+  enum Patient { AtDesk, WalkingTo(Room), SeenBy(Doctor, Room) }
+
+  const deskNamesDoctor: Bool
+  const movesDuringWalk: Bool
+  const doorNamesDoctor: Bool
+
+  var inside: TotalMap<Room, Inside>
+  // The room on the card for Dr Reed.
+  var card: Room
+  // This patient has an appointment with Dr Reed.
+  var patient: Patient
+  var turnedBack: Bool
+
+  init {
+    inside == (map r in Room: if r == Room4 then Works(Reed) else Nobody)
+    and card == Room4 and patient == AtDesk and not turnedBack
+  }
+
+  fn canMove(): Bool = movesDuringWalk or not (patient is WalkingTo)
+  action leaveRoom(r: Room) when canMove() and inside[r] != Nobody {
+    inside := put(inside, r, Nobody)
+  }
+  action moveIn(d: Doctor, r: Room) when canMove() and inside[r] == Nobody
+    and (all other in Room: inside[other] != Works(d)) {
+    inside := put(inside, r, Works(d))
+  }
+  action correctCard(r: Room) when inside[r] == Works(Reed) and card != r { card := r }
+
+  // The desk rings the room on the card. A good answer sends the patient there.
+  fn goodAnswer(r: Room): Bool =
+    if deskNamesDoctor then inside[r] == Works(Reed) else inside[r] != Nobody
+  action sendPatient() when patient == AtDesk and goodAnswer(card) {
+    patient := WalkingTo(card)
+  }
+  // An empty room sends the patient back. At the door, a doctor may ask who is expected.
+  fn admits(r: Room, d: Doctor): Bool =
+    inside[r] == Works(d) and (d == Reed or not doorNamesDoctor)
+  action enter(r: Room, d: Doctor) when patient == WalkingTo(r) and admits(r, d) {
+    patient := SeenBy(d, r)
+  }
+  action goBack(r: Room) when patient == WalkingTo(r)
+    and (all d in Doctor: not admits(r, d)) {
+    patient := AtDesk
+    turnedBack := true
+  }
+
+  invariant NeverTheWrongDoctor = all r in Room: patient != SeenBy(Hill, r)
+  predicate SeenInNewRoom = patient == SeenBy(Reed, Room7)
+  predicate SeenAfterTurningBack = SeenInNewRoom and turnedBack
+
+  // The first two rules get the easy case: nobody moves while the patient walks.
+  scenario IsAnybodyThere {
+    bind deskNamesDoctor = false
+    bind movesDuringWalk = false
+    bind doorNamesDoctor = false
+  }
+  scenario IsDrReedThere extends IsAnybodyThere { bind deskNamesDoctor = true }
+  scenario MoveDuringWalk extends IsDrReedThere { bind movesDuringWalk = true }
+  scenario NameAtTheDoor extends MoveDuringWalk { bind doorNamesDoctor = true }
+
+  check NeverTheWrongDoctor in IsAnybodyThere expect violation
+  check NeverTheWrongDoctor in IsDrReedThere expect holds
+  find reachable SeenInNewRoom in IsDrReedThere expect found
+  check NeverTheWrongDoctor in MoveDuringWalk expect violation
+  check NeverTheWrongDoctor in NameAtTheDoor expect holds
+  find reachable SeenAfterTurningBack in NameAtTheDoor expect found
+}

@@ -1,0 +1,116 @@
+// A harbor keeps three copies of its logbook. A new page goes into two copies
+// at once, and the third copy follows later. A pilot returns with a bookmark.
+model CopiedLogbook {
+  enum Copy { Pier, Tower, Office }
+  enum Page { Cover, One, Two }
+  enum Pilot { Ashore, Asking, Satisfied }
+  enum Question { AnyCopy, HeadKeeper, TwoCopies }
+
+  const question: Question
+  const oldHeadHearsAtOnce: Bool
+  const checkPreviousPage: Bool
+  const messengerCanFail: Bool
+  const messengersCanOvertake: Bool
+
+  var written: Page
+  var copied: TotalMap<Copy, Page>
+  var head: Copy
+  // A replaced head keeper who hasn't heard about it stays in this set.
+  var actsAsHead: Set<Copy>
+  var pilot: Pilot
+  var bookmark: Page
+  var read: Set<Page>
+  // Each messenger carries one page that was written after the pilot came back.
+  var messengers: Set<Page>
+  var askedAgain: Bool
+
+  init {
+    written == Cover and (all c in Copy: copied[c] == Cover)
+    and head == Pier and actsAsHead == {Pier}
+    and pilot == Ashore and bookmark == Cover and read == {}
+    and messengers == {} and not askedAgain
+  }
+
+  fn after(a: Page, b: Page): Bool = a != b and (b == Cover or a == Two)
+  fn next(p: Page): Page = if p == Cover then One else Two
+  fn unread(p: Page): Bool = after(p, bookmark)
+
+  // ---- The keepers ----
+  action writePage(helper: Copy) when written != Two and helper != head {
+    written := next(written)
+    copied := put(put(copied, head, next(written)), helper, next(written))
+    messengers := if pilot == Ashore then {} else messengers union {next(written)}
+  }
+  action catchUp(c: Copy) when copied[c] != written {
+    copied := put(copied, c, written)
+  }
+  // Only a keeper with every page can take over.
+  action replaceHead(c: Copy) when c != head and copied[c] == written {
+    head := c
+    actsAsHead := if oldHeadHearsAtOnce then {c} else actsAsHead union {c}
+  }
+
+  // ---- The pilot ----
+  action comeBack() when pilot == Ashore { pilot := Asking }
+  // The pilot reads the next page, or hears "nothing new" and stops asking.
+  fn mayAsk(a: Copy, b: Copy): Bool =
+    if question == TwoCopies then a != b
+    else a == b and (question == AnyCopy or a in actsAsHead)
+  fn showNews(a: Copy, b: Copy): Bool = unread(copied[a]) or unread(copied[b])
+  action ask(a: Copy, b: Copy) when pilot == Asking and mayAsk(a, b) {
+    pilot := if showNews(a, b) then Asking else Satisfied
+    read := if showNews(a, b) then read union {next(bookmark)} else read
+    bookmark := if showNews(a, b) then next(bookmark) else bookmark
+  }
+  fn leavesGap(p: Page): Bool = checkPreviousPage and unread(p) and p != next(bookmark)
+  fn accepts(p: Page): Bool = unread(p) and not leavesGap(p)
+  action receivePage(p: Page) when pilot == Satisfied and p in messengers
+    and (messengersCanOvertake or (all q in messengers: not after(p, q))) {
+    messengers := { q in messengers | q != p }
+    pilot := if leavesGap(p) then Asking else Satisfied
+    askedAgain := askedAgain or leavesGap(p)
+    read := if accepts(p) then read union {p} else read
+    bookmark := if accepts(p) then p else bookmark
+  }
+  action loseMessenger(p: Page) when messengerCanFail and p in messengers {
+    messengers := { q in messengers | q != p }
+  }
+
+  invariant NoPageSkipped =
+    all p in Page: (p != Cover and not unread(p)) implies p in read
+  predicate ReadBoth = One in read and Two in read
+  predicate ReadBothAfterGap = askedAgain and ReadBoth
+  predicate BehindAndUnaware =
+    pilot == Satisfied and unread(written) and messengers == {}
+
+  scenario AnyCopy {
+    bind question = AnyCopy
+    bind oldHeadHearsAtOnce = true
+    bind checkPreviousPage = false
+    bind messengerCanFail = false
+    bind messengersCanOvertake = false
+  }
+  scenario HeadToldAtOnce extends AnyCopy { bind question = HeadKeeper }
+  scenario HeadNotTold extends HeadToldAtOnce { bind oldHeadHearsAtOnce = false }
+  scenario TwoOfThree extends HeadNotTold { bind question = TwoCopies }
+  scenario TwoOfThreeLostPage extends TwoOfThree { bind messengerCanFail = true }
+  scenario TwoOfThreeOvertaken extends TwoOfThree { bind messengersCanOvertake = true }
+  // Every fault above, and the weakest question. Only the bookmark rule changes.
+  scenario PreviousPageKnown extends TwoOfThreeLostPage {
+    bind question = AnyCopy
+    bind checkPreviousPage = true
+    bind messengersCanOvertake = true
+  }
+
+  check NoPageSkipped in AnyCopy expect violation
+  check NoPageSkipped in HeadToldAtOnce expect holds
+  find reachable ReadBoth in HeadToldAtOnce expect found
+  check NoPageSkipped in HeadNotTold expect violation
+  check NoPageSkipped in TwoOfThree expect holds
+  find reachable ReadBoth in TwoOfThree expect found
+  check NoPageSkipped in TwoOfThreeLostPage expect violation
+  check NoPageSkipped in TwoOfThreeOvertaken expect violation
+  check NoPageSkipped in PreviousPageKnown expect holds
+  find reachable ReadBothAfterGap in PreviousPageKnown expect found
+  find reachable BehindAndUnaware in PreviousPageKnown expect found
+}

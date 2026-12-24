@@ -141,6 +141,11 @@ change. Use **Replay trace** to verify the trace against the current source.
 | If you want to explore… | Start with |
 | --- | --- |
 | Recovery after a notification disappears | [Print Shop](examples/print-shop/README.md) |
+| A form that is numbered early and filed late | [Numbered Tickets](examples/numbered-tickets/README.md) |
+| "Nothing new" from a copy that is behind | [Copied Logbook](examples/copied-logbook/README.md) |
+| A late old copy that replaces a newer one | [Replacement Binders](examples/replacement-binders/README.md) |
+| A broken server that looks the least busy | [Shortest Queue](examples/shortest-queue/README.md) |
+| A health check that somebody else answers | [Somebody Is in Room 4](examples/room-four/README.md) |
 | Stale writes after a lease changes hands | [Fencing](site/docs/fencing.md) |
 | Deduplication across a crash | [Durable Inbox](site/docs/durable-inbox.md) |
 | Which quorum sets intersect and stay available after one failure | [Flexible Paxos](examples/flexible-paxos/README.md) |

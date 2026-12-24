@@ -109,7 +109,7 @@ mod tests {
     fn bundled_guides_have_complete_default_questions_and_public_references() {
         let catalog: Catalog =
             serde_json::from_str(include_str!("../../../examples/catalog.json")).unwrap();
-        assert_eq!(catalog.examples.len(), 14);
+        assert_eq!(catalog.examples.len(), 19);
         for example in catalog.examples {
             let guide = example.guide.expect("every bundled example has a guide");
             assert!(!guide.purpose.is_empty());

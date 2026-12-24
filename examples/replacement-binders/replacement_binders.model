@@ -1,0 +1,100 @@
+// Head office sends complete binders of rules. Each one has a random label, so
+// the branch can tell two binders apart and cannot tell which one is older.
+model ReplacementBinders {
+  // The order is real, but the labels don't show it. No rule below compares by age.
+  enum Edition { Blank, Spring, Summer }
+  // The branch hires First, and later may give up on First and hire Second.
+  enum Courier { First, Second }
+  // A courier makes one trip at a time: a binder out, a receipt back.
+  enum Bag { Empty, Binder(Edition), Receipt(Edition) }
+
+  const branchIgnoresOldCourier: Bool
+  const officeIgnoresOldCourier: Bool
+  const canRestoreBackup: Bool
+  const newCourierAfterBackup: Bool
+
+  var newest: Edition
+  var shelf: Edition
+  var hired: Courier
+  var bags: TotalMap<Courier, Bag>
+  // What the office believes: the newest courier, and the edition on the shelf.
+  var heardFrom: Courier
+  var recorded: Edition
+  var restored: Bool
+  var wentBack: Bool
+
+  init {
+    newest == Blank and shelf == Blank and hired == First
+    and (all c in Courier: bags[c] == Empty)
+    and heardFrom == First and recorded == Blank
+    and not restored and not wentBack
+  }
+
+  fn older(a: Edition, b: Edition): Bool = a != b and (a == Blank or b == Summer)
+
+  // ---- Head office ----
+  action publish() when newest != Summer {
+    newest := if newest == Blank then Spring else Summer
+  }
+  action send() when recorded != newest and bags[heardFrom] == Empty {
+    bags := put(bags, heardFrom, Binder(newest))
+  }
+  fn officeCounts(c: Courier): Bool =
+    not officeIgnoresOldCourier or c == Second or heardFrom == First
+  action readReceipt(c: Courier, e: Edition) when bags[c] == Receipt(e) {
+    bags := put(bags, c, Empty)
+    recorded := if officeCounts(c) then e else recorded
+    heardFrom := if c == Second then Second else heardFrom
+  }
+
+  // ---- The branch ----
+  fn branchCounts(c: Courier): Bool = not branchIgnoresOldCourier or c == hired
+  action receiveBinder(c: Courier, e: Edition) when bags[c] == Binder(e) {
+    bags := put(bags, c, if branchCounts(c) then Receipt(e) else Empty)
+    shelf := if branchCounts(c) then e else shelf
+    wentBack := wentBack or (branchCounts(c) and older(e, shelf))
+  }
+  // A new courier starts by telling the office which label is on the shelf.
+  action hireSecond() when hired == First {
+    hired := Second
+    bags := put(bags, Second, Receipt(shelf))
+  }
+  // After a flood, the branch puts an old copy of its shelf back.
+  action restoreBackup(e: Edition) when canRestoreBackup and not restored
+    and hired == First and older(e, shelf) {
+    restored := true
+    shelf := e
+    hired := if newCourierAfterBackup then Second else hired
+    bags := if newCourierAfterBackup then put(bags, Second, Receipt(e)) else bags
+  }
+
+  invariant NoOlderBinder = not wentBack
+  // When nothing is on its way and the office is content, the branch is current.
+  predicate Settled = recorded == newest and (all c in Courier: bags[c] == Empty)
+  invariant SettledIsCurrent = Settled implies shelf == newest
+  temporal BranchCatchesUp =
+    always((shelf != newest) implies eventually(shelf == newest))
+  predicate CurrentAfterBackup = restored and shelf == Summer and Settled
+
+  scenario NewestCourier {
+    bind branchIgnoresOldCourier = true
+    bind officeIgnoresOldCourier = true
+    bind canRestoreBackup = true
+    bind newCourierAfterBackup = true
+    assume weak_fair(send())
+    assume all c in Courier: all e in Edition: weak_fair(readReceipt(c, e))
+    assume all c in Courier: all e in Edition: weak_fair(receiveBinder(c, e))
+  }
+  scenario AnyCourier extends NewestCourier { bind branchIgnoresOldCourier = false }
+  scenario LateReceiptCounts extends NewestCourier { bind officeIgnoresOldCourier = false }
+  scenario SilentBackup extends NewestCourier { bind newCourierAfterBackup = false }
+
+  check NoOlderBinder in AnyCourier expect violation
+  check SettledIsCurrent in LateReceiptCounts expect violation
+  check BranchCatchesUp in LateReceiptCounts expect violation
+  check SettledIsCurrent in SilentBackup expect violation
+  check NoOlderBinder in NewestCourier expect holds
+  check SettledIsCurrent in NewestCourier expect holds
+  check BranchCatchesUp in NewestCourier expect holds
+  find reachable CurrentAfterBackup in NewestCourier expect found
+}

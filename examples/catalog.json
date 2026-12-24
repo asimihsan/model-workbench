@@ -979,6 +979,461 @@
           }
         ]
       }
+    },
+    {
+      "id": "numbered-tickets",
+      "title": "Numbered tickets",
+      "source": "examples/numbered-tickets/numbered_tickets.model",
+      "scenario": "HighestNumber",
+      "property": "NoFormSkipped",
+      "description": "Read forms in number order when a low number may be filed late or never.",
+      "guide": {
+        "purpose": "Find how a reader skips a form whose number was taken early and filed late. Then compare two repairs and what each one costs.",
+        "state": [
+          "Each of three numbers is unissued, being written, left behind by a visitor who went home, filed, or void.",
+          "The clerk's bookmark is the last number read. A separate set records which forms were read."
+        ],
+        "actions": [
+          "A visitor takes the next number, then files the form or goes home. In NumberAtDesk, a visitor who gives up hands the number back.",
+          "The clerk reads the lowest filed number after the bookmark. The office may void a number that is still open."
+        ],
+        "assumptions": [
+          "Weak fairness lets a visitor who stays file in the end, and keeps the clerk reading. VoidLateTickets adds weak fairness for voiding.",
+          "No assumption keeps a visitor from going home. Reading a form and moving the bookmark are one step."
+        ],
+        "scenarios": [
+          {
+            "name": "HighestNumber",
+            "explanation": "The clerk reads whatever is filed, even if a lower number is still open."
+          },
+          {
+            "name": "NumberAtDesk",
+            "explanation": "One visitor at a time takes a number and files the form before the next number is given out."
+          },
+          {
+            "name": "StopAtGap",
+            "explanation": "The clerk waits at the first number that has not been filed."
+          },
+          {
+            "name": "VoidLateTickets",
+            "explanation": "The clerk waits at an open number until it is filed or the office voids it."
+          },
+          {
+            "name": "VoidStillAccepted",
+            "explanation": "The office voids the number of a slow visitor and later accepts the form anyway."
+          }
+        ],
+        "properties": [
+          {
+            "name": "NoFormSkipped",
+            "explanation": "Every filed form that is not after the bookmark has been read."
+          },
+          {
+            "name": "NobodyBlocksDesk",
+            "explanation": "No number stays open after its visitor has gone home."
+          },
+          {
+            "name": "EveryFormRead",
+            "explanation": "Every filed form is read in the end, under the stated fairness assumptions."
+          },
+          {
+            "name": "AllRead",
+            "explanation": "Find an execution in which all three forms are read."
+          },
+          {
+            "name": "TwoWriting",
+            "explanation": "Find two visitors who fill in their forms side by side. NumberAtDesk rules this out, which is its price."
+          },
+          {
+            "name": "ReadPastVoid",
+            "explanation": "Find an execution in which the clerk passes a void number and reads the next form."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed search covers three numbers and one clerk under the selected rule.",
+          "found": "For a skipped form, find the read that moves the bookmark past an open number. For a form that is never read, find the open number that blocks the clerk.",
+          "cutoff": "The work limit ended the check before it could determine an outcome."
+        },
+        "nonclaims": [
+          "The model has no clock, so it does not say how long the office should wait before it voids a number. A visitor with a void number does not return for a new one."
+        ],
+        "references": [
+          {
+            "title": "PostgreSQL: Sequence Manipulation Functions",
+            "url": "https://www.postgresql.org/docs/current/functions-sequence.html",
+            "context": "Explains why an aborted transaction leaves a gap in the numbers that a sequence gives out."
+          },
+          {
+            "title": "PostgreSQL: CREATE SEQUENCE",
+            "url": "https://www.postgresql.org/docs/current/sql-createsequence.html",
+            "context": "Describes numbering without gaps through an exclusive lock on a counter table, and its cost."
+          },
+          {
+            "title": "PostgreSQL: Transaction ID and Snapshot Information Functions",
+            "url": "https://www.postgresql.org/docs/current/functions-info.html#FUNCTIONS-INFO-SNAPSHOT",
+            "context": "Reports the lowest transaction ID that is still active, below which every outcome is settled."
+          },
+          {
+            "title": "PostgreSQL: Index Uniqueness Checks",
+            "url": "https://www.postgresql.org/docs/current/index-unique-checks.html",
+            "context": "Explains why a second row with the same key waits until the first transaction ends."
+          }
+        ]
+      }
+    },
+    {
+      "id": "copied-logbook",
+      "title": "Copied logbook",
+      "source": "examples/copied-logbook/copied_logbook.model",
+      "scenario": "AnyCopy",
+      "property": "NoPageSkipped",
+      "description": "Decide whether \"nothing new\" from one copy is proof that a reader has caught up.",
+      "guide": {
+        "purpose": "Find how an answer from an old copy makes a reader skip a page. Compare whom to ask with a rule about how the bookmark may move.",
+        "state": [
+          "Three copies of a logbook each reach a certain page. One keeper is the head, and a replaced keeper may still act as head.",
+          "A pilot has a bookmark, a set of pages read, and messengers on their way with new pages."
+        ],
+        "actions": [
+          "The head keeper writes a page into two copies at once. The third copy catches up later. A keeper with every page may take over.",
+          "The pilot asks for the next page until an answer says that nothing is new, and then relies on messengers."
+        ],
+        "assumptions": [
+          "Every page is in at least two copies from the moment it is written, and a new head keeper has every page.",
+          "The pilot returns once. Messengers bring only the pages that are written after that, in order except where a rule says otherwise.",
+          "The last answer and the start of listening are one step."
+        ],
+        "scenarios": [
+          {
+            "name": "AnyCopy",
+            "explanation": "The pilot believes any single copy."
+          },
+          {
+            "name": "HeadToldAtOnce",
+            "explanation": "The pilot asks the head keeper. A replaced keeper knows at once and stops answering."
+          },
+          {
+            "name": "HeadNotTold",
+            "explanation": "The pilot asks whoever acts as head, which includes a replaced keeper who has not heard yet."
+          },
+          {
+            "name": "TwoOfThree",
+            "explanation": "The pilot asks two copies and believes the one with more pages."
+          },
+          {
+            "name": "TwoOfThreeLostPage",
+            "explanation": "The pilot asks two copies, and a messenger may get lost after that."
+          },
+          {
+            "name": "TwoOfThreeOvertaken",
+            "explanation": "The pilot asks two copies, and a later messenger may arrive first."
+          },
+          {
+            "name": "PreviousPageKnown",
+            "explanation": "The bookmark moves only to the page that directly follows it. Any copy may answer, and messengers may get lost or overtake each other."
+          }
+        ],
+        "properties": [
+          {
+            "name": "NoPageSkipped",
+            "explanation": "Every page up to the bookmark has been read."
+          },
+          {
+            "name": "ReadBoth",
+            "explanation": "Find an execution in which the pilot reads both pages."
+          },
+          {
+            "name": "ReadBothAfterGap",
+            "explanation": "Find a pilot who notices a missing page, asks again, and then reads both pages."
+          },
+          {
+            "name": "BehindAndUnaware",
+            "explanation": "Find a pilot who has stopped asking, although a page is unread and no messenger is on the way."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed search covers two pages, three copies and one returning pilot under the selected rule.",
+          "found": "For a skipped page, compare the copy that had nothing new with the pages written by then. Then find the messenger whose page moves the bookmark too far.",
+          "cutoff": "The work limit ended the check before it could determine an outcome."
+        },
+        "nonclaims": [
+          "The model does not check that the pilot reads every page in the end. It omits lost or damaged copies, and two answers that arrive at different times."
+        ],
+        "references": [
+          {
+            "title": "In Search of an Understandable Consensus Algorithm",
+            "url": "https://raft.github.io/raft.pdf",
+            "context": "Section 8 has a leader check with a majority before it answers a read. Section 5.3 has a follower check the entry that directly precedes new ones."
+          },
+          {
+            "title": "etcd API guarantees",
+            "url": "https://etcd.io/docs/v3.6/learning/api_guarantees/",
+            "context": "Compares reads that go through consensus with cheaper reads that may return stale data."
+          }
+        ]
+      }
+    },
+    {
+      "id": "replacement-binders",
+      "title": "Replacement binders",
+      "source": "examples/replacement-binders/replacement_binders.model",
+      "scenario": "AnyCourier",
+      "property": "NoOlderBinder",
+      "description": "Keep a late old copy from replacing a newer one when labels carry no order.",
+      "guide": {
+        "purpose": "Find how a late courier replaces a newer binder with an older one, and why the sender needs the same rule for late receipts.",
+        "state": [
+          "The office has a newest edition, a record of what it believes is on the branch's shelf, and the newest courier it has heard from.",
+          "The branch has one binder on its shelf and knows whom it hired last. Each courier carries a binder, a receipt, or nothing."
+        ],
+        "actions": [
+          "The office publishes an edition and sends it when its record differs. The branch accepts or refuses a binder, and an accepted binder sends a receipt back.",
+          "The branch may hire a second courier, who first reports the label on the shelf. It may once restore an old copy of its shelf."
+        ],
+        "assumptions": [
+          "The branch can compare labels only for equality. A courier makes one trip at a time.",
+          "Weak fairness covers sending and both ends of each trip. Nothing limits how late a courier arrives."
+        ],
+        "scenarios": [
+          {
+            "name": "NewestCourier",
+            "explanation": "The branch and the office count only the courier who was hired last, also after a backup."
+          },
+          {
+            "name": "AnyCourier",
+            "explanation": "The branch accepts a binder from any courier."
+          },
+          {
+            "name": "LateReceiptCounts",
+            "explanation": "The branch follows the rule, but the office still believes a late receipt from the first courier."
+          },
+          {
+            "name": "SilentBackup",
+            "explanation": "The branch restores an old copy of its shelf and does not tell the office."
+          }
+        ],
+        "properties": [
+          {
+            "name": "NoOlderBinder",
+            "explanation": "A delivery never replaces a binder with an older edition."
+          },
+          {
+            "name": "SettledIsCurrent",
+            "explanation": "When nothing is on its way and the office sees nothing to send, the branch has the newest edition."
+          },
+          {
+            "name": "BranchCatchesUp",
+            "explanation": "A branch without the newest edition gets it in the end, under the stated fairness assumptions."
+          },
+          {
+            "name": "CurrentAfterBackup",
+            "explanation": "Find a branch that restores a backup and then receives the newest edition again."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed search covers two editions, two couriers and at most one backup under the selected rule.",
+          "found": "For a violation, find the last trip of the first courier, or the backup that nobody reported. Compare the shelf with the office's record after it.",
+          "cutoff": "The work limit ended the check before it could determine an outcome."
+        },
+        "nonclaims": [
+          "The model omits a second backup, a third courier, and two binders with the same label."
+        ],
+        "references": [
+          {
+            "title": "How to do distributed locking",
+            "url": "https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html",
+            "context": "Explains why fencing needs a number that always increases, which a random value does not provide."
+          },
+          {
+            "title": "xDS REST and gRPC protocol",
+            "url": "https://www.envoyproxy.io/docs/envoy/latest/api-docs/xds_protocol",
+            "context": "Ties each acknowledgment to one stream, and has a new stream start with the last version that the client saw."
+          },
+          {
+            "title": "RFC 9110: ETag",
+            "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8.3",
+            "context": "Defines entity tags as opaque values that tell representations apart."
+          },
+          {
+            "title": "etcd disaster recovery",
+            "url": "https://etcd.io/docs/v3.6/op-guide/recovery/",
+            "context": "Warns that clients may see revisions go back after a restore from a snapshot."
+          }
+        ]
+      }
+    },
+    {
+      "id": "shortest-queue",
+      "title": "Shortest queue",
+      "source": "examples/shortest-queue/shortest_queue.model",
+      "scenario": "ShortestQueue",
+      "property": "ShopperIsServed",
+      "description": "Stop a broken till from attracting every shopper because its queue is always short.",
+      "guide": {
+        "purpose": "Find why the shortest queue leads to the broken till. Then repair the choice without losing a till for good or closing the whole shop.",
+        "state": [
+          "Two tills are broken or working. Each one has a count of refusals in a row, up to three.",
+          "One shopper is choosing, turned away, or served, and remembers the refusals so far."
+        ],
+        "actions": [
+          "The shopper joins a till that the rule allows. A broken till turns the shopper away, and a working till serves them.",
+          "A broken till may be repaired. With test purchases, a clerk tries a till that has a rope and takes the rope away after a sale."
+        ],
+        "assumptions": [
+          "The shop is busy, so a working till always has a queue and a broken till never has one.",
+          "Strong fairness stands for a random choice between the tills that are open. Only AllRoped and NeverRopeAll assume that a repair happens."
+        ],
+        "scenarios": [
+          {
+            "name": "ShortestQueue",
+            "explanation": "The shopper joins the till with the shortest queue."
+          },
+          {
+            "name": "AnyTill",
+            "explanation": "The shopper picks any till at random."
+          },
+          {
+            "name": "RopedForever",
+            "explanation": "Two refusals in a row put a rope across a till, and nobody tries it again."
+          },
+          {
+            "name": "RopeAndTest",
+            "explanation": "A clerk keeps trying a till that has a rope, and a sale takes the rope away."
+          },
+          {
+            "name": "AllRoped",
+            "explanation": "Both tills start broken, and both may get a rope."
+          },
+          {
+            "name": "NeverRopeAll",
+            "explanation": "Both tills start broken, and the ropes do not count when both have failed."
+          }
+        ],
+        "properties": [
+          {
+            "name": "ShopperIsServed",
+            "explanation": "A shopper who is choosing is served in the end, under the stated fairness assumptions."
+          },
+          {
+            "name": "AtMostTwoRefusals",
+            "explanation": "The shopper is never turned away three times."
+          },
+          {
+            "name": "RepairedTillReturns",
+            "explanation": "A repaired till with a rope is opened again in the end."
+          },
+          {
+            "name": "ShopStaysOpen",
+            "explanation": "If some till works, the shopper may join at least one till."
+          },
+          {
+            "name": "ServedAfterTwoRefusals",
+            "explanation": "Find a shopper who is served after exactly two refusals."
+          },
+          {
+            "name": "RepairedTillRoped",
+            "explanation": "Find a till that works again and still has a rope."
+          },
+          {
+            "name": "SentBackAfterTwo",
+            "explanation": "Find a till that turns the shopper away again after two refusals in a row."
+          },
+          {
+            "name": "BothFailedOneWorks",
+            "explanation": "Find two tills that have both failed, although one of them works again."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed search covers two tills and one shopper under the selected rule and its fairness assumptions.",
+          "found": "For a shopper who is never served, read the repeating part and see which till is chosen each time. For the other violations, compare the ropes with the tills that work.",
+          "cutoff": "The work limit ended the check before it could determine an outcome."
+        },
+        "nonclaims": [
+          "The model gives no probabilities and does not count the length of a queue. It omits a till that breaks again, and a shopper whose own card is refused at every till."
+        ],
+        "references": [
+          {
+            "title": "Implementing health checks",
+            "url": "https://aws.amazon.com/builders-library/implementing-health-checks/",
+            "context": "Describes failed servers that attract requests because they answer quickly, and load balancers that use every server when all checks fail."
+          }
+        ]
+      }
+    },
+    {
+      "id": "room-four",
+      "title": "Somebody is in room 4",
+      "source": "examples/room-four/room_four.model",
+      "scenario": "IsAnybodyThere",
+      "property": "NeverTheWrongDoctor",
+      "description": "Check who answers at an address, because somebody else may have moved in.",
+      "guide": {
+        "purpose": "Find how a check that asks only for an answer sends a patient to the wrong doctor. Then see why the name is needed at the door too.",
+        "state": [
+          "Each of two rooms is empty or has one of two doctors. The front desk has a card with a room number for Dr Reed.",
+          "One patient is at the desk, on the way to a room, or with a doctor."
+        ],
+        "actions": [
+          "A doctor leaves a room or moves into an empty one. The desk may correct the card.",
+          "The desk rings the room on the card and sends the patient if the answer is good. The patient then enters or goes back."
+        ],
+        "assumptions": [
+          "The desk rings and sends the patient in one step. The walk takes time, and MoveDuringWalk and NameAtTheDoor let doctors move during it.",
+          "The model has no fairness assumption. Nobody has to correct the card."
+        ],
+        "scenarios": [
+          {
+            "name": "IsAnybodyThere",
+            "explanation": "The desk accepts any answer from the room. Nobody moves while the patient walks."
+          },
+          {
+            "name": "IsDrReedThere",
+            "explanation": "The desk asks for Dr Reed by name. Nobody moves while the patient walks."
+          },
+          {
+            "name": "MoveDuringWalk",
+            "explanation": "The desk asks for Dr Reed by name, and doctors may move while the patient walks."
+          },
+          {
+            "name": "NameAtTheDoor",
+            "explanation": "The doctor at the door also asks who the patient has come to see."
+          }
+        ],
+        "properties": [
+          {
+            "name": "NeverTheWrongDoctor",
+            "explanation": "Dr Reed's patient is never seen by Dr Hill."
+          },
+          {
+            "name": "SeenInNewRoom",
+            "explanation": "Find a patient who reaches Dr Reed in room 7."
+          },
+          {
+            "name": "SeenAfterTurningBack",
+            "explanation": "Find a patient who is sent back once and then reaches Dr Reed in room 7."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed search covers two rooms, two doctors and one patient under the selected rule.",
+          "found": "For a violation, compare who was in room 4 when the desk rang with who was there when the patient arrived.",
+          "cutoff": "The work limit ended the check before it could determine an outcome."
+        },
+        "nonclaims": [
+          "The model does not check that the patient is seen in the end. It omits a desk that rings long before it sends the patient."
+        ],
+        "references": [
+          {
+            "title": "gRPC Health Checking Protocol",
+            "url": "https://github.com/grpc/grpc/blob/master/doc/health-checking.md",
+            "context": "A health check may name a service, and a server reports a name that it has not registered."
+          },
+          {
+            "title": "RFC 9110: 421 Misdirected Request",
+            "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.20",
+            "context": "Lets a server refuse a request that was meant for another server."
+          }
+        ]
+      }
     }
   ]
 }

@@ -1,0 +1,110 @@
+// A broken till turns shoppers away at once, so nobody waits there and its
+// queue is the shortest in the shop. Which till should the next shopper choose?
+model ShortestQueue {
+  enum Till { Left, Right }
+  enum Shopper { Choosing, TurnedAway, ServedAt(Till) }
+  // Three stands for three or more.
+  enum Count { None, One, Two, Three }
+  enum Rule { Shortest, AnyTill, RopeFailing }
+
+  const rule: Rule
+  const bothBroken: Bool
+  const clerkTestsRoped: Bool
+  const neverRopeAll: Bool
+
+  var broken: TotalMap<Till, Bool>
+  // Refusals in a row at each till.
+  var failures: TotalMap<Till, Count>
+  var shopper: Shopper
+  // Refusals so far, at any till.
+  var refusals: Count
+
+  init {
+    broken == (map t in Till: t == Left or bothBroken)
+    and (all t in Till: failures[t] == None)
+    and shopper == Choosing and refusals == None
+  }
+
+  fn other(t: Till): Till = if t == Left then Right else Left
+  fn more(c: Count): Count =
+    if c == None then One else if c == One then Two else Three
+
+  // The shop is busy: a working till always has a queue, and a broken one never has.
+  fn shortest(t: Till): Bool = broken[t] or not broken[other(t)]
+  // Two refusals in a row put a rope across the till.
+  fn failing(t: Till): Bool = failures[t] == Two or failures[t] == Three
+  fn roped(t: Till): Bool = rule == RopeFailing and failing(t)
+    and not (neverRopeAll and failing(other(t)))
+  fn mayJoin(t: Till): Bool = if rule == Shortest then shortest(t) else not roped(t)
+
+  action join(t: Till) when shopper == Choosing and mayJoin(t) {
+    shopper := if broken[t] then TurnedAway else ServedAt(t)
+    refusals := if broken[t] then more(refusals) else refusals
+    failures := put(failures, t, if broken[t] then more(failures[t]) else None)
+  }
+  // Somebody who was turned away tries again. Somebody who was served returns later.
+  action chooseAgain() when shopper != Choosing { shopper := Choosing }
+  action repair(t: Till) when broken[t] { broken := put(broken, t, false) }
+  // A clerk tries a roped till now and then. A sale takes the rope away.
+  action testPurchase(t: Till) when clerkTestsRoped and roped(t) and not broken[t] {
+    failures := put(failures, t, None)
+  }
+
+  temporal ShopperIsServed =
+    always((shopper == Choosing) implies eventually(shopper is ServedAt))
+  invariant AtMostTwoRefusals = refusals != Three
+  fn forgotten(t: Till): Bool = roped(t) and not broken[t]
+  temporal RepairedTillReturns =
+    all t in Till: always(forgotten(t) implies eventually(not forgotten(t)))
+  // Ropes must not close the whole shop while a till works.
+  invariant ShopStaysOpen =
+    (any t in Till: not broken[t]) implies (any t in Till: mayJoin(t))
+
+  predicate ServedAfterTwoRefusals = shopper is ServedAt and refusals == Two
+  predicate RepairedTillRoped = forgotten(Left)
+  predicate SentBackAfterTwo = any t in Till: failures[t] == Three
+  predicate BothFailedOneWorks = failing(Left) and failing(Right) and not broken[Left]
+
+  // Strong fairness is the random part: a till that a shopper may join again and
+  // again is picked sooner or later. A repair is possible, not certain.
+  scenario ShortestQueue {
+    bind rule = Shortest
+    bind bothBroken = false
+    bind clerkTestsRoped = false
+    bind neverRopeAll = false
+    assume all t in Till: strong_fair(join(t))
+    assume weak_fair(chooseAgain())
+  }
+  scenario AnyTill extends ShortestQueue { bind rule = AnyTill }
+  scenario RopedForever extends AnyTill { bind rule = RopeFailing }
+  scenario RopeAndTest extends RopedForever {
+    bind clerkTestsRoped = true
+    assume all t in Till: weak_fair(testPurchase(t))
+  }
+  // One cause breaks both tills, and both are repaired in the end.
+  scenario AllRoped extends RopeAndTest {
+    bind bothBroken = true
+    assume all t in Till: weak_fair(repair(t))
+  }
+  scenario NeverRopeAll extends AllRoped { bind neverRopeAll = true }
+
+  check ShopperIsServed in ShortestQueue expect violation
+  check ShopperIsServed in AnyTill expect holds
+  find reachable ServedAfterTwoRefusals in AnyTill expect found
+  check AtMostTwoRefusals in AnyTill expect violation
+  check AtMostTwoRefusals in RopedForever expect holds
+  find reachable ServedAfterTwoRefusals in RopedForever expect found
+  check RepairedTillReturns in RopedForever expect violation
+  check ShopperIsServed in RopeAndTest expect holds
+  check AtMostTwoRefusals in RopeAndTest expect holds
+  check RepairedTillReturns in RopeAndTest expect holds
+  find reachable ServedAfterTwoRefusals in RopeAndTest expect found
+  find reachable RepairedTillRoped in RopeAndTest expect found
+  check ShopperIsServed in AllRoped expect holds
+  check ShopStaysOpen in AllRoped expect violation
+  find reachable SentBackAfterTwo in AllRoped expect unreachable
+  check ShopStaysOpen in NeverRopeAll expect holds
+  check ShopperIsServed in NeverRopeAll expect holds
+  find reachable SentBackAfterTwo in NeverRopeAll expect found
+  find reachable BothFailedOneWorks in NeverRopeAll expect found
+}
