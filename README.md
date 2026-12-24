@@ -1,110 +1,148 @@
 # Model Workbench
 
-Write a small executable model to explore a design before implementing it. The same Rust engine searches configurations, checks safety and progress, and replays witnesses through a CLI, library, and browser WASM interface.
+Model Workbench explores how a design can fail before you implement it.
+Write a small model of the rules, check a guarantee, and replay the sequence
+of events that breaks it.
 
-## Start here
+![The browser workbench shows the Rollback source beside a violation of ConvergedWhenQuiescent.](docs/images/rollback-counterexample.png)
 
-- [Getting started](site/docs/getting-started.md) — build the native CLI or open the local browser workbench.
-- [Tutorial](site/docs/tutorial.md) — generate a service graph, save it, compare safe and unsafe policies, then replay a failure.
-- [Fencing tutorial](site/docs/fencing.md) — delayed writes, handoff, and durable fences across restart.
-- [How-to guides](site/docs/how-to.md), [capability reference](site/docs/reference.md), and [architecture](site/docs/architecture.md).
-- [Semantics](semantics.md) is the language specification. [Research catalog](docs/research-catalog.md) explains the paper-backed problem choices and future priorities.
+## Why model a design?
 
-Install [Rustup](https://rustup.rs/) and run the following from the repository
-root. Cargo selects the toolchain in `rust-toolchain.toml`.
+A test usually exercises the sequence you wrote down. Delayed messages,
+retries, and crashes can produce sequences you didn't think to test. A model
+lets you choose which events are possible and ask a checker to explore their
+different orders within a finite scope.
+
+## Try a rollback
+
+An operator sends an upgrade to V2, then a rollback to V1. The device applies
+each command when it arrives. Once both commands are delivered, should the
+device be running the operator's final choice?
+
+The [complete model](examples/rollback/rollback.model) records the intended
+and running versions separately. This excerpt shows the delivery action and
+the guarantee we want to check.
+
+```text
+action deliver(id: MessageId) when
+  queueCanTake(pending, id, order == Fifo)
+{
+  pending := removeFirst(pending, id)
+  running := put(running, payload(id).to, payload(id).release)
+}
+
+predicate Quiescent =
+  published == {Upgrade, RollbackCommand} and pending == []
+
+invariant ConvergedWhenQuiescent =
+  Quiescent implies running == intent
+```
+
+An `action` can run when its guard holds. The invariant says the device's
+running version should match the requested version once both commands have
+been sent and the queue is empty.
+A `scenario` supplies the concrete devices and delivery rules. Inheritance
+lets the second scenario vary only the ordering assumption.
+
+```text
+scenario fifo {
+  scope Device = {bus}
+  bind target = bus
+  bind order = Fifo
+}
+
+scenario reorderable extends fifo {
+  bind order = Reorderable
+}
+
+check ConvergedWhenQuiescent in fifo
+check ConvergedWhenQuiescent in reorderable
+```
+
+### Check it from the terminal
+
+Clone this repository and install [Rustup](https://rustup.rs/). Run the
+following from the checkout. Cargo selects the pinned toolchain.
 
 ```sh
 cargo build --locked --release -p model-workbench-cli
-target/release/model-workbench check examples/fair-lock/fair_lock.model --scenario Weak --property BothWaiting
-# The same witness as a Mermaid sequence diagram, with the request step drawn from a client to the lock
-# (a --diagram-style JSON file puts a whole model into words; see the how-to guide):
-target/release/model-workbench check examples/fair-lock/fair_lock.model --scenario Weak --property BothWaiting \
-  --mermaid both-waiting.mmd --lane request=Client:Lock
+
+cli=target/release/model-workbench
+model=examples/rollback/rollback.model
+
+"$cli" check "$model" --scenario fifo \
+  --property ConvergedWhenQuiescent
+"$cli" check "$model" --scenario reorderable \
+  --property ConvergedWhenQuiescent --trace rollback.trace.json
 ```
 
-Use [Mise](https://mise.jdx.dev/) to install the tools for building and
-previewing the complete static site, including the browser engine. Build from
-a Git checkout so the generated manifest can record the source revision.
+The FIFO check reports `verdict=holds` across six states. The reorderable
+check reports `verdict=violation` and exits with status 1. Its four-step
+witness ends with the operator expecting V1 while the device runs V2. The
+rollback arrives first, allowing the delayed upgrade to undo it.
+
+![At the final witness step, Upgrade arrives late. The intended version is V1 and the running version is V2.](docs/images/rollback-witness.png)
+
+Replay the saved witness against the same model.
+
+```sh
+"$cli" replay "$model" rollback.trace.json
+```
+
+Use a fresh trace path if you repeat the check.
+
+### Explore the witness in your browser
+
+Install [Mise](https://mise.jdx.dev/), then build and serve the browser
+workbench from your checkout. The browser runs the same engine in a local
+WebAssembly Worker.
 
 ```sh
 mise trust ./mise.toml
-mise install --locked rust node python uv bun github:wasm-bindgen/wasm-bindgen
+mise install --locked rust node python uv bun \
+  github:wasm-bindgen/wasm-bindgen
 mise run site:build
 mise run site:serve
 ```
 
-Open **http://127.0.0.1:8097/**. The browser keeps source and artifacts local, executes checks in a dedicated Worker, and supports configuration pins, finite/lasso witnesses, replay, import/export, and cancellation. The local static site is generated in `target/site`.
+Open [Rollback in the local workbench](http://127.0.0.1:8097/workbench/?example=rollback).
+Select `reorderable` and `ConvergedWhenQuiescent`, then run the check. Step
+through the witness to see the content of the queue and both version maps
+change. Use **Replay trace** to verify the trace against the current source.
 
-## Problems you can explore
+## What to try next
 
-| Example | Design question |
+| If you want to explore… | Start with |
 | --- | --- |
-| [Package installation](examples/pip/packages.model) | Can replacement break an installed dependency? Generate catalogs and compare a guarded policy. |
-| [OTA rollback](examples/rollback/rollback.model) | Can message reordering undo the operator’s final intent? |
-| [Fair lock](examples/fair-lock/fair_lock.model) | Does mutual exclusion also imply starvation freedom under the chosen fairness? |
-| [Retry and acknowledgment](examples/retry-ack/retry_ack.model) | Can one request survive loss and retries without being applied twice? |
-| [Startup dependencies](examples/startup/startup.model) | Can every finite dependency DAG start safely and complete under weak fairness? |
-| [Rack failover](examples/rack-failover/rack_failover.model) | Do primary and standby placements survive either single-rack outage? |
-| [Fencing](examples/fencing/README.md) | After acknowledging a newer fence, can a paused client’s stale write still be accepted? |
-| [Flexible Paxos quorum design](examples/flexible-paxos/README.md) | Which cross-phase quorum designs intersect and remain available after one failure? |
-| [Two-phase commit](site/docs/two-phase-commit.md) | Can participants disagree if a prepared participant aborts on timeout? |
-| [Workshop claims](site/docs/workshop-claims.md) | Can a claim admit a visitor twice or after a session ends? |
-| [Durable inbox](site/docs/durable-inbox.md) | Do deduplication and effects survive crashes between commit and acknowledgment for two request identities? |
-| [Print Shop](examples/print-shop/README.md) | Can the printer recover an order after a power cut erases its notification? |
-| [Photo submission](examples/photo-submission/README.md) | Can a capture-time bookmark skip an earlier photo uploaded after the first scan? |
-| [Library enrollment](examples/library-enrollment/README.md) | Can a reader opening the bulletin skip an announcement posted since enrollment? |
+| Recovery after a notification disappears | [Print Shop](examples/print-shop/README.md) |
+| Stale writes after a lease changes hands | [Fencing](site/docs/fencing.md) |
+| Deduplication across a crash | [Durable Inbox](site/docs/durable-inbox.md) |
+| Which quorum sets intersect and stay available after one failure | [Flexible Paxos](examples/flexible-paxos/README.md) |
 
-The [example catalog](examples/catalog.json) drives both the documentation and browser. Independent finite oracles check package catalogs, startup DAGs, placements, fencing graphs, and exact named quorum sets. The two-phase commit and durable inbox checks also validate counterexample edges and shortest failure distances independently of trace replay. Alloy and Quint hand translations provide additional [reference controls](docs/reference-runs.md). Quorum design checks structural intersection and availability; the 2PC model checks finite decision consistency without claiming crash recovery or termination.
+Follow the [tutorial](site/docs/tutorial.md) to generate a startup graph,
+check two policies, and replay a failure.
+The [how-to guides](site/docs/how-to.md) cover CLI workflows, and the
+[language reference](site/docs/reference.md) explains the constructs and
+their limits. The [example catalog](examples/catalog.json) lists the full
+set of runnable models.
 
-## Capabilities and limits
+## What a result means
 
-The DSL includes finite signatures/enums, records, sets, total maps, tuple relations, bounded sequences, functions, quantified constraints, guarded updates, and explicit before/after actions. Queries support structural search, reachability, invariants, and the temporal response fragment `always(P implies eventually(Q))` with weak/strong action fairness.
+A result of `holds` covers the selected finite scenario when the search
+exhausts its state space. A violation supplies a reachable counterexample.
+A resource cutoff leaves the question open. The language also supports
+reachability and bounded-model progress checks with explicit fairness
+assumptions. See the [semantics](semantics.md) for the exact rules.
 
-An exhausted result covers the chosen finite model and assumptions. A cutoff leaves the question unresolved. Temporal checks require bound constants or one pinned configuration. Certified structural representatives carry explicit coverage; their counts are representatives actually checked.
+## Development
 
-Source is limited to **256 KiB**, configuration and trace artifacts to **16 MiB**, and default search work to **5 million semantic units**. Portable domain bounds also apply. Work units measure semantic operations, not time. The [reference](site/docs/reference.md) explains unsupported cases and coverage precisely.
-
-`--execution auto` constructs uniquely defined initial/successor valuations when conservatively certified, then checks the original relation. `--execution enumerate` retains the exhaustive baseline. The six-client relational lock exhausts **256 states and 1,056 edges in 580,440 work units** with Auto. Repeatable native benchmarks and CPU/heap tools report latency, allocation traffic, live heap, and RSS separately; see [performance](site/docs/performance.md).
-
-## Development and evidence
-
-The workspace separates typed core, syntax, portable facade, CLI, thin WASM binding, native profiling lab, and Leptos presentation. The core retains its narrow dependency boundary; profiler allocators stay in the native lab. The UI talks to the shared JSON gateway and declaration metadata rather than duplicating language rules.
-
-```sh
-mise run check-rust
-mise run check-python
-mise run check-package-search
-mise run check-wasm
-mise run proof:mutations
-mise run check-alloy
-mise run check-quint
-mise run web:test
-mise run site:build
-```
-
-Builds inherit the configured compiler cache, including Kache. Clippy has a separate target directory. Proof tooling manages its isolated compiler environment. See [contributing](site/docs/contributing.md) for review and validation boundaries, and [profiling lab](crates/lab/README.md) for capture commands and provenance.
-
-The capacity gate runs on Linux with the locked Chromium and WebKit
-versions. Use the [browser setup instructions](crates/web/README.md)
-to install the browser binaries. Build the native probe, CLI, and web
-bundle from the same clean revision.
-
-```sh
-mise run web:build
-cargo build --locked --release -p model-workbench-wasm --example capacity_probe
-cargo build --locked --release -p model-workbench-cli --bin model-workbench
-mise run web:capacity -- release target/web target/release/examples/capacity_probe target/release/model-workbench
-```
-
-Use `release` for the limit shared by the editor and parser. The `baseline`
-mode qualifies a 4 KiB build and `product` qualifies a 256 KiB build. Run
-`stress` with the separate 1 MiB build. The report records
-source and executable hashes, exact native/Worker wire parity, CLI
-verdicts and work counts, native peak RSS, and each Worker’s WASM
-linear-memory high water. Record the checkout revision with the report.
-Worker memory measures the WASM module’s linear memory in a fresh
-Worker instance. The figure describes the module allocation.
+See [contributing](site/docs/contributing.md) for checks and
+[architecture](site/docs/architecture.md) for the engine, CLI, and browser
+boundaries. The [profiling lab](crates/lab/README.md) documents how to
+measure native execution.
 
 ## License
 
-The Model Workbench code and original examples are available under the [Mozilla Public License 2.0](LICENSE). Third-party materials retain their own licenses and notices.
+The code and original examples are available under the
+[Mozilla Public License 2.0](LICENSE). Third-party materials retain
+their own licenses and notices.
