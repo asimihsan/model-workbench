@@ -1,0 +1,82 @@
+name: Workbench CI
+
+on:
+  push:
+    branches: [main, validation/clean-main-ci]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: [self-hosted, linux, arm64, ec2-spot, docker]
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [checks, profile]
+    env:
+      MISE_NO_HOOKS: "1"
+      MISE_AUTO_INSTALL: "false"
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+      WORKBENCH_CI_REPOSITORY_ID: ${{ github.event.repository.id }}
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the checkout
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install pinned Mise
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN bash scripts/forgejo/install-mise.sh
+      - name: Install locked Rust tools
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise install --locked rust
+      - name: Fetch locked dependencies from Forgejo
+        env:
+          CARGO_GIT_READ_TOKEN: ${{ secrets.CARGO_GIT_READ_TOKEN }}
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise exec -- bash scripts/forgejo/fetch-dependencies.sh
+      - name: Install browser and documentation tools
+        if: matrix.lane == 'checks'
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          mise install --locked node python uv bun github:wasm-bindgen/wasm-bindgen
+          mise exec -- rustup target add --toolchain 1.100.1 wasm32-unknown-unknown
+          mise run web:setup
+          cd crates/web/bridge
+          mise exec -- bunx playwright install chromium webkit
+      - name: Check Rust, WASM and browser site
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          mise run check-rust
+          mise run check-wasm
+          mise run site:test
+          mise exec -- cargo run --locked --quiet -p model-workbench-wasm \
+            --example parity_fixtures > target/browser-native-fixtures.json
+          mise exec -- node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { readFileSync } from "node:fs";
+            const fixtures = JSON.parse(readFileSync("target/browser-native-fixtures.json"));
+            assert.equal(fixtures.length, 128);
+          '
+          (
+            cd crates/web/bridge
+            mise exec -- bunx playwright test --config playwright.config.mjs
+          )
+          git diff --exit-code HEAD -- Cargo.lock
+      - name: Measure the Rollback check and replay
+        if: matrix.lane == 'profile'
+        id: profile
+        timeout-minutes: 25
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise exec -- bash profile-ci/run.sh
+      - name: Upload the exact attempt receipt
+        if: always() && matrix.lane == 'profile' && steps.profile.outputs.receipt_path != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: p05-workbench-common-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.profile.outputs.receipt_path }}
+          if-no-files-found: error
+          retention-days: 14
