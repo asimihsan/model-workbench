@@ -23,6 +23,7 @@ struct Args {
     prepare_each: bool,
     replay: bool,
     execution: model_workbench::ExecutionMode,
+    generation: model_workbench::GenerationMode,
     storage: model_workbench::StorageMode,
     buffer_storage: Option<String>,
     buffer_width: Option<usize>,
@@ -35,7 +36,7 @@ fn args() -> Result<Args, String> {
         command.as_str(),
         "list" | "identity" | "run" | "sample" | "heap-control" | "buffer-experiment"
     ) {
-        return Err("usage: model-workbench-lab list | run WORKLOAD [--repeat N --rss-samples N --out FILE] | sample WORKLOAD [--duration SECONDS --prepare-each --replay]".into());
+        return Err("usage: model-workbench-lab list | run WORKLOAD [--repeat N --rss-samples N --out FILE] [--generation auto|generic|structured] | sample WORKLOAD [--duration SECONDS --prepare-each --replay]".into());
     }
     let mut args = Args {
         command,
@@ -48,6 +49,7 @@ fn args() -> Result<Args, String> {
         prepare_each: false,
         replay: false,
         execution: model_workbench::ExecutionMode::Auto,
+        generation: model_workbench::GenerationMode::Auto,
         storage: model_workbench::StorageMode::Auto,
         buffer_storage: None,
         buffer_width: None,
@@ -114,6 +116,14 @@ fn args() -> Result<Args, String> {
                 )
             }
             "--out" => args.out = Some(arguments.next().ok_or("missing output")?.into()),
+            "--generation" => {
+                args.generation = match arguments.next().as_deref() {
+                    Some("auto") => model_workbench::GenerationMode::Auto,
+                    Some("generic") => model_workbench::GenerationMode::Generic,
+                    Some("structured") => model_workbench::GenerationMode::Structured,
+                    _ => return Err("generation must be auto, generic, or structured".into()),
+                };
+            }
             "--execution" => {
                 args.execution = match arguments.next().ok_or("missing execution mode")?.as_str() {
                     "auto" => model_workbench::ExecutionMode::Auto,

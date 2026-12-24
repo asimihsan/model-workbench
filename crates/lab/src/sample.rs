@@ -12,6 +12,7 @@ pub fn run(args: &Args) -> Result<Value, String> {
         args.work_limit,
     )?;
     workload.options.execution = args.execution;
+    workload.options.generation = args.generation;
     workload.options.storage = args.storage;
     let start = Instant::now();
     let (result, phases) = crate::phases::collect(|| sample(&workload, args));

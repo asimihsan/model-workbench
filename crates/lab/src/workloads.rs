@@ -8,6 +8,7 @@ pub const IDS: &[&str] = &[
     "set-toggle8",
     "packages3",
     "packages3-structural",
+    "packages3-inferred-structural",
     "packages3-representatives",
     "packages4-structural",
     "packages4-representatives",
@@ -127,11 +128,19 @@ impl Workload {
                 item.instances = Some(144);
             }
             "packages3-structural"
+            | "packages3-inferred-structural"
             | "packages3-representatives"
             | "packages4-structural"
             | "packages4-representatives" => {
-                item.source = package_source(if id.starts_with("packages4") { 4 } else { 3 });
-                item.scenario = "guarded";
+                item.scenario = if id == "packages3-inferred-structural" {
+                    "inferred"
+                } else {
+                    "guarded"
+                };
+                item.source = package_source(
+                    if id.starts_with("packages4") { 4 } else { 3 },
+                    item.scenario,
+                );
                 item.property = "NoCatalog";
                 item.options.work_limit = Some(1_000_000_000);
                 item.expected = vec![Outcome::InstanceNotFound];
@@ -319,7 +328,7 @@ impl Workload {
     }
 }
 
-fn package_source(count: usize) -> String {
+fn package_source(count: usize, scenario: &str) -> String {
     let source = include_str!("../../../examples/pip/packages.model");
     let mut source = source
         .trim_end()
@@ -331,7 +340,9 @@ fn package_source(count: usize) -> String {
             .replace("exactly 3", "exactly 4")
             .replace("enum Name { App, Lib }", "enum Name { App, Lib, Util }");
     }
-    source.push_str("\n predicate NoCatalog = false\n find instance NoCatalog in guarded\n}\n");
+    source.push_str(&format!(
+        "\n predicate NoCatalog = false\n find instance NoCatalog in {scenario}\n}}\n"
+    ));
     source
 }
 
@@ -366,6 +377,34 @@ mod tests {
             model_workbench::prepare(&item.source).unwrap();
         }
     }
+    #[test]
+    fn package_structural_cohorts_exhaust_under_both_generators() {
+        use model_workbench::{GenerationEngine, GenerationMode};
+
+        for id in ["packages3-inferred-structural", "packages3-structural"] {
+            let mut workload = Workload::load(id, None).unwrap();
+            let document = model_workbench::prepare(&workload.source).unwrap();
+            for (generation, engine) in [
+                (GenerationMode::Generic, GenerationEngine::Generic),
+                (GenerationMode::Structured, GenerationEngine::Structured),
+            ] {
+                workload.options.generation = generation;
+                let report = model_workbench::check_with_options(
+                    &document,
+                    workload.scenario,
+                    workload.property,
+                    &workload.options,
+                )
+                .unwrap();
+                workload.validate(&report).unwrap();
+                assert_eq!(report.engine, engine, "{id}");
+                assert_eq!(report.outcome, Outcome::InstanceNotFound, "{id}");
+                assert_eq!(report.stats.admissible_instances, 144, "{id}");
+                assert_eq!(report.stats.transition_work, 0, "{id}");
+            }
+        }
+    }
+
     #[test]
     fn storage_cohorts_have_complete_expected_graphs_in_both_modes() {
         for id in [

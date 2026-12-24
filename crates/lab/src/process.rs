@@ -23,6 +23,11 @@ fn child(args: &Args, repeat: usize) -> Result<Value, String> {
         model_workbench::ExecutionMode::Auto => "auto",
         model_workbench::ExecutionMode::Enumerate => "enumerate",
     });
+    command.arg("--generation").arg(match args.generation {
+        model_workbench::GenerationMode::Auto => "auto",
+        model_workbench::GenerationMode::Generic => "generic",
+        model_workbench::GenerationMode::Structured => "structured",
+    });
     command.arg("--storage").arg(match args.storage {
         model_workbench::StorageMode::Auto => "auto",
         model_workbench::StorageMode::Generic => "generic",
