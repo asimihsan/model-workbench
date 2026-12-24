@@ -91,6 +91,32 @@ Replay the saved witness against the same model.
 
 Use a fresh trace path if you repeat the check.
 
+### Export a sequence diagram
+
+Add `--mermaid` to the reorderable check to write its witness as a Mermaid
+sequence diagram. This check still exits with status 1.
+
+```sh
+"$cli" check "$model" --scenario reorderable \
+  --property ConvergedWhenQuiescent \
+  --mermaid rollback.mmd \
+  --lane publish=Operator:Channel \
+  --lane deliver=Channel:Device
+```
+
+Read the arrows from top to bottom. In steps 1 and 2 the operator sends
+the upgrade to V2, then the rollback to V1. In steps 3 and 4 the channel
+delivers the rollback first and the upgrade last. The shaded step marks
+the violation. The queue is empty and the device runs V2, although the
+operator requested V1.
+
+![The operator sends the upgrade first, but the device receives it last. The highlighted final step shows the empty queue and the device running V2.](docs/images/rollback-sequence.png)
+
+[View the Mermaid source](docs/images/rollback-sequence.mmd).
+
+The `--lane` flags give each action a sender and receiver in the diagram.
+Use a fresh diagram path each time you export.
+
 ### Explore the witness in your browser
 
 Install [Mise](https://mise.jdx.dev/), then build and serve the browser

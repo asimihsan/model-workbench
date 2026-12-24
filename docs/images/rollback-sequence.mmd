@@ -1,0 +1,18 @@
+---
+title: "Rollback: ConvergedWhenQuiescent in reorderable"
+---
+sequenceDiagram
+    participant p0 as Operator
+    participant p1 as Channel
+    participant p2 as Device
+    p0->>p1: 1. publish(id=Upgrade)
+    Note over p1: published={Upgrade}<br/>pending=[Upgrade]<br/>intent={bus: V2}
+    p0->>p1: 2. publish(id=RollbackCommand)
+    Note over p1: published={RollbackCommand, Upgrade}<br/>pending=[Upgrade, RollbackCommand]<br/>intent={bus: V1}
+    p1->>p2: 3. deliver(id=RollbackCommand)
+    Note over p2: pending=[Upgrade]
+    rect rgb(255, 228, 228)
+    p1->>p2: 4. deliver(id=Upgrade)
+    Note over p2: pending=[]<br/>running={bus: V2}
+    Note over p0,p2: BREAKS HERE. ConvergedWhenQuiescent
+    end
