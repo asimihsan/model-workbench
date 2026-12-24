@@ -22,6 +22,7 @@ jobs:
       WORKBENCH_CI_REPOSITORY_ID: ${{ github.event.repository.id }}
     steps:
       - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        id: checkout
         with:
           persist-credentials: false
       - name: Verify the checkout
@@ -31,6 +32,7 @@ jobs:
       - name: Install locked Rust tools
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise install --locked rust
       - name: Fetch locked dependencies from Forgejo
+        id: fetch
         env:
           CARGO_GIT_READ_TOKEN: ${{ secrets.CARGO_GIT_READ_TOKEN }}
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise exec -- bash scripts/forgejo/fetch-dependencies.sh
@@ -68,10 +70,12 @@ jobs:
           )
           git diff --exit-code HEAD -- Cargo.lock
       - name: Measure the Rollback check and replay
-        if: matrix.lane == 'profile'
+        if: always() && matrix.lane == 'profile' && steps.checkout.outcome == 'success'
         id: profile
         timeout-minutes: 25
-        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise exec -- bash profile-ci/run.sh
+        env:
+          P05_PREPARATION_STATUS: ${{ steps.fetch.outcome }}
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN bash profile-ci/run.sh
       - name: Upload the exact attempt receipt
         if: always() && matrix.lane == 'profile' && steps.profile.outputs.receipt_path != ''
         uses: actions/upload-artifact@v3

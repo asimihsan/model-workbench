@@ -99,6 +99,7 @@ totals: 21
             result = subprocess.run(
                 [
                     sys.executable,
+                    "-B",
                     str(collector),
                     "--repo-id",
                     SPEC["repository_id"],
