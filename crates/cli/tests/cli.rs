@@ -610,6 +610,45 @@ fn without_an_expectation_the_exit_status_is_unchanged() {
 }
 
 #[test]
+fn check_all_reports_discovered_states_per_query() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("states.model");
+    fs::write(
+        &model,
+        "model Counts {
+          var x: Bool
+          init { not x }
+          action flip() when true { x := not x }
+          predicate BeforeFlip = not x
+          predicate AfterFlip = x
+          scenario S {}
+          find reachable BeforeFlip in S expect found
+          find reachable AfterFlip in S expect found
+        }",
+    )
+    .unwrap();
+    let model = model.to_str().unwrap();
+    let all = run(&["check", model, "--all"]);
+    let stdout = String::from_utf8(all.stdout).unwrap();
+    assert_eq!(all.status.code(), Some(0), "{stdout}");
+    let mut lines = stdout.lines();
+    for (property, count) in [("BeforeFlip", "states=1"), ("AfterFlip", "states=2")] {
+        let line = lines.next().unwrap();
+        assert!(line.contains(property), "{line}");
+        assert_eq!(line.split_whitespace().last(), Some(count), "{line}");
+        let single = run(&["check", model, "--scenario", "S", "--property", property]);
+        assert_eq!(single.status.code(), Some(0));
+        let single_stdout = String::from_utf8(single.stdout).unwrap();
+        assert!(single_stdout.split_whitespace().any(|word| word == count));
+    }
+    assert_eq!(
+        lines.next(),
+        Some("queries=2 ok=2 failed=0 cutoff=0 errors=0 with_expect=2")
+    );
+    assert_eq!(lines.next(), None);
+}
+
+#[test]
 fn check_all_runs_every_query_and_fails_on_any_mismatch() {
     let (_temp, model) = expecting("expect found");
     let traces = _temp.path().join("traces");

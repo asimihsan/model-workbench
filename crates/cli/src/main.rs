@@ -159,9 +159,10 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
                         };
                         writeln!(
                             out,
-                            "{word:<10} {label} verdict={} expect={expect} work={}",
+                            "{word:<10} {label} verdict={} expect={expect} work={} states={}",
                             render::verdict(report.outcome),
-                            report.stats.work
+                            report.stats.work,
+                            report.stats.states
                         )
                         .map_err(output_error)?;
                         match saved {
