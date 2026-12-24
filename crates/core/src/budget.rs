@@ -40,7 +40,7 @@ pub(crate) struct StaticTypeBudget {
 }
 
 impl StaticTypeBudget {
-    const WORK_LIMIT: u64 = 65_536;
+    const WORK_LIMIT: u64 = 1 << 18;
     const DEPTH_LIMIT: usize = 32;
 
     pub fn new() -> Self {
