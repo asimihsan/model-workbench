@@ -52,12 +52,18 @@ model Rollback {
     bind order = Fifo
   }
 
+  // Inherit the device scope and target from fifo.
+  // Override only the delivery order so both scenarios check the same
+  // operator and device under different channel assumptions.
   scenario reorderable extends fifo {
     bind order = Reorderable
   }
 
+  // Look for an execution in which both commands are delivered.
   find reachable Quiescent in fifo
   find reachable Quiescent in reorderable
+  // For every execution that reaches an empty queue after publishing
+  // both commands, check whether the running version matches intent.
   check ConvergedWhenQuiescent in fifo
   check ConvergedWhenQuiescent in reorderable
 }
