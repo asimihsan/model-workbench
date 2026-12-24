@@ -1,0 +1,15 @@
+.DS_Store
+mise.local.toml
+mise.local.lock
+_apalache-out/
+pip-alloy/
+
+target/
+site/.venv/
+profiling/.venv/
+.venv/
+.ruff_cache/
+**/__pycache__/
+crates/web/bridge/node_modules/
+crates/web/bridge/test-results/
+crates/web/bridge/playwright-report/

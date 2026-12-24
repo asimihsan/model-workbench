@@ -1,0 +1,984 @@
+{
+  "version": 1,
+  "examples": [
+    {
+      "id": "packages",
+      "title": "Package installation",
+      "source": "examples/pip/packages.model",
+      "scenario": "guarded",
+      "property": "InstalledDependencies",
+      "description": "Generate package catalogs and preserve installed dependencies.",
+      "guide": {
+        "purpose": "Explore why installing a dependency closure can break an already installed application when another version replaces its library. Compare an ordinary replacement policy with a policy that admits only dependency-complete results.",
+        "state": [
+          "A configuration fixes three package identities, their names and versions, an acyclic dependency relation, and an installation policy. Constants do not change during an execution.",
+          "The changing state is installed, a set of packages. Versions are two abstract labels, not ordered semantic-version strings."
+        ],
+        "actions": [
+          "install(p) computes the transitive dependency closure of p, removes installed packages with conflicting names, and adds the new closure in one atomic step.",
+          "PreserveDependencies additionally checks the whole candidate installed set before permitting the step."
+        ],
+        "assumptions": [
+          "Package name/version pairs are unique. Each package closure contains at most one package of each name.",
+          "Exactly three packages and two names/two versions bound catalog generation. Dependency cycles are excluded by a fact."
+        ],
+        "scenarios": [
+          {
+            "name": "fixture",
+            "explanation": "A fixed app depends on lib1. Installing lib2 can replace lib1 while leaving the app installed. This is a reproducible broken control."
+          },
+          {
+            "name": "inferred",
+            "explanation": "Generate every admitted three-package catalog using the replacement policy, rather than assuming the fixed example is representative."
+          },
+          {
+            "name": "guarded",
+            "explanation": "Generate catalogs with the preservation guard enabled. Compare the same dependency invariant under a stronger transition rule."
+          }
+        ],
+        "properties": [
+          {
+            "name": "VersionClash",
+            "explanation": "Find a static catalog containing a dependency whose name also has another package identity. No install execution is needed for this instance query."
+          },
+          {
+            "name": "CanInstall",
+            "explanation": "Find a reachable installed set that contains a dependency-bearing package in a catalog with a version clash. This positive witness guards against a vacuous safe model."
+          },
+          {
+            "name": "InstalledDependencies",
+            "explanation": "At every reachable state, each installed package must have every transitive dependency installed. A violation is a concrete installation sequence."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed exhaustive search settles this selected question only for the admitted finite configurations and executions, with the selected assumptions. For an invariant or temporal check, holds means no admitted counterexample; for a find query, no match means the requested witness does not exist in that scope.",
+          "found": "Read the query kind before interpreting a witness: a find query supplies a positive example; a violated invariant supplies a finite bad execution; a violated temporal property supplies an admitted repeating execution. Inspect the configuration and each named action.",
+          "cutoff": "The work budget ran out before the selected question was settled. This is inconclusive: it does not mean the property holds or that a matching configuration or execution is impossible. Increase the budget or narrow the question."
+        },
+        "nonclaims": [
+          "No dependency solver, version ranges, repository updates, download failures or installation scripts are modeled.",
+          "A holding result is about these finite catalogs and atomic set updates, not a guarantee about pip or another package manager."
+        ],
+        "references": [
+          {
+            "title": "Specifying Systems — Leslie Lamport",
+            "url": "https://lamport.azurewebsites.net/tla/book.html",
+            "context": "Background on states, atomic transitions, invariants and temporal reasoning; this DSL has its own bounded implementation."
+          }
+        ]
+      }
+    },
+    {
+      "id": "rollback",
+      "title": "OTA rollback",
+      "source": "examples/rollback/rollback.model",
+      "scenario": "reorderable",
+      "property": "ConvergedWhenQuiescent",
+      "description": "Reordered delivery lets a stale upgrade override rollback.",
+      "guide": {
+        "purpose": "Ask whether delivering every queued command is enough to make a device agree with the operator’s latest intent. A delayed upgrade can undo a later rollback if the channel reorders commands.",
+        "state": [
+          "One device has an intended release and a running release, each V1 or V2.",
+          "A published set remembers which of the two commands has been sent; a length-two sequence holds undelivered command identities."
+        ],
+        "actions": [
+          "publish sends Upgrade once, then RollbackCommand once, appending its identity and updating intent atomically.",
+          "deliver removes a permitted pending command and applies its release to the target device in the same transition."
+        ],
+        "assumptions": [
+          "The operator publishes upgrade before rollback. There are no extra commands, failures during application, or duplicate publications.",
+          "FIFO permits only the queue head; reorderable delivery permits another pending command. There is no fairness assumption forcing delivery."
+        ],
+        "scenarios": [
+          {
+            "name": "fifo",
+            "explanation": "Preserve publication order when taking messages from the queue."
+          },
+          {
+            "name": "reorderable",
+            "explanation": "Allow the rollback to arrive before the old upgrade, exposing stale command application."
+          }
+        ],
+        "properties": [
+          {
+            "name": "Quiescent",
+            "explanation": "Find an execution where both commands were published and the queue is empty. Reachability means such completion is possible, not inevitable."
+          },
+          {
+            "name": "ConvergedWhenQuiescent",
+            "explanation": "Whenever both commands have been delivered, running release must equal the latest published intent. The implication does not demand that quiescence is eventually reached."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed exhaustive search settles this selected question only for the admitted finite configurations and executions, with the selected assumptions. For an invariant or temporal check, holds means no admitted counterexample; for a find query, no match means the requested witness does not exist in that scope.",
+          "found": "Read the query kind before interpreting a witness: a find query supplies a positive example; a violated invariant supplies a finite bad execution; a violated temporal property supplies an admitted repeating execution. Inspect the configuration and each named action.",
+          "cutoff": "The work budget ran out before the selected question was settled. This is inconclusive: it does not mean the property holds or that a matching configuration or execution is impossible. Increase the budget or narrow the question."
+        },
+        "nonclaims": [
+          "This does not model a full OTA updater, acknowledgements, rollback recovery or a version/epoch-based repair.",
+          "A safety result at quiescence does not prove eventual delivery; stuttering can postpone completion forever."
+        ],
+        "references": [
+          {
+            "title": "Designing Data-Intensive Applications",
+            "url": "https://dataintensive.net/",
+            "context": "Conceptual background from the locally converted research library; this example is an explicit small abstraction, not a transcription or verification of the book."
+          },
+          {
+            "title": "Specifying Systems — Leslie Lamport",
+            "url": "https://lamport.azurewebsites.net/tla/book.html",
+            "context": "Background on states, atomic transitions, invariants and temporal reasoning; this DSL has its own bounded implementation."
+          }
+        ]
+      }
+    },
+    {
+      "id": "fair-lock",
+      "title": "Lock fairness",
+      "source": "examples/fair-lock/fair_lock.model",
+      "scenario": "Weak",
+      "property": "NoStarvation",
+      "description": "Compare mutual exclusion with starvation under scheduling fairness.",
+      "guide": {
+        "purpose": "Separate safety from progress. Two clients can obey mutual exclusion while one waiting client is repeatedly overtaken. Compare what weak and strong scheduling fairness actually rule out.",
+        "state": [
+          "For each of two named clients, phase is Idle, Waiting or Critical. The complete phase map is one state.",
+          "There is no queue or turn variable. Both contenders race to acquire whenever the critical section is free."
+        ],
+        "actions": [
+          "request moves an idle client to Waiting. acquire moves a waiting client to Critical only when nobody is critical.",
+          "release returns a critical client to Idle. acquire is written as a relation on the entire next-state map (phase′); it describes the same atomic update as replacing one map entry."
+        ],
+        "assumptions": [
+          "Weak fairness for an action requires progress if it remains continuously enabled. Strong fairness requires progress if it is enabled infinitely often.",
+          "Both scenarios assume weak fairness of release. Requests themselves are not forced. The model permits stuttering, so scheduling assumptions matter to temporal checks."
+        ],
+        "scenarios": [
+          {
+            "name": "Weak",
+            "explanation": "Weak fairness of acquisition allows starvation when the lock becomes available only intermittently."
+          },
+          {
+            "name": "Strong",
+            "explanation": "Strong fairness of each acquisition disallows indefinitely skipping a client that has infinitely many acquisition opportunities."
+          }
+        ],
+        "properties": [
+          {
+            "name": "BothWaiting",
+            "explanation": "Find a finite execution reaching the state where both clients are waiting. This demonstrates reachable contention."
+          },
+          {
+            "name": "MutualExclusion",
+            "explanation": "Every reachable state has at most one Critical client. This is an invariant about states, independent of whether either client eventually succeeds."
+          },
+          {
+            "name": "NoStarvation",
+            "explanation": "Whenever a client waits, it must eventually enter Critical on every execution admitted by the scenario’s fairness assumptions. A violating lasso shows an indefinitely repeatable starvation schedule."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed exhaustive search settles this selected question only for the admitted finite configurations and executions, with the selected assumptions. For an invariant or temporal check, holds means no admitted counterexample; for a find query, no match means the requested witness does not exist in that scope.",
+          "found": "Read the query kind before interpreting a witness: a find query supplies a positive example; a violated invariant supplies a finite bad execution; a violated temporal property supplies an admitted repeating execution. Inspect the configuration and each named action.",
+          "cutoff": "The work budget ran out before the selected question was settled. This is inconclusive: it does not mean the property holds or that a matching configuration or execution is impossible. Increase the budget or narrow the question."
+        },
+        "nonclaims": [
+          "Strong fairness is an assumption about scheduling, not an implemented fair lock algorithm.",
+          "Two clients and atomic phase changes do not establish real thread performance, memory ordering, bounded waiting time or correctness for arbitrarily many clients."
+        ],
+        "references": [
+          {
+            "title": "Specifying Systems — Leslie Lamport",
+            "url": "https://lamport.azurewebsites.net/tla/book.html",
+            "context": "Background on states, atomic transitions, invariants and temporal reasoning; this DSL has its own bounded implementation."
+          }
+        ]
+      }
+    },
+    {
+      "id": "retry-ack",
+      "title": "Retry and acknowledgement",
+      "source": "examples/retry-ack/retry_ack.model",
+      "scenario": "Strong",
+      "property": "EventuallyAcked",
+      "description": "Model retries, duplicate messages, deduplication, and conditional progress.",
+      "guide": {
+        "purpose": "Understand why retries need deduplication for at-most-once effects and why eventual acknowledgement needs explicit delivery assumptions. The broken policy makes duplicate effects observable.",
+        "state": [
+          "There is one request identity, Job. Sender state is Idle, Pending or Acked. Request and acknowledgement queues each hold at most one message.",
+          "Effect records Never, Once or Repeated; sawDuplicate remembers duplicate reception even when deduplication prevents a second effect."
+        ],
+        "actions": [
+          "start sends the initial request. retry can enqueue it again while pending. receiveRequest consumes a request, applies or deduplicates its effect, and enqueues an acknowledgement atomically.",
+          "receiveAck completes the sender. dropRequest and dropAck represent message loss; they may compete with reception."
+        ],
+        "assumptions": [
+          "Deduplication and its effect are atomic here. There are no crashes or restarts and no second request identity.",
+          "Weak scenarios assume continuously enabled actions progress; Strong additionally assumes infinitely recurring request/ack reception opportunities eventually progress. Those are environment assumptions."
+        ],
+        "scenarios": [
+          {
+            "name": "Weak",
+            "explanation": "Deduplication enabled, but weak reception fairness can still admit an infinite loss schedule."
+          },
+          {
+            "name": "Strong",
+            "explanation": "Deduplication plus strong reception fairness rules out repeatedly losing every recurring delivery opportunity."
+          },
+          {
+            "name": "Broken",
+            "explanation": "Deduplication disabled, so a retry can apply the effect more than once. No progress fairness is imposed."
+          }
+        ],
+        "properties": [
+          {
+            "name": "IsPending",
+            "explanation": "Find a reachable pending request."
+          },
+          {
+            "name": "Completed",
+            "explanation": "Find a finite acknowledged execution; possibility does not establish progress on all schedules."
+          },
+          {
+            "name": "DuplicateReceived",
+            "explanation": "Find a duplicate reception even with deduplication enabled; this separates duplicate messages from duplicate effects."
+          },
+          {
+            "name": "AtMostOnce",
+            "explanation": "The effect must never reach Repeated. Compare Strong with Broken to locate why the guard matters."
+          },
+          {
+            "name": "AckedImpliesApplied",
+            "explanation": "An acknowledged sender must have a recorded effect. This is a safety implication, not proof that every effect will be acknowledged."
+          },
+          {
+            "name": "EventuallyAcked",
+            "explanation": "Every pending request must eventually be acknowledged on every execution admitted by the selected fairness assumptions."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed exhaustive search settles this selected question only for the admitted finite configurations and executions, with the selected assumptions. For an invariant or temporal check, holds means no admitted counterexample; for a find query, no match means the requested witness does not exist in that scope.",
+          "found": "Read the query kind before interpreting a witness: a find query supplies a positive example; a violated invariant supplies a finite bad execution; a violated temporal property supplies an admitted repeating execution. Inspect the configuration and each named action.",
+          "cutoff": "The work budget ran out before the selected question was settled. This is inconclusive: it does not mean the property holds or that a matching configuration or execution is impossible. Increase the budget or narrow the question."
+        },
+        "nonclaims": [
+          "This is not end-to-end exactly-once processing or durable deduplication: storage, crashes, transaction boundaries and stale acknowledgements are absent.",
+          "Strong fairness does not claim a real network will deliver within a deadline."
+        ],
+        "references": [
+          {
+            "title": "Designing Data-Intensive Applications",
+            "url": "https://dataintensive.net/",
+            "context": "Conceptual background from the locally converted research library; this example is an explicit small abstraction, not a transcription or verification of the book."
+          },
+          {
+            "title": "Specifying Systems — Leslie Lamport",
+            "url": "https://lamport.azurewebsites.net/tla/book.html",
+            "context": "Background on states, atomic transitions, invariants and temporal reasoning; this DSL has its own bounded implementation."
+          }
+        ]
+      }
+    },
+    {
+      "id": "rack-failover",
+      "title": "Rack failover",
+      "source": "examples/rack-failover/rack_failover.model",
+      "scenario": "guarded",
+      "property": "Available",
+      "description": "Find redundant placements that survive a single rack outage.",
+      "guide": {
+        "purpose": "Search small job placements and check a precise failure tolerance rule: every job retains at least one live copy after a single rack outage. Different host names alone do not ensure independent failure domains.",
+        "state": [
+          "A configuration assigns primary and standby hosts to three jobs. Three hosts occupy two racks; h0 and h1 share rack A, h2 is in B.",
+          "The changing state is the set of failed racks, initially empty and then containing at most one rack."
+        ],
+        "actions": [
+          "outage(r) fails one rack only while no rack has failed. There are no recovery or placement-changing transitions."
+        ],
+        "assumptions": [
+          "Primary hosts are all distinct and each standby differs from its primary host. Standbys may be shared.",
+          "The guarded policy also requires each primary/standby pair to occupy different racks. This is a structural fact restricting admitted configurations."
+        ],
+        "scenarios": [
+          {
+            "name": "permissive",
+            "explanation": "Generate placements satisfying host separation but without rack separation. This admits a placement that loses both copies in one outage."
+          },
+          {
+            "name": "guarded",
+            "explanation": "Require cross-rack redundancy before exploring the same single-outage behavior."
+          }
+        ],
+        "properties": [
+          {
+            "name": "Available",
+            "explanation": "At every reachable failure state, every job has a primary or standby on a live rack. A violation pairs a placement with an outage."
+          },
+          {
+            "name": "FirstPrimaryOnH0",
+            "explanation": "Find a placement where the named job j0 has primary h0. Names are observable here; do not assume every host permutation is equivalent."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed exhaustive search settles this selected question only for the admitted finite configurations and executions, with the selected assumptions. For an invariant or temporal check, holds means no admitted counterexample; for a find query, no match means the requested witness does not exist in that scope.",
+          "found": "Read the query kind before interpreting a witness: a find query supplies a positive example; a violated invariant supplies a finite bad execution; a violated temporal property supplies an admitted repeating execution. Inspect the configuration and each named action.",
+          "cutoff": "The work budget ran out before the selected question was settled. This is inconclusive: it does not mean the property holds or that a matching configuration or execution is impossible. Increase the budget or narrow the question."
+        },
+        "nonclaims": [
+          "Availability means a surviving assigned copy, not service throughput or a successful leader election.",
+          "Capacity, data freshness, failover timing, two simultaneous rack failures and repairs are outside the model."
+        ],
+        "references": [
+          {
+            "title": "Designing Data-Intensive Applications",
+            "url": "https://dataintensive.net/",
+            "context": "Conceptual background from the locally converted research library; this example is an explicit small abstraction, not a transcription or verification of the book."
+          }
+        ]
+      }
+    },
+    {
+      "id": "startup",
+      "title": "Startup dependencies",
+      "source": "examples/startup/startup.model",
+      "scenario": "Fair",
+      "property": "HasDependency",
+      "description": "Save a dependency graph and compare safe startup, unsafe startup, and progress.",
+      "guide": {
+        "purpose": "Generate a dependency graph, then compare guarded and unguarded startup on that same graph. Ask separately whether startup preserves dependencies and whether all services eventually start.",
+        "state": [
+          "Four services and a fixed acyclic depends relation form a configuration. An edge (s,d) says service s requires service d.",
+          "started and unsafeStarted are separate histories. Keeping them separate prevents an unsafe transition from accidentally enabling a guarded startup."
+        ],
+        "actions": [
+          "start(s) adds s only after all its direct dependencies are in started. Acyclicity makes a dependency-respecting order possible.",
+          "unsafeStart(s) adds s without checking dependencies, updating only the independent broken-control history."
+        ],
+        "assumptions": [
+          "There are exactly four services. Graphs are acyclic; services never stop, fail or acquire new dependencies.",
+          "Fair assumes weak fairness of each guarded start action. Unfair permits scheduling to postpone an enabled start forever."
+        ],
+        "scenarios": [
+          {
+            "name": "Fair",
+            "explanation": "Generate acyclic graphs and assume continuously enabled guarded starts eventually run."
+          },
+          {
+            "name": "Unfair",
+            "explanation": "Use the same finite graph scope without scheduling fairness, making the difference between possible and inevitable completion visible."
+          }
+        ],
+        "properties": [
+          {
+            "name": "HasDependency",
+            "explanation": "Find a configuration with at least one dependency edge. This is a static graph query and a useful graph to save and pin."
+          },
+          {
+            "name": "NoGraph",
+            "explanation": "The predicate is false by definition. Exhausting this instance query demonstrates a genuine no-match result, rather than a runtime failure."
+          },
+          {
+            "name": "AllStarted",
+            "explanation": "Find one finite guarded execution that starts every service."
+          },
+          {
+            "name": "RunningDependencies",
+            "explanation": "Every guarded running service must have its dependencies running."
+          },
+          {
+            "name": "UnsafeRunningDependencies",
+            "explanation": "Apply the same dependency requirement to the unguarded history. A generated graph and a bad startup order explain the failure."
+          },
+          {
+            "name": "EventuallyStarted",
+            "explanation": "Every admitted execution must eventually have all services started. The Fair and Unfair comparison makes the scheduling assumption explicit."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed exhaustive search settles this selected question only for the admitted finite configurations and executions, with the selected assumptions. For an invariant or temporal check, holds means no admitted counterexample; for a find query, no match means the requested witness does not exist in that scope.",
+          "found": "Read the query kind before interpreting a witness: a find query supplies a positive example; a violated invariant supplies a finite bad execution; a violated temporal property supplies an admitted repeating execution. Inspect the configuration and each named action.",
+          "cutoff": "The work budget ran out before the selected question was settled. This is inconclusive: it does not mean the property holds or that a matching configuration or execution is impossible. Increase the budget or narrow the question."
+        },
+        "nonclaims": [
+          "An acyclic graph and a fairness assumption do not implement a production orchestrator.",
+          "Health checks, failed starts, shutdown, network dependencies and dynamic reconfiguration are not represented."
+        ],
+        "references": [
+          {
+            "title": "Specifying Systems — Leslie Lamport",
+            "url": "https://lamport.azurewebsites.net/tla/book.html",
+            "context": "Background on states, atomic transitions, invariants and temporal reasoning; this DSL has its own bounded implementation."
+          }
+        ]
+      }
+    },
+    {
+      "id": "fencing",
+      "title": "Lease fencing",
+      "source": "examples/fencing/fencing.model",
+      "scenario": "Safe",
+      "property": "NoStaleWrites",
+      "description": "Fence delayed stale writers after a resource acknowledgement, including restart.",
+      "guide": {
+        "purpose": "Test the resource-side guarantee behind fencing tokens: after the resource acknowledges a new owner’s fence, it must reject an older owner’s delayed write. A lease grant alone is not that acknowledgement.",
+        "state": [
+          "Alice has token One, Bob token Two, and Zero is the initial sentinel. Epochs have an explicit bounded order and never wrap.",
+          "lease moves Old → Expired → New. pending contains at most one delayed write per client. stored is the resource fence; applied records the last accepted write’s epoch.",
+          "acknowledged and stale are independent persistent observers. They retain the resource’s acknowledged obligation and any violation even if the resource forgets its own fence during restart."
+        ],
+        "actions": [
+          "expire and grant transfer the abstract lease. pause/resume let Alice stop and later continue without learning that her old lease expired.",
+          "publish enqueues a client write; deliver removes and conditionally applies it. Alice may still publish after expiry.",
+          "fence atomically stores and acknowledges Bob’s new fence. restart occurs at most once; the volatile policy loses stored but never clears the observers."
+        ],
+        "assumptions": [
+          "Two clients, two issued epochs, at most two outstanding writes and one restart bound the graph. Fence storage and acknowledgement form one atomic action.",
+          "The safety obligation begins after resource acknowledgement. There is no clock accuracy or bounded network-delay assumption and no delivery fairness."
+        ],
+        "scenarios": [
+          {
+            "name": "Safe",
+            "explanation": "Resource-side token checking plus fence persistence across restart."
+          },
+          {
+            "name": "LeaseOnly",
+            "explanation": "Accept every delayed write, exposing that a lease policy without resource enforcement cannot reject stale writes."
+          },
+          {
+            "name": "VolatileFence",
+            "explanation": "Check tokens but erase the resource fence on restart; a delayed old write can then pass the forgotten check."
+          }
+        ],
+        "properties": [
+          {
+            "name": "NoStaleWrites",
+            "explanation": "No accepted write may have an epoch older than the highest acknowledged fence. A broken policy cannot erase a failure by resetting its own state."
+          },
+          {
+            "name": "Defined",
+            "explanation": "A deliberately true invariant used to exhaust each finite policy graph for independent graph-count comparison; it does not express a useful storage safety guarantee."
+          },
+          {
+            "name": "NewOwnerWrote",
+            "explanation": "Find a useful execution where Bob’s fence is acknowledged and Bob’s write applies."
+          },
+          {
+            "name": "GrantAloneIsNotFence",
+            "explanation": "Find an old-owner write after the new lease grant but before resource acknowledgement, demonstrating exactly where the guarantee starts."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed exhaustive search settles this selected question only for the admitted finite configurations and executions, with the selected assumptions. For an invariant or temporal check, holds means no admitted counterexample; for a find query, no match means the requested witness does not exist in that scope.",
+          "found": "Read the query kind before interpreting a witness: a find query supplies a positive example; a violated invariant supplies a finite bad execution; a violated temporal property supplies an admitted repeating execution. Inspect the configuration and each named action.",
+          "cutoff": "The work budget ran out before the selected question was settled. This is inconclusive: it does not mean the property holds or that a matching configuration or execution is impossible. Increase the budget or narrow the question."
+        },
+        "nonclaims": [
+          "This does not prove that leases establish exclusive ownership before a resource fence is acknowledged.",
+          "No renewals, epoch wraparound, multiple restarts, ordering among writes in one epoch, or eventual-delivery guarantee are modeled."
+        ],
+        "references": [
+          {
+            "title": "Designing Data-Intensive Applications",
+            "url": "https://dataintensive.net/",
+            "context": "Locally inspected sections Distributed Locks and Leases / Fencing off zombies and delayed requests. The small resource model isolates that argument rather than reproducing a complete lock service."
+          }
+        ]
+      }
+    },
+    {
+      "id": "flexible-paxos",
+      "title": "Flexible Paxos quorum design",
+      "source": "examples/flexible-paxos/quorums.model",
+      "scenario": "Safe",
+      "property": "SamePhaseDisjoint",
+      "description": "Generate intersecting cross-phase quorum designs with disjoint same-phase quorums.",
+      "guide": {
+        "purpose": "Explore a design constraint behind Flexible Paxos: every phase-one quorum must intersect every phase-two quorum, while quorums within one phase may be disjoint. This is a search over quorum membership, not a consensus execution.",
+        "state": [
+          "Four named acceptors A–D and four named quorum slots P1a/P1b/P2a/P2b define one 4×4 membership relation: 65,536 raw assignments.",
+          "A configuration is the complete fixed membership relation plus requireCross. There are no changing variables, messages, ballots or actions."
+        ],
+        "actions": [
+          "There are no protocol transitions. find instance searches assignments of the membership relation satisfying the facts and selected predicate.",
+          "Save a configuration and use it to pin the exact membership assignment for another declared question. A pin retains fixed policy bindings too."
+        ],
+        "assumptions": [
+          "Each quorum is nonempty and the two quorums within a phase differ. A quorum set may appear in both phases.",
+          "Safe requires every cross-phase pair to intersect. The independent bit-mask oracle compares all 44,100 permissive and 17,648 cross-intersecting named designs; 24 safe designs survive every single-acceptor failure."
+        ],
+        "scenarios": [
+          {
+            "name": "Permissive",
+            "explanation": "Admit all nonempty, within-phase-distinct designs, including broken cross-phase intersections."
+          },
+          {
+            "name": "Safe",
+            "explanation": "Admit only designs satisfying cross-phase intersection. Safe names this membership constraint, not an independently proved consensus protocol."
+          }
+        ],
+        "properties": [
+          {
+            "name": "BadCrossPhase",
+            "explanation": "Find a design with a disjoint cross-phase pair. Permissive admits examples; Safe excludes them by its fact."
+          },
+          {
+            "name": "SamePhaseDisjoint",
+            "explanation": "Find a cross-intersecting design with a disjoint pair within at least one phase. This shows same-phase intersection is unnecessary for the stated structural constraint."
+          },
+          {
+            "name": "SingleFailureAvailable",
+            "explanation": "For each single failed acceptor, at least one quorum in each phase excludes it. A safe design need not have this availability property. The generic search needs more than the default five-million work budget (first witness measured at 12,979,241)."
+          },
+          {
+            "name": "NoDesign",
+            "explanation": "Always false: exhaust the admitted design set to obtain a no-match result and compare exact oracle counts."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed exhaustive search settles this selected question only for the admitted finite configurations and executions, with the selected assumptions. For an invariant or temporal check, holds means no admitted counterexample; for a find query, no match means the requested witness does not exist in that scope.",
+          "found": "Read the query kind before interpreting a witness: a find query supplies a positive example; a violated invariant supplies a finite bad execution; a violated temporal property supplies an admitted repeating execution. Inspect the configuration and each named action.",
+          "cutoff": "The work budget ran out before the selected question was settled. This is inconclusive: it does not mean the property holds or that a matching configuration or execution is impossible. Increase the budget or narrow the question."
+        },
+        "nonclaims": [
+          "Cross-phase intersection is a structural prerequisite justified by the paper; this model does not prove consensus agreement or execute Paxos.",
+          "Proposers, ballots, value selection, persistence, recovery and network behavior need a separate bounded protocol model. A Permissive pin cannot be silently reused under Safe because requireCross differs."
+        ],
+        "references": [
+          {
+            "title": "Flexible Paxos: Quorum intersection revisited — Howard, Malkhi and Spiegelman",
+            "url": "https://arxiv.org/abs/1608.06696",
+            "context": "Locally inspected converted paper, sections 3–5. The model checks finite membership designs; the protocol reasoning remains in the paper. See research catalog for conversion-fidelity caveats."
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-phase-commit",
+      "title": "Two-phase commit",
+      "source": "examples/two-phase-commit/two_phase_commit.model",
+      "scenario": "Safe",
+      "property": "Consistent",
+      "description": "Prepared participants must wait for the coordinator's transaction decision.",
+      "guide": {
+        "purpose": "Ask whether one participant can commit while another aborts. Compare the one-transaction protocol with a deliberately unsafe timeout-abort rule after preparation.",
+        "state": [
+          "Each participant is Working, Prepared, Committed or Aborted. The coordinator is undecided, committed or aborted.",
+          "Prepared reports and coordinator decisions remain available as persistent messages. They can be received repeatedly. Persistence here means no model action removes them; disk durability is not modeled."
+        ],
+        "actions": [
+          "prepare records a participant promise and sends its prepared report. receivePrepared processes that report at the coordinator.",
+          "decideCommit requires every prepared report; decideAbort is permitted while undecided. Participants consume the selected decision.",
+          "The Broken timeout action permits a Prepared participant to abort independently, violating its earlier promise."
+        ],
+        "assumptions": [
+          "Exactly two participants and one transaction by default. Independent release acceptance extends the same source to five participants with an explicit larger budget.",
+          "There are no failures, recovery logs, message loss or fairness assumptions. Every action is atomic and unassigned variables are framed."
+        ],
+        "scenarios": [
+          {
+            "name": "Safe",
+            "explanation": "Prepared participants wait for a coordinator decision."
+          },
+          {
+            "name": "Broken",
+            "explanation": "A prepared participant can timeout-abort even after the coordinator has committed."
+          }
+        ],
+        "properties": [
+          {
+            "name": "Consistent",
+            "explanation": "No participant pair is split between Committed and Aborted."
+          },
+          {
+            "name": "Factored",
+            "explanation": "The same consistency condition without the nested scan: no committed participant, or no aborted participant."
+          },
+          {
+            "name": "AllCommitted",
+            "explanation": "Find a useful execution where both participants commit. This is an existence check, not a termination guarantee."
+          },
+          {
+            "name": "Defined",
+            "explanation": "Always true; used only to enumerate and compare complete graphs with an independent oracle."
+          }
+        ],
+        "nonclaims": [
+          "No crash recovery, durable log implementation, application data atomicity or unconditional termination is proved.",
+          "Two-participant Safe has 56 states and 141 named edges; Broken has 81 and 268. A larger-scope cutoff is inconclusive."
+        ],
+        "references": [
+          {
+            "title": "Quint two-phase commit, adapted from Lamport",
+            "url": "https://github.com/quint-co/quint/blob/07d7a1a69c2093b5bc656caf3b5dfefa0d766cd0/examples/classic/distributed/TwoPhaseCommit/two_phase_commit.qnt",
+            "context": "Exact inspected upstream source; our translation adds the unsafe timeout control and positive queries."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed exhaustive search settles this selected question only for the admitted finite configurations and executions, with the selected assumptions. For an invariant or temporal check, holds means no admitted counterexample; for a find query, no match means the requested witness does not exist in that scope.",
+          "found": "Read the query kind before interpreting a witness: a find query supplies a positive example; a violated invariant supplies a finite bad execution; a violated temporal property supplies an admitted repeating execution. Inspect the configuration and each named action.",
+          "cutoff": "The work budget ran out before the selected question was settled. This is inconclusive: it does not mean the property holds or that a matching configuration or execution is impossible. Increase the budget or narrow the question."
+        }
+      }
+    },
+    {
+      "id": "workshop-claims",
+      "title": "Workshop claims",
+      "source": "examples/workshop-claims/workshop_claims.model",
+      "scenario": "SafeDesk",
+      "property": "OneVisitPerClaim",
+      "description": "Check single-use admission, session boundaries and eventual clearance.",
+      "guide": {
+        "purpose": "Separate the safety of admitting people from the progress of clearing stale claims.",
+        "state": [
+          "Two claim identities each have a slip that is unissued, waiting for a named session, used, or cancelled.",
+          "The desk remembers how many visits each claim admitted and whether an old claim was ever accepted."
+        ],
+        "actions": [
+          "Write a claim for the current session, then admit it if it is still waiting and belongs to the current session.",
+          "Starting the afternoon does not remove old claims. The desk may cancel each old claim separately."
+        ],
+        "assumptions": [
+          "The afternoon may start once. Admission and consumption happen in a single transition when enabled.",
+          "Only ScheduledCleanup assumes weak fairness. It applies separately to clearance of each claim and does not force admission."
+        ],
+        "scenarios": [
+          {
+            "name": "SafeDesk",
+            "explanation": "Require a current session and consume a claim at admission."
+          },
+          {
+            "name": "ReusableClaim",
+            "explanation": "Leave the claim waiting so an arrival can use it twice."
+          },
+          {
+            "name": "UncheckedSession",
+            "explanation": "Consume the claim but overlook its session."
+          },
+          {
+            "name": "ScheduledCleanup",
+            "explanation": "Keep admission safe and eventually cancel each continuously stale claim."
+          }
+        ],
+        "properties": [
+          {
+            "name": "OneVisitPerClaim",
+            "explanation": "A single claim never records a second visit."
+          },
+          {
+            "name": "NoOldAdmission",
+            "explanation": "A claim from the morning cannot admit a visitor during the afternoon."
+          },
+          {
+            "name": "OldClaimsClear",
+            "explanation": "Each stale claim eventually stops waiting. Without fairness the desk can stutter indefinitely."
+          },
+          {
+            "name": "BothAdmitted",
+            "explanation": "Find a finite execution with one admission for each claim."
+          },
+          {
+            "name": "BothOldClaimsCleared",
+            "explanation": "Find an execution that cancels both stale claims."
+          }
+        ],
+        "nonclaims": [
+          "The finite model has two claims and two sessions. It neither forces visitors to arrive nor specifies an implementation deadline."
+        ],
+        "references": [
+          {
+            "title": "Specifying Systems",
+            "url": "https://lamport.azurewebsites.net/tla/book.html",
+            "context": "Background on safety, liveness and fairness."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed exhaustive search settles this selected question only for the admitted finite configurations and executions, with the selected assumptions. For an invariant or temporal check, holds means no admitted counterexample; for a find query, no match means the requested witness does not exist in that scope.",
+          "found": "Read the query kind before interpreting a witness: a find query supplies a positive example; a violated invariant supplies a finite bad execution; a violated temporal property supplies an admitted repeating execution. Inspect the configuration and each named action.",
+          "cutoff": "The work budget ran out before the selected question was settled. This is inconclusive: it does not mean the property holds or that a matching configuration or execution is impossible. Increase the budget or narrow the question."
+        }
+      }
+    },
+    {
+      "id": "durable-inbox",
+      "title": "Durable request inbox",
+      "source": "examples/durable-inbox/durable_inbox.model",
+      "scenario": "Safe",
+      "property": "AtMostOnce",
+      "description": "Keep request effects and deduplication markers consistent across crash and retry.",
+      "guide": {
+        "purpose": "Ask whether repeated delivery after a receiver crash can apply one request twice, and whether an acknowledged effect can disappear. Separate committing from acknowledging to expose the lost-ACK window.",
+        "state": [
+          "Two request identities may be delivered repeatedly. inbox contains deduplication markers and effects contains stored application results.",
+          "pending records either an idle split write or the request awaiting its marker. phase tracks the running, down and restarted receiver. acknowledged and applications are persistent observers."
+        ],
+        "actions": [
+          "Safe commit atomically records effect and dedup marker. duplicate changes no effect; ACK is a separate action enabled after commitment.",
+          "Split apply and recordMarker are separate actions, permitting a crash between them. crash loses the selected policy's volatile data; recover restores availability.",
+          "submit makes an identity available for repeated delivery. Positive queries exercise a commit-before-ACK crash and useful duplicate processing after recovery."
+        ],
+        "assumptions": [
+          "Exactly two immutable request identities and at most one receiver crash. The sender may retry indefinitely through repeated enabled deliveries; there is no explicit queue.",
+          "Safe models an atomic storage transaction and durable inbox/effect state. A production implementation must justify those storage guarantees separately. No fairness or eventual-completion assumption is made."
+        ],
+        "scenarios": [
+          {
+            "name": "Safe",
+            "explanation": "Commit effect and marker together and retain both through crash."
+          },
+          {
+            "name": "Split",
+            "explanation": "Apply effect before recording marker; a crash can permit a second application."
+          },
+          {
+            "name": "Forgotten",
+            "explanation": "Lose volatile dedup markers while retaining effects; redelivery can apply again."
+          },
+          {
+            "name": "LostEffect",
+            "explanation": "Lose stored effects while retaining markers and acknowledged promises."
+          }
+        ],
+        "properties": [
+          {
+            "name": "AtMostOnce",
+            "explanation": "No independent application counter reaches Repeated."
+          },
+          {
+            "name": "AckedEffect",
+            "explanation": "Every acknowledged identity still has its stored effect, including after crash."
+          },
+          {
+            "name": "RecoveredBoth",
+            "explanation": "Find both identities acknowledged with stored effects and a duplicate processed after recovery."
+          },
+          {
+            "name": "CrashBeforeAck",
+            "explanation": "Find a down receiver with committed work but no ACK, exposing the important failure window."
+          },
+          {
+            "name": "Defined",
+            "explanation": "Always true; enumerate the complete tiny policy graph for independent oracle comparison."
+          }
+        ],
+        "nonclaims": [
+          "At-most-once safety is not exactly-once delivery or unconditional completion. Request payload changes, garbage collection, multiple crashes and nontransactional external effects are omitted.",
+          "Safe has 60 states and 176 named edges. Split/Forgotten admit five-action repeated effects; LostEffect admits a four-action acknowledged-effect loss."
+        ],
+        "references": [
+          {
+            "title": "Designing Data-Intensive Applications",
+            "url": "https://dataintensive.net/",
+            "context": "Locally inspected chapter 8, Exactly-Once Message Processing Revisited: record message identity and effects in one database transaction."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed exhaustive search settles this selected question only for the admitted finite configurations and executions, with the selected assumptions. For an invariant or temporal check, holds means no admitted counterexample; for a find query, no match means the requested witness does not exist in that scope.",
+          "found": "Read the query kind before interpreting a witness: a find query supplies a positive example; a violated invariant supplies a finite bad execution; a violated temporal property supplies an admitted repeating execution. Inspect the configuration and each named action.",
+          "cutoff": "The work budget ran out before the selected question was settled. This is inconclusive: it does not mean the property holds or that a matching configuration or execution is impossible. Increase the budget or narrow the question."
+        }
+      }
+    },
+    {
+      "id": "print-shop",
+      "title": "Print-shop recovery",
+      "source": "examples/print-shop/print_shop.model",
+      "scenario": "RoutineInspection",
+      "property": "Recovered",
+      "description": "Recover an unread order after a missed bell and a power cut.",
+      "guide": {
+        "purpose": "Find why a printer can skip an order, then compare policies that preserve its place and eventually catch up.",
+        "state": [
+          "The ledger contains up to two orders. Its bookmark and the set of completed jobs survive a power cut.",
+          "Pending bells are volatile. Two observer sets track orders whose bells vanished during an outage and were later printed during inspection."
+        ],
+        "actions": [
+          "Taking an order appends a page and rings a bell. Warmup makes the printer ready. A power cut clears bells and requires another warmup.",
+          "Read-through handles an unread job in ledger order. Inspection scans unread pages even if the last bell was lost."
+        ],
+        "assumptions": [
+          "There is one printer and at most one outage. Printing and updating the bookmark are atomic.",
+          "Weak fairness requires a continuously enabled action to run. ReadThrough assumes fairness for warmup and bell handling. RoutineInspection adds fairness for inspection."
+        ],
+        "scenarios": [
+          {
+            "name": "LateBookmark",
+            "explanation": "Saving the current page at the end of warmup can leave a new order behind the bookmark."
+          },
+          {
+            "name": "BellsOnly",
+            "explanation": "A bell handles its own job. Hearing the second bell first can advance past work on the first page."
+          },
+          {
+            "name": "ReadThrough",
+            "explanation": "A bell prompts scanning all unread pages. Bookmark safety holds, and an order with a lost final bell can still wait forever."
+          },
+          {
+            "name": "RoutineInspection",
+            "explanation": "An independent fair inspection eventually prints unread orders when the printer is ready."
+          }
+        ],
+        "properties": [
+          {
+            "name": "NoSkippedPage",
+            "explanation": "Every job behind the bookmark has been printed."
+          },
+          {
+            "name": "AllOrdersPrinted",
+            "explanation": "Every order in the ledger is eventually printed under the chosen fairness assumptions."
+          },
+          {
+            "name": "Recovered",
+            "explanation": "Find an order whose bell was lost during a power cut and that was later printed during inspection."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "An exhausted check covers only the finite model and its assumptions.",
+          "found": "For a violation, inspect the first action that skips an order or the repeating schedule that leaves it unread. For a recovery witness, follow the pending bell through the power cut, warmup and inspection.",
+          "cutoff": "The selected work limit ended the exploration before it could settle this query."
+        },
+        "nonclaims": [
+          "The model omits concurrent printers, partial writes and repeated outages."
+        ],
+        "references": [
+          {
+            "title": "Specifying Systems",
+            "url": "https://lamport.azurewebsites.net/tla/book.html",
+            "context": "Background on safety, liveness and fairness."
+          }
+        ]
+      }
+    },
+    {
+      "id": "photo-submission",
+      "title": "Photo submission order",
+      "source": "examples/photo-submission/photo_submission.model",
+      "scenario": "CaptureTimeCursor",
+      "property": "NoSubmittedPhotoBehindCursor",
+      "description": "Compare capture time and append position when an earlier photo uploads late.",
+      "guide": {
+        "purpose": "Find how a later submission can fall behind a saved capture-time cursor.",
+        "state": [
+          "Two photos have distinct capture times, and the evening photo arrives first.",
+          "The cursor saves either the most recent capture time read or the last append position read."
+        ],
+        "actions": [
+          "An upload appends one photo to the album.",
+          "An import reads the visible photos and advances the cursor in one step."
+        ],
+        "assumptions": [
+          "The morning photo always uploads after the evening photo.",
+          "The reader may import after either upload. No action is required to run promptly."
+        ],
+        "scenarios": [
+          {
+            "name": "CaptureTimeCursor",
+            "explanation": "The reader selects photos whose timestamps are later than the saved timestamp."
+          },
+          {
+            "name": "AppendPositionCursor",
+            "explanation": "The reader selects photos whose append positions are later than the saved position."
+          }
+        ],
+        "properties": [
+          {
+            "name": "NoSubmittedPhotoBehindCursor",
+            "explanation": "Every submitted photo behind the cursor must already have been imported."
+          },
+          {
+            "name": "AlbumComplete",
+            "explanation": "Find one schedule that imports both photos."
+          },
+          {
+            "name": "SplitImportComplete",
+            "explanation": "Require a complete album after the morning photo uploads after the first import."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A passing invariant covers every schedule in this two-photo model. An unreachable split means no schedule completes the album when the first import precedes the morning upload.",
+          "found": "For a violation, follow the first import and the late upload that falls behind its cursor. AlbumComplete can use one batch. SplitImportComplete requires a first import, the late upload, and a second import.",
+          "cutoff": "The work limit ended the check before it could determine an outcome."
+        },
+        "nonclaims": [
+          "The model omits crash recovery, duplicate uploads and timestamp ties."
+        ],
+        "references": [
+          {
+            "title": "Specifying Systems",
+            "url": "https://lamport.azurewebsites.net/tla/book.html",
+            "context": "Background on safety, reachability and finite-state specifications."
+          }
+        ]
+      }
+    },
+    {
+      "id": "library-enrollment",
+      "title": "Library bulletin enrollment",
+      "source": "examples/library-enrollment/library_enrollment.model",
+      "scenario": "MemberBookmark",
+      "property": "ReadWaitingAnnouncement",
+      "description": "Keep a new member’s announcements readable even when the member opens the bulletin later.",
+      "guide": {
+        "purpose": "Decide when a new member should save a bookmark and which bulletin it belongs to.",
+        "state": [
+          "The club bulletin has an earlier announcement and can post one more after enrollment.",
+          "The member can be visiting, enrolled and waiting, or reading. A saved page two from another bulletin is an initial assumption."
+        ],
+        "actions": [
+          "Enrollment records a bookmark. Opening the bulletin can happen before or after the next post.",
+          "Reading the new announcement saves its page as read."
+        ],
+        "assumptions": [
+          "One member enrolls after the earlier post and owes announcements posted after enrollment.",
+          "Reading and saving the bookmark are atomic. The model makes no assumption about when the member opens the bulletin."
+        ],
+        "scenarios": [
+          {
+            "name": "MemberBookmark",
+            "explanation": "Start at the club’s page on enrollment and preserve that bookmark when opening."
+          },
+          {
+            "name": "ForeignBookmark",
+            "explanation": "Copy a page number saved in another bulletin, advancing past an announcement before it exists."
+          },
+          {
+            "name": "SnapshotOnOpen",
+            "explanation": "Start within the club’s bulletin but advance to its latest page when the member opens it."
+          }
+        ],
+        "properties": [
+          {
+            "name": "BookmarkWithinBulletin",
+            "explanation": "A bookmark cannot point past the latest posted page."
+          },
+          {
+            "name": "NoOwedAnnouncementSkipped",
+            "explanation": "The bookmark cannot skip a post-enrollment announcement that the member has not read."
+          },
+          {
+            "name": "ReadWaitingAnnouncement",
+            "explanation": "Find a post after enrollment but before opening, then read it."
+          },
+          {
+            "name": "ReadAfterOpening",
+            "explanation": "Find a schedule where the member opens before the new post and succeeds."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A passing invariant covers the schedules permitted by this two-announcement model.",
+          "found": "For a violation, find the first bookmark advance that overshoots the bulletin or skips the owed post. For a successful reading, compare whether the post came before or after opening.",
+          "cutoff": "The work limit ended the check before it could determine an outcome."
+        },
+        "nonclaims": [
+          "The model omits multiple members, multiple post-enrollment announcements, and repeated opening or closing."
+        ],
+        "references": [
+          {
+            "title": "Specifying Systems",
+            "url": "https://lamport.azurewebsites.net/tla/book.html",
+            "context": "Background on safety and modeling actions with state."
+          }
+        ]
+      }
+    }
+  ]
+}

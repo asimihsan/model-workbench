@@ -1,0 +1,109 @@
+# Task guides
+
+## Search configurations before executions
+
+Leave a finite constant unbound and declare `find instance`. Save a selected result with `--instance-out PATH`, then use `--instance PATH` for another compatible property. Structural generation defaults to `auto`; `generic` forces ordinal traversal, and `structured` requires an eligible constraint-aware plan.
+
+## Compare execution strategies
+
+`--execution auto` constructs certified unique successors and initial states directly. `--execution enumerate` retains the original valuation enumerator. This choice is independent of structural generation and representative coverage. Replay always validates the original predicates.
+
+## Find a finite failure
+
+Use `--trace PATH` on an invariant or reachability query. The checker preserves an existing destination file. Replay with `model-workbench replay MODEL TRACE` against the exact source bytes.
+
+## Draw a witness as a sequence diagram
+
+Add `--mermaid PATH` to `check` or `replay` to write the witness as a Mermaid `sequenceDiagram`. Each step is a numbered message, followed by a note with what changed. A lasso's repeating part sits in a `loop` block, with a note where its obligation starts. A finite counterexample's last step is shaded and marked where the property breaks. A query without a witness writes nothing and says so on stderr.
+
+The language does not say who takes a step, so by default every action is drawn from `Environment` to the model. A diagram style puts the model into words for a reader who has not seen it. Keep one as JSON beside the model; every field is optional:
+
+```json
+{
+  "participants": ["Sender", "Network", "Receiver"],
+  "actions": {
+    "start": {"from": "Sender", "to": "Network", "label": "sends the request"},
+    "dropAck": {"from": "Network", "to": "Network", "label": "loses the ack"},
+    "receiveRequest": {"from": "Network", "to": "Receiver", "label": "delivers a request"}
+  },
+  "variables": {"effect": "applied"},
+  "values": {"Repeated": "twice or more"},
+  "scenarios": {"Broken": "the receiver does not deduplicate"},
+  "properties": {"AtMostOnce": "the request is applied at most once"}
+}
+```
+
+`label` replaces `{name}` with the argument `name`. `variables` chooses which changes the notes show, and under what words; with none listed, every change is shown. `values` names atoms. `scenarios` and `properties` explain the selection at the top and where the property breaks.
+
+```sh
+model-workbench check examples/retry-ack/retry_ack.model --scenario Broken --property AtMostOnce \
+  --mermaid broken.mmd --diagram-style retry.style.json \
+  --caption "Without deduplication a lost ack makes the retry apply twice"
+```
+
+`--lane ACTION=FROM:TO` overrides one action's participants without a style file, once per action, and a participant name cannot contain `:`. Style or lane actions that no step of the witness takes are reported on stderr, as are style variables the model does not have, which catches a misspelt name. A `{name}` in a label that no argument matches is left as written. Without a style, the default diagram omits the scenario's bindings; `--diagram-detail full` shows them, with the whole initial state and every change, for debugging.
+
+The diagram depends only on the witness, the selection, the configuration and these options, so it can be checked in and compared. A diagram is a view, not an artifact: it carries no source digest and cannot be replayed. Like `--trace`, the command keeps an existing file and then exits with status 2, after printing its report. Render with any Mermaid renderer, such as mermaid-cli's `mmdc -i broken.mmd -o broken.svg`.
+
+## Model "no value, or a value" with a payload enum
+
+Write the shape once, and let `match` read the payload only where it exists:
+
+```text
+enum Bookmark { Blank, Saved(Page) }
+var mark: Bookmark
+
+fn behindMark(): Set<Job> = match mark {
+  Blank => {},
+  Saved(p) => if p == Cover then {} else if p == One then {Poster} else {Poster, Map}
+}
+```
+
+The Print Shop keeps a page only in the `Saved` variant. Every `match` must handle all variants.
+
+## Compare policies as differences from a baseline
+
+Declare shared bindings in a baseline scenario. Then override the setting a new policy changes:
+
+```text
+scenario RoutineInspection extends ReadThrough {
+  bind inspectLedger = true
+  assume weak_fair(inspect())
+}
+```
+
+The bound value replaces the inherited one. Fairness assumptions accumulate, so this variant keeps the warmup and bell assumptions and adds fair inspection.
+
+## Record the result each query should reach
+
+Write the expected verdict after each query so the model doubles as a regression suite:
+
+```text
+check NoSkippedPage in LateBookmark expect violation
+check NoSkippedPage in RoutineInspection expect holds
+find reachable Recovered in RoutineInspection expect found
+```
+
+Run every query and save the witnesses:
+
+```sh
+target/release/model-workbench check examples/print-shop/print_shop.model --all --trace-dir witnesses
+```
+
+The command exits 0 when every query meets its expectation. It exits 1 for a mismatch, 2 for an error and 3 for a cutoff. Replay a saved witness with `replay MODEL witnesses/SCENARIO-PROPERTY.trace.json`. An expected violation passes the check. The [reference](reference.md#expected-outcomes) lists the verdict words.
+
+## Check progress
+
+The temporal fragment is `always(P implies eventually(Q))`, optionally universally quantified. Weak and strong fairness apply to named bound actions. Temporal checks require fixed constants or an explicitly pinned configuration.
+
+## Use representative coverage honestly
+
+Structural queries may request `--canonical-keys name,version` where symmetry is certified. Counts describe representatives actually visited. Generated behavioral checks retain labeled coverage. A saved representative can be checked as one concrete configuration.
+
+## Increase a budget deliberately
+
+`--work-limit N` changes the semantic work cap, not the finite model. A cutoff is incomplete exploration. For the quorum example, finding a design available after every single-acceptor failure requires an explicit 20-million budget; the example's default query stays within the usual five-million limit.
+
+## Work in the browser
+
+Run explicitly. Changing any run input marks old results stale and cancels active work. A retained pin stays visibly incompatible after a source edit until you replace or unpin it. Cancel and watchdog failure are transport statuses; they are not checker cutoffs. Import/export uses local files and exact artifact bytes.

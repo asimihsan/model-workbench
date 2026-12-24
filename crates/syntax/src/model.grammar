@@ -1,0 +1,105 @@
+model -> "model" id "{" declarations "}"
+declarations ->
+declarations -> declaration declarations
+declaration -> "sig" id
+declaration -> "enum" id "{" variants "}"
+declaration -> "record" id "{" record_fields "}"
+declaration -> "const" id ":" type
+declaration -> "var" id ":" type
+declaration -> "fn" id "(" parameters ")" ":" type "=" expr
+declaration -> property id "=" expr
+declaration -> "init" "{" expr "}"
+declaration -> "action" id "(" parameters ")" "when" expr "{" writes "}"
+declaration -> "action" id "(" parameters ")" "where" "{" expr "}"
+declaration -> "scenario" id parent "{" directives "}"
+declaration -> "find" find_kind id "in" id expectation
+declaration -> "check" id "in" id expectation
+property -> "predicate"
+property -> "fact"
+property -> "invariant"
+property -> "temporal"
+find_kind -> "instance"
+find_kind -> "reachable"
+parent ->
+parent -> "extends" id
+expectation ->
+expectation -> "expect" id
+variants -> variant
+variants -> variant "," variants
+variant -> id
+variant -> id "(" field_types ")"
+field_types -> type
+field_types -> type "," field_types
+names -> id
+names -> id "," names
+record_fields -> id ":" type
+record_fields -> id ":" type record_fields
+fields -> id ":" type
+fields -> id ":" type "," fields
+parameters ->
+parameters -> fields
+type -> id
+type -> id "<" type_args ">"
+type_args -> type_arg
+type_args -> type_arg "," type_args
+type_arg -> type
+type_arg -> number
+writes -> id ":=" expr
+writes -> id ":=" expr writes
+directives ->
+directives -> directive directives
+directive -> "scope" id "=" "{" names "}"
+directive -> "scope" id "=" "exactly" number
+directive -> "bind" id "=" expr
+directive -> "assume" expr
+expr -> implies
+expr -> quantifier id "in" expr ":" expr
+expr -> "if" expr "then" expr "else" expr
+quantifier -> "all"
+quantifier -> "any"
+quantifier -> "map"
+implies -> disjunction
+implies -> disjunction "implies" expr
+disjunction -> conjunction
+disjunction -> disjunction "or" conjunction
+conjunction -> comparison
+conjunction -> conjunction "and" comparison
+comparison -> union
+comparison -> union comparison_op union
+comparison -> union "is" id
+comparison_op -> "=="
+comparison_op -> "!="
+comparison_op -> "<"
+comparison_op -> "in"
+union -> prefix
+union -> union "union" prefix
+prefix -> postfix
+prefix -> "not" prefix
+postfix -> atom
+postfix -> postfix "(" arguments ")"
+postfix -> postfix "[" expr "]"
+postfix -> postfix "." id
+atom -> id
+atom -> "reachable"
+atom -> id "'"
+atom -> id "{" entries "}"
+atom -> number
+atom -> "false"
+atom -> "true"
+atom -> "(" expr ")"
+atom -> "(" expr "," expressions ")"
+atom -> "[" arguments "]"
+atom -> "{" arguments "}"
+atom -> "{" entries "}"
+atom -> "{" id "in" expr "|" expr "}"
+atom -> "match" expr "{" arms "}"
+arms -> arm
+arms -> arm "," arms
+arm -> id "=>" expr
+arm -> id "(" names ")" "=>" expr
+arguments ->
+arguments -> expressions
+expressions -> expr
+expressions -> expr "," expressions
+entries -> id ":" expr
+entries -> id ":" expr "," entries

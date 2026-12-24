@@ -1,0 +1,70 @@
+model Rollback {
+  sig Device
+  enum MessageId { Upgrade, RollbackCommand }
+  enum Release { V1, V2 }
+  enum DeliveryOrder { Fifo, Reorderable }
+
+  record Message {
+    to: Device
+    release: Release
+  }
+
+  const target: Device
+  const order: DeliveryOrder
+
+  var published: Set<MessageId>
+  var pending: Seq<MessageId, 2>
+  var intent: TotalMap<Device, Release>
+  var running: TotalMap<Device, Release>
+
+  fn payload(id: MessageId): Message =
+    Message { to: target, release: if id == Upgrade then V2 else V1 }
+
+  fn deliverable(queue: Seq<MessageId, 2>, id: MessageId): Bool =
+    if queue == [] then false
+    else if order == Fifo then head(queue) == id
+    else contains(queue, id)
+
+  init {
+    published == {} and pending == []
+    and intent == (map d in Device: V1)
+    and running == (map d in Device: V1)
+  }
+
+  // The operator publishes an upgrade followed by a rollback, once each.
+  action publish(id: MessageId) when
+    not (id in published) and (id == Upgrade or Upgrade in published)
+    and length(pending) < 2
+  {
+    published := published union {id}
+    pending := append(pending, id)
+    intent := put(intent, payload(id).to, payload(id).release)
+  }
+
+  // Applying a command and removing it from the channel form one atomic step.
+  action deliver(id: MessageId) when deliverable(pending, id) {
+    pending := removeFirst(pending, id)
+    running := put(running, payload(id).to, payload(id).release)
+  }
+
+  // Completion is reachable. With stuttering, it can also be postponed indefinitely.
+  predicate Quiescent = published == {Upgrade, RollbackCommand} and pending == []
+  invariant ConvergedWhenQuiescent = Quiescent implies running == intent
+
+  scenario fifo {
+    scope Device = {bus}
+    bind target = bus
+    bind order = Fifo
+  }
+
+  scenario reorderable {
+    scope Device = {bus}
+    bind target = bus
+    bind order = Reorderable
+  }
+
+  find reachable Quiescent in fifo
+  find reachable Quiescent in reorderable
+  check ConvergedWhenQuiescent in fifo
+  check ConvergedWhenQuiescent in reorderable
+}

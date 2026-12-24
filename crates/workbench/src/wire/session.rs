@@ -1,0 +1,75 @@
+//! Single-entry exact-source cache. Query results and mutable search state are never cached.
+use crate::{Diagnostic, Document};
+
+/// A bounded gateway session for repeated queries against one source document.
+///
+/// Exact UTF-8 bytes determine reuse, including whitespace and line endings.
+/// A source change evicts the previous entry before preparing the replacement;
+/// invalid sources therefore cannot retain a second document or stale identity.
+#[derive(Default)]
+pub struct Session {
+    pub(super) storage: crate::StorageMode,
+    prepared: Option<(String, Document)>,
+}
+
+impl Session {
+    pub fn with_storage(storage: crate::StorageMode) -> Self {
+        Self {
+            storage,
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn document(&mut self, source: &str) -> Result<&Document, Diagnostic> {
+        if !self
+            .prepared
+            .as_ref()
+            .is_some_and(|(text, _)| text == source)
+        {
+            self.prepared = None;
+            let document = crate::prepare(source)?;
+            self.prepared = Some((source.to_owned(), document));
+        }
+        Ok(&self.prepared.as_ref().expect("prepared source present").1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const SOURCE: &str = include_str!("../../../../examples/fair-lock/fair_lock.model");
+
+    #[test]
+    fn exact_source_reuse_and_eviction_preserve_stateless_responses() {
+        let mut session = Session::default();
+        let first = session.document(SOURCE).unwrap() as *const Document;
+        assert_eq!(first, session.document(SOURCE).unwrap() as *const Document);
+        for source in [SOURCE.to_owned(), SOURCE.replace('\n', "\r\n")] {
+            for operation in ["describe", "check"] {
+                let request = if operation == "describe" {
+                    json!({"operation": operation, "source": source})
+                } else {
+                    json!({"operation": operation, "source": source,
+                        "scenario": "Strong", "property": "MutualExclusion"})
+                }
+                .to_string();
+                assert_eq!(
+                    session.execute_json(&request),
+                    super::super::execute_json(&request)
+                );
+            }
+            assert_eq!(session.prepared.as_ref().unwrap().0, source);
+        }
+        assert!(session.document("model invalid {").is_err());
+        assert!(session.prepared.is_none());
+        assert!(
+            session
+                .document(&" ".repeat(crate::SOURCE_BYTE_LIMIT + 1))
+                .is_err()
+        );
+        assert!(session.prepared.is_none());
+        assert!(session.document(SOURCE).is_ok());
+    }
+}

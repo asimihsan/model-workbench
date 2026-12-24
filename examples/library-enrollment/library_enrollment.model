@@ -1,0 +1,74 @@
+// A new club member only needs announcements posted after enrollment.
+// The member may enroll before opening the club bulletin.
+model LibraryEnrollment {
+  enum Page { Empty, Earlier, Current }
+  enum Membership { Visitor, Waiting, ReaderOpen }
+
+  const reuseOtherBookmark: Bool
+  const skipWaitingPosts: Bool
+  var newest: Page
+  var bookmark: Page
+  var membership: Membership
+  var readCurrent: Bool
+  var postedDuringWait: Bool
+
+  init {
+    newest == Empty and bookmark == Empty and membership == Visitor
+    and not readCurrent and not postedDuringWait
+  }
+
+  action postEarlier() when newest == Empty and membership == Visitor {
+    newest := Earlier
+  }
+
+  // Another bulletin already advanced to page two. Its bookmark is only
+  // valid on that bulletin. On this bulletin, enrollment starts at page one.
+  action enroll() when newest == Earlier and membership == Visitor {
+    membership := Waiting
+    bookmark := if reuseOtherBookmark then Current else Earlier
+  }
+
+  action postCurrent() when membership != Visitor and newest == Earlier {
+    newest := Current
+    postedDuringWait := membership == Waiting
+  }
+
+  action openBulletin() when membership == Waiting {
+    membership := ReaderOpen
+    bookmark := if skipWaitingPosts then newest else bookmark
+  }
+
+  action readAnnouncement() when membership == ReaderOpen and newest == Current and bookmark == Earlier {
+    readCurrent := true
+    bookmark := Current
+  }
+
+  invariant BookmarkWithinBulletin = bookmark != Current or newest == Current
+  invariant NoOwedAnnouncementSkipped =
+    newest != Current or bookmark != Current or readCurrent
+  predicate ReadWaitingAnnouncement = postedDuringWait and readCurrent
+  predicate ReadAfterOpening = not postedDuringWait and readCurrent
+
+  scenario MemberBookmark {
+    bind reuseOtherBookmark = false
+    bind skipWaitingPosts = false
+  }
+
+  scenario ForeignBookmark extends MemberBookmark {
+    bind reuseOtherBookmark = true
+  }
+
+  scenario SnapshotOnOpen extends MemberBookmark {
+    bind skipWaitingPosts = true
+  }
+
+  check BookmarkWithinBulletin in ForeignBookmark expect violation
+  check NoOwedAnnouncementSkipped in ForeignBookmark expect violation
+  check BookmarkWithinBulletin in SnapshotOnOpen expect holds
+  check NoOwedAnnouncementSkipped in SnapshotOnOpen expect violation
+  check BookmarkWithinBulletin in MemberBookmark expect holds
+  check NoOwedAnnouncementSkipped in MemberBookmark expect holds
+  find reachable ReadWaitingAnnouncement in MemberBookmark expect found
+  find reachable ReadAfterOpening in SnapshotOnOpen expect found
+  find reachable ReadAfterOpening in MemberBookmark expect found
+}

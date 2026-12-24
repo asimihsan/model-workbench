@@ -1,0 +1,382 @@
+//! Browser coordinator: one real engine Worker and immutable request snapshots.
+mod files;
+mod messages;
+pub use files::{FileKind, load_example, open_file};
+use messages::receive;
+
+use crate::{
+    bridge,
+    state::{AppState, Description, Inputs, WorkerRequest, WorkerResponse},
+};
+use leptos::prelude::*;
+use std::cell::RefCell;
+use wasm_bindgen::{JsCast, prelude::*};
+use web_sys::{ErrorEvent, MessageEvent, Worker, WorkerOptions, WorkerType};
+
+thread_local! { static RUNTIME: RefCell<Option<Runtime>> = const { RefCell::new(None) }; }
+
+struct Timer {
+    id: i32,
+    _callback: Closure<dyn FnMut()>,
+}
+impl Timer {
+    fn new(delay: i32, action: impl FnMut() + 'static) -> Result<Self, String> {
+        let callback = Closure::wrap(Box::new(action) as Box<dyn FnMut()>);
+        let id = web_sys::window()
+            .ok_or("Browser window is unavailable")?
+            .set_timeout_with_callback_and_timeout_and_arguments_0(
+                callback.as_ref().unchecked_ref(),
+                delay,
+            )
+            .map_err(js_error)?;
+        Ok(Self {
+            id,
+            _callback: callback,
+        })
+    }
+}
+impl Drop for Timer {
+    fn drop(&mut self) {
+        if let Some(window) = web_sys::window() {
+            window.clear_timeout_with_handle(self.id);
+        }
+    }
+}
+struct Pending {
+    id: String,
+    revision: u64,
+    inputs: Inputs,
+    operation: String,
+}
+struct Runtime {
+    state: RwSignal<AppState>,
+    worker: Option<Worker>,
+    _message: Option<Closure<dyn FnMut(MessageEvent)>>,
+    _error: Option<Closure<dyn FnMut(ErrorEvent)>>,
+    pending: Option<Pending>,
+    next_id: u64,
+    watchdog: Option<Timer>,
+    debounce: Option<Timer>,
+    editor: Option<u32>,
+    _edit: Option<Closure<dyn FnMut(String)>>,
+    _run: Option<Closure<dyn FnMut()>>,
+}
+
+fn with(action: impl FnOnce(&mut Runtime)) {
+    RUNTIME.with(|cell| {
+        if let Some(runtime) = cell.borrow_mut().as_mut() {
+            action(runtime);
+        }
+    });
+}
+pub fn install(state: RwSignal<AppState>) {
+    RUNTIME.with(|cell| {
+        *cell.borrow_mut() = Some(Runtime {
+            state,
+            worker: None,
+            _message: None,
+            _error: None,
+            pending: None,
+            next_id: 0,
+            watchdog: None,
+            debounce: None,
+            editor: None,
+            _edit: None,
+            _run: None,
+        })
+    });
+    files::load_catalog();
+}
+pub fn dispose() {
+    with(|runtime| {
+        runtime.stop_worker();
+        runtime.debounce.take();
+        if let Some(editor) = runtime.editor.take() {
+            let _ = bridge::destroy(editor);
+        }
+    });
+    RUNTIME.with(|cell| *cell.borrow_mut() = None);
+}
+pub fn mount_editor(host: &web_sys::Element) {
+    with(|runtime| {
+        if runtime.editor.is_some() {
+            return;
+        }
+        let edit = Closure::wrap(Box::new(edit_source) as Box<dyn FnMut(String)>);
+        let run = Closure::wrap(Box::new(|| run_operation("check")) as Box<dyn FnMut()>);
+        let source = runtime.state.get_untracked().inputs.source;
+        runtime.editor = bridge::mount(
+            host,
+            &source,
+            edit.as_ref().unchecked_ref(),
+            run.as_ref().unchecked_ref(),
+        )
+        .map_err(|error| {
+            runtime.fail(&format!(
+                "Editor initialization failed: {}",
+                js_error(error)
+            ))
+        })
+        .ok();
+        runtime._edit = Some(edit);
+        runtime._run = Some(run);
+    });
+}
+pub fn edit_source(source: String) {
+    change_input(
+        move |state| {
+            state.inputs.source = source;
+            state.example_id.clear();
+        },
+        true,
+    );
+}
+pub fn change_input(change: impl FnOnce(&mut AppState), source_changed: bool) {
+    with(|runtime| {
+        runtime.stop_worker();
+        runtime.state.update(|state| {
+            state.invalidate();
+            change(state);
+            if source_changed {
+                state.description = None;
+            }
+        });
+        if let Some(editor) = runtime.editor
+            && let Err(error) = bridge::clear_diagnostics(editor)
+        {
+            runtime.fail(&format!("Editor diagnostics failed: {}", js_error(error)));
+            return;
+        }
+        if runtime.state.get_untracked().description.is_none() {
+            runtime.debounce.take();
+            runtime.debounce = Timer::new(500, refresh_choices).ok();
+        }
+    });
+}
+pub fn refresh_choices() {
+    run_operation("describe");
+}
+pub fn run_operation(operation: &str) {
+    with(|runtime| {
+        runtime.debounce.take();
+        if operation == "replay" {
+            let state = runtime.state.get_untracked();
+            if let Some(text) = state.evidence("trace") {
+                runtime.state.update(|state| {
+                    state.inputs.trace = Some(crate::state::Artifact {
+                        text: text.into(),
+                        source_at_load: state.inputs.source.clone(),
+                    });
+                    state.invalidate();
+                });
+            }
+        }
+        let state = runtime.state.get_untracked();
+        if let Err(message) = state
+            .inputs
+            .request(operation, state.evidence("trace").as_deref())
+        {
+            runtime.stop_worker();
+            runtime.state.update(|state| {
+                state.busy = false;
+                state.status = format!("Input error: {message}");
+            });
+            return;
+        }
+        if let Err(message) = runtime.send(operation) {
+            runtime.fail(&message);
+        }
+    });
+}
+pub fn cancel() {
+    with(|runtime| {
+        runtime.stop_worker();
+        runtime.debounce.take();
+        runtime.state.update(|state| {
+            state.invalidate();
+            state.status =
+                "Cancelled. The worker was stopped; no semantic verdict was produced.".into();
+        });
+    });
+}
+pub fn use_configuration() {
+    let mut artifact = None;
+    with(|runtime| {
+        let state = runtime.state.get_untracked();
+        artifact = state
+            .evidence("instance_artifact")
+            .map(|text| crate::state::Artifact {
+                text: text.into(),
+                source_at_load: state.inputs.source,
+            });
+    });
+    if let Some(artifact) = artifact {
+        change_input(move |state| state.inputs.pin = Some(artifact), false);
+    }
+}
+pub fn clear_pin() {
+    change_input(|state| state.inputs.pin = None, false);
+}
+pub fn download(kind: &str) {
+    with(|runtime| {
+        let state = runtime.state.get_untracked();
+        let model = state
+            .description
+            .as_ref()
+            .map(|d| d.model.as_str())
+            .unwrap_or("model");
+        let content = match kind {
+            "source" => Some(state.inputs.source.clone()),
+            "configuration" => state.evidence("instance_artifact"),
+            _ => state.evidence("trace").or_else(|| {
+                state
+                    .inputs
+                    .trace
+                    .as_ref()
+                    .filter(|trace| trace.source_at_load == state.inputs.source)
+                    .map(|trace| trace.text.as_ref().clone())
+            }),
+        };
+        if let Some(content) = content {
+            let name = match kind {
+                "source" => format!("{model}.model"),
+                "configuration" => format!("{model}.instance.json"),
+                _ => format!("{model}.trace.json"),
+            };
+            if let Err(error) = bridge::download(&name, &content) {
+                runtime.fail(&format!("Download failed: {}", js_error(error)));
+            }
+        }
+    });
+}
+pub fn select_step(step: usize) {
+    with(|runtime| runtime.state.update(|state| state.selected_step = step));
+}
+
+impl Runtime {
+    fn stop_worker(&mut self) {
+        self.watchdog.take();
+        self.pending.take();
+        if let Some(worker) = self.worker.take() {
+            worker.set_onmessage(None);
+            worker.set_onerror(None);
+            worker.terminate();
+        }
+        self._message.take();
+        self._error.take();
+    }
+    fn start_worker(&mut self) -> Result<(), String> {
+        if self.worker.is_some() {
+            return Ok(());
+        }
+        let options = WorkerOptions::new();
+        options.set_type(WorkerType::Module);
+        let worker =
+            Worker::new_with_options("./pkg/engine-worker.js", &options).map_err(js_error)?;
+        let message = Closure::wrap(Box::new(|event: MessageEvent| {
+            if let Some(text) = event.data().as_string() {
+                receive(&text);
+            } else {
+                with(|runtime| runtime.fail("The worker returned an invalid message."));
+            }
+        }) as Box<dyn FnMut(MessageEvent)>);
+        let error = Closure::wrap(Box::new(|event: ErrorEvent| {
+            event.prevent_default();
+            with(|runtime| runtime.fail(&format!("Worker crashed: {}", event.message())));
+        }) as Box<dyn FnMut(ErrorEvent)>);
+        worker.set_onmessage(Some(message.as_ref().unchecked_ref()));
+        worker.set_onerror(Some(error.as_ref().unchecked_ref()));
+        self.worker = Some(worker);
+        self._message = Some(message);
+        self._error = Some(error);
+        Ok(())
+    }
+    fn send(&mut self, operation: &str) -> Result<(), String> {
+        if self.pending.is_some() {
+            self.stop_worker();
+        }
+        let snapshot = self.state.get_untracked();
+        let trace = snapshot.evidence("trace");
+        let request = snapshot.inputs.request(operation, trace.as_deref())?;
+        self.start_worker()?;
+        self.next_id = self
+            .next_id
+            .checked_add(1)
+            .ok_or("Request counter exhausted. Reload the page.")?;
+        let id = self.next_id.to_string();
+        let envelope = WorkerRequest {
+            id: id.clone(),
+            revision: snapshot.revision.to_string(),
+            request: request.to_string(),
+        };
+        self.pending = Some(Pending {
+            id: id.clone(),
+            revision: snapshot.revision,
+            inputs: snapshot.inputs,
+            operation: operation.into(),
+        });
+        self.state.update(|state| {
+            state.busy = true;
+            if operation != "describe" {
+                state.response = None;
+                state.response_revision = None;
+            }
+            state.status = match operation {
+                "describe" => "Reading model declarations…",
+                "replay" => "Replaying trace…",
+                _ => "Running check…",
+            }
+            .into();
+        });
+        self.worker
+            .as_ref()
+            .ok_or("Worker unavailable")?
+            .post_message(&JsValue::from_str(
+                &serde_json::to_string(&envelope).map_err(|e| e.to_string())?,
+            ))
+            .map_err(js_error)?;
+        self.watchdog = Some(Timer::new(30_000, move || {
+            with(|runtime| {
+                if runtime
+                    .pending
+                    .as_ref()
+                    .is_some_and(|pending| pending.id == id)
+                {
+                    runtime.stop_worker();
+                    runtime.state.update(|state| { state.busy = false; state.status = "Worker timed out after 30 seconds. This is a transport timeout, not a semantic cutoff. Lower the work limit or retry.".into(); });
+                }
+            });
+        })?);
+        Ok(())
+    }
+    fn fail(&mut self, message: &str) {
+        self.stop_worker();
+        self.state.update(|state| {
+            state.busy = false;
+            state.status = format!("Transport error: {message}");
+        });
+    }
+}
+fn js_error(error: JsValue) -> String {
+    error.as_string().unwrap_or_else(|| format!("{error:?}"))
+}
+
+fn current_revision(revision: u64) -> bool {
+    let mut current = false;
+    with(|runtime| current = runtime.state.get_untracked().revision == revision);
+    current
+}
+fn begin_load() -> u64 {
+    let mut revision = 0;
+    with(|runtime| {
+        runtime.stop_worker();
+        runtime.debounce.take();
+        runtime.state.update(|state| {
+            state.invalidate();
+            state.busy = true;
+            state.status = "Reading local input…".into();
+        });
+        revision = runtime.state.get_untracked().revision;
+    });
+    revision
+}

@@ -1,0 +1,37 @@
+model FlexibleQuorums {
+  enum Acceptor { A, B, C, D }
+  enum Quorum { P1a, P1b, P2a, P2b }
+  const members: Rel<Quorum, Acceptor>
+  const requireCross: Bool
+
+  fn phaseOne(q: Quorum): Bool = q == P1a or q == P1b
+  fn intersects(q: Quorum, r: Quorum): Bool =
+    any a in Acceptor: (q, a) in members and (r, a) in members
+  fn different(q: Quorum, r: Quorum): Bool =
+    any a in Acceptor: ((q, a) in members) != ((r, a) in members)
+  fn survives(q: Quorum, failed: Acceptor): Bool = not ((q, failed) in members)
+
+  fact Nonempty = all q in Quorum: any a in Acceptor: (q, a) in members
+  fact DistinctWithinPhase = different(P1a, P1b) and different(P2a, P2b)
+  predicate CrossPhase =
+    all q in Quorum: all r in Quorum:
+      (phaseOne(q) and not phaseOne(r)) implies intersects(q, r)
+  fact Admitted = requireCross implies CrossPhase
+  predicate SamePhaseDisjoint =
+    not intersects(P1a, P1b) or not intersects(P2a, P2b)
+  predicate BadCrossPhase = not CrossPhase
+  predicate SingleFailureAvailable =
+    all failed in Acceptor:
+      (survives(P1a, failed) or survives(P1b, failed))
+      and (survives(P2a, failed) or survives(P2b, failed))
+  predicate NoDesign = false
+
+  scenario Permissive { bind requireCross = false }
+  scenario Safe { bind requireCross = true }
+  find instance BadCrossPhase in Permissive
+  find instance SamePhaseDisjoint in Safe
+  find instance SingleFailureAvailable in Safe
+  find instance BadCrossPhase in Safe
+  find instance NoDesign in Permissive
+  find instance NoDesign in Safe
+}

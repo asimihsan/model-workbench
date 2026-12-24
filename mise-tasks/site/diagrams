@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Regenerate the checked teaching diagrams with SheepText"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+exec uv run --locked python scripts/render_diagrams.py "$@"

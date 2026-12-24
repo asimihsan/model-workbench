@@ -1,0 +1,347 @@
+mod temporal;
+
+use std::io::{self, Write};
+
+use model_workbench_core as core;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::bindings::{charge_decode, decode};
+use crate::elaborate::{SelectedQuery, Selection, elaborate_with_storage};
+use crate::report::selection;
+use crate::{
+    Binding, CheckReport, Diagnostic, DiagnosticKind, Document, Instance, ReplayReport, Witness,
+};
+
+pub const TRACE_BYTE_LIMIT: usize = 16 * 1024 * 1024;
+const FINITE_VERSION: u32 = 1;
+const TEMPORAL_VERSION: u32 = 2;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Envelope<T> {
+    version: u32,
+    sha256: String,
+    payload: T,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Trace {
+    source_sha256: String,
+    model: String,
+    scenario: String,
+    property: String,
+    bindings: Vec<Binding>,
+    witness: Witness,
+}
+
+#[derive(Serialize)]
+struct Payload<'a> {
+    source_sha256: &'a str,
+    model: &'a str,
+    scenario: &'a str,
+    property: &'a str,
+    bindings: &'a [Binding],
+    witness: &'a Witness,
+}
+
+impl Trace {
+    fn payload(&self) -> Payload<'_> {
+        Payload {
+            source_sha256: &self.source_sha256,
+            model: &self.model,
+            scenario: &self.scenario,
+            property: &self.property,
+            bindings: &self.bindings,
+            witness: &self.witness,
+        }
+    }
+}
+
+/// Encode a check witness in the deterministic Workbench trace format.
+pub fn encode_trace(report: &CheckReport) -> Result<Vec<u8>, Diagnostic> {
+    let witness = report.witness.as_ref().ok_or_else(|| {
+        Diagnostic::new(DiagnosticKind::Input, "check produced no witness to encode")
+    })?;
+    let instance = report
+        .instance
+        .as_ref()
+        .ok_or_else(|| Diagnostic::new(DiagnosticKind::Input, "check witness has no instance"))?;
+    let payload = Payload {
+        source_sha256: &report.source_sha256,
+        model: &report.selection.model,
+        scenario: &report.selection.scenario,
+        property: &report.selection.property,
+        bindings: &instance.bindings,
+        witness,
+    };
+    if let Some(lasso) = &report.lasso {
+        encode(
+            TEMPORAL_VERSION,
+            temporal::TemporalPayload {
+                base: payload,
+                lasso,
+            },
+        )
+    } else {
+        encode(FINITE_VERSION, payload)
+    }
+}
+
+fn encode(version: u32, payload: impl Serialize) -> Result<Vec<u8>, Diagnostic> {
+    let envelope = Envelope {
+        version,
+        sha256: digest(&payload).map_err(encode_error)?,
+        payload,
+    };
+    let mut output = Capped::new(Vec::new());
+    serde_json::to_writer(&mut output, &envelope).map_err(encode_error)?;
+    Ok(output.writer)
+}
+
+#[derive(Deserialize)]
+struct Version {
+    version: u32,
+}
+
+pub(crate) fn replay(
+    document: &Document,
+    bytes: &[u8],
+    limit: u64,
+    storage: core::StorageMode,
+) -> Result<ReplayReport, Diagnostic> {
+    if bytes.len() > TRACE_BYTE_LIMIT {
+        return Err(bad_trace(format!("trace exceeds {TRACE_BYTE_LIMIT} bytes")));
+    }
+    // Keep the legacy finite deserializer's positional input behavior.
+    if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'[') {
+        return replay_finite(document, bytes, limit, storage);
+    }
+    let version = serde_json::from_slice::<Version>(bytes)
+        .map_err(|error| bad_trace(format!("invalid trace JSON: {error}")))?
+        .version;
+    match version {
+        FINITE_VERSION => replay_finite(document, bytes, limit, storage),
+        TEMPORAL_VERSION => temporal::replay(document, bytes, limit, storage),
+        _ => Err(bad_trace(format!("unsupported trace version {version}"))),
+    }
+}
+
+fn replay_finite(
+    document: &Document,
+    bytes: &[u8],
+    limit: u64,
+    storage: core::StorageMode,
+) -> Result<ReplayReport, Diagnostic> {
+    let Envelope {
+        version,
+        sha256,
+        payload,
+    } = serde_json::from_slice::<Envelope<Trace>>(bytes)
+        .map_err(|error| bad_trace(format!("invalid trace JSON: {error}")))?;
+    if version != FINITE_VERSION {
+        return Err(bad_trace(format!("unsupported trace version {version}")));
+    }
+    if digest(&payload.payload()).map_err(|error| bad_trace(error.to_string()))? != sha256 {
+        return Err(bad_trace("trace payload digest mismatch"));
+    }
+    if payload.source_sha256 != document.source_sha256 {
+        return Err(bad_trace("trace source digest does not match this model"));
+    }
+    let selected = elaborate_with_storage(
+        document.tree.root(),
+        &payload.scenario,
+        &payload.property,
+        storage,
+    )?;
+    let info = selection(&selected, &payload.scenario, &payload.property);
+    if payload.model != info.model {
+        return Err(bad_trace("trace model does not match"));
+    }
+    let SelectedQuery::Behavior { model, query } = &selected.plan else {
+        return Err(bad_trace("trace requires a behavioral query"));
+    };
+    let meter = core::Meter::new(Some(limit));
+    let constants = if selected.constants.iter().all(|(_, fixed)| fixed.is_some()) {
+        if payload.bindings != info.bindings {
+            return Err(bad_trace("trace fixed bindings do not match"));
+        }
+        None
+    } else {
+        Some(
+            crate::queries::decode_constants(&selected, &payload.bindings, &meter)
+                .map_err(replay_input)?,
+        )
+    };
+    let initial = decode(
+        &selected.atoms,
+        &selected.variables,
+        &payload.witness.initial,
+        &meter,
+    )
+    .map_err(replay_input)?;
+    let edges = payload
+        .witness
+        .steps
+        .iter()
+        .map(|step| decode_edge(&selected, step, &meter).map_err(replay_input));
+    let verified = if let Some(constants) = constants {
+        model.validate_pinned_path(query, &constants, &initial, edges, &meter)
+    } else {
+        model.validate_fixed_path(query, &initial, edges, &meter)
+    };
+    verified.map_err(|error| match error {
+        core::ReplayFailure::Decode(error) => error,
+        core::ReplayFailure::Validation(error) => replay_error(error, meter.work()),
+    })?;
+    let work = meter.work();
+    Ok(ReplayReport {
+        selection: info,
+        instance: Instance {
+            scope: selected.atoms,
+            bindings: payload.bindings,
+        },
+        witness: payload.witness,
+        lasso: None,
+        work,
+    })
+}
+
+fn replay_error(error: core::ReplayError, work: u64) -> Diagnostic {
+    use core::ReplayError as Error;
+    let (kind, message) = match error {
+        Error::Cutoff => (
+            DiagnosticKind::Cutoff,
+            format!("replay work cutoff after {work}"),
+        ),
+        Error::BadInstance => (
+            DiagnosticKind::InvalidReplay,
+            "trace constants do not match the declared types or fixed bindings".into(),
+        ),
+        Error::NoInstance => (
+            DiagnosticKind::InvalidReplay,
+            "trace instance violates a model fact".into(),
+        ),
+        Error::NoInitialState => (DiagnosticKind::NoInitialState, "no initial state".into()),
+        Error::BadInitial => (
+            DiagnosticKind::InvalidReplay,
+            "invalid initial state".into(),
+        ),
+        Error::BadEdge(index) => (
+            DiagnosticKind::InvalidReplay,
+            format!("invalid witness edge {}", index + 1),
+        ),
+        Error::BadLasso => (
+            DiagnosticKind::InvalidReplay,
+            "invalid lasso trigger, closure, response, or fairness".into(),
+        ),
+        Error::BadEndpoint => (
+            DiagnosticKind::InvalidReplay,
+            "witness endpoint does not establish the selected outcome".into(),
+        ),
+        Error::InvalidQuery(error) => (DiagnosticKind::Input, format!("invalid query: {error:?}")),
+        Error::Evaluation(error) => (
+            crate::evaluation_kind(error),
+            format!("replay evaluation failed: {error:?} (work {work})"),
+        ),
+    };
+    Diagnostic::new(kind, message)
+}
+
+fn decode_edge(
+    selected: &Selection,
+    step: &crate::Step,
+    meter: &core::Meter,
+) -> Result<core::Edge, Diagnostic> {
+    charge_decode(meter)?;
+    let (index, action) = selected
+        .actions
+        .iter()
+        .enumerate()
+        .find(|(_, action)| action.name == step.action)
+        .ok_or_else(|| bad_trace(format!("unknown action {}", step.action)))?;
+    Ok(core::Edge {
+        action: index,
+        name: step.action.as_str().into(),
+        bindings: decode(&selected.atoms, &action.parameters, &step.arguments, meter)?,
+        target: decode(
+            &selected.atoms,
+            &selected.variables,
+            &step.destination,
+            meter,
+        )?,
+    })
+}
+
+fn replay_input(mut error: Diagnostic) -> Diagnostic {
+    if error.kind == DiagnosticKind::Input {
+        error.kind = DiagnosticKind::InvalidReplay;
+    }
+    error
+}
+
+fn bad_trace(message: impl Into<String>) -> Diagnostic {
+    Diagnostic::new(DiagnosticKind::InvalidReplay, message)
+}
+
+fn encode_error(error: serde_json::Error) -> Diagnostic {
+    if error.io_error_kind() == Some(io::ErrorKind::FileTooLarge) {
+        return Diagnostic::new(
+            DiagnosticKind::Cutoff,
+            format!("trace exceeds {TRACE_BYTE_LIMIT} bytes"),
+        );
+    }
+    Diagnostic::new(
+        DiagnosticKind::Evaluation,
+        format!("trace encoding failed: {error}"),
+    )
+}
+
+fn digest(value: &impl Serialize) -> Result<String, serde_json::Error> {
+    let mut writer = Capped::new(HashWriter(Sha256::new()));
+    serde_json::to_writer(&mut writer, value)?;
+    Ok(crate::lower_hex(&writer.writer.0.finalize()))
+}
+
+struct HashWriter(Sha256);
+
+impl Write for HashWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.update(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+struct Capped<W> {
+    writer: W,
+    written: usize,
+}
+
+impl<W: Write> Capped<W> {
+    fn new(writer: W) -> Self {
+        Self { writer, written: 0 }
+    }
+}
+
+impl<W: Write> Write for Capped<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > TRACE_BYTE_LIMIT - self.written {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        let written = self.writer.write(bytes)?;
+        self.written += written;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.writer.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests;

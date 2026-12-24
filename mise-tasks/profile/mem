@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Capture DHAT allocation traffic and peak live heap in one fresh process"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+workload="${1:-lock6-relational}"
+if [[ $# -gt 0 ]]; then shift; fi
+# Keep embedded DWARF for DHAT/backtrace on Linux; default on macOS is also supported.
+binary="$(cargo build --locked --profile profiling -p model-workbench-lab --features dhat-heap-profiler --message-format=json-render-diagnostics | uv run --locked python scripts/cargo_binary.py --from-build)"
+exec uv run --locked python scripts/profile_capture.py mem "$workload" --binary "$binary" "$@"

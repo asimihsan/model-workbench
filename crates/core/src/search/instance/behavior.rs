@@ -1,0 +1,113 @@
+//! Behavioral traversal over independently admitted static instances.
+use super::super::exhaustion::{AggregateOutcome, aggregate_exhaustion};
+use super::super::{Query, Run, Stats, evaluation, invalid};
+use super::*;
+
+impl CheckedTemplate {
+    pub fn set_generation(
+        &mut self,
+        mode: GenerationMode,
+        meter: &Meter,
+    ) -> Result<bool, Diagnostic> {
+        self.static_part.set_generation(mode, meter)
+    }
+
+    /// Visit facts-admissible constants without evaluating initialization or actions.
+    pub fn visit_admissible<B>(
+        &self,
+        meter: &Meter,
+        visit: impl FnMut(&[Value]) -> Result<ControlFlow<B>, Diagnostic>,
+    ) -> Result<ControlFlow<B>, Diagnostic> {
+        self.static_part.visit_admissible(meter, visit)
+    }
+
+    pub fn run(&self, query: &Query, meter: &Meter) -> InstanceReport {
+        self.run_with(query, None, meter)
+    }
+
+    pub fn run_pinned(&self, query: &Query, constants: &[Value], meter: &Meter) -> InstanceReport {
+        self.run_with(query, Some(constants), meter)
+    }
+
+    fn run_with(&self, query: &Query, pinned: Option<&[Value]>, meter: &Meter) -> InstanceReport {
+        let storage = std::rc::Rc::new(crate::expression::StorageContext::new(self.storage_mode()));
+        let mut instances = InstanceStats::default();
+        let mut stats = Stats::default();
+        let mut evidence = None;
+        let invariant = matches!(query, Query::Invariant(_));
+        let verdict = if let Err(error) = self
+            .check_query_metered(query, Some(meter))
+            .and_then(|()| self.static_part.check_generation(pinned.is_none()))
+            .and_then(|()| self.execution.charge(meter))
+        {
+            invalid(error)
+        } else {
+            let result = self.static_part.visit(
+                pinned,
+                meter,
+                &mut instances,
+                &storage,
+                |constants, instances| {
+                    let before = meter.work();
+                    let mut run = Run::new(meter);
+                    let bound = self.bind_with_storage(constants, std::rc::Rc::clone(&storage));
+                    let verdict = bound
+                        .search(query, &mut run)
+                        .unwrap_or_else(|verdict| verdict);
+                    instances.transition_work = instances
+                        .transition_work
+                        .saturating_add(meter.work() - before);
+                    instances.initialized = instances
+                        .initialized
+                        .saturating_add(u64::from(run.initialized));
+                    stats.states = stats.states.saturating_add(run.states.len());
+                    stats.named_edges = stats.named_edges.saturating_add(run.stats.named_edges);
+                    Ok(match verdict {
+                        Verdict::Holds | Verdict::Unreachable | Verdict::NoInitialState => {
+                            ControlFlow::Continue(())
+                        }
+                        Verdict::Found(_) | Verdict::Violation(_) => {
+                            evidence = Some(constants.to_vec());
+                            ControlFlow::Break(verdict)
+                        }
+                        Verdict::Cutoff => return Err(Diagnostic::WorkLimit),
+                        other => ControlFlow::Break(other),
+                    })
+                },
+            );
+            match result {
+                Ok(ControlFlow::Break(verdict)) => verdict,
+                Ok(ControlFlow::Continue(())) => exhausted(true, &instances, invariant),
+                Err(Diagnostic::WorkLimit) => exhausted(false, &instances, invariant),
+                Err(Diagnostic::InvalidPinnedConstants) => {
+                    Verdict::Invalid(Diagnostic::InvalidPinnedConstants)
+                }
+                Err(error) => evaluation(error),
+            }
+        };
+        stats.work = meter.work();
+        instances.structural_work = stats.work.saturating_sub(instances.transition_work);
+        InstanceReport {
+            verdict,
+            stats,
+            constants: evidence,
+            instances,
+        }
+    }
+}
+
+fn exhausted(exhausted: bool, stats: &InstanceStats, invariant: bool) -> Verdict {
+    match aggregate_exhaustion!(
+        exhausted,
+        stats.admissible != 0,
+        stats.initialized != 0,
+        invariant,
+        AggregateOutcome
+    ) {
+        AggregateOutcome::Cutoff => Verdict::Cutoff,
+        AggregateOutcome::NoInstance => Verdict::NoInstance,
+        AggregateOutcome::NoInitialState => Verdict::NoInitialState,
+        AggregateOutcome::Holds => Verdict::Holds,
+        AggregateOutcome::Unreachable => Verdict::Unreachable,
+    }
+}

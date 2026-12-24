@@ -1,0 +1,90 @@
+"""Exercise validation boundaries without compiling or invoking a proof solver."""
+
+import json
+import tempfile
+import unittest
+from copy import deepcopy
+from pathlib import Path
+
+from check_workspace import Metadata, validate
+from mutate_production import mutate
+from teaching import NOTES, annotated_source
+from tutorial_cases import CASES, render
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ToolingTests(unittest.TestCase):
+    def metadata(self) -> Metadata:
+        edges = {
+            "model-workbench-core": ["constraint-solver-finite-search"],
+            "model-workbench-syntax": [],
+            "model-workbench": ["model-workbench-core", "model-workbench-syntax"],
+            "model-workbench-cli": ["model-workbench"],
+            "model-workbench-wasm": ["model-workbench"],
+            "model-workbench-lab": ["model-workbench"],
+            "model-workbench-web": ["leptos"],
+        }
+        return {
+            "packages": [
+                {"name": name, "dependencies": [{"name": dep, "kind": None} for dep in deps]}
+                for name, deps in edges.items()
+            ]
+        }
+
+    def test_workspace_rejects_members_edges_and_extra_core_dependency(self) -> None:
+        metadata = self.metadata()
+        validate(metadata)
+        metadata["packages"][0]["dependencies"].append({"name": "dev-helper", "kind": "dev"})
+        validate(metadata)
+        for fault in ("member", "edge", "core"):
+            broken = deepcopy(metadata)
+            if fault == "member":
+                broken["packages"].pop()
+            elif fault == "edge":
+                broken["packages"][-1]["dependencies"].append(
+                    {"name": "model-workbench", "kind": None}
+                )
+            else:
+                broken["packages"][0]["dependencies"].append({"name": "extra", "kind": None})
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                validate(broken)
+
+    def test_mutation_requires_unique_anchor_and_preserves_source(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.rs"
+            mutant = Path(directory) / "mutant.rs"
+            source.write_text("work >= maximum\n")
+            mutate(source, mutant, "work >= maximum", "work > maximum")
+            self.assertEqual(mutant.read_text(), "work > maximum\n")
+            self.assertEqual(source.read_text(), "work >= maximum\n")
+            for body in ("missing", "work >= maximum; work >= maximum"):
+                source.write_text(body)
+                with self.assertRaisesRegex(ValueError, "exactly one production branch"):
+                    mutate(source, mutant, "work >= maximum", "work > maximum")
+
+    def test_teaching_anchors_and_tutorial_case_contract(self) -> None:
+        catalog = json.loads((ROOT / "examples/catalog.json").read_text())
+        for identifier in NOTES:
+            source = ROOT / next(e["source"] for e in catalog["examples"] if e["id"] == identifier)
+            original = source.read_bytes()
+            self.assertIn("//", annotated_source(ROOT, identifier))
+            self.assertEqual(source.read_bytes(), original)
+        self.assertEqual(
+            set(CASES), {"startup", "fencing", "two-phase-commit", "workshop-claims", "durable-inbox"}
+        )
+        for name, cases in CASES.items():
+            commands = render(name)
+            self.assertEqual(commands.count("target/release/model-workbench "), len(cases))
+            self.assertNotIn("{artifacts}", commands)
+            violations = [step.exit_code for step in cases if step.verdict == "violation"]
+            if name == "workshop-claims":
+                self.assertEqual(violations, [0, 0, 0])
+                self.assertTrue(all(step.exit_code == 0 for step in cases))
+            else:
+                self.assertIn(1, violations)
+            self.assertTrue(any(step.verdict == "valid-replay" for step in cases))
+
+
+if __name__ == "__main__":
+    unittest.main()

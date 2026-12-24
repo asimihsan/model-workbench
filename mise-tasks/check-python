@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Check all repository Python with Ruff and ty"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+uv sync --locked
+ruff format --check .
+ruff check .
+ty check

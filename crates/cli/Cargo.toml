@@ -1,0 +1,15 @@
+[package]
+name = "model-workbench-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+model-workbench = { path = "../workbench" }
+tempfile = "3"
+
+[[bin]]
+name = "model-workbench"
+path = "src/main.rs"

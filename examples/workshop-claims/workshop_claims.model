@@ -1,0 +1,76 @@
+// Two workshop sessions share a reception desk. A claim can be used only once
+// and only for its session. Old paper claims can still be in the queue.
+model WorkshopClaims {
+  enum Claim { First, Second }
+  enum Session { Morning, Afternoon }
+  enum Slip { Unissued, Waiting(Session), Used, Cancelled }
+  enum Visits { Zero, One, Many }
+
+  const consumeOnArrival: Bool
+  const requireSameSession: Bool
+  var session: Session
+  var slips: TotalMap<Claim, Slip>
+  var admitted: TotalMap<Claim, Visits>
+  var acceptedOldClaim: Bool
+
+  init {
+    session == Morning and not acceptedOldClaim
+    and (all c in Claim: slips[c] == Unissued and admitted[c] == Zero)
+  }
+
+  fn waiting(c: Claim): Bool = match slips[c] {
+    Unissued => false,
+    Waiting(s) => true,
+    Used => false,
+    Cancelled => false
+  }
+  fn forCurrentSession(c: Claim): Bool = slips[c] == Waiting(session)
+  fn old(c: Claim): Bool = waiting(c) and not forCurrentSession(c)
+  fn next(v: Visits): Visits = if v == Zero then One else Many
+
+  action writeClaim(c: Claim) when slips[c] == Unissued {
+    slips := put(slips, c, Waiting(session))
+  }
+  action admit(c: Claim) when waiting(c)
+    and (not requireSameSession or forCurrentSession(c)) {
+    admitted := put(admitted, c, next(admitted[c]))
+    acceptedOldClaim := acceptedOldClaim or old(c)
+    slips := if consumeOnArrival then put(slips, c, Used) else slips
+  }
+  action beginAfternoon() when session == Morning {
+    session := Afternoon
+  }
+  action clearOldClaim(c: Claim) when old(c) {
+    slips := put(slips, c, Cancelled)
+  }
+
+  invariant OneVisitPerClaim = all c in Claim: admitted[c] != Many
+  invariant NoOldAdmission = not acceptedOldClaim
+  temporal OldClaimsClear =
+    all c in Claim: always(old(c) implies eventually(not old(c)))
+  predicate BothAdmitted = all c in Claim: admitted[c] == One
+  predicate BothOldClaimsCleared = all c in Claim: slips[c] == Cancelled
+
+  scenario SafeDesk {
+    bind consumeOnArrival = true
+    bind requireSameSession = true
+  }
+  scenario ReusableClaim extends SafeDesk {
+    bind consumeOnArrival = false
+  }
+  scenario UncheckedSession extends SafeDesk {
+    bind requireSameSession = false
+  }
+  scenario ScheduledCleanup extends SafeDesk {
+    assume all c in Claim: weak_fair(clearOldClaim(c))
+  }
+
+  check OneVisitPerClaim in SafeDesk expect holds
+  check NoOldAdmission in SafeDesk expect holds
+  check OneVisitPerClaim in ReusableClaim expect violation
+  check NoOldAdmission in UncheckedSession expect violation
+  check OldClaimsClear in SafeDesk expect violation
+  check OldClaimsClear in ScheduledCleanup expect holds
+  find reachable BothAdmitted in SafeDesk expect found
+  find reachable BothOldClaimsCleared in ScheduledCleanup expect found
+}

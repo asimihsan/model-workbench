@@ -1,0 +1,22 @@
+[workspace]
+members = ["crates/cli", "crates/core", "crates/syntax", "crates/workbench", "crates/wasm", "crates/lab", "crates/web"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MPL-2.0"
+publish = false
+
+[workspace.dependencies]
+constraint-solver-finite-search = { git = "https://github.com/asimihsan/constraint-solver.git", rev = "143a45f79e8397c3470778463b88385c1a338704" }
+earley-parsing-core = { git = "https://github.com/asimihsan/earley-parsing.git", rev = "11f4daa645bbd27934be1470e12daf371a35fd58" }
+sha2 = "0.11"
+
+[profile.profiling]
+inherits = "release"
+lto = false
+codegen-units = 16
+debug = "full"
+strip = "none"

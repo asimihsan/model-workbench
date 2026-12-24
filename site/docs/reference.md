@@ -1,0 +1,67 @@
+# Language and interfaces
+
+The model language supports signatures, enums (including variants with payloads, `enum Cursor { NoCursor, At(Pos) }`), records, sets, total maps, relations, bounded sequences, typed functions, facts, predicates, guarded assignments, and explicit two-state relations. `acyclic` and combined-row `allDistinct` are reusable structural constraints.
+
+The [worked examples](examples.md) supply executable syntax. The repository's `semantics.md` is the authoritative semantic specification; `crates/syntax/src/model.grammar` is the grammar. Rustdoc documents the public library API.
+
+## Operations
+
+| Interface | Operations |
+| --- | --- |
+| CLI | `check MODEL --scenario S --property P`, `check MODEL --all [--trace-dir DIR]`, `replay MODEL TRACE`; a single `check` and `replay` take `--mermaid PATH` with `--diagram-style`, `--lane`, `--caption` and `--diagram-detail` |
+| Rust | `prepare`, `describe`, `check_with_options`, `check_instance_with_options`, configuration/trace encoding, `replay`, `witness_mermaid`, `decode_diagram_style` |
+| JSON/WASM | `describe`, `check`, `check_pinned`, `replay` |
+
+`describe` returns source-ordered **scenario/property/kind associations**, not independent name lists, each with the outcome its `expect` clause declares, when it has one. It validates declarations without searching or claiming full expression type validation. A selected check performs semantic elaboration.
+
+Every wire work limit and 64-bit statistic is a decimal string. JavaScript callers can use `BigInt` without losing precision. Requests reject unknown fields and malformed artifacts.
+
+## Enums with payloads
+
+| Form | Meaning |
+| --- | --- |
+| `enum Cursor { NoCursor, At(Pos) }` | Variants with zero or more fields, each `Bool` or an enum |
+| `At(p)` | Construct; literal arguments make a literal, usable in `bind` |
+| `c is At` | Test the variant |
+| `match c { NoCursor => e1, At(p) => e2 }` | Read the payload; every variant exactly once |
+
+A payload enum is flattened before the search: `Cursor` has the atoms `NoCursor`, `At(P0)`, `At(P1)` and `At(P2)`. Every atom's name is its canonical spelling, with `", "` between fields, and configurations and traces must use it exactly. Diagram-style `values` keys match whole atom names, so `At(P1)` needs its own key. An enum may have at most 4,096 values. `match` and `is` are reserved words. `semantics.md` gives the exact rules.
+
+## Scenario reuse
+
+`scenario Child extends Parent { ... }` inherits the parent's bindings, scopes and assumptions. The child's own `bind` or `scope` replaces an inherited one for the same name; assumptions accumulate. An unknown parent or a cycle is an input error for the whole model. Reports and traces record the child's effective bindings, so a trace of an extended scenario replays like one of the scenario written out in full. `semantics.md` gives the exact rule.
+
+(expected-outcomes)=
+## Expected outcomes
+
+A query may end with `expect WORD`, naming the verdict it should reach. Each kind of query accepts two words:
+
+| Query | Words | Verdict line |
+| --- | --- | --- |
+| `check I in S` | `holds`, `violation` | `verdict=holds`, `verdict=violation` |
+| `find reachable P in S` | `found`, `unreachable` | `verdict=found`, `verdict=unreachable` |
+| `find instance P in S` | `found`, `not_found` | `verdict=instance-found`, `verdict=instance-not-found` |
+
+Any other word is an input error that names the two words that fit, whichever query is checked. The clause changes only how the verdict is judged, never the search or the witness. It claims a verdict over every admissible instance, so a check of one pinned configuration (`--instance`, JSON `check_pinned`) is not judged. With a clause, `check` prints `expect=VERDICT met`, `unmet` or `unresolved`, in the verdict line's words. It exits 0 when the verdict is the declared one and 1 when it differs, and names the query on stderr. Declaring `expect holds` on the deliberately broken Print Shop scenario would report `expectation failed: check NoSkippedPage in LateBookmark expects holds, got violation`. A cutoff is unresolved and exits 3. Without a clause, exit statuses are as before: 0 for holds, found and instance-found, 1 for the other verdicts.
+
+The Rollback and Durable Inbox examples keep their unannotated queries, so an observed violation still exits 1. Print Shop declares expected outcomes for its teaching checks. Adding an expectation in your own model changes how the CLI judges the verdict.
+
+`check MODEL --all` runs every declared query in source order and prints one line per query and a summary: `queries=7 ok=7 failed=0 cutoff=0 errors=0 with_expect=7`. A query passes as a single `check` of it would. A query that cannot be checked prints `error` and its diagnostic on stderr; this includes a temporal query whose scenario leaves a constant unbound, since `--all` pins no configuration. The run exits 2 if any query could not be checked or its witness could not be saved, otherwise 1 if any failed, otherwise 3 if any was cut off, otherwise 0. `--trace-dir DIR` writes each witness to `DIR/SCENARIO-PROPERTY.trace.json` for `replay`, replacing a file of that name and leaving other files alone. `--all` cannot be combined with flags that name or write a single query's results.
+
+`describe` and the JSON `check` report carry `expectation`, the declared outcome spelled like `outcome`; `describe` omits it for a query without a clause, and `check` reports `null`.
+
+## Limits and coverage
+
+The source limit is {{ source_limit }}. Configuration and trace artifacts are capped at 16 MiB each. The JSON wire limit is 64 MiB. The default semantic work limit is five million units. Parser, type-expansion, and materialization limits are separate bounded stages.
+
+Unbound binary relation generation over six atoms exceeds the portable ordinal-domain contract. This is not a universal six-node model limit: fixed sparse relations can be larger. Structured generation does not silently weaken that contract. Full Alloy/TLA+ language parity and arbitrary temporal logic are outside current coverage.
+
+## Meaning of actions
+
+Guarded assignments update simultaneously and frame unwritten variables. Explicit relations constrain the whole next state; omitted variables remain unconstrained. Automatic execution never invents a frame rule for a partial relation. It retains enumeration whenever uniqueness or totality is uncertified.
+
+## Artifacts
+
+Configurations and traces bind to exact source bytes. Checksums detect accidental changes; they do not certify semantic validity. Loading and replay revalidate the assignment, initial state, named actions, endpoint, and, for lassos, the response grounding, loop, and fairness obligations.
+
+A Mermaid diagram from `--mermaid` or `witness_mermaid` is a view of a witness, not an artifact: it carries no source digest and cannot be replayed. The JSON/WASM interface does not yet return diagrams; the browser can call the same Rust renderer once the wire carries one.

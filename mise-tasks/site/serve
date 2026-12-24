@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Preview the packaged static learning site on loopback"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+test -f target/site/index.html
+exec uv run --locked python -m http.server "${WORKBENCH_SITE_PORT:-8097}" --bind 127.0.0.1 --directory target/site

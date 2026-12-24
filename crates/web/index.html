@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore bounded models, inspect counterexamples, and replay evidence locally in your browser.">
+  <title>Model Workbench — Explore a finite model</title>
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <div id="loading" style="font-family:system-ui;padding:3rem">Loading Model Workbench…</div>
+  <noscript>This workbench requires JavaScript and WebAssembly. The documentation and native CLI remain available.</noscript>
+  <script type="module">
+    try {
+      await import("./pkg/editor.js");
+      const { default: init } = await import("./pkg/ui.js");
+      await init();
+    } catch (error) {
+      const loading = document.getElementById("loading");
+      if (loading) loading.textContent = `Could not start the workbench: ${String(error)}`;
+      console.error(error);
+    }
+  </script>
+</body>
+</html>

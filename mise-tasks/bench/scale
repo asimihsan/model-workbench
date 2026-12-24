@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="Record scoped lock/package scale including intentional cutoffs"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+binary="$(cargo build --release --locked -p model-workbench-lab --message-format=json-render-diagnostics | uv run --locked python scripts/cargo_binary.py --from-build)"
+out="${WORKBENCH_BENCH_OUT:-target/bench/scale-$(date +%Y%m%dT%H%M%S)-$$}"
+mkdir -p "$out"
+workloads=(lock2-relational lock4-relational lock6-relational lock8-relational lock2-update lock4-update lock6-update lock8-update packages3-structural packages3-representatives packages4-structural packages4-representatives quorums-permissive quorums-safe)
+if [[ $# -gt 0 ]]; then workloads=("$@"); fi
+for workload in "${workloads[@]}"; do
+    "$binary" run "$workload" --repeat 3 --out "$out/$workload.json"
+done
+printf 'Scale receipts: %s\n' "$out"

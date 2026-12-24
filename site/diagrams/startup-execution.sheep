@@ -1,0 +1,10 @@
+direction down
+Initial: box "Initial\nstarted = {}"
+DB: box "start(Database)\nstarted = {Database}"
+API: box "start(API)\nstarted = {Database, API}"
+Web: box "start(Web)\nstarted = {Database, API, Web}"
+Complete: box "start(Metrics)\nAllStarted is true"
+Initial -> DB "guard ready"
+DB -> API "dependency running"
+API -> Web "dependency running"
+Web -> Complete "independent service"

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Serve the built workbench on localhost"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+test -f target/web/index.html
+exec uv run --locked python -m http.server --bind 127.0.0.1 "${WORKBENCH_WEB_PORT:-4173}" --directory target/web

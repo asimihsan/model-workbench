@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Compare the native CLI and real Chromium/WebKit Worker capacity"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+if [[ $# -ne 4 ]]; then
+  echo "Usage: mise run web:capacity -- baseline|release|product|stress WEB_DIST NATIVE_PROBE WORKBENCH_CLI" >&2
+  exit 2
+fi
+node crates/web/bridge/capacity.mjs "$@"

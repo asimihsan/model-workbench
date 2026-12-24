@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "renderer": "sheeptext 0.1.0",
+  "renderer_sha256": "5ec1bc24a6367e4f667fa33ca8fd4ef78624562c52a1934ff61165c323625c5f",
+  "meaning": "Illustrative model executions; native tutorial receipts remain executable evidence",
+  "diagrams": [
+    {
+      "source": "site/diagrams/fencing-execution.sheep",
+      "source_sha256": "93bcfa0836cd517946200ede777345dcb5a29d56a1d98164929515fa06769b99",
+      "svg": "site/docs/_static/fencing-execution.svg",
+      "svg_sha256": "fc032c062c2808b4af18316523c8a36654949419ef52b2a629d70fb5b26dbf14"
+    },
+    {
+      "source": "site/diagrams/startup-dependency.sheep",
+      "source_sha256": "af8f7a472feb3634c814881413bf224c2ba57be2ee54a93564f50b28bd9c3560",
+      "svg": "site/docs/_static/startup-dependency.svg",
+      "svg_sha256": "2f97947e936e05ecb3869b7184cf7b73031eae3c8d02cca9ee16caf3d12a0d81"
+    },
+    {
+      "source": "site/diagrams/startup-execution.sheep",
+      "source_sha256": "dda3cfa2ba1b6d55f1c27bd4a11cc6b53ac236f44dcb25a88db7d214ebfd83b4",
+      "svg": "site/docs/_static/startup-execution.svg",
+      "svg_sha256": "800b80d9e178ec79683f16a5b5cd9019e1ab295bb2df7f0b062f0135fe73040d"
+    }
+  ]
+}

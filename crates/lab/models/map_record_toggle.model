@@ -1,0 +1,16 @@
+// Each key is an independent Boolean latch. Exploring every combination checks
+// map lookup/update with compound record keys; four latches yield16 states.
+model RecordKeyToggles {
+  record Key { first: Bool second: Bool }
+  var latch: TotalMap<Key, Bool>
+  init {
+    not latch[Key {first: false, second: false}]
+    and not latch[Key {first: false, second: true}]
+    and not latch[Key {first: true, second: false}]
+    and not latch[Key {first: true, second: true}]
+  }
+  action toggle(k: Key) when true { latch := put(latch, k, not latch[k]) }
+  invariant TypedState = true
+  scenario S {}
+  check TypedState in S
+}

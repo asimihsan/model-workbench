@@ -1,0 +1,413 @@
+//! Portable UI protocol and input state; this module never evaluates a model.
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+pub const SOURCE_LIMIT: usize = include!("../../../source-limit.bytes");
+pub const ARTIFACT_LIMIT: usize = 16 * 1024 * 1024;
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Catalog {
+    pub version: u32,
+    pub examples: Vec<Example>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Example {
+    pub id: String,
+    pub title: String,
+    pub source: String,
+    pub scenario: String,
+    pub property: String,
+    pub description: String,
+    #[serde(default)]
+    pub guide: Option<crate::guide::Guide>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Query {
+    pub scenario: String,
+    pub property: String,
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Description {
+    pub model: String,
+    pub queries: Vec<Query>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Artifact {
+    pub text: Arc<String>,
+    pub source_at_load: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inputs {
+    pub source: String,
+    pub scenario: String,
+    pub property: String,
+    pub work_limit: String,
+    pub generation: String,
+    pub execution: String,
+    pub canonical_keys: String,
+    pub pin: Option<Artifact>,
+    pub trace: Option<Artifact>,
+}
+
+impl Default for Inputs {
+    fn default() -> Self {
+        Self {
+            source: String::new(),
+            scenario: String::new(),
+            property: String::new(),
+            work_limit: "5000000".into(),
+            generation: "auto".into(),
+            execution: "auto".into(),
+            canonical_keys: String::new(),
+            pin: None,
+            trace: None,
+        }
+    }
+}
+
+impl Inputs {
+    pub fn pin_compatible(&self) -> bool {
+        self.pin
+            .as_ref()
+            .is_none_or(|pin| pin.source_at_load == self.source)
+    }
+
+    pub fn request(&self, operation: &str, report_trace: Option<&str>) -> Result<Value, String> {
+        if self.source.len() > SOURCE_LIMIT {
+            return Err(format!(
+                "Model source exceeds the {SOURCE_LIMIT}-byte limit."
+            ));
+        }
+        if operation == "describe" {
+            return Ok(json!({"operation":"describe", "source":self.source}));
+        }
+        if self
+            .work_limit
+            .parse::<u64>()
+            .ok()
+            .map(|n| n.to_string())
+            .as_deref()
+            != Some(&self.work_limit)
+        {
+            return Err("Work limit must be a canonical unsigned 64-bit decimal integer.".into());
+        }
+        if operation == "replay" {
+            let trace = self
+                .trace
+                .as_ref()
+                .map(|a| a.text.as_str())
+                .or(report_trace)
+                .ok_or("Open a trace or run a check that returns a witness first.")?;
+            if self
+                .trace
+                .as_ref()
+                .is_some_and(|a| a.source_at_load != self.source)
+            {
+                return Err("The loaded trace belongs to an earlier editor source. Reopen it to validate against this source.".into());
+            }
+            return Ok(
+                json!({"operation":"replay", "source":self.source, "trace":trace, "work_limit":self.work_limit}),
+            );
+        }
+        if self.scenario.is_empty() || self.property.is_empty() {
+            return Err("Choose a declared scenario and property first.".into());
+        }
+        if !self.pin_compatible() {
+            return Err("The pinned configuration belongs to an earlier editor source. Clear it or reopen a compatible artifact.".into());
+        }
+        let mut options = json!({"work_limit": self.work_limit, "generation": self.generation, "execution":self.execution});
+        if !self.canonical_keys.trim().is_empty() {
+            let keys: Vec<_> = self.canonical_keys.split(',').map(str::trim).collect();
+            if keys.contains(&"") {
+                return Err("Canonical keys must be comma-separated nonempty names.".into());
+            }
+            options["symmetry"] = json!({"keys":keys});
+        }
+        let mut request = json!({"operation":"check", "source":self.source, "scenario":self.scenario, "property":self.property, "options":options});
+        if let Some(pin) = &self.pin {
+            request["operation"] = json!("check_pinned");
+            request["instance"] = json!(pin.text.as_str());
+        }
+        Ok(request)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct AppState {
+    pub inputs: Inputs,
+    pub revision: u64,
+    pub catalog: Vec<Example>,
+    pub example_id: String,
+    pub description: Option<Description>,
+    pub response: Option<Arc<Value>>,
+    pub response_revision: Option<u64>,
+    pub status: String,
+    pub busy: bool,
+    pub selected_step: usize,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            inputs: Inputs::default(),
+            revision: 0,
+            catalog: Vec::new(),
+            example_id: String::new(),
+            description: None,
+            response: None,
+            response_revision: None,
+            status: "Loading examples…".into(),
+            busy: false,
+            selected_step: 0,
+        }
+    }
+}
+
+impl AppState {
+    pub fn invalidate(&mut self) {
+        self.revision = self
+            .revision
+            .checked_add(1)
+            .expect("UI input revision exhausted");
+        self.busy = false;
+        self.status = "Inputs changed. Run again to check this selection.".into();
+    }
+
+    pub fn stale(&self) -> bool {
+        self.response.is_some() && self.response_revision != Some(self.revision)
+    }
+
+    pub fn scenarios(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        if let Some(description) = &self.description {
+            for query in &description.queries {
+                if !names.contains(&query.scenario) {
+                    names.push(query.scenario.clone());
+                }
+            }
+        }
+        names
+    }
+
+    pub fn properties(&self) -> Vec<Query> {
+        self.description
+            .as_ref()
+            .map(|d| {
+                d.queries
+                    .iter()
+                    .filter(|q| q.scenario == self.inputs.scenario)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn select_scenario(&mut self, scenario: String) {
+        self.inputs.scenario = scenario;
+        let choices = self.properties();
+        if !choices.iter().any(|q| q.property == self.inputs.property) {
+            self.inputs.property = choices
+                .first()
+                .map(|q| q.property.clone())
+                .unwrap_or_default();
+        }
+    }
+
+    pub fn accept_description(&mut self, description: Description) {
+        self.description = Some(description);
+        if !self.scenarios().contains(&self.inputs.scenario) {
+            self.inputs.scenario = self.scenarios().first().cloned().unwrap_or_default();
+        }
+        self.select_scenario(self.inputs.scenario.clone());
+    }
+
+    pub fn trace_available(&self) -> bool {
+        self.has_evidence("trace")
+            || self
+                .inputs
+                .trace
+                .as_ref()
+                .is_some_and(|trace| trace.source_at_load == self.inputs.source)
+    }
+
+    pub fn has_evidence(&self, field: &str) -> bool {
+        !self.stale()
+            && self
+                .response
+                .as_ref()
+                .and_then(|r| r.get("report"))
+                .and_then(|r| r.get(field))
+                .is_some_and(Value::is_string)
+    }
+
+    pub fn evidence(&self, field: &str) -> Option<String> {
+        if self.stale() {
+            return None;
+        }
+        self.response
+            .as_ref()?
+            .get("report")?
+            .get(field)?
+            .as_str()
+            .map(str::to_owned)
+    }
+}
+
+#[derive(Serialize)]
+pub struct WorkerRequest {
+    pub id: String,
+    pub revision: String,
+    pub request: String,
+}
+
+#[derive(Deserialize)]
+pub struct WorkerResponse {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: Option<String>,
+    pub revision: Option<String>,
+    pub response: Option<String>,
+    pub message: Option<String>,
+}
+
+pub fn format_value(value: &Value) -> String {
+    let body = &value["value"];
+    let items = |open: &str, close: &str| {
+        format!(
+            "{open}{}{close}",
+            body.as_array()
+                .map(|a| a.iter().map(format_value).collect::<Vec<_>>().join(", "))
+                .unwrap_or_default()
+        )
+    };
+    match value["kind"].as_str().unwrap_or_default() {
+        "atom" => body["name"].as_str().unwrap_or("?").into(),
+        "bool" | "nat" => body.to_string(),
+        "set" => items("{", "}"),
+        "seq" => items("[", "]"),
+        "record" => items("(", ")"),
+        "map" => format!(
+            "{{{}}}",
+            body.as_array()
+                .map(|entries| entries
+                    .iter()
+                    .map(|e| format!("{}: {}", format_value(&e[0]), format_value(&e[1])))
+                    .collect::<Vec<_>>()
+                    .join(", "))
+                .unwrap_or_default()
+        ),
+        _ => value.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ready() -> AppState {
+        let mut state = AppState::default();
+        state.accept_description(Description {
+            model: "Lock".into(),
+            queries: vec![
+                Query {
+                    scenario: "Weak".into(),
+                    property: "BothWaiting".into(),
+                    kind: "reachable".into(),
+                },
+                Query {
+                    scenario: "Weak".into(),
+                    property: "Safe".into(),
+                    kind: "invariant".into(),
+                },
+                Query {
+                    scenario: "Strong".into(),
+                    property: "Safe".into(),
+                    kind: "invariant".into(),
+                },
+            ],
+        });
+        state
+    }
+
+    #[test]
+    fn scenario_choices_preserve_only_declared_associations() {
+        let mut state = ready();
+        assert_eq!(state.inputs.property, "BothWaiting");
+        state.select_scenario("Strong".into());
+        assert_eq!(state.inputs.property, "Safe");
+        assert_eq!(state.properties().len(), 1);
+    }
+
+    #[test]
+    fn snapshot_changes_cover_every_run_input_and_evidence_becomes_stale() {
+        let mut state = ready();
+        state.response = Some(json!({"report":{"trace":"evidence"}}).into());
+        state.response_revision = Some(0);
+        assert!(!state.stale());
+        state.inputs.work_limit = "18446744073709551615".into();
+        state.invalidate();
+        assert!(state.stale());
+        assert!(state.evidence("trace").is_none());
+        let snapshot = state.inputs.clone();
+        for change in 0..9 {
+            let mut next = snapshot.clone();
+            match change {
+                0 => next.source.push('x'),
+                1 => next.scenario.push('x'),
+                2 => next.property.push('x'),
+                3 => next.work_limit = "0".into(),
+                4 => next.generation = "generic".into(),
+                5 => next.execution = "enumerate".into(),
+                6 => next.canonical_keys = "name".into(),
+                7 => {
+                    next.pin = Some(Artifact {
+                        text: Arc::new("{}".into()),
+                        source_at_load: next.source.clone(),
+                    })
+                }
+                _ => {
+                    next.trace = Some(Artifact {
+                        text: Arc::new("{}".into()),
+                        source_at_load: next.source.clone(),
+                    })
+                }
+            }
+            assert_ne!(next, snapshot);
+        }
+    }
+
+    #[test]
+    fn exact_limits_and_incompatible_pins_are_not_silently_changed() {
+        let mut inputs = Inputs {
+            source: "model".into(),
+            scenario: "S".into(),
+            property: "P".into(),
+            work_limit: u64::MAX.to_string(),
+            ..Default::default()
+        };
+        assert_eq!(
+            inputs.request("check", None).unwrap()["options"]["work_limit"],
+            u64::MAX.to_string()
+        );
+        inputs.pin = Some(Artifact {
+            text: Arc::new("{}".into()),
+            source_at_load: "earlier".into(),
+        });
+        assert!(inputs.request("check", None).is_err());
+        assert!(inputs.pin.is_some());
+        inputs.pin = None;
+        inputs.work_limit = "01".into();
+        assert!(inputs.request("check", None).is_err());
+        inputs.source = "é".repeat(SOURCE_LIMIT / 2 + 1);
+        assert!(inputs.request("describe", None).is_err());
+    }
+}

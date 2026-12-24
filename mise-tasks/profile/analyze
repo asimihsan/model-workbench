@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Analyze a retained CPU capture only when binary/symbol identities match"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+exec uv run --locked python scripts/profile_analyze.py "$@"

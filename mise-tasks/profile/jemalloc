@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#MISE description="Capture sampled live heap at bounded phase checkpoints (Linux only)"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+workload="${1:-lock6-relational}"
+if [[ $# -gt 0 ]]; then shift; fi
+if [[ $(uname -s) != Linux ]]; then
+    exec uv run --locked python scripts/profile_capture.py jemalloc "$workload" "$@"
+fi
+binary="$(cargo build --locked --profile profiling -p model-workbench-lab --features jemalloc-heap-profiler --message-format=json-render-diagnostics | uv run --locked python scripts/cargo_binary.py --from-build)"
+exec uv run --locked python scripts/profile_capture.py jemalloc "$workload" --binary "$binary" "$@"

@@ -1,0 +1,92 @@
+model RetryAck {
+  enum RequestId { Job }
+  enum Sender { Idle, Pending, Acked }
+  enum Effect { Never, Once, Repeated }
+
+  const deduplicate: Bool
+
+  var sender: Sender
+  var requests: Seq<RequestId, 1>
+  var acks: Seq<RequestId, 1>
+  var effect: Effect
+  var sawDuplicate: Bool
+
+  init {
+    sender == Idle and requests == [] and acks == []
+    and effect == Never and not sawDuplicate
+  }
+
+  action start() when sender == Idle and queueHasRoom(requests) {
+    requests := append(requests, Job)
+    sender := Pending
+  }
+
+  action retry() when sender == Pending and queueHasRoom(requests) {
+    requests := append(requests, Job)
+  }
+
+  action receiveRequest() when
+    sender == Pending
+    and queueCanTake(requests, Job, true)
+    and queueHasRoom(acks)
+  {
+    requests := removeFirst(requests, Job)
+    acks := append(acks, Job)
+    sawDuplicate := sawDuplicate or effect != Never
+    effect := if effect == Never then Once
+              else if deduplicate then effect else Repeated
+  }
+
+  action receiveAck() when
+    sender == Pending and queueCanTake(acks, Job, true)
+  {
+    acks := removeFirst(acks, Job)
+    sender := Acked
+  }
+
+  action dropRequest() when
+    sender == Pending and queueCanTake(requests, Job, true)
+  {
+    requests := removeFirst(requests, Job)
+  }
+
+  action dropAck() when
+    sender == Pending and queueCanTake(acks, Job, true)
+  {
+    acks := removeFirst(acks, Job)
+  }
+
+  predicate IsPending = sender == Pending
+  predicate Completed = sender == Acked
+  predicate DuplicateReceived = sawDuplicate
+  invariant AtMostOnce = effect != Repeated
+  invariant AckedImpliesApplied = Completed implies effect != Never
+  temporal EventuallyAcked = always(IsPending implies eventually(Completed))
+
+  scenario Weak {
+    bind deduplicate = true
+    assume weak_fair(retry())
+    assume weak_fair(receiveRequest())
+    assume weak_fair(receiveAck())
+  }
+
+  scenario Strong {
+    bind deduplicate = true
+    assume weak_fair(retry())
+    assume strong_fair(receiveRequest())
+    assume strong_fair(receiveAck())
+  }
+
+  scenario Broken {
+    bind deduplicate = false
+  }
+
+  find reachable IsPending in Strong
+  find reachable Completed in Strong
+  find reachable DuplicateReceived in Strong
+  check AtMostOnce in Strong
+  check AckedImpliesApplied in Strong
+  check AtMostOnce in Broken
+  check EventuallyAcked in Weak
+  check EventuallyAcked in Strong
+}

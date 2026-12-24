@@ -1,0 +1,7 @@
+direction right
+Web: box "Web service\nneeds API running"
+API: box "API service\nneeds Database running"
+DB: box "Database\nno dependencies"
+Metrics: box "Metrics\nno dependencies"
+Web -> API "depends on"
+API -> DB "depends on"

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#MISE description="Run all five release acceptance oracles"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+cargo test --release --locked --offline -p model-workbench --lib \
+    package_dag_and_representative_experiment -- --ignored --nocapture
+
+cargo test --release --locked --offline -p model-workbench --lib \
+    production_four_package_sets_order_and_orbits -- --ignored --nocapture
+cargo test --release --locked --offline -p model-workbench --lib \
+    all_543_dags_have_safe_live_startup_and_542_have_an_unsafe_control -- --ignored --nocapture
+cargo test --release --locked --offline -p model-workbench --lib \
+    all_named_quorum_designs_match_independent_bitset_oracle -- --ignored --nocapture
+cargo test --release --locked --offline -p model-workbench --test two_phase_commit \
+    five_participants_match_full_oracle_with_explicit_budget -- --ignored --nocapture

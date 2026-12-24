@@ -1,0 +1,147 @@
+"""Assemble one static introduction, Sphinx docs and real WASM workbench."""
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from html import escape
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from catalog_schema import Catalog
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Links(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.links: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for key, value in attrs:
+            if key in ("href", "src") and value:
+                self.links.append(value)
+
+
+def check_links(dist: Path) -> None:
+    failures = []
+    for page in dist.rglob("*.html"):
+        parser = Links()
+        parser.feed(page.read_text())
+        for link in parser.links:
+            parsed = urlsplit(link)
+            if parsed.scheme or parsed.netloc or not parsed.path:
+                continue
+            target = (page.parent / unquote(parsed.path)).resolve()
+            if not target.is_relative_to(dist.resolve()):
+                failures.append(f"{page.relative_to(dist)} -> {link} escapes static root")
+                continue
+            if target.is_dir():
+                target /= "index.html"
+            if not target.is_file():
+                failures.append(f"{page.relative_to(dist)} -> {link}")
+    if failures:
+        raise RuntimeError("Broken local links:\n" + "\n".join(failures))
+
+
+def landing(catalog: Catalog, revision: str) -> str:
+    examples = "\n".join(
+        f'<li><a href="workbench/?example={escape(item["id"], quote=True)}"><strong>{escape(item["title"])}</strong><span>{escape(item["description"])}</span></a></li>'
+        for item in catalog["examples"]
+    )
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Explore configurations, safety and progress with a small executable model.">
+<title>Model Workbench</title><link rel="stylesheet" href="site.css"></head><body>
+<header><a class="brand" href="./">Model Workbench</a><nav aria-label="Main"><a href="docs/">Documentation</a><a href="docs/examples/">Examples</a><a href="workbench/">Workbench</a></nav></header>
+<main><section class="intro"><h1>Explore system behavior<br>before you build it.</h1>
+<p>Write a small model of a system. Search its configurations, check safety and progress, and inspect the execution that explains a failure.</p>
+<div class="actions"><a class="primary" href="workbench/">Open the workbench <span aria-hidden="true">↗</span></a><a href="docs/tutorial/">Start the tutorial →</a></div>
+<p class="detail">The Rust checker runs locally in your browser through WebAssembly. Models and artifacts stay on your machine.</p></section>
+<section class="workflow"><h2>Make a design question executable.</h2><div><p>Generate a dependency graph, check the guarded policy, then compare an unsafe alternative on that exact configuration. Save the witness and replay each named step.</p><a href="docs/tutorial/">Walk through service startup →</a></div></section>
+<section><h2>Start with a concrete problem.</h2><ul class="examples">{examples}</ul></section>
+<section class="bounds"><h2>Understand what a result establishes.</h2><p>An exhausted check covers the chosen finite model and assumptions. A cutoff leaves the question unresolved. The documentation keeps scope, fairness, representative coverage, and known limits visible.</p><a href="docs/reference/">Read the capability reference →</a></section></main>
+<footer><span>Model Workbench · source {escape(revision[:12])}</span><a href="docs/performance/">Performance and profiling</a><a href="LICENSE">License</a><a href="workbench/THIRD-PARTY-NOTICES.txt">Editor notices</a><a href="workbench/notices/rust.txt">Rust dependency notices</a><a href="workbench/notices/rust-stdlib.html">Rust standard-library notices</a><a href="workbench/notices/two-phase-commit/README.txt">Two-phase commit notices</a><a href="notices/documentation/README.txt">Documentation notices</a></footer></body></html>"""
+
+
+def build() -> None:
+    ROOT.joinpath("target").mkdir(exist_ok=True)
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    subprocess.run(
+        ["bash", "mise-tasks/web/build"],
+        cwd=ROOT,
+        check=True,
+        env={**os.environ, "MISE_PROJECT_ROOT": str(ROOT)},
+    )
+    catalog: Catalog = json.loads((ROOT / "examples/catalog.json").read_text())
+    with (
+        tempfile.TemporaryDirectory(prefix="site-source-", dir=ROOT / "target") as source_dir,
+        tempfile.TemporaryDirectory(prefix="site-output-", dir=ROOT / "target") as output_dir,
+        tempfile.TemporaryDirectory(prefix="site-doctrees-", dir=ROOT / "target") as doctree_dir,
+    ):
+        source, output = Path(source_dir), Path(output_dir)
+        shutil.copytree(
+            ROOT / "site/docs",
+            source,
+            dirs_exist_ok=True,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        research = (
+            (ROOT / "docs/research-catalog.md")
+            .read_text()
+            .replace("(../examples/", "(../../examples/")
+        )
+        (source / "research.md").write_text(research)
+        subprocess.run(
+            [
+                "uv",
+                "run",
+                "--locked",
+                "python",
+                "-m",
+                "sphinx",
+                "-W",
+                "--keep-going",
+                "-b",
+                "dirhtml",
+                "-d",
+                doctree_dir,
+                str(source),
+                str(output / "docs"),
+            ],
+            cwd=ROOT,
+            check=True,
+        )
+        shutil.copytree(ROOT / "target/web", output / "workbench")
+        shutil.copytree(ROOT / "target/web/examples", output / "examples")
+        shutil.copyfile(ROOT / "semantics.md", output / "semantics.md")
+        shutil.copyfile(ROOT / "LICENSE", output / "LICENSE")
+        shutil.copytree(ROOT / "licenses/documentation", output / "notices/documentation")
+        (output / "index.html").write_text(landing(catalog, revision))
+        shutil.copyfile(ROOT / "site/landing.css", output / "site.css")
+        files = {
+            str(path.relative_to(output)): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(output.rglob("*"))
+            if path.is_file()
+        }
+        (output / "build.json").write_text(
+            json.dumps({"revision": revision, "files": files}, indent=2) + "\n"
+        )
+        check_links(output)
+        destination = ROOT / "target/site"
+        if destination.exists():
+            shutil.rmtree(destination)
+        shutil.copytree(output, destination)
+    print(f"Static learning site: {ROOT / 'target/site'}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", type=Path)
+    args = parser.parse_args()
+    check_links(args.check.resolve()) if args.check else build()

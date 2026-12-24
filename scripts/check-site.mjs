@@ -1,0 +1,160 @@
+// Acceptance for the assembled static site and its real production WASM engine.
+// This owns an ephemeral localhost server: no existing server, mocks or uploads.
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import http from "node:http";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL("..", import.meta.url));
+const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
+const { chromium, webkit, expect } = require("@playwright/test");
+const dist = path.join(root, "target/site");
+const artifacts = path.join(root, "target/site-browser-artifacts");
+const resultsPath = path.join(root, "target/site-browser-results.json");
+const types = {".html":"text/html;charset=utf-8", ".js":"text/javascript;charset=utf-8", ".css":"text/css;charset=utf-8", ".wasm":"application/wasm", ".svg":"image/svg+xml", ".json":"application/json;charset=utf-8", ".model":"text/plain;charset=utf-8"};
+const server = http.createServer(async (request,response)=>{
+  try {
+    let pathname = decodeURIComponent(new URL(request.url,"http://localhost").pathname);
+    if(pathname==="/nested/site") { response.writeHead(301,{Location:"/nested/site/"}).end();return; }
+    if(pathname.startsWith("/nested/site/")) pathname=pathname.slice("/nested/site".length);
+    let filename=path.resolve(dist,`.${pathname}`);
+    if(filename!==dist&&!filename.startsWith(`${dist}${path.sep}`)){response.writeHead(403).end();return;}
+    if((await fs.stat(filename)).isDirectory()) filename=path.join(filename,"index.html");
+    response.writeHead(200,{"Content-Type":types[path.extname(filename)]||"application/octet-stream","Cache-Control":"no-store"});
+    response.end(await fs.readFile(filename));
+  }catch{response.writeHead(404).end("Not found");}
+});
+await fs.access(path.join(dist,"workbench/pkg/engine_bg.wasm"));
+await fs.mkdir(artifacts,{recursive:true});
+await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
+const address=server.address();
+assert(address&&typeof address!=="string");
+const origin=`http://127.0.0.1:${address.port}`;
+const results=[];
+const started=new Date().toISOString();
+async function noOverflow(page){
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),`page overflow at ${page.url()}`);
+}
+async function imagesLoaded(page,count){
+  const images=page.locator("article img[src$='.svg']");
+  await expect(images).toHaveCount(count);
+  for(const image of await images.all()){
+    await expect(image).toBeVisible();
+    await expect.poll(()=>image.evaluate((element)=>element.complete&&element.naturalWidth>0)).toBe(true);
+    assert(await image.getAttribute("alt"),"diagram requires descriptive alternative text");
+  }
+}
+async function journey(browser,browserName,mount,viewport){
+  const name=`${browserName}-${viewport.width<500?"mobile":"desktop"}-${mount==="/"?"root":"nested"}`;
+  const directory=path.join(artifacts,name);
+  await fs.mkdir(directory,{recursive:true});
+  const context=await browser.newContext({viewport,deviceScaleFactor:1});
+  const page=await context.newPage();
+  page.setDefaultTimeout(15_000);
+  const errors=[];
+  const failures=[];
+  const networkViolations=[];
+  page.on("pageerror",error=>errors.push(String(error)));
+  page.on("response",response=>{if(response.status()>=400)failures.push(`${response.status()} ${response.url()}`);});
+  page.on("request",request=>{
+    if(request.method()!=="GET")networkViolations.push(`${request.method()} ${request.url()}`);
+    if(new URL(request.url()).origin!==origin)networkViolations.push(`external ${request.url()}`);
+  });
+  const shot=async(label)=>{await noOverflow(page);await page.screenshot({path:path.join(directory,`${label}.png`)});};
+  try{
+    await page.goto(origin+mount);
+    await expect(page.getByRole("heading",{level:1})).toContainText("Explore system behavior");
+    // WebKit follows platform link-tab preferences. Focus the actual anchor and
+    // test keyboard activation independently of that operating-system setting.
+    const documentation=page.getByRole("link",{name:"Documentation",exact:true});
+    await documentation.focus();
+    await expect(documentation).toBeFocused();
+    await shot("landing");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(origin+mount+"docs/");
+    const article=page.locator("article");
+    await article.getByRole("link",{name:"What a model can tell you",exact:true}).click();
+    await expect(page).toHaveURL(origin+mount+"docs/foundations/");
+    await expect(page.getByRole("heading",{name:"Completion, cutoff and replay",exact:false})).toBeVisible();
+    await page.getByRole("heading",{level:1}).scrollIntoViewIfNeeded();
+    await shot("foundations");
+    await page.goto(origin+mount+"docs/tutorial/");
+    await expect(article).toContainText("Some commands deliberately exit");
+    await expect(article).toContainText("The negative control omits the dependency guard");
+    await imagesLoaded(page,2);
+    await expect(article).toContainText("illustration");
+    await page.getByRole("heading",{level:1}).scrollIntoViewIfNeeded();
+    await shot("tutorial");
+    await page.goto(origin+mount+"docs/fencing/");
+    await imagesLoaded(page,1);
+    await expect(article).toContainText("illustrative");
+    await expect(article).toContainText("Teaching comments");
+    await expect(article).toContainText("This is the safety boundary");
+    await page.getByRole("heading",{level:1}).scrollIntoViewIfNeeded();
+    await shot("fencing-tutorial");
+    // Exercise linked navigation through the catalog, including at the submount.
+    await page.goto(origin+mount);
+    await page.getByRole("link",{name:"Documentation",exact:true}).click();
+    await article.getByRole("link",{name:"Worked examples",exact:true}).click();
+    await article.getByRole("link",{name:"Lease fencing",exact:true}).click();
+    await expect(page).toHaveURL(origin+mount+"docs/models/fencing/");
+    await expect(article).toContainText("What the state represents");
+    await expect(article).toContainText("What this does not establish");
+    await expect(article).toContainText("Persistent observer of the greatest explicitly acknowledged fence");
+    await expect(article).toContainText("Download the canonical source to run it.");
+    await shot("fencing-model");
+    await article.getByRole("link",{name:"Open in the workbench",exact:true}).click();
+    await expect(page).toHaveURL(origin+mount+"workbench/?example=fencing");
+    await expect(page.locator("#example")).toHaveValue("fencing");
+    await expect(page.locator("#run")).toBeEnabled();
+    await expect(page.locator(".guide-purpose")).toContainText("after the resource acknowledges");
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
+    await expect(page.locator("#stat-states")).toHaveText("128");
+    await expect(page.locator(".stats dd").nth(2)).toHaveText("512");
+    await page.locator(".model-guide").scrollIntoViewIfNeeded();
+    await shot("workbench-guide");
+    await page.locator("#scenario").selectOption("LeaseOnly");
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await page.locator("#replay").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+    await expect(page.locator("#evidence-interpretation")).toContainText("does not exhaust every execution");
+    await page.locator("#example").selectOption("print-shop");
+    await expect(page.locator("#scenario")).toHaveValue("RoutineInspection");
+    await expect(page.locator("#property")).toHaveValue("Recovered");
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","found");
+    await page.locator("#replay").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+    await page.locator("#scenario").selectOption("ReadThrough");
+    await page.locator("#property").selectOption("NoSkippedPage");
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
+    await page.locator("#property").selectOption("AllOrdersPrinted");
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    assert.deepEqual(networkViolations,[],"no uploads or external service requests");
+    assert.deepEqual(errors,[],"no uncaught errors");
+    assert.deepEqual(failures,[],"all production assets resolve");
+    results.push({name,status:"passed",mount,viewport,states:128,named_edges:512,broken_control:"violation",replay:"valid_replay",screenshots:directory});
+    console.log(`PASS ${name}: navigation, teaching, diagrams, real WASM128/512, failure+replay`);
+  }catch(error){
+    await page.screenshot({path:path.join(directory,"failure.png")}).catch(()=>{});
+    results.push({name,status:"failed",error:String(error),errors,failures,networkViolations});
+    console.error(`FAIL ${name}: ${error}`);
+  }finally{await context.close();}
+}
+try{
+  for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
+    const browser=await engine.launch();
+    try{for(const viewport of [{width:1440,height:1000},{width:390,height:844}])for(const mount of ["/","/nested/site/"])await journey(browser,name,mount,viewport);}
+    finally{await browser.close();}
+  }
+}finally{
+  await new Promise(resolve=>server.close(resolve));
+  const failed=results.filter(result=>result.status!=="passed").length;
+  await fs.writeFile(resultsPath,JSON.stringify({started,finished:new Date().toISOString(),passed:results.length-failed,failed,results},null,2)+"\n");
+  if(failed||results.length!==8)process.exitCode=1;
+}

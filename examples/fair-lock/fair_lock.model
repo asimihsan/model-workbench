@@ -1,0 +1,52 @@
+model FairLock {
+  sig Client
+  enum Phase { Idle, Waiting, Critical }
+
+  var phase: TotalMap<Client, Phase>
+
+  init { all c in Client: phase[c] == Idle }
+
+  predicate LockFree = all c in Client: phase[c] != Critical
+  predicate BothWaiting = all c in Client: phase[c] == Waiting
+
+  action request(c: Client) when phase[c] == Idle {
+    phase := put(phase, c, Waiting)
+  }
+
+  // This predicate constrains the entire next-state map. It defines the same
+  // step as a guarded assignment of put(phase, c, Critical).
+  action acquire(c: Client) where {
+    phase[c] == Waiting and LockFree
+    and phase' == put(phase, c, Critical)
+  }
+
+  action release(c: Client) when phase[c] == Critical {
+    phase := put(phase, c, Idle)
+  }
+
+  invariant MutualExclusion =
+    all a in Client: all b in Client:
+      (phase[a] == Critical and phase[b] == Critical) implies a == b
+
+  temporal NoStarvation =
+    all c in Client:
+      always((phase[c] == Waiting) implies eventually(phase[c] == Critical))
+
+  scenario Weak {
+    scope Client = {alice, bob}
+    assume all c in Client: weak_fair(release(c))
+    assume all c in Client: weak_fair(acquire(c))
+  }
+
+  scenario Strong {
+    scope Client = {alice, bob}
+    assume all c in Client: weak_fair(release(c))
+    assume all c in Client: strong_fair(acquire(c))
+  }
+
+  find reachable BothWaiting in Weak
+  check MutualExclusion in Weak
+  check MutualExclusion in Strong
+  check NoStarvation in Weak
+  check NoStarvation in Strong
+}

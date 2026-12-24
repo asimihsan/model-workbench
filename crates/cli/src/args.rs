@@ -1,0 +1,278 @@
+use std::{ffi::OsString, path::PathBuf};
+
+use model_workbench::{
+    ActionLane, CanonicalRows, CheckOptions, Diagnostic, DiagnosticKind, DiagramDetail,
+    ExecutionMode, GenerationMode,
+};
+
+pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...]\n\
+     model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N]\n\
+     model-workbench replay MODEL TRACE [--work-limit N]\n\
+     Check also accepts --execution auto|enumerate\n\
+     --all runs every declared query in source order and judges each against its `expect` clause\n\
+     Check and replay also accept --mermaid PATH to write the witness as a Mermaid sequence diagram, with\n\
+       --diagram-style STYLE.json  participants, labels and words for the model's terms\n\
+       --lane ACTION=FROM:TO       draw an action between two participants (repeatable)\n\
+       --caption TEXT              the diagram's title\n\
+       --diagram-detail explained|full  full dumps every variable at every step\n\
+     e.g. --mermaid lock.mmd --lane acquire=Client:Lock";
+
+pub(crate) enum Command {
+    Help,
+    Check {
+        model: PathBuf,
+        scenario: String,
+        property: String,
+        options: CheckOptions,
+        trace: Option<PathBuf>,
+        instance: Option<PathBuf>,
+        instance_out: Option<PathBuf>,
+        diagram: Option<Diagram>,
+    },
+    /// Every declared query, in source order.
+    CheckAll {
+        model: PathBuf,
+        options: CheckOptions,
+        trace_dir: Option<PathBuf>,
+    },
+    Replay {
+        model: PathBuf,
+        trace: PathBuf,
+        work_limit: Option<u64>,
+        diagram: Option<Diagram>,
+    },
+}
+
+/// Where to write a witness as Mermaid, and how to draw it.
+pub(crate) struct Diagram {
+    pub(crate) path: PathBuf,
+    pub(crate) style: model_workbench::DiagramStyle,
+    pub(crate) lanes: Vec<ActionLane>,
+    pub(crate) caption: Option<String>,
+    pub(crate) detail: DiagramDetail,
+}
+
+pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, Diagnostic> {
+    let command = args.next();
+    if matches!(
+        command.as_deref().and_then(|command| command.to_str()),
+        Some("-h" | "--help")
+    ) {
+        return Ok(Command::Help);
+    }
+    let command = match command.as_deref().and_then(|command| command.to_str()) {
+        Some(command @ ("check" | "replay")) => command,
+        _ => return Err(input(USAGE)),
+    };
+    let model = required(&mut args, "MODEL")?.into();
+    let replay_trace = if command == "replay" {
+        Some(required(&mut args, "TRACE")?)
+    } else {
+        None
+    };
+    let mut scenario = None;
+    let mut property = None;
+    let mut work_limit = None;
+    let mut trace = None;
+    let mut instance = None;
+    let mut instance_out = None;
+    let mut generation = None;
+    let mut symmetry = None;
+    let mut execution = None;
+    let mut mermaid: Option<PathBuf> = None;
+    let mut lanes: Vec<ActionLane> = Vec::new();
+    let mut style: Option<PathBuf> = None;
+    let mut caption: Option<String> = None;
+    let mut detail: Option<DiagramDetail> = None;
+    let mut all = false;
+    let mut trace_dir: Option<PathBuf> = None;
+    while let Some(flag) = args.next() {
+        match flag.to_str() {
+            Some("--scenario") if command == "check" && scenario.is_none() => {
+                scenario = Some(text(&mut args, "--scenario")?);
+            }
+            Some("--property") if command == "check" && property.is_none() => {
+                property = Some(text(&mut args, "--property")?);
+            }
+            Some("--work-limit") if work_limit.is_none() => {
+                work_limit = Some(
+                    text(&mut args, "--work-limit")?
+                        .parse()
+                        .map_err(|_| input("--work-limit requires an unsigned integer"))?,
+                );
+            }
+            Some("--trace") if command == "check" && trace.is_none() => {
+                trace = Some(required(&mut args, "--trace")?.into());
+            }
+            Some("--instance") if command == "check" && instance.is_none() => {
+                instance = Some(required(&mut args, "--instance")?.into());
+            }
+            Some("--instance-out") if command == "check" && instance_out.is_none() => {
+                instance_out = Some(required(&mut args, "--instance-out")?.into());
+            }
+            Some("--generation") if command == "check" && generation.is_none() => {
+                generation = Some(match text(&mut args, "--generation")?.as_str() {
+                    "auto" => GenerationMode::Auto,
+                    "generic" => GenerationMode::Generic,
+                    "structured" => GenerationMode::Structured,
+                    _ => return Err(input("--generation requires auto, generic, or structured")),
+                });
+            }
+            Some("--execution") if command == "check" && execution.is_none() => {
+                execution = Some(match text(&mut args, "--execution")?.as_str() {
+                    "auto" => ExecutionMode::Auto,
+                    "enumerate" => ExecutionMode::Enumerate,
+                    _ => return Err(input("--execution requires auto or enumerate")),
+                });
+            }
+            Some("--canonical-keys") if command == "check" && symmetry.is_none() => {
+                let keys = text(&mut args, "--canonical-keys")?
+                    .split(',')
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                if keys.iter().any(String::is_empty) {
+                    return Err(input("--canonical-keys requires nonempty names"));
+                }
+                symmetry = Some(CanonicalRows { keys });
+            }
+            Some("--all") if command == "check" && !all => all = true,
+            Some("--trace-dir") if command == "check" && trace_dir.is_none() => {
+                trace_dir = Some(required(&mut args, "--trace-dir")?.into());
+            }
+            Some("--mermaid") if mermaid.is_none() => {
+                mermaid = Some(required(&mut args, "--mermaid")?.into());
+            }
+            Some("--diagram-style") if style.is_none() => {
+                style = Some(required(&mut args, "--diagram-style")?.into());
+            }
+            Some("--caption") if caption.is_none() => {
+                caption = Some(text(&mut args, "--caption")?);
+            }
+            Some("--diagram-detail") if detail.is_none() => {
+                detail = Some(match text(&mut args, "--diagram-detail")?.as_str() {
+                    "explained" => DiagramDetail::Explained,
+                    "full" => DiagramDetail::Full,
+                    _ => return Err(input("--diagram-detail requires explained or full")),
+                });
+            }
+            Some("--lane") => {
+                let lane = lane(&text(&mut args, "--lane")?)?;
+                if lanes.iter().any(|known| known.action == lane.action) {
+                    return Err(input(format!("--lane repeats action {}", lane.action)));
+                }
+                lanes.push(lane);
+            }
+            _ => return Err(input(format!("unexpected or repeated argument {:?}", flag))),
+        }
+    }
+    if mermaid.is_none() {
+        let drawing_flag = [
+            (!lanes.is_empty(), "--lane"),
+            (style.is_some(), "--diagram-style"),
+            (caption.is_some(), "--caption"),
+            (detail.is_some(), "--diagram-detail"),
+        ]
+        .into_iter()
+        .find_map(|(given, flag)| given.then_some(flag));
+        if let Some(flag) = drawing_flag {
+            return Err(input(format!("{flag} requires --mermaid")));
+        }
+    }
+    // Decoded here, so a broken style fails before the check runs, witness or not.
+    let style = match style {
+        Some(path) => model_workbench::decode_diagram_style(&crate::files::diagram_style(&path)?)?,
+        None => model_workbench::DiagramStyle::default(),
+    };
+    let diagram = mermaid.map(|path| Diagram {
+        path,
+        style,
+        lanes,
+        caption,
+        detail: detail.unwrap_or_default(),
+    });
+    let options = CheckOptions {
+        storage: Default::default(),
+        work_limit,
+        generation: generation.unwrap_or_default(),
+        symmetry,
+        execution: execution.unwrap_or_default(),
+    };
+    if all {
+        // These name or write one query's results; --all runs many.
+        let single = [
+            (scenario.is_some(), "--scenario"),
+            (property.is_some(), "--property"),
+            (trace.is_some(), "--trace"),
+            (instance.is_some(), "--instance"),
+            (instance_out.is_some(), "--instance-out"),
+            (diagram.is_some(), "--mermaid"),
+        ]
+        .into_iter()
+        .find_map(|(given, flag)| given.then_some(flag));
+        if let Some(flag) = single {
+            return Err(input(format!("--all cannot be combined with {flag}")));
+        }
+        return Ok(Command::CheckAll {
+            model,
+            options,
+            trace_dir,
+        });
+    }
+    if trace_dir.is_some() {
+        return Err(input("--trace-dir requires --all"));
+    }
+    if let Some(trace) = replay_trace {
+        Ok(Command::Replay {
+            model,
+            trace: trace.into(),
+            work_limit,
+            diagram,
+        })
+    } else {
+        Ok(Command::Check {
+            model,
+            scenario: scenario.ok_or_else(|| input("missing --scenario (or --all)"))?,
+            property: property.ok_or_else(|| input("missing --property"))?,
+            options,
+            trace,
+            instance,
+            instance_out,
+            diagram,
+        })
+    }
+}
+
+/// Parse `ACTION=FROM:TO`.
+fn lane(spec: &str) -> Result<ActionLane, Diagnostic> {
+    let malformed = || input(format!("--lane requires ACTION=FROM:TO, got {spec:?}"));
+    let (action, route) = spec.split_once('=').ok_or_else(malformed)?;
+    let (from, to) = route.split_once(':').ok_or_else(malformed)?;
+    let [action, from, to] = [action, from, to].map(str::trim);
+    if action.is_empty() || from.is_empty() || to.is_empty() || to.contains(':') {
+        return Err(malformed());
+    }
+    Ok(ActionLane {
+        action: action.to_owned(),
+        from: from.to_owned(),
+        to: to.to_owned(),
+    })
+}
+
+fn required(args: &mut impl Iterator<Item = OsString>, name: &str) -> Result<OsString, Diagnostic> {
+    args.next()
+        .ok_or_else(|| input(format!("missing value for {name}")))
+}
+
+fn text(args: &mut impl Iterator<Item = OsString>, name: &str) -> Result<String, Diagnostic> {
+    required(args, name)?
+        .into_string()
+        .map_err(|_| input(format!("{name} requires UTF-8 text")))
+}
+
+pub(crate) fn input(message: impl Into<String>) -> Diagnostic {
+    Diagnostic {
+        kind: DiagnosticKind::Input,
+        message: message.into(),
+        span: None,
+    }
+}

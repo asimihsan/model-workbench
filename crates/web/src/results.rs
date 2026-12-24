@@ -1,0 +1,142 @@
+//! Semantic results remain separate from browser transport status.
+use crate::{
+    guide::selected_guide,
+    runtime,
+    state::{AppState, format_value},
+};
+use leptos::prelude::*;
+use serde_json::Value;
+use std::sync::Arc;
+#[derive(Clone)]
+struct Report(Arc<Value>);
+impl std::ops::Deref for Report {
+    type Target = Value;
+    fn deref(&self) -> &Value {
+        &self.0["report"]
+    }
+}
+
+#[component]
+fn Bindings(values: Value) -> impl IntoView {
+    let entries = values.as_array().cloned().unwrap_or_default();
+    view! { <dl class="bindings">{entries.into_iter().map(|binding| view! { <dt>{binding["name"].as_str().unwrap_or("?").to_owned()}</dt><dd>{format_value(&binding["value"])}</dd> }).collect_view()}</dl> }
+}
+
+#[component]
+pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
+    view! { {move || {
+        let current=state.get();
+        let Some(response)=current.response.clone() else {
+            return view! { <div class="result-empty"><h2>"Evidence appears here"</h2><p>"A check reports its scope, verdict, and work. A found state or violation also includes a replayable witness."</p><p>"Start with a bundled example, or open your own .model file."</p></div> }.into_any();
+        };
+        let stale=current.stale();
+        if response["ok"] != true {
+            let error=&response["error"];
+            return view! { <div class="result-body"><div class="panel-heading"><h2>"Engine diagnostic"</h2></div>{stale.then(||view!{<p class="stale">"Earlier inputs — this diagnostic is stale."</p>})}<p class="error-kind">{error["kind"].as_str().unwrap_or("error").to_owned()}</p><p id="engine-error">{error["message"].as_str().unwrap_or("Unknown diagnostic").to_owned()}</p>{error["span"].is_object().then(||view!{<p class="muted">{format!("Source bytes {}–{}",error["span"]["start"],error["span"]["end"])}</p>})}</div> }.into_any();
+        }
+        let report=Report(response.clone());
+        let replay=report["kind"]=="replay";
+        let verdict=if replay{"valid_replay"}else{report["outcome"].as_str().unwrap_or("unknown")}.to_owned();
+        let readable=match verdict.as_str(){"holds"=>"Holds in this finite scope","violation"=>"Violation found","found"=>"Reachable state found","unreachable"=>"State is unreachable","instance_found"=>"Configuration found","instance_not_found"=>"No matching configuration","cutoff"=>"Cutoff — exploration incomplete","valid_replay"=>"Replay validated",_=>"Check complete"};
+        let interpretation = if replay {
+            "Replay validates the saved configuration, initial state and named steps against this source, including the recorded witness obligation. It does not exhaust every execution, establish unbounded correctness, or validate a deployed system.".to_owned()
+        } else if stale {
+            "This result belongs to earlier inputs. The guide now describes your current selection; run it again before drawing a conclusion from the displayed evidence.".to_owned()
+        } else if let Some(guide) = selected_guide(&current) {
+            match verdict.as_str() {
+                "cutoff" => guide.outcomes.cutoff,
+                "violation" | "found" | "instance_found" => guide.outcomes.found,
+                _ => guide.outcomes.exhausted,
+            }
+        } else {
+            "Interpret this result against the selected finite scope, model facts and scheduling assumptions. A witness establishes a bounded example; an incomplete search cannot settle the question.".to_owned()
+        };
+        let stats=report["stats"].clone();
+        let scope=report["selection"]["scope"].as_object().cloned().unwrap_or_default();
+        let bindings=report["instance"]["bindings"].clone();
+        view! { <div class="result-body">
+            <div class="panel-heading"><h2>"Result"</h2><span class="query-kind">{report["selection"]["property"].as_str().unwrap_or("").to_owned()}</span></div>
+            {stale.then(||view!{<p class="stale" id="stale-result">"Earlier inputs — run again before using this evidence."</p>})}
+            <p id="verdict" class=format!("verdict {verdict}") data-outcome=verdict>{readable}</p>
+            <p id="evidence-interpretation" class="evidence-interpretation">{interpretation}</p>
+            {(!replay).then(||view!{<p class="coverage">{format!("Generation: {} · Coverage: {}",report["engine"].as_str().unwrap_or("?"),report["coverage"].as_str().unwrap_or("?"))}</p>})}
+            <dl class="stats"><dt>"Work"</dt><dd id="stat-work">{if replay{report["work"].as_str().unwrap_or("0").to_owned()}else{stats["work"].as_str().unwrap_or("0").to_owned()}}</dd>
+                {(!replay).then(||view!{<dt>"States"</dt><dd id="stat-states">{stats["states"].as_str().unwrap_or("0").to_owned()}</dd><dt>"Named edges"</dt><dd>{stats["named_edges"].as_str().unwrap_or("0").to_owned()}</dd><dt>"Admissible instances"</dt><dd>{stats["admissible_instances"].as_str().unwrap_or("0").to_owned()}</dd>})}
+            </dl>
+            <details class="scope"><summary>"Finite scope"</summary><dl>{scope.into_iter().map(|(name,atoms)|view!{<dt>{name}</dt><dd>{atoms.as_array().map(|a|a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default()}</dd>}).collect_view()}</dl></details>
+            {bindings.is_array().then(||view!{<details class="configuration-inspector" open><summary>"Configuration values"</summary><Bindings values=bindings /></details>})}
+            <Witness report=report state=state />
+        </div> }.into_any()
+    }} }
+}
+
+#[component]
+fn Witness(report: Report, state: RwSignal<AppState>) -> impl IntoView {
+    let witness = &report["witness"];
+    let empty = Vec::new();
+    let steps = witness["steps"].as_array().unwrap_or(&empty);
+    if witness.is_null() {
+        return ().into_any();
+    }
+    let count = steps.len();
+    let initial = witness["initial"].clone();
+    let selected = state.get_untracked().selected_step.min(count);
+    let current = if selected == 0 {
+        initial.clone()
+    } else {
+        steps[selected - 1]["destination"].clone()
+    };
+    let previous = if selected <= 1 {
+        initial
+    } else {
+        steps[selected - 2]["destination"].clone()
+    };
+    let changed: Vec<_> = current
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|binding| {
+            !previous
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|old| old == *binding)
+        })
+        .cloned()
+        .collect();
+    let caption = if selected == 0 {
+        "Initial state".into()
+    } else {
+        format!("{}. {}", selected, action_label(&steps[selected - 1]))
+    };
+    let lasso = report["lasso"].clone();
+    let start = selected.saturating_sub(2);
+    let end = (selected + 3).min(count + 1);
+    view! { <section class="witness" aria-label="Execution witness"><h3>"Witness"</h3>
+        {lasso.is_object().then(||view!{<p class="lasso" id="lasso">{format!("Repeating execution · trigger at state {} · loop starts at state {}",lasso["trigger"],lasso["loop_start"])}</p>})}
+        <div class="step-navigation"><button disabled=selected==0 on:click=move |_|runtime::select_step(selected.saturating_sub(1))>"Previous"</button><label>"State"<input id="step-index" type="number" min="0" max=count.to_string() prop:value=selected.to_string() on:change=move |event|{if let Ok(index)=event_target_value(&event).parse::<usize>(){runtime::select_step(index.min(count));}} /></label><span>{format!("of {count}")}</span><button disabled=selected==count on:click=move |_|runtime::select_step((selected+1).min(count))>"Next"</button></div>
+        <ol class="step-list" start=start.to_string()>{(start..end).map(|index|{let label=if index==0{"Initial".into()}else{action_label(&steps[index-1])};view!{<li><button class:active=index==selected on:click=move |_|runtime::select_step(index)>{format!("{index}. {label}")}</button></li>}}).collect_view()}</ol>
+        <h4 id="selected-step">{caption}</h4>
+        {(selected>0).then(||view!{<p class="muted">"Changed values"</p><Bindings values=Value::Array(changed) />})}
+        <details open=selected==0><summary>"Full state"</summary><Bindings values=current /></details>
+    </section> }.into_any()
+}
+fn action_label(step: &Value) -> String {
+    let args = step["arguments"]
+        .as_array()
+        .map(|values| {
+            values
+                .iter()
+                .map(|arg| {
+                    format!(
+                        "{}={}",
+                        arg["name"].as_str().unwrap_or("?"),
+                        format_value(&arg["value"])
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default();
+    format!("{}({args})", step["action"].as_str().unwrap_or("?"))
+}

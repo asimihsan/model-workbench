@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Verify production contracts and the candidate storage cursor with pinned Verus"
+set -euo pipefail
+exec "${MISE_PROJECT_ROOT:?}/scripts/check-verus" verify

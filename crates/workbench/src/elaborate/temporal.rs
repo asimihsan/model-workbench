@@ -1,0 +1,181 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::{
+    Declarations, Lowerer, Node, Phase, Ty, core, input, kids, list, name, unsupported,
+    unwrap_expression, word,
+};
+use crate::Diagnostic;
+
+type Binders = Vec<(String, Ty)>;
+type Atoms = BTreeMap<String, Vec<String>>;
+
+pub(super) fn lower(
+    lower: &mut Lowerer<'_, '_>,
+    declarations: &Declarations<'_>,
+    atoms: &Atoms,
+    property: Node<'_>,
+    assumptions: &[Node<'_>],
+) -> Result<(core::TemporalQuery, Vec<String>), Diagnostic> {
+    let (binders, body) = outer_all(property, atoms)?;
+    let [implication] = application(body, "always", "expected always(P implies eventually(Q))")?
+        .try_into()
+        .map_err(|_| input(body, "always expects one response formula"))?;
+    let implication = unwrap(implication);
+    let Some([trigger, implies, response]) = kids(implication).exact() else {
+        return Err(unsupported(implication, "expected P implies eventually(Q)"));
+    };
+    if name(implication) != "implies" || name(implies) != "implies" || word(implies) != "implies" {
+        return Err(unsupported(implication, "expected P implies eventually(Q)"));
+    }
+    let [response] = application(response, "eventually", "expected eventually(Q)")?
+        .try_into()
+        .map_err(|_| input(response, "eventually expects one state predicate"))?;
+    let trigger = lower.in_phase(Phase::State, &binders, trigger, &Ty::Bool)?;
+    let response = lower.in_phase(Phase::State, &binders, response, &Ty::Bool)?;
+
+    let fairness = assumptions
+        .iter()
+        .map(|&assumption| fairness(lower, declarations, atoms, assumption))
+        .collect::<Result<_, _>>()?;
+    let scopes = sorts(&binders, atoms);
+    let names = binders.into_iter().map(|(name, _)| name).collect();
+    let query = core::TemporalQuery {
+        responses: vec![core::Response {
+            binders: scopes,
+            trigger,
+            response,
+        }],
+        fairness,
+    };
+    Ok((query, names))
+}
+
+fn fairness(
+    lower: &mut Lowerer<'_, '_>,
+    declarations: &Declarations<'_>,
+    atoms: &Atoms,
+    assumption: Node<'_>,
+) -> Result<core::Fairness, Diagnostic> {
+    let (binders, body) = outer_all(assumption, atoms)?;
+    let (callee, arguments) = call_parts(body).ok_or_else(|| {
+        unsupported(
+            body,
+            "assumptions must call weak_fair or strong_fair on an action",
+        )
+    })?;
+    let kind = match identifier(callee) {
+        Some("weak_fair") => core::FairnessKind::Weak,
+        Some("strong_fair") => core::FairnessKind::Strong,
+        _ => {
+            return Err(unsupported(
+                callee,
+                "unsupported scenario fairness assumption",
+            ));
+        }
+    };
+    let [action] = arguments
+        .try_into()
+        .map_err(|_| input(body, "fairness expects one action application"))?;
+    let (label, arguments) = call_parts(action)
+        .ok_or_else(|| input(action, "fairness expects a named action application"))?;
+    let label = identifier(label).ok_or_else(|| input(label, "fairness expects a named action"))?;
+    let (index, declaration) = declarations
+        .actions
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|(_, declaration)| word(kids(*declaration).at(1)) == label)
+        .ok_or_else(|| input(action, format!("unknown fairness action {label}")))?;
+    let parameters = lower.parameters(kids(declaration).at(2))?;
+    if arguments.len() != parameters.len() {
+        return Err(input(
+            action,
+            format!("action {label} expects {} arguments", parameters.len()),
+        ));
+    }
+    let arguments = arguments
+        .into_iter()
+        .zip(parameters)
+        .map(|(argument, (_, ty))| lower.in_phase(Phase::Static, &binders, argument, &ty))
+        .collect::<Result<_, _>>()?;
+    Ok(core::Fairness {
+        kind,
+        binders: sorts(&binders, atoms),
+        action: index,
+        arguments,
+    })
+}
+
+fn outer_all<'a>(node: Node<'a>, atoms: &Atoms) -> Result<(Binders, Node<'a>), Diagnostic> {
+    let mut body = unwrap(node);
+    let mut binders = Vec::new();
+    let mut names = BTreeSet::new();
+    while let ("expr", Some([quantifier, name, _, domain, next])) = (name(body), kids(body).exact())
+    {
+        if word(quantifier) != "all" {
+            return Err(unsupported(
+                quantifier,
+                "only outer all quantifiers are supported here",
+            ));
+        }
+        let sort = identifier(domain)
+            .filter(|sort| atoms.contains_key(*sort))
+            .ok_or_else(|| {
+                unsupported(domain, "outer binders require a declared signature or enum")
+            })?;
+        let label = word(name);
+        if !names.insert(label) {
+            return Err(input(name, format!("duplicate outer binder {label}")));
+        }
+        binders.push((label.to_owned(), Ty::Atom(sort.to_owned())));
+        body = unwrap(next);
+    }
+    Ok((binders, body))
+}
+
+fn sorts(binders: &Binders, atoms: &Atoms) -> Vec<core::Sort> {
+    binders.iter().map(|(_, ty)| ty.sort(atoms)).collect()
+}
+
+fn application<'a>(
+    node: Node<'a>,
+    operator: &str,
+    missing: &str,
+) -> Result<Vec<Node<'a>>, Diagnostic> {
+    let (callee, arguments) = call_parts(node).ok_or_else(|| unsupported(node, missing))?;
+    if identifier(callee) != Some(operator) {
+        return Err(unsupported(node, missing));
+    }
+    Ok(arguments)
+}
+
+fn call_parts(node: Node<'_>) -> Option<(Node<'_>, Vec<Node<'_>>)> {
+    let node = unwrap(node);
+    let ("postfix", Some([target, arguments])) = (name(node), kids(node).exact()) else {
+        return None;
+    };
+    if name(arguments) != "arguments" {
+        return None;
+    }
+    let arguments = kids(arguments)
+        .first()
+        .map(|node| list(node, "expressions"))
+        .unwrap_or_default();
+    Some((target, arguments))
+}
+
+fn identifier(node: Node<'_>) -> Option<&str> {
+    let node = unwrap(node);
+    match (name(node), kids(node).is_empty(), kids(node).exact()) {
+        ("atom", _, Some([token])) if name(token) == "id" => Some(word(token)),
+        ("id", true, _) => Some(word(node)),
+        _ => None,
+    }
+}
+
+fn unwrap(mut node: Node<'_>) -> Node<'_> {
+    while let Some(inner) = unwrap_expression(node) {
+        node = inner;
+    }
+    node
+}

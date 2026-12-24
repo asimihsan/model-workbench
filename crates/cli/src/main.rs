@@ -1,0 +1,350 @@
+mod args;
+mod files;
+mod render;
+
+use std::{
+    io::{self, Write},
+    process::ExitCode,
+};
+
+use model_workbench as workbench;
+
+use crate::args::Command;
+
+fn main() -> ExitCode {
+    match args::parse(std::env::args_os().skip(1)).and_then(run) {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => {
+            let _ = writeln!(io::stderr().lock(), "{error}");
+            ExitCode::from(if error.kind == workbench::DiagnosticKind::Cutoff {
+                3
+            } else {
+                2
+            })
+        }
+    }
+}
+
+fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
+    let mut out = io::stdout().lock();
+    match command {
+        Command::Help => {
+            writeln!(out, "{}", args::USAGE).map_err(output_error)?;
+            Ok(0)
+        }
+        Command::Check {
+            model,
+            scenario,
+            property,
+            options,
+            trace,
+            instance,
+            instance_out,
+            diagram,
+        } => {
+            let document = files::source(&model)?;
+            let report = if let Some(path) = instance {
+                let bytes = files::instance(&path)?;
+                let instance = workbench::decode_instance(&document, &bytes)?;
+                workbench::check_instance_with_options(
+                    &document, &scenario, &property, &instance, &options,
+                )?
+            } else {
+                workbench::check_with_options(&document, &scenario, &property, &options)?
+            };
+            let configuration = instance_out
+                .filter(|_| report.instance.is_some())
+                .map(|path| {
+                    workbench::encode_instance(&report)
+                        .and_then(|bytes| files::publish(&path, &bytes))
+                })
+                .transpose();
+            let publication = trace
+                .filter(|_| report.witness.is_some())
+                .map(|path| {
+                    workbench::encode_trace(&report).and_then(|bytes| files::publish(&path, &bytes))
+                })
+                .transpose();
+            let drawing = diagram
+                .as_ref()
+                .map(|diagram| {
+                    let witness = report.witness.as_ref();
+                    let ending = workbench::WitnessEnding::for_outcome(report.outcome);
+                    match (witness, ending) {
+                        (Some(witness), Some(ending)) => draw(
+                            diagram,
+                            workbench::WitnessDiagramInput {
+                                selection: &report.selection,
+                                instance: report.instance.as_ref(),
+                                ending,
+                                witness,
+                                lasso: report.lasso.as_ref(),
+                            },
+                        ),
+                        _ => {
+                            note(&format!(
+                                "no witness, so {} was not written",
+                                diagram.path.display()
+                            ));
+                            Ok(())
+                        }
+                    }
+                })
+                .transpose();
+            render::check(&mut out, &report).map_err(output_error)?;
+            publication?;
+            configuration?;
+            drawing?;
+            let status = Status::of(&report);
+            if let (Some(expectation), Some(judgement)) = (report.expectation, report.judgement()) {
+                let judged = match judgement {
+                    workbench::Judgement::Met => "met",
+                    workbench::Judgement::Unmet => "unmet",
+                    workbench::Judgement::Unresolved => "unresolved",
+                };
+                writeln!(
+                    out,
+                    "expect={} {judged}",
+                    render::verdict(expectation.outcome())
+                )
+                .map_err(output_error)?;
+            }
+            if status == Status::Failed && report.expectation.is_some() {
+                note_failure(&report);
+            }
+            Ok(status.code())
+        }
+        Command::CheckAll {
+            model,
+            options,
+            trace_dir,
+        } => {
+            let document = files::source(&model)?;
+            let description = workbench::describe(&document)?;
+            if let Some(directory) = &trace_dir {
+                std::fs::create_dir_all(directory).map_err(|error| {
+                    args::input(format!("cannot create {}: {error}", directory.display()))
+                })?;
+            }
+            let mut tally = Tally::default();
+            for query in &description.queries {
+                let label = render::query(query);
+                match workbench::check_with_options(
+                    &document,
+                    &query.scenario,
+                    &query.property,
+                    &options,
+                ) {
+                    Ok(report) => {
+                        let status = Status::of(&report);
+                        let expect = report
+                            .expectation
+                            .map_or("none", |e| render::verdict(e.outcome()));
+                        tally.expected += usize::from(report.expectation.is_some());
+                        // Save the witness first, so a failed write is the query's line.
+                        let saved = match (&trace_dir, &report.witness) {
+                            (Some(directory), Some(_)) => {
+                                let path = directory.join(format!(
+                                    "{}-{}.trace.json",
+                                    query.scenario, query.property
+                                ));
+                                workbench::encode_trace(&report)
+                                    .and_then(|bytes| files::replace(&path, &bytes))
+                            }
+                            _ => Ok(()),
+                        };
+                        let word = match &saved {
+                            Ok(()) => status.word(),
+                            Err(_) => "error",
+                        };
+                        writeln!(
+                            out,
+                            "{word:<10} {label} verdict={} expect={expect} work={}",
+                            render::verdict(report.outcome),
+                            report.stats.work
+                        )
+                        .map_err(output_error)?;
+                        match saved {
+                            Ok(()) => {
+                                if status == Status::Failed && report.expectation.is_some() {
+                                    note_failure(&report);
+                                }
+                                tally.count(status);
+                            }
+                            Err(error) => {
+                                let _ = writeln!(io::stderr().lock(), "error: {label}: {error}");
+                                tally.errors += 1;
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        writeln!(out, "{:<10} {label}", "error").map_err(output_error)?;
+                        let _ = writeln!(io::stderr().lock(), "error: {label}: {error}");
+                        tally.errors += 1;
+                    }
+                }
+            }
+            writeln!(
+                out,
+                "queries={} ok={} failed={} cutoff={} errors={} with_expect={}",
+                description.queries.len(),
+                tally.passed,
+                tally.failed,
+                tally.cutoff,
+                tally.errors,
+                tally.expected
+            )
+            .map_err(output_error)?;
+            Ok(tally.code())
+        }
+        Command::Replay {
+            model,
+            trace,
+            work_limit,
+            diagram,
+        } => {
+            let document = files::source(&model)?;
+            let bytes = files::trace(&trace)?;
+            let report = workbench::replay(&document, &bytes, work_limit)?;
+            let drawing = diagram
+                .as_ref()
+                .map(|diagram| {
+                    draw(
+                        diagram,
+                        workbench::WitnessDiagramInput {
+                            selection: &report.selection,
+                            instance: Some(&report.instance),
+                            ending: workbench::WitnessEnding::Replayed,
+                            witness: &report.witness,
+                            lasso: report.lasso.as_ref(),
+                        },
+                    )
+                })
+                .transpose();
+            render::replay(&mut out, &report).map_err(output_error)?;
+            drawing?;
+            Ok(0)
+        }
+    }
+}
+
+/// Render a witness as Mermaid and publish it, warning about actions no step took.
+fn draw(
+    diagram: &args::Diagram,
+    input: workbench::WitnessDiagramInput<'_>,
+) -> Result<(), workbench::Diagnostic> {
+    let options = workbench::MermaidOptions {
+        lanes: diagram.lanes.clone(),
+        style: diagram.style.clone(),
+        caption: diagram.caption.clone(),
+        detail: diagram.detail,
+    };
+    let drawn = workbench::witness_mermaid(input, &options);
+    for action in &drawn.unused_actions {
+        note(&format!(
+            "style or lane action {action} matched no step of this witness"
+        ));
+    }
+    for variable in &drawn.unknown_variables {
+        note(&format!(
+            "style variable {variable} is not a variable of the model"
+        ));
+    }
+    files::publish(&diagram.path, drawn.text.as_bytes())
+}
+
+/// A query's result as the exit status sees it. With an `expect` clause the declared
+/// verdict passes; without one, holds, found and instance-found pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Status {
+    Passed,
+    Failed,
+    Cutoff,
+}
+
+impl Status {
+    fn of(report: &workbench::CheckReport) -> Self {
+        use workbench::{Judgement, Outcome};
+        match (report.judgement(), report.outcome) {
+            (Some(Judgement::Met), _) => Self::Passed,
+            (Some(Judgement::Unmet), _) => Self::Failed,
+            (Some(Judgement::Unresolved), _) | (None, Outcome::Cutoff) => Self::Cutoff,
+            (None, Outcome::Holds | Outcome::Found | Outcome::InstanceFound) => Self::Passed,
+            (None, Outcome::Violation | Outcome::Unreachable | Outcome::InstanceNotFound) => {
+                Self::Failed
+            }
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Self::Passed => "ok",
+            Self::Failed => "FAILED",
+            Self::Cutoff => "cutoff",
+        }
+    }
+
+    fn code(self) -> u8 {
+        match self {
+            Self::Passed => 0,
+            Self::Failed => 1,
+            Self::Cutoff => 3,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Tally {
+    passed: usize,
+    failed: usize,
+    cutoff: usize,
+    errors: usize,
+    expected: usize,
+}
+
+impl Tally {
+    fn count(&mut self, status: Status) {
+        match status {
+            Status::Passed => self.passed += 1,
+            Status::Failed => self.failed += 1,
+            Status::Cutoff => self.cutoff += 1,
+        }
+    }
+
+    /// An error outranks a failed query, which outranks a cutoff.
+    fn code(&self) -> u8 {
+        if self.errors > 0 {
+            2
+        } else if self.failed > 0 {
+            1
+        } else if self.cutoff > 0 {
+            3
+        } else {
+            0
+        }
+    }
+}
+
+/// Name the query whose verdict differs from its `expect` clause.
+fn note_failure(report: &workbench::CheckReport) {
+    if let Some(expectation) = report.expectation {
+        let selection = &report.selection;
+        let _ = writeln!(
+            io::stderr().lock(),
+            "expectation failed: {} {} in {} expects {}, got {}",
+            expectation.query_keyword(),
+            selection.property,
+            selection.scenario,
+            render::verdict(expectation.outcome()),
+            render::verdict(report.outcome)
+        );
+    }
+}
+
+fn note(message: &str) {
+    let _ = writeln!(io::stderr().lock(), "note: {message}");
+}
+
+fn output_error(error: io::Error) -> workbench::Diagnostic {
+    args::input(format!("cannot write report: {error}"))
+}

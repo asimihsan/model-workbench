@@ -1,0 +1,185 @@
+//! Bounded in-memory checking and witness replay for Workbench source.
+
+mod bindings;
+mod configuration;
+mod description;
+mod elaborate;
+mod expectation;
+mod mermaid;
+mod options;
+mod queries;
+mod report;
+mod strict_json;
+mod trace;
+
+use std::{fmt, ops::Range};
+
+use model_workbench_core as core;
+use model_workbench_syntax as syntax;
+use sha2::{Digest, Sha256};
+
+pub use core::observe;
+pub use description::{ModelDescription, QueryDescription, QueryKind, describe};
+pub use expectation::{Expectation, Judgement};
+pub use queries::{check, check_instance, check_instance_with_options, check_with_options};
+pub mod wire;
+pub use configuration::{INSTANCE_BYTE_LIMIT, decode_instance, encode_instance};
+pub use mermaid::{
+    ActionLane, ActionStyle, DIAGRAM_STYLE_BYTE_LIMIT, DiagramDetail, DiagramStyle,
+    ENVIRONMENT_PARTICIPANT, MermaidDiagram, MermaidOptions, WitnessDiagramInput, WitnessEnding,
+    decode_diagram_style, witness_mermaid,
+};
+pub use options::{
+    CanonicalRows, CheckOptions, Coverage, ExecutionInfo, ExecutionMode, GenerationEngine,
+    GenerationMode, ReplayOptions, StorageMode,
+};
+pub use report::{
+    Atom, Binding, CheckReport, Instance, Lasso, Outcome, ReplayReport, STUTTER_ACTION, Scope,
+    SelectionInfo, State, Stats, Step, Value, Witness,
+};
+pub use syntax::SOURCE_BYTE_LIMIT;
+pub use trace::{TRACE_BYTE_LIMIT, encode_trace};
+
+pub const DEFAULT_WORK_LIMIT: u64 = 5_000_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiagnosticKind {
+    Input,
+    Unsupported,
+    Evaluation,
+    Cutoff,
+    NoInstance,
+    NoInitialState,
+    InvalidReplay,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub kind: DiagnosticKind,
+    pub message: String,
+    pub span: Option<Range<usize>>,
+}
+
+impl Diagnostic {
+    pub(crate) fn new(kind: DiagnosticKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+            span: None,
+        }
+    }
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)?;
+        if let Some(span) = &self.span {
+            write!(f, " (bytes {}..{})", span.start, span.end)?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for Diagnostic {}
+
+/// Parsed source and its byte identity. Reuse it for multiple independent queries.
+#[derive(Debug)]
+pub struct Document {
+    tree: syntax::SyntaxTree,
+    source_sha256: String,
+}
+
+/// Parse bounded UTF-8 model source and record its exact byte identity.
+pub fn prepare(source: &str) -> Result<Document, Diagnostic> {
+    let _phase = observe::span(observe::Phase::Parse);
+    if source.len() > SOURCE_BYTE_LIMIT {
+        return Err(Diagnostic::new(
+            DiagnosticKind::Cutoff,
+            format!("source exceeds {SOURCE_BYTE_LIMIT} bytes"),
+        ));
+    }
+    let parsed = syntax::parse_bounded(source).map_err(syntax_error)?;
+    Ok(Document {
+        tree: parsed.tree,
+        source_sha256: lower_hex(&Sha256::digest(source.as_bytes())),
+    })
+}
+
+/// Lowercase hexadecimal for digest bytes; `sha2` 0.11 outputs no longer implement `LowerHex`.
+pub(crate) fn lower_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {
+            let _ = write!(text, "{byte:02x}");
+            text
+        })
+}
+
+fn syntax_error(error: syntax::Diagnostic) -> Diagnostic {
+    use syntax::Diagnostic as ParseError;
+    let (kind, message, span) = match error {
+        ParseError::Lexical { span } => (DiagnosticKind::Input, "invalid token".into(), Some(span)),
+        ParseError::Syntax { span, expected } => (
+            DiagnosticKind::Input,
+            format!("invalid syntax, expected {}", expected.join(", ")),
+            Some(span),
+        ),
+        ParseError::BoundedSyntax { source } => {
+            (DiagnosticKind::Input, "invalid syntax".into(), Some(source))
+        }
+        ParseError::Cutoff(resource) => (
+            DiagnosticKind::Cutoff,
+            format!("parser resource limit: {resource:?}"),
+            None,
+        ),
+        ParseError::Ambiguous => (DiagnosticKind::Input, "ambiguous source".into(), None),
+        other => (
+            DiagnosticKind::Input,
+            format!("parser error: {other:?}"),
+            None,
+        ),
+    };
+    Diagnostic {
+        kind,
+        message,
+        span,
+    }
+}
+
+/// Validate a recorded path against its source, actions, and selected endpoint.
+pub fn replay(
+    document: &Document,
+    trace_bytes: &[u8],
+    work_limit: Option<u64>,
+) -> Result<ReplayReport, Diagnostic> {
+    replay_with_options(
+        document,
+        trace_bytes,
+        &ReplayOptions {
+            work_limit,
+            ..Default::default()
+        },
+    )
+}
+
+pub fn replay_with_options(
+    document: &Document,
+    trace_bytes: &[u8],
+    options: &ReplayOptions,
+) -> Result<ReplayReport, Diagnostic> {
+    let _phase = observe::span(observe::Phase::Replay);
+    trace::replay(
+        document,
+        trace_bytes,
+        options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
+        options.storage,
+    )
+}
+
+fn evaluation_kind(error: core::Diagnostic) -> DiagnosticKind {
+    match error {
+        core::Diagnostic::Domain(core::DomainError::MaterializationLimit) => DiagnosticKind::Cutoff,
+        _ => DiagnosticKind::Evaluation,
+    }
+}

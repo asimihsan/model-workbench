@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#MISE description="Check structural and behavioral package queries with Alloy"
+set -euo pipefail
+
+alloy_jar=$(command -v alloy.jar)
+work=$(mktemp -d "${TMPDIR:-/tmp}/formal-models-alloy.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+java -jar "$alloy_jar" exec -c '*' -t json -o "$work/results" \
+  "$MISE_PROJECT_ROOT/examples/pip/packages.als"
+
+node --input-type=commonjs - "$work/results/receipt.json" <<'JS'
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+
+const receipt = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const expected = {
+  findShape: 1,
+  fixtureBreaks: 1,
+  inferredBreaks: 1,
+  guardedPreserves: 0,
+  guardedCanInstall: 1,
+};
+const actual = Object.fromEntries(
+  Object.entries(receipt.commands).map(([name, result]) => [name, result.solution?.length ?? 0]),
+);
+assert.deepEqual(actual, expected);
+console.log('Five Alloy queries matched their expected outcomes.');
+JS

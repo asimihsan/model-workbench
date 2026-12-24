@@ -1,0 +1,100 @@
+// A print shop takes orders while its printer warms up. A bell can be missed.
+// The paper ledger survives a power cut. Which page should the printer resume on?
+model PrintShop {
+  enum Job { Poster, Map }
+  enum Page { Cover, One, Two }
+  enum Bookmark { Blank, Saved(Page) }
+  enum Mode { Warming, Ready }
+  const saveAtOpening: Bool
+  const readInOrder: Bool
+  const inspectLedger: Bool
+
+  var mode: Mode
+  var lastPage: Page
+  var mark: Bookmark
+  var printed: Set<Job>
+  var bells: Set<Job>
+  var outage: Bool
+  // These sets record the cause and resolution for the recovery query.
+  var lostAtCut: Set<Job>
+  var recoveredByInspection: Set<Job>
+
+  init {
+    mode == Warming and lastPage == Cover and printed == {} and bells == {}
+    and not outage and lostAtCut == {} and recoveredByInspection == {}
+    and mark == (if saveAtOpening then Saved(Cover) else Blank)
+  }
+
+  fn orders(): Set<Job> =
+    if lastPage == Cover then {} else if lastPage == One then {Poster} else {Poster, Map}
+  fn behindMark(): Set<Job> = match mark {
+    Blank => {},
+    Saved(p) => if p == Cover then {} else if p == One then {Poster} else {Poster, Map}
+  }
+  fn unread(): Set<Job> = { j in orders() | not (j in behindMark()) }
+
+  action orderPoster() when lastPage == Cover {
+    lastPage := One
+    bells := bells union {Poster}
+  }
+  action orderMap() when lastPage == One {
+    lastPage := Two
+    bells := bells union {Map}
+  }
+  action finishWarmup() when mode == Warming {
+    mode := Ready
+    mark := if mark == Blank then Saved(lastPage) else mark
+  }
+  action powerCut() when mode == Ready and not outage {
+    mode := Warming
+    outage := true
+    lostAtCut := { j in bells | not (j in printed) }
+    bells := {}
+  }
+  action missBell(j: Job) when j in bells {
+    bells := { k in bells | k != j }
+  }
+  // A bell either names one job or prompts a scan of all unread pages.
+  action hearBell(j: Job) when mode == Ready and j in bells and j in unread() {
+    printed := if readInOrder then printed union unread() else printed union {j}
+    mark := Saved(if readInOrder then lastPage else if j == Poster then One else Two)
+    bells := { k in bells | k != j }
+  }
+  action inspect() when inspectLedger and mode == Ready and unread() != {} {
+    printed := printed union unread()
+    recoveredByInspection := recoveredByInspection union { j in unread() | j in lostAtCut }
+    mark := Saved(lastPage)
+  }
+
+  invariant NoSkippedPage = all j in behindMark(): j in printed
+  predicate Recovered = recoveredByInspection != {}
+  temporal AllOrdersPrinted =
+    all j in Job: always((j in orders()) implies eventually(j in printed))
+
+  scenario LateBookmark {
+    bind saveAtOpening = false
+    bind readInOrder = true
+    bind inspectLedger = true
+  }
+  scenario BellsOnly extends LateBookmark {
+    bind saveAtOpening = true
+    bind readInOrder = false
+    bind inspectLedger = false
+  }
+  scenario ReadThrough extends BellsOnly {
+    bind readInOrder = true
+    assume weak_fair(finishWarmup())
+    assume all j in Job: weak_fair(hearBell(j))
+  }
+  scenario RoutineInspection extends ReadThrough {
+    bind inspectLedger = true
+    assume weak_fair(inspect())
+  }
+  check NoSkippedPage in LateBookmark expect violation
+  check NoSkippedPage in BellsOnly expect violation
+  check NoSkippedPage in ReadThrough expect holds
+  check AllOrdersPrinted in ReadThrough expect violation
+  check NoSkippedPage in RoutineInspection expect holds
+  check AllOrdersPrinted in RoutineInspection expect holds
+  find reachable Recovered in RoutineInspection expect found
+}

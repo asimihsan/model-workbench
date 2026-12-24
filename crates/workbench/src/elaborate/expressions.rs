@@ -1,0 +1,530 @@
+mod calls;
+mod literals;
+mod variants;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use model_workbench_core as core;
+use model_workbench_syntax::Node;
+
+use super::{
+    declarations::Declarations, input, kids, name, rule, types::Ty, unsupported, unwrap_expression,
+    word,
+};
+use crate::{Diagnostic, DiagnosticKind};
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Phase {
+    Static,
+    State,
+    Relation,
+    Literal,
+}
+
+const EXPRESSION_DEPTH_LIMIT: usize = 128;
+
+/// Every function the elaborator provides. A variant may not take one of these names.
+pub(in crate::elaborate) const BUILTIN_FUNCTIONS: [&str; 16] = [
+    "put",
+    "contains",
+    "subset",
+    "head",
+    "length",
+    "append",
+    "removeFirst",
+    "reachable",
+    "queueHasRoom",
+    "queueCanTake",
+    "acyclic",
+    "allDistinct",
+    "always",
+    "eventually",
+    "strong_fair",
+    "weak_fair",
+];
+const EXPRESSION_FRAME_LIMIT: usize = 32;
+const EXPRESSION_WORK_LIMIT: usize = 100_000;
+
+type Typed = (core::Expr, Ty);
+type Bindings = Vec<(String, Ty)>;
+
+#[derive(Clone)]
+struct Context {
+    phase: Phase,
+    bindings: Bindings,
+    /// Names a match arm binds to one payload value. Each records how many bindings
+    /// were in scope when it was made, so a later quantifier's binder shadows it.
+    fixed: Vec<Fixed>,
+}
+
+#[derive(Clone)]
+struct Fixed {
+    name: String,
+    value: core::Expr,
+    ty: Ty,
+    depth: usize,
+}
+
+pub(super) struct Lowerer<'a, 'source> {
+    declarations: &'a Declarations<'source>,
+    atoms: &'a BTreeMap<String, Vec<String>>,
+    pub constants: Bindings,
+    pub variables: Bindings,
+    helpers: BTreeMap<(String, Phase), (Arc<core::Expr>, Ty)>,
+    visiting: Vec<String>,
+    depth: usize,
+    frames: usize,
+    work_left: usize,
+}
+
+impl<'a, 'source> Lowerer<'a, 'source> {
+    pub fn new(
+        declarations: &'a Declarations<'source>,
+        atoms: &'a BTreeMap<String, Vec<String>>,
+        include_behavior: bool,
+    ) -> Result<Self, Diagnostic> {
+        let typed = |list: &[(Node<'_>, Node<'_>)]| -> Result<Bindings, Diagnostic> {
+            list.iter()
+                .map(|&(label, ty)| Ok((word(label).to_owned(), declarations.ty(ty)?)))
+                .collect()
+        };
+        Ok(Self {
+            declarations,
+            atoms,
+            constants: typed(&declarations.constants)?,
+            variables: if include_behavior {
+                typed(&declarations.variables)?
+            } else {
+                Vec::new()
+            },
+            helpers: BTreeMap::new(),
+            visiting: Vec::new(),
+            depth: 0,
+            frames: 0,
+            work_left: EXPRESSION_WORK_LIMIT,
+        })
+    }
+
+    pub fn parameters(&self, node: Node<'_>) -> Result<Bindings, Diagnostic> {
+        match kids(node).first() {
+            Some(fields) => self.declarations.field_types(fields, "fields"),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    pub fn in_phase(
+        &mut self,
+        phase: Phase,
+        bindings: &[(String, Ty)],
+        node: Node<'_>,
+        expected: &Ty,
+    ) -> Result<core::Expr, Diagnostic> {
+        self.lower(
+            node,
+            Some(expected),
+            &Context {
+                phase,
+                bindings: bindings.to_vec(),
+                fixed: Vec::new(),
+            },
+        )
+        .map(|(expr, _)| expr)
+    }
+
+    pub fn validate_helpers(&mut self) -> Result<(), Diagnostic> {
+        for (label, &node) in &self.declarations.helpers {
+            self.helper(label, node, Phase::Relation)?;
+        }
+        Ok(())
+    }
+
+    fn lower(
+        &mut self,
+        mut node: Node<'_>,
+        expected: Option<&Ty>,
+        cx: &Context,
+    ) -> Result<Typed, Diagnostic> {
+        let mut depth = 0;
+        loop {
+            if self.work_left == 0
+                || self.depth + depth == EXPRESSION_DEPTH_LIMIT
+                || self.frames == EXPRESSION_FRAME_LIMIT
+            {
+                return Err(Diagnostic {
+                    kind: DiagnosticKind::Cutoff,
+                    message: "expression elaboration limit exceeded".to_owned(),
+                    span: node.span(),
+                });
+            }
+            self.work_left -= 1;
+            depth += 1;
+            match unwrap_expression(node) {
+                Some(inner) => node = inner,
+                None => break,
+            }
+        }
+        self.depth += depth;
+        self.frames += 1;
+        let result = self.lower_inner(node, expected, cx);
+        self.frames -= 1;
+        self.depth -= depth;
+        result
+    }
+
+    fn lower_inner(
+        &mut self,
+        node: Node<'_>,
+        expected: Option<&Ty>,
+        cx: &Context,
+    ) -> Result<Typed, Diagnostic> {
+        use core::Expr as E;
+        let p = kids(node);
+        let result = match (name(node), p.len()) {
+            ("expr", 5) => {
+                let [quantifier, binder, _, domain, body] = p.exact().expect("matched child count");
+                self.quantify(word(quantifier), binder, domain, body, expected, cx)
+            }
+            ("expr", 6) => {
+                let [_, cond, _, yes, _, no] = p.exact().expect("matched child count");
+                let cond = self.lower(cond, Some(&Ty::Bool), cx)?.0;
+                let (yes, no, ty) = self.pair(yes, no, expected, cx)?;
+                Ok((E::If(Box::new(cond), Box::new(yes), Box::new(no)), ty))
+            }
+            ("comparison", 3) if word(p.at(1)) == "is" => {
+                let [value, _, variant] = p.exact().expect("matched child count");
+                self.is_variant(value, variant, cx)
+            }
+            ("implies" | "disjunction" | "conjunction" | "comparison" | "union", 3) => {
+                let [a, op, b] = p.exact().expect("matched child count");
+                self.binary(word(op), a, b, expected, cx)
+            }
+            ("prefix", 2) => {
+                let [_, body] = p.exact().expect("matched child count");
+                let body = self.lower(body, Some(&Ty::Bool), cx)?.0;
+                Ok((E::Not(Box::new(body)), Ty::Bool))
+            }
+            ("postfix", 2) if name(p.at(1)) == "arguments" => {
+                let [target, args] = p.exact().expect("matched child count");
+                self.call(target, args, expected, cx)
+            }
+            ("postfix", 2) => {
+                let [target, key] = p.exact().expect("matched child count");
+                let (map, ty) = self.lower(target, None, cx)?;
+                let Ty::Map(key_ty, value_ty) = ty else {
+                    return Err(input(target, "expected a total map"));
+                };
+                let (key, _) = self.lower(key, Some(&key_ty), cx)?;
+                Ok((E::Get(Box::new(map), Box::new(key)), *value_ty))
+            }
+            ("postfix", 3) => {
+                let [record, _, field] = p.exact().expect("matched child count");
+                let (record, ty) = self.lower(record, None, cx)?;
+                let Ty::Record(label, fields) = ty else {
+                    return Err(input(field, "field access requires a record"));
+                };
+                let (index, (_, ty)) = fields
+                    .into_iter()
+                    .enumerate()
+                    .find(|(_, (label, _))| label == word(field))
+                    .ok_or_else(|| {
+                        input(
+                            field,
+                            format!("record {label} has no field {}", word(field)),
+                        )
+                    })?;
+                Ok((E::Field(Box::new(record), index), ty))
+            }
+            ("atom", _) => self.atom(node, expected, cx),
+            ("id" | "reachable", 0) => self.identifier(node, false, expected, cx),
+            (_, 1) => self.lower(p.at(0), expected, cx),
+            _ => Err(input(node, "unsupported expression syntax")),
+        }?;
+        if let Some(wanted) = expected
+            && wanted != &result.1
+        {
+            return Err(input(
+                node,
+                format!("expected {wanted:?}, found {:?}", result.1),
+            ));
+        }
+        result.1.check_shape(node)?;
+        Ok(result)
+    }
+
+    fn pair(
+        &mut self,
+        a: Node<'_>,
+        b: Node<'_>,
+        expected: Option<&Ty>,
+        cx: &Context,
+    ) -> Result<(core::Expr, core::Expr, Ty), Diagnostic> {
+        match self.lower(a, expected, cx) {
+            Ok((a, ty)) => Ok((a, self.lower(b, Some(&ty), cx)?.0, ty)),
+            Err(first) if expected.is_none() && first.kind != DiagnosticKind::Cutoff => {
+                match self.lower(b, None, cx) {
+                    Ok((b, ty)) => Ok((self.lower(a, Some(&ty), cx)?.0, b, ty)),
+                    Err(second) if second.kind == DiagnosticKind::Cutoff => Err(second),
+                    Err(_) => Err(first),
+                }
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn binary(
+        &mut self,
+        op: &str,
+        a: Node<'_>,
+        b: Node<'_>,
+        expected: Option<&Ty>,
+        cx: &Context,
+    ) -> Result<Typed, Diagnostic> {
+        use core::Expr as E;
+        match op {
+            "and" | "or" | "implies" => {
+                let (a, b, _) = self.pair(a, b, Some(&Ty::Bool), cx)?;
+                let expr = match op {
+                    "and" => E::And(vec![a, b]),
+                    "or" => E::Or(vec![a, b]),
+                    _ => E::Or(vec![E::Not(Box::new(a)), b]),
+                };
+                Ok((expr, Ty::Bool))
+            }
+            "==" | "!=" | "<" => {
+                let hint = (op == "<").then_some(&Ty::Nat);
+                let (a, b, _) = self.pair(a, b, hint, cx)?;
+                let result = if op == "<" {
+                    E::Less(Box::new(a), Box::new(b))
+                } else {
+                    E::Eq(Box::new(a), Box::new(b))
+                };
+                Ok((
+                    if op == "!=" {
+                        E::Not(Box::new(result))
+                    } else {
+                        result
+                    },
+                    Ty::Bool,
+                ))
+            }
+            "union" => {
+                let (left, right, ty) = self.pair(a, b, expected, cx)?;
+                if !matches!(ty, Ty::Set(_)) {
+                    return Err(input(a, "union requires two sets"));
+                }
+                Ok((E::Union(Box::new(left), Box::new(right)), ty))
+            }
+            "in" => {
+                let (collection, ty) = match self.lower(b, None, cx) {
+                    Ok(typed) => typed,
+                    Err(first) if first.kind != DiagnosticKind::Cutoff => match self
+                        .lower(a, None, cx)
+                    {
+                        Ok((_, item)) => self.lower(b, Some(&Ty::Set(Box::new(item))), cx)?,
+                        Err(second) if second.kind == DiagnosticKind::Cutoff => return Err(second),
+                        Err(_) => return Err(first),
+                    },
+                    Err(error) => return Err(error),
+                };
+                let (Ty::Set(item) | Ty::Seq(item, _)) = ty else {
+                    return Err(input(b, "membership requires a set or sequence"));
+                };
+                let (element, _) = self.lower(a, Some(&item), cx)?;
+                Ok((
+                    E::Contains(Box::new(collection), Box::new(element)),
+                    Ty::Bool,
+                ))
+            }
+            _ => Err(input(a, format!("unknown operator {op}"))),
+        }
+    }
+
+    fn quantify(
+        &mut self,
+        quantifier: &str,
+        binder: Node<'_>,
+        domain: Node<'_>,
+        body: Node<'_>,
+        expected: Option<&Ty>,
+        cx: &Context,
+    ) -> Result<Typed, Diagnostic> {
+        use core::Expr as E;
+        let named = self.type_domain(domain, cx);
+        let (collection, item) = if let Some(ty) = named {
+            (None, ty)
+        } else {
+            let (expr, ty) = self.lower(domain, None, cx)?;
+            let Ty::Set(item) = ty else {
+                return Err(input(domain, "quantifier requires a type or set domain"));
+            };
+            (Some(expr), *item)
+        };
+        let mut nested = cx.clone();
+        nested
+            .bindings
+            .push((word(binder).to_owned(), item.clone()));
+        if quantifier == "map" {
+            if collection.is_some() {
+                return Err(unsupported(
+                    domain,
+                    "total map construction requires a named type domain",
+                ));
+            }
+            let wanted = match expected {
+                Some(Ty::Map(_, value)) => Some(value.as_ref()),
+                _ => None,
+            };
+            let (body, value_ty) = self.lower(body, wanted, &nested)?;
+            return Ok((
+                E::Tabulate(item.sort(self.atoms), Box::new(body)),
+                Ty::Map(Box::new(item), Box::new(value_ty)),
+            ));
+        }
+        let body = Box::new(self.lower(body, Some(&Ty::Bool), &nested)?.0);
+        let result = match (quantifier, collection) {
+            ("all", None) => E::All(item.sort(self.atoms), body),
+            ("any", None) => E::Any(item.sort(self.atoms), body),
+            ("all", Some(set)) => E::AllIn(Box::new(set), body),
+            ("any", Some(set)) => E::AnyIn(Box::new(set), body),
+            _ => return Err(input(binder, "invalid quantifier")),
+        };
+        Ok((result, Ty::Bool))
+    }
+
+    fn type_domain(&self, node: Node<'_>, cx: &Context) -> Option<Ty> {
+        let label = bare_word(node)?;
+        if cx
+            .bindings
+            .iter()
+            .chain(&self.constants)
+            .chain(&self.variables)
+            .any(|(candidate, _)| candidate == label)
+            || self
+                .declarations
+                .variables
+                .iter()
+                .any(|(node, _)| word(*node) == label)
+            || self.declarations.helpers.contains_key(label)
+        {
+            return None;
+        }
+        if cx.fixed.iter().any(|fixed| fixed.name == label) {
+            return None;
+        }
+        if label == "Bool" {
+            return Some(Ty::Bool);
+        }
+        self.atoms
+            .contains_key(label)
+            .then(|| Ty::Atom(label.to_owned()))
+    }
+
+    fn identifier(
+        &mut self,
+        node: Node<'_>,
+        prime: bool,
+        expected: Option<&Ty>,
+        cx: &Context,
+    ) -> Result<Typed, Diagnostic> {
+        use core::{Expr as E, Read};
+        let label = word(node);
+        if cx.phase != Phase::Literal && !prime {
+            let bound = cx
+                .bindings
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(_, (name, _))| name == label);
+            let fixed = cx.fixed.iter().rev().find(|fixed| fixed.name == label);
+            match (bound, fixed) {
+                (Some((index, _)), Some(fixed)) if fixed.depth > index => {
+                    return Ok((fixed.value.clone(), fixed.ty.clone()));
+                }
+                (None, Some(fixed)) => return Ok((fixed.value.clone(), fixed.ty.clone())),
+                (Some((index, (_, ty))), _) => {
+                    return Ok((E::Read(Read::Binding(index)), ty.clone()));
+                }
+                (None, None) => {}
+            }
+            if let Some((index, (_, ty))) = self
+                .constants
+                .iter()
+                .enumerate()
+                .find(|(_, (name, _))| name == label)
+            {
+                return Ok((E::Read(Read::Constant(index)), ty.clone()));
+            }
+        }
+        if cx.phase == Phase::Static
+            && self
+                .declarations
+                .variables
+                .iter()
+                .any(|(node, _)| word(*node) == label)
+        {
+            return Err(input(
+                node,
+                format!("state variable {label} is unavailable in a static expression"),
+            ));
+        }
+        if cx.phase != Phase::Literal {
+            if let Some((index, (_, ty))) = self
+                .variables
+                .iter()
+                .enumerate()
+                .find(|(_, (name, _))| name == label)
+            {
+                let read = match (cx.phase, prime) {
+                    (Phase::State | Phase::Relation, false) => Read::Current(index),
+                    (Phase::Relation, true) => Read::Next(index),
+                    (_, false) => {
+                        return Err(input(
+                            node,
+                            format!("state variable {label} is unavailable in a static expression"),
+                        ));
+                    }
+                    (_, true) => {
+                        return Err(input(
+                            node,
+                            format!(
+                                "next-state variable {label}' is only available in a relational action"
+                            ),
+                        ));
+                    }
+                };
+                return Ok((E::Read(read), ty.clone()));
+            }
+            if !prime && let Some(helper) = self.declarations.helpers.get(label).copied() {
+                if word(kids(helper).at(0)) == "predicate" {
+                    let (body, ty) = self.helper(label, helper, cx.phase)?;
+                    return Ok((E::Call(Vec::new(), body), ty));
+                }
+                return Err(input(node, format!("function {label} requires a call")));
+            }
+        }
+        if prime {
+            return Err(input(
+                node,
+                format!("unknown primed state variable {label}"),
+            ));
+        }
+        self.atom_value(node, expected)
+    }
+}
+
+fn bare_word(mut node: Node<'_>) -> Option<&str> {
+    loop {
+        match (name(node), kids(node).is_empty(), kids(node).exact()) {
+            ("id" | "reachable", true, _) => return Some(word(node)),
+            ("atom", _, Some([child])) if matches!(name(child), "id" | "reachable") => node = child,
+            (
+                "expr" | "implies" | "disjunction" | "conjunction" | "comparison" | "union"
+                | "prefix" | "postfix",
+                _,
+                Some([child]),
+            ) => node = child,
+            _ => return None,
+        }
+    }
+}

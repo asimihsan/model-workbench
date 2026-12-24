@@ -1,0 +1,75 @@
+model Packages {
+  sig Package
+  enum Name { App, Lib }
+  enum Version { V1, V2 }
+  enum InstallPolicy { Replace, PreserveDependencies }
+
+  const name: TotalMap<Package, Name>
+  const version: TotalMap<Package, Version>
+  const requires: Rel<Package, Package>
+  const policy: InstallPolicy
+
+  var installed: Set<Package>
+
+  fn dependencies(p: Package): Set<Package> = reachable(requires, p)
+  fn closure(p: Package): Set<Package> = dependencies(p) union {p}
+
+  fact UniqueIdentity =
+    all p in Package: all q in Package:
+      (name[p] == name[q] and version[p] == version[q]) implies p == q
+
+  fact Acyclic = all p in Package: not (p in dependencies(p))
+
+  fact OneVersionPerClosure =
+    all p in Package: all a in closure(p): all b in closure(p):
+      name[a] == name[b] implies a == b
+
+  fn candidate(p: Package, current: Set<Package>): Set<Package> =
+    closure(p) union
+      { q in current | not (any r in closure(p): name[q] == name[r]) }
+
+  fn complete(ps: Set<Package>): Bool =
+    all p in ps: subset(dependencies(p), ps)
+
+  init { installed == {} }
+
+  action install(p: Package) when
+    not (p in installed)
+    and (policy == Replace or complete(candidate(p, installed)))
+  {
+    installed := candidate(p, installed)
+  }
+
+  // Ask about the shape of a possible package graph before taking a step.
+  predicate VersionClash =
+    any p in Package: any d in dependencies(p): any r in Package:
+      r != d and name[r] == name[d]
+
+  predicate CanInstall =
+    VersionClash and (any p in installed: dependencies(p) != {})
+  invariant InstalledDependencies = complete(installed)
+
+  scenario fixture {
+    scope Package = {app, lib1, lib2}
+    bind name = {app: App, lib1: Lib, lib2: Lib}
+    bind version = {app: V1, lib1: V1, lib2: V2}
+    bind requires = {(app, lib1)}
+    bind policy = Replace
+  }
+
+  scenario inferred {
+    scope Package = exactly 3
+    bind policy = Replace
+  }
+
+  scenario guarded {
+    scope Package = exactly 3
+    bind policy = PreserveDependencies
+  }
+
+  find instance VersionClash in inferred
+  check InstalledDependencies in fixture
+  check InstalledDependencies in inferred
+  check InstalledDependencies in guarded
+  find reachable CanInstall in guarded
+}

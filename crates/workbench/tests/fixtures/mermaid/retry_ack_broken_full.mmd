@@ -1,0 +1,22 @@
+---
+title: "RetryAck: AtMostOnce in Broken"
+---
+sequenceDiagram
+    participant p0 as Sender
+    participant p1 as Network
+    participant p2 as Receiver
+    Note over p0,p2: bindings<br/>deduplicate=false
+    Note over p0,p2: initial<br/>sender=Idle<br/>requests=[]<br/>acks=[]<br/>effect=Never<br/>sawDuplicate=false
+    p0->>p1: 1. start()
+    Note over p1: sender=Pending<br/>requests=[Job]
+    p1->>p2: 2. receiveRequest()
+    Note over p2: requests=[]<br/>acks=[Job]<br/>effect=Once
+    p0->>p1: 3. retry()
+    Note over p1: requests=[Job]
+    p1->>p1: 4. dropAck()
+    Note over p1: acks=[]
+    rect rgb(255, 228, 228)
+    p1->>p2: 5. receiveRequest()
+    Note over p2: requests=[]<br/>acks=[Job]<br/>effect=Repeated<br/>sawDuplicate=true
+    Note over p0,p2: BREAKS HERE. AtMostOnce
+    end

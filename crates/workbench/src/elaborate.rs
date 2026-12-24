@@ -1,0 +1,349 @@
+mod declarations;
+mod enums;
+mod expressions;
+mod temporal;
+mod types;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use model_workbench_core as core;
+use model_workbench_syntax::{Children, Node, SyntaxNode, production};
+
+use crate::{Diagnostic, DiagnosticKind};
+use declarations::{Declarations, QueryKind, SelectedScenario};
+use expressions::{Lowerer, Phase};
+use types::Ty;
+
+pub(crate) struct Selection {
+    pub model_name: String,
+    pub plan: SelectedQuery,
+    pub atoms: BTreeMap<String, Vec<String>>,
+    pub variables: Vec<String>,
+    pub constants: Vec<(String, Option<core::Value>)>,
+    pub actions: Vec<ActionNames>,
+    pub expectation: Option<crate::Expectation>,
+}
+
+pub(crate) enum SelectedQuery {
+    Structural {
+        model: Box<core::CheckedStaticTemplate>,
+        predicate: core::Expr,
+    },
+    Behavior {
+        model: Box<core::CheckedTemplate>,
+        query: core::Query,
+    },
+    Temporal {
+        model: Box<core::CheckedTemplate>,
+        query: core::TemporalQuery,
+        response_binders: Vec<String>,
+    },
+}
+
+pub(crate) struct ActionNames {
+    pub name: String,
+    pub parameters: Vec<String>,
+}
+
+pub(crate) fn describe(root: Node<'_>) -> Result<crate::ModelDescription, Diagnostic> {
+    Declarations::read(root)?.describe(root)
+}
+
+#[cfg(test)]
+pub(crate) fn elaborate(
+    root: Node<'_>,
+    scenario: &str,
+    property: &str,
+) -> Result<Selection, Diagnostic> {
+    elaborate_with_storage(root, scenario, property, core::StorageMode::Auto)
+}
+
+pub(crate) fn elaborate_with_storage(
+    root: Node<'_>,
+    scenario: &str,
+    property: &str,
+    storage: core::StorageMode,
+) -> Result<Selection, Diagnostic> {
+    let _phase = core::observe::span(core::observe::Phase::Elaborate);
+    let declarations = Declarations::read(root)?;
+    let selected = declarations.select(scenario, property)?;
+    let SelectedScenario {
+        atoms,
+        binds,
+        property_body,
+        assumptions,
+        query_kind,
+        expectation,
+    } = selected;
+    let structural = matches!(query_kind, QueryKind::Structural);
+    let mut lower = Lowerer::new(&declarations, &atoms, !structural)?;
+    let mut values = Vec::new();
+    let mut constants = Vec::new();
+    for (name, ty) in lower.constants.clone() {
+        let value = binds
+            .get(name.as_str())
+            .copied()
+            .map(|binding| lower.literal(binding, &ty))
+            .transpose()?;
+        constants.push((ty.sort(&atoms), value.clone()));
+        values.push((name, value));
+    }
+    let mut facts = Vec::new();
+    for &fact in &declarations.facts {
+        facts.push(lower.in_phase(Phase::Static, &[], kids(fact).at(3), &Ty::Bool)?);
+    }
+    let model_name = word(kids(root).at(1)).to_owned();
+    if structural {
+        let predicate = lower.in_phase(Phase::Static, &[], property_body, &Ty::Bool)?;
+        let model = core::StaticTemplate { constants, facts }
+            .check_with_storage(storage)
+            .map_err(|error| typing_error(root, "invalid structural model", error))?;
+        model
+            .check_query(&predicate)
+            .map_err(|error| typing_error(property_body, "invalid structural query", error))?;
+        return Ok(Selection {
+            model_name,
+            plan: SelectedQuery::Structural {
+                model: Box::new(model),
+                predicate,
+            },
+            atoms,
+            constants: values,
+            variables: Vec::new(),
+            actions: Vec::new(),
+            expectation,
+        });
+    }
+    let variables = lower
+        .variables
+        .iter()
+        .map(|(_, ty)| ty.sort(&atoms))
+        .collect();
+    let mut actions = Vec::new();
+    let mut action_names = Vec::new();
+    for &node in &declarations.actions {
+        let parts = kids(node);
+        let name = word(parts.at(1));
+        let parameters = lower.parameters(parts.at(2))?;
+        let step = match word(parts.at(3)) {
+            "where" => core::Step::Relation(lower.in_phase(
+                Phase::Relation,
+                &parameters,
+                parts.at(4),
+                &Ty::Bool,
+            )?),
+            "when" => {
+                let guard = lower.in_phase(Phase::State, &parameters, parts.at(4), &Ty::Bool)?;
+                let mut writes = Vec::new();
+                let mut assigned = BTreeSet::new();
+                let mut next = parts.at(5);
+                loop {
+                    let parts = kids(next);
+                    let name = word(parts.at(0));
+                    let Some((index, (_, ty))) = lower
+                        .variables
+                        .iter()
+                        .enumerate()
+                        .find(|(_, (candidate, _))| candidate == name)
+                    else {
+                        return Err(input(parts.at(0), format!("unknown state variable {name}")));
+                    };
+                    if !assigned.insert(index) {
+                        return Err(input(
+                            parts.at(0),
+                            format!("duplicate assignment to {name}"),
+                        ));
+                    }
+                    let ty = ty.clone();
+                    writes.push((
+                        index,
+                        lower.in_phase(Phase::State, &parameters, parts.at(2), &ty)?,
+                    ));
+                    match parts.get(3) {
+                        Some(rest) => next = rest,
+                        None => break,
+                    }
+                }
+                core::Step::Update { guard, writes }
+            }
+            _ => unreachable!("action grammar"),
+        };
+        actions.push(core::Action {
+            name: Arc::from(name),
+            parameters: parameters.iter().map(|(_, ty)| ty.sort(&atoms)).collect(),
+            step,
+        });
+        action_names.push(ActionNames {
+            name: name.to_owned(),
+            parameters: parameters.into_iter().map(|(name, _)| name).collect(),
+        });
+    }
+    let init = declarations
+        .init
+        .ok_or_else(|| input(root, "missing init declaration"))?;
+    let init_expr = lower.in_phase(Phase::State, &[], kids(init).at(1), &Ty::Bool)?;
+    lower.validate_helpers()?;
+    let model = core::Template {
+        constants,
+        variables,
+        facts,
+        init: init_expr,
+        actions,
+    }
+    .check_with_storage(storage)
+    .map_err(|error| typing_error(root, "invalid finite model", error))?;
+    let plan = match query_kind {
+        QueryKind::Temporal => {
+            let (query, response_binders) = temporal::lower(
+                &mut lower,
+                &declarations,
+                &atoms,
+                property_body,
+                &assumptions,
+            )?;
+            model
+                .check_temporal(&query)
+                .map_err(|error| typing_error(property_body, "invalid temporal query", error))?;
+            SelectedQuery::Temporal {
+                model: Box::new(model),
+                query,
+                response_binders,
+            }
+        }
+        QueryKind::Reachable | QueryKind::Invariant => {
+            let property_expr = lower.in_phase(Phase::State, &[], property_body, &Ty::Bool)?;
+            let query = if matches!(query_kind, QueryKind::Reachable) {
+                core::Query::Reachable(property_expr)
+            } else {
+                core::Query::Invariant(property_expr)
+            };
+            model
+                .check_query(&query)
+                .map_err(|error| typing_error(property_body, "invalid query", error))?;
+            SelectedQuery::Behavior {
+                model: Box::new(model),
+                query,
+            }
+        }
+        QueryKind::Structural => unreachable!("structural queries return before behavior lowering"),
+    };
+    Ok(Selection {
+        model_name,
+        plan,
+        variables: lower.variables.into_iter().map(|(name, _)| name).collect(),
+        atoms,
+        constants: values,
+        actions: action_names,
+        expectation,
+    })
+}
+
+fn kids(node: Node<'_>) -> Children<'_> {
+    node.children()
+}
+
+fn name(node: Node<'_>) -> &'static str {
+    match node.syntax() {
+        SyntaxNode::Production { name, .. } => name,
+        SyntaxNode::Token { kind, .. } => kind,
+    }
+}
+
+fn unwrap_expression(node: Node<'_>) -> Option<Node<'_>> {
+    let [inner] = kids(node).exact()?;
+    let wrapper = matches!(
+        name(node),
+        "expr"
+            | "implies"
+            | "disjunction"
+            | "conjunction"
+            | "comparison"
+            | "union"
+            | "prefix"
+            | "postfix"
+    ) || (name(node) == "atom" && name(inner) == "expr");
+    wrapper.then_some(inner)
+}
+
+fn word(mut node: Node<'_>) -> &str {
+    loop {
+        match node.syntax() {
+            SyntaxNode::Token { text, .. } => return text,
+            SyntaxNode::Production { children, .. } => node = children.at(0),
+        }
+    }
+}
+
+fn rule(node: Node<'_>) -> &'static str {
+    match node.syntax() {
+        SyntaxNode::Production { rule, .. } => production(rule).expect("parsed production ID"),
+        SyntaxNode::Token { .. } => "",
+    }
+}
+
+fn list<'a>(mut node: Node<'a>, list_name: &str) -> Vec<Node<'a>> {
+    let mut elements = Vec::new();
+    while let Some(item) = kids(node).first() {
+        elements.push(item);
+        match kids(node).last() {
+            Some(rest) if name(rest) == list_name => node = rest,
+            _ => break,
+        }
+    }
+    elements
+}
+
+fn portable_nat(node: Node<'_>, range_error: &str) -> Result<usize, Diagnostic> {
+    let value = word(node).parse::<u32>().map_err(|_| {
+        input(
+            node,
+            format!("{range_error} for an unsigned 32-bit integer"),
+        )
+    })?;
+    usize::try_from(value).map_err(|_| input(node, format!("{range_error} for a host index")))
+}
+
+fn input(node: Node<'_>, message: impl Into<String>) -> Diagnostic {
+    Diagnostic {
+        kind: DiagnosticKind::Input,
+        message: message.into(),
+        span: node.span(),
+    }
+}
+
+fn unsupported(node: Node<'_>, message: impl Into<String>) -> Diagnostic {
+    Diagnostic {
+        kind: DiagnosticKind::Unsupported,
+        message: message.into(),
+        span: node.span(),
+    }
+}
+
+fn typing_error(node: Node<'_>, context: &str, error: core::Diagnostic) -> Diagnostic {
+    use core::{Diagnostic as CoreError, DomainError};
+    let (kind, detail) = match error {
+        CoreError::StaticTypingLimit => (DiagnosticKind::Cutoff, "static typing limit exceeded"),
+        CoreError::Domain(DomainError::MaterializationLimit) => (
+            DiagnosticKind::Cutoff,
+            "value materialization limit exceeded",
+        ),
+        CoreError::Domain(DomainError::CardinalityOverflow) => (
+            DiagnosticKind::Unsupported,
+            "finite domain cardinality exceeds the portable range",
+        ),
+        _ => return input(node, format!("{context}: {error:?}")),
+    };
+    Diagnostic {
+        kind,
+        message: format!("{context}: {detail}"),
+        span: node.span(),
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+pub(crate) fn model_name(root: Node<'_>) -> &str {
+    word(kids(root).at(1))
+}

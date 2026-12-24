@@ -1,0 +1,28 @@
+//! Browser-only Leptos shell; model execution belongs to the engine Worker.
+mod guide;
+mod state;
+
+#[cfg(target_arch = "wasm32")]
+mod app;
+#[cfg(target_arch = "wasm32")]
+mod bridge;
+#[cfg(target_arch = "wasm32")]
+mod results;
+#[cfg(target_arch = "wasm32")]
+mod runtime;
+
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    console_error_panic_hook::set_once();
+    if let Some(document) = web_sys::window().and_then(|window| window.document())
+        && let Some(loading) = document.get_element_by_id("loading")
+    {
+        loading.remove();
+    }
+    leptos::mount::mount_to_body(app::App);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() {
+    eprintln!("model-workbench-web is a browser WASM application; use mise run web:build");
+}

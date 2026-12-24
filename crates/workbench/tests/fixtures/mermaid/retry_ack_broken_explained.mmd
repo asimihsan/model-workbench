@@ -1,0 +1,18 @@
+---
+title: "Without deduplication a lost ack makes the retry apply twice"
+---
+sequenceDiagram
+    participant p0 as Sender
+    participant p1 as Network
+    participant p2 as Receiver
+    Note over p0,p2: Broken: the receiver does not deduplicate
+    p0->>p1: 1. sends the request
+    p1->>p2: 2. delivers a request
+    Note over p2: applied: once
+    p0->>p1: 3. sends the request again
+    p1->>p1: 4. loses the ack
+    rect rgb(255, 228, 228)
+    p1->>p2: 5. delivers a request
+    Note over p2: applied: twice or more<br/>saw a duplicate: true
+    Note over p0,p2: BREAKS HERE. AtMostOnce requires that the request is applied at most once
+    end

@@ -1,0 +1,151 @@
+use std::io::{self, Write};
+
+use model_workbench::{Binding, CheckReport, Lasso, Outcome, ReplayReport, SelectionInfo, Witness};
+
+pub(crate) fn check(out: &mut impl Write, report: &CheckReport) -> io::Result<()> {
+    selection(out, &report.selection)?;
+    let engine = match report.engine {
+        model_workbench::GenerationEngine::Generic => "generic",
+        model_workbench::GenerationEngine::Structured => "structured",
+        model_workbench::GenerationEngine::Pinned => "pinned",
+    };
+    let coverage = match report.coverage {
+        model_workbench::Coverage::Labeled => "labeled",
+        model_workbench::Coverage::Representatives => "representatives",
+    };
+    writeln!(out, "generation={engine} coverage={coverage}")?;
+    let execution = match report.execution.mode {
+        model_workbench::ExecutionMode::Auto => "auto",
+        model_workbench::ExecutionMode::Enumerate => "enumerate",
+    };
+    writeln!(
+        out,
+        "execution={execution} direct_initialization={} direct_actions={}",
+        report.execution.direct_initialization, report.execution.direct_actions
+    )?;
+    let outcome = verdict(report.outcome);
+    writeln!(
+        out,
+        "verdict={outcome} work={} states={} named_edges={}",
+        report.stats.work, report.stats.states, report.stats.named_edges
+    )?;
+    writeln!(
+        out,
+        "structural_work={} transition_work={} candidates_started={} admissible_instances={}",
+        report.stats.structural_work,
+        report.stats.transition_work,
+        report.stats.candidates_started,
+        report.stats.admissible_instances,
+    )?;
+    if let Some(instance) = &report.instance
+        && (report.outcome == Outcome::InstanceFound
+            || instance.bindings != report.selection.bindings)
+    {
+        writeln!(out, "instance {}", bindings(instance.bindings.iter()))?;
+    }
+    if let Some(witness) = &report.witness {
+        path(out, witness, report.lasso.as_ref())?;
+    }
+    Ok(())
+}
+
+/// The verdict word the report prints.
+pub(crate) fn verdict(outcome: Outcome) -> &'static str {
+    match outcome {
+        Outcome::Holds => "holds",
+        Outcome::Found => "found",
+        Outcome::Violation => "violation",
+        Outcome::Unreachable => "unreachable",
+        Outcome::InstanceFound => "instance-found",
+        Outcome::InstanceNotFound => "instance-not-found",
+        Outcome::Cutoff => "cutoff",
+    }
+}
+
+/// A declared query as it is written in the model, without its `expect` clause.
+pub(crate) fn query(query: &model_workbench::QueryDescription) -> String {
+    format!(
+        "{} {} in {}",
+        query.kind.keyword(),
+        query.property,
+        query.scenario
+    )
+}
+
+pub(crate) fn replay(out: &mut impl Write, report: &ReplayReport) -> io::Result<()> {
+    selection(out, &report.selection)?;
+    writeln!(out, "verdict=valid-replay work={}", report.work)?;
+    if report.instance.bindings != report.selection.bindings {
+        writeln!(
+            out,
+            "instance {}",
+            bindings(report.instance.bindings.iter())
+        )?;
+    }
+    path(out, &report.witness, report.lasso.as_ref())
+}
+
+fn selection(out: &mut impl Write, info: &SelectionInfo) -> io::Result<()> {
+    writeln!(
+        out,
+        "model={} scenario={} property={}",
+        info.model, info.scenario, info.property
+    )?;
+    for (sort, atoms) in &info.scope {
+        writeln!(out, "scope {sort} = {{{}}}", atoms.join(", "))?;
+    }
+    if !info.bindings.is_empty() {
+        writeln!(out, "bindings {}", bindings(info.bindings.iter()))?;
+    }
+    Ok(())
+}
+
+fn path(out: &mut impl Write, witness: &Witness, lasso: Option<&Lasso>) -> io::Result<()> {
+    if let Some(lasso) = lasso {
+        writeln!(
+            out,
+            "lasso trigger={} loop_start={} grounding={}",
+            lasso.trigger,
+            lasso.loop_start,
+            bindings(lasso.grounding.iter())
+        )?;
+    }
+    writeln!(out, "initial {}", bindings(witness.initial.iter()))?;
+    let mut previous = &witness.initial;
+    for (index, step) in witness.steps.iter().enumerate() {
+        if let Some(lasso) = lasso {
+            if index == lasso.trigger as usize {
+                writeln!(out, "trigger at state {index}")?;
+            }
+            if index == lasso.loop_start as usize {
+                writeln!(out, "loop starts at state {index}")?;
+            }
+        }
+        let arguments = bindings(step.arguments.iter());
+        let changes = bindings(step.changes(previous));
+        if changes.is_empty() {
+            writeln!(
+                out,
+                "{}. {}({arguments}) [unchanged]",
+                index + 1,
+                step.action
+            )?;
+        } else {
+            writeln!(
+                out,
+                "{}. {}({arguments}) -> {changes}",
+                index + 1,
+                step.action
+            )?;
+        }
+        previous = &step.destination;
+    }
+    Ok(())
+}
+
+fn bindings<'a>(values: impl Iterator<Item = &'a Binding>) -> String {
+    values
+        .map(|binding| format!("{}={}", binding.name, binding.value))
+        .collect::<Vec<_>>()
+        .join(", ")
+}

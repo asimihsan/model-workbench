@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="Check the Rust workspace and portable WASM library"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+# Inherit the workstation/runner compiler cache; proof toolchains isolate theirs.
+export PROPTEST_CASES="${PROPTEST_CASES:-1024}" PROPTEST_RNG_SEED="${PROPTEST_RNG_SEED:-20261106}"
+cargo metadata --no-deps --locked --format-version 1 | uv run --locked python scripts/check_workspace.py
+cargo fmt --all -- --check
+# Clippy metadata must not share the normal rustc/Cargo artifact namespace.
+# The compiler wrapper remains inherited, so Kache serves both independently.
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo check --locked --offline --target wasm32-unknown-unknown -p model-workbench --lib

@@ -1,0 +1,57 @@
+// An album receives a late upload whose capture time predates another photo.
+// The reader saves a cursor after importing each visible batch.
+model PhotoSubmission {
+  enum Photo { EveningPhoto, MorningPhoto }
+  enum CaptureTime { BeforePhotos, Morning, Evening }
+  enum Position { Empty, One, Two }
+  enum Cursor { ByTime(CaptureTime), ByPosition(Position) }
+
+  const usePosition: Bool
+  var head: Position
+  var cursor: Cursor
+  var imported: Set<Photo>
+  var uploadedAfterFirstImport: Bool
+
+  init {
+    head == Empty and imported == {} and not uploadedAfterFirstImport
+    and cursor == (if usePosition then ByPosition(Empty) else ByTime(BeforePhotos))
+  }
+
+  fn submitted(): Set<Photo> =
+    if head == Empty then {} else if head == One then {EveningPhoto} else {EveningPhoto, MorningPhoto}
+
+  fn afterCursor(p: Photo): Bool = match cursor {
+    ByTime(time) => time == BeforePhotos or (time == Morning and p == EveningPhoto),
+    ByPosition(position) => position == Empty or (position == One and p == MorningPhoto)
+  }
+  fn visible(): Set<Photo> = { p in submitted() | afterCursor(p) }
+
+  action submitEvening() when head == Empty { head := One }
+  action submitMorning() when head == One {
+    head := Two
+    uploadedAfterFirstImport := EveningPhoto in imported
+  }
+
+  action importVisible() when visible() != {} {
+    imported := imported union visible()
+    cursor := match cursor {
+      ByTime(time) => if EveningPhoto in visible() then ByTime(Evening) else ByTime(Morning),
+      ByPosition(position) => ByPosition(head)
+    }
+  }
+
+  invariant NoSubmittedPhotoBehindCursor =
+    all p in submitted(): afterCursor(p) or p in imported
+  predicate AlbumComplete = imported == {EveningPhoto, MorningPhoto}
+  predicate SplitImportComplete = uploadedAfterFirstImport and AlbumComplete
+
+  scenario CaptureTimeCursor { bind usePosition = false }
+  scenario AppendPositionCursor extends CaptureTimeCursor { bind usePosition = true }
+
+  check NoSubmittedPhotoBehindCursor in CaptureTimeCursor expect violation
+  check NoSubmittedPhotoBehindCursor in AppendPositionCursor expect holds
+  find reachable AlbumComplete in CaptureTimeCursor expect found
+  find reachable AlbumComplete in AppendPositionCursor expect found
+  find reachable SplitImportComplete in CaptureTimeCursor expect unreachable
+  find reachable SplitImportComplete in AppendPositionCursor expect found
+}

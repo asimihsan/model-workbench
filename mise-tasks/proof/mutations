@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+#MISE description="Reject compiling mutations of the meter, exhaustion, fairness, queue, fact-memo, and storage-cursor contracts with Verus"
+set -euo pipefail
+exec "${MISE_PROJECT_ROOT:?}/scripts/check-verus" mutations

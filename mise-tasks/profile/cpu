@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#MISE description="Capture native CPU samples, frozen symbols, flamegraph and attribution receipt"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+workload="${1:-lock6-relational}"
+if [[ $# -gt 0 ]]; then shift; fi
+# Preserve inherited wrappers/Kache. Frame pointers and symbols are cache-key inputs.
+export RUSTFLAGS="${RUSTFLAGS:-} -C force-frame-pointers=yes"
+if [[ $(uname -s) == Darwin ]]; then export CARGO_PROFILE_PROFILING_SPLIT_DEBUGINFO=packed; fi
+binary="$(cargo build --locked --profile profiling -p model-workbench-lab --features phase-events --message-format=json-render-diagnostics | uv run --locked python scripts/cargo_binary.py --from-build)"
+exec uv run --locked python scripts/profile_capture.py cpu "$workload" --binary "$binary" "$@"

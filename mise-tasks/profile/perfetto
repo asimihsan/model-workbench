@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Analyze Instruments CPU XML or jemalloc pprof with pinned local Perfetto"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+exec uv run --locked python scripts/perfetto_analyze.py "$@"

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Install the locked CodeMirror and browser-test dependencies"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}/crates/web/bridge"
+test "$(bun --version)" = "1.4.5"
+bun install --frozen-lockfile

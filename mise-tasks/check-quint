@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+#MISE description="Check the rollback and fair lock references with Quint and TLC"
+set -euo pipefail
+
+project_root="${MISE_PROJECT_ROOT:?Run this task with mise}"
+cd "$project_root"
+
+apalache_version=0.63.0
+apalache_dist="$(mise where 'github:apalache-mc/apalache')"
+if [[ ! -x "$apalache_dist/bin/apalache-mc" || ! -r "$apalache_dist/lib/apalache.jar" ]]; then
+    printf 'Apalache distribution is incomplete at %s\n' "$apalache_dist" >&2
+    exit 1
+fi
+
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/check-quint.XXXXXXXX")"
+trap 'rm -rf -- "$scratch"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+quint_home="$scratch/quint-home"
+java_home="$scratch/jvm-profile"
+run_tmp="$scratch/tmp"
+quint_dist="$quint_home/apalache-dist-$apalache_version"
+mkdir -p "$quint_dist" "$java_home" "$run_tmp"
+ln -s "$apalache_dist" "$quint_dist/apalache"
+cd "$scratch"
+
+unused_port() {
+    node <<'NODE'
+const { createServer } = require('node:net');
+const server = createServer();
+server.listen(0, '127.0.0.1', () => {
+    const { port } = server.address();
+    server.close(() => console.log(port));
+});
+NODE
+}
+
+check() {
+    local name="$1" model="$2" expected="$3"
+    shift 3
+    local expected_status tlc_verdict
+    case "$expected" in
+        holds)
+            expected_status=0
+            tlc_verdict='Model checking completed. No error has been found.'
+            ;;
+        invariant-violation)
+            expected_status=1
+            tlc_verdict='Error: Invariant q_inv is violated.'
+            ;;
+        temporal-violation)
+            expected_status=1
+            tlc_verdict='Error: Temporal property q_temporalProps was violated.'
+            ;;
+        *)
+            printf 'Unknown expected verdict %s\n' "$expected" >&2
+            return 1
+            ;;
+    esac
+
+    local port status attempt log="$scratch/$name.log"
+    for attempt in 1 2 3; do
+        port="$(unused_port)"
+        status=0
+        # The JVM option parser needs the inner quotes when a temp path has spaces.
+        QUINT_HOME="$quint_home" TMPDIR="$run_tmp" \
+            JAVA_TOOL_OPTIONS="-Duser.home=\"$java_home\" -Djava.io.tmpdir=\"$run_tmp\"" \
+            quint verify "$project_root/examples/$model" \
+            --backend=tlc --apalache-version="$apalache_version" --verbosity=3 \
+            --server-endpoint="127.0.0.1:$port" "$@" >"$log" 2>&1 || status=$?
+        if [[ "$status" == 0 || "$attempt" == 3 ]] ||
+            ! grep -Eq "Failed to bind to address [^[:space:]]+:$port: Address already in use" "$log"; then
+            break
+        fi
+        printf '%s: Apalache could not bind to port %s, retrying startup\n' "$name" "$port" >&2
+    done
+
+    # Quint can connect to a server that claimed the port after our probe.
+    if ! grep -Fq "# APALACHE version: $apalache_version |" "$log" ||
+        ! grep -Fq "The Apalache server is running on port $port." "$log" ||
+        ! grep -Fxq '# Usage statistics is OFF. We care about your privacy.' "$log"; then
+        printf 'FAIL %s could not confirm local Apalache startup with statistics off\n' "$name" >&2
+        cat "$log" >&2
+        return 1
+    fi
+
+    if [[ "$status" != "$expected_status" ]] || ! grep -Fxq "$tlc_verdict" "$log"; then
+        printf 'FAIL %s expected %s with exit %s, got exit %s\n' \
+            "$name" "$expected" "$expected_status" "$status" >&2
+        cat "$log" >&2
+        return 1
+    fi
+
+    printf 'PASS %s (%s)\n' "$name" "$expected"
+}
+
+rollback=rollback/rollback.qnt
+check rollback-fifo-safety "$rollback" holds \
+    --step=stepFifo --invariant=ConvergedWhenQuiescent
+check rollback-fifo-reachability "$rollback" invariant-violation \
+    --step=stepFifo --invariant=NeverQuiescent
+check rollback-reorderable-safety "$rollback" invariant-violation \
+    --step=stepReorderable --invariant=ConvergedWhenQuiescent
+check rollback-reorderable-reachability "$rollback" invariant-violation \
+    --step=stepReorderable --invariant=NeverQuiescent
+
+lock=fair-lock/fair_lock.qnt
+check lock-mutual-exclusion "$lock" holds --invariant=mutualExclusion
+check lock-both-waiting "$lock" invariant-violation --invariant=notBothWaiting
+check lock-weak-fairness "$lock" temporal-violation --temporal=noStarvationWeak
+check lock-strong-fairness "$lock" holds --temporal=noStarvationStrong

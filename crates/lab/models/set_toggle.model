@@ -1,0 +1,13 @@
+// Membership represents an independent enabled/disabled flag for each item.
+// This exercises canonical set construction, membership, filtering and union.
+model MembershipToggles {
+  enum Item { A, B, C, D }
+  var enabled: Set<Item>
+  init { enabled == {} }
+  action toggle(k: Item) when true {
+    enabled := if k in enabled then {x in enabled | x != k} else enabled union {k}
+  }
+  invariant TypedState = true
+  scenario S {}
+  check TypedState in S
+}

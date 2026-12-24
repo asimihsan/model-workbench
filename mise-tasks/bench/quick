@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="Benchmark small real models with fresh-process RSS and prepared-document samples"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+binary="$(cargo build --release --locked -p model-workbench-lab --message-format=json-render-diagnostics | uv run --locked python scripts/cargo_binary.py --from-build)"
+out="${WORKBENCH_BENCH_OUT:-target/bench/quick-$(date +%Y%m%dT%H%M%S)-$$}"
+mkdir -p "$out"
+workloads=(packages3 rollback-fifo rollback-reordered lock2-relational lock-strong-progress retry-strong rack-guarded startup-dags startup-live fencing-safe quorums-disjoint)
+if [[ $# -gt 0 ]]; then workloads=("$@"); fi
+for workload in "${workloads[@]}"; do
+    "$binary" run "$workload" --out "$out/$workload.json"
+done
+printf 'Benchmark receipts: %s\n' "$out"

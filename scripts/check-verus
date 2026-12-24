@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1:-}" in
+    verify | mutations) mode="$1" ;;
+    *) printf '%s\n' 'usage: check-verus {verify|mutations}' >&2; exit 2 ;;
+esac
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+proof="$root/crates/core/proofs"
+proof_rust=1.100.1
+# Ordinary-Rust compile checks of mutants use the normal Workbench pin.
+workbench_rust="$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$root/rust-toolchain.toml")"
+[[ -n "$workbench_rust" ]] || { printf '%s\n' 'cannot read the Workbench Rust channel' >&2; exit 1; }
+verus_tool=github:verus-lang/verus
+
+# Load only the proof profile; the normal Workbench pin comes from rust-toolchain.toml.
+export MISE_CEILING_PATHS="$proof" MISE_NO_HOOKS=1 MISE_LOCKED=1
+mise -C "$proof/toolchain" install --locked "$verus_tool"
+verus_dir="$(mise -C "$proof/toolchain" where "$verus_tool")"
+if ! rustup run "$proof_rust" rustc --version >/dev/null 2>&1; then
+    rustup toolchain install "$proof_rust" --profile minimal
+fi
+
+verify() {
+    env RUSTUP_TOOLCHAIN="$proof_rust" "$verus_dir/verus" --crate-type lib "$1"
+}
+
+env RUSTUP_TOOLCHAIN="$proof_rust" "$verus_dir/verus" --version
+verify "$proof/meter.rs"
+verify "$proof/exhaustion.rs"
+verify "$proof/fairness.rs"
+verify "$proof/queue.rs"
+verify "$proof/fact_memo.rs"
+verify "$proof/storage_cursor.rs"
+
+if [[ "$mode" == verify ]]; then
+    exit 0
+fi
+
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/workbench-verus.XXXXXXXX")"
+trap 'rm -r -- "$scratch"' EXIT
+reject_mutation() {
+    local unit="$1" relative="$2" original="$3" replacement="$4"
+    local mutation="${5:-$unit}" expected="${6:-}"
+    local case_dir="$scratch/$mutation"
+    mkdir -p "$case_dir/proofs" "$(dirname "$case_dir/$relative")"
+    cp "$proof/$unit.rs" "$case_dir/proofs/$unit.rs"
+    uv run --directory "$root" --locked python "$root/scripts/mutate_production.py" \
+        "$root/crates/core/$relative" "$case_dir/$relative" "$original" "$replacement"
+
+    # Require the changed executable body to compile under ordinary Rust.
+    cat > "$case_dir/proofs/runtime.rs"
+    rustup run "$workbench_rust" rustc --edition=2024 --crate-type lib --emit=metadata \
+        -o "$case_dir/mutant.rmeta" "$case_dir/proofs/runtime.rs"
+
+    if verify "$case_dir/proofs/$unit.rs" >"$case_dir/mutant.log" 2>&1; then
+        printf '%s mutation unexpectedly verified\n' "$mutation" >&2
+        exit 1
+    fi
+    cat "$case_dir/mutant.log"
+    if ! grep -q 'postcondition not satisfied' "$case_dir/mutant.log" ||
+        { [[ -n "$expected" ]] && ! grep -qF -- "$expected" "$case_dir/mutant.log"; }; then
+        printf '%s mutation failed outside the intended proof obligation\n' "$mutation" >&2
+        exit 1
+    fi
+    printf '%s mutation compiled and was rejected by the Verus postcondition\n' "$mutation"
+}
+
+reject_mutation meter src/budget/step.rs 'work >= maximum' 'work > maximum' <<'RS'
+#[path = "../src/budget/step.rs"]
+mod step;
+
+pub fn charge(work: u64, limit: Option<u64>) -> (bool, u64) {
+    step::charge_step!(work, limit)
+}
+RS
+
+reject_mutation exhaustion src/search/exhaustion.rs "\$kind::Cutoff" "\$kind::Holds" <<'RS'
+#[path = "../src/search/exhaustion.rs"]
+mod exhaustion;
+
+use exhaustion::AggregateOutcome;
+
+pub fn aggregate(exhausted: bool, admissible: bool, initialized: bool, invariant: bool) -> bool {
+    exhaustion::aggregate_exhaustion!(exhausted, admissible, initialized, invariant, AggregateOutcome)
+        == AggregateOutcome::Holds
+}
+RS
+
+reject_mutation fairness src/search/temporal/fairness.rs "!\$enabled_somewhere" "!\$enabled_everywhere" <<'RS'
+#[path = "../src/search/temporal/fairness.rs"]
+mod fairness;
+
+pub fn fair(strong: bool, _enabled_somewhere: bool, enabled_everywhere: bool, occurs: bool) -> bool {
+    fairness::fair_on_loop!(strong, _enabled_somewhere, enabled_everywhere, occurs)
+}
+RS
+
+reject_queue_mutation() {
+    reject_mutation queue src/expression/queue.rs "$@" <<'RS'
+#[path = "../src/expression/queue.rs"]
+mod queue;
+
+pub fn bounds(len: usize, cap: usize, fifo: bool) -> (bool, usize) {
+    (queue::queue_has_room!(len, cap), queue::queue_scan_bound!(len, fifo))
+}
+RS
+}
+
+reject_queue_mutation "\$len < \$cap" "\$len <= \$cap" queue-capacity 'admitted == (len < cap),'
+reject_queue_mutation "\$fifo && \$len != 0" "!\$fifo && \$len != 0" queue-fifo \
+    'bound == (if fifo && len != 0 { 1 } else { len }),'
+
+reject_fact_memo_mutation() {
+    reject_mutation fact_memo src/search/instance/admission.rs "$@" <<'RS'
+#[path = "../src/search/instance/admission.rs"]
+mod admission;
+
+pub fn admit(
+    accepting: bool,
+    entries: usize,
+    used_cells: usize,
+    key_len: usize,
+    max_entries: usize,
+    max_cells: usize,
+) -> bool {
+    admission::can_insert!(accepting, entries, used_cells, key_len, max_entries, max_cells)
+}
+RS
+}
+
+reject_fact_memo_mutation "\$entries < \$max_entries" "\$entries <= \$max_entries" memo-entries \
+    'admitted == (accepting && entries < max_entries'
+reject_fact_memo_mutation "\$key_len <= \$max_cells - \$used_cells" "\$key_len < \$max_cells - \$used_cells" memo-cells \
+    'admitted == (accepting && entries < max_entries'
+
+reject_mutation storage_cursor src/storage/cursor.rs '$cursor < $end' '$cursor <= $end' <<'RS'
+#[path = "../src/storage/cursor.rs"]
+mod cursor;
+pub fn has_room(cursor: usize, end: usize) -> bool {
+    cursor::cursor_has_room!(cursor, end)
+}
+RS

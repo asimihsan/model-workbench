@@ -1,0 +1,46 @@
+model RackFailover {
+  sig Job
+  sig Host
+  enum Rack { A, B }
+
+  const primary: TotalMap<Job, Host>
+  const standby: TotalMap<Job, Host>
+  const rackOf: TotalMap<Host, Rack>
+  const guarded: Bool
+
+  fact DistinctPrimaries =
+    all j in Job: all k in Job: j != k implies primary[j] != primary[k]
+  fact SeparateHosts =
+    all j in Job: primary[j] != standby[j]
+  fact CrossRack =
+    guarded implies (all j in Job: rackOf[primary[j]] != rackOf[standby[j]])
+
+  var failed: Set<Rack>
+  init { failed == {} }
+  action outage(r: Rack) when failed == {} { failed := {r} }
+
+  invariant Available =
+    all j in Job:
+      not (rackOf[primary[j]] in failed) or not (rackOf[standby[j]] in failed)
+
+  // Two hosts share rack A, but their names remain observable.
+  predicate FirstPrimaryOnH0 = primary[j0] == h0
+
+  scenario permissive {
+    scope Job = {j0, j1, j2}
+    scope Host = {h0, h1, h2}
+    bind rackOf = {h0: A, h1: A, h2: B}
+    bind guarded = false
+  }
+
+  scenario guarded {
+    scope Job = {j0, j1, j2}
+    scope Host = {h0, h1, h2}
+    bind rackOf = {h0: A, h1: A, h2: B}
+    bind guarded = true
+  }
+
+  find instance FirstPrimaryOnH0 in permissive
+  check Available in permissive
+  check Available in guarded
+}

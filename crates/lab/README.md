@@ -1,0 +1,53 @@
+# Native measurement lab
+
+The lab runs checked `.model` source through the same preparation, checking, configuration, and replay APIs as the CLI and WASM gateway. It does not implement a second evaluator.
+
+```sh
+mise run bench:quick
+mise run bench:scale
+cargo run --release --locked -p model-workbench-lab -- list
+cargo run --release --locked -p model-workbench-lab -- run packages3 --repeat 10 --rss-samples 3 --out target/bench/packages3.json
+```
+
+`run` launches one fresh child for each RSS sample, then a separate child for repeated checks of a prepared document. Peak RSS includes process startup and preparation. Repeated checks exclude preparation unless `--prepare-each` is supplied. These are fresh-process and prepared-document measurements, not OS cold-cache claims. Expected violations and declared cutoffs are validated outcomes; an unexpected verdict or graph count fails the driver.
+
+The lock registry includes scopes 2, 4, 6 and 8 in explicit relational and guarded-update forms. Complete graph counts are checked against closed-form counts. The package registry includes labeled and representative structural enumeration at three and four atoms. `startup-dags` enumerates all 543 graphs; `startup-live` first generates and pins a nonempty graph. Every receipt records the exact model source digest and options. Fencing safe/broken policies and quorum disjointness, robust design, and full design enumeration are registered too. `--execution auto|enumerate` selects optimized or baseline execution independently of structural generation.
+
+## CPU samples
+
+```sh
+mise run profile:cpu lock6-relational --duration 30
+# Same-user macOS fallback when Instruments cannot start; no security-setting changes:
+mise run profile:cpu lock6-relational --cpu-backend sample --duration 30
+mise run profile:analyze target/profile/cpu/CAPTURE
+```
+
+macOS defaults to the **CPU Profiler** template. Its `cpu-profile` XML weights are cycles, not elapsed time. The export is also directly readable by Perfetto. Captures retain raw `.trace`, exact copied binary/dSYM, UUID and content hashes, exported stacks, flamegraph, and self-weighted hotspot summary. Analysis rejects changed binaries or symbols. The Instruments address resolver and hotspot reducer are reused from constraint-solver with their MPL-2.0 notices.
+
+A real local Time Profiler attempt launched and completed the target but timed out saving its recording; the retained trace failed export with `Document Missing Template Error`. The same frozen binary completed recording using CPU Profiler. Available templates can be inspected with `xcrun xctrace list templates`, and `--cpu-template` selects one explicitly. Preflight records Xcode and developer authorization state; disabled developer authorization alone does not establish the cause of a failed recording. Target exit status is retained independently from profiler failure. These tasks do not change security settings.
+
+The `sample` recording duration accepts 1–295 seconds, leaving a five-second workload buffer within the native 300-second limit. CPU Profiler recordings accept 1–300 seconds.
+
+The explicit `sample` backend launches the real workload and samples its live PID with `/usr/bin/sample`. Its parser conserves inclusive tree counts while attributing only residual self weights, and validates the sampled image UUID. These weights are **periodic thread-stack observations**, not CPU nanoseconds or uninstrumented elapsed time. The raw call graph remains available for inspection. A failed Instruments capture is retained separately rather than overwritten by a fallback.
+
+Linux uses user-space `perf` sampling with frame pointers and records profiler and workload status separately. Kernel/permission failures remain partial evidence. These tasks never provision runners, dispatch CI, or upload data.
+
+## Heap and RSS
+
+```sh
+mise run profile:mem lock6-relational
+# On a qualified Linux machine only:
+mise run profile:jemalloc lock6-relational
+```
+
+DHAT reports allocation traffic and peak live heap. Linux jemalloc snapshots report estimated sampled live bytes, with allocation stacks at bounded phase checkpoints; they cannot measure transient allocations freed between snapshots. Process peak RSS includes more than the Rust heap. Keep these measurements separate.
+
+Allocator features are native-only and mutually exclusive. Ordinary release timing builds use the system allocator and no phase observer. Instrumented builds aggregate nested inclusive/exclusive phase durations; no event vector grows with explored edges. Jemalloc dumps at most one checkpoint per phase, plus prepared/completed checkpoints, and disables automatic high-water dumping.
+
+## Evidence identity
+
+New binaries embed a build-time digest of product source, manifests, lockfile, grammar and model files, plus revision, compiler, target, feature and flag identities. Capture-time tree identity is recorded separately, so a copied binary is never mislabeled as built from later edits. If its original source directory is absent, `identity` still returns embedded build metadata; capture-time tree, revision, and tool probes become null. It never substitutes the current working directory as a different source tree. Private `.codex` configuration and generated outputs are excluded. For a disposable source export without Git metadata, set `WORKBENCH_SOURCE_REVISION` to the full frozen revision hash when building; otherwise the embedded revision is explicitly `unavailable-source-export`. Frozen legacy baselines can explicitly use `--identity-from` only when the prior manifest's binary hash matches exactly.
+
+Capture manifests preserve raw files, individual artifact hashes, workload and profiler terminal status, allocator settings, phase aggregation, and completeness. A missing profiler, attribution, phase receipt or terminal status fails capture. Normal tasks inherit the configured compiler cache; they do not clear Kache or other wrappers.
+
+Focused evidence/parser contracts run with `python3 scripts/profile_test.py`; Rust workload/RSS controls run with `cargo test -p model-workbench-lab`. Actual CPU/heap captures are separate runtime evidence, not implied by these tests.

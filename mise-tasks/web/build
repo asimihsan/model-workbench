@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+#MISE description="Build the static Leptos UI and separate real WASM engine"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+test "$(wasm-bindgen --version)" = "wasm-bindgen 0.2.130"
+case "$(node --version)" in v26.*) ;; *) echo 'Node 26 required' >&2; exit 1 ;; esac
+mise run web:setup
+cargo build --locked --release --target wasm32-unknown-unknown -p model-workbench-web -p model-workbench-wasm
+stage=$(mktemp -d "$PWD/target/web-stage.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+mkdir "$stage/pkg"
+wasm-bindgen --target web --out-name engine --out-dir "$stage/pkg" "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/model_workbench_wasm.wasm"
+wasm-bindgen --target web --out-name ui --out-dir "$stage/pkg" "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/model-workbench-web.wasm"
+bun build crates/web/bridge/editor.js --outdir "$stage/pkg" --entry-naming 'editor.[ext]' --format esm --target browser --sourcemap=linked --minify
+cp crates/web/public/engine-worker.js "$stage/pkg/engine-worker.js"
+cp crates/web/public/app.css "$stage/app.css"
+cp crates/web/index.html "$stage/index.html"
+cp LICENSE "$stage/LICENSE"
+cp crates/web/bridge/THIRD-PARTY-NOTICES.txt "$stage/THIRD-PARTY-NOTICES.txt"
+mkdir -p "$stage/notices"
+cp licenses/browser-rust.txt "$stage/notices/rust.txt"
+cp licenses/rust-stdlib.html "$stage/notices/rust-stdlib.html"
+cp -R examples/two-phase-commit/notices "$stage/notices/two-phase-commit"
+uv run --locked python crates/web/build_assets.py "$stage"
+rm -rf -- "$PWD/target/web"
+mv "$stage" "$PWD/target/web"
+trap - EXIT
+printf 'Static browser workbench: %s/target/web\n' "$PWD"

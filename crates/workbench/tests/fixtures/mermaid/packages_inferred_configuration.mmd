@@ -1,0 +1,14 @@
+---
+title: "Packages: InstalledDependencies in inferred"
+---
+sequenceDiagram
+    participant p0 as Environment
+    participant p1 as Packages
+    Note over p0,p1: chosen by the check<br/>name={@Package#35;0: App, @Package#35;1: App, @Package#35;2: Lib}<br/>version={@Package#35;0: V1, @Package#35;1: V2, @Package#35;2: V1}<br/>requires={(@Package#35;2, @Package#35;0)}
+    p0->>p1: 1. install(p=@Package#35;2)
+    Note over p1: installed={@Package#35;0, @Package#35;2}
+    rect rgb(255, 228, 228)
+    p0->>p1: 2. install(p=@Package#35;1)
+    Note over p1: installed={@Package#35;1, @Package#35;2}
+    Note over p0,p1: BREAKS HERE. InstalledDependencies
+    end

@@ -1,0 +1,74 @@
+model Fencing {
+  enum Client { Alice, Bob }
+  enum Epoch { Zero, One, Two }
+  enum Lease { Old, Expired, New }
+  enum Policy { Fenced, LeaseOnly, VolatileFence }
+  const policy: Policy
+
+  var lease: Lease
+  var paused: Bool
+  var pending: Set<Client>
+  var stored: Epoch
+  var acknowledged: Epoch
+  var applied: Epoch
+  var stale: Bool
+  var restarted: Bool
+  init {
+    lease == Old and not paused and pending == {}
+    and stored == Zero and acknowledged == Zero and applied == Zero
+    and not stale and not restarted
+  }
+
+  fn token(c: Client): Epoch = if c == Alice then One else Two
+  fn older(a: Epoch, b: Epoch): Bool =
+    (a == Zero and b != Zero) or (a == One and b == Two)
+  fn accepts(c: Client): Bool =
+    policy == LeaseOnly or not older(token(c), stored)
+
+  action expire() when lease == Old { lease := Expired }
+  action grant() when lease == Expired { lease := New }
+  action pause() when not paused { paused := true }
+  action resume() when paused { paused := false }
+
+  // Alice may keep acting on her obsolete lease after a pause or expiry.
+  // One outstanding write per client bounds delayed messages to two.
+  action publish(c: Client) when not (c in pending) and
+    ((c == Alice and not paused) or (c == Bob and lease == New))
+  { pending := pending union {c} }
+
+  action deliver(c: Client) when c in pending {
+    pending := {x in pending | x != c}
+    stored := if accepts(c) then token(c) else stored
+    applied := if accepts(c) then token(c) else applied
+    stale := stale or (accepts(c) and older(token(c), acknowledged))
+  }
+
+  // Atomic resource-side fence write and its acknowledgement, not lease grant.
+  action fence() when lease == New {
+    stored := Two
+    acknowledged := Two
+  }
+  action restart() when not restarted {
+    stored := if policy == VolatileFence then Zero else stored
+    restarted := true
+  }
+
+  // This observer and acknowledged history never reset with the resource.
+  invariant NoStaleWrites = not stale
+  invariant Defined = true
+  predicate NewOwnerWrote = acknowledged == Two and applied == Two
+  predicate GrantAloneIsNotFence =
+    lease == New and acknowledged == Zero and applied == One
+
+  scenario Safe { bind policy = Fenced }
+  scenario LeaseOnly { bind policy = LeaseOnly }
+  scenario VolatileFence { bind policy = VolatileFence }
+  check NoStaleWrites in Safe
+  check NoStaleWrites in LeaseOnly
+  check NoStaleWrites in VolatileFence
+  check Defined in Safe
+  check Defined in LeaseOnly
+  check Defined in VolatileFence
+  find reachable NewOwnerWrote in Safe
+  find reachable GrantAloneIsNotFence in Safe
+}

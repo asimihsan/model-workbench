@@ -1,0 +1,116 @@
+//! Validate request/revision identity before accepting engine output.
+use super::*;
+
+pub(super) fn receive(text: &str) {
+    with(|runtime| {
+        let message: WorkerResponse = match serde_json::from_str(text) {
+            Ok(message) => message,
+            Err(_) => {
+                runtime.fail("Malformed Worker response.");
+                return;
+            }
+        };
+        if message.kind == "ready" {
+            return;
+        }
+        if message.kind == "error" && message.id.is_none() {
+            runtime.fail(
+                message
+                    .message
+                    .as_deref()
+                    .unwrap_or("Worker initialization failed."),
+            );
+            return;
+        }
+        let Some(pending) = runtime.pending.as_ref() else {
+            return;
+        };
+        let current = runtime.state.get_untracked();
+        if message.id.as_deref() != Some(&pending.id)
+            || message.revision.as_deref() != Some(pending.revision.to_string().as_str())
+            || current.revision != pending.revision
+            || current.inputs != pending.inputs
+        {
+            return;
+        }
+        if message.kind == "started" {
+            return;
+        }
+        if message.kind == "error" {
+            runtime.fail(
+                message
+                    .message
+                    .as_deref()
+                    .unwrap_or("Worker operation failed."),
+            );
+            return;
+        }
+        if message.kind != "result" {
+            runtime.fail("Unknown Worker response kind.");
+            return;
+        }
+        let response: serde_json::Value = match message
+            .response
+            .as_deref()
+            .and_then(|v| serde_json::from_str(v).ok())
+        {
+            Some(value) => value,
+            None => {
+                runtime.fail("Invalid engine response JSON.");
+                return;
+            }
+        };
+        let operation = pending.operation.clone();
+        runtime.watchdog.take();
+        runtime.pending.take();
+        if operation == "describe" && response["ok"] == true {
+            let description: Description =
+                match serde_json::from_value(response["report"]["description"].clone()) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        runtime.fail("Invalid model description.");
+                        return;
+                    }
+                };
+            runtime.state.update(|state| {
+                let before = state.inputs.clone();
+                state.accept_description(description);
+                if state.inputs != before {
+                    state.invalidate();
+                }
+                state.busy = false;
+                state.status = "Ready. Select a declared query and run a check.".into();
+            });
+        } else {
+            if response["ok"] == false
+                && let (Some(editor), Some(start), Some(end)) = (
+                    runtime.editor,
+                    response["error"]["span"]["start"].as_u64(),
+                    response["error"]["span"]["end"].as_u64(),
+                )
+            {
+                let _ = bridge::diagnostic(
+                    editor,
+                    &current.inputs.source,
+                    start as f64,
+                    end as f64,
+                    response["error"]["message"]
+                        .as_str()
+                        .unwrap_or("Model diagnostic"),
+                );
+            }
+            runtime.state.update(|state| {
+                state.busy = false;
+                state.status = if response["ok"] == true {
+                    "Complete. Results apply to the current inputs."
+                } else {
+                    "The engine returned a diagnostic."
+                }
+                .into();
+                state.response = Some(response.into());
+                state.response_revision = Some(state.revision);
+                state.selected_step = 0;
+            });
+        }
+    });
+}

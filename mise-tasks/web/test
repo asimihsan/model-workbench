@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Test native UI state, Unicode offsets and real Chromium/WebKit WASM workflows"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+cargo test --locked -p model-workbench-web
+node --test crates/web/bridge/offsets.test.js
+mise run web:build
+cargo run --locked --quiet -p model-workbench-wasm --example parity_fixtures > target/browser-native-fixtures.json
+cd crates/web/bridge
+bunx playwright test --config playwright.config.mjs

@@ -1,0 +1,23 @@
+---
+title: "a \"quoted\" \\ title"
+---
+sequenceDiagram
+    participant p0 as end
+    participant p1 as loop
+    participant p2 as Environment
+    participant p3 as RetryAck
+    participant p4 as a "q" b#59;#35;x#lt;br/#gt;y
+    participant p5 as participant
+    p0->>p1: 1. start()
+    Note over p1: sender=Pending<br/>requests=[Job]
+    p2->>p3: 2. receiveRequest()
+    Note over p3: requests=[]<br/>acks=[Job]<br/>effect=Once
+    p4->>p5: 3. retry()
+    Note over p5: requests=[Job]
+    p2->>p3: 4. dropAck()
+    Note over p3: acks=[]
+    rect rgb(255, 228, 228)
+    p2->>p3: 5. receiveRequest()
+    Note over p3: requests=[]<br/>acks=[Job]<br/>effect=Repeated<br/>sawDuplicate=true
+    Note over p0,p5: BREAKS HERE. AtMostOnce
+    end

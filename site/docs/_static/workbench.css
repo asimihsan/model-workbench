@@ -1,0 +1,5 @@
+body { --font-stack: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+a { text-underline-offset: .15em; }
+.content { max-width: 76rem; }
+article p, article li { line-height: 1.65; }
+table { font-size: .94rem; }

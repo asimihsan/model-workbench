@@ -1,0 +1,24 @@
+---
+title: "FairLock: NoStarvation in Weak"
+---
+sequenceDiagram
+    participant p0 as Environment
+    participant p1 as FairLock
+    p0->>p1: 1. request(c=alice)
+    Note over p1: phase={alice: Waiting, bob: Idle}
+    Note over p0,p1: from here, NoStarvation for c=alice is owed
+    loop repeats forever from state 1
+    p0->>p1: 2. request(c=bob)
+    Note over p1: phase={alice: Waiting, bob: Waiting}
+    p0->>p1: 3. acquire(c=bob)
+    Note over p1: phase={alice: Waiting, bob: Critical}
+    p0->>p1: 4. release(c=bob)
+    Note over p1: phase={alice: Waiting, bob: Idle}
+    p0->>p1: 5. request(c=bob)
+    Note over p1: phase={alice: Waiting, bob: Waiting}
+    p0->>p1: 6. acquire(c=bob)
+    Note over p1: phase={alice: Waiting, bob: Critical}
+    p0->>p1: 7. release(c=bob)
+    Note over p1: phase={alice: Waiting, bob: Idle}
+    end
+    Note over p0,p1: never satisfied, the loop runs forever. NoStarvation for c=alice

@@ -1,0 +1,10 @@
+// The complete key domain is the four subsets of Bool, including the empty
+// subset. Its canonical logical order differs from domain decoding order.
+model SetKeyToggles {
+  var latch: TotalMap<Set<Bool>, Bool>
+  init { not latch[{}] and not latch[{false}] and not latch[{true}] and not latch[{false,true}] }
+  action toggle(k: Set<Bool>) when true { latch := put(latch, k, not latch[k]) }
+  invariant TypedState = true
+  scenario S {}
+  check TypedState in S
+}

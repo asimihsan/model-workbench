@@ -1,0 +1,44 @@
+model Startup {
+  sig Service
+  const depends: Rel<Service, Service>
+  fact Acyclic = acyclic(depends)
+
+  // Compare two startup policies on the same generated dependency graph.
+  // Each policy has its own history, so the control cannot enable a safe step.
+  var started: Set<Service>
+  var unsafeStarted: Set<Service>
+  init { started == {} and unsafeStarted == {} }
+
+  fn ready(s: Service, running: Set<Service>): Bool =
+    all d in Service: (s, d) in depends implies d in running
+
+  action start(s: Service) when
+    not (s in started) and ready(s, started)
+  { started := started union {s} }
+
+  action unsafeStart(s: Service) when not (s in unsafeStarted)
+  { unsafeStarted := unsafeStarted union {s} }
+
+  invariant RunningDependencies =
+    all s in started: ready(s, started)
+  invariant UnsafeRunningDependencies =
+    all s in unsafeStarted: ready(s, unsafeStarted)
+  predicate AllStarted = all s in Service: s in started
+  predicate HasDependency = depends != {}
+  predicate NoGraph = false
+  temporal EventuallyStarted = always(true implies eventually(AllStarted))
+
+  scenario Fair {
+    scope Service = exactly 4
+    assume all s in Service: weak_fair(start(s))
+  }
+  scenario Unfair { scope Service = exactly 4 }
+
+  find instance HasDependency in Fair
+  find instance NoGraph in Fair
+  find reachable AllStarted in Fair
+  check RunningDependencies in Fair
+  check UnsafeRunningDependencies in Fair
+  check EventuallyStarted in Fair
+  check EventuallyStarted in Unfair
+}

@@ -1,0 +1,274 @@
+//! Stable JSON gateway shared by native callers and thin WASM bindings.
+//! All semantic `u64` quantities use decimal strings, including work limits.
+use crate::{CanonicalRows, CheckOptions, Diagnostic, DiagnosticKind, GenerationMode};
+use serde::Deserialize;
+use serde_json::{Value as Json, json};
+use std::io::{self, Write};
+
+mod session;
+pub use session::Session;
+
+pub const WIRE_BYTE_LIMIT: usize = 64 * 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+enum Request {
+    Describe {
+        source: String,
+    },
+    Check {
+        source: String,
+        scenario: String,
+        property: String,
+        #[serde(default)]
+        options: Options,
+    },
+    CheckPinned {
+        source: String,
+        scenario: String,
+        property: String,
+        instance: String,
+        #[serde(default)]
+        options: Options,
+    },
+    Replay {
+        source: String,
+        trace: String,
+        work_limit: Option<String>,
+    },
+}
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Options {
+    work_limit: Option<String>,
+    #[serde(default)]
+    generation: GenerationMode,
+    symmetry: Option<CanonicalRows>,
+    #[serde(default)]
+    execution: crate::ExecutionMode,
+}
+impl Options {
+    fn decode(self, storage: crate::StorageMode) -> Result<CheckOptions, Diagnostic> {
+        Ok(CheckOptions {
+            storage,
+            work_limit: limit(self.work_limit)?,
+            generation: self.generation,
+            symmetry: self.symmetry,
+            execution: self.execution,
+        })
+    }
+}
+fn limit(value: Option<String>) -> Result<Option<u64>, Diagnostic> {
+    value
+        .map(|value| {
+            let parsed = value
+                .parse::<u64>()
+                .map_err(|_| bad("work_limit requires a decimal u64 string"))?;
+            if parsed.to_string() != value {
+                return Err(bad("work_limit requires a canonical decimal u64 string"));
+            }
+            Ok(parsed)
+        })
+        .transpose()
+}
+
+/// Execute a bounded JSON request. Failures are returned as JSON diagnostics.
+pub fn execute_json(request: &str) -> String {
+    Session::default().execute_json(request)
+}
+
+impl Session {
+    /// Execute a request, reusing at most one successfully prepared source document.
+    pub fn execute_json(&mut self, request: &str) -> String {
+        let result = execute(request, self)
+            .map(|report| json!({"ok": true, "report": report}))
+            .unwrap_or_else(error);
+        let mut output = Capped(Vec::new());
+        match serde_json::to_writer(&mut output, &result) {
+            Ok(()) => String::from_utf8(output.0).expect("JSON is UTF-8"),
+            Err(_) => serde_json::to_string(&error(Diagnostic::new(
+                DiagnosticKind::Cutoff,
+                "wire response exceeds size limit",
+            )))
+            .expect("diagnostic JSON"),
+        }
+    }
+}
+fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
+    if request.len() > WIRE_BYTE_LIMIT {
+        return Err(Diagnostic::new(
+            DiagnosticKind::Cutoff,
+            "wire request exceeds size limit",
+        ));
+    }
+    let crate::strict_json::Strict(json) =
+        serde_json::from_str(request).map_err(|e| bad(format!("invalid request JSON: {e}")))?;
+    if !json.is_object()
+        || json.get("options").is_some_and(|options| {
+            !options.is_object()
+                || options
+                    .get("symmetry")
+                    .is_some_and(|symmetry| !symmetry.is_null() && !symmetry.is_object())
+        })
+    {
+        return Err(bad("request records must be JSON objects"));
+    }
+    let request: Request =
+        serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))?;
+    let storage = session.storage;
+    match request {
+        Request::Describe { source } => {
+            let document = session.document(&source)?;
+            Ok(json!({"kind": "description", "description": crate::describe(document)?}))
+        }
+        Request::Check {
+            source,
+            scenario,
+            property,
+            options,
+        } => {
+            let document = session.document(&source)?;
+            let report = crate::check_with_options(
+                document,
+                &scenario,
+                &property,
+                &options.decode(storage)?,
+            )?;
+            checked(report)
+        }
+        Request::CheckPinned {
+            source,
+            scenario,
+            property,
+            instance,
+            options,
+        } => {
+            let document = session.document(&source)?;
+            let instance = crate::decode_instance(document, instance.as_bytes())?;
+            let report = crate::check_instance_with_options(
+                document,
+                &scenario,
+                &property,
+                &instance,
+                &options.decode(storage)?,
+            )?;
+            checked(report)
+        }
+        Request::Replay {
+            source,
+            trace,
+            work_limit,
+        } => {
+            let document = session.document(&source)?;
+            let report = crate::replay_with_options(
+                document,
+                trace.as_bytes(),
+                &crate::ReplayOptions {
+                    work_limit: limit(work_limit)?,
+                    storage,
+                },
+            )?;
+            Ok(
+                json!({"kind": "replay", "selection": selection(&report.selection), "instance": report.instance,
+                "witness": report.witness, "lasso": report.lasso, "work": report.work.to_string()}),
+            )
+        }
+    }
+}
+fn checked(report: crate::CheckReport) -> Result<Json, Diagnostic> {
+    let instance_artifact = report
+        .instance
+        .as_ref()
+        .map(|_| {
+            crate::encode_instance(&report)
+                .map(|bytes| String::from_utf8(bytes).expect("JSON UTF-8"))
+        })
+        .transpose()?;
+    let trace = report
+        .witness
+        .as_ref()
+        .map(|_| {
+            crate::encode_trace(&report).map(|bytes| String::from_utf8(bytes).expect("JSON UTF-8"))
+        })
+        .transpose()?;
+    Ok(
+        json!({"kind": "check", "selection": selection(&report.selection), "outcome": outcome(report.outcome), "expectation": report.expectation,
+        "engine": report.engine, "coverage": report.coverage, "execution": report.execution,
+        "stats": stats(&report.stats), "instance": report.instance, "witness": report.witness, "lasso": report.lasso,
+        "instance_artifact": instance_artifact, "trace": trace}),
+    )
+}
+fn selection(info: &crate::SelectionInfo) -> Json {
+    json!({"model": info.model, "scenario": info.scenario, "property": info.property, "scope": info.scope, "bindings": info.bindings})
+}
+fn outcome(outcome: crate::Outcome) -> &'static str {
+    use crate::Outcome::*;
+    match outcome {
+        Holds => "holds",
+        Found => "found",
+        Violation => "violation",
+        Unreachable => "unreachable",
+        InstanceFound => "instance_found",
+        InstanceNotFound => "instance_not_found",
+        Cutoff => "cutoff",
+    }
+}
+fn stats(stats: &crate::Stats) -> Json {
+    json!({"work": stats.work.to_string(), "structural_work": stats.structural_work.to_string(),
+        "transition_work": stats.transition_work.to_string(), "candidates_started": stats.candidates_started.to_string(),
+        "admissible_instances": stats.admissible_instances.to_string(), "states": stats.states.to_string(), "named_edges": stats.named_edges.to_string()})
+}
+fn error(error: Diagnostic) -> Json {
+    let kind = match error.kind {
+        DiagnosticKind::Input => "input",
+        DiagnosticKind::Unsupported => "unsupported",
+        DiagnosticKind::Evaluation => "evaluation",
+        DiagnosticKind::Cutoff => "cutoff",
+        DiagnosticKind::NoInstance => "no_instance",
+        DiagnosticKind::NoInitialState => "no_initial_state",
+        DiagnosticKind::InvalidReplay => "invalid_replay",
+    };
+    json!({"ok": false, "error": {"kind": kind, "message": error.message, "span": error.span.map(|span| json!({"start": span.start, "end": span.end}))}})
+}
+fn bad(message: impl Into<String>) -> Diagnostic {
+    Diagnostic::new(DiagnosticKind::Input, message)
+}
+struct Capped(Vec<u8>);
+impl Write for Capped {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > WIRE_BYTE_LIMIT - self.0.len() {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn wire_preserves_all_u64_digits() {
+        for value in [0, (1u64 << 53) - 1, 1u64 << 53, (1u64 << 53) + 1, u64::MAX] {
+            assert_eq!(limit(Some(value.to_string())).unwrap(), Some(value));
+            let stats = crate::Stats {
+                work: value,
+                structural_work: value,
+                transition_work: value,
+                candidates_started: value,
+                admissible_instances: value,
+                states: value,
+                named_edges: value,
+            };
+            let json = super::stats(&stats);
+            for value_json in json.as_object().unwrap().values() {
+                assert_eq!(value_json.as_str().unwrap(), value.to_string());
+            }
+        }
+        for invalid in ["-1", "+1", "01", "18446744073709551616", "", "1.0"] {
+            assert!(limit(Some(invalid.into())).is_err());
+        }
+    }
+}

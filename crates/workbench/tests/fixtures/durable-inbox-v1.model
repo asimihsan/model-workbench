@@ -1,0 +1,86 @@
+// Two identities, repeated delivery, one crash and explicit commit/ACK boundary.
+model DurableInbox {
+  enum Request { First, Second }
+  enum Count { Never, Once, Repeated }
+  enum Policy { Atomic, EffectFirst, VolatileDedup, VolatileEffect }
+  const policy: Policy
+  // requests summarizes a sender that may retry each submitted identity.
+  var requests: Set<Request>
+  var inbox: Set<Request>
+  var effects: Set<Request>
+  var pending: Set<Request>
+  var up: Bool
+  var crashed: Bool
+  var recovered: Bool
+  // Persistent observers cannot erase a promise or prior application on crash.
+  var acknowledged: Set<Request>
+  var applications: TotalMap<Request, Count>
+  var duplicateAfterRecovery: Bool
+  init {
+    requests == {} and inbox == {} and effects == {} and pending == {}
+    and up and not crashed and not recovered and acknowledged == {}
+    and (all r in Request: applications[r] == Never)
+    and not duplicateAfterRecovery
+  }
+  fn next(c: Count): Count = if c == Never then Once else Repeated
+  action submit(r: Request) when not (r in requests) {
+    requests := requests union {r}
+  }
+  // The correct storage transaction commits effect and dedup marker together.
+  action commit(r: Request) when up and r in requests and not (r in inbox)
+    and policy != EffectFirst {
+    effects := effects union {r}
+    inbox := inbox union {r}
+    applications := put(applications, r, next(applications[r]))
+  }
+  // Broken split transaction: a crash may occur before recording its marker.
+  action apply(r: Request) when up and policy == EffectFirst
+    and r in requests and not (r in inbox) and pending == {} {
+    effects := effects union {r}
+    applications := put(applications, r, next(applications[r]))
+    pending := {r}
+  }
+  action recordMarker(r: Request) when up and r in pending {
+    inbox := inbox union {r}
+    pending := {}
+  }
+  action duplicate(r: Request) when up and r in requests and r in inbox {
+    duplicateAfterRecovery := duplicateAfterRecovery or recovered
+  }
+  // ACK is a separate event, enabled only after the dedup/effect commit.
+  action ack(r: Request) when up and r in inbox {
+    acknowledged := acknowledged union {r}
+  }
+  action crash() when up and not crashed {
+    up := false
+    crashed := true
+    pending := {}
+    inbox := if policy == VolatileDedup then {} else inbox
+    effects := if policy == VolatileEffect then {} else effects
+  }
+  action recover() when not up {
+    up := true
+    recovered := true
+  }
+  invariant AtMostOnce = all r in Request: applications[r] != Repeated
+  invariant AckedEffect = all r in acknowledged: r in effects
+  invariant Defined = true
+  predicate RecoveredBoth = recovered and duplicateAfterRecovery
+    and (all r in Request: r in acknowledged and r in effects)
+  predicate CrashBeforeAck = not up and inbox != {} and acknowledged == {}
+  scenario Safe { bind policy = Atomic }
+  scenario Split { bind policy = EffectFirst }
+  scenario Forgotten { bind policy = VolatileDedup }
+  scenario LostEffect { bind policy = VolatileEffect }
+  check AtMostOnce in Safe
+  check AtMostOnce in Split
+  check AtMostOnce in Forgotten
+  check AckedEffect in Safe
+  check AckedEffect in LostEffect
+  check Defined in Safe
+  check Defined in Split
+  check Defined in Forgotten
+  check Defined in LostEffect
+  find reachable RecoveredBoth in Safe
+  find reachable CrashBeforeAck in Safe
+}

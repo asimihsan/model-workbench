@@ -1,0 +1,77 @@
+# Generate, save, check, and replay
+
+Suppose several services must start in dependency order. A web service needs an API, and the API needs a database. Starting every service eventually is useful, but it is not enough: starting the web service before its API can already violate the requirement. We want to distinguish a valid graph, a safe startup rule, a possible completion order and a guarantee of eventual completion.
+
+The startup example makes these separate questions executable. Read [the foundations](foundations.md) first if configuration, state or fairness are unfamiliar. {workbench}`Open the browser workbench` to explore the same model interactively, selecting **Startup dependencies**.
+
+## 1. Decide what the graph means
+
+An edge `(s,d)` means that service `s` depends on service `d`. This direction matters. To start `s`, look at its outgoing dependency edges and require their destinations to be running. The graph remains fixed during an execution.
+
+```{image} _static/startup-dependency.svg
+:alt: Illustrative dependency graph separating fixed service requirements from the changing set of started services.
+```
+
+This illustration explains the edge convention; it is not the graph selected by every run. The executable example generates acyclic graphs over exactly four services. Acyclicity is a fact restricting admitted configurations. Cyclic graphs are excluded rather than silently solved by the startup rule.
+
+The model uses sets, not a real process table. A service is either recorded as started or absent. There are no partially initialized services, readiness probes, failures or shutdown transitions. Those omissions let us isolate one policy decision: must dependency readiness be checked before a service enters the running set?
+
+## 2. Read the two transition rules
+
+The guarded `start(s)` action requires `s` to be absent from `started` and all direct dependencies to be present. It then adds `s`. Because services never stop, satisfying each direct edge at every startup also preserves the dependency chain behind it.
+
+The broken control `unsafeStart(s)` adds a service without the readiness check. It writes a separate `unsafeStarted` set. This separation is essential: otherwise an unsafe transition could change the guarded policy's state and confuse what the safe rule establishes.
+
+```{image} _static/startup-execution.svg
+:alt: Guarded startup runs Database, API, Web, then independent Metrics.
+```
+
+The illustration shows a guarded startup that respects the three-service dependency chain. Inspect the witness in your own result to see which graph and transitions the checker selected.
+
+## 3. Run the reproducible walkthrough
+
+The commands below are generated from the executable cases exercised by `mise run site:check`. The first line uses Fish to create a fresh artifact directory. The checker commands themselves are ordinary executable arguments. Keep the generated files: each later pinned command depends on the earlier configuration rather than searching for a different graph.
+
+```{workbench-tutorial} startup
+```
+
+Some commands deliberately exit with status **1** because they find a violation or a no-match result. These are expected semantic outcomes in the walkthrough, not an installation failure. The executable documentation gate checks each case's intended outcome and exit status. A shell script using `set -e` would need to handle these expected exits explicitly.
+
+## 4. Generate a configuration before comparing policies
+
+The initial `HasDependency` instance query searches for a nonempty graph. It does not execute startup. The saved artifact contains the complete named constant assignment, resolved scope, source identity and checksum.
+
+Choosing a nonempty graph makes the unsafe comparison meaningful. With no dependency edges, an unguarded start cannot violate the dependency invariant. That would be a valid result for an uninteresting configuration, not evidence that the guard is unnecessary.
+
+Pinning the saved graph makes the later checks comparable. In the browser, run `HasDependency`, inspect the configuration, then choose **Use configuration**. The pin remains explicit. Source edits or incompatible fixed bindings require clearing or reopening a compatible artifact; they must not silently change the graph under investigation.
+
+## 5. Check a safety claim
+
+`RunningDependencies` asks whether every service in the guarded `started` set has its dependencies started. A completed holding result says this invariant survives every reachable state for the admitted scope and selected configuration coverage.
+
+Now select `UnsafeRunningDependencies`. The question has the same shape, but it observes `unsafeStarted`. For a nonempty graph, an unguarded start can choose a service before a dependency. The resulting finite witness is a counterexample: a configuration, an initial state and named actions leading to a bad state.
+
+Read the final changed values alongside the dependency relation. Identify the exact missing dependency. This turns “violation found” into a design explanation: the transition omitted the readiness guard that the invariant needs.
+
+## 6. Separate possible progress from guaranteed progress
+
+`AllStarted` is reachable when there exists a legal completion order. That answers “can the guarded policy finish?” It does not answer “will every admitted scheduler let it finish?”
+
+`EventuallyStarted` asks the latter temporal question. In `Fair`, each guarded start action has weak fairness. Once a service's dependencies are started, its start remains enabled until it runs, because services never stop. Weak fairness rules out postponing that continuously enabled action forever. Combined with the finite acyclic graph, this supports eventual completion in the bounded model.
+
+`Unfair` removes that scheduling assumption. An execution can stutter forever before starting an enabled service. The checker returns a lasso: a finite prefix and a repeatable loop that keeps completion unresolved. This result does not say the guard is unsafe; it says safety alone does not force a scheduler to make progress.
+
+## 7. Replay and retain the evidence
+
+Save the finite unsafe witness and the unfair lasso, then replay them. Replay checks the recorded transitions against the model and validates the recorded witness obligation. It is useful for reproducibility and investigation because it does not have to rediscover a witness.
+
+Replay is not a fresh exhaustive proof. Likewise, a saved configuration is not a running system snapshot: it records constants, while the trace records changing state. Editing source changes its exact identity even if you believe the edit is cosmetic.
+
+## 8. Inspect the commented model
+
+The display below adds teaching comments to the canonical source. These comments are for reading; the downloadable/executable model retains its original bytes.
+
+```{workbench-annotated} startup
+```
+
+The independent release oracle checks all **543** four-service DAGs. Guarded safety, reachability and fair completion hold across them; the unsafe policy fails on all **542** nonempty DAGs. This is strong bounded evidence about the intended graph model. It does not verify a production orchestrator with failures, retries or dynamically changing dependencies. A useful next model would add one such behavior and state the new obligation before increasing scope blindly.

@@ -1,0 +1,77 @@
+# Commit a request once across retry and recovery
+
+A sender retries a request because it did not receive an acknowledgement. The receiver may already have changed durable state. If it applies the effect again after recovery, the application can charge twice, reserve twice, or issue a duplicate job. **Which state must commit together, and which history must survive a crash?**
+
+This model extends [the single-request retry example](models/retry-ack.md) to two independent request identities and an explicit commit/acknowledgement boundary. It follows the deduplication and idempotency reasoning in [*Designing Data-Intensive Applications*](https://dataintensive.net/), chapter 8, “Exactly-Once Message Processing Revisited.” It is an executable abstraction of a durable inbox, not a transcription of a database or messaging product.
+
+## Give every variable a storage role
+
+| Variable | Meaning and survival rule |
+| --- | --- |
+| `requests` | Submitted identities that the sender may deliver repeatedly. It survives receiver restart. |
+| `inbox` | Deduplication markers. Durable under Safe; the Forgotten control loses them on crash. |
+| `effects` | Identities whose application effect is currently stored. Durable under Safe; LostEffect clears it on crash. |
+| `pending` | Either `Idle` or `AwaitingMarker(request)`. One split write can be pending. Every crash clears it. |
+| `phase` | `Running`, `Down`, or `Restarted`. Only a running receiver can crash. |
+| `acknowledged` | Persistent observer of promises already sent to the client. A receiver cannot erase its obligation by restarting. |
+| `applications` | Persistent observer counting actual effect applications: Never, Once, or Repeated. |
+| `duplicateAfterRecovery` | Observer confirming a deduplicated delivery after recovery is reachable. |
+
+Observer survival is a proof discipline. The application counter records what happened even when a deliberately broken storage policy loses its own state. If the counter reset on crash, forgetting a duplicate could make a broken design appear safe.
+
+There are exactly two identities and at most one receiver crash. Each identity denotes one immutable operation; reusing an ID for a different payload is outside the model. No payload, filesystem, log replay algorithm or real network queue is represented.
+
+## Put the atomic boundary in the source
+
+The safe receive operation writes the application effect and deduplication marker in one modeled transaction:
+
+```text
+  action commit(r: Request) when phase != Down and r in requests and not (r in inbox)
+    and policy != EffectFirst {
+    effects := effects union {r}
+    inbox := inbox union {r}
+    applications := put(applications, r, next(applications[r]))
+  }
+```
+
+The observer update is atomic with the modeled application event. It does not represent a third production database write. A repeated delivery after the marker exists uses `duplicate`, which changes no application state. An `ack` action is separate and can occur only after the marker exists.
+
+Separating commit and ACK admits the important failure window: the effect and marker commit, the receiver crashes before ACK, and the sender later retries. `CrashBeforeAck` finds a crash state with committed work and no acknowledgement. `RecoveredBoth` finds a complete safe execution in which both identities are acknowledged and a duplicate is handled after recovery. These are existence checks, not claims that recovery or acknowledgement will eventually happen.
+
+## Break one assumption at a time
+
+| Scenario | Changed rule | Expected result |
+| --- | --- | --- |
+| Safe | Effect and inbox marker commit atomically; both survive crash. | AtMostOnce and AckedEffect hold. |
+| Split | Apply the effect, then record its marker in another action. | AtMostOnce fails after a crash between writes. |
+| Forgotten | Commit atomically but keep the marker only in volatile memory. | AtMostOnce fails after recovery and redelivery. |
+| LostEffect | Persist the marker but lose the effect on crash. | AckedEffect fails after an acknowledged result disappears. |
+
+The shortest Split failure has five actions: submit, apply, crash, recover, apply again. The first effect survives; its pending marker does not. Forgotten also fails in five: submit, commit, crash, recover, commit again. LostEffect fails in four: submit, commit, ACK, crash.
+
+`AtMostOnce` requires that no observer count reaches Repeated. It says nothing about whether every submitted request executes at least once. `AckedEffect` requires every acknowledged identity to retain its stored effect in every subsequent state. This is why LostEffect can fail immediately at crash, without waiting for another request.
+
+```{workbench-tutorial} durable-inbox
+```
+
+Checks of the broken scenarios deliberately exit with status **1**. Replay validates the saved sequence and its source identity. A later safe state cannot erase a previously found safety violation.
+
+## Evidence and limits
+
+| Scenario | Complete states | Named edges | Shortest failure |
+| --- | ---: | ---: | --- |
+| Safe | 60 | 176 | None for the checked invariants |
+| Split | 154 | 442 | 5 actions, repeated effect |
+| Forgotten | 144 | 440 | 5 actions, repeated effect |
+| LostEffect | 100 | 320 | 4 actions, missing acknowledged effect |
+
+An independent direct-state oracle uses two-bit sets and integer counters rather than the DSL evaluator. Tests compare complete graph counts, independently validate every named witness edge and argument, compare shortest failure distances, and replay both failure and successful recovery witnesses.
+
+No fairness is assumed. Requests may remain unsubmitted, a receiver may stay down, and an enabled acknowledgement may never be chosen. We therefore claim bounded **safety**, and separately demonstrate useful possible executions. We do not claim exactly-once delivery or unconditional completion. Multiple crashes, marker garbage collection, changing request payloads, concurrent effects inside a storage transaction and external nontransactional side effects need additional models.
+
+The crash action is intentionally atomic: it loses the selected volatile state in one step. The Safe transaction is also atomic. A production implementation must justify that abstraction using the actual storage transaction and durability contract; Workbench does not prove those mechanisms merely because the model uses them.
+
+## Read the executable source
+
+```{workbench-examples} durable-inbox
+```

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Execute every published tutorial step against the current CLI"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+cargo build --locked --release -p model-workbench-cli
+uv run --locked python scripts/check_tutorial.py
