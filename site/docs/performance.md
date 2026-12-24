@@ -66,8 +66,8 @@ On the local ARM64 Mac, Rust 1.98.1 release binary `64d6bd1ff94183b4` checked th
 | --- | ---: | ---: |
 | Semantic work | 580,440 | 105,140,493 |
 | Prepared-document median, 10 repetitions | 5.87 ms | 1,374.24 ms |
-| Observed minimum–maximum | 5.78–6.04 ms | 1,360.16–1,451.12 ms |
-| Fresh process peak RSS, three samples | 12.39–12.47 MB | 12.48–12.66 MB |
+| Observed range | 5.78 to 6.04 ms | 1,360.16 to 1,451.12 ms |
+| Fresh process peak RSS, three samples | 12.39 to 12.47 MB | 12.48 to 12.66 MB |
 | Allocation traffic, separate DHAT run | 32.68 MB | 4,432.10 MB |
 | Allocation blocks, separate DHAT run | 41,760 | 9,589,272 |
 | Peak live heap, separate DHAT run | 14.35 MB | 14.35 MB |
@@ -111,7 +111,7 @@ The explicit macOS `sample` backend also retains a real callgraph and matching s
 
 ## Analyze a retained capture with Perfetto
 
-Python 3.15.2, uv, Ruff and ty are pinned in Mise. A single root `uv.lock` pins documentation and Perfetto dependencies. The Perfetto 0.59.1 Python package fetches its version-matched native Trace Processor with a checked SHA-256 on first use.
+Python 3.15.3, uv, Ruff and ty are pinned in Mise. A single root `uv.lock` pins documentation and Perfetto dependencies. The Perfetto 0.59.1 Python package fetches its version-matched native Trace Processor with a checked SHA-256 on first use.
 
 ```sh
 mise install --locked python uv ruff ty
@@ -145,7 +145,7 @@ The earlier preparation build used the parser's fallible on-demand reservation a
 | Enumerate prepared median, 10 repetitions | 1,415.33 ms | 1,095.84 ms |
 | Auto semantic work | 580,440 | 580,440 |
 | Enumerate semantic work | 105,140,493 | 105,140,493 |
-| Auto fresh-process peak RSS, three samples | 12.47–12.57 MB | 7.83–8.22 MB |
+| Auto fresh-process peak RSS, three samples | 12.47 to 12.57 MB | 7.83 to 8.22 MB |
 | Auto allocation traffic, separate DHAT run | 32.68 MB | 10.63 MB |
 | Auto peak live heap, separate DHAT run | 14.35 MB | 2.79 MB |
 

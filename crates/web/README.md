@@ -10,7 +10,7 @@ mise run web:dev
 mise run web:test
 ```
 
-`web:build` uses the locked Cargo dependencies, wasm-bindgen 0.2.130, Node 26, and Bun 1.4.5. The checked Bun lock pins CodeMirror and Playwright. It stages `target/web`, including both WASM products, the editor bridge, the checked example catalog/source bytes, and a build manifest with revision and artifact hashes. `WORKBENCH_BUILD_REVISION` can supply the enclosing static site's revision identity. The entire directory can be mounted under `/workbench/` or any other trailing-slash path without changing source URLs.
+`web:build` uses the locked Cargo dependencies, wasm-bindgen 0.2.130, Node 26, and Bun 1.5.0. The checked Bun lock pins CodeMirror and Playwright. It stages `target/web`, including both WASM products, the editor bridge, the checked example catalog/source bytes, and a build manifest with revision and artifact hashes. `WORKBENCH_BUILD_REVISION` can supply the enclosing static site's revision identity. The entire directory can be mounted under `/workbench/` or any other trailing-slash path without changing source URLs.
 
 `web:dev` serves that standalone bundle on `127.0.0.1:4173`. Documentation navigation belongs to the enclosing static site, which the parent site build assembles separately. `WORKBENCH_WEB_PORT` changes the port.
 
