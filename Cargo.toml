@@ -11,7 +11,7 @@ publish = false
 
 [workspace.dependencies]
 constraint-solver-finite-search = { git = "https://github.com/asimihsan/constraint-solver.git", rev = "143a45f79e8397c3470778463b88385c1a338704" }
-earley-parsing-core = { git = "https://github.com/asimihsan/earley-parsing.git", rev = "11f4daa645bbd27934be1470e12daf371a35fd58" }
+earley-parsing-core = { git = "https://github.com/asimihsan/earley-parsing.git", rev = "35584f63e02c3e519d437e74b57d000e0f662347" }
 sha2 = "0.11"
 
 [profile.profiling]
