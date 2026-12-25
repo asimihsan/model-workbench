@@ -69,6 +69,8 @@ pub enum Diagnostic {
     InvalidRead,
     ConflictingScope,
     WorkLimit,
+    /// More distinct states or values than a search can number.
+    StateLimit,
     StaticTypingLimit,
     TypeMismatch,
     DuplicateWrite,

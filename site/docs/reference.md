@@ -52,7 +52,7 @@ The Rollback and Durable Inbox examples keep their unannotated queries, so an ob
 
 ## Limits and coverage
 
-The source limit is {{ source_limit }}. Configuration and trace artifacts are capped at 16 MiB each. The JSON wire limit is 64 MiB. The default semantic work limit is five million units. Parser, type-expansion, and materialization limits are separate bounded stages.
+The source limit is {{ source_limit }}. Configuration and trace artifacts are capped at 16 MiB each. The JSON wire limit is 64 MiB. The default semantic work limit is five million units. Parser, type-expansion, and materialization limits are separate bounded stages. One search can number 4,294,967,296 states and the same number of distinct variable values. Past either limit, it stops with `StateLimit` and gives no verdict.
 
 Unbound binary relation generation over six atoms exceeds the portable ordinal-domain contract. This is not a universal six-node model limit: fixed sparse relations can be larger. Structured generation does not silently weaken that contract. Full Alloy/TLA+ language parity and arbitrary temporal logic are outside current coverage.
 

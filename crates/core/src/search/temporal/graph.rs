@@ -7,6 +7,7 @@ use super::{
 use crate::storage::TouchedSlots;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
+use std::rc::Rc;
 
 use super::{Bound, Diagnostic, FairnessKind, GroundAction, GroundFairness, Meter, Run};
 
@@ -14,7 +15,7 @@ use super::{Bound, Diagnostic, FairnessKind, GroundAction, GroundFairness, Meter
 pub(super) struct Link {
     pub target: StateId,
     /// No label denotes the implicit stutter.
-    pub label: Option<GroundAction>,
+    pub label: Option<Rc<GroundAction>>,
 }
 
 #[derive(Debug)]
@@ -28,7 +29,8 @@ impl Graph {
         let meter = run.meter;
         let _ = bound.visit_initial(meter, |state| {
             run.initialized = true;
-            run.insert(state, None);
+            let row = run.states.row(&state)?;
+            run.insert(row, None)?;
             Ok::<_, Diagnostic>(ControlFlow::<()>::Continue(()))
         })?;
         let mode = bound.storage.temporal_storage_mode();
@@ -40,12 +42,13 @@ impl Graph {
         let mut source = 0;
         while source < run.states.len() {
             meter.charge()?;
-            let state = run.states[source].clone();
+            let state = run.states.get(source);
             let mut edges = Vec::new();
             let _ = bound.visit_named(&state, run, |run, edge| {
                 meter.charge()?;
-                let label = GroundAction::from(&edge);
-                let target = run.insert(edge.target, Some((source, edge.action, edge.bindings)));
+                let label = run.ground(edge.action, edge.bindings);
+                let row = run.states.row(&edge.target)?;
+                let target = run.insert(row, Some((source, Rc::clone(&label))))?;
                 #[cfg(test)]
                 if mode == crate::StorageMode::Auto {
                     incoming_counts.resize(run.states.len(), 0);
@@ -181,6 +184,7 @@ impl FairEvidence {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::search::states::{States, tests::latches};
     use crate::{Expr, Sort, Template, Value};
 
     #[test]
@@ -201,7 +205,7 @@ mod tests {
             let mut row: Vec<_> = (0..500)
                 .map(|_| Link {
                     target: StateId::checked(1, 2).unwrap(),
-                    label: Some(key.clone()),
+                    label: Some(key.clone().into()),
                 })
                 .collect();
             row.push(Link {
@@ -256,5 +260,23 @@ mod tests {
         assert!(run.initialized);
         assert_eq!(run.states.len(), 2);
         assert_eq!(meter.work(), cap);
+    }
+
+    #[test]
+    fn a_graph_with_too_many_states_to_number_is_an_error() {
+        let meter = Meter::new(None);
+        for all_initial in [true, false] {
+            let model = latches(all_initial);
+            for last in 0..=8 {
+                let mut run = Run {
+                    states: States::numbered_to(last),
+                    ..Run::new(&meter)
+                };
+                match Graph::build(&model.bind(&[]), &mut run) {
+                    Ok(graph) => assert!(last >= 7 && graph.outgoing.len() == 8),
+                    Err(error) => assert!(last < 7 && error == Diagnostic::StateLimit),
+                }
+            }
+        }
     }
 }

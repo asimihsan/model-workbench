@@ -27,10 +27,13 @@ fn run(
                 if from == source {
                     row.push(Link {
                         target: super::ids::StateId::checked(target, size).unwrap(),
-                        label: Some(GroundAction {
-                            action,
-                            bindings: vec![],
-                        }),
+                        label: Some(
+                            GroundAction {
+                                action,
+                                bindings: vec![],
+                            }
+                            .into(),
+                        ),
                     });
                     counts[target] += 1;
                 }
