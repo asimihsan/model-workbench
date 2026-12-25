@@ -1,5 +1,6 @@
 //! Bounded in-memory checking and witness replay for Workbench source.
 
+mod action_order;
 mod bindings;
 mod comparison;
 mod configuration;
@@ -20,10 +21,15 @@ use model_workbench_core as core;
 use model_workbench_syntax as syntax;
 use sha2::{Digest, Sha256};
 
+pub use action_order::{
+    ActionOrderEvidence, ActionOrderReport, ActionOrderSpec, ActionOrderVerdict, GroundedAction,
+    check_action_order, replay_action_order,
+};
 pub use comparison::{
     FAIRNESS_PROBE_LIMIT, FairnessComparison, FairnessProbe, GraphReuseStats, compare_fairness,
     compare_fairness_reusing_graph,
 };
+pub use core::OrderFailureSteps;
 pub use core::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
 pub use core::{ResponseCoverage, TemporalCoverage, observe};
 pub use description::{ModelDescription, QueryDescription, QueryKind, describe};

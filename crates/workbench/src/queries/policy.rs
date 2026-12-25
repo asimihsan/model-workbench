@@ -1,7 +1,7 @@
 use super::*;
 use crate::{CheckOptions, GenerationEngine, GenerationMode};
 
-pub(super) fn configure(
+pub(crate) fn configure(
     selected: &mut Selection,
     options: &CheckOptions,
     pinned: bool,

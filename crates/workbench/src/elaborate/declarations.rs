@@ -244,15 +244,7 @@ impl<'a> Declarations<'a> {
         scenario: &str,
         property: &str,
     ) -> Result<SelectedScenario<'a>, Diagnostic> {
-        let scenario_node =
-            self.scenarios
-                .get(scenario)
-                .copied()
-                .ok_or_else(|| crate::Diagnostic {
-                    kind: crate::DiagnosticKind::Input,
-                    message: format!("unknown scenario {scenario}"),
-                    span: None,
-                })?;
+        let scenario_node = self.scenario(scenario)?;
         let query = self
             .queries
             .iter()
@@ -273,6 +265,45 @@ impl<'a> Declarations<'a> {
             })?;
         let kind = query_kind(query, prop)?;
         let expectation = expectation(kind, query_parts(query).2)?;
+        self.select_resolved(scenario_node, prop, kind, expectation)
+    }
+
+    pub(super) fn select_action_order(
+        &self,
+        scenario: &str,
+        predicate: &str,
+    ) -> Result<SelectedScenario<'a>, Diagnostic> {
+        let scenario_node = self.scenario(scenario)?;
+        let prop = self.properties.get(predicate).copied().ok_or_else(|| {
+            input(
+                scenario_node,
+                format!("unknown trigger predicate {predicate}"),
+            )
+        })?;
+        if word(kids(prop).at(0)) != "predicate" {
+            return Err(input(prop, "action order requires a state predicate"));
+        }
+        self.select_resolved(scenario_node, prop, QueryKind::Invariant, None)
+    }
+
+    fn scenario(&self, name: &str) -> Result<Node<'a>, Diagnostic> {
+        self.scenarios
+            .get(name)
+            .copied()
+            .ok_or_else(|| crate::Diagnostic {
+                kind: crate::DiagnosticKind::Input,
+                message: format!("unknown scenario {name}"),
+                span: None,
+            })
+    }
+
+    fn select_resolved(
+        &self,
+        scenario_node: Node<'a>,
+        prop: Node<'a>,
+        kind: QueryKind,
+        expectation: Option<crate::Expectation>,
+    ) -> Result<SelectedScenario<'a>, Diagnostic> {
         let mut scopes = BTreeMap::new();
         for (name, ty) in &self.types {
             if matches!(ty, Nominal::Enumeration(_)) {

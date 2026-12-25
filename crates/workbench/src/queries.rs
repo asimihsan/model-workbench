@@ -1,6 +1,6 @@
 use model_workbench_core as core;
 mod policy;
-use policy::configure;
+pub(crate) use policy::configure;
 #[cfg(test)]
 mod flexible_paxos_tests;
 
@@ -205,7 +205,7 @@ fn unsupported_orbits() -> Diagnostic {
     )
 }
 
-fn check_meter(options: &crate::CheckOptions) -> core::Meter {
+pub(crate) fn check_meter(options: &crate::CheckOptions) -> core::Meter {
     core::Meter::new(Some(options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT)))
 }
 
@@ -475,11 +475,11 @@ fn run_selected(
     Ok(report)
 }
 
-fn no_instance() -> Diagnostic {
+pub(crate) fn no_instance() -> Diagnostic {
     Diagnostic::new(DiagnosticKind::NoInstance, "no admissible instance")
 }
 
-fn invalid(error: core::Diagnostic) -> Diagnostic {
+pub(crate) fn invalid(error: core::Diagnostic) -> Diagnostic {
     use core::{Diagnostic as CoreError, DomainError};
     let kind = match error {
         CoreError::Domain(DomainError::CardinalityOverflow | DomainError::Unbounded) => {
@@ -493,7 +493,7 @@ fn invalid(error: core::Diagnostic) -> Diagnostic {
     Diagnostic::new(kind, format!("invalid query or instance: {error:?}"))
 }
 
-fn evaluation(error: core::Diagnostic, work: u64) -> Diagnostic {
+pub(crate) fn evaluation(error: core::Diagnostic, work: u64) -> Diagnostic {
     Diagnostic::new(
         evaluation_kind(error),
         format!("evaluation failed: {error:?} (work {work})"),

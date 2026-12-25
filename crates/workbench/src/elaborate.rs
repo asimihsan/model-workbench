@@ -117,7 +117,32 @@ fn lower_with_declarations(
     property: &str,
     storage: core::StorageMode,
 ) -> Result<Selection, Diagnostic> {
-    let selected = declarations.select(scenario, property)?;
+    lower_selected(
+        root,
+        declarations,
+        declarations.select(scenario, property)?,
+        storage,
+    )
+}
+
+pub(crate) fn elaborate_action_order(
+    root: Node<'_>,
+    scenario: &str,
+    predicate: &str,
+    storage: core::StorageMode,
+) -> Result<Selection, Diagnostic> {
+    let _phase = core::observe::span(core::observe::Phase::Elaborate);
+    let declarations = Declarations::read(root)?;
+    let selected = declarations.select_action_order(scenario, predicate)?;
+    lower_selected(root, &declarations, selected, storage)
+}
+
+fn lower_selected(
+    root: Node<'_>,
+    declarations: &Declarations<'_>,
+    selected: SelectedScenario<'_>,
+    storage: core::StorageMode,
+) -> Result<Selection, Diagnostic> {
     let SelectedScenario {
         atoms,
         binds,

@@ -2,6 +2,7 @@ mod execution;
 mod exhaustion;
 mod instance;
 mod model;
+mod order;
 mod progress;
 mod replay;
 #[cfg(feature = "safety-orbit-study")]
@@ -15,6 +16,7 @@ pub use instance::{
     CheckedStaticTemplate, GenerationMode, InstanceReport, InstanceStats, StaticReport,
     StaticTemplate, StaticVerdict,
 };
+pub use order::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 use progress::ProgressObserver;
 pub use progress::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
 pub use replay::{ReplayError, ReplayFailure};

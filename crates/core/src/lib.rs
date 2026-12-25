@@ -19,6 +19,7 @@ pub use search::{
     Successors, Template, TemporalCoverage, TemporalGraphSession, TemporalQuery, TemporalReport,
     TemporalStep, TemporalVerdict, Verdict, Witness,
 };
+pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
 pub use value::{MapRef, MapValue, SetRef, SetValue, ValueKind, ValueRef};
 

@@ -105,7 +105,7 @@ impl CheckedTemplate {
         }))
     }
 
-    fn run_with(
+    pub(in crate::search) fn run_with(
         &self,
         query: &Query,
         pinned: Option<&[Value]>,

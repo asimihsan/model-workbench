@@ -304,7 +304,7 @@ fn replay_finite(
     })
 }
 
-fn replay_error(error: core::ReplayError, work: u64) -> Diagnostic {
+pub(crate) fn replay_error(error: core::ReplayError, work: u64) -> Diagnostic {
     use core::ReplayError as Error;
     let (kind, message) = match error {
         Error::Cutoff => (
@@ -345,7 +345,7 @@ fn replay_error(error: core::ReplayError, work: u64) -> Diagnostic {
     Diagnostic::new(kind, message)
 }
 
-fn decode_edge(
+pub(crate) fn decode_edge(
     selected: &Selection,
     step: &crate::Step,
     meter: &core::Meter,
@@ -370,14 +370,14 @@ fn decode_edge(
     })
 }
 
-fn replay_input(mut error: Diagnostic) -> Diagnostic {
+pub(crate) fn replay_input(mut error: Diagnostic) -> Diagnostic {
     if error.kind == DiagnosticKind::Input {
         error.kind = DiagnosticKind::InvalidReplay;
     }
     error
 }
 
-fn bad_trace(message: impl Into<String>) -> Diagnostic {
+pub(crate) fn bad_trace(message: impl Into<String>) -> Diagnostic {
     Diagnostic::new(DiagnosticKind::InvalidReplay, message)
 }
 

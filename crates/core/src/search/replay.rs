@@ -219,7 +219,7 @@ impl Bound<'_> {
         }
     }
 
-    fn replay_initial(
+    pub(super) fn replay_initial(
         &self,
         query: &Query,
         initial: &State,
