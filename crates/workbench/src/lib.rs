@@ -1,6 +1,7 @@
 //! Bounded in-memory checking and witness replay for Workbench source.
 
 mod bindings;
+mod comparison;
 mod configuration;
 mod description;
 mod elaborate;
@@ -18,10 +19,14 @@ use model_workbench_core as core;
 use model_workbench_syntax as syntax;
 use sha2::{Digest, Sha256};
 
-pub use core::observe;
+pub use comparison::{FAIRNESS_PROBE_LIMIT, FairnessComparison, FairnessProbe, compare_fairness};
+pub use core::{ResponseCoverage, TemporalCoverage, observe};
 pub use description::{ModelDescription, QueryDescription, QueryKind, describe};
 pub use expectation::{Expectation, Judgement};
-pub use queries::{check, check_instance, check_instance_with_options, check_with_options};
+pub use queries::{
+    check, check_instance, check_instance_with_options, check_with_options,
+    check_with_trigger_coverage,
+};
 pub mod wire;
 pub use configuration::{INSTANCE_BYTE_LIMIT, decode_instance, encode_instance};
 pub use mermaid::{
@@ -34,8 +39,8 @@ pub use options::{
     GenerationMode, ReplayOptions, StorageMode,
 };
 pub use report::{
-    Atom, Binding, CheckReport, Instance, Lasso, Outcome, ReplayReport, STUTTER_ACTION, Scope,
-    SelectionInfo, State, Stats, Step, Value, Witness,
+    Atom, Binding, CheckReport, Instance, Lasso, ObservedCheck, Outcome, ReplayReport,
+    STUTTER_ACTION, Scope, SelectionInfo, State, Stats, Step, TriggerCoverage, Value, Witness,
 };
 pub use syntax::SOURCE_BYTE_LIMIT;
 pub use trace::{TRACE_BYTE_LIMIT, encode_trace};

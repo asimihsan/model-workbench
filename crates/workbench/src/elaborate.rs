@@ -66,7 +66,50 @@ pub(crate) fn elaborate_with_storage(
     storage: core::StorageMode,
 ) -> Result<Selection, Diagnostic> {
     let _phase = core::observe::span(core::observe::Phase::Elaborate);
-    let declarations = Declarations::read(root)?;
+    Elaboration::read(root)?.lower(scenario, property, storage)
+}
+
+/// Immutable declarations shared by selections from a single document.
+pub(crate) struct Elaboration<'a> {
+    root: Node<'a>,
+    declarations: Declarations<'a>,
+}
+
+impl<'a> Elaboration<'a> {
+    pub(crate) fn read(root: Node<'a>) -> Result<Self, Diagnostic> {
+        Ok(Self {
+            root,
+            declarations: Declarations::read(root)?,
+        })
+    }
+
+    pub(crate) fn select(
+        &self,
+        scenario: &str,
+        property: &str,
+        storage: core::StorageMode,
+    ) -> Result<Selection, Diagnostic> {
+        let _phase = core::observe::span(core::observe::Phase::Elaborate);
+        self.lower(scenario, property, storage)
+    }
+
+    fn lower(
+        &self,
+        scenario: &str,
+        property: &str,
+        storage: core::StorageMode,
+    ) -> Result<Selection, Diagnostic> {
+        lower_with_declarations(self.root, &self.declarations, scenario, property, storage)
+    }
+}
+
+fn lower_with_declarations(
+    root: Node<'_>,
+    declarations: &Declarations<'_>,
+    scenario: &str,
+    property: &str,
+    storage: core::StorageMode,
+) -> Result<Selection, Diagnostic> {
     let selected = declarations.select(scenario, property)?;
     let SelectedScenario {
         atoms,
@@ -77,7 +120,7 @@ pub(crate) fn elaborate_with_storage(
         expectation,
     } = selected;
     let structural = matches!(query_kind, QueryKind::Structural);
-    let mut lower = Lowerer::new(&declarations, &atoms, !structural)?;
+    let mut lower = Lowerer::new(declarations, &atoms, !structural)?;
     let mut values = Vec::new();
     let mut constants = Vec::new();
     for (name, ty) in lower.constants.clone() {
@@ -197,7 +240,7 @@ pub(crate) fn elaborate_with_storage(
         QueryKind::Temporal => {
             let (query, response_binders) = temporal::lower(
                 &mut lower,
-                &declarations,
+                declarations,
                 &atoms,
                 property_body,
                 &assumptions,

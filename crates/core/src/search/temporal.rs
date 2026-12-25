@@ -108,6 +108,32 @@ pub struct TemporalReport {
     pub fair_instances: u64,
 }
 
+/// Counts for one response clause across the instances and bindings visited.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ResponseCoverage {
+    /// Bindings with no trigger on any reachable state.
+    pub no_trigger: u64,
+    /// Bindings with a trigger, all of whose trigger states satisfy the response.
+    pub immediate: u64,
+    /// Bindings with at least one trigger state that does not satisfy the response.
+    pub pending: u64,
+    /// Pairs of one visited binding and one pending trigger state.
+    pub pending_seeds: u64,
+}
+
+/// Trigger observations from one exact temporal check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TemporalCoverage {
+    /// One entry per response clause in query order. An interrupted trigger
+    /// scan contributes no counts. A finished scan counts even if its later
+    /// suffix search is interrupted.
+    pub responses: Vec<ResponseCoverage>,
+    /// The check returned `Holds` after examining every response binding in
+    /// every admissible instance with an initial state. For other verdicts,
+    /// use the verdict and instance counts to identify why the check ended.
+    pub exhaustive: bool,
+}
+
 impl From<&Edge> for GroundAction {
     fn from(edge: &Edge) -> Self {
         Self {
@@ -183,7 +209,7 @@ impl CheckedTemplate {
     }
 
     pub fn run_temporal(&self, query: &TemporalQuery, meter: &Meter) -> TemporalReport {
-        self.run_temporal_with(query, None, meter)
+        self.run_temporal_with(query, None, meter, |_, _, _| {})
     }
 
     pub fn run_temporal_pinned(
@@ -192,7 +218,37 @@ impl CheckedTemplate {
         constants: &[Value],
         meter: &Meter,
     ) -> TemporalReport {
-        self.run_temporal_with(query, Some(constants), meter)
+        self.run_temporal_with(query, Some(constants), meter, |_, _, _| {})
+    }
+
+    /// Run the exact check and count completed trigger scans without charging
+    /// extra work or continuing past a verdict.
+    pub fn run_temporal_with_coverage(
+        &self,
+        query: &TemporalQuery,
+        pinned: Option<&[Value]>,
+        meter: &Meter,
+    ) -> (TemporalReport, TemporalCoverage) {
+        let mut responses = vec![ResponseCoverage::default(); query.responses.len()];
+        let report = self.run_temporal_with(query, pinned, meter, |clause, triggered, seeds| {
+            let coverage = &mut responses[clause];
+            if seeds != 0 {
+                coverage.pending = coverage.pending.saturating_add(1);
+                coverage.pending_seeds = coverage.pending_seeds.saturating_add(seeds as u64);
+            } else if triggered {
+                coverage.immediate = coverage.immediate.saturating_add(1);
+            } else {
+                coverage.no_trigger = coverage.no_trigger.saturating_add(1);
+            }
+        });
+        let exhaustive = report.verdict == TemporalVerdict::Holds;
+        (
+            report,
+            TemporalCoverage {
+                responses,
+                exhaustive,
+            },
+        )
     }
 
     fn run_temporal_with(
@@ -200,6 +256,7 @@ impl CheckedTemplate {
         query: &TemporalQuery,
         pinned: Option<&[Value]>,
         meter: &Meter,
+        mut observe: impl FnMut(usize, bool, usize),
     ) -> TemporalReport {
         let storage = std::rc::Rc::new(crate::expression::StorageContext::new(self.storage_mode()));
         let mut instances = InstanceStats::default();
@@ -223,7 +280,7 @@ impl CheckedTemplate {
                     let mut run = Run::new(meter);
                     let bound = self.bind_with_storage(values, std::rc::Rc::clone(&storage));
                     let mut fair = false;
-                    let result = bound.temporal_instance(query, &mut run, &mut fair);
+                    let result = bound.temporal_instance(query, &mut run, &mut fair, &mut observe);
                     instances.transition_work = instances
                         .transition_work
                         .saturating_add(meter.work() - before);
@@ -310,6 +367,7 @@ impl Bound<'_> {
         query: &TemporalQuery,
         run: &mut Run<'_>,
         fair: &mut bool,
+        observe: &mut impl FnMut(usize, bool, usize),
     ) -> Result<Option<Lasso>, Diagnostic> {
         let meter = run.meter;
         let graph = graph::Graph::build(self, run)?;
@@ -328,7 +386,16 @@ impl Bound<'_> {
             let result = visit_assignments(&widths, None, |ordinals, _| {
                 meter.charge()?;
                 let bindings = tuple(&clause.binders, ordinals, meter, &self.storage)?;
-                let search = witness::Suffix::build(self, run, &graph, clause, &bindings)?;
+                let search = witness::Suffix::build(
+                    self,
+                    run,
+                    &graph,
+                    clause,
+                    &bindings,
+                    |triggered, seeds| {
+                        observe(response, triggered, seeds);
+                    },
+                )?;
                 let Some(component) = scc::fair_component_with_storage(
                     &graph,
                     &evidence,

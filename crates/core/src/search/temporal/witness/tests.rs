@@ -13,7 +13,7 @@ fn lasso<'a>(
     view: impl Fn(usize) -> Current<'a, Value>,
 ) -> Result<Option<Lasso>, Diagnostic> {
     let bindings = [Value::Bool(active)];
-    let suffix = Suffix::build_with_view(bound, run, graph, response, &bindings, view)?;
+    let suffix = Suffix::build_with_view(bound, run, graph, response, &bindings, view, |_, _| {})?;
     let evidence = FairEvidence::build(graph, &[], run.meter)?;
     let component = fair_component_with_storage(
         graph,

@@ -11,7 +11,7 @@ use crate::elaborate::{SelectedQuery, Selection, elaborate_with_storage};
 use crate::report;
 use crate::{
     Binding, CheckReport, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Instance,
-    Outcome, Stats, evaluation_kind,
+    ObservedCheck, Outcome, Stats, TriggerCoverage, evaluation_kind,
 };
 
 /// Run a declared query over the scenario's complete or generated instances.
@@ -72,6 +72,54 @@ pub fn check_instance_with_options(
     run(document, scenario, property, Some(instance), options)
 }
 
+/// Run a declared query with opt-in trigger coverage. Provide an instance
+/// to pin the constants and scope using the ordinary instance-check rules.
+/// The check result retains its normal reports and diagnostics.
+pub fn check_with_trigger_coverage(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    instance: Option<&Instance>,
+    options: &crate::CheckOptions,
+) -> ObservedCheck {
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, options.storage);
+    observe_selection(document, scenario, property, instance, options, selected)
+}
+
+pub(crate) fn observe_selection(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    instance: Option<&Instance>,
+    options: &crate::CheckOptions,
+    selected: Result<Selection, Diagnostic>,
+) -> ObservedCheck {
+    let mut trigger_coverage = TriggerCoverage::NotStarted;
+    let meter = check_meter(options);
+    let result = selected.and_then(|selected| {
+        let selection = report::selection(&selected, scenario, property);
+        run_selected(
+            document,
+            selected,
+            selection,
+            instance,
+            options,
+            &meter,
+            Some(&mut trigger_coverage),
+        )
+    });
+    ObservedCheck {
+        result,
+        trigger_coverage,
+        work: meter.work(),
+    }
+}
+
+fn check_meter(options: &crate::CheckOptions) -> core::Meter {
+    core::Meter::new(Some(options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT)))
+}
+
 pub(crate) fn decode_constants(
     selected: &Selection,
     values: &[Binding],
@@ -92,10 +140,34 @@ fn run(
     pinned: Option<&Instance>,
     options: &crate::CheckOptions,
 ) -> Result<CheckReport, Diagnostic> {
-    let mut selected =
+    let selected =
         elaborate_with_storage(document.tree.root(), scenario, property, options.storage)?;
-    let meter = core::Meter::new(Some(options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT)));
     let selection = report::selection(&selected, scenario, property);
+    run_selected(
+        document,
+        selected,
+        selection,
+        pinned,
+        options,
+        &check_meter(options),
+        None,
+    )
+}
+
+fn run_selected(
+    document: &Document,
+    mut selected: Selection,
+    selection: crate::SelectionInfo,
+    pinned: Option<&Instance>,
+    options: &crate::CheckOptions,
+    meter: &core::Meter,
+    mut trigger_coverage: Option<&mut TriggerCoverage>,
+) -> Result<CheckReport, Diagnostic> {
+    if !matches!(&selected.plan, SelectedQuery::Temporal { .. })
+        && let Some(observation) = trigger_coverage.as_deref_mut()
+    {
+        *observation = TriggerCoverage::NotApplicable;
+    }
     let mut report = CheckReport {
         execution: crate::ExecutionInfo {
             mode: options.execution,
@@ -123,7 +195,7 @@ fn run(
         });
         report.execution = model.execution_info().into();
     }
-    match configure(&mut selected, options, pinned.is_some(), &meter) {
+    match configure(&mut selected, options, pinned.is_some(), meter) {
         Ok(engine) => report.engine = engine,
         Err(error) if error.kind == DiagnosticKind::Cutoff => {
             report.stats.work = meter.work();
@@ -154,7 +226,7 @@ fn run(
                 "pinned scope does not match scenario",
             ));
         }
-        match decode_constants(&selected, &instance.bindings, &meter) {
+        match decode_constants(&selected, &instance.bindings, meter) {
             Ok(values) => Some(values),
             Err(error) if error.kind == DiagnosticKind::Cutoff => {
                 report.stats.work = meter.work();
@@ -170,9 +242,9 @@ fn run(
     let (instances, constants) = match &selected.plan {
         SelectedQuery::Structural { model, predicate } => {
             let checked = if let Some(values) = pinned.as_deref() {
-                model.run_pinned(predicate, values, &meter)
+                model.run_pinned(predicate, values, meter)
             } else {
-                model.run(predicate, &meter)
+                model.run(predicate, meter)
             };
             let (outcome, constants) = match checked.verdict {
                 core::StaticVerdict::Found(values) => (Outcome::InstanceFound, Some(values)),
@@ -189,9 +261,9 @@ fn run(
         }
         SelectedQuery::Behavior { model, query } => {
             let checked = if let Some(values) = pinned.as_deref() {
-                model.run_pinned(query, values, &meter)
+                model.run_pinned(query, values, meter)
             } else {
-                model.run(query, &meter)
+                model.run(query, meter)
             };
             let (outcome, witness) = match checked.verdict {
                 core::Verdict::Found(witness) => (Outcome::Found, Some(witness)),
@@ -222,10 +294,19 @@ fn run(
             query,
             response_binders,
         } => {
-            let checked = if let Some(values) = pinned.as_deref() {
-                model.run_temporal_pinned(query, values, &meter)
+            let checked = if let Some(observation) = trigger_coverage {
+                let (checked, scans) =
+                    model.run_temporal_with_coverage(query, pinned.as_deref(), meter);
+                *observation = TriggerCoverage::Observed {
+                    admissible_instances: checked.instances.admissible,
+                    initialized_instances: checked.instances.initialized,
+                    scans,
+                };
+                checked
+            } else if let Some(values) = pinned.as_deref() {
+                model.run_temporal_pinned(query, values, meter)
             } else {
-                model.run_temporal(query, &meter)
+                model.run_temporal(query, meter)
             };
             report.outcome = match checked.verdict {
                 core::TemporalVerdict::Holds => Outcome::Holds,

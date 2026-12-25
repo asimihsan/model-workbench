@@ -14,8 +14,8 @@ pub use instance::{
 };
 pub use replay::{ReplayError, ReplayFailure};
 pub use temporal::{
-    Fairness, FairnessKind, Lasso, LassoStart, Response, TemporalQuery, TemporalReport,
-    TemporalStep, TemporalVerdict,
+    Fairness, FairnessKind, Lasso, LassoStart, Response, ResponseCoverage, TemporalCoverage,
+    TemporalQuery, TemporalReport, TemporalStep, TemporalVerdict,
 };
 
 use std::borrow::Cow;
