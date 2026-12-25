@@ -39,3 +39,11 @@ fn museum_directory_declared_checks_and_replays() {
         5,
     );
 }
+
+#[test]
+fn recipe_labels_declared_checks_and_replays() {
+    verify_lesson(
+        include_str!("../../../examples/recipe-labels/recipe_labels.model"),
+        8,
+    );
+}

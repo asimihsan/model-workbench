@@ -152,6 +152,7 @@ export PATH="$PWD/target/release:$PATH"
 | "Nothing new" from a copy that is behind | [Copied Logbook](examples/copied-logbook/README.md) |
 | A forecast reply that is older than a known revision | [Weather Display](examples/weather-display/README.md) |
 | A directory snapshot that skips a stream update | [Museum Directory](examples/museum-directory/README.md) |
+| A label that arrives before the recipe it needs | [Recipe Labels](examples/recipe-labels/README.md) |
 | A late old copy that replaces a newer one | [Replacement Binders](examples/replacement-binders/README.md) |
 | A broken server that looks the least busy | [Shortest Queue](examples/shortest-queue/README.md) |
 | A health check that somebody else answers | [Somebody Is in Room 4](examples/room-four/README.md) |

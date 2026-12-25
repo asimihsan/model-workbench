@@ -1,0 +1,62 @@
+// A label references an edition from a separate update stream.
+model RecipeLabels {
+  enum Edition { First, Second }
+  enum Label { Missing, Buffered, Visible }
+  const bufferUntilReady: Bool
+
+  var recipe: Edition
+  var label: Label
+  var hoursVisible: Bool
+  var released: Bool
+
+  init {
+    recipe == First and label == Missing and not hoursVisible and not released
+  }
+
+  action receiveEdition() when recipe == First {
+    recipe := Second
+  }
+  action receiveLabel() when label == Missing {
+    label := if bufferUntilReady and recipe == First then Buffered
+      else Visible
+  }
+  // The hours notice follows label delivery in the same stream.
+  // Publishing it needs no recipe lookup.
+  action receiveHours() when label != Missing and not hoursVisible {
+    hoursVisible := true
+  }
+  action releaseLabel() when label == Buffered and recipe == Second {
+    label := Visible
+    released := true
+  }
+
+  invariant ReferenceValid = label == Visible implies recipe == Second
+  temporal ReleaseAfterArrival =
+    always((label == Buffered and recipe == Second) implies
+      eventually(label == Visible))
+  temporal BufferedLabelAppears =
+    always(label == Buffered implies eventually(label == Visible))
+  predicate HoursWhileWaiting =
+    label == Buffered and recipe == First and hoursVisible
+  predicate ReleasedLabel = released and label == Visible
+
+  scenario PublishImmediately {
+    bind bufferUntilReady = false
+  }
+  scenario BufferLabel extends PublishImmediately {
+    bind bufferUntilReady = true
+    assume weak_fair(releaseLabel())
+  }
+  scenario RecipeArrives extends BufferLabel {
+    assume weak_fair(receiveEdition())
+  }
+
+  check ReferenceValid in PublishImmediately expect violation
+  check ReferenceValid in BufferLabel expect holds
+  check ReleaseAfterArrival in BufferLabel expect holds
+  check BufferedLabelAppears in BufferLabel expect violation
+  check ReferenceValid in RecipeArrives expect holds
+  check BufferedLabelAppears in RecipeArrives expect holds
+  find reachable HoursWhileWaiting in RecipeArrives expect found
+  find reachable ReleasedLabel in RecipeArrives expect found
+}

@@ -1570,6 +1570,80 @@
           }
         ]
       }
+    },
+    {
+      "id": "recipe-labels",
+      "title": "Recipe Labels",
+      "source": "examples/recipe-labels/recipe_labels.model",
+      "scenario": "PublishImmediately",
+      "property": "ReferenceValid",
+      "description": "Wait for a prerequisite on another stream while unrelated updates keep moving.",
+      "guide": {
+        "purpose": "Separate the arrival of an update from the point when its prerequisites allow it to become visible.",
+        "state": [
+          "The display records which recipe edition has arrived and whether the label is missing, buffered, or visible.",
+          "An independent hours notice can become visible while a buffered recipe label still waits."
+        ],
+        "actions": [
+          "Receive a recipe edition, a label that names it, and an hours notice after the label in its own stream.",
+          "Release a buffered label once the referenced recipe edition is available."
+        ],
+        "assumptions": [
+          "The label depends on the second recipe edition. The hours notice needs no recipe lookup.",
+          "The protected scenarios assume weak fairness for release. Recipe Arrives also assumes weak fairness for delivery of the edition."
+        ],
+        "scenarios": [
+          {
+            "name": "PublishImmediately",
+            "explanation": "Expose the label as soon as it arrives, even when its recipe is missing."
+          },
+          {
+            "name": "BufferLabel",
+            "explanation": "Keep the label out of view until its recipe is present. The recipe can remain absent forever."
+          },
+          {
+            "name": "RecipeArrives",
+            "explanation": "Keep the same buffering rule and assume eventual delivery of the second edition."
+          }
+        ],
+        "properties": [
+          {
+            "name": "ReferenceValid",
+            "explanation": "A visible label always refers to a recipe edition available on the display."
+          },
+          {
+            "name": "ReleaseAfterArrival",
+            "explanation": "A buffered label whose recipe has arrived eventually becomes visible."
+          },
+          {
+            "name": "BufferedLabelAppears",
+            "explanation": "Every buffered label eventually becomes visible, including when it began waiting before the recipe arrived."
+          },
+          {
+            "name": "HoursWhileWaiting",
+            "explanation": "Find an execution that shows the hours while the label waits for its recipe."
+          },
+          {
+            "name": "ReleasedLabel",
+            "explanation": "Find an execution that publishes a buffered label after its recipe arrives."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed search covers the finite states and assumptions of the selected scenario.",
+          "found": "Observe whether the label is already visible when the recipe is still on its first edition. The reachability checks give one execution where the hours appear first and one where the label is released.",
+          "cutoff": "The work limit stopped exploration before a result was established."
+        },
+        "nonclaims": [
+          "The model covers one prerequisite and two streams. Its fairness assumptions do not supply a delivery deadline or a global order."
+        ],
+        "references": [
+          {
+            "title": "Scalable causal consistency with COPS",
+            "url": "https://sns.cs.princeton.edu/assets/papers/2011-sosp-lloyd.pdf",
+            "context": "Checks dependencies at a replica before exposing an update."
+          }
+        ]
+      }
     }
   ]
 }

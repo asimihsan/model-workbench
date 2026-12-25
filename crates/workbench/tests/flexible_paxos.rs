@@ -120,6 +120,7 @@ fn catalog_defaults_load_real_source_and_have_expected_outcomes() {
         ("photo-submission", Outcome::Violation),
         ("print-shop", Outcome::Found),
         ("rack-failover", Outcome::Holds),
+        ("recipe-labels", Outcome::Violation),
         ("replacement-binders", Outcome::Violation),
         ("retry-ack", Outcome::Holds),
         ("rollback", Outcome::Violation),
