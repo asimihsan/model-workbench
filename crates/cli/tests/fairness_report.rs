@@ -398,3 +398,226 @@ model Delivery {
     );
     assert!(out.contains("sufficient=none comparison=complete"));
 }
+
+#[test]
+fn fairness_json_distinguishes_early_cutoff_replay_and_trace_publication() {
+    use serde_json::{Value, from_str};
+
+    let document = prepare(LOCK_SOURCE).unwrap();
+    let weak = check(&document, "Weak", "NoStarvation", None).unwrap();
+    let strong = check(&document, "Strong", "NoStarvation", None).unwrap();
+    let spent = weak.stats.work + strong.stats.work;
+    let replay_work = model_workbench::replay(
+        &document,
+        &model_workbench::encode_trace(&weak).unwrap(),
+        None,
+    )
+    .unwrap()
+    .work;
+    let args = [
+        "fairness",
+        LOCK,
+        "--property",
+        "NoStarvation",
+        "--scenario",
+        "Weak",
+        "--scenario",
+        "Strong",
+    ];
+    for (limit, comparison, evidence, exit) in [
+        (0, "partial", "complete", 3),
+        (spent - 1, "partial", "partial", 3),
+        (spent, "complete", "partial", 3),
+        (spent + replay_work - 1, "complete", "partial", 3),
+        (spent + replay_work, "complete", "complete", 0),
+    ] {
+        let limit_text = limit.to_string();
+        let budget = [&args[..], &["--work-limit", &limit_text]].concat();
+        let text = run(&budget, exit);
+        let result: Value = from_str(&run(&[&budget[..], &["--json"]].concat(), exit)).unwrap();
+        assert_eq!(result["summary"]["comparison"], comparison);
+        if limit != spent - 1 {
+            assert_eq!(result["summary"]["evidence"], evidence);
+        }
+        assert!(text.contains(&format!("comparison={comparison}")));
+        assert_eq!(result["request"]["work_limit"], limit_text);
+        assert_eq!(result["rows"][0]["ordinal"], 0);
+        assert_eq!(result["rows"][1]["ordinal"], 1);
+        if limit == 0 {
+            assert_eq!(result["rows"][0]["status"], "unstarted");
+            assert_eq!(result["rows"][1]["status"], "unstarted");
+        } else if limit == spent - 1 {
+            assert_eq!(result["rows"][1]["result"]["verdict"], "cutoff");
+        } else {
+            let first = &result["rows"][0];
+            assert_eq!(first["result"]["verdict"], "violation");
+            assert_eq!(first["trigger_coverage"]["status"], "observed");
+            assert!(first["trigger_coverage"]["responses"][0]["pending"].is_string());
+            assert_eq!(
+                first["evidence"]["status"],
+                if limit == spent {
+                    "unstarted"
+                } else if exit == 3 {
+                    "diagnostic"
+                } else {
+                    "verified"
+                }
+            );
+            assert_eq!(result["summary"]["sufficient"]["ordinal"], 1);
+        }
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("traces");
+    let args = [&args[..], &["--json", "--trace-dir", dir.to_str().unwrap()]].concat();
+    fs::write(&dir, "blocked").unwrap();
+    let result: Value = from_str(&run(&args, 2)).unwrap();
+    assert!(result["diagnostic"].is_object());
+    assert_eq!(result["rows"][0]["result"]["verdict"], "violation");
+    assert_eq!(result["rows"][0]["evidence"]["status"], "unstarted");
+    assert_eq!(result["summary"]["check_work"], spent.to_string());
+    fs::remove_file(&dir).unwrap();
+    let result: Value = from_str(&run(&args, 0)).unwrap();
+    let trace = &result["rows"][0]["evidence"]["trace"];
+    assert_eq!(trace["name"], "01-Weak.trace.json");
+    use sha2::{Digest, Sha256};
+    let bytes = fs::read(dir.join("01-Weak.trace.json")).unwrap();
+    let digest: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(trace["sha256"], digest);
+    let result: Value = from_str(&run(&args, 2)).unwrap();
+    assert_eq!(result["rows"][0]["evidence"]["status"], "verified");
+    assert_eq!(result["rows"][0]["evidence"]["trace"]["status"], "failed");
+    assert_eq!(result["rows"][0]["result"]["verdict"], "violation");
+}
+
+#[test]
+fn fairness_json_keeps_request_order_on_invalid_source() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("broken.model");
+    fs::write(&model, b"model \xff").unwrap();
+    let result: serde_json::Value = serde_json::from_str(&run(
+        &[
+            "fairness",
+            model.to_str().unwrap(),
+            "--property",
+            "NoStarvation",
+            "--scenario",
+            "Weak",
+            "--scenario",
+            "Weak",
+            "--json",
+        ],
+        2,
+    ))
+    .unwrap();
+    assert_eq!(result["diagnostic"]["kind"], "input");
+    assert!(result["source_sha256"].is_string());
+    assert_eq!(result["request"]["scenarios"][0]["ordinal"], 0);
+    assert_eq!(result["request"]["scenarios"][1]["ordinal"], 1);
+    assert_eq!(result["request"]["scenarios"][1]["scenario"], "Weak");
+    assert_eq!(result["rows"], serde_json::json!([]));
+}
+
+#[test]
+fn fairness_json_keeps_repeated_probes_distinct_after_budget_exhaustion() {
+    let document = prepare(LOCK_SOURCE).unwrap();
+    let budget = check(&document, "Weak", "NoStarvation", None)
+        .unwrap()
+        .stats
+        .work
+        .to_string();
+    let result: serde_json::Value = serde_json::from_str(&run(
+        &[
+            "fairness",
+            LOCK,
+            "--property",
+            "NoStarvation",
+            "--scenario",
+            "Weak",
+            "--scenario",
+            "Weak",
+            "--scenario",
+            "Strong",
+            "--work-limit",
+            &budget,
+            "--json",
+        ],
+        3,
+    ))
+    .unwrap();
+    let rows = result["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["ordinal"], 0);
+    assert_eq!(rows[0]["scenario"], "Weak");
+    assert_eq!(rows[0]["result"]["verdict"], "violation");
+    for (offset, scenario) in ["Weak", "Strong"].into_iter().enumerate() {
+        let ordinal = offset + 1;
+        let row = &rows[ordinal];
+        assert_eq!(row["ordinal"], ordinal);
+        assert_eq!(row["scenario"], scenario);
+        assert_eq!(row["status"], "unstarted");
+        assert!(row["result"].is_null());
+        assert!(row["work"].is_null());
+        assert!(row["trigger_coverage"].is_null());
+    }
+}
+
+#[test]
+fn fairness_json_graph_reuse_preserves_exact_rows_and_budget_boundaries() {
+    fn parse(args: &[&str], exit: i32) -> serde_json::Value {
+        serde_json::from_str(&run(args, exit)).unwrap()
+    }
+
+    let shared = ["fairness", LOCK, "--property", "NoStarvation", "--json"];
+    for selectors in [
+        ["--scenario", "Weak", "--scenario", "Strong"],
+        ["--setting", "Weak=0", "--setting", "Strong=1"],
+    ] {
+        let args = [&shared[..], &selectors].concat();
+        let full = parse(&args, 0);
+        let work = full["summary"]["check_work"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        let replay = full["summary"]["verified_replay_work"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        for (budget, exit) in [(0, 3), (work - 1, 3), (work, 3), (work + replay, 0)] {
+            let budget = budget.to_string();
+            let bounded = [&args[..], &["--work-limit", &budget]].concat();
+            let mut fresh = parse(&bounded, exit);
+            let reused = parse(&[&bounded[..], &["--reuse-graph"]].concat(), exit);
+            assert_eq!(fresh["request"]["reuse_graph"], false);
+            fresh["request"]["reuse_graph"] = serde_json::Value::Bool(true);
+            assert_eq!(reused, fresh);
+        }
+    }
+    let relax = [
+        "fairness",
+        LOCK,
+        "--property",
+        "NoStarvation",
+        "--scenario",
+        "Strong",
+        "--relax",
+    ];
+    for flag in ["--json", "--reuse-graph"] {
+        let args = [&relax[..], &[flag]].concat();
+        let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains(&format!("--relax and {flag} are mutually exclusive"))
+        );
+    }
+}

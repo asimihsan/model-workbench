@@ -8,12 +8,12 @@ use model_workbench::{
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
      model-workbench compare-runs BEFORE AFTER\n\
-     model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N]\n\
+     model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N] [--json]\n\
      model-workbench fairness MODEL --property P --scenario S --relax\n\
-     model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1]\n\
+     model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1] [--json]\n\
        Setting coordinates define the caller's order among listed scenarios.\n\
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
-       Both fairness modes accept --reuse-graph to reuse completed graphs within a request.\n\
+       The --scenario and --setting comparisons accept --reuse-graph within one request.\n\
      A single check accepts --progress to describe an invariant or temporal cutoff\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
      Check also accepts --execution auto|enumerate\n\
@@ -342,6 +342,7 @@ fn parse_fairness(
     let mut trace_dir = None;
     let mut work_limit = None;
     let mut reuse_graph = false;
+    let mut json = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--property") if property.is_none() => {
@@ -380,8 +381,12 @@ fn parse_fairness(
                         .map_err(|_| input("--work-limit requires an unsigned integer"))?,
                 );
             }
+            Some("--json") if !json => json = true,
             _ => return Err(input(format!("unexpected or repeated argument {flag:?}"))),
         }
+    }
+    if relax && json {
+        return Err(input("--relax and --json are mutually exclusive"));
     }
     if relax && reuse_graph {
         return Err(input("--relax and --reuse-graph are mutually exclusive"));
@@ -408,6 +413,7 @@ fn parse_fairness(
         trace_dir,
         work_limit,
         reuse_graph,
+        json,
     })
 }
 

@@ -98,7 +98,7 @@ pub(crate) fn source(
     document
 }
 
-fn engine() -> Value {
+pub(crate) fn engine() -> Value {
     json!({
         "version": env!("CARGO_PKG_VERSION"),
         "revision": option_env!("MODEL_WORKBENCH_REVISION"),
@@ -218,7 +218,7 @@ pub(crate) fn batch_trace(
     }
 }
 
-fn report_json(report: &CheckReport, progress: Option<&CutoffProgress>) -> Value {
+pub(crate) fn report_json(report: &CheckReport, progress: Option<&CutoffProgress>) -> Value {
     let stats = report.stats;
     json!({
         "selection": {
@@ -287,7 +287,7 @@ pub(crate) fn evidence<T>(requested: bool, written: &Result<Option<T>, Diagnosti
     }
 }
 
-fn diagnostic(error: &Diagnostic) -> Value {
+pub(crate) fn diagnostic(error: &Diagnostic) -> Value {
     json!({
         "kind": match error.kind {
             DiagnosticKind::Input => "input",

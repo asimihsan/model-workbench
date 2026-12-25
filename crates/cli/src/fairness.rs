@@ -1,5 +1,6 @@
 //! Report exact results for selected, source-bound fairness settings.
 
+mod json;
 mod relaxation;
 
 use std::{io::Write, path::PathBuf};
@@ -21,6 +22,7 @@ pub(crate) struct Request {
     pub trace_dir: Option<PathBuf>,
     pub work_limit: Option<u64>,
     pub reuse_graph: bool,
+    pub json: bool,
 }
 
 pub(crate) enum Scope {
@@ -81,8 +83,8 @@ struct SettingSummary<'a> {
 }
 
 impl SettingSummary<'_> {
-    fn write_row(&self, out: &mut impl Write, index: usize) -> Result<(), Diagnostic> {
-        let (label, predecessor) = match self.minimality[index] {
+    fn classification(&self, index: usize) -> (&'static str, Option<usize>) {
+        match self.minimality[index] {
             FairnessMinimality::Minimal => ("minimal_among_listed", None),
             FairnessMinimality::Dominated { predecessor } => ("dominated", Some(predecessor)),
             FairnessMinimality::UnresolvedPredecessor { predecessor } => {
@@ -90,7 +92,11 @@ impl SettingSummary<'_> {
             }
             FairnessMinimality::Violates => ("violates", None),
             FairnessMinimality::Unresolved => ("unresolved", None),
-        };
+        }
+    }
+
+    fn write_row(&self, out: &mut impl Write, index: usize) -> Result<(), Diagnostic> {
+        let (label, predecessor) = self.classification(index);
         write!(out, " coordinates=").map_err(output_error)?;
         self.settings[index]
             .write_coordinates(out)
@@ -108,66 +114,102 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     if let Scope::Relaxation(scenario) = &request.scope {
         return relaxation::run(out, &request, scenario);
     }
-    let document = files::source(&request.model)?;
-    let instance = request
-        .instance
-        .as_deref()
-        .map(|path| decode_instance(&document, &files::instance(path)?))
-        .transpose()?;
     let limit = request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
-    let options = CheckOptions {
-        work_limit: Some(limit),
-        ..Default::default()
-    };
-    let property = &request.property;
-    let instance = instance.as_ref();
-    let (comparison, setting_summary) = match &request.scope {
-        Scope::Scenarios(scenarios) => {
-            let scenarios: Vec<_> = scenarios.iter().map(String::as_str).collect();
-            let comparison = if request.reuse_graph {
-                compare_fairness_reusing_graph(&document, property, &scenarios, instance, &options)?
+    let mut source_sha256 = None;
+    let mut instance = None;
+    let prepared = (|| {
+        let document =
+            crate::result_json::source(&request.model, request.json.then_some(&mut source_sha256))?;
+        instance = request
+            .instance
+            .as_deref()
+            .map(|path| decode_instance(&document, &files::instance(path)?))
+            .transpose()?;
+        let options = CheckOptions {
+            work_limit: Some(limit),
+            ..Default::default()
+        };
+        let property = &request.property;
+        let pinned = instance.as_ref();
+        let (comparison, setting_summary) = match &request.scope {
+            Scope::Scenarios(scenarios) => {
+                let scenarios: Vec<_> = scenarios.iter().map(String::as_str).collect();
+                let comparison = if request.reuse_graph {
+                    compare_fairness_reusing_graph(
+                        &document, property, &scenarios, pinned, &options,
+                    )?
                     .0
-            } else {
-                compare_fairness(&document, property, &scenarios, instance, &options)?
-            };
-            (comparison, None)
-        }
-        Scope::Relaxation(_) => unreachable!("handled before comparison"),
-        Scope::Settings(settings) => {
-            let points: Vec<_> = settings
-                .iter()
-                .map(|setting| FairnessSetting {
-                    scenario: &setting.scenario,
-                    coordinates: &setting.coordinates,
-                })
-                .collect();
-            let report = if request.reuse_graph {
-                compare_fairness_minimality_reusing_graph(
-                    &document, property, &points, instance, &options,
-                )?
-                .0
-            } else {
-                compare_fairness_minimality(&document, property, &points, instance, &options)?
-            };
-            (
-                report.comparison,
-                Some(SettingSummary {
-                    settings,
-                    minimality: report.minimality,
-                }),
-            )
+                } else {
+                    compare_fairness(&document, property, &scenarios, pinned, &options)?
+                };
+                (comparison, None)
+            }
+            Scope::Relaxation(_) => unreachable!("handled before comparison"),
+            Scope::Settings(settings) => {
+                let points: Vec<_> = settings
+                    .iter()
+                    .map(|setting| FairnessSetting {
+                        scenario: &setting.scenario,
+                        coordinates: &setting.coordinates,
+                    })
+                    .collect();
+                let report = if request.reuse_graph {
+                    compare_fairness_minimality_reusing_graph(
+                        &document, property, &points, pinned, &options,
+                    )?
+                    .0
+                } else {
+                    compare_fairness_minimality(&document, property, &points, pinned, &options)?
+                };
+                (
+                    report.comparison,
+                    Some(SettingSummary {
+                        settings,
+                        minimality: report.minimality,
+                    }),
+                )
+            }
+        };
+        Ok((document, comparison, setting_summary))
+    })();
+    let (document, comparison, setting_summary) = match prepared {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            if request.json {
+                json::header(
+                    out,
+                    &request,
+                    source_sha256.as_deref(),
+                    instance.as_ref(),
+                    Some(&error),
+                )?;
+                json::finish(out, None)?;
+            }
+            return Err(error);
         }
     };
-    if let Some(directory) = &request.trace_dir {
+    let setup = request.trace_dir.as_ref().map_or(Ok(()), |directory| {
         std::fs::create_dir_all(directory).map_err(|error| {
             crate::args::input(format!("cannot create {}: {error}", directory.display()))
-        })?;
+        })
+    });
+    if request.json {
+        json::header(
+            out,
+            &request,
+            source_sha256.as_deref(),
+            instance.as_ref(),
+            setup.as_ref().err(),
+        )?;
+    } else if let Err(error) = setup {
+        return Err(error);
     }
-    if setting_summary.is_some() {
+    if !request.json && setting_summary.is_some() {
         writeln!(out, "order=caller_coordinates universe=listed").map_err(output_error)?;
     }
 
     let mut sufficient = None;
+    let mut sufficient_ordinal = None;
     let mut partial_comparison = !comparison.unstarted.is_empty();
     let mut errors = false;
     let mut evidence = Evidence {
@@ -184,6 +226,17 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 let verdict = if cutoff { "cutoff" } else { "error" };
                 partial_comparison = true;
                 errors |= !cutoff;
+                if request.json {
+                    json::row(
+                        out,
+                        index,
+                        name,
+                        Some(&probe.check),
+                        setting_summary.as_ref(),
+                        None,
+                    )?;
+                    continue;
+                }
                 write!(
                     out,
                     "scenario={name} verdict={verdict} work={}",
@@ -203,59 +256,91 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 continue;
             }
         };
-        let trigger = trigger_status(&probe.check.trigger_coverage);
-        write!(
-            out,
-            "scenario={name} verdict={} work={} triggers={trigger}",
-            render::verdict(report.outcome),
-            probe.check.work,
-        )
-        .map_err(output_error)?;
-        if let Some(settings) = &setting_summary {
-            settings.write_row(out, index)?;
-        }
-        match report.outcome {
+        let replayed = match report.outcome {
             Outcome::Holds => {
                 sufficient.get_or_insert(name.as_str());
+                sufficient_ordinal.get_or_insert(index);
+                None
             }
-            Outcome::Violation => {
-                let path = request
-                    .trace_dir
-                    .as_ref()
-                    .map(|directory| directory.join(format!("{:02}-{name}.trace.json", index + 1)));
+            Outcome::Violation => Some(if setup.is_err() {
+                evidence.partial = true;
+                ReplayResult::Unstarted
+            } else {
                 match evidence.recheck(&document, report) {
-                    Ok(Some(bytes)) => {
-                        write!(out, " evidence=replayed").map_err(output_error)?;
-                        if let Some(path) = path {
-                            match files::publish(&path, &bytes) {
-                                Ok(()) => write!(out, " trace={path:?}").map_err(output_error)?,
-                                Err(error) => {
-                                    errors = true;
-                                    evidence.partial = true;
-                                    write!(out, " trace_error={error}").map_err(output_error)?;
-                                }
-                            }
+                    Ok(Some((bytes, work))) => {
+                        let publication = request.trace_dir.as_ref().map(|directory| {
+                            let name = format!("{:02}-{name}.trace.json", index + 1);
+                            let path = directory.join(&name);
+                            files::publish(&path, &bytes).map(|()| {
+                                (
+                                    path,
+                                    name,
+                                    request.json.then(|| crate::result_json::sha256(&bytes)),
+                                )
+                            })
+                        });
+                        if publication.as_ref().is_some_and(Result::is_err) {
+                            errors = true;
+                            evidence.partial = true;
                         }
+                        ReplayResult::Verified { work, publication }
                     }
-                    Ok(None) => write!(out, " evidence=unstarted").map_err(output_error)?,
+                    Ok(None) => ReplayResult::Unstarted,
                     Err(error) => {
-                        let cutoff = error.kind == DiagnosticKind::Cutoff;
-                        let status = if cutoff { "cutoff" } else { "error" };
-                        errors |= !cutoff;
-                        write!(out, " evidence={status} detail={error}").map_err(output_error)?;
+                        errors |= error.kind != DiagnosticKind::Cutoff;
+                        ReplayResult::Failed(error)
                     }
                 }
+            }),
+            Outcome::Cutoff => {
+                partial_comparison = true;
+                None
             }
-            Outcome::Cutoff => partial_comparison = true,
             _ => {
                 return Err(crate::args::input(
                     "fairness comparison returned a non-temporal result",
                 ));
             }
+        };
+        if request.json {
+            json::row(
+                out,
+                index,
+                name,
+                Some(&probe.check),
+                setting_summary.as_ref(),
+                replayed.as_ref(),
+            )?;
+        } else {
+            let trigger = trigger_status(&probe.check.trigger_coverage);
+            write!(
+                out,
+                "scenario={name} verdict={} work={} triggers={trigger}",
+                render::verdict(report.outcome),
+                probe.check.work,
+            )
+            .map_err(output_error)?;
+            if let Some(settings) = &setting_summary {
+                settings.write_row(out, index)?;
+            }
+            if let Some(replayed) = replayed {
+                replayed.write_text(out)?;
+            }
+            writeln!(out).map_err(output_error)?;
         }
-        writeln!(out).map_err(output_error)?;
     }
     for (offset, name) in comparison.unstarted.iter().enumerate() {
+        if request.json {
+            json::row(
+                out,
+                comparison.probes.len() + offset,
+                name,
+                None,
+                setting_summary.as_ref(),
+                None,
+            )?;
+            continue;
+        }
         write!(out, "scenario={name} verdict=unstarted").map_err(output_error)?;
         if let Some(settings) = &setting_summary {
             write!(out, " triggers=unstarted").map_err(output_error)?;
@@ -273,7 +358,23 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     } else {
         "complete"
     };
-    writeln!(
+    if request.json {
+        json::finish(
+            out,
+            Some(json::Summary {
+                sufficient: sufficient_ordinal.zip(sufficient),
+                comparison_status,
+                evidence_status: if setup.is_err() {
+                    "partial"
+                } else {
+                    evidence_status
+                },
+                check_work: comparison.work,
+                verified_work: evidence.verified_work,
+            }),
+        )?;
+    } else {
+        writeln!(
         out,
         "sufficient={} comparison={comparison_status} evidence={evidence_status} check_work={} verified_replay_work={} work_limit={limit}",
         sufficient.unwrap_or("-"),
@@ -281,6 +382,8 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         evidence.verified_work,
     )
     .map_err(output_error)?;
+    }
+    setup?;
     Ok(if errors {
         2
     } else if partial_comparison || evidence.partial {
@@ -307,6 +410,42 @@ fn trigger_status(coverage: &TriggerCoverage) -> &'static str {
     }
 }
 
+type TracePublication = Result<(PathBuf, String, Option<String>), Diagnostic>;
+
+enum ReplayResult {
+    Unstarted,
+    Verified {
+        work: u64,
+        publication: Option<TracePublication>,
+    },
+    Failed(Diagnostic),
+}
+
+impl ReplayResult {
+    fn write_text(&self, out: &mut impl Write) -> Result<(), Diagnostic> {
+        match self {
+            Self::Unstarted => write!(out, " evidence=unstarted"),
+            Self::Failed(error) => {
+                let status = if error.kind == DiagnosticKind::Cutoff {
+                    "cutoff"
+                } else {
+                    "error"
+                };
+                write!(out, " evidence={status} detail={error}")
+            }
+            Self::Verified { publication, .. } => {
+                write!(out, " evidence=replayed").map_err(output_error)?;
+                match publication {
+                    Some(Ok((path, _, _))) => write!(out, " trace={path:?}"),
+                    Some(Err(error)) => write!(out, " trace_error={error}"),
+                    None => Ok(()),
+                }
+            }
+        }
+        .map_err(output_error)
+    }
+}
+
 struct Evidence {
     remaining: u64,
     verified_work: u64,
@@ -318,7 +457,7 @@ impl Evidence {
         &mut self,
         document: &Document,
         report: &CheckReport,
-    ) -> Result<Option<Vec<u8>>, Diagnostic> {
+    ) -> Result<Option<(Vec<u8>, u64)>, Diagnostic> {
         if self.remaining == 0 {
             self.partial = true;
             return Ok(None);
@@ -327,7 +466,7 @@ impl Evidence {
             Ok((bytes, work)) => {
                 self.remaining -= work;
                 self.verified_work += work;
-                Ok(Some(bytes))
+                Ok(Some((bytes, work)))
             }
             Err(error) => {
                 // A failed replay does not return its charged prefix. Stop

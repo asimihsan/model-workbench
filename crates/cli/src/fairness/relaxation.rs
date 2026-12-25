@@ -159,7 +159,7 @@ pub(super) fn run(
                     .map_err(output_error)?;
             }
             match evidence.recheck(selected, &report) {
-                Ok(Some(trace)) => {
+                Ok(Some((trace, _))) => {
                     write!(out, " evidence=replayed").map_err(output_error)?;
                     if let Some(directory) = &request.trace_dir
                         && let Err(error) = publish(out, directory, ordinal, source, &trace)

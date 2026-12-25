@@ -176,6 +176,13 @@ unstarted queries. A failed trace write leaves the verdict in its row.
 A saved trace has a name relative to the trace directory and a SHA-256
 digest. Use `replay` to validate the witness.
 
+Use `--json` with fairness `--scenario` or `--setting`. The
+`model-workbench/fairness/v1` report preserves caller order and gives each setting an ordinal. It
+records observed trigger counts and keeps the check outcome, replay
+verification and trace publication separate. Verified replay work
+counts successful replays. An interrupted replay leaves its own work
+unreported.
+
 ## Compare two saved check results
 
 Run `model-workbench compare-runs before.json after.json` to compare
@@ -205,6 +212,8 @@ The comparison can retain a completed graph for the current
 binding. Each setting still pays the ordinary work charge and
 checks its own fairness assumptions. Results, work cutoffs, and
 replayable evidence follow the same rules in both modes.
+
+The `--relax` command has its own report and evidence workflow.
 
 ## Check progress
 

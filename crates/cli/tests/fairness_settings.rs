@@ -488,3 +488,77 @@ fn graph_reuse_matches_cli_output_and_saved_evidence_in_both_modes() {
         }
     }
 }
+
+#[test]
+fn fairness_json_reports_incomparable_minima_and_predecessor_identity() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("delivery.model");
+    fs::write(&model, MODEL).unwrap();
+    let selectors = [
+        "--setting",
+        "Primary=1,0",
+        "--setting",
+        "Both=1,1",
+        "--setting",
+        "Backup=0,1",
+        "--setting",
+        "Base=0,0",
+    ];
+    let result: serde_json::Value =
+        serde_json::from_str(&run(&model, "Delivered", &selectors, &["--json"], 0)).unwrap();
+    assert_eq!(result["request"]["mode"], "settings");
+    assert_eq!(
+        result["rows"][0]["setting"]["minimality"],
+        "minimal_among_listed"
+    );
+    assert_eq!(
+        result["rows"][1]["setting"]["coordinates"],
+        serde_json::json!([1, 1])
+    );
+    assert_eq!(result["rows"][1]["setting"]["predecessor"]["ordinal"], 0);
+    assert_eq!(
+        result["rows"][1]["setting"]["predecessor"]["scenario"],
+        "Primary"
+    );
+    assert_eq!(
+        result["rows"][2]["setting"]["minimality"],
+        "minimal_among_listed"
+    );
+    assert_eq!(result["rows"][3]["setting"]["minimality"], "violates");
+    assert_eq!(result["rows"][3]["evidence"]["status"], "verified");
+}
+
+#[test]
+fn fairness_json_does_not_certify_a_pass_with_an_unstarted_predecessor() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("delivery.model");
+    fs::write(&model, MODEL).unwrap();
+    let document = prepare(MODEL).unwrap();
+    let limit = check(&document, "Primary", "Delivered", None)
+        .unwrap()
+        .stats
+        .work
+        .to_string();
+    let result: serde_json::Value = serde_json::from_str(&run(
+        &model,
+        "Delivered",
+        &["--setting", "Primary=1,0", "--setting", "Base=0,0"],
+        &["--json", "--work-limit", &limit],
+        3,
+    ))
+    .unwrap();
+    assert_eq!(result["request"]["order"], "caller_coordinates");
+    assert_eq!(result["request"]["universe"], "listed");
+    assert_eq!(result["rows"][0]["result"]["verdict"], "holds");
+    assert_eq!(
+        result["rows"][0]["setting"]["minimality"],
+        "unresolved_predecessor"
+    );
+    assert_eq!(result["rows"][0]["setting"]["predecessor"]["ordinal"], 1);
+    assert_eq!(
+        result["rows"][0]["setting"]["predecessor"]["scenario"],
+        "Base"
+    );
+    assert_eq!(result["rows"][1]["status"], "unstarted");
+    assert!(result["rows"][1]["result"].is_null());
+}
