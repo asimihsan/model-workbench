@@ -2,3 +2,78 @@
 
 ```{workbench-examples} print-shop
 ```
+
+## Which fairness assumptions suffice?
+
+The tutorial scenarios change how the printer handles its bookmark,
+scans orders, and inspects the ledger. To compare fairness alone, hold
+those choices fixed. The companion saves the bookmark at opening,
+scans unread pages in order, and enables inspection. Only the
+assumptions about scheduling change.
+
+List four Boolean coordinates in this order. A `1` adds weak fairness
+for that action. Weak fairness requires a continuously enabled action
+to eventually run.
+
+| Coordinate | Action |
+| --- | --- |
+| Warm-up | `finishWarmup()` |
+| Poster bell | `hearBell(Poster)` |
+| Map bell | `hearBell(Map)` |
+| Inspection | `inspect()` |
+
+From the repository root, build the CLI and write a separate model.
+The generator adds all 16 settings and leaves the tutorial file intact.
+
+```sh
+cargo build --release -p model-workbench-cli
+cargo run --quiet -p model-workbench --example print_shop_settings \
+  > print-shop-settings.model
+```
+
+Run the comparison in a fresh trace directory. Each scenario name ends
+in a mask whose warm-up, poster, map, and inspection bits have weights
+1, 2, 4, and 8. The CLI compares the coordinates component by component.
+
+```sh
+target/release/model-workbench fairness print-shop-settings.model \
+  --property AllOrdersPrinted --trace-dir print-shop-traces \
+  --setting SensitivityGround0=0,0,0,0 \
+  --setting SensitivityGround1=1,0,0,0 \
+  --setting SensitivityGround2=0,1,0,0 \
+  --setting SensitivityGround3=1,1,0,0 \
+  --setting SensitivityGround4=0,0,1,0 \
+  --setting SensitivityGround5=1,0,1,0 \
+  --setting SensitivityGround6=0,1,1,0 \
+  --setting SensitivityGround7=1,1,1,0 \
+  --setting SensitivityGround8=0,0,0,1 \
+  --setting SensitivityGround9=1,0,0,1 \
+  --setting SensitivityGround10=0,1,0,1 \
+  --setting SensitivityGround11=1,1,0,1 \
+  --setting SensitivityGround12=0,0,1,1 \
+  --setting SensitivityGround13=1,0,1,1 \
+  --setting SensitivityGround14=0,1,1,1 \
+  --setting SensitivityGround15=1,1,1,1
+```
+
+Masks 9, 11, 13, and 15 satisfy `AllOrdersPrinted`. Only mask 9 is
+`minimal_among_listed`. It requires warm-up and ledger inspection,
+and leaves bell handling unconstrained by fairness. A bell can
+disappear before its handler runs. Inspection can still find the
+unread order in the ledger once the printer is ready.
+
+Replay mask 8 to examine an order waiting without a fair warm-up.
+Replay mask 1 to examine an order waiting without fair inspection.
+Each trace records its original scenario and is bound to the
+generated source. Supply that source to replay.
+
+```sh
+target/release/model-workbench replay print-shop-settings.model \
+  print-shop-traces/09-SensitivityGround8.trace.json
+target/release/model-workbench replay print-shop-settings.model \
+  print-shop-traces/02-SensitivityGround1.trace.json
+```
+
+The conclusion covers these listed settings, the fixed shop policy,
+and the finite model. The property asks whether every placed order
+eventually prints. No order placement is required.

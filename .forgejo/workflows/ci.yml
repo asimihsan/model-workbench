@@ -2,7 +2,7 @@ name: Workbench CI
 
 on:
   push:
-    branches: [main, validation/clean-main-ci, validation/w18a-landed, validation/w18b-qualified]
+    branches: [main, validation/clean-main-ci, validation/w18a-landed, validation/w18b-qualified, validation/w20-print-shop]
 
 permissions:
   contents: read
@@ -68,6 +68,32 @@ jobs:
             cd crates/web/bridge
             mise exec -- bunx playwright test --config playwright.config.mjs
           )
+          git diff --exit-code HEAD -- Cargo.lock
+      - name: Run the printed Print Shop commands
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/w20-print-shop'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          test ! -e print-shop-settings.model
+          test ! -e print-shop-traces
+          script=$(mktemp "$RUNNER_TEMP/workbench-print-shop.XXXXXXXX")
+          /usr/bin/python3 -I - > "$script" <<'PY'
+          from pathlib import Path
+          import re
+
+          guide = Path("site/docs/models/print-shop.md").read_text()
+          section = guide.split("## Which fairness assumptions suffice?", 1)[1]
+          blocks = re.findall(r"^```sh\n(.*?)^```$", section, re.M | re.S)
+          if len(blocks) != 3:
+              raise SystemExit("expected build, comparison and replay blocks")
+          print("\n".join(blocks))
+          PY
+          mise exec -- bash -e "$script"
+          rm -- "$script"
+          sha256sum print-shop-settings.model
+          test "$(find print-shop-traces -maxdepth 1 -name '*.trace.json' | wc -l)" -eq 12
           git diff --exit-code HEAD -- Cargo.lock
       - name: Measure the Rollback check and replay
         if: always() && matrix.lane == 'profile' && steps.checkout.outcome == 'success'

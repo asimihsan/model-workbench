@@ -321,3 +321,92 @@ fn vacuous_holds_stay_explicit_and_ordinary_output_is_unchanged() {
     let insufficient = run(&model, "Delivered", &["--setting", "Base=0"], &[], 1);
     assert!(insufficient.contains("sufficient=- comparison=complete evidence=complete"));
 }
+
+#[path = "../../workbench/examples/fairness_fixture/print_shop.rs"]
+mod print_shop;
+
+#[test]
+fn documented_print_shop_universe_has_one_minimum_and_twelve_replays() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("print-shop-settings.model");
+    let traces = temp.path().join("print-shop-traces");
+    let (source, settings) = print_shop::generate(false);
+    fs::write(&model, source).unwrap();
+
+    let settings_args: Vec<_> = settings
+        .iter()
+        .enumerate()
+        .map(|(mask, (name, _))| {
+            assert_eq!(*name, format!("SensitivityGround{mask}"));
+            format!(
+                "{name}={},{},{},{}",
+                mask & 1,
+                (mask >> 1) & 1,
+                (mask >> 2) & 1,
+                (mask >> 3) & 1
+            )
+        })
+        .collect();
+    let documented: Vec<_> = include_str!("../../../site/docs/models/print-shop.md")
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("--setting "))
+        .map(|setting| setting.split_whitespace().next().unwrap())
+        .collect();
+    assert_eq!(documented, settings_args);
+    let selectors: Vec<_> = documented
+        .iter()
+        .flat_map(|selector| ["--setting", *selector])
+        .collect();
+    let out = run(
+        &model,
+        print_shop::PRINT_PROPERTY,
+        &selectors,
+        &["--trace-dir", traces.to_str().unwrap()],
+        0,
+    );
+    assert!(out.contains("sufficient=SensitivityGround9 comparison=complete evidence=complete"));
+    assert_eq!(
+        out.lines()
+            .filter(|line| line.starts_with("scenario="))
+            .count(),
+        16
+    );
+
+    let mut passing = Vec::new();
+    let mut minima = Vec::new();
+    for (mask, (name, _)) in settings.iter().enumerate() {
+        let line = row(&out, name);
+        let trace = traces.join(format!("{:02}-{name}.trace.json", mask + 1));
+        if line.contains(" verdict=holds ") {
+            passing.push(mask);
+            assert!(!trace.exists());
+            if line.contains(" minimality=minimal_among_listed") {
+                minima.push(mask);
+            } else {
+                assert!(line.contains(" minimality=dominated predecessor=SensitivityGround9"));
+            }
+        } else {
+            assert!(line.contains(" verdict=violation "));
+            assert!(line.contains(" minimality=violates evidence=replayed"));
+            let replayed = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+                .arg("replay")
+                .arg(&model)
+                .arg(&trace)
+                .output()
+                .unwrap();
+            assert!(
+                replayed.status.success(),
+                "{name}: {}",
+                String::from_utf8_lossy(&replayed.stderr)
+            );
+            assert!(
+                String::from_utf8(replayed.stdout)
+                    .unwrap()
+                    .contains(&format!("scenario={name} "))
+            );
+        }
+    }
+    assert_eq!(passing, [9, 11, 13, 15]);
+    assert_eq!(minima, [9]);
+    assert_eq!(fs::read_dir(traces).unwrap().count(), 12);
+}
