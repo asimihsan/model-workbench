@@ -83,11 +83,17 @@ Declare shared bindings in a baseline scenario. Then override the setting a new 
 ```text
 scenario RoutineInspection extends ReadThrough {
   bind inspectLedger = true
-  assume weak_fair(inspect())
+  assume FairInspection: weak_fair(inspect())
 }
 ```
 
-The bound value replaces the inherited one. Fairness assumptions accumulate, so this variant keeps the warmup and bell assumptions and adds fair inspection.
+The bound value replaces the inherited one. Fairness assumptions accumulate,
+so this variant keeps the warmup and bell assumptions and adds fair inspection.
+
+Use an optional label such as `FairInspection` to identify an assumption when
+inspecting its grounded obligations. Labels must be unique across a scenario and
+its ancestors. Two unrelated scenarios can reuse a label. The checker applies
+the same fairness rule with or without the label.
 
 ## Record the result each query should reach
 

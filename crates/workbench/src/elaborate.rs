@@ -43,6 +43,7 @@ pub(crate) enum SelectedQuery {
 
 pub(crate) struct AssumptionSource<'a> {
     pub scenario: &'a str,
+    pub label: Option<&'a str>,
     pub span: std::ops::Range<usize>,
 }
 

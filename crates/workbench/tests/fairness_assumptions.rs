@@ -248,6 +248,122 @@ fn bounds_long_identifiers_repeated_by_distinct_ground_rules() {
     );
 }
 
+#[test]
+fn labels_identify_grounded_groups_without_changing_temporal_checks() {
+    let labeled_source = MODEL
+        .replace(
+            "assume all c in Client: weak_fair(deliver(c))",
+            "assume Deliver: all c in Client: weak_fair(deliver(c))",
+        )
+        .replace(
+            "assume strong_fair(deliver(chosen))",
+            "assume Priority: strong_fair(deliver(chosen))",
+        );
+    let labeled = prepare(&labeled_source).unwrap();
+    let unlabeled = prepare(MODEL).unwrap();
+    let original =
+        inspect_fairness_assumptions(&unlabeled, "Child", "Progress", None, None).unwrap();
+    let labeled_report =
+        inspect_fairness_assumptions(&labeled, "Child", "Progress", None, None).unwrap();
+    assert_ne!(labeled_report.source_sha256, original.source_sha256);
+    assert_eq!(labeled_report.obligations, original.obligations);
+    assert_eq!(labeled_report.work, original.work);
+    assert_eq!(
+        labeled_report
+            .groups
+            .iter()
+            .map(|group| group.label())
+            .collect::<Vec<_>>(),
+        [Some("Deliver"), None, None, Some("Priority"), None],
+    );
+    assert_eq!(
+        &labeled_source[labeled_report.groups[0].span.clone()],
+        "assume Deliver: all c in Client: weak_fair(deliver(c))",
+    );
+    for (a, b) in labeled_report.groups.iter().zip(&original.groups) {
+        assert_eq!(a.obligation_indices, b.obligation_indices);
+    }
+
+    let full = check(&unlabeled, "Child", "Progress", None).unwrap();
+    for budget in 0..=full.stats.work {
+        let a = check(&unlabeled, "Child", "Progress", Some(budget)).unwrap();
+        let b = check(&labeled, "Child", "Progress", Some(budget)).unwrap();
+        assert_eq!(a.outcome, b.outcome);
+        assert_eq!(a.stats, b.stats);
+        assert_eq!(a.witness, b.witness);
+        assert_eq!(a.lasso, b.lasso);
+    }
+    let result = check(&labeled, "Child", "Progress", None).unwrap();
+    let trace = encode_trace(&result).unwrap();
+    let replayed = model_workbench::replay(&labeled, &trace, None).unwrap();
+    assert_eq!(Some(replayed.witness), result.witness);
+    assert_eq!(replayed.lasso, result.lasso);
+    assert_eq!(
+        model_workbench::replay(&unlabeled, &trace, None)
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::InvalidReplay,
+    );
+}
+
+#[test]
+fn rejects_duplicate_labels_on_one_lineage_but_allows_reuse_in_siblings() {
+    let base = MODEL.replace(
+        "assume all c in Client: weak_fair(deliver(c))",
+        "assume Deliver: all c in Client: weak_fair(deliver(c))",
+    );
+    for duplicate in [
+        base.replace(
+            "assume all x in Empty: weak_fair(deliver(chosen))",
+            "assume Deliver: all x in Empty: weak_fair(deliver(chosen))",
+        ),
+        base.replace(
+            "assume strong_fair(deliver(chosen))",
+            "assume Deliver: strong_fair(deliver(chosen))",
+        ),
+    ] {
+        let document = prepare(&duplicate).unwrap();
+        let error = check(&document, "Child", "Progress", None).unwrap_err();
+        assert_eq!(error.kind, DiagnosticKind::Input);
+        assert!(
+            error
+                .message
+                .contains("duplicate fairness assumption label Deliver")
+        );
+        let span = error.span.unwrap();
+        assert_eq!(&duplicate[span.clone()], "Deliver");
+        assert_eq!(span.start, duplicate.rfind("Deliver:").unwrap());
+        assert!(check(&document, "Child", "Safe", None).is_ok());
+    }
+
+    let disjoint = MODEL
+        .replace(
+            "  check Progress in Child",
+            concat!(
+                "  scenario Peer extends Base { assume Same: weak_fair(retry(chosen)) }\n",
+                "  check Progress in Peer\n",
+                "  check Progress in Child",
+            ),
+        )
+        .replace(
+            "assume strong_fair(deliver(chosen))",
+            "assume Same: strong_fair(deliver(chosen))",
+        );
+    let document = prepare(&disjoint).unwrap();
+    for scenario in ["Child", "Peer"] {
+        let report =
+            inspect_fairness_assumptions(&document, scenario, "Progress", None, None).unwrap();
+        assert_eq!(
+            report
+                .groups
+                .iter()
+                .filter(|group| group.label() == Some("Same"))
+                .count(),
+            1,
+        );
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 

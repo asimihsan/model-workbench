@@ -43,6 +43,14 @@ pub struct FairnessSourceGroup {
     /// the directive produced no ground rules. Repeated indices preserve each
     /// grounding, including duplicates produced by one quantified directive.
     pub obligation_indices: Vec<usize>,
+    label: Option<String>,
+}
+
+impl FairnessSourceGroup {
+    /// The optional source label, unique along this scenario's lineage.
+    pub fn label(&self) -> Option<&str> {
+        self.label.as_deref()
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -104,8 +112,12 @@ pub fn inspect_fairness_assumptions(
     let mut groups = Vec::with_capacity(sources.len());
     for (source, clause) in sources.into_iter().zip(&query.fairness) {
         text.add(source.scenario).map_err(materialization_limit)?;
+        if let Some(label) = source.label {
+            text.add(label).map_err(materialization_limit)?;
+        }
         groups.push(FairnessSourceGroup {
             declaring_scenario: source.scenario.to_owned(),
+            label: source.label.map(str::to_owned),
             span: source.span,
             kind: clause.kind,
             obligation_indices: Vec::new(),

@@ -52,6 +52,7 @@ directive -> "scope" id "=" "{" names "}"
 directive -> "scope" id "=" "exactly" number
 directive -> "bind" id "=" expr
 directive -> "assume" expr
+directive -> "assume" id ":" expr
 expr -> implies
 expr -> quantifier id "in" expr ":" expr
 expr -> "if" expr "then" expr "else" expr

@@ -315,6 +315,7 @@ impl<'a> Declarations<'a> {
         }
         let mut binds = BTreeMap::new();
         let mut assumptions = Vec::new();
+        let mut fairness_labels = BTreeSet::new();
         // Ancestors first: a scenario's scope or binding replaces an inherited one for
         // the same name, and assumptions accumulate. Within one scenario a name may be
         // scoped or bound once.
@@ -325,10 +326,24 @@ impl<'a> Declarations<'a> {
                 let parts = kids(directive);
                 match word(parts.at(0)) {
                     "assume" if matches!(kind, QueryKind::Temporal) => {
-                        assumptions.push(parts.at(1));
+                        let (body, label) = if let Some(body) = parts.get(2) {
+                            let label = parts.at(1);
+                            let name = word(label);
+                            if !fairness_labels.insert(name) {
+                                return Err(input(
+                                    label,
+                                    format!("duplicate fairness assumption label {name}"),
+                                ));
+                            }
+                            (body, Some(name))
+                        } else {
+                            (parts.at(1), None)
+                        };
+                        assumptions.push(body);
                         if let Some(sources) = sources.as_mut() {
                             sources.push(AssumptionSource {
                                 scenario: scenario_name(scenario),
+                                label,
                                 span: directive.span().expect("assume directive has source"),
                             });
                         }
