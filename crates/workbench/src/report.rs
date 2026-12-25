@@ -314,7 +314,7 @@ pub(crate) fn bindings(scope: &Scope, names: &[String], values: Vec<core::Value>
         .collect()
 }
 
-fn named(scope: &Scope, value: core::Value) -> Value {
+pub(crate) fn named(scope: &Scope, value: core::Value) -> Value {
     match value.into_kind() {
         core::ValueKind::Bool(value) => Value::Bool(value),
         core::ValueKind::Atom(sort, index) => Value::Atom(Atom {

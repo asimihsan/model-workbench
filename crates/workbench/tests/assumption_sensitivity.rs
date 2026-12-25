@@ -2,7 +2,9 @@
 
 use std::fmt::Write as _;
 
-use model_workbench::{Outcome, check, encode_trace, prepare, replay};
+use model_workbench::{
+    CheckOptions, Outcome, check, compare_fairness, encode_trace, prepare, replay,
+};
 
 const PRINT_SHOP: &str = include_str!("../../../examples/print-shop/print_shop.model");
 const PROPERTY: &str = "AllOrdersPrinted";
@@ -61,8 +63,23 @@ fn print_shop_fairness_settings_match_exact_checks_and_replay() {
     assert_eq!(settings.len(), 24);
     source.push('}');
     let document = prepare(&source).unwrap();
-    for (scenario, mask) in settings {
+    let names: Vec<_> = settings
+        .iter()
+        .map(|(scenario, _)| scenario.as_str())
+        .collect();
+    let comparison =
+        compare_fairness(&document, PROPERTY, &names, None, &CheckOptions::default()).unwrap();
+    assert_eq!(comparison.probes.len(), settings.len());
+    assert!(comparison.unstarted.is_empty());
+    let mut work = 0;
+    for ((scenario, mask), probe) in settings.into_iter().zip(comparison.probes) {
         let report = check(&document, &scenario, PROPERTY, None).unwrap();
+        assert_eq!(probe.scenario, scenario);
+        let compared = probe.check.result.unwrap();
+        assert_eq!(compared.outcome, report.outcome, "{scenario}");
+        assert_eq!(compared.stats, report.stats, "{scenario}");
+        assert_eq!(probe.check.work, report.stats.work, "{scenario}");
+        work += probe.check.work;
         let sufficient = mask & (WARMUP | INSPECT) == WARMUP | INSPECT;
         assert_eq!(
             report.outcome,
@@ -79,7 +96,8 @@ fn print_shop_fairness_settings_match_exact_checks_and_replay() {
             "{scenario}"
         );
         if !sufficient {
-            let trace = encode_trace(&report).unwrap();
+            let trace = encode_trace(&compared).unwrap();
+            assert_eq!(trace, encode_trace(&report).unwrap(), "{scenario}");
             let replayed = replay(&document, &trace, None).unwrap();
             assert_eq!(replayed.selection, report.selection, "{scenario}");
             assert_eq!(Some(replayed.instance), report.instance, "{scenario}");
@@ -87,6 +105,7 @@ fn print_shop_fairness_settings_match_exact_checks_and_replay() {
             assert_eq!(replayed.lasso, report.lasso, "{scenario}");
         }
     }
+    assert_eq!(comparison.work, work);
 }
 
 const DELIVERY_PROJECTIONS: &str = r"
