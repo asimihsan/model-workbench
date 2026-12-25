@@ -1,0 +1,79 @@
+// A forecast kiosk requests a version the publisher has already committed.
+model WeatherDisplay {
+  enum Revision { BeforeOpening, Morning, Evening }
+  enum Request { Idle, Waiting, Complete }
+  const requireMinimum: Bool
+
+  var published: Revision
+  var replica: Revision
+  var request: Request
+  var minimum: Revision
+  var displayed: Revision
+  // Record which publisher revision existed when the display accepted a reply.
+  var publishedAtAcceptance: Revision
+  var sawStaleBeforeEvening: Bool
+  // Make each poll observable, including repeated polls with the same reply.
+  var pollMark: Bool
+
+  init {
+    published == BeforeOpening and replica == BeforeOpening
+    and request == Idle and minimum == BeforeOpening
+    and displayed == BeforeOpening
+    and publishedAtAcceptance == BeforeOpening
+    and not sawStaleBeforeEvening and not pollMark
+  }
+
+  fn next(revision: Revision): Revision =
+    if revision == BeforeOpening then Morning else Evening
+  fn meetsMinimum(reply: Revision, lowerBound: Revision): Bool =
+    lowerBound == BeforeOpening or reply == lowerBound or reply == Evening
+  fn acceptReply(): Bool =
+    not requireMinimum or meetsMinimum(replica, minimum)
+
+  action publish() when published != Evening {
+    published := next(published)
+  }
+  action advanceReplica() when replica != published {
+    replica := next(replica)
+  }
+  action startRequest() when request == Idle and published != BeforeOpening {
+    // Pin the known committed target for this request.
+    minimum := published
+    request := Waiting
+  }
+  action poll() when request == Waiting {
+    pollMark := not pollMark
+    sawStaleBeforeEvening := sawStaleBeforeEvening or
+      (published == Morning and not meetsMinimum(replica, minimum))
+    request := if acceptReply() then Complete else Waiting
+    displayed := if acceptReply() then replica else displayed
+    publishedAtAcceptance :=
+      if acceptReply() then published else publishedAtAcceptance
+  }
+
+  invariant FreshEnough =
+    request == Complete implies meetsMinimum(displayed, minimum)
+  temporal RequestCompletes =
+    always(request == Waiting implies eventually(request == Complete))
+  predicate RecoveredAtMinimum =
+    request == Complete and sawStaleBeforeEvening and minimum == Morning
+    and displayed == Morning and publishedAtAcceptance == Evening
+
+  scenario TrustAnyReply {
+    bind requireMinimum = false
+  }
+  scenario PollingOnly extends TrustAnyReply {
+    bind requireMinimum = true
+    assume weak_fair(poll())
+  }
+  scenario ReplicaCatchesUp extends PollingOnly {
+    assume weak_fair(advanceReplica())
+  }
+
+  check FreshEnough in TrustAnyReply expect violation
+  check FreshEnough in PollingOnly expect holds
+  check RequestCompletes in PollingOnly expect violation
+  check FreshEnough in ReplicaCatchesUp expect holds
+  check RequestCompletes in ReplicaCatchesUp expect holds
+  find reachable RecoveredAtMinimum in ReplicaCatchesUp expect found
+}

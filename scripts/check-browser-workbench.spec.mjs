@@ -11,7 +11,7 @@ const { test, expect } = require("@playwright/test");
 const root = fileURLToPath(new URL("..", import.meta.url));
 const sourceByteLimit = Number(fs.readFileSync(path.join(root, "source-limit.bytes"), "utf8"));
 const catalog = JSON.parse(fs.readFileSync(path.join(root, "examples/catalog.json"), "utf8")).examples;
-const outcomes = { packages:"holds", rollback:"violation", "fair-lock":"violation", "retry-ack":"holds", "rack-failover":"holds", startup:"instance_found", fencing:"holds", "flexible-paxos":"instance_found", "two-phase-commit":"holds", "workshop-claims":"holds", "durable-inbox":"holds", "print-shop":"found", "photo-submission":"violation", "library-enrollment":"found", "numbered-tickets":"violation", "copied-logbook":"violation", "replacement-binders":"violation", "shortest-queue":"violation", "room-four":"violation" };
+const outcomes = { packages:"holds", rollback:"violation", "fair-lock":"violation", "retry-ack":"holds", "rack-failover":"holds", startup:"instance_found", fencing:"holds", "flexible-paxos":"instance_found", "two-phase-commit":"holds", "workshop-claims":"holds", "durable-inbox":"holds", "print-shop":"found", "photo-submission":"violation", "library-enrollment":"found", "numbered-tickets":"violation", "copied-logbook":"violation", "replacement-binders":"violation", "shortest-queue":"violation", "room-four":"violation", "weather-display":"violation" };
 const source = (id) => fs.readFileSync(path.join(root, catalog.find((entry) => entry.id === id).source), "utf8");
 async function ready(page, route = "/") {
   await page.goto(route);

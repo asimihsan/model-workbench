@@ -138,12 +138,11 @@ change. Use **Replay trace** to verify the trace against the current source.
 
 ## What to try next
 
-After building the CLI, run the following from the checkout. Then change
-into an example directory and follow its commands.
+After building the CLI, add it to your path from the checkout root.
+Then open an example README and follow its working directory instructions.
 
 ```sh
 export PATH="$PWD/target/release:$PATH"
-cd examples/room-four
 ```
 
 | If you want to explore… | Start with |
@@ -151,6 +150,7 @@ cd examples/room-four
 | Recovery after a notification disappears | [Print Shop](examples/print-shop/README.md) |
 | A form that is numbered early and filed late | [Numbered Tickets](examples/numbered-tickets/README.md) |
 | "Nothing new" from a copy that is behind | [Copied Logbook](examples/copied-logbook/README.md) |
+| A forecast reply that is older than a known revision | [Weather Display](examples/weather-display/README.md) |
 | A late old copy that replaces a newer one | [Replacement Binders](examples/replacement-binders/README.md) |
 | A broken server that looks the least busy | [Shortest Queue](examples/shortest-queue/README.md) |
 | A health check that somebody else answers | [Somebody Is in Room 4](examples/room-four/README.md) |

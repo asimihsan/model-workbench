@@ -1442,6 +1442,72 @@
           }
         ]
       }
+    },
+    {
+      "id": "weather-display",
+      "title": "Weather Display",
+      "source": "examples/weather-display/weather_display.model",
+      "scenario": "TrustAnyReply",
+      "property": "FreshEnough",
+      "description": "Keep a request pending until the replica serves its known minimum revision.",
+      "guide": {
+        "purpose": "Separate learning that an update committed from getting a replica reply that includes it.",
+        "state": [
+          "The publisher and replica each have a revision. The display records its request phase, captured minimum, and displayed revision.",
+          "The display records the publisher revision when it accepts a reply. A polling marker makes repeated polls visible in a loop."
+        ],
+        "actions": [
+          "Publish advances the committed forecast. The replica catches up in order.",
+          "Starting a request captures the committed minimum. Polling completes the request only when the selected acceptance rule allows it."
+        ],
+        "assumptions": [
+          "The publisher tells the display which revision committed when the request begins.",
+          "The catch-up scenario assumes weak fairness for polling and replica advance."
+        ],
+        "scenarios": [
+          {
+            "name": "TrustAnyReply",
+            "explanation": "The display completes the request even when a reply predates its known minimum."
+          },
+          {
+            "name": "PollingOnly",
+            "explanation": "The display rejects stale replies and polls fairly. Replica advance can still wait forever."
+          },
+          {
+            "name": "ReplicaCatchesUp",
+            "explanation": "Keep the captured minimum and assume weak fairness for replica advance as well as polling."
+          }
+        ],
+        "properties": [
+          {
+            "name": "FreshEnough",
+            "explanation": "Every completed request displays a revision at or above the minimum it captured."
+          },
+          {
+            "name": "RequestCompletes",
+            "explanation": "Every waiting request eventually completes under the selected assumptions."
+          },
+          {
+            "name": "RecoveredAtMinimum",
+            "explanation": "Find a request that accepts the morning forecast after a stale reply and an evening commit."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed search covers the finite states and assumptions of the selected scenario.",
+          "found": "Compare the displayed revision with the captured minimum. In the recovery witness, also compare it with the publisher revision at acceptance.",
+          "cutoff": "The work limit stopped exploration before a result was established."
+        },
+        "nonclaims": [
+          "The model covers one request and two updates. With fair polling and replica advance, a started request eventually completes. There is no deadline."
+        ],
+        "references": [
+          {
+            "title": "etcd API guarantees",
+            "url": "https://etcd.io/docs/v3.6/learning/api_guarantees/",
+            "context": "Describes ordered revisions and how a read that bypasses consensus can return stale data."
+          }
+        ]
+      }
     }
   ]
 }
