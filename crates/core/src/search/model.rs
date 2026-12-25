@@ -59,7 +59,7 @@ impl Template {
         .check_with(&typing, storage)?;
         let mut context = Context {
             constants: &static_part.sorts,
-            current: &self.variables,
+            current: crate::expression::Current::Slice(&self.variables),
             next: &[],
             bindings: vec![],
             scope: static_part.scope.clone(),

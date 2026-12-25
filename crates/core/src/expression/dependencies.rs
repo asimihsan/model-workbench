@@ -260,7 +260,7 @@ mod tests {
                     .collect();
                 let mut context = Context {
                     constants: &constants,
-                    current: &[],
+                    current: crate::expression::Current::Slice(&[]),
                     next: &[],
                     bindings: vec![],
                     scope: BTreeMap::new(),

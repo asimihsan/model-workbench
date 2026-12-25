@@ -88,7 +88,7 @@ fn run(
     let meter = Meter::new(limit);
     let mut cx = Context {
         constants: &slots,
-        current: &slots,
+        current: crate::expression::Current::Slice(&slots),
         next: &slots,
         bindings: vec![],
         scope: Default::default(),

@@ -23,7 +23,7 @@ fn production_nonliteral_forwarding_avoids_registry_borrows_for_every_value_shap
     let expression = Expr::Read(Read::Constant(0));
     let cx = Context {
         constants: &[],
-        current: &[],
+        current: crate::expression::Current::Slice(&[]),
         next: &[],
         bindings: vec![],
         scope: Default::default(),
@@ -85,7 +85,7 @@ proptest! {
             let constants = [input.clone()];
             let sorts = [map_sort()];
             let mut cx = Context {
-                constants: &constants, current: &[], next: &[], bindings: vec![], scope: Default::default(),
+                constants: &constants, current: crate::expression::Current::Slice(&[]), next: &[], bindings: vec![], scope: Default::default(),
                 meter: Some(&meter), typing: None, storage: Some(&storage), runtime: storage.runtime_types(&sorts, &[], &[]),
             };
             (expression.eval(&mut cx), meter.work())

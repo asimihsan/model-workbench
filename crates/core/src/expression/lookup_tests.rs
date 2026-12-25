@@ -46,7 +46,7 @@ fn borrowed_lookup_preserves_eager_errors_work_and_every_cutoff() {
                         let slots = [value.clone()];
                         let mut cx = Context {
                             constants: &slots,
-                            current: &slots,
+                            current: crate::expression::Current::Slice(&slots),
                             next: &slots,
                             bindings: slots.to_vec(),
                             scope: BTreeMap::new(),

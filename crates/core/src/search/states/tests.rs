@@ -153,9 +153,14 @@ fn agrees_with_plain_maps<S: BuildHasher + Default>(
     for (state, expected) in states.iter().zip(&order) {
         prop_assert_eq!(&format!("{state:?}"), expected);
     }
-    let mut cursor = states.cursor();
     for index in visited {
-        prop_assert_eq!(&format!("{:?}", cursor.move_to(index)), &order[index]);
+        let state = states.get(index);
+        let view = states.view(index);
+        for (slot, value) in state.iter().enumerate() {
+            prop_assert_eq!(view.get(slot), Some(value));
+        }
+        prop_assert_eq!(view.get(state.len()), None);
+        prop_assert_eq!(view.is_empty(), state.is_empty());
     }
     Ok(())
 }

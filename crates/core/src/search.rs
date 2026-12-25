@@ -272,7 +272,7 @@ impl CheckedTemplate {
         let typing = StaticTypeBudget::new();
         let mut context = Context {
             constants: &self.static_part.sorts,
-            current: &self.variables,
+            current: crate::expression::Current::Slice(&self.variables),
             next: &[],
             bindings: vec![],
             scope: self.scope.clone(),
@@ -306,6 +306,21 @@ impl Bound<'_> {
     fn context<'a>(
         &'a self,
         current: &'a [Value],
+        next: &'a [Value],
+        bindings: &[Value],
+        meter: Option<&'a Meter>,
+    ) -> Context<'a, Value> {
+        self.context_with_current(
+            crate::expression::Current::Slice(current),
+            next,
+            bindings,
+            meter,
+        )
+    }
+
+    fn context_with_current<'a>(
+        &'a self,
+        current: crate::expression::Current<'a, Value>,
         next: &'a [Value],
         bindings: &[Value],
         meter: Option<&'a Meter>,

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 pub(crate) mod dependencies;
@@ -89,9 +90,42 @@ impl From<DomainError> for Diagnostic {
     }
 }
 
+/// Current-state reads from either a flat input or the search's value pool.
+pub(crate) enum Current<'a, T> {
+    Slice(&'a [T]),
+    Interned { ids: &'a [u32], values: &'a [Rc<T>] },
+}
+
+impl<T> Copy for Current<'_, T> {}
+
+impl<T> Clone for Current<'_, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Current<'_, T> {
+    pub(crate) fn get(&self, index: usize) -> Option<&T> {
+        match self {
+            Self::Slice(values) => values.get(index),
+            Self::Interned { ids, values } => {
+                let id = usize::try_from(*ids.get(index)?).ok()?;
+                values.get(id).map(Rc::as_ref)
+            }
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        match self {
+            Self::Slice(values) => values.is_empty(),
+            Self::Interned { ids, .. } => ids.is_empty(),
+        }
+    }
+}
+
 pub(crate) struct Context<'a, T> {
     pub constants: &'a [T],
-    pub current: &'a [T],
+    pub current: Current<'a, T>,
     pub next: &'a [T],
     pub bindings: Vec<T>,
     pub scope: BTreeMap<Arc<str>, usize>,
@@ -118,13 +152,13 @@ impl<T> Context<'_, T> {
     }
 
     fn read(&self, read: Read) -> Result<&T, Diagnostic> {
-        let (values, index) = match read {
-            Read::Constant(i) => (self.constants, i),
-            Read::Current(i) => (self.current, i),
-            Read::Next(i) => (self.next, i),
-            Read::Binding(i) => (self.bindings.as_slice(), i),
-        };
-        values.get(index).ok_or(Diagnostic::InvalidRead)
+        match read {
+            Read::Constant(index) => self.constants.get(index),
+            Read::Current(index) => self.current.get(index),
+            Read::Next(index) => self.next.get(index),
+            Read::Binding(index) => self.bindings.get(index),
+        }
+        .ok_or(Diagnostic::InvalidRead)
     }
 
     fn with_binding<R>(&mut self, value: T, f: impl FnOnce(&mut Self) -> R) -> R {

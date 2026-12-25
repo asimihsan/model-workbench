@@ -120,36 +120,12 @@ impl<S: BuildHasher + Default> States<S> {
         (0..self.len()).map(|index| self.get(index))
     }
 
-    pub fn cursor(&self) -> Cursor<'_, S> {
-        Cursor {
-            states: self,
-            current: None,
+    /// Borrow a packed row for evaluation while the discovered states are immutable.
+    pub fn view(&self, index: usize) -> crate::expression::Current<'_, Value> {
+        crate::expression::Current::Interned {
+            ids: &self.rows.items[index],
+            values: &self.values.items,
         }
-    }
-}
-
-/// Reads one state at a time. Moving to another state copies only the values
-/// that differ, so it suits a pass over many states.
-pub(super) struct Cursor<'a, S = RandomState> {
-    states: &'a States<S>,
-    current: Option<(usize, State)>,
-}
-
-impl<S: BuildHasher + Default> Cursor<'_, S> {
-    pub fn move_to(&mut self, index: usize) -> &State {
-        let states = self.states;
-        let (at, state) = self
-            .current
-            .get_or_insert_with(|| (index, states.get(index)));
-        let held = states.rows.items[*at].iter();
-        let wanted = states.rows.items[index].iter();
-        for (value, (held, &wanted)) in state.iter_mut().zip(held.zip(wanted)) {
-            if *held != wanted {
-                *value = Value::clone(&states.values.items[wanted as usize]);
-            }
-        }
-        *at = index;
-        state
     }
 }
 

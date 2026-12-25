@@ -115,7 +115,7 @@ fn execute(
     let sorts = [declared.clone()];
     let mut cx = Context {
         constants: &slots,
-        current: &slots,
+        current: crate::expression::Current::Slice(&slots),
         next: &slots,
         bindings: slots.to_vec(),
         scope: Default::default(),
@@ -344,7 +344,7 @@ fn borrowed_field_retains_unmanaged_context_behavior() {
                     let slots = [input.clone()];
                     let mut cx = Context {
                         constants: &slots,
-                        current: &slots,
+                        current: crate::expression::Current::Slice(&slots),
                         next: &slots,
                         bindings: slots.to_vec(),
                         scope: Default::default(),
