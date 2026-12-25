@@ -1,4 +1,5 @@
 mod args;
+mod fairness;
 mod files;
 mod render;
 
@@ -198,6 +199,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             .map_err(output_error)?;
             Ok(tally.code())
         }
+        Command::Fairness(request) => fairness::run(&mut out, request),
         Command::Replay {
             model,
             trace,

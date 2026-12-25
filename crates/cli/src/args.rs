@@ -7,6 +7,7 @@ use model_workbench::{
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N]\n\
+     model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N]\n\
      model-workbench replay MODEL TRACE [--work-limit N]\n\
      Check also accepts --execution auto|enumerate\n\
      --all runs every declared query in source order and judges each against its `expect` clause\n\
@@ -35,6 +36,7 @@ pub(crate) enum Command {
         options: CheckOptions,
         trace_dir: Option<PathBuf>,
     },
+    Fairness(crate::fairness::Request),
     Replay {
         model: PathBuf,
         trace: PathBuf,
@@ -61,10 +63,13 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         return Ok(Command::Help);
     }
     let command = match command.as_deref().and_then(|command| command.to_str()) {
-        Some(command @ ("check" | "replay")) => command,
+        Some(command @ ("check" | "replay" | "fairness")) => command,
         _ => return Err(input(USAGE)),
     };
     let model = required(&mut args, "MODEL")?.into();
+    if command == "fairness" {
+        return parse_fairness(model, args).map(Command::Fairness);
+    }
     let replay_trace = if command == "replay" {
         Some(required(&mut args, "TRACE")?)
     } else {
@@ -240,6 +245,55 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             diagram,
         })
     }
+}
+
+fn parse_fairness(
+    model: PathBuf,
+    mut args: impl Iterator<Item = OsString>,
+) -> Result<crate::fairness::Request, Diagnostic> {
+    let mut property = None;
+    let mut scenarios = Vec::new();
+    let mut instance = None;
+    let mut trace_dir = None;
+    let mut work_limit = None;
+    while let Some(flag) = args.next() {
+        match flag.to_str() {
+            Some("--property") if property.is_none() => {
+                property = Some(text(&mut args, "--property")?);
+            }
+            Some("--scenario") => {
+                if scenarios.len() == model_workbench::FAIRNESS_PROBE_LIMIT {
+                    return Err(input("too many fairness scenarios"));
+                }
+                scenarios.push(text(&mut args, "--scenario")?);
+            }
+            Some("--instance") if instance.is_none() => {
+                instance = Some(required(&mut args, "--instance")?.into());
+            }
+            Some("--trace-dir") if trace_dir.is_none() => {
+                trace_dir = Some(required(&mut args, "--trace-dir")?.into());
+            }
+            Some("--work-limit") if work_limit.is_none() => {
+                work_limit = Some(
+                    text(&mut args, "--work-limit")?
+                        .parse()
+                        .map_err(|_| input("--work-limit requires an unsigned integer"))?,
+                );
+            }
+            _ => return Err(input(format!("unexpected or repeated argument {flag:?}"))),
+        }
+    }
+    if scenarios.is_empty() {
+        return Err(input("fairness requires at least one --scenario"));
+    }
+    Ok(crate::fairness::Request {
+        model,
+        property: property.ok_or_else(|| input("missing --property"))?,
+        scenarios,
+        instance,
+        trace_dir,
+        work_limit,
+    })
 }
 
 /// Parse `ACTION=FROM:TO`.
