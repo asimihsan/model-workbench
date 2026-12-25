@@ -1,0 +1,108 @@
+name: Private Workbench safety orbit study
+on:
+  push:
+    branches: [main, validation/w18b-qualified]
+permissions:
+  contents: read
+jobs:
+  study:
+    if: github.repository == 'asim/model-workbench-clean' && github.event.repository.private == true && github.event.repository.fork == false
+    runs-on: [self-hosted, linux, arm64, ec2-spot, docker]
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [native, browser]
+    env:
+      MISE_NO_HOOKS: "1"
+      MISE_AUTO_INSTALL: "false"
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact source and install pinned Mise
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash scripts/forgejo/install-mise.sh
+      - name: Install locked Rust
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise install --locked rust
+      - name: Fetch locked dependencies
+        env:
+          CARGO_GIT_READ_TOKEN: ${{ secrets.CARGO_GIT_READ_TOKEN }}
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise exec -- bash scripts/forgejo/fetch-dependencies.sh
+      - name: Check and profile labeled and reduced native execution
+        if: matrix.lane == 'native'
+        id: native
+        env:
+          CARGO_NET_OFFLINE: "true"
+          CARGO_PROFILE_RELEASE_DEBUG: "1"
+          PROPTEST_RNG_SEED: "901811"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          test "$(uname -m)" = aarch64
+          mise exec -- cargo clippy --locked --offline -p model-workbench-core -p model-workbench \
+            --all-targets --features safety-orbit-study -- -D warnings
+          mise exec -- cargo test --locked --offline --release -p model-workbench-core \
+            --features safety-orbit-study search::safety_orbits::tests:: -- --nocapture
+          mise exec -- cargo test --locked --offline --release -p model-workbench \
+            --features safety-orbit-study --test two_phase_commit -- --nocapture
+          binary=$(mise exec -- cargo test --locked --offline --release -p model-workbench \
+            --features safety-orbit-study --test two_phase_commit --no-run --message-format=json |
+            jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "two_phase_commit" and .profile.test and .executable != null) | .executable] | if length == 1 then .[0] else error("ambiguous test binary") end')
+          binary=$(realpath "$binary")
+          digest=$(sha256sum "$binary" | cut -d ' ' -f1)
+          printf 'WORKBENCH_W18_QUOTIENT_BUILD sha=%s run=%s attempt=%s binary_sha256=%s\n' \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$digest"
+          out=$(mktemp -d "$RUNNER_TEMP/workbench-w18-native.XXXXXXXX")
+          /usr/bin/python3 -I scripts/forgejo/workbench-orbit-shadow.py "$binary" "$out" --quotient
+          (cd "$out" && sha256sum -- ./* > SHA256SUMS)
+          test "$(du -sk "$out" | cut -f1)" -le 65536
+          git diff --exit-code HEAD -- Cargo.lock
+          printf 'directory=%s/\n' "$out" >> "$GITHUB_OUTPUT"
+      - name: Retain native measurements
+        if: matrix.lane == 'native'
+        uses: actions/upload-artifact@v3
+        with:
+          name: workbench-w18-native-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.native.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Prepare actual browser runtime
+        if: matrix.lane == 'browser'
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          mise install --locked node bun github:wasm-bindgen/wasm-bindgen
+          mise exec -- rustup target add --toolchain 1.100.1 wasm32-unknown-unknown
+          mise run web:setup
+          (cd crates/web/bridge && mise exec -- bunx playwright install chromium webkit)
+      - name: Compare labeled and reduced checks in Chromium and WebKit
+        id: browser
+        if: matrix.lane == 'browser'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          dist=$(mktemp -d "$RUNNER_TEMP/workbench-w18-wasm.XXXXXXXX")
+          out=$(mktemp -d "$RUNNER_TEMP/workbench-w18-browser.XXXXXXXX")
+          mise exec -- cargo build --locked --offline --release --target wasm32-unknown-unknown \
+            -p model-workbench-wasm --features safety-orbit-study
+          mise exec -- wasm-bindgen --target web --out-name orbit_engine --out-dir "$dist" \
+            "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/model_workbench_wasm.wasm"
+          mise exec -- node scripts/check-safety-orbit-study.mjs "$dist" > "$out/browser.json"
+          sha256sum "$out/browser.json"
+          git diff --exit-code HEAD -- Cargo.lock
+          printf 'directory=%s/\n' "$out" >> "$GITHUB_OUTPUT"
+      - name: Retain browser measurements
+        if: matrix.lane == 'browser'
+        uses: actions/upload-artifact@v3
+        with:
+          name: workbench-w18-browser-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.browser.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14

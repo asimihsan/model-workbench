@@ -1,6 +1,12 @@
 //! JavaScript adapter for the portable Workbench JSON API.
 use wasm_bindgen::prelude::*;
 
+#[cfg(feature = "safety-orbit-study")]
+mod safety_orbit_study;
+
+#[cfg(feature = "safety-orbit-study")]
+pub use safety_orbit_study::check_safety_study;
+
 #[wasm_bindgen]
 pub fn execute(request: &str) -> String {
     model_workbench::wire::execute_json(request)

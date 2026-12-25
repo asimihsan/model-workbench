@@ -9,8 +9,12 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+safety-orbit-study = ["model-workbench/safety-orbit-study", "dep:serde_json"]
+
 [dependencies]
 model-workbench = { path = "../workbench" }
+serde_json = { version = "1", optional = true }
 wasm-bindgen = "=0.2.130"
 
 [dev-dependencies]

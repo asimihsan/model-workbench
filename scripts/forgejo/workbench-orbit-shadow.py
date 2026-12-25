@@ -25,11 +25,12 @@ CALLGRIND_OPTIONS = (
 )
 
 
-def sample(binary, command, mode, output):
+def sample(binary, command, mode, output, quotient):
+    args, prefix = workload_args(quotient)
     env = {"HOME": str(output), "PATH": "/usr/bin:/bin", "LC_ALL": "C", "DEBUGINFOD_URLS": ""}
     env["WORKBENCH_W18_MODE"] = mode
     with subprocess.Popen(
-        [*command, str(binary), *ARGS],
+        [*command, str(binary), *args],
         cwd=output,
         env=env,
         stdout=subprocess.PIPE,
@@ -48,13 +49,25 @@ def sample(binary, command, mode, output):
             )
         pid = child.pid
     prefixes = [
-        line.split("W18_SHADOW ", 1)[1]
+        line.split(prefix, 1)[1]
         for line in stdout.decode().splitlines()
-        if "W18_SHADOW " in line
+        if prefix in line
     ]
     if len(prefixes) != 1:
         raise ValueError(f"missing or ambiguous profile record in {mode}")
     record = json.loads(prefixes[0])
+    if quotient:
+        states = {"labeled": 1568, "reduced": 166}[mode]
+        if (
+            record["mode"] != mode
+            or record["participants"] != 4
+            or record["repeats"] != 8
+            or record["outcome"] != "holds"
+            or record["states"] != states
+            or record["structural_work"] + record["transition_work"] != record["work"]
+        ):
+            raise ValueError(f"unexpected quotient workload in {mode}")
+        return record, pid
     if record["mode"] != mode or record["participants"] != 6:
         raise ValueError(f"unexpected workload in {mode}")
     if mode == "engine":
@@ -69,7 +82,17 @@ def sample(binary, command, mode, output):
     return record, pid
 
 
-def measure(binary, mode, output):
+def workload_args(quotient):
+    if quotient:
+        return (
+            ("--exact", "safety_orbits::native_safety_orbit_profile", "--ignored", "--nocapture"),
+            "W18_QUOTIENT ",
+        )
+    return ARGS, "W18_SHADOW "
+
+
+def measure(binary, mode, output, quotient):
+    args, _ = workload_args(quotient)
     samples = []
     expected = None
     time_file = output / "time.tsv"
@@ -79,6 +102,7 @@ def measure(binary, mode, output):
             ["/usr/bin/time", "-f", "%U\t%S\t%e\t%M", "-o", str(time_file)],
             mode,
             output,
+            quotient,
         )
         if expected is not None and expected != record:
             raise ValueError("native comparison output changed between samples")
@@ -102,21 +126,21 @@ def measure(binary, mode, output):
             f"--{tool}-out-file={path}",
             *opts,
         ]
-        record, pids[tool] = sample(binary, command, mode, output)
+        record, pids[tool] = sample(binary, command, mode, output, quotient)
         if record != expected:
             raise ValueError("profile comparison output differs from native")
         raw = bounded(path, 16 * 1024 * 1024)
         if tool == "callgrind":
-            total, own = profile_counts(raw, binary, ARGS, pids[tool])
+            total, own = profile_counts(raw, binary, args, pids[tool])
             profiles.update(instructions=total, binary_instructions=sum(own.values()))
         else:
-            profiles["heap"] = heap_counts(raw, " ".join((str(binary), *ARGS)), pids[tool])
+            profiles["heap"] = heap_counts(raw, " ".join((str(binary), *args)), pids[tool])
         path.with_suffix(path.suffix + ".gz").write_bytes(gzip.compress(raw, mtime=0))
         path.unlink()
     return {"workload": expected, "native": samples, "pids": pids, **profiles}
 
 
-def main(binary, output):
+def main(binary, output, quotient):
     with binary.open("rb") as source:
         binary_sha = hashlib.file_digest(source, "sha256").hexdigest()
     receipt = {
@@ -128,19 +152,26 @@ def main(binary, output):
         "binary_sha256": binary_sha,
         "models": {},
     }
-    for mode in MODES:
-        receipt["models"][mode] = measure(binary, mode, output)
-    labeled = receipt["models"]["oracle"]["workload"]
-    for mode in ("engine", "shadow"):
-        actual = receipt["models"][mode]["workload"]
-        if actual["outcome"] == "holds" and any(
-            actual[k] != labeled[k] for k in ("states", "named_edges")
-        ):
-            raise ValueError(f"{mode} changed the labeled counts")
+    for mode in ("labeled", "reduced") if quotient else MODES:
+        receipt["models"][mode] = measure(binary, mode, output, quotient)
+    if quotient:
+        labeled, reduced = (receipt["models"][mode] for mode in ("labeled", "reduced"))
+        receipt["qualification"] = {
+            "instructions": 100 * reduced["instructions"] <= 85 * labeled["instructions"],
+            "peak_heap": 100 * reduced["heap"]["peak_live_bytes"] <= 110 * labeled["heap"]["peak_live_bytes"],
+        }
+    else:
+        labeled = receipt["models"]["oracle"]["workload"]
+        for mode in ("engine", "shadow"):
+            actual = receipt["models"][mode]["workload"]
+            if actual["outcome"] == "holds" and any(
+                actual[k] != labeled[k] for k in ("states", "named_edges")
+            ):
+                raise ValueError(f"{mode} changed the labeled counts")
     payload = (json.dumps(receipt, indent=2, sort_keys=True) + "\n").encode()
     (output / "comparison.json").write_bytes(payload)
     print(f"WORKBENCH_W18_SHADOW_PROFILE {hashlib.sha256(payload).hexdigest()}")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
+    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3:] == ["--quotient"])

@@ -109,10 +109,10 @@ pub(crate) fn observe_selection(
             instance,
             options,
             &meter,
-            Some(Observation {
+            Some(Observation::Temporal(TemporalObservation {
                 trigger_coverage: &mut trigger_coverage,
                 graph_reuse,
-            }),
+            })),
         )
     });
     ObservedCheck {
@@ -120,6 +120,56 @@ pub(crate) fn observe_selection(
         trigger_coverage,
         work: meter.work(),
     }
+}
+
+/// Check a safety invariant using the experimental anonymous-participant quotient.
+/// Representative and labeled executions report their own state and edge counts.
+#[cfg(feature = "safety-orbit-study")]
+pub fn check_safety_orbits(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    participant: &str,
+    work_limit: Option<u64>,
+) -> Result<CheckReport, Diagnostic> {
+    let options = crate::CheckOptions {
+        work_limit,
+        ..Default::default()
+    };
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, options.storage)?;
+    if !matches!(
+        &selected.plan,
+        SelectedQuery::Behavior {
+            query: core::Query::Invariant(_),
+            ..
+        }
+    ) || !selected.atoms.get(participant).is_some_and(|names| {
+        names
+            .iter()
+            .enumerate()
+            .all(|(i, name)| name == &format!("@{participant}#{i}"))
+    }) {
+        return Err(unsupported_orbits());
+    }
+    let selection = report::selection(&selected, scenario, property);
+    run_selected(
+        document,
+        selected,
+        selection,
+        None,
+        &options,
+        &check_meter(&options),
+        Some(Observation::SafetyOrbits(participant)),
+    )
+}
+
+#[cfg(feature = "safety-orbit-study")]
+fn unsupported_orbits() -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticKind::Unsupported,
+        "participant symmetry requires a fixed safety check over a certified anonymous sort",
+    )
 }
 
 fn check_meter(options: &crate::CheckOptions) -> core::Meter {
@@ -160,7 +210,13 @@ fn run(
     )
 }
 
-struct Observation<'a> {
+enum Observation<'a> {
+    Temporal(TemporalObservation<'a>),
+    #[cfg(feature = "safety-orbit-study")]
+    SafetyOrbits(&'a str),
+}
+
+struct TemporalObservation<'a> {
     trigger_coverage: &'a mut TriggerCoverage,
     graph_reuse: Option<&'a mut crate::comparison::GraphReuse>,
 }
@@ -175,7 +231,7 @@ fn run_selected(
     mut observation: Option<Observation<'_>>,
 ) -> Result<CheckReport, Diagnostic> {
     if !matches!(&selected.plan, SelectedQuery::Temporal { .. })
-        && let Some(observation) = observation.as_mut()
+        && let Some(Observation::Temporal(observation)) = observation.as_mut()
     {
         *observation.trigger_coverage = TriggerCoverage::NotApplicable;
     }
@@ -276,10 +332,17 @@ fn run_selected(
             (checked.instances, constants)
         }
         SelectedQuery::Behavior { model, query } => {
-            let checked = if let Some(values) = pinned.as_deref() {
-                model.run_pinned(query, values, meter)
-            } else {
-                model.run(query, meter)
+            let checked = match (observation, pinned.as_deref()) {
+                #[cfg(feature = "safety-orbit-study")]
+                (Some(Observation::SafetyOrbits(participant)), None) => {
+                    let checked = model
+                        .run_safety_orbits(query, participant, meter)
+                        .map_err(|_| unsupported_orbits())?;
+                    report.coverage = crate::Coverage::Representatives;
+                    checked
+                }
+                (_, Some(values)) => model.run_pinned(query, values, meter),
+                _ => model.run(query, meter),
             };
             let (outcome, witness) = match checked.verdict {
                 core::Verdict::Found(witness) => (Outcome::Found, Some(witness)),
@@ -310,7 +373,7 @@ fn run_selected(
             query,
             response_binders,
         } => {
-            let checked = if let Some(observation) = observation {
+            let checked = if let Some(Observation::Temporal(observation)) = observation {
                 let (checked, scans) = match observation.graph_reuse {
                     Some(reuse) => reuse.session(model, &selected.constants).check(
                         query,

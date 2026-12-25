@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+safety-orbit-study = ["model-workbench-core/safety-orbit-study"]
 instrumentation = ["model-workbench-core/instrumentation"]
 
 [dependencies]

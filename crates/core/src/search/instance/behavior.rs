@@ -22,14 +22,61 @@ impl CheckedTemplate {
     }
 
     pub fn run(&self, query: &Query, meter: &Meter) -> InstanceReport {
-        self.run_with(query, None, meter)
+        self.run_with(query, None, meter, |bound, run| bound.search(query, run))
     }
 
     pub fn run_pinned(&self, query: &Query, constants: &[Value], meter: &Meter) -> InstanceReport {
-        self.run_with(query, Some(constants), meter)
+        self.run_with(query, Some(constants), meter, |bound, run| {
+            bound.search(query, run)
+        })
     }
 
-    fn run_with(&self, query: &Query, pinned: Option<&[Value]>, meter: &Meter) -> InstanceReport {
+    /// Check a fixed safety instance with a certified participant quotient.
+    #[cfg(feature = "safety-orbit-study")]
+    pub fn run_safety_orbits(
+        &self,
+        query: &Query,
+        participant: &str,
+        meter: &Meter,
+    ) -> Result<InstanceReport, Diagnostic> {
+        use super::super::safety_orbits::{Plan, certify_expr};
+
+        let plan = match (|| {
+            let plan = Plan::certify(self, query, participant, meter)?;
+            for fact in &self.static_part.facts {
+                certify_expr(fact, participant, meter, 0)?;
+            }
+            Ok(plan)
+        })() {
+            Ok(plan) => plan,
+            Err(Diagnostic::WorkLimit) => {
+                return Ok(InstanceReport {
+                    verdict: Verdict::Cutoff,
+                    stats: Stats {
+                        work: meter.work(),
+                        ..Stats::default()
+                    },
+                    constants: None,
+                    instances: InstanceStats {
+                        structural_work: meter.work(),
+                        ..InstanceStats::default()
+                    },
+                });
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(self.run_with(query, None, meter, |bound, run| {
+            bound.search_with(query, run, plan.membership())
+        }))
+    }
+
+    fn run_with(
+        &self,
+        query: &Query,
+        pinned: Option<&[Value]>,
+        meter: &Meter,
+        mut search: impl FnMut(&super::super::Bound<'_>, &mut Run<'_>) -> Result<Verdict, Verdict>,
+    ) -> InstanceReport {
         let storage = std::rc::Rc::new(crate::expression::StorageContext::new(self.storage_mode()));
         let mut instances = InstanceStats::default();
         let mut stats = Stats::default();
@@ -51,9 +98,7 @@ impl CheckedTemplate {
                     let before = meter.work();
                     let mut run = Run::new(meter);
                     let bound = self.bind_with_storage(constants, std::rc::Rc::clone(&storage));
-                    let verdict = bound
-                        .search(query, &mut run)
-                        .unwrap_or_else(|verdict| verdict);
+                    let verdict = search(&bound, &mut run).unwrap_or_else(|verdict| verdict);
                     instances.transition_work = instances
                         .transition_work
                         .saturating_add(meter.work() - before);

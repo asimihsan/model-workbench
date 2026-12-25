@@ -31,6 +31,8 @@ pub use fairness_minimality::{
     FAIRNESS_AXIS_LIMIT, FairnessMinimality, FairnessMinimalityReport, FairnessSetting,
     compare_fairness_minimality,
 };
+#[cfg(feature = "safety-orbit-study")]
+pub use queries::check_safety_orbits;
 pub use queries::{
     check, check_instance, check_instance_with_options, check_with_options,
     check_with_trigger_coverage,

@@ -3,6 +3,8 @@ mod exhaustion;
 mod instance;
 mod model;
 mod replay;
+#[cfg(feature = "safety-orbit-study")]
+mod safety_orbits;
 mod seeds;
 mod states;
 mod temporal;
@@ -531,11 +533,23 @@ impl Bound<'_> {
     }
 
     fn search(&self, query: &Query, run: &mut Run<'_>) -> Result<Verdict, Verdict> {
+        self.search_with(query, run, |_, _| Ok(true))
+    }
+
+    fn search_with(
+        &self,
+        query: &Query,
+        run: &mut Run<'_>,
+        mut admit: impl FnMut(&State, &Meter) -> Result<bool, Diagnostic>,
+    ) -> Result<Verdict, Verdict> {
         let (Query::Invariant(expr) | Query::Reachable(expr)) = query;
         let invariant = matches!(query, Query::Invariant(_));
         let seed = self
             .visit_initial(run.meter, |state| {
                 run.initialized = true;
+                if !admit(&state, run.meter)? {
+                    return Ok(ControlFlow::Continue(()));
+                }
                 let found = expr.predicate(&mut self.context(&state, &[], &[], Some(run.meter)))?
                     != invariant;
                 let row = run.states.row(&state)?;
@@ -563,6 +577,9 @@ impl Bound<'_> {
             let state = run.states.get(index);
             let result = self
                 .visit_named(&state, run, |run, edge| {
+                    if !admit(&edge.target, run.meter)? {
+                        return Ok(ControlFlow::Continue(()));
+                    }
                     let row = run.states.row(&edge.target)?;
                     if run.states.contains(&row) {
                         return Ok(ControlFlow::Continue(()));

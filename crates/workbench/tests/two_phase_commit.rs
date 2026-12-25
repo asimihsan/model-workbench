@@ -455,3 +455,164 @@ fn six_participant_shadow_profile() {
     });
     println!("W18_SHADOW {receipt}");
 }
+
+#[cfg(feature = "safety-orbit-study")]
+mod safety_orbits {
+    use super::*;
+    use model_workbench::{Coverage, DiagnosticKind, check_safety_orbits};
+
+    #[test]
+    fn representatives_preserve_outcomes_and_concrete_shortest_violation() {
+        for n in 2..=4 {
+            let source = MODEL.replace("exactly 2", &format!("exactly {n}"));
+            let doc = prepare(&source).unwrap();
+            for (scenario, broken) in [("Safe", false), ("Broken", true)] {
+                let (states, _) = oracle::graph(initial(n), |s| successors(s, broken));
+                let expected_orbits: std::collections::BTreeSet<_> =
+                    states.keys().map(key).collect();
+                let full = check_safety_orbits(&doc, scenario, "Defined", "RM", None).unwrap();
+                assert_eq!(full.coverage, Coverage::Representatives);
+                assert_eq!(full.outcome, Outcome::Holds);
+                assert_eq!(full.stats.states, expected_orbits.len() as u64);
+
+                let report = check_safety_orbits(&doc, scenario, "Consistent", "RM", None).unwrap();
+                let ordinary = check(&doc, scenario, "Consistent", None).unwrap();
+                assert_eq!(report.outcome, ordinary.outcome);
+                let shortest = states
+                    .iter()
+                    .filter(|(s, _)| violates(s))
+                    .map(|(_, d)| *d)
+                    .min();
+                assert_eq!(
+                    report.witness.as_ref().map(|witness| witness.steps.len()),
+                    shortest
+                );
+                if let Some(witness) = &report.witness {
+                    assert_eq!(
+                        replay(&doc, &encode_trace(&report).unwrap(), None)
+                            .unwrap()
+                            .witness,
+                        *witness
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cutoffs_are_explicit_before_certification_and_during_traversal() {
+        let doc = prepare(MODEL).unwrap();
+        let whole = check_safety_orbits(&doc, "Safe", "Defined", "RM", None).unwrap();
+        for limit in [0, whole.stats.work / 2, whole.stats.work - 1] {
+            let partial = check_safety_orbits(&doc, "Safe", "Defined", "RM", Some(limit)).unwrap();
+            assert_eq!(partial.outcome, Outcome::Cutoff);
+            assert!(partial.stats.work <= limit);
+            assert!(partial.witness.is_none());
+        }
+        let exact =
+            check_safety_orbits(&doc, "Safe", "Defined", "RM", Some(whole.stats.work)).unwrap();
+        assert_eq!(exact.stats, whole.stats);
+        assert_eq!(exact.outcome, Outcome::Holds);
+    }
+
+    #[test]
+    fn named_non_invariant_and_unfixed_queries_are_rejected() {
+        let named = prepare(&MODEL.replace("exactly 2", "{first, second}")).unwrap();
+        assert_eq!(
+            check_safety_orbits(&named, "Safe", "Consistent", "RM", None)
+                .unwrap_err()
+                .kind,
+            DiagnosticKind::Unsupported
+        );
+        let fixed = prepare(MODEL).unwrap();
+        assert_eq!(
+            check_safety_orbits(&fixed, "Safe", "AllCommitted", "RM", None)
+                .unwrap_err()
+                .kind,
+            DiagnosticKind::Unsupported
+        );
+        let unfixed = prepare(&MODEL.replace(" bind unsafeTimeout = false", "")).unwrap();
+        assert_eq!(
+            check_safety_orbits(&unfixed, "Safe", "Consistent", "RM", None)
+                .unwrap_err()
+                .kind,
+            DiagnosticKind::Unsupported
+        );
+    }
+
+    #[test]
+    fn rejects_oversized_intermediates_even_when_one_permutation_skips_them() {
+        let source = r#"
+model Oversized {
+  sig P
+  sig Big
+  var s: Set<P>
+  init { (any p in P: p in s) and (any p in P: not (p in s)) }
+  invariant Checked =
+    any p in P: (p in s) or (
+      (map i in Big: (map j in Big: (map k in Big: true))) ==
+      (map i in Big: (map j in Big: (map k in Big: true)))
+    )
+  scenario S { scope P = exactly 2 scope Big = exactly 16 }
+  check Checked in S
+}
+"#;
+        let doc = prepare(source).unwrap();
+        let labeled = check(&doc, "S", "Checked", Some(1_000_000)).unwrap_err();
+        assert_eq!(labeled.kind, DiagnosticKind::Cutoff);
+        assert!(
+            labeled.message.contains("MaterializationLimit"),
+            "{labeled:?}"
+        );
+        let orbit = check_safety_orbits(&doc, "S", "Checked", "P", None).unwrap_err();
+        assert_eq!(orbit.kind, DiagnosticKind::Unsupported);
+    }
+
+    #[test]
+    fn anonymous_fair_lock_safety_also_preserves_the_invariant() {
+        let source = include_str!("../../../examples/fair-lock/fair_lock.model")
+            .replace("{alice, bob}", "exactly 4");
+        let doc = prepare(&source).unwrap();
+        let labeled = check(&doc, "Weak", "MutualExclusion", None).unwrap();
+        let reduced = check_safety_orbits(&doc, "Weak", "MutualExclusion", "Client", None).unwrap();
+        assert_eq!(labeled.outcome, Outcome::Holds);
+        assert_eq!(labeled.outcome, reduced.outcome);
+        assert_eq!((labeled.stats.states, reduced.stats.states), (48, 9));
+    }
+
+    #[test]
+    #[ignore = "dedicated native safety-orbit paired profile"]
+    fn native_safety_orbit_profile() {
+        let mode = std::env::var("WORKBENCH_W18_MODE").unwrap();
+        let source = MODEL.replace("exactly 2", "exactly 4");
+        let repeats = 8;
+        let mut last = None;
+        for _ in 0..repeats {
+            let doc = prepare(&source).unwrap();
+            let report = match mode.as_str() {
+                "labeled" => check(&doc, "Safe", "Consistent", None).unwrap(),
+                "reduced" => check_safety_orbits(&doc, "Safe", "Consistent", "RM", None).unwrap(),
+                _ => panic!("unexpected safety profile arm"),
+            };
+            assert_eq!(report.outcome, Outcome::Holds);
+            assert_eq!(
+                report.stats.states,
+                if mode == "labeled" { 1568 } else { 166 }
+            );
+            if let Some(previous) = last {
+                assert_eq!(previous, report.stats);
+            }
+            last = Some(report.stats);
+        }
+        let stats = last.unwrap();
+        println!(
+            "W18_QUOTIENT {}",
+            serde_json::json!({
+                "mode": mode, "participants": 4, "repeats": repeats,
+                "outcome": "holds", "states": stats.states, "named_edges": stats.named_edges,
+                "work": stats.work, "structural_work": stats.structural_work,
+                "transition_work": stats.transition_work,
+            })
+        );
+    }
+}
