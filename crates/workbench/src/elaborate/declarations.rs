@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{input, kids, list, portable_nat, unsupported, word};
+use super::{AssumptionSource, input, kids, list, portable_nat, unsupported, word};
 use crate::{Diagnostic, DiagnosticKind};
 use model_workbench_syntax::Node;
 
@@ -63,7 +63,7 @@ impl<'a> Declarations<'a> {
                 let (property, scenario, _) = query_parts(*query);
                 let property = word(property);
                 let scenario = word(scenario);
-                let selected = self.select(scenario, property)?;
+                let selected = self.select(scenario, property, None)?;
                 Ok(crate::QueryDescription {
                     scenario: scenario.to_owned(),
                     property: property.to_owned(),
@@ -243,6 +243,7 @@ impl<'a> Declarations<'a> {
         &self,
         scenario: &str,
         property: &str,
+        sources: Option<&mut Vec<AssumptionSource<'a>>>,
     ) -> Result<SelectedScenario<'a>, Diagnostic> {
         let scenario_node = self.scenario(scenario)?;
         let query = self
@@ -265,7 +266,7 @@ impl<'a> Declarations<'a> {
             })?;
         let kind = query_kind(query, prop)?;
         let expectation = expectation(kind, query_parts(query).2)?;
-        self.select_resolved(scenario_node, prop, kind, expectation)
+        self.select_resolved(scenario_node, prop, kind, expectation, sources)
     }
 
     pub(super) fn select_action_order(
@@ -283,7 +284,7 @@ impl<'a> Declarations<'a> {
         if word(kids(prop).at(0)) != "predicate" {
             return Err(input(prop, "action order requires a state predicate"));
         }
-        self.select_resolved(scenario_node, prop, QueryKind::Invariant, None)
+        self.select_resolved(scenario_node, prop, QueryKind::Invariant, None, None)
     }
 
     fn scenario(&self, name: &str) -> Result<Node<'a>, Diagnostic> {
@@ -303,6 +304,7 @@ impl<'a> Declarations<'a> {
         prop: Node<'a>,
         kind: QueryKind,
         expectation: Option<crate::Expectation>,
+        mut sources: Option<&mut Vec<AssumptionSource<'a>>>,
     ) -> Result<SelectedScenario<'a>, Diagnostic> {
         let mut scopes = BTreeMap::new();
         for (name, ty) in &self.types {
@@ -324,6 +326,12 @@ impl<'a> Declarations<'a> {
                 match word(parts.at(0)) {
                     "assume" if matches!(kind, QueryKind::Temporal) => {
                         assumptions.push(parts.at(1));
+                        if let Some(sources) = sources.as_mut() {
+                            sources.push(AssumptionSource {
+                                scenario: scenario_name(scenario),
+                                span: directive.span().expect("assume directive has source"),
+                            });
+                        }
                     }
                     "assume" => {}
                     "scope" => {

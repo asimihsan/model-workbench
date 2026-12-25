@@ -23,11 +23,11 @@ use super::{
     tuple,
 };
 use crate::budget::{Meter, StaticTypeBudget};
-use crate::domain::axis_widths;
+use crate::domain::{DomainError, MAX_VALUE_NODES, axis_widths};
 use crate::expression::{Context, require};
 use crate::{Diagnostic, Expr, Sort, Value};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FairnessKind {
     Weak,
     Strong,
@@ -40,6 +40,14 @@ pub struct Fairness {
     pub action: usize,
     /// Static expressions with the clause's binding frame.
     pub arguments: Vec<Expr>,
+}
+
+/// One grounded action obligation produced by a fairness clause.
+#[derive(Debug, PartialEq, Eq)]
+pub struct GroundedFairnessRule {
+    pub kind: FairnessKind,
+    pub action: usize,
+    pub arguments: Vec<Value>,
 }
 
 #[derive(Clone, Debug)]
@@ -335,6 +343,55 @@ impl CheckedTemplate {
         Ok(())
     }
 
+    /// Visit the grounded rules of one facts-admissible pinned instance.
+    /// The callback receives the zero-based source clause index in query order.
+    /// This spends a separate inspection budget and evaluates no initial states
+    /// or transitions. False means the instance fails its static facts.
+    ///
+    /// Inspection stops with an error beyond 4,096 rule occurrences or 4,096
+    /// total argument value nodes, or when the callback returns an error.
+    /// Discard observations if this call fails.
+    pub fn visit_pinned_fairness(
+        &self,
+        query: &TemporalQuery,
+        constants: &[Value],
+        meter: &Meter,
+        mut visit: impl FnMut(usize, GroundedFairnessRule) -> Result<(), Diagnostic>,
+    ) -> Result<bool, Diagnostic> {
+        self.check_temporal_metered(query, Some(meter))?;
+        let storage = Rc::new(crate::expression::StorageContext::new(self.storage_mode()));
+        let mut rules = 0;
+        let mut argument_nodes = 0;
+        let outcome = self.static_part.visit(
+            Some(constants),
+            meter,
+            &mut InstanceStats::default(),
+            &storage,
+            |values, _| {
+                self.bind_with_storage(values, Rc::clone(&storage))
+                    .visit_ground_fairness(query, meter, |group, rule| {
+                        if rules == MAX_VALUE_NODES {
+                            return Err(DomainError::MaterializationLimit.into());
+                        }
+                        rules += 1;
+                        for argument in &rule.key.bindings {
+                            argument.account_nodes(&mut argument_nodes, Some(meter))?;
+                        }
+                        visit(
+                            group,
+                            GroundedFairnessRule {
+                                kind: rule.kind,
+                                action: rule.key.action,
+                                arguments: rule.key.bindings,
+                            },
+                        )
+                    })?;
+                Ok(ControlFlow::Break(()))
+            },
+        )?;
+        Ok(outcome.is_break())
+    }
+
     pub fn run_temporal(&self, query: &TemporalQuery, meter: &Meter) -> TemporalReport {
         self.run_temporal_with(query, None, meter, None, |_| {})
     }
@@ -508,7 +565,20 @@ impl Bound<'_> {
         meter: &Meter,
     ) -> Result<Vec<GroundFairness>, Diagnostic> {
         let mut rules = Vec::new();
-        for clause in &query.fairness {
+        self.visit_ground_fairness(query, meter, |_, rule| {
+            rules.push(rule);
+            Ok(())
+        })?;
+        Ok(rules)
+    }
+
+    fn visit_ground_fairness(
+        &self,
+        query: &TemporalQuery,
+        meter: &Meter,
+        mut visit: impl FnMut(usize, GroundFairness) -> Result<(), Diagnostic>,
+    ) -> Result<(), Diagnostic> {
+        for (index, clause) in query.fairness.iter().enumerate() {
             let widths = axis_widths(&clause.binders)?;
             visit_assignments(&widths, None, |ordinals, _| {
                 meter.charge()?;
@@ -521,17 +591,20 @@ impl Bound<'_> {
                     .iter()
                     .map(|arg| arg.eval(&mut context))
                     .collect::<Result<_, _>>()?;
-                rules.push(GroundFairness {
-                    kind: clause.kind,
-                    key: GroundAction {
-                        action: clause.action,
-                        bindings: arguments,
+                visit(
+                    index,
+                    GroundFairness {
+                        kind: clause.kind,
+                        key: GroundAction {
+                            action: clause.action,
+                            bindings: arguments,
+                        },
                     },
-                });
+                )?;
                 Ok::<_, Diagnostic>(ControlFlow::<()>::Continue(()))
             })?;
         }
-        Ok(rules)
+        Ok(())
     }
 
     fn temporal_instance(

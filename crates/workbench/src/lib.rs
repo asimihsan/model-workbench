@@ -7,6 +7,7 @@ mod configuration;
 mod description;
 mod elaborate;
 mod expectation;
+mod fairness_assumptions;
 mod fairness_minimality;
 mod mermaid;
 mod options;
@@ -34,6 +35,9 @@ pub use core::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, Invar
 pub use core::{ResponseCoverage, TemporalCoverage, TemporalCutoffPhase, observe};
 pub use description::{ModelDescription, QueryDescription, QueryKind, describe};
 pub use expectation::{Expectation, Judgement};
+pub use fairness_assumptions::{
+    FairnessAssumptions, FairnessObligation, FairnessSourceGroup, inspect_fairness_assumptions,
+};
 pub use fairness_minimality::{
     FAIRNESS_AXIS_LIMIT, FairnessMinimality, FairnessMinimalityReport, FairnessSetting,
     compare_fairness_minimality,

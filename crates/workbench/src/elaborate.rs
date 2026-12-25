@@ -41,6 +41,11 @@ pub(crate) enum SelectedQuery {
     },
 }
 
+pub(crate) struct AssumptionSource<'a> {
+    pub scenario: &'a str,
+    pub span: std::ops::Range<usize>,
+}
+
 pub(crate) struct ActionNames {
     pub name: String,
     pub parameters: Vec<String>,
@@ -95,6 +100,25 @@ impl<'a> Elaboration<'a> {
         self.lower(scenario, property, storage)
     }
 
+    pub(crate) fn select_with_fairness_sources(
+        &self,
+        scenario: &str,
+        property: &str,
+    ) -> Result<(Selection, Vec<AssumptionSource<'a>>), Diagnostic> {
+        let _phase = core::observe::span(core::observe::Phase::Elaborate);
+        let mut sources = Vec::new();
+        let selected = self
+            .declarations
+            .select(scenario, property, Some(&mut sources))?;
+        let selection = lower_selected(
+            self.root,
+            &self.declarations,
+            selected,
+            core::StorageMode::Auto,
+        )?;
+        Ok((selection, sources))
+    }
+
     pub(crate) fn replay_guard(&self, action: usize) -> Option<Node<'a>> {
         let parts = kids(*self.declarations.actions.get(action)?);
         (word(parts.at(3)) == "when").then(|| parts.at(4))
@@ -120,7 +144,7 @@ fn lower_with_declarations(
     lower_selected(
         root,
         declarations,
-        declarations.select(scenario, property)?,
+        declarations.select(scenario, property, None)?,
         storage,
     )
 }
