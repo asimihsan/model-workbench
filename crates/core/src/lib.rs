@@ -12,11 +12,11 @@ pub use domain::{DomainError, MAX_VALUE_NODES, Sort, Value};
 pub use expression::{Diagnostic, Expr, Read};
 pub use search::{
     Action, CheckedModel, CheckedStaticTemplate, CheckedTemplate, Edge, ExecutionInfo,
-    ExecutionMode, Fairness, FairnessKind, GenerationMode, InstanceReport, InstanceStats, Lasso,
-    LassoStart, Model, Query, ReplayError, ReplayFailure, Report, Response, ResponseCoverage,
-    State, StaticReport, StaticTemplate, StaticVerdict, Stats, Step, Successors, Template,
-    TemporalCoverage, TemporalQuery, TemporalReport, TemporalStep, TemporalVerdict, Verdict,
-    Witness,
+    ExecutionMode, Fairness, FairnessKind, GenerationMode, GraphReuseStats, InstanceReport,
+    InstanceStats, Lasso, LassoStart, Model, Query, ReplayError, ReplayFailure, Report, Response,
+    ResponseCoverage, State, StaticReport, StaticTemplate, StaticVerdict, Stats, Step, Successors,
+    Template, TemporalCoverage, TemporalGraphSession, TemporalQuery, TemporalReport, TemporalStep,
+    TemporalVerdict, Verdict, Witness,
 };
 pub use value::{MapRef, MapValue, SetRef, SetValue, ValueKind, ValueRef};
 

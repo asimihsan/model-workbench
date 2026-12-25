@@ -165,6 +165,22 @@ The [how-to guides](site/docs/how-to.md) cover CLI workflows, and the
 their limits. The [example catalog](examples/catalog.json) lists the full
 set of runnable models.
 
+## Compare fairness settings from Rust
+
+Fair Lock checks whether a waiting client eventually acquires the lock.
+Weak fairness admits a starvation trace. Strong fairness satisfies the
+same property in the same finite instance.
+
+```sh
+cargo run -p model-workbench --example fairness_graph_reuse
+```
+
+The [Rust example](crates/workbench/examples/fairness_graph_reuse.rs)
+opts into `compare_fairness_reusing_graph`. One comparison can reuse
+a completed graph across named scenarios with the same model binding.
+Each probe still pays the ordinary work charge and finds its own result
+and witness. Use `compare_fairness` for fresh checks throughout.
+
 ## What a result means
 
 A result of `holds` covers the selected finite scenario when the search

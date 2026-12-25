@@ -60,9 +60,10 @@ pub(super) fn configure(
     }
     let structured = match &mut selected.plan {
         SelectedQuery::Structural { model, .. } => model.set_generation(mode, meter),
-        SelectedQuery::Behavior { model, .. } | SelectedQuery::Temporal { model, .. } => {
-            model.set_generation(mode, meter)
-        }
+        SelectedQuery::Behavior { model, .. } => model.set_generation(mode, meter),
+        SelectedQuery::Temporal { model, .. } => std::rc::Rc::get_mut(model)
+            .expect("new selection")
+            .set_generation(mode, meter),
     }
     .map_err(|error| policy_error(error, &unsupported))?;
     Ok(if structured {

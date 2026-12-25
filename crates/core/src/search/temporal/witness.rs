@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, VecDeque};
 
 use super::graph::Graph;
 use super::scc::Component;
-use super::{Bound, Diagnostic, Edge, Lasso, Meter, Response, Run, TemporalStep, Value};
+use super::{Bound, Diagnostic, Edge, GraphSearch, Lasso, Meter, Response, TemporalStep, Value};
 
 /// Q-free states reachable from at least one P and !Q trigger.
 pub(super) struct Suffix {
@@ -14,7 +14,7 @@ pub(super) struct Suffix {
 impl Suffix {
     pub fn build(
         bound: &Bound<'_>,
-        run: &Run<'_>,
+        run: &GraphSearch<'_>,
         graph: &Graph,
         response: &Response,
         bindings: &[Value],
@@ -33,7 +33,7 @@ impl Suffix {
 
     fn build_with_view<'a>(
         bound: &Bound<'_>,
-        run: &Run<'_>,
+        run: &GraphSearch<'_>,
         graph: &Graph,
         response: &Response,
         bindings: &[Value],
@@ -97,7 +97,7 @@ impl Suffix {
     pub fn lasso(
         &self,
         bound: &Bound<'_>,
-        run: &Run<'_>,
+        run: &GraphSearch<'_>,
         graph: &Graph,
         component: &Component,
         response: usize,
@@ -179,7 +179,7 @@ impl Suffix {
 fn append_step(
     steps: &mut Vec<TemporalStep>,
     bound: &Bound<'_>,
-    run: &Run<'_>,
+    run: &GraphSearch<'_>,
     graph: &Graph,
     source: usize,
     ordinal: usize,
