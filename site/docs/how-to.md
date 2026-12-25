@@ -167,6 +167,23 @@ is unknown.
 Each report can be up to 32 MiB. A valid comparison exits successfully
 even if the results differ. Invalid reports exit with code 2.
 
+## Reuse a graph across fairness settings
+
+Fairness comparisons search each scenario afresh by default.
+For scenarios that share a model binding, pass `--reuse-graph`
+with either `--scenario` or `--setting`.
+
+```sh
+model-workbench fairness examples/fair-lock/fair_lock.model \
+  --property NoStarvation --setting Weak=0 --setting Strong=1 \
+  --reuse-graph
+```
+
+The comparison can retain a completed graph for the current
+binding. Each setting still pays the ordinary work charge and
+checks its own fairness assumptions. Results, work cutoffs, and
+replayable evidence follow the same rules in both modes.
+
 ## Check progress
 
 Add `--progress` to a single check to see what the work limit interrupted.

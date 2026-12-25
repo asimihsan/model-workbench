@@ -40,7 +40,7 @@ pub use fairness_assumptions::{
 };
 pub use fairness_minimality::{
     FAIRNESS_AXIS_LIMIT, FairnessMinimality, FairnessMinimalityReport, FairnessSetting,
-    compare_fairness_minimality,
+    compare_fairness_minimality, compare_fairness_minimality_reusing_graph,
 };
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;

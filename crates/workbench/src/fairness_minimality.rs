@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::{
     CheckOptions, Diagnostic, DiagnosticKind, Document, FAIRNESS_PROBE_LIMIT, FairnessComparison,
-    Instance, Outcome, compare_fairness,
+    GraphReuseStats, Instance, Outcome, compare_fairness, compare_fairness_reusing_graph,
 };
 
 /// Maximum number of coordinates in a caller's setting order.
@@ -62,9 +62,37 @@ pub fn compare_fairness_minimality(
     instance: Option<&Instance>,
     options: &CheckOptions,
 ) -> Result<FairnessMinimalityReport, Diagnostic> {
-    validate(settings)?;
-    let scenarios: Vec<_> = settings.iter().map(|setting| setting.scenario).collect();
+    let scenarios = setting_scenarios(settings)?;
     let comparison = compare_fairness(document, property, &scenarios, instance, options)?;
+    Ok(classify_comparison(settings, comparison))
+}
+
+/// Classify the same listed settings while reusing at most one completed
+/// graph within the request. Hits pay the ordinary graph construction charge.
+/// The result retains exact probes, unresolved settings, and ordinary evidence.
+/// The statistics describe physical graph builds and hits.
+pub fn compare_fairness_minimality_reusing_graph(
+    document: &Document,
+    property: &str,
+    settings: &[FairnessSetting<'_>],
+    instance: Option<&Instance>,
+    options: &CheckOptions,
+) -> Result<(FairnessMinimalityReport, GraphReuseStats), Diagnostic> {
+    let scenarios = setting_scenarios(settings)?;
+    let (comparison, reuse) =
+        compare_fairness_reusing_graph(document, property, &scenarios, instance, options)?;
+    Ok((classify_comparison(settings, comparison), reuse))
+}
+
+fn setting_scenarios<'a>(settings: &[FairnessSetting<'a>]) -> Result<Vec<&'a str>, Diagnostic> {
+    validate(settings)?;
+    Ok(settings.iter().map(|setting| setting.scenario).collect())
+}
+
+fn classify_comparison(
+    settings: &[FairnessSetting<'_>],
+    comparison: FairnessComparison,
+) -> FairnessMinimalityReport {
     let mut evidence = vec![Evidence::Unresolved; settings.len()];
     for (entry, probe) in evidence.iter_mut().zip(&comparison.probes) {
         *entry = match probe.check.result.as_ref().map(|report| report.outcome) {
@@ -74,14 +102,14 @@ pub fn compare_fairness_minimality(
         };
     }
     let minimality = classify(settings, &evidence);
-    Ok(FairnessMinimalityReport {
+    FairnessMinimalityReport {
         comparison,
         coordinates: settings
             .iter()
             .map(|setting| setting.coordinates.to_vec())
             .collect(),
         minimality,
-    })
+    }
 }
 
 fn validate(settings: &[FairnessSetting<'_>]) -> Result<(), Diagnostic> {

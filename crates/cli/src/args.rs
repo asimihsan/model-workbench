@@ -12,6 +12,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
      model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1]\n\
        Setting coordinates define the caller's order among listed scenarios.\n\
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
+       Both fairness modes accept --reuse-graph to reuse completed graphs within a request.\n\
      A single check accepts --progress to describe an invariant or temporal cutoff\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
      Check also accepts --execution auto|enumerate\n\
@@ -338,6 +339,7 @@ fn parse_fairness(
     let mut instance = None;
     let mut trace_dir = None;
     let mut work_limit = None;
+    let mut reuse_graph = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--property") if property.is_none() => {
@@ -367,6 +369,7 @@ fn parse_fairness(
             Some("--trace-dir") if trace_dir.is_none() => {
                 trace_dir = Some(required(&mut args, "--trace-dir")?.into());
             }
+            Some("--reuse-graph") if !reuse_graph => reuse_graph = true,
             Some("--work-limit") if work_limit.is_none() => {
                 work_limit = Some(
                     text(&mut args, "--work-limit")?
@@ -393,6 +396,7 @@ fn parse_fairness(
         instance,
         trace_dir,
         work_limit,
+        reuse_graph,
     })
 }
 

@@ -1,7 +1,8 @@
 use model_workbench::{
     Binding, CheckOptions, CheckReport, DiagnosticKind, Document, ExecutionMode,
-    FAIRNESS_PROBE_LIMIT, FairnessComparison, GraphReuseStats, Instance, Outcome, StorageMode,
-    Value, check_instance_with_options, check_with_options, compare_fairness,
+    FAIRNESS_PROBE_LIMIT, FairnessComparison, FairnessSetting, GraphReuseStats, Instance, Outcome,
+    StorageMode, Value, check_instance_with_options, check_with_options, compare_fairness,
+    compare_fairness_minimality, compare_fairness_minimality_reusing_graph,
     compare_fairness_reusing_graph, encode_trace, prepare, replay,
 };
 use proptest::prelude::*;
@@ -207,10 +208,64 @@ proptest! {
     }
 }
 
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    #[test]
+    fn graph_reuse_preserves_listed_minimality_under_each_budget(
+        priorities in prop::array::uniform4(any::<u8>()),
+        pinned in any::<bool>(),
+    ) {
+        let document = prepare(MODEL).unwrap();
+        let instance = pinned.then(|| pin(true));
+        let mut order = [0, 1, 2, 3];
+        order.sort_unstable_by_key(|&index| (priorities[index], index));
+        let points = [[0, 0], [1, 0], [0, 1], [1, 1]];
+        let settings = order.map(|index| FairnessSetting {
+            scenario: SCENARIOS[index],
+            coordinates: &points[index],
+        });
+        let full = compare_fairness_minimality(
+            &document, "Progress", &settings, instance.as_ref(), &CheckOptions::default(),
+        ).unwrap();
+        let first = full.comparison.probes[0].check.work;
+        let complete = full.comparison.work;
+        for limit in [0, first, first + 1, complete - 1, complete] {
+            let options = CheckOptions { work_limit: Some(limit), ..Default::default() };
+            let fresh = compare_fairness_minimality(
+                &document, "Progress", &settings, instance.as_ref(), &options,
+            ).unwrap();
+            let (reused, reuse) = compare_fairness_minimality_reusing_graph(
+                &document, "Progress", &settings, instance.as_ref(), &options,
+            ).unwrap();
+            assert_exact(&document, &fresh.comparison, &reused.comparison);
+            prop_assert_eq!(fresh.minimality, reused.minimality);
+            prop_assert_eq!(fresh.coordinates, reused.coordinates);
+            if limit == complete {
+                prop_assert_eq!(reuse, GraphReuseStats { builds: 1, hits: 3 });
+            }
+        }
+    }
+}
+
 #[test]
 fn cutoff_after_a_complete_probe_falls_back_to_the_partial_graph() {
     let document = prepare(MODEL).unwrap();
     let names = ["Base", "Weak", "Strong"];
+    let settings = [
+        FairnessSetting {
+            scenario: "Base",
+            coordinates: &[0],
+        },
+        FairnessSetting {
+            scenario: "Weak",
+            coordinates: &[1],
+        },
+        FairnessSetting {
+            scenario: "Strong",
+            coordinates: &[2],
+        },
+    ];
     let full = compare_fairness(
         &document,
         "Progress",
@@ -228,9 +283,12 @@ fn cutoff_after_a_complete_probe_falls_back_to_the_partial_graph() {
             ..Default::default()
         };
         let expected = compare_fairness(&document, "Progress", &names, None, &options).unwrap();
-        let (actual, reuse) =
-            compare_fairness_reusing_graph(&document, "Progress", &names, None, &options).unwrap();
-        assert_exact(&document, &expected, &actual);
+        let (actual, reuse) = compare_fairness_minimality_reusing_graph(
+            &document, "Progress", &settings, None, &options,
+        )
+        .unwrap();
+        assert_exact(&document, &expected, &actual.comparison);
+        let actual = actual.comparison;
         if reuse.builds == 2 {
             let report = actual.probes[1].check.result.as_ref().unwrap();
             assert_eq!(report.outcome, Outcome::Cutoff);

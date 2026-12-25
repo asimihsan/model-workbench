@@ -1,4 +1,8 @@
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
 
 use model_workbench::{check, encode_trace, prepare, replay};
 
@@ -30,15 +34,19 @@ model Delivery {
 }
 ";
 
-fn run(model: &Path, property: &str, selectors: &[&str], extra: &[&str], exit: i32) -> String {
-    let result = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+fn execute(model: &Path, property: &str, selectors: &[&str], extra: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_model-workbench"))
         .arg("fairness")
         .arg(model)
         .args(["--property", property])
         .args(selectors)
         .args(extra)
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn run(model: &Path, property: &str, selectors: &[&str], extra: &[&str], exit: i32) -> String {
+    let result = execute(model, property, selectors, extra);
     let stdout = String::from_utf8(result.stdout).unwrap();
     assert_eq!(
         result.status.code(),
@@ -409,4 +417,74 @@ fn documented_print_shop_universe_has_one_minimum_and_twelve_replays() {
     assert_eq!(passing, [9, 11, 13, 15]);
     assert_eq!(minima, [9]);
     assert_eq!(fs::read_dir(traces).unwrap().count(), 12);
+}
+
+#[test]
+fn graph_reuse_matches_cli_output_and_saved_evidence_in_both_modes() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("delivery.model");
+    let traces = temp.path().join("evidence");
+    fs::write(&model, MODEL).unwrap();
+    let document = prepare(MODEL).unwrap();
+    let checks = ["Primary", "Both", "Backup", "Base"]
+        .map(|name| check(&document, name, "Delivered", None).unwrap());
+    let ordinary_work: u64 = checks.iter().map(|report| report.stats.work).sum();
+    let expected_trace = encode_trace(&checks[3]).unwrap();
+    let replay_work = replay(&document, &expected_trace, None).unwrap().work;
+    let trace_path = traces.join("04-Base.trace.json");
+    let scenario_mode = [
+        "--scenario",
+        "Primary",
+        "--scenario",
+        "Both",
+        "--scenario",
+        "Backup",
+        "--scenario",
+        "Base",
+    ];
+    let setting_mode = [
+        "--setting",
+        "Primary=1,0",
+        "--setting",
+        "Both=1,1",
+        "--setting",
+        "Backup=0,1",
+        "--setting",
+        "Base=0,0",
+    ];
+    for selectors in [scenario_mode, setting_mode] {
+        for (limit, exit) in [
+            (checks[0].stats.work + 1, 3),
+            (ordinary_work - 1, 3),
+            (ordinary_work, 3),
+            (ordinary_work + replay_work - 1, 3),
+            (ordinary_work + replay_work, 0),
+        ] {
+            let limit = limit.to_string();
+            let trace_dir = traces.to_str().unwrap();
+            let args = ["--work-limit", &limit, "--trace-dir", trace_dir];
+            let fresh = execute(&model, "Delivered", &selectors, &args);
+            assert_eq!(fresh.status.code(), Some(exit));
+            if exit == 0 {
+                assert_eq!(fs::read(&trace_path).unwrap(), expected_trace);
+                fs::remove_file(&trace_path).unwrap();
+            }
+            assert_eq!(fs::read_dir(&traces).unwrap().count(), 0);
+
+            let reused = execute(
+                &model,
+                "Delivered",
+                &selectors,
+                &[&args[..], &["--reuse-graph"]].concat(),
+            );
+            assert_eq!(reused.status, fresh.status);
+            assert_eq!(reused.stdout, fresh.stdout);
+            assert_eq!(reused.stderr, fresh.stderr);
+            if exit == 0 {
+                assert_eq!(fs::read(&trace_path).unwrap(), expected_trace);
+                fs::remove_file(&trace_path).unwrap();
+            }
+            assert_eq!(fs::read_dir(&traces).unwrap().count(), 0);
+        }
+    }
 }

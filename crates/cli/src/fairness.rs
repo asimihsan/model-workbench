@@ -5,7 +5,8 @@ use std::{io::Write, path::PathBuf};
 use model_workbench::{
     CheckOptions, CheckReport, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
     FAIRNESS_AXIS_LIMIT, FairnessMinimality, FairnessSetting, Outcome, TriggerCoverage,
-    compare_fairness, compare_fairness_minimality, decode_instance, encode_trace, replay,
+    compare_fairness, compare_fairness_minimality, compare_fairness_minimality_reusing_graph,
+    compare_fairness_reusing_graph, decode_instance, encode_trace, replay,
 };
 
 use crate::{files, output_error, render};
@@ -17,6 +18,7 @@ pub(crate) struct Request {
     pub instance: Option<PathBuf>,
     pub trace_dir: Option<PathBuf>,
     pub work_limit: Option<u64>,
+    pub reuse_graph: bool,
 }
 
 pub(crate) enum Scope {
@@ -111,16 +113,17 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         work_limit: Some(limit),
         ..Default::default()
     };
+    let property = &request.property;
+    let instance = instance.as_ref();
     let (comparison, setting_summary) = match &request.scope {
         Scope::Scenarios(scenarios) => {
             let scenarios: Vec<_> = scenarios.iter().map(String::as_str).collect();
-            let comparison = compare_fairness(
-                &document,
-                &request.property,
-                &scenarios,
-                instance.as_ref(),
-                &options,
-            )?;
+            let comparison = if request.reuse_graph {
+                compare_fairness_reusing_graph(&document, property, &scenarios, instance, &options)?
+                    .0
+            } else {
+                compare_fairness(&document, property, &scenarios, instance, &options)?
+            };
             (comparison, None)
         }
         Scope::Settings(settings) => {
@@ -131,13 +134,14 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                     coordinates: &setting.coordinates,
                 })
                 .collect();
-            let report = compare_fairness_minimality(
-                &document,
-                &request.property,
-                &points,
-                instance.as_ref(),
-                &options,
-            )?;
+            let report = if request.reuse_graph {
+                compare_fairness_minimality_reusing_graph(
+                    &document, property, &points, instance, &options,
+                )?
+                .0
+            } else {
+                compare_fairness_minimality(&document, property, &points, instance, &options)?
+            };
             (
                 report.comparison,
                 Some(SettingSummary {
