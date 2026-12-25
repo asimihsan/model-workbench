@@ -139,6 +139,19 @@ unstarted queries. A failed trace write leaves the verdict in its row.
 A saved trace has a name relative to the trace directory and a SHA-256
 digest. Use `replay` to validate the witness.
 
+## Compare two saved check results
+
+Run `model-workbench compare-runs before.json after.json` to compare
+reports from single checks or `check --all`. The command aligns a check
+by its scenario and property. It displays verdict changes separately
+from changes to the inputs, checker, and options. A cutoff remains
+visible even when both reports stopped at the limit. If a report could
+not discover its queries, the comparison shows that the inventory
+is unknown.
+
+Each report can be up to 32 MiB. A valid comparison exits successfully
+even if the results differ. Invalid reports exit with code 2.
+
 ## Check progress
 
 Add `--progress` to a single check to see what the work limit interrupted.

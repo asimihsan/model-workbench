@@ -43,7 +43,11 @@ pub(crate) fn instance(path: &Path) -> Result<Vec<u8>, Diagnostic> {
     read(path, workbench::INSTANCE_BYTE_LIMIT, DiagnosticKind::Cutoff)
 }
 
-fn read(path: &Path, limit: usize, oversize: DiagnosticKind) -> Result<Vec<u8>, Diagnostic> {
+pub(crate) fn read(
+    path: &Path,
+    limit: usize,
+    oversize: DiagnosticKind,
+) -> Result<Vec<u8>, Diagnostic> {
     let mut bytes = Vec::new();
     File::open(path)
         .and_then(|file| file.take(limit as u64 + 1).read_to_end(&mut bytes))

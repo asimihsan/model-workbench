@@ -1,4 +1,5 @@
 mod args;
+mod compare_runs;
 mod fairness;
 mod files;
 mod render;
@@ -34,6 +35,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             writeln!(out, "{}", args::USAGE).map_err(output_error)?;
             Ok(0)
         }
+        Command::CompareRuns { before, after } => compare_runs::run(&mut out, &before, &after),
         Command::Check {
             model,
             scenario,

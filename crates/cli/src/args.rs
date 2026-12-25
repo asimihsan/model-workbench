@@ -7,6 +7,7 @@ use model_workbench::{
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...] [--json]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json]\n\
+     model-workbench compare-runs BEFORE AFTER\n\
      model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N]\n\
      model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1]\n\
        Setting coordinates define the caller's order among listed scenarios.\n\
@@ -24,6 +25,10 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
 
 pub(crate) enum Command {
     Help,
+    CompareRuns {
+        before: PathBuf,
+        after: PathBuf,
+    },
     Check {
         model: PathBuf,
         scenario: String,
@@ -70,6 +75,14 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         Some("-h" | "--help")
     ) {
         return Ok(Command::Help);
+    }
+    if command.as_deref().and_then(|command| command.to_str()) == Some("compare-runs") {
+        let before = required(&mut args, "BEFORE")?.into();
+        let after = required(&mut args, "AFTER")?.into();
+        if args.next().is_some() {
+            return Err(input("compare-runs accepts exactly two report files"));
+        }
+        return Ok(Command::CompareRuns { before, after });
     }
     let command = match command.as_deref().and_then(|command| command.to_str()) {
         Some(command @ ("check" | "replay" | "fairness")) => command,
