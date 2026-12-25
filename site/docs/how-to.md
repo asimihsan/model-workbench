@@ -215,6 +215,26 @@ replayable evidence follow the same rules in both modes.
 
 The `--relax` command has its own report and evidence workflow.
 
+## Compare the inputs of named scenarios
+
+Use `compare` when named scenarios have different effective bindings
+or scopes. Each scenario gets a separate check of the same property
+and its own work allowance. The first scenario identifies the
+baseline for the input differences.
+
+```sh
+model-workbench compare examples/copied-logbook/copied_logbook.model \
+  --property NoPageSkipped --scenario TwoOfThree \
+  --scenario TwoOfThreeLostPage --scenario TwoOfThreeOvertaken \
+  --scenario AllFaults
+```
+
+`AllFaults` changes the question policy as well as introducing both
+faults. The binding differences show why it represents a different
+experiment. Differences describe selected inputs. Two scenarios can
+share those inputs and still declare different fairness assumptions.
+Use `--trace-dir` to save ordinary traces for replay.
+
 ## Check progress
 
 Add `--progress` to a single check to see what the work limit interrupted.

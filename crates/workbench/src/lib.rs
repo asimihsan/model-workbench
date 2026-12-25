@@ -53,8 +53,8 @@ pub use queries::{
     check_with_progress,
 };
 pub use queries::{
-    check, check_instance, check_instance_with_options, check_with_options,
-    check_with_trigger_coverage,
+    ScenarioCheck, ScenarioSelection, check, check_instance, check_instance_with_options,
+    check_scenario_selection, check_with_options, check_with_trigger_coverage,
 };
 pub mod wire;
 pub use configuration::{INSTANCE_BYTE_LIMIT, decode_instance, encode_instance};

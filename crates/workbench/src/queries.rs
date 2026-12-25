@@ -72,6 +72,69 @@ pub fn check_instance_with_options(
     run(document, scenario, property, Some(instance), options)
 }
 
+/// Scope and constant bindings selected before a scenario check.
+#[derive(Debug)]
+pub struct ScenarioSelection {
+    pub selection: crate::SelectionInfo,
+    /// Constants left free for ordinary instance selection.
+    pub unbound_constants: Vec<String>,
+}
+
+/// A declared safety or liveness check with its selected inputs, if available.
+#[derive(Debug)]
+pub struct ScenarioCheck {
+    pub inputs: Option<ScenarioSelection>,
+    pub result: Result<CheckReport, Diagnostic>,
+}
+
+/// Check one declared invariant or temporal property independently.
+///
+/// The selected scope and constant bindings remain available when checking
+/// those inputs returns a diagnostic. A witness instance is separate evidence.
+pub fn check_scenario_selection(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    options: &crate::CheckOptions,
+) -> ScenarioCheck {
+    let mut inputs = None;
+    let result = elaborate_with_storage(document.tree.root(), scenario, property, options.storage)
+        .and_then(|selected| {
+            if !matches!(
+                &selected.plan,
+                SelectedQuery::Behavior {
+                    query: core::Query::Invariant(_),
+                    ..
+                } | SelectedQuery::Temporal { .. }
+            ) {
+                return Err(Diagnostic::new(
+                    DiagnosticKind::Unsupported,
+                    "scenario comparison requires an invariant or temporal check",
+                ));
+            }
+            let selection = report::selection(&selected, scenario, property);
+            inputs = Some(ScenarioSelection {
+                selection: selection.clone(),
+                unbound_constants: selected
+                    .constants
+                    .iter()
+                    .filter(|(_, value)| value.is_none())
+                    .map(|(name, _)| name.clone())
+                    .collect(),
+            });
+            run_selected(
+                document,
+                selected,
+                selection,
+                None,
+                options,
+                &check_meter(options),
+                None,
+            )
+        });
+    ScenarioCheck { inputs, result }
+}
+
 /// Run a declared query with opt-in trigger coverage. Provide an instance
 /// to pin the constants and scope using the ordinary instance-check rules.
 /// The check result retains its normal reports and diagnostics.

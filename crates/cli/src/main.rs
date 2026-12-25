@@ -4,6 +4,7 @@ mod fairness;
 mod files;
 mod render;
 mod result_json;
+mod scenario_compare;
 
 use std::{
     io::{self, Write},
@@ -35,6 +36,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             writeln!(out, "{}", args::USAGE).map_err(output_error)?;
             Ok(0)
         }
+        Command::Compare(request) => scenario_compare::run(&mut out, request),
         Command::CompareRuns { before, after } => compare_runs::run(&mut out, &before, &after),
         Command::Check {
             model,

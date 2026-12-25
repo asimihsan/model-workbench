@@ -1638,3 +1638,152 @@ fn neutral_batch_words_reject_inapplicable_or_repeated_arguments() {
         Some(2),
     );
 }
+
+#[test]
+fn compare_scenarios_shows_inherited_changes_and_checks_each_configuration() {
+    const MODEL: &str = "examples/copied-logbook/copied_logbook.model";
+    let dir = tempfile::tempdir().unwrap();
+    let args = [
+        "compare",
+        MODEL,
+        "--property",
+        "NoPageSkipped",
+        "--scenario",
+        "TwoOfThree",
+        "--scenario",
+        "TwoOfThreeLostPage",
+        "--scenario",
+        "TwoOfThreeOvertaken",
+        "--scenario",
+        "AllFaults",
+        "--trace-dir",
+        dir.path().to_str().unwrap(),
+    ];
+    let output = run(&args);
+    assert_eq!(output.status.code(), Some(0), "{:?}", output.stderr);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("baseline=\"TwoOfThree\""));
+    assert!(text.contains("binding question before=TwoCopies after=AnyCopy"));
+    assert!(text.contains("binding messengerCanFail before=false after=true"));
+    assert!(text.contains("binding messengersCanOvertake before=false after=true"));
+
+    for (index, scenario) in [
+        "TwoOfThree",
+        "TwoOfThreeLostPage",
+        "TwoOfThreeOvertaken",
+        "AllFaults",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let ordinary = run(&[
+            "check",
+            MODEL,
+            "--scenario",
+            scenario,
+            "--property",
+            "NoPageSkipped",
+        ]);
+        assert_eq!(ordinary.status.code(), Some(0));
+        let ordinary = String::from_utf8(ordinary.stdout).unwrap();
+        let result = ordinary
+            .lines()
+            .find(|line| line.starts_with("verdict="))
+            .unwrap();
+        let (verdict_and_stats, _) = result.split_once(" named_edges=").unwrap();
+        assert!(text.contains(&format!("scenario={scenario:?} {verdict_and_stats}")));
+        if index != 0 {
+            let trace = dir
+                .path()
+                .join(format!("{:02}-{scenario}.trace.json", index + 1));
+            assert_run(
+                &["replay", MODEL, trace.to_str().unwrap()],
+                0,
+                &[&format!("scenario={scenario}")],
+            );
+        }
+    }
+}
+
+#[test]
+fn compare_scenarios_separates_unbound_values_and_unavailable_baseline() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("scopes.model");
+    fs::write(
+        &model,
+        "model Inputs {
+        enum Policy { unbound, Fixed }
+        const policy: Policy
+        const enabled: Bool
+        var value: Bool
+        init { value == enabled }
+        invariant Safe = true
+        temporal Recovery = always(true implies eventually(value == enabled))
+        scenario Open {}
+        scenario Inherited extends Open {}
+        scenario Fixed extends Open { bind enabled = true bind policy = unbound }
+        check Safe in Open
+        check Safe in Inherited
+        check Safe in Fixed
+        check Recovery in Open
+        check Recovery in Fixed
+    }",
+    )
+    .unwrap();
+    let model = model.to_str().unwrap();
+    let args = ["compare", model, "--property", "Safe", "--scenario"];
+    assert_run(
+        &[
+            &args[..],
+            &["Open", "--scenario", "Inherited", "--scenario", "Fixed"],
+        ]
+        .concat(),
+        0,
+        &[
+            "binding enabled=<unbound>",
+            "differences=none",
+            "binding enabled before=<unbound> after=true",
+            "binding policy before=<unbound> after=unbound",
+        ],
+    );
+    assert_run(
+        &[&args[..], &["Unknown", "--scenario", "Fixed"]].concat(),
+        2,
+        &[
+            "inputs=unavailable",
+            "scenario=\"Fixed\" verdict=holds",
+            "differences=unavailable",
+        ],
+    );
+    assert_run(
+        &[
+            &args[..],
+            &["Open", "--scenario", "Fixed", "--work-limit", "0"],
+        ]
+        .concat(),
+        3,
+        &[
+            "scenario=\"Fixed\" verdict=cutoff",
+            "binding enabled before=<unbound> after=true",
+        ],
+    );
+    assert_run(
+        &[
+            "compare",
+            model,
+            "--property",
+            "Recovery",
+            "--scenario",
+            "Open",
+            "--scenario",
+            "Fixed",
+        ],
+        2,
+        &[
+            "temporal check with unbound constants requires a pinned instance",
+            "binding enabled=<unbound>",
+            "scenario=\"Fixed\" verdict=holds",
+            "binding policy before=<unbound> after=unbound",
+        ],
+    );
+}

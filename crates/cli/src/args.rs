@@ -8,6 +8,7 @@ use model_workbench::{
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
      model-workbench compare-runs BEFORE AFTER\n\
+     model-workbench compare MODEL --property P --scenario S --scenario T [--trace-dir DIR] [--work-limit N]\n\
      model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N] [--json]\n\
      model-workbench fairness MODEL --property P --scenario S --relax\n\
      model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1] [--json]\n\
@@ -54,6 +55,7 @@ pub(crate) enum Command {
         verdict_words: bool,
     },
     Fairness(crate::fairness::Request),
+    Compare(crate::scenario_compare::Request),
     Replay {
         model: PathBuf,
         trace: PathBuf,
@@ -88,6 +90,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             return Err(input("compare-runs accepts exactly two report files"));
         }
         return Ok(Command::CompareRuns { before, after });
+    }
+    if command.as_deref().and_then(|command| command.to_str()) == Some("compare") {
+        return crate::scenario_compare::parse(args).map(Command::Compare);
     }
     let command = match command.as_deref().and_then(|command| command.to_str()) {
         Some(command @ ("check" | "replay" | "fairness")) => command,
@@ -433,12 +438,18 @@ fn lane(spec: &str) -> Result<ActionLane, Diagnostic> {
     })
 }
 
-fn required(args: &mut impl Iterator<Item = OsString>, name: &str) -> Result<OsString, Diagnostic> {
+pub(crate) fn required(
+    args: &mut impl Iterator<Item = OsString>,
+    name: &str,
+) -> Result<OsString, Diagnostic> {
     args.next()
         .ok_or_else(|| input(format!("missing value for {name}")))
 }
 
-fn text(args: &mut impl Iterator<Item = OsString>, name: &str) -> Result<String, Diagnostic> {
+pub(crate) fn text(
+    args: &mut impl Iterator<Item = OsString>,
+    name: &str,
+) -> Result<String, Diagnostic> {
     required(args, name)?
         .into_string()
         .map_err(|_| input(format!("{name} requires UTF-8 text")))
