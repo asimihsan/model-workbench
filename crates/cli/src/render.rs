@@ -127,6 +127,41 @@ pub(crate) fn verdict(outcome: Outcome) -> &'static str {
     }
 }
 
+pub(crate) fn judgement(judgement: model_workbench::Judgement) -> &'static str {
+    match judgement {
+        model_workbench::Judgement::Met => "met",
+        model_workbench::Judgement::Unmet => "unmet",
+        model_workbench::Judgement::Unresolved => "unresolved",
+    }
+}
+
+pub(crate) fn verdict_row(
+    out: &mut impl Write,
+    label: &str,
+    report: &CheckReport,
+    publication_error: bool,
+) -> io::Result<()> {
+    write!(
+        out,
+        "verdict={} {label} work={} states={}",
+        verdict(report.outcome),
+        report.stats.work,
+        report.stats.states,
+    )?;
+    if let (Some(expectation), Some(judged)) = (report.expectation, report.judgement()) {
+        write!(
+            out,
+            " expect={} judgement={}",
+            verdict(expectation.outcome()),
+            judgement(judged),
+        )?;
+    }
+    if publication_error {
+        write!(out, " publication=error")?;
+    }
+    writeln!(out)
+}
+
 /// A declared query as it is written in the model, without its `expect` clause.
 pub(crate) fn query(query: &model_workbench::QueryDescription) -> String {
     format!(

@@ -1529,3 +1529,112 @@ fn compare_runs_rejects_bad_projection_and_keeps_unknown_expectation_distinct() 
     fs::write(&bad, serde_json::to_vec(&batch).unwrap()).unwrap();
     assert_run(&args, 2, &["verdict disagrees with query kind"]);
 }
+
+fn verdict_words(args: &[&str], code: i32) -> (String, String) {
+    let legacy = run(args);
+    let neutral = run(&[args, &["--verdict-words"]].concat());
+    assert_eq!(legacy.status.code(), Some(code));
+    assert_eq!(neutral.status.code(), legacy.status.code());
+    assert_eq!(neutral.stderr, legacy.stderr);
+    (
+        String::from_utf8(legacy.stdout).unwrap(),
+        String::from_utf8(neutral.stdout).unwrap(),
+    )
+}
+
+#[test]
+fn neutral_batch_words_keep_raw_verdicts_separate_from_expectations() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("mixed.model");
+    let source = EXPECTING
+        .replace(
+            "  scenario S {}",
+            "  predicate Never = false\n  scenario S {}\n  scenario Other {}",
+        )
+        .replace(
+            "EXPECT_REACH",
+            "expect unreachable\n  check AlwaysFalse in Other\n  find reachable Never in S",
+        );
+    fs::write(&path, source).unwrap();
+    let args = ["check", path.to_str().unwrap(), "--all"];
+    let (legacy, neutral) = verdict_words(&args, 1);
+    assert!(legacy.contains("FAILED     check AlwaysFalse in Other verdict=violation expect=none"));
+    assert!(legacy.ends_with("queries=4 ok=1 failed=3 cutoff=0 errors=0 with_expect=2\n"));
+    let rows: Vec<_> = neutral.lines().collect();
+    assert!(rows[0].starts_with("verdict=violation check AlwaysFalse in S "));
+    assert!(rows[0].ends_with("expect=violation judgement=met"));
+    assert!(rows[1].starts_with("verdict=found find reachable IsTrue in S "));
+    assert!(rows[1].ends_with("expect=unreachable judgement=unmet"));
+    assert!(rows[2].starts_with("verdict=violation check AlwaysFalse in Other "));
+    assert!(!rows[2].contains("expect="));
+    assert!(rows[3].starts_with("verdict=unreachable find reachable Never in S "));
+    assert!(!rows[3].contains("judgement="));
+    assert_eq!(
+        rows[4],
+        "queries=4 exit_ok=1 exit_failed=3 exit_cutoff=0 exit_errors=0 with_expect=2"
+    );
+
+    let (_, neutral) = verdict_words(&[&args[..], &["--work-limit", "1"]].concat(), 3);
+    let first = neutral.lines().next().unwrap();
+    assert!(first.starts_with("verdict=cutoff "));
+    assert!(first.ends_with("expect=violation judgement=unresolved"));
+}
+
+#[test]
+fn neutral_batch_words_keep_publication_errors_and_diagnostics_separate() {
+    let (temp, model) = expecting("expect found");
+    let traces = temp.path().join("traces");
+    fs::create_dir_all(traces.join("S-AlwaysFalse.trace.json")).unwrap();
+    let (legacy, neutral) = verdict_words(
+        &[
+            "check",
+            &model,
+            "--all",
+            "--trace-dir",
+            traces.to_str().unwrap(),
+        ],
+        2,
+    );
+    assert!(legacy.contains("error      check AlwaysFalse in S verdict=violation"));
+    let first = neutral.lines().next().unwrap();
+    assert!(first.starts_with("verdict=violation check AlwaysFalse in S "));
+    assert!(first.ends_with("expect=violation judgement=met publication=error"));
+    assert!(neutral.contains("exit_errors=1"));
+
+    let broken = EXPECTING
+        .replace("EXPECT_REACH", "expect found\n  check Back in S")
+        .replace(
+            "  scenario S {}",
+            "  temporal Back = always(IsTrue implies eventually(AlwaysFalse))\n  scenario S {}",
+        );
+    fs::write(&model, broken).unwrap();
+    let (_, neutral) = verdict_words(&["check", &model, "--all"], 2);
+    assert!(neutral.contains("\ndiagnostic check Back in S\n"));
+}
+
+#[test]
+fn neutral_batch_words_reject_inapplicable_or_repeated_arguments() {
+    let (_temp, model) = expecting("expect found");
+    assert_run(
+        &["check", &model, "--verdict-words"],
+        2,
+        &["--verdict-words requires --all"],
+    );
+    assert_run(
+        &["check", &model, "--all", "--json", "--verdict-words"],
+        2,
+        &["--verdict-words cannot be combined with --json"],
+    );
+    assert_eq!(
+        run(&[
+            "check",
+            &model,
+            "--all",
+            "--verdict-words",
+            "--verdict-words"
+        ])
+        .status
+        .code(),
+        Some(2),
+    );
+}

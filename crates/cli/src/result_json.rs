@@ -2,7 +2,7 @@ use std::{io::Write, path::Path};
 
 use model_workbench::{
     CheckOptions, CheckReport, CutoffProgress, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind,
-    Instance, InvariantProgress, Judgement,
+    Instance, InvariantProgress,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -230,11 +230,7 @@ fn report_json(report: &CheckReport, progress: Option<&CutoffProgress>) -> Value
         },
         "verdict": render::verdict(report.outcome),
         "expectation": report.expectation.map(|item| render::verdict(item.outcome())),
-        "judgement": report.judgement().map(|item| match item {
-            Judgement::Met => "met",
-            Judgement::Unmet => "unmet",
-            Judgement::Unresolved => "unresolved",
-        }),
+        "judgement": report.judgement().map(render::judgement),
         "generation": report.engine,
         "coverage": report.coverage,
         "execution": report.execution,

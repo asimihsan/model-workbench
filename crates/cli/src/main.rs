@@ -200,11 +200,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
                 && let (Some(expectation), Some(judgement)) =
                     (report.expectation, report.judgement())
             {
-                let judged = match judgement {
-                    workbench::Judgement::Met => "met",
-                    workbench::Judgement::Unmet => "unmet",
-                    workbench::Judgement::Unresolved => "unresolved",
-                };
+                let judged = render::judgement(judgement);
                 writeln!(
                     out,
                     "expect={} {judged}",
@@ -222,7 +218,15 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             options,
             trace_dir,
             json,
-        } => check_all(&mut out, &model, &options, trace_dir.as_deref(), json),
+            verdict_words,
+        } => check_all(
+            &mut out,
+            &model,
+            &options,
+            trace_dir.as_deref(),
+            json,
+            verdict_words,
+        ),
         Command::Fairness(request) => fairness::run(&mut out, request),
         Command::Replay {
             model,
@@ -330,6 +334,7 @@ fn check_all(
     options: &workbench::CheckOptions,
     trace_dir: Option<&std::path::Path>,
     json: bool,
+    verdict_words: bool,
 ) -> Result<u8, workbench::Diagnostic> {
     let mut source_sha256 = None;
     let prepared =
@@ -414,6 +419,9 @@ fn check_all(
                         saved.as_ref().err(),
                         Some(trace),
                     )?;
+                } else if verdict_words {
+                    render::verdict_row(&mut out, &label, &report, saved.is_err())
+                        .map_err(output_error)?;
                 } else {
                     let word = if saved.is_ok() {
                         status.word()
@@ -448,6 +456,8 @@ fn check_all(
             Err(error) => {
                 if let Some(batch) = &mut batch {
                     batch.row(&mut out, query, None, Some(&error), None)?;
+                } else if verdict_words {
+                    writeln!(out, "diagnostic {label}").map_err(output_error)?;
                 } else {
                     writeln!(out, "{:<10} {label}", "error").map_err(output_error)?;
                 }
@@ -459,6 +469,18 @@ fn check_all(
     }
     if let Some(batch) = batch {
         batch.finish(&mut out, Some(description.queries.len()), &tally)?;
+    } else if verdict_words {
+        writeln!(
+            out,
+            "queries={} exit_ok={} exit_failed={} exit_cutoff={} exit_errors={} with_expect={}",
+            description.queries.len(),
+            tally.passed,
+            tally.failed,
+            tally.cutoff,
+            tally.errors,
+            tally.expected
+        )
+        .map_err(output_error)?;
     } else {
         writeln!(
             out,

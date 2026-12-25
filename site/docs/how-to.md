@@ -113,6 +113,11 @@ target/release/model-workbench check examples/print-shop/print_shop.model --all 
 
 The command exits 0 when every query meets its expectation. It exits 1 for a mismatch, 2 for an error and 3 for a cutoff. Replay a saved witness with `replay MODEL witnesses/SCENARIO-PROPERTY.trace.json`. An expected violation passes the check. The [reference](reference.md#expected-outcomes) lists the verdict words.
 
+Use `--all --verdict-words` to put the verdict first on each text line.
+Checks with an expectation also show its judgement. The summary labels the
+counts that determine the exit status. A failed trace write keeps the
+verdict on the line and adds a publication error.
+
 ## Check a property in another scenario
 
 Use `--ad-hoc` to check a declared invariant or temporal property in

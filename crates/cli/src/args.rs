@@ -6,7 +6,7 @@ use model_workbench::{
 };
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
-     model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json]\n\
+     model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
      model-workbench compare-runs BEFORE AFTER\n\
      model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N]\n\
      model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1]\n\
@@ -49,6 +49,7 @@ pub(crate) enum Command {
         options: CheckOptions,
         trace_dir: Option<PathBuf>,
         json: bool,
+        verdict_words: bool,
     },
     Fairness(crate::fairness::Request),
     Replay {
@@ -116,6 +117,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut all = false;
     let mut progress = false;
     let mut json = false;
+    let mut verdict_words = false;
     let mut ad_hoc = false;
     let mut derived_model = None;
     let mut trace_dir: Option<PathBuf> = None;
@@ -174,6 +176,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             Some("--ad-hoc") if command == "check" && !ad_hoc => ad_hoc = true,
             Some("--derived-model") if command == "check" && derived_model.is_none() => {
                 derived_model = Some(required(&mut args, "--derived-model")?.into());
+            }
+            Some("--verdict-words") if command == "check" && !verdict_words => {
+                verdict_words = true;
             }
             Some("--json") if command == "check" && !json => json = true,
             Some("--all") if command == "check" && !all => all = true,
@@ -247,6 +252,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         symmetry,
         execution: execution.unwrap_or_default(),
     };
+    if verdict_words && !all {
+        return Err(input("--verdict-words requires --all"));
+    }
+    if verdict_words && json {
+        return Err(input("--verdict-words cannot be combined with --json"));
+    }
     if all {
         // These name or write one query's results; --all runs many.
         let single = [
@@ -270,6 +281,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             options,
             trace_dir,
             json,
+            verdict_words,
         });
     }
     if trace_dir.is_some() {
