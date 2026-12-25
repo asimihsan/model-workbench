@@ -3,8 +3,9 @@
 use std::{io::Write, path::PathBuf};
 
 use model_workbench::{
-    CheckOptions, CheckReport, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Outcome,
-    TriggerCoverage, compare_fairness, decode_instance, encode_trace, replay,
+    CheckOptions, CheckReport, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
+    FAIRNESS_AXIS_LIMIT, FairnessMinimality, FairnessSetting, Outcome, TriggerCoverage,
+    compare_fairness, compare_fairness_minimality, decode_instance, encode_trace, replay,
 };
 
 use crate::{files, output_error, render};
@@ -12,10 +13,90 @@ use crate::{files, output_error, render};
 pub(crate) struct Request {
     pub model: PathBuf,
     pub property: String,
-    pub scenarios: Vec<String>,
+    pub scope: Scope,
     pub instance: Option<PathBuf>,
     pub trace_dir: Option<PathBuf>,
     pub work_limit: Option<u64>,
+}
+
+pub(crate) enum Scope {
+    Scenarios(Vec<String>),
+    Settings(Vec<Setting>),
+}
+
+pub(crate) struct Setting {
+    scenario: String,
+    coordinates: Vec<u8>,
+}
+
+impl Setting {
+    pub(crate) fn parse(value: &str) -> Result<Self, Diagnostic> {
+        let malformed =
+            || crate::args::input("--setting requires NAME=COORDINATES (for example NAME=1,0)");
+        let (scenario, coordinates) = value.split_once('=').ok_or_else(malformed)?;
+        if scenario.is_empty()
+            || scenario.chars().any(char::is_whitespace)
+            || coordinates.is_empty()
+        {
+            return Err(malformed());
+        }
+        let mut axes = Vec::new();
+        for axis in coordinates.split(',') {
+            if axes.len() == FAIRNESS_AXIS_LIMIT {
+                return Err(crate::args::input("too many fairness coordinates"));
+            }
+            if axis.is_empty() || !axis.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(malformed());
+            }
+            axes.push(
+                axis.parse::<u8>()
+                    .map_err(|_| crate::args::input("fairness coordinates must be in 0..=255"))?,
+            );
+        }
+        Ok(Self {
+            scenario: scenario.to_owned(),
+            coordinates: axes,
+        })
+    }
+
+    fn write_coordinates(&self, out: &mut impl Write) -> std::io::Result<()> {
+        for (index, axis) in self.coordinates.iter().enumerate() {
+            if index > 0 {
+                write!(out, ",")?;
+            }
+            write!(out, "{axis}")?;
+        }
+        Ok(())
+    }
+}
+
+struct SettingSummary<'a> {
+    settings: &'a [Setting],
+    minimality: Vec<FairnessMinimality>,
+}
+
+impl SettingSummary<'_> {
+    fn write_row(&self, out: &mut impl Write, index: usize) -> Result<(), Diagnostic> {
+        let (label, predecessor) = match self.minimality[index] {
+            FairnessMinimality::Minimal => ("minimal_among_listed", None),
+            FairnessMinimality::Dominated { predecessor } => ("dominated", Some(predecessor)),
+            FairnessMinimality::UnresolvedPredecessor { predecessor } => {
+                ("unresolved_predecessor", Some(predecessor))
+            }
+            FairnessMinimality::Violates => ("violates", None),
+            FairnessMinimality::Unresolved => ("unresolved", None),
+        };
+        write!(out, " coordinates=").map_err(output_error)?;
+        self.settings[index]
+            .write_coordinates(out)
+            .map_err(output_error)?;
+        write!(out, " minimality={label}").map_err(output_error)?;
+        if let Some(predecessor) = predecessor {
+            write!(out, " predecessor={}", self.settings[predecessor].scenario)
+                .map_err(output_error)?;
+        }
+        Ok(())
+    }
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
@@ -25,22 +106,54 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         .as_deref()
         .map(|path| decode_instance(&document, &files::instance(path)?))
         .transpose()?;
-    let scenarios: Vec<_> = request.scenarios.iter().map(String::as_str).collect();
     let limit = request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
-    let comparison = compare_fairness(
-        &document,
-        &request.property,
-        &scenarios,
-        instance.as_ref(),
-        &CheckOptions {
-            work_limit: Some(limit),
-            ..Default::default()
-        },
-    )?;
+    let options = CheckOptions {
+        work_limit: Some(limit),
+        ..Default::default()
+    };
+    let (comparison, setting_summary) = match &request.scope {
+        Scope::Scenarios(scenarios) => {
+            let scenarios: Vec<_> = scenarios.iter().map(String::as_str).collect();
+            let comparison = compare_fairness(
+                &document,
+                &request.property,
+                &scenarios,
+                instance.as_ref(),
+                &options,
+            )?;
+            (comparison, None)
+        }
+        Scope::Settings(settings) => {
+            let points: Vec<_> = settings
+                .iter()
+                .map(|setting| FairnessSetting {
+                    scenario: &setting.scenario,
+                    coordinates: &setting.coordinates,
+                })
+                .collect();
+            let report = compare_fairness_minimality(
+                &document,
+                &request.property,
+                &points,
+                instance.as_ref(),
+                &options,
+            )?;
+            (
+                report.comparison,
+                Some(SettingSummary {
+                    settings,
+                    minimality: report.minimality,
+                }),
+            )
+        }
+    };
     if let Some(directory) = &request.trace_dir {
         std::fs::create_dir_all(directory).map_err(|error| {
             crate::args::input(format!("cannot create {}: {error}", directory.display()))
         })?;
+    }
+    if setting_summary.is_some() {
+        writeln!(out, "order=caller_coordinates universe=listed").map_err(output_error)?;
     }
 
     let mut sufficient = None;
@@ -60,29 +173,26 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 let verdict = if cutoff { "cutoff" } else { "error" };
                 partial_comparison = true;
                 errors |= !cutoff;
-                writeln!(
+                write!(
                     out,
-                    "scenario={name} verdict={verdict} work={} detail={error}",
+                    "scenario={name} verdict={verdict} work={}",
                     probe.check.work
                 )
                 .map_err(output_error)?;
+                if let Some(settings) = &setting_summary {
+                    write!(
+                        out,
+                        " triggers={}",
+                        trigger_status(&probe.check.trigger_coverage)
+                    )
+                    .map_err(output_error)?;
+                    settings.write_row(out, index)?;
+                }
+                writeln!(out, " detail={error}").map_err(output_error)?;
                 continue;
             }
         };
-        let trigger = match &probe.check.trigger_coverage {
-            TriggerCoverage::Observed { scans, .. } if scans.exhaustive => {
-                if scans
-                    .responses
-                    .iter()
-                    .any(|response| response.immediate > 0 || response.pending > 0)
-                {
-                    "seen"
-                } else {
-                    "absent"
-                }
-            }
-            _ => "partial",
-        };
+        let trigger = trigger_status(&probe.check.trigger_coverage);
         write!(
             out,
             "scenario={name} verdict={} work={} triggers={trigger}",
@@ -90,6 +200,9 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             probe.check.work,
         )
         .map_err(output_error)?;
+        if let Some(settings) = &setting_summary {
+            settings.write_row(out, index)?;
+        }
         match report.outcome {
             Outcome::Holds => {
                 sufficient.get_or_insert(name.as_str());
@@ -131,8 +244,13 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         }
         writeln!(out).map_err(output_error)?;
     }
-    for name in &comparison.unstarted {
-        writeln!(out, "scenario={name} verdict=unstarted").map_err(output_error)?;
+    for (offset, name) in comparison.unstarted.iter().enumerate() {
+        write!(out, "scenario={name} verdict=unstarted").map_err(output_error)?;
+        if let Some(settings) = &setting_summary {
+            write!(out, " triggers=unstarted").map_err(output_error)?;
+            settings.write_row(out, comparison.probes.len() + offset)?;
+        }
+        writeln!(out).map_err(output_error)?;
     }
     let comparison_status = if partial_comparison {
         "partial"
@@ -159,6 +277,23 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     } else {
         u8::from(sufficient.is_none())
     })
+}
+
+fn trigger_status(coverage: &TriggerCoverage) -> &'static str {
+    match coverage {
+        TriggerCoverage::Observed { scans, .. } if scans.exhaustive => {
+            if scans
+                .responses
+                .iter()
+                .any(|response| response.immediate > 0 || response.pending > 0)
+            {
+                "seen"
+            } else {
+                "absent"
+            }
+        }
+        _ => "partial",
+    }
 }
 
 struct Evidence {

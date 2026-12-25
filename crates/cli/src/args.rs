@@ -8,6 +8,9 @@ use model_workbench::{
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N]\n\
      model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N]\n\
+     model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1]\n\
+       Setting coordinates define the caller's order among listed scenarios.\n\
+       Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
      model-workbench replay MODEL TRACE [--work-limit N]\n\
      Check also accepts --execution auto|enumerate\n\
      --all runs every declared query in source order and judges each against its `expect` clause\n\
@@ -251,8 +254,11 @@ fn parse_fairness(
     model: PathBuf,
     mut args: impl Iterator<Item = OsString>,
 ) -> Result<crate::fairness::Request, Diagnostic> {
+    use crate::fairness::{Request, Scope, Setting};
+
     let mut property = None;
     let mut scenarios = Vec::new();
+    let mut settings = Vec::new();
     let mut instance = None;
     let mut trace_dir = None;
     let mut work_limit = None;
@@ -262,10 +268,22 @@ fn parse_fairness(
                 property = Some(text(&mut args, "--property")?);
             }
             Some("--scenario") => {
+                if !settings.is_empty() {
+                    return Err(input("--scenario and --setting are mutually exclusive"));
+                }
                 if scenarios.len() == model_workbench::FAIRNESS_PROBE_LIMIT {
                     return Err(input("too many fairness scenarios"));
                 }
                 scenarios.push(text(&mut args, "--scenario")?);
+            }
+            Some("--setting") => {
+                if !scenarios.is_empty() {
+                    return Err(input("--scenario and --setting are mutually exclusive"));
+                }
+                if settings.len() == model_workbench::FAIRNESS_PROBE_LIMIT {
+                    return Err(input("too many fairness settings"));
+                }
+                settings.push(Setting::parse(&text(&mut args, "--setting")?)?);
             }
             Some("--instance") if instance.is_none() => {
                 instance = Some(required(&mut args, "--instance")?.into());
@@ -283,13 +301,19 @@ fn parse_fairness(
             _ => return Err(input(format!("unexpected or repeated argument {flag:?}"))),
         }
     }
-    if scenarios.is_empty() {
-        return Err(input("fairness requires at least one --scenario"));
+    if scenarios.is_empty() && settings.is_empty() {
+        return Err(input(
+            "fairness requires at least one --scenario or --setting",
+        ));
     }
-    Ok(crate::fairness::Request {
+    Ok(Request {
         model,
         property: property.ok_or_else(|| input("missing --property"))?,
-        scenarios,
+        scope: if settings.is_empty() {
+            Scope::Scenarios(scenarios)
+        } else {
+            Scope::Settings(settings)
+        },
         instance,
         trace_dir,
         work_limit,

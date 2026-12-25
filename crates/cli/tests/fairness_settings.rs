@@ -1,0 +1,323 @@
+use std::{fs, path::Path, process::Command};
+
+use model_workbench::{check, encode_trace, prepare, replay};
+
+const MODEL: &str = r"
+model Delivery {
+  const empty: Seq<Bool, 0>
+  const policy: Bool
+  var done: Bool
+  init { not done }
+  action primary(on: Bool) when on and not done { done := true }
+  action backup() when not done { done := true }
+  temporal Delivered = always((not done) implies eventually(done))
+  temporal Quiet = always(false implies eventually(done))
+
+  scenario Base { bind empty = [] bind policy = true }
+  scenario Primary extends Base { assume weak_fair(primary(true)) }
+  scenario Backup extends Base { assume weak_fair(backup()) }
+  scenario Both extends Primary { assume weak_fair(backup()) }
+  scenario Bad extends Base { assume weak_fair(primary(head(empty))) }
+  scenario Different extends Base { bind policy = false }
+
+  check Delivered in Base
+  check Delivered in Primary
+  check Delivered in Backup
+  check Delivered in Both
+  check Delivered in Bad
+  check Delivered in Different
+  check Quiet in Base
+}
+";
+
+fn run(model: &Path, property: &str, selectors: &[&str], extra: &[&str], exit: i32) -> String {
+    let result = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("fairness")
+        .arg(model)
+        .args(["--property", property])
+        .args(selectors)
+        .args(extra)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(
+        result.status.code(),
+        Some(exit),
+        "{selectors:?}\n{stdout}\n{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    stdout
+}
+
+fn row<'a>(out: &'a str, scenario: &str) -> &'a str {
+    let prefix = format!("scenario={scenario} ");
+    out.lines().find(|line| line.starts_with(&prefix)).unwrap()
+}
+
+#[test]
+fn complete_permutations_keep_incomparable_minima_and_original_traces() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("delivery.model");
+    fs::write(&model, MODEL).unwrap();
+    let document = prepare(MODEL).unwrap();
+    let expected = check(&document, "Base", "Delivered", None).unwrap();
+    for (i, (first, second)) in [("Primary", "Backup"), ("Backup", "Primary")]
+        .into_iter()
+        .enumerate()
+    {
+        let one = if first == "Primary" {
+            "Primary=1,0"
+        } else {
+            "Backup=0,1"
+        };
+        let two = if second == "Backup" {
+            "Backup=0,1"
+        } else {
+            "Primary=1,0"
+        };
+        let traces = temp.path().join(i.to_string());
+        let order = [
+            "--setting",
+            one,
+            "--setting",
+            "Both=1,1",
+            "--setting",
+            two,
+            "--setting",
+            "Base=0,0",
+        ];
+        let out = run(
+            &model,
+            "Delivered",
+            &order,
+            &["--trace-dir", traces.to_str().unwrap()],
+            0,
+        );
+        assert_eq!(
+            out.lines().next(),
+            Some("order=caller_coordinates universe=listed")
+        );
+        let scenarios: Vec<_> = out
+            .lines()
+            .filter_map(|line| line.strip_prefix("scenario="))
+            .map(|rest| rest.split_once(' ').unwrap().0)
+            .collect();
+        assert_eq!(scenarios, [first, "Both", second, "Base"]);
+        assert!(
+            row(&out, "Primary")
+                .contains("triggers=seen coordinates=1,0 minimality=minimal_among_listed")
+        );
+        assert!(
+            row(&out, "Backup")
+                .contains("triggers=seen coordinates=0,1 minimality=minimal_among_listed")
+        );
+        assert!(row(&out, "Both").contains(&format!("minimality=dominated predecessor={first}")));
+        assert!(
+            row(&out, "Base").contains("coordinates=0,0 minimality=violates evidence=replayed")
+        );
+        assert!(out.contains(&format!(
+            "sufficient={first} comparison=complete evidence=complete"
+        )));
+        let saved = fs::read(traces.join("04-Base.trace.json")).unwrap();
+        assert_eq!(saved, encode_trace(&expected).unwrap());
+        assert_eq!(
+            replay(&document, &saved, None).unwrap().selection.scenario,
+            "Base"
+        );
+    }
+}
+
+#[test]
+fn cutoff_and_incomplete_replay_are_reported_separately() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("delivery.model");
+    fs::write(&model, MODEL).unwrap();
+    let document = prepare(MODEL).unwrap();
+    let primary = check(&document, "Primary", "Delivered", None).unwrap();
+    let base = check(&document, "Base", "Delivered", None).unwrap();
+    let cutoff = (primary.stats.work + 1).to_string();
+    let out = run(
+        &model,
+        "Delivered",
+        &[
+            "--setting",
+            "Primary=1,0",
+            "--setting",
+            "Base=0,0",
+            "--setting",
+            "Backup=0,1",
+        ],
+        &["--work-limit", &cutoff],
+        3,
+    );
+    assert!(row(&out, "Primary").contains("minimality=unresolved_predecessor predecessor=Base"));
+    assert!(row(&out, "Base").contains("verdict=cutoff"));
+    assert_eq!(
+        row(&out, "Backup"),
+        "scenario=Backup verdict=unstarted triggers=unstarted coordinates=0,1 minimality=unresolved"
+    );
+    assert!(out.contains("sufficient=Primary comparison=partial evidence=complete"));
+
+    let no_replay = (primary.stats.work + base.stats.work).to_string();
+    let traces = temp.path().join("traces");
+    let out = run(
+        &model,
+        "Delivered",
+        &["--setting", "Primary=1,0", "--setting", "Base=0,0"],
+        &[
+            "--work-limit",
+            &no_replay,
+            "--trace-dir",
+            traces.to_str().unwrap(),
+        ],
+        3,
+    );
+    assert!(row(&out, "Primary").contains("minimality=minimal_among_listed"));
+    assert!(row(&out, "Base").contains("minimality=violates evidence=unstarted"));
+    assert!(out.contains("sufficient=Primary comparison=complete evidence=partial"));
+    assert_eq!(fs::read_dir(&traces).unwrap().count(), 0);
+
+    let trace = encode_trace(&base).unwrap();
+    let replay_work = replay(&document, &trace, None).unwrap().work;
+    let one_short = (primary.stats.work + base.stats.work + replay_work - 1).to_string();
+    let out = run(
+        &model,
+        "Delivered",
+        &["--setting", "Primary=1,0", "--setting", "Base=0,0"],
+        &[
+            "--work-limit",
+            &one_short,
+            "--trace-dir",
+            traces.to_str().unwrap(),
+        ],
+        3,
+    );
+    assert!(row(&out, "Primary").contains("minimality=minimal_among_listed"));
+    assert!(row(&out, "Base").contains("minimality=violates evidence=cutoff"));
+    assert!(out.contains("sufficient=Primary comparison=complete evidence=partial"));
+    assert_eq!(fs::read_dir(&traces).unwrap().count(), 0);
+}
+
+#[test]
+fn completed_lower_pass_dominates_despite_a_lower_diagnostic() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("delivery.model");
+    fs::write(&model, MODEL).unwrap();
+    let out = run(
+        &model,
+        "Delivered",
+        &[
+            "--setting",
+            "Both=1,1",
+            "--setting",
+            "Primary=1,0",
+            "--setting",
+            "Bad=0,1",
+            "--setting",
+            "Base=0,0",
+        ],
+        &[],
+        2,
+    );
+    assert!(row(&out, "Both").contains("minimality=dominated predecessor=Primary"));
+    assert!(row(&out, "Primary").contains("minimality=unresolved_predecessor predecessor=Base"));
+    assert!(row(&out, "Bad").contains("verdict=error"));
+    assert!(row(&out, "Bad").contains("minimality=unresolved"));
+    assert!(row(&out, "Bad").contains("EmptyHead"));
+    assert!(row(&out, "Base").contains("verdict=unstarted"));
+    assert!(out.contains("sufficient=Both comparison=partial evidence=complete"));
+}
+
+#[test]
+fn sparse_caller_order_does_not_infer_a_missing_or_nonmonotone_result() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("delivery.model");
+    fs::write(&model, MODEL).unwrap();
+    let out = run(
+        &model,
+        "Delivered",
+        &[
+            "--setting",
+            "Primary=3",
+            "--setting",
+            "Base=1",
+            "--setting",
+            "Both=0",
+        ],
+        &[],
+        0,
+    );
+    assert!(row(&out, "Primary").contains("coordinates=3 minimality=dominated predecessor=Both"));
+    assert!(row(&out, "Base").contains("coordinates=1 minimality=violates evidence=replayed"));
+    assert!(row(&out, "Both").contains("coordinates=0 minimality=minimal_among_listed"));
+    assert!(out.contains("sufficient=Primary comparison=complete evidence=complete"));
+    assert_eq!(
+        out.lines()
+            .filter(|line| line.starts_with("scenario="))
+            .count(),
+        3
+    );
+}
+
+#[test]
+fn an_exact_pass_with_one_diagnostic_predecessor_remains_unresolved() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("delivery.model");
+    fs::write(&model, MODEL).unwrap();
+    let out = run(
+        &model,
+        "Delivered",
+        &["--setting", "Primary=1", "--setting", "Bad=0"],
+        &[],
+        2,
+    );
+    assert!(row(&out, "Primary").contains("minimality=unresolved_predecessor predecessor=Bad"));
+    assert!(row(&out, "Bad").contains("verdict=error"));
+    assert!(row(&out, "Bad").contains("EmptyHead"));
+    assert!(out.contains("sufficient=Primary comparison=partial evidence=complete"));
+}
+
+#[test]
+fn malformed_or_noncomparable_settings_are_rejected_before_output() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("delivery.model");
+    fs::write(&model, MODEL).unwrap();
+    for &selectors in &[
+        &["--scenario", "Base", "--setting", "Primary=1"][..],
+        &["--setting", "Primary=1", "--scenario", "Base"],
+        &["--setting", "Base="],
+        &["--setting", "Base=1,,0"],
+        &["--setting", "Base=256"],
+        &["--setting", "Base=0", "--setting", "Base=1"],
+        &["--setting", "Base=0", "--setting", "Primary=0"],
+        &["--setting", "Base=0", "--setting", "Primary=1,0"],
+        &["--setting", "Base=0", "--setting", "Different=1"],
+    ] {
+        assert!(run(&model, "Delivered", selectors, &[], 2).is_empty());
+    }
+}
+
+#[test]
+fn vacuous_holds_stay_explicit_and_ordinary_output_is_unchanged() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("delivery.model");
+    fs::write(&model, MODEL).unwrap();
+    let out = run(&model, "Quiet", &["--setting", "Base=0"], &[], 0);
+    assert!(
+        row(&out, "Base").contains("triggers=absent coordinates=0 minimality=minimal_among_listed")
+    );
+    let check_work = check(&prepare(MODEL).unwrap(), "Base", "Quiet", None)
+        .unwrap()
+        .stats
+        .work;
+    let old = run(&model, "Quiet", &["--scenario", "Base"], &[], 0);
+    assert_eq!(
+        old,
+        format!(
+            "scenario=Base verdict=holds work={check_work} triggers=absent\nsufficient=Base comparison=complete evidence=complete check_work={check_work} verified_replay_work=0 work_limit={}\n",
+            model_workbench::DEFAULT_WORK_LIMIT
+        )
+    );
+    let insufficient = run(&model, "Delivered", &["--setting", "Base=0"], &[], 1);
+    assert!(insufficient.contains("sufficient=- comparison=complete evidence=complete"));
+}
