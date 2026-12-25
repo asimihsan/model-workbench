@@ -171,6 +171,31 @@ pub struct CheckReport {
     pub(crate) source_sha256: String,
 }
 
+/// An ordinary check result accompanied by opt-in temporal observations.
+#[derive(Debug)]
+pub struct ObservedCheck {
+    pub result: Result<CheckReport, crate::Diagnostic>,
+    pub trigger_coverage: TriggerCoverage,
+    /// Charged check work, including work before a diagnostic.
+    pub work: u64,
+}
+
+/// Which temporal observations are available for the selected query.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TriggerCoverage {
+    /// The query resolved to a structural or non-temporal behavioral check.
+    NotApplicable,
+    /// The temporal checker never ran, or query selection failed.
+    NotStarted,
+    /// The checker ran. Counts describe its observed prefix, including
+    /// completed scans before a diagnostic or cutoff.
+    Observed {
+        admissible_instances: u64,
+        initialized_instances: u64,
+        scans: model_workbench_core::TemporalCoverage,
+    },
+}
+
 impl CheckReport {
     /// How the verdict compares with the query's `expect` clause, when it has one.
     pub fn judgement(&self) -> Option<crate::Judgement> {
