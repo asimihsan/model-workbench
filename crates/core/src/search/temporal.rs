@@ -10,7 +10,9 @@ mod scc;
 mod seen;
 mod witness;
 
-pub use replay::{ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule};
+pub use replay::{
+    ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule,
+};
 
 use std::{ops::ControlFlow, rc::Rc};
 

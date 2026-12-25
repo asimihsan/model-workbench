@@ -393,7 +393,7 @@ fn a_finite_trace_has_no_fairness_explanation_and_preserves_its_cutoff() {
 fn reported_rule_and_position_limits_do_not_hide_late_fairness_evidence() {
     use crate::{
         Atom, ReplayFairnessReason, ReplayOptions, STUTTER_ACTION, State, Step, Value,
-        replay_with_fairness,
+        replay_with_fairness_transitions,
     };
 
     let source = format!(
@@ -444,7 +444,12 @@ fn reported_rule_and_position_limits_do_not_hide_late_fairness_evidence() {
     lasso.trigger = 0;
     lasso.loop_start = 0;
     let bytes = encode_trace(&report).unwrap();
-    let observed = replay_with_fairness(&document, &bytes, &ReplayOptions::default()).unwrap();
+    let observed =
+        replay_with_fairness_transitions(&document, &bytes, &ReplayOptions::default()).unwrap();
+    assert_eq!(observed.disabling_edges.len(), 32);
+    assert_eq!(observed.disabling_edges[1].count, 1);
+    assert_eq!(observed.disabling_edges[1].sources, [128]);
+    let observed = observed.replay;
     let explanation = observed.fairness.unwrap();
     assert_eq!(explanation.grounded_rules, 33);
     assert_eq!(explanation.rules.len(), 32);
@@ -477,7 +482,41 @@ fn reported_rule_and_position_limits_do_not_hide_late_fairness_evidence() {
         payload["witness"]["steps"][129]["action"] = "alternate".into();
     });
     assert_eq!(
-        replay_with_fairness(&document, &invalid, &ReplayOptions::default()).unwrap_err(),
+        replay_with_fairness_transitions(&document, &invalid, &ReplayOptions::default())
+            .unwrap_err(),
         crate::replay(&document, &invalid, None).unwrap_err()
+    );
+
+    let witness = report.witness.as_mut().unwrap();
+    witness.steps = vec![
+        step("alternate", "end"),
+        step("reset", "start"),
+        step("alternate", "end"),
+    ];
+    report.lasso.as_mut().unwrap().loop_start = 1;
+    let closing = replay_with_fairness_transitions(
+        &document,
+        &encode_trace(&report).unwrap(),
+        &ReplayOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(closing.disabling_edges[1].count, 1);
+    assert_eq!(closing.disabling_edges[1].sources, [2]);
+
+    report.witness.as_mut().unwrap().steps = (0..129)
+        .flat_map(|_| [step("alternate", "end"), step("reset", "start")])
+        .collect();
+    report.lasso.as_mut().unwrap().loop_start = 0;
+    let bytes = encode_trace(&report).unwrap();
+    let capped =
+        replay_with_fairness_transitions(&document, &bytes, &ReplayOptions::default()).unwrap();
+    assert_eq!(capped.disabling_edges[1].count, 129);
+    assert_eq!(
+        capped.disabling_edges[1].sources,
+        (0..256).step_by(2).collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        capped.replay.report.work,
+        crate::replay(&document, &bytes, None).unwrap().work
     );
 }

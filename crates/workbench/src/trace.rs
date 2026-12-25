@@ -13,7 +13,7 @@ use crate::{
     Binding, CheckReport, Diagnostic, DiagnosticKind, Document, Instance, ReplayReport, Witness,
 };
 
-pub use core::{FairnessKind, ReplayFairnessPosition};
+pub use core::{FairnessKind, ReplayDisablingEdges, ReplayFairnessPosition};
 
 /// A replay that may also explain a temporal counterexample's fairness.
 #[derive(Debug)]
@@ -21,6 +21,15 @@ pub struct ObservedReplay {
     pub report: ReplayReport,
     /// Present for validated temporal traces, including those without rules.
     pub fairness: Option<ReplayFairness>,
+}
+
+/// A validated replay and disabling-edge evidence for each shown rule.
+#[derive(Debug)]
+pub struct ObservedReplayTransitions {
+    pub replay: ObservedReplay,
+    /// Rows correspond to those in the inner fairness report.
+    /// Finite traces have no rows.
+    pub disabling_edges: Vec<ReplayDisablingEdges>,
 }
 
 /// Bounded observations from the loop of a validated temporal trace.
@@ -166,6 +175,16 @@ pub(crate) fn replay_inner<const EXPLAIN: bool>(
     limit: u64,
     storage: core::StorageMode,
 ) -> Result<ObservedReplay, Diagnostic> {
+    replay_with_transitions_inner::<EXPLAIN>(document, bytes, limit, storage, None)
+}
+
+pub(crate) fn replay_with_transitions_inner<const EXPLAIN: bool>(
+    document: &Document,
+    bytes: &[u8],
+    limit: u64,
+    storage: core::StorageMode,
+    transitions: Option<&mut Vec<ReplayDisablingEdges>>,
+) -> Result<ObservedReplay, Diagnostic> {
     let finite = || {
         replay_finite(document, bytes, limit, storage).map(|report| ObservedReplay {
             report,
@@ -184,7 +203,9 @@ pub(crate) fn replay_inner<const EXPLAIN: bool>(
         .version;
     match version {
         FINITE_VERSION => finite(),
-        TEMPORAL_VERSION => temporal::replay::<EXPLAIN>(document, bytes, limit, storage),
+        TEMPORAL_VERSION => {
+            temporal::replay::<EXPLAIN>(document, bytes, limit, storage, transitions)
+        }
         _ => Err(bad_trace(format!("unsupported trace version {version}"))),
     }
 }

@@ -46,6 +46,8 @@ fn explain_fairness_appends_facts_to_a_validated_temporal_replay() {
     assert!(output.contains("kind=weak action=acquire(c="));
     assert!(output.contains("reason=not-continuously-enabled"));
     assert!(output.contains("disabled-at=["));
+    assert!(output.contains("disabling-edges="));
+    assert!(output.contains("disabled-by source-state="));
 
     let cutoff = run(&["replay", LOCK, path, "--work-limit", "0"]);
     let explained_cutoff = run(&[

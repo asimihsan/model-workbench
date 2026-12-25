@@ -3,7 +3,7 @@
 use model_workbench::{
     CheckReport, FairnessKind, Outcome, ReplayFairness, ReplayFairnessPosition,
     ReplayFairnessReason, ReplayOptions, STUTTER_ACTION, State, Value, Witness, check,
-    encode_trace, prepare, replay, replay_with_fairness,
+    encode_trace, prepare, replay, replay_with_fairness, replay_with_fairness_transitions,
 };
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
@@ -168,7 +168,13 @@ impl Graph {
         )
     }
 
-    fn validate_explanation(self, witness: &Witness, start: usize, report: &ReplayFairness) {
+    fn validate_explanation(
+        self,
+        witness: &Witness,
+        start: usize,
+        report: &ReplayFairness,
+        disabling_edges: &[model_workbench::ReplayDisablingEdges],
+    ) {
         let states = std::iter::once(ordinal(&witness.initial))
             .chain(witness.steps.iter().map(|step| ordinal(&step.destination)))
             .collect::<Vec<_>>();
@@ -182,6 +188,7 @@ impl Graph {
             .filter(|(_, grade)| !matches!(grade, Fair::Off));
         assert_eq!(report.grounded_rules, assumptions.clone().count());
         assert_eq!(report.rules.len(), report.grounded_rules);
+        assert_eq!(disabling_edges.len(), report.grounded_rules);
         for (rule, ((label, grade), row)) in assumptions.zip(&report.rules).enumerate() {
             assert_eq!(row.rule, rule);
             assert_eq!(row.action, ["left", "right"][label]);
@@ -204,6 +211,12 @@ impl Graph {
                 })
                 .collect::<Vec<_>>();
             assert_eq!(row.positions, positions);
+            let disabling = (0..positions.len())
+                .filter(|&i| positions[i].enabled && !positions[(i + 1) % positions.len()].enabled)
+                .map(|i| start + i)
+                .collect::<Vec<_>>();
+            assert_eq!(disabling_edges[rule].count, disabling.len());
+            assert_eq!(disabling_edges[rule].sources, disabling);
             let enabled = positions.iter().filter(|p| p.enabled).count();
             let satisfied = positions.iter().filter(|p| p.satisfies).count();
             assert_eq!(row.enabled_count, enabled);
@@ -295,7 +308,15 @@ fn check_graph(graph: Graph) -> CheckReport {
             work_limit: Some(work_limit),
             ..Default::default()
         };
-        let observed = replay_with_fairness(&document, &bytes, &options(replay_work)).unwrap();
+        let transitions =
+            replay_with_fairness_transitions(&document, &bytes, &options(replay_work)).unwrap();
+        let observed = transitions.replay;
+        assert_eq!(
+            observed.fairness,
+            replay_with_fairness(&document, &bytes, &options(replay_work))
+                .unwrap()
+                .fairness,
+        );
         assert_eq!(observed.report.work, replay_work);
         assert_eq!(observed.report.lasso, report.lasso);
         assert_eq!(Some(&observed.report.witness), report.witness.as_ref());
@@ -303,10 +324,11 @@ fn check_graph(graph: Graph) -> CheckReport {
             &observed.report.witness,
             observed.report.lasso.as_ref().unwrap().loop_start as usize,
             &observed.fairness.unwrap(),
+            &transitions.disabling_edges,
         );
         let cutoff = replay_work - 1;
         assert_eq!(
-            replay_with_fairness(&document, &bytes, &options(cutoff)).unwrap_err(),
+            replay_with_fairness_transitions(&document, &bytes, &options(cutoff)).unwrap_err(),
             replay(&document, &bytes, Some(cutoff)).unwrap_err(),
         );
     } else {

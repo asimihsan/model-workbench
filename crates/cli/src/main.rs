@@ -229,8 +229,8 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
         } => {
             let document = files::source(&model)?;
             let bytes = files::trace(&trace)?;
-            let (report, fairness) = if explain_fairness {
-                let observed = workbench::replay_with_fairness(
+            let (report, fairness, disabling_edges) = if explain_fairness {
+                let observed = workbench::replay_with_fairness_transitions(
                     &document,
                     &bytes,
                     &workbench::ReplayOptions {
@@ -238,9 +238,17 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
                         ..Default::default()
                     },
                 )?;
-                (observed.report, observed.fairness)
+                (
+                    observed.replay.report,
+                    observed.replay.fairness,
+                    observed.disabling_edges,
+                )
             } else {
-                (workbench::replay(&document, &bytes, work_limit)?, None)
+                (
+                    workbench::replay(&document, &bytes, work_limit)?,
+                    None,
+                    Vec::new(),
+                )
             };
             let drawing = diagram
                 .as_ref()
@@ -259,8 +267,13 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
                 .transpose();
             render::replay(&mut out, &report).map_err(output_error)?;
             if explain_fairness {
-                render::replay_fairness(&mut out, &report.witness, fairness.as_ref())
-                    .map_err(output_error)?;
+                render::replay_fairness(
+                    &mut out,
+                    &report.witness,
+                    fairness.as_ref(),
+                    &disabling_edges,
+                )
+                .map_err(output_error)?;
             }
             drawing?;
             Ok(0)

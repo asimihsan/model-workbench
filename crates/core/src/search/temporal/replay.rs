@@ -12,6 +12,35 @@ use crate::search::replay::{ReplayError, ReplayFailure, typed};
 
 const MAX_EXPLAINED_RULES: usize = 32;
 const MAX_EXPLAINED_POSITIONS: usize = 128;
+const MAX_SHOWN_DISABLING_EDGES: usize = 128;
+
+/// Disabling transitions for one shown rule, in loop order.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ReplayDisablingEdges {
+    /// Complete count, including the closing edge.
+    pub count: usize,
+    /// Absolute zero-based source state indices of the first disabling edges.
+    pub sources: Vec<usize>,
+}
+
+#[derive(Default)]
+struct DisablingEdges {
+    first: bool,
+    previous: bool,
+    edges: ReplayDisablingEdges,
+}
+
+impl DisablingEdges {
+    fn record(&mut self, source: usize, destination_enabled: bool) {
+        if self.previous && !destination_enabled {
+            self.edges.count += 1;
+            if self.edges.sources.len() < MAX_SHOWN_DISABLING_EDGES {
+                self.edges.sources.push(source);
+            }
+        }
+        self.previous = destination_enabled;
+    }
+}
 
 /// Fairness observations from a successfully validated lasso.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -90,8 +119,10 @@ impl CheckedTemplate {
         steps: impl IntoIterator<Item = Result<T, E>>,
         meter: &Meter,
     ) -> Result<(), ReplayFailure<E>> {
-        self.validate_pinned_lasso_inner::<false, _, _>(query, constants, start, steps, meter)
-            .map(drop)
+        self.validate_pinned_lasso_inner::<false, false, _, _>(
+            query, constants, start, steps, meter,
+        )
+        .map(drop)
     }
 
     /// Validate normally and retain bounded, exact observations of loop fairness.
@@ -104,17 +135,35 @@ impl CheckedTemplate {
         steps: impl IntoIterator<Item = Result<T, E>>,
         meter: &Meter,
     ) -> Result<ReplayFairness, ReplayFailure<E>> {
-        self.validate_pinned_lasso_inner::<true, _, _>(query, constants, start, steps, meter)
+        self.validate_pinned_lasso_inner::<true, false, _, _>(query, constants, start, steps, meter)
+            .map(|(fairness, _)| fairness)
     }
 
-    fn validate_pinned_lasso_inner<const EXPLAIN: bool, T: Borrow<TemporalStep>, E>(
+    /// Validate normally and retain disabling edges for the shown rules.
+    pub fn observe_pinned_lasso_transitions<T: Borrow<TemporalStep>, E>(
         &self,
         query: &TemporalQuery,
         constants: &[Value],
         start: LassoStart<'_>,
         steps: impl IntoIterator<Item = Result<T, E>>,
         meter: &Meter,
-    ) -> Result<ReplayFairness, ReplayFailure<E>> {
+    ) -> Result<(ReplayFairness, Vec<ReplayDisablingEdges>), ReplayFailure<E>> {
+        self.validate_pinned_lasso_inner::<true, true, _, _>(query, constants, start, steps, meter)
+    }
+
+    fn validate_pinned_lasso_inner<
+        const EXPLAIN: bool,
+        const TRANSITIONS: bool,
+        T: Borrow<TemporalStep>,
+        E,
+    >(
+        &self,
+        query: &TemporalQuery,
+        constants: &[Value],
+        start: LassoStart<'_>,
+        steps: impl IntoIterator<Item = Result<T, E>>,
+        meter: &Meter,
+    ) -> Result<(ReplayFairness, Vec<ReplayDisablingEdges>), ReplayFailure<E>> {
         self.static_part
             .validate_pin(constants, meter)
             .map_err(|error| {
@@ -125,7 +174,7 @@ impl CheckedTemplate {
                 }
             })?;
         self.bind(constants)
-            .validate_lasso::<EXPLAIN, _, _>(query, start, steps, meter)
+            .validate_lasso::<EXPLAIN, TRANSITIONS, _, _>(query, start, steps, meter)
     }
 }
 
@@ -143,13 +192,13 @@ struct LoopSuccessors {
 }
 
 impl Bound<'_> {
-    fn validate_lasso<const EXPLAIN: bool, T: Borrow<TemporalStep>, E>(
+    fn validate_lasso<const EXPLAIN: bool, const TRANSITIONS: bool, T: Borrow<TemporalStep>, E>(
         &self,
         query: &TemporalQuery,
         start: LassoStart<'_>,
         steps: impl IntoIterator<Item = Result<T, E>>,
         meter: &Meter,
-    ) -> Result<ReplayFairness, ReplayFailure<E>> {
+    ) -> Result<(ReplayFairness, Vec<ReplayDisablingEdges>), ReplayFailure<E>> {
         self.template
             .check_temporal_metered(query, Some(meter))
             .map_err(|error| {
@@ -181,6 +230,10 @@ impl Bound<'_> {
         } else {
             ReplayFairness::default()
         };
+        let mut disabling = Vec::new();
+        if TRANSITIONS {
+            disabling.resize_with(explanation.rules.len(), DisablingEdges::default);
+        }
         let mut observations = vec![
             Observation {
                 enabled_somewhere: false,
@@ -250,6 +303,14 @@ impl Bound<'_> {
                     if EXPLAIN {
                         explanation.record(rule, enabled, satisfies);
                     }
+                    if TRANSITIONS && let Some(tracker) = disabling.get_mut(rule) {
+                        if ordinal == start.loop_start {
+                            tracker.first = enabled;
+                            tracker.previous = enabled;
+                        } else {
+                            tracker.record(ordinal - 1, enabled);
+                        }
+                    }
                 }
             }
             previous = Some(step);
@@ -271,7 +332,19 @@ impl Bound<'_> {
                 return Err(ReplayError::BadLasso.into());
             }
         }
-        Ok(explanation)
+        let disabling = if TRANSITIONS {
+            let last_source = start.loop_start + explanation.loop_positions - 1;
+            disabling
+                .into_iter()
+                .map(|mut tracker| {
+                    tracker.record(last_source, tracker.first);
+                    tracker.edges
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok((explanation, disabling))
     }
 
     fn loop_successors(

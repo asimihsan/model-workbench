@@ -133,6 +133,7 @@ pub(crate) fn replay_fairness(
     out: &mut impl Write,
     witness: &Witness,
     fairness: Option<&model_workbench::ReplayFairness>,
+    disabling_edges: &[model_workbench::ReplayDisablingEdges],
 ) -> io::Result<()> {
     use model_workbench::{FairnessKind, ReplayFairnessReason};
 
@@ -150,7 +151,7 @@ pub(crate) fn replay_fairness(
         explanation.rules.len(),
         explanation.rules.len() < explanation.grounded_rules,
     )?;
-    for row in &explanation.rules {
+    for (row, disabling) in explanation.rules.iter().zip(disabling_edges) {
         let kind = match row.kind {
             FairnessKind::Weak => "weak",
             FairnessKind::Strong => "strong",
@@ -179,6 +180,26 @@ pub(crate) fn replay_fairness(
                 .collect::<Vec<_>>()
                 .join(",");
             writeln!(out, "  {label}=[{positions}]")?;
+        }
+        writeln!(
+            out,
+            "  disabling-edges={} shown={} truncated={}",
+            disabling.count,
+            disabling.sources.len(),
+            disabling.sources.len() < disabling.count,
+        )?;
+        for &source in &disabling.sources {
+            let step = source + 1;
+            let destination = if step == witness.steps.len() {
+                explanation.loop_start
+            } else {
+                step
+            };
+            writeln!(
+                out,
+                "  disabled-by source-state={source} destination-state={destination} step={step} displayed-action={}",
+                witness.steps[source].action,
+            )?;
         }
         for (offset, item) in row.positions.iter().enumerate() {
             if item.satisfies {

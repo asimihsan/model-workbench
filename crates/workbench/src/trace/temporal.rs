@@ -42,6 +42,7 @@ pub(super) fn replay<const EXPLAIN: bool>(
     bytes: &[u8],
     limit: u64,
     storage: core::StorageMode,
+    transitions: Option<&mut Vec<ReplayDisablingEdges>>,
 ) -> Result<ObservedReplay, Diagnostic> {
     check_record_shapes(bytes)?;
     let Envelope {
@@ -114,7 +115,14 @@ pub(super) fn replay<const EXPLAIN: bool>(
         response: 0,
         bindings: &grounding,
     };
-    let verified = if EXPLAIN {
+    let verified = if let Some(disabling) = transitions {
+        model
+            .observe_pinned_lasso_transitions(query, &constants, start, steps, &meter)
+            .map(|(observed, edges)| {
+                *disabling = edges;
+                Some(observed)
+            })
+    } else if EXPLAIN {
         model
             .observe_pinned_lasso(query, &constants, start, steps, &meter)
             .map(Some)

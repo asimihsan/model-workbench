@@ -13,10 +13,10 @@ pub use expression::{Diagnostic, Expr, Read};
 pub use search::{
     Action, CheckedModel, CheckedStaticTemplate, CheckedTemplate, Edge, ExecutionInfo,
     ExecutionMode, Fairness, FairnessKind, GenerationMode, GraphReuseStats, InstanceReport,
-    InstanceStats, Lasso, LassoStart, Model, Query, ReplayError, ReplayFailure, ReplayFairness,
-    ReplayFairnessPosition, ReplayFairnessRule, Report, Response, ResponseCoverage, State,
-    StaticReport, StaticTemplate, StaticVerdict, Stats, Step, Successors, Template,
-    TemporalCoverage, TemporalGraphSession, TemporalQuery, TemporalReport, TemporalStep,
+    InstanceStats, Lasso, LassoStart, Model, Query, ReplayDisablingEdges, ReplayError,
+    ReplayFailure, ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule, Report, Response,
+    ResponseCoverage, State, StaticReport, StaticTemplate, StaticVerdict, Stats, Step, Successors,
+    Template, TemporalCoverage, TemporalGraphSession, TemporalQuery, TemporalReport, TemporalStep,
     TemporalVerdict, Verdict, Witness,
 };
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};

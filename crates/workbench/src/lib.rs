@@ -56,8 +56,9 @@ pub use report::{
 };
 pub use syntax::SOURCE_BYTE_LIMIT;
 pub use trace::{
-    FairnessKind, ObservedReplay, ReplayFairness, ReplayFairnessPosition, ReplayFairnessReason,
-    ReplayFairnessRule, TRACE_BYTE_LIMIT, encode_trace,
+    FairnessKind, ObservedReplay, ObservedReplayTransitions, ReplayDisablingEdges, ReplayFairness,
+    ReplayFairnessPosition, ReplayFairnessReason, ReplayFairnessRule, TRACE_BYTE_LIMIT,
+    encode_trace,
 };
 
 pub const DEFAULT_WORK_LIMIT: u64 = 5_000_000;
@@ -211,6 +212,27 @@ pub fn replay_with_fairness(
         options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
         options.storage,
     )
+}
+
+/// Validate a trace and report disabling transitions of its shown fairness rules.
+pub fn replay_with_fairness_transitions(
+    document: &Document,
+    trace_bytes: &[u8],
+    options: &ReplayOptions,
+) -> Result<ObservedReplayTransitions, Diagnostic> {
+    let _phase = observe::span(observe::Phase::Replay);
+    let mut disabling_edges = Vec::new();
+    let replay = trace::replay_with_transitions_inner::<true>(
+        document,
+        trace_bytes,
+        options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
+        options.storage,
+        Some(&mut disabling_edges),
+    )?;
+    Ok(ObservedReplayTransitions {
+        replay,
+        disabling_edges,
+    })
 }
 
 fn evaluation_kind(error: core::Diagnostic) -> DiagnosticKind {
