@@ -5,7 +5,7 @@ mod temporal;
 mod types;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
 use model_workbench_core as core;
 use model_workbench_syntax::{Children, Node, SyntaxNode, production};
@@ -35,7 +35,7 @@ pub(crate) enum SelectedQuery {
         query: core::Query,
     },
     Temporal {
-        model: Box<core::CheckedTemplate>,
+        model: Rc<core::CheckedTemplate>,
         query: core::TemporalQuery,
         response_binders: Vec<String>,
     },
@@ -251,7 +251,7 @@ fn lower_with_declarations(
                 .check_temporal(&query)
                 .map_err(|error| typing_error(property_body, "invalid temporal query", error))?;
             SelectedQuery::Temporal {
-                model: Box::new(model),
+                model: Rc::new(model),
                 query,
                 response_binders,
             }

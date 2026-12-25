@@ -84,7 +84,9 @@ pub fn check_with_trigger_coverage(
 ) -> ObservedCheck {
     let selected =
         elaborate_with_storage(document.tree.root(), scenario, property, options.storage);
-    observe_selection(document, scenario, property, instance, options, selected)
+    observe_selection(
+        document, scenario, property, instance, options, selected, None,
+    )
 }
 
 pub(crate) fn observe_selection(
@@ -94,6 +96,7 @@ pub(crate) fn observe_selection(
     instance: Option<&Instance>,
     options: &crate::CheckOptions,
     selected: Result<Selection, Diagnostic>,
+    graph_reuse: Option<&mut crate::comparison::GraphReuse>,
 ) -> ObservedCheck {
     let mut trigger_coverage = TriggerCoverage::NotStarted;
     let meter = check_meter(options);
@@ -106,7 +109,10 @@ pub(crate) fn observe_selection(
             instance,
             options,
             &meter,
-            Some(&mut trigger_coverage),
+            Some(Observation {
+                trigger_coverage: &mut trigger_coverage,
+                graph_reuse,
+            }),
         )
     });
     ObservedCheck {
@@ -154,6 +160,11 @@ fn run(
     )
 }
 
+struct Observation<'a> {
+    trigger_coverage: &'a mut TriggerCoverage,
+    graph_reuse: Option<&'a mut crate::comparison::GraphReuse>,
+}
+
 fn run_selected(
     document: &Document,
     mut selected: Selection,
@@ -161,12 +172,12 @@ fn run_selected(
     pinned: Option<&Instance>,
     options: &crate::CheckOptions,
     meter: &core::Meter,
-    mut trigger_coverage: Option<&mut TriggerCoverage>,
+    mut observation: Option<Observation<'_>>,
 ) -> Result<CheckReport, Diagnostic> {
     if !matches!(&selected.plan, SelectedQuery::Temporal { .. })
-        && let Some(observation) = trigger_coverage.as_deref_mut()
+        && let Some(observation) = observation.as_mut()
     {
-        *observation = TriggerCoverage::NotApplicable;
+        *observation.trigger_coverage = TriggerCoverage::NotApplicable;
     }
     let mut report = CheckReport {
         execution: crate::ExecutionInfo {
@@ -186,9 +197,14 @@ fn run_selected(
         witness: None,
         lasso: None,
     };
-    if let SelectedQuery::Behavior { model, .. } | SelectedQuery::Temporal { model, .. } =
-        &mut selected.plan
-    {
+    let execution_model = match &mut selected.plan {
+        SelectedQuery::Behavior { model, .. } => Some(model.as_mut()),
+        SelectedQuery::Temporal { model, .. } => {
+            Some(std::rc::Rc::get_mut(model).expect("new selection"))
+        }
+        SelectedQuery::Structural { .. } => None,
+    };
+    if let Some(model) = execution_model {
         model.set_execution(match options.execution {
             crate::ExecutionMode::Auto => core::ExecutionMode::Auto,
             crate::ExecutionMode::Enumerate => core::ExecutionMode::Enumerate,
@@ -294,10 +310,16 @@ fn run_selected(
             query,
             response_binders,
         } => {
-            let checked = if let Some(observation) = trigger_coverage {
-                let (checked, scans) =
-                    model.run_temporal_with_coverage(query, pinned.as_deref(), meter);
-                *observation = TriggerCoverage::Observed {
+            let checked = if let Some(observation) = observation {
+                let (checked, scans) = match observation.graph_reuse {
+                    Some(reuse) => reuse.session(model, &selected.constants).check(
+                        query,
+                        pinned.as_deref(),
+                        meter,
+                    ),
+                    None => model.run_temporal_with_coverage(query, pinned.as_deref(), meter),
+                };
+                *observation.trigger_coverage = TriggerCoverage::Observed {
                     admissible_instances: checked.instances.admissible,
                     initialized_instances: checked.instances.initialized,
                     scans,

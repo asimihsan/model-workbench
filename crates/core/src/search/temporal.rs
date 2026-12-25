@@ -10,11 +10,14 @@ mod scc;
 mod seen;
 mod witness;
 
-use std::ops::ControlFlow;
+use std::{ops::ControlFlow, rc::Rc};
 
 use constraint_solver_finite_search::{VisitOutcome, visit_assignments};
 
-use super::{Bound, CheckedTemplate, Edge, GroundAction, InstanceStats, Run, State, Stats, tuple};
+use super::{
+    Bound, CheckedTemplate, Edge, GroundAction, InstanceStats, Run, State, Stats, states::States,
+    tuple,
+};
 use crate::budget::{Meter, StaticTypeBudget};
 use crate::domain::axis_widths;
 use crate::expression::{Context, require};
@@ -148,6 +151,99 @@ struct GroundFairness {
     key: GroundAction,
 }
 
+/// Physical graph activity for an opt-in comparison. Charged work still
+/// includes a graph construction for each attempted check that pays for one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GraphReuseStats {
+    pub builds: usize,
+    pub hits: usize,
+}
+
+/// Retains at most one complete temporal graph for an immutable model.
+/// Each call still checks its query, admits its instance, and charges work
+/// independently. Drop the session at the end of the comparison.
+pub struct TemporalGraphSession {
+    model: Rc<CheckedTemplate>,
+    cache: GraphCache,
+}
+
+impl TemporalGraphSession {
+    pub fn new(model: Rc<CheckedTemplate>) -> Self {
+        Self {
+            model,
+            cache: GraphCache::default(),
+        }
+    }
+
+    pub fn stats(&self) -> GraphReuseStats {
+        self.cache.stats
+    }
+
+    pub fn check(
+        &mut self,
+        query: &TemporalQuery,
+        pinned: Option<&[Value]>,
+        meter: &Meter,
+    ) -> (TemporalReport, TemporalCoverage) {
+        self.model
+            .temporal_with_coverage(query, pinned, meter, Some(&mut self.cache))
+    }
+}
+
+#[derive(Default)]
+struct GraphCache {
+    entry: Option<PreparedGraph>,
+    stats: GraphReuseStats,
+}
+
+type Parent = Option<(usize, Rc<GroundAction>)>;
+
+struct PreparedGraph {
+    constants: Vec<Value>,
+    cost: u64,
+    graph: graph::Graph,
+    initialized: bool,
+    named_edges: u64,
+    states: States,
+    parents: Vec<Parent>,
+}
+
+impl GraphCache {
+    fn reuse(&mut self, constants: &[Value], meter: &Meter) -> Option<&PreparedGraph> {
+        if self
+            .entry
+            .as_ref()
+            .is_some_and(|entry| entry.constants == constants && meter.try_charge(entry.cost))
+        {
+            self.stats.hits += 1;
+            self.entry.as_ref()
+        } else {
+            // In particular, release the resident graph before rebuilding a
+            // partial graph at an allowance below its recorded cost.
+            self.entry = None;
+            self.stats.builds += 1;
+            None
+        }
+    }
+}
+
+/// The current probe's meter and read-only view of traversal data.
+struct GraphSearch<'a> {
+    meter: &'a Meter,
+    states: &'a States,
+    parents: &'a [Parent],
+}
+
+impl Run<'_> {
+    fn graph_search(&self) -> GraphSearch<'_> {
+        GraphSearch {
+            meter: self.meter,
+            states: &self.states,
+            parents: &self.parents,
+        }
+    }
+}
+
 fn map_invalid(error: Diagnostic) -> TemporalVerdict {
     if error == Diagnostic::WorkLimit {
         TemporalVerdict::Cutoff
@@ -209,7 +305,7 @@ impl CheckedTemplate {
     }
 
     pub fn run_temporal(&self, query: &TemporalQuery, meter: &Meter) -> TemporalReport {
-        self.run_temporal_with(query, None, meter, |_, _, _| {})
+        self.run_temporal_with(query, None, meter, None, |_, _, _| {})
     }
 
     pub fn run_temporal_pinned(
@@ -218,7 +314,7 @@ impl CheckedTemplate {
         constants: &[Value],
         meter: &Meter,
     ) -> TemporalReport {
-        self.run_temporal_with(query, Some(constants), meter, |_, _, _| {})
+        self.run_temporal_with(query, Some(constants), meter, None, |_, _, _| {})
     }
 
     /// Run the exact check and count completed trigger scans without charging
@@ -229,18 +325,29 @@ impl CheckedTemplate {
         pinned: Option<&[Value]>,
         meter: &Meter,
     ) -> (TemporalReport, TemporalCoverage) {
+        self.temporal_with_coverage(query, pinned, meter, None)
+    }
+
+    fn temporal_with_coverage(
+        &self,
+        query: &TemporalQuery,
+        pinned: Option<&[Value]>,
+        meter: &Meter,
+        cache: Option<&mut GraphCache>,
+    ) -> (TemporalReport, TemporalCoverage) {
         let mut responses = vec![ResponseCoverage::default(); query.responses.len()];
-        let report = self.run_temporal_with(query, pinned, meter, |clause, triggered, seeds| {
-            let coverage = &mut responses[clause];
-            if seeds != 0 {
-                coverage.pending = coverage.pending.saturating_add(1);
-                coverage.pending_seeds = coverage.pending_seeds.saturating_add(seeds as u64);
-            } else if triggered {
-                coverage.immediate = coverage.immediate.saturating_add(1);
-            } else {
-                coverage.no_trigger = coverage.no_trigger.saturating_add(1);
-            }
-        });
+        let report =
+            self.run_temporal_with(query, pinned, meter, cache, |clause, triggered, seeds| {
+                let coverage = &mut responses[clause];
+                if seeds != 0 {
+                    coverage.pending = coverage.pending.saturating_add(1);
+                    coverage.pending_seeds = coverage.pending_seeds.saturating_add(seeds as u64);
+                } else if triggered {
+                    coverage.immediate = coverage.immediate.saturating_add(1);
+                } else {
+                    coverage.no_trigger = coverage.no_trigger.saturating_add(1);
+                }
+            });
         let exhaustive = report.verdict == TemporalVerdict::Holds;
         (
             report,
@@ -256,6 +363,7 @@ impl CheckedTemplate {
         query: &TemporalQuery,
         pinned: Option<&[Value]>,
         meter: &Meter,
+        mut cache: Option<&mut GraphCache>,
         mut observe: impl FnMut(usize, bool, usize),
     ) -> TemporalReport {
         let storage = std::rc::Rc::new(crate::expression::StorageContext::new(self.storage_mode()));
@@ -277,20 +385,26 @@ impl CheckedTemplate {
                 &storage,
                 |values, instances| {
                     let before = meter.work();
-                    let mut run = Run::new(meter);
-                    let bound = self.bind_with_storage(values, std::rc::Rc::clone(&storage));
+                    let bound = self.bind_with_storage(values, Rc::clone(&storage));
                     let mut fair = false;
-                    let result = bound.temporal_instance(query, &mut run, &mut fair, &mut observe);
+                    let result = bound.temporal_instance(
+                        query,
+                        meter,
+                        values,
+                        cache.as_deref_mut(),
+                        &mut fair,
+                        &mut observe,
+                    );
                     instances.transition_work = instances
                         .transition_work
                         .saturating_add(meter.work() - before);
                     instances.initialized = instances
                         .initialized
-                        .saturating_add(u64::from(run.initialized));
-                    stats.states = stats.states.saturating_add(run.states.len());
-                    stats.named_edges = stats.named_edges.saturating_add(run.stats.named_edges);
+                        .saturating_add(u64::from(result.initialized));
+                    stats.states = stats.states.saturating_add(result.states);
+                    stats.named_edges = stats.named_edges.saturating_add(result.named_edges);
                     fair_instances = fair_instances.saturating_add(u64::from(fair));
-                    if let Some(lasso) = result? {
+                    if let Some(lasso) = result.lasso? {
                         constants = Some(values.to_vec());
                         Ok(ControlFlow::Break(lasso))
                     } else {
@@ -365,14 +479,83 @@ impl Bound<'_> {
     fn temporal_instance(
         &self,
         query: &TemporalQuery,
-        run: &mut Run<'_>,
+        meter: &Meter,
+        constants: &[Value],
+        mut cache: Option<&mut GraphCache>,
+        fair: &mut bool,
+        observe: &mut impl FnMut(usize, bool, usize),
+    ) -> InstanceSearch {
+        if let Some(entry) = cache
+            .as_deref_mut()
+            .and_then(|cache| cache.reuse(constants, meter))
+        {
+            let input = GraphSearch {
+                meter,
+                states: &entry.states,
+                parents: &entry.parents,
+            };
+            return InstanceSearch {
+                lasso: self.temporal_on_graph(
+                    query,
+                    &input,
+                    &entry.graph,
+                    entry.initialized,
+                    fair,
+                    observe,
+                ),
+                initialized: entry.initialized,
+                states: entry.states.len(),
+                named_edges: entry.named_edges,
+            };
+        }
+        let before = meter.work();
+        let mut run = Run::new(meter);
+        let graph = graph::Graph::build(self, &mut run);
+        let cost = meter.work() - before;
+        let lasso = graph.as_ref().map_err(|error| *error).and_then(|graph| {
+            self.temporal_on_graph(
+                query,
+                &run.graph_search(),
+                graph,
+                run.initialized,
+                fair,
+                observe,
+            )
+        });
+        let result = InstanceSearch {
+            lasso,
+            initialized: run.initialized,
+            states: run.states.len(),
+            named_edges: run.stats.named_edges,
+        };
+        if meter.work() != u64::MAX
+            && let (Some(cache), Ok(graph)) = (cache, graph)
+        {
+            cache.entry = Some(PreparedGraph {
+                constants: constants.to_vec(),
+                cost,
+                graph,
+                initialized: result.initialized,
+                named_edges: result.named_edges,
+                states: run.states,
+                parents: run.parents,
+            });
+        }
+        result
+    }
+
+    fn temporal_on_graph(
+        &self,
+        query: &TemporalQuery,
+        run: &GraphSearch<'_>,
+        graph: &graph::Graph,
+        initialized: bool,
         fair: &mut bool,
         observe: &mut impl FnMut(usize, bool, usize),
     ) -> Result<Option<Lasso>, Diagnostic> {
         let meter = run.meter;
-        let graph = graph::Graph::build(self, run)?;
         let _phase = crate::observe::span(crate::observe::Phase::Fairness);
-        if !run.initialized {
+        if !initialized {
             return Ok(None);
         }
         let fairness = self.ground_fairness(query, meter)?;
@@ -380,7 +563,7 @@ impl Bound<'_> {
         // state-changing successor from it stays inside, so a closed walk
         // visiting the relevant internal edges satisfies every action rule.
         *fair = true;
-        let evidence = graph::FairEvidence::build(&graph, &fairness, meter)?;
+        let evidence = graph::FairEvidence::build(graph, &fairness, meter)?;
         for (response, clause) in query.responses.iter().enumerate() {
             let widths = axis_widths(&clause.binders)?;
             let result = visit_assignments(&widths, None, |ordinals, _| {
@@ -389,7 +572,7 @@ impl Bound<'_> {
                 let search = witness::Suffix::build(
                     self,
                     run,
-                    &graph,
+                    graph,
                     clause,
                     &bindings,
                     |triggered, seeds| {
@@ -397,7 +580,7 @@ impl Bound<'_> {
                     },
                 )?;
                 let Some(component) = scc::fair_component_with_storage(
-                    &graph,
+                    graph,
                     &evidence,
                     &search.allowed,
                     meter,
@@ -406,7 +589,7 @@ impl Bound<'_> {
                 else {
                     return Ok::<_, Diagnostic>(ControlFlow::Continue(()));
                 };
-                let lasso = search.lasso(self, run, &graph, &component, response, bindings)?;
+                let lasso = search.lasso(self, run, graph, &component, response, bindings)?;
                 Ok(ControlFlow::Break(lasso))
             })?;
             if let VisitOutcome::Stopped(lasso) = result.outcome {
@@ -417,5 +600,14 @@ impl Bound<'_> {
     }
 }
 
+struct InstanceSearch {
+    lasso: Result<Option<Lasso>, Diagnostic>,
+    initialized: bool,
+    states: usize,
+    named_edges: u64,
+}
+
+#[cfg(test)]
+mod reuse_tests;
 #[cfg(test)]
 mod storage_tests;

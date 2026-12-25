@@ -1,7 +1,7 @@
 use super::*;
 use crate::expression::Current;
-use crate::search::states::tests::latches;
 use crate::search::temporal::{graph::FairEvidence, scc::fair_component_with_storage};
+use crate::search::{Run, states::tests::latches};
 use crate::{Expr, Read, Sort};
 
 fn lasso<'a>(
@@ -12,6 +12,7 @@ fn lasso<'a>(
     active: bool,
     view: impl Fn(usize) -> Current<'a, Value>,
 ) -> Result<Option<Lasso>, Diagnostic> {
+    let run = &run.graph_search();
     let bindings = [Value::Bool(active)];
     let suffix = Suffix::build_with_view(bound, run, graph, response, &bindings, view, |_, _| {})?;
     let evidence = FairEvidence::build(graph, &[], run.meter)?;

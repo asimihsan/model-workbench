@@ -1,7 +1,8 @@
 use model_workbench::{
-    Binding, CheckOptions, CheckReport, DiagnosticKind, Document, FAIRNESS_PROBE_LIMIT, Instance,
-    Outcome, Value, check_instance_with_options, check_with_options, compare_fairness,
-    encode_trace, prepare, replay,
+    Binding, CheckOptions, CheckReport, DiagnosticKind, Document, ExecutionMode,
+    FAIRNESS_PROBE_LIMIT, FairnessComparison, GraphReuseStats, Instance, Outcome, StorageMode,
+    Value, check_instance_with_options, check_with_options, compare_fairness,
+    compare_fairness_reusing_graph, encode_trace, prepare, replay,
 };
 use proptest::prelude::*;
 
@@ -67,6 +68,49 @@ fn check_exact(
     .unwrap()
 }
 
+fn assert_exact(document: &Document, expected: &FairnessComparison, actual: &FairnessComparison) {
+    assert_eq!(expected.work, actual.work);
+    assert_eq!(expected.unstarted, actual.unstarted);
+    assert_eq!(expected.probes.len(), actual.probes.len());
+    for (expected, actual) in expected.probes.iter().zip(&actual.probes) {
+        assert_eq!(expected.scenario, actual.scenario);
+        assert_eq!(expected.check.work, actual.check.work);
+        assert_eq!(
+            expected.check.trigger_coverage,
+            actual.check.trigger_coverage
+        );
+        match (&expected.check.result, &actual.check.result) {
+            (Ok(a), Ok(b)) => {
+                assert_eq!(a.selection, b.selection);
+                assert_eq!(a.execution, b.execution);
+                assert_eq!(a.engine, b.engine);
+                assert_eq!(a.coverage, b.coverage);
+                assert_eq!(a.expectation, b.expectation);
+                assert_eq!(a.outcome, b.outcome);
+                assert_eq!(a.stats, b.stats);
+                assert_eq!(a.instance, b.instance);
+                assert_eq!(a.witness, b.witness);
+                assert_eq!(a.lasso, b.lasso);
+                if a.outcome == Outcome::Violation {
+                    let trace = encode_trace(b).unwrap();
+                    assert_eq!(trace, encode_trace(a).unwrap());
+                    let replayed = replay(document, &trace, None).unwrap();
+                    assert_eq!(replayed.selection, b.selection);
+                    assert_eq!(Some(replayed.instance), b.instance);
+                    assert_eq!(Some(replayed.witness), b.witness);
+                    assert_eq!(replayed.lasso, b.lasso);
+                }
+            }
+            (Err(a), Err(b)) => {
+                assert_eq!(a.kind, b.kind);
+                assert_eq!(a.message, b.message);
+                assert_eq!(a.span, b.span);
+            }
+            pair => panic!("results differ: {pair:?}"),
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
@@ -129,6 +173,94 @@ proptest! {
             prop_assert_eq!(unstarted.as_slice(), &names[expected_probes..]);
         }
     }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    #[test]
+    fn reused_graph_matches_exact_named_checks(
+        tail in prop::collection::vec(0usize..SCENARIOS.len(), 1..6),
+        pinned in any::<bool>(),
+        storage in any::<bool>(),
+        enumerate in any::<bool>(),
+        cutoff in any::<u16>(),
+    ) {
+        let document = prepare(MODEL).unwrap();
+        let names: Vec<_> = ["Base"].into_iter().chain(tail.iter().map(|&i| SCENARIOS[i])).collect();
+        let pin = pinned.then(|| pin(true));
+        let mut options = CheckOptions {
+            storage: if storage { StorageMode::Auto } else { StorageMode::Generic },
+            execution: if enumerate { ExecutionMode::Enumerate } else { ExecutionMode::Auto },
+            ..Default::default()
+        };
+        let full = compare_fairness(&document, "Progress", &names, pin.as_ref(), &options).unwrap();
+        for limit in [0, full.probes[0].check.work, full.work, full.work - 1, u64::from(cutoff) % (full.work + 1)] {
+            options.work_limit = Some(limit);
+            let expected = compare_fairness(&document, "Progress", &names, pin.as_ref(), &options).unwrap();
+            let (actual, reuse) = compare_fairness_reusing_graph(&document, "Progress", &names, pin.as_ref(), &options).unwrap();
+            assert_exact(&document, &expected, &actual);
+            if limit == full.work {
+                prop_assert_eq!(reuse, GraphReuseStats { builds: 1, hits: names.len() - 1 });
+            }
+        }
+    }
+}
+
+#[test]
+fn cutoff_after_a_complete_probe_falls_back_to_the_partial_graph() {
+    let document = prepare(MODEL).unwrap();
+    let names = ["Base", "Weak", "Strong"];
+    let full = compare_fairness(
+        &document,
+        "Progress",
+        &names,
+        None,
+        &CheckOptions::default(),
+    )
+    .unwrap();
+    let start = full.probes[0].check.work;
+    let mut prefix = None;
+    let mut saw_payable = false;
+    for limit in start + 1..=start + full.probes[1].check.work {
+        let options = CheckOptions {
+            work_limit: Some(limit),
+            ..Default::default()
+        };
+        let expected = compare_fairness(&document, "Progress", &names, None, &options).unwrap();
+        let (actual, reuse) =
+            compare_fairness_reusing_graph(&document, "Progress", &names, None, &options).unwrap();
+        assert_exact(&document, &expected, &actual);
+        if reuse.builds == 2 {
+            let report = actual.probes[1].check.result.as_ref().unwrap();
+            assert_eq!(report.outcome, Outcome::Cutoff);
+            assert_eq!(actual.unstarted, ["Strong"]);
+            if report.stats.states > 0 {
+                prefix = Some(limit);
+            }
+        }
+        if reuse.hits == 1 {
+            assert_eq!(prefix, Some(limit - 1));
+            saw_payable = true;
+            break;
+        }
+    }
+    assert!(saw_payable);
+}
+
+#[test]
+fn a_changed_fixed_mask_starts_a_new_session_for_the_same_pin() {
+    let document = prepare(MODEL).unwrap();
+    let names = ["Base", "Weak", "Free", "Free", "Strong"];
+    let pinned = pin(true);
+    let options = CheckOptions::default();
+    let expected =
+        compare_fairness(&document, "Progress", &names, Some(&pinned), &options).unwrap();
+    let (actual, reuse) =
+        compare_fairness_reusing_graph(&document, "Progress", &names, Some(&pinned), &options)
+            .unwrap();
+    assert_exact(&document, &expected, &actual);
+    assert_eq!(reuse, GraphReuseStats { builds: 3, hits: 2 });
 }
 
 #[test]

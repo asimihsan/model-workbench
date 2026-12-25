@@ -22,6 +22,18 @@ impl Meter {
         self.work.get()
     }
 
+    /// Pay an entire recorded cost or leave the meter untouched.
+    pub(crate) fn try_charge(&self, cost: u64) -> bool {
+        let Some(next) = self.work().checked_add(cost) else {
+            return false;
+        };
+        if self.limit.is_some_and(|limit| next > limit) {
+            return false;
+        }
+        self.work.set(next);
+        true
+    }
+
     pub fn charge(&self) -> Result<(), Diagnostic> {
         let (admitted, next_work) = step::charge_step!(self.work(), self.limit);
         if admitted {

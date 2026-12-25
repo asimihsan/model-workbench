@@ -1,3 +1,7 @@
+use std::rc::Rc;
+
+use model_workbench_core::{self as core, TemporalGraphSession};
+
 use crate::elaborate::{Elaboration, SelectedQuery, Selection};
 use crate::queries::observe_selection;
 use crate::report::named;
@@ -5,6 +9,8 @@ use crate::{
     CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Instance,
     ObservedCheck, Outcome,
 };
+
+pub use core::GraphReuseStats;
 
 pub const FAIRNESS_PROBE_LIMIT: usize = 64;
 
@@ -39,6 +45,40 @@ pub fn compare_fairness(
     instance: Option<&Instance>,
     options: &CheckOptions,
 ) -> Result<FairnessComparison, Diagnostic> {
+    compare(document, property, scenarios, instance, options, None)
+}
+
+/// Compare the same exact scenarios while retaining one complete graph in
+/// this request. Graph hits still pay the ordinary construction charge.
+/// If that charge exceeds the remaining budget, traverse afresh to report
+/// the ordinary partial graph. Counts describe physical builds and hits.
+pub fn compare_fairness_reusing_graph(
+    document: &Document,
+    property: &str,
+    scenarios: &[&str],
+    instance: Option<&Instance>,
+    options: &CheckOptions,
+) -> Result<(FairnessComparison, GraphReuseStats), Diagnostic> {
+    let mut reuse = GraphReuse::default();
+    let comparison = compare(
+        document,
+        property,
+        scenarios,
+        instance,
+        options,
+        Some(&mut reuse),
+    )?;
+    Ok((comparison, reuse.stats()))
+}
+
+fn compare(
+    document: &Document,
+    property: &str,
+    scenarios: &[&str],
+    instance: Option<&Instance>,
+    options: &CheckOptions,
+    mut reuse: Option<&mut GraphReuse>,
+) -> Result<FairnessComparison, Diagnostic> {
     if !(1..=FAIRNESS_PROBE_LIMIT).contains(&scenarios.len()) {
         return Err(Diagnostic::new(
             DiagnosticKind::Input,
@@ -64,6 +104,7 @@ pub fn compare_fairness(
             instance,
             &probe_options,
             selected,
+            reuse.as_deref_mut(),
         );
         remaining -= check.work;
         let stop = match &check.result {
@@ -86,6 +127,51 @@ pub fn compare_fairness(
         probes,
         work: limit - remaining,
     })
+}
+
+type FixedConstants = Vec<(String, Option<core::Value>)>;
+
+#[derive(Default)]
+pub(crate) struct GraphReuse {
+    current: Option<(FixedConstants, TemporalGraphSession)>,
+    previous: GraphReuseStats,
+}
+
+impl GraphReuse {
+    /// Only invoked after comparison preflight. Within this document and
+    /// shared ordered scope, transition lowering depends on declarations
+    /// and fixed constants. Scenario assumptions affect only the query.
+    /// Options are fixed per request and each selected template has already
+    /// applied them. A differing fixed/free mask starts a new session.
+    pub(crate) fn session(
+        &mut self,
+        model: &Rc<core::CheckedTemplate>,
+        constants: &[(String, Option<core::Value>)],
+    ) -> &mut TemporalGraphSession {
+        if self
+            .current
+            .as_ref()
+            .is_none_or(|(fixed, _)| fixed != constants)
+        {
+            self.previous = self.stats();
+            self.current = Some((
+                constants.to_vec(),
+                TemporalGraphSession::new(Rc::clone(model)),
+            ));
+        }
+        &mut self.current.as_mut().expect("configured session").1
+    }
+
+    fn stats(&self) -> GraphReuseStats {
+        let current = self
+            .current
+            .as_ref()
+            .map_or_else(GraphReuseStats::default, |(_, session)| session.stats());
+        GraphReuseStats {
+            builds: self.previous.builds + current.builds,
+            hits: self.previous.hits + current.hits,
+        }
+    }
 }
 
 fn preflight<'a>(
