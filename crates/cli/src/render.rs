@@ -49,6 +49,50 @@ pub(crate) fn check(out: &mut impl Write, report: &CheckReport) -> io::Result<()
     Ok(())
 }
 
+pub(crate) fn cutoff_progress(
+    out: &mut impl Write,
+    snapshot: Option<&model_workbench::InvariantProgress>,
+) -> io::Result<()> {
+    let Some(snapshot) = snapshot else {
+        return writeln!(out, "progress=unavailable");
+    };
+    writeln!(
+        out,
+        "progress=invariant-cutoff completed_instances={}",
+        snapshot.completed_instances
+    )?;
+    let Some(active) = &snapshot.active else {
+        return writeln!(out, "active_instance=none");
+    };
+    writeln!(
+        out,
+        "initial_states_complete={} discovered={} predicate_checked={} fully_expanded={} waiting={}",
+        active.initial_states_complete,
+        active.discovered,
+        active.predicate_checked,
+        active.fully_expanded,
+        active.waiting
+    )?;
+    if let Some(source) = &active.partial_source {
+        writeln!(
+            out,
+            "partial_source={} depth={}",
+            source.ordinal, source.depth
+        )?;
+    }
+    if let Some(layer) = active.recent_checked_layers.last() {
+        writeln!(out, "active_instance_checked_through_depth={}", layer.depth)?;
+    }
+    for layer in &active.recent_checked_layers {
+        writeln!(
+            out,
+            "checked_layer depth={} states={}",
+            layer.depth, layer.states
+        )?;
+    }
+    Ok(())
+}
+
 /// The verdict word the report prints.
 pub(crate) fn verdict(outcome: Outcome) -> &'static str {
     match outcome {

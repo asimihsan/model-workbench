@@ -934,3 +934,62 @@ fn example_annotations_change_judgement_but_keep_the_witness() {
         5,
     );
 }
+
+#[test]
+fn bounded_invariant_progress_is_opt_in_for_one_check() {
+    const MODEL: &str = "examples/two-phase-commit/two_phase_commit.model";
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(MODEL);
+    let document = model_workbench::prepare(&fs::read_to_string(path).unwrap()).unwrap();
+    let complete = model_workbench::check(&document, "Safe", "Consistent", None).unwrap();
+    assert_eq!(complete.outcome, model_workbench::Outcome::Holds);
+    let limit = (complete.stats.work / 2).to_string();
+    let mut args = vec![
+        "check",
+        MODEL,
+        "--scenario",
+        "Safe",
+        "--property",
+        "Consistent",
+        "--work-limit",
+        &limit,
+    ];
+    let ordinary = run(&args);
+    assert_eq!(ordinary.status.code(), Some(3));
+    args.push("--progress");
+    let observed = run(&args);
+    assert_eq!(observed.status.code(), Some(3));
+    assert_eq!(observed.stderr, ordinary.stderr);
+    let ordinary = String::from_utf8(ordinary.stdout).unwrap();
+    let observed = String::from_utf8(observed.stdout).unwrap();
+    assert!(observed.starts_with(&ordinary), "{observed}");
+    assert!(observed.contains("verdict=cutoff"), "{observed}");
+    assert!(observed.contains("progress=invariant-cutoff"), "{observed}");
+    assert!(observed.contains("predicate_checked="), "{observed}");
+    assert!(
+        observed.contains("active_instance_checked_through_depth="),
+        "{observed}"
+    );
+
+    assert_run(
+        &["check", MODEL, "--all", "--progress"],
+        2,
+        &["--all cannot be combined with --progress"],
+    );
+    let complete = run(&[
+        "check",
+        MODEL,
+        "--scenario",
+        "Safe",
+        "--property",
+        "Consistent",
+        "--progress",
+    ]);
+    assert_eq!(complete.status.code(), Some(0));
+    assert!(
+        !String::from_utf8(complete.stdout)
+            .unwrap()
+            .contains("progress=")
+    );
+}

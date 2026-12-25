@@ -24,6 +24,7 @@ pub use comparison::{
     FAIRNESS_PROBE_LIMIT, FairnessComparison, FairnessProbe, GraphReuseStats, compare_fairness,
     compare_fairness_reusing_graph,
 };
+pub use core::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
 pub use core::{ResponseCoverage, TemporalCoverage, observe};
 pub use description::{ModelDescription, QueryDescription, QueryKind, describe};
 pub use expectation::{Expectation, Judgement};
@@ -33,6 +34,7 @@ pub use fairness_minimality::{
 };
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;
+pub use queries::{ObservedProgressCheck, check_with_progress};
 pub use queries::{
     check, check_instance, check_instance_with_options, check_with_options,
     check_with_trigger_coverage,

@@ -2,6 +2,7 @@ mod execution;
 mod exhaustion;
 mod instance;
 mod model;
+mod progress;
 mod replay;
 #[cfg(feature = "safety-orbit-study")]
 mod safety_orbits;
@@ -14,6 +15,8 @@ pub use instance::{
     CheckedStaticTemplate, GenerationMode, InstanceReport, InstanceStats, StaticReport,
     StaticTemplate, StaticVerdict,
 };
+use progress::ProgressObserver;
+pub use progress::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
 pub use replay::{ReplayError, ReplayFailure};
 pub use temporal::{
     Fairness, FairnessKind, GraphReuseStats, Lasso, LassoStart, Response, ResponseCoverage,
@@ -533,7 +536,7 @@ impl Bound<'_> {
     }
 
     fn search(&self, query: &Query, run: &mut Run<'_>) -> Result<Verdict, Verdict> {
-        self.search_with(query, run, |_, _| Ok(true))
+        self.search_with(query, run, |_, _| Ok(true), None)
     }
 
     fn search_with(
@@ -541,6 +544,7 @@ impl Bound<'_> {
         query: &Query,
         run: &mut Run<'_>,
         mut admit: impl FnMut(&State, &Meter) -> Result<bool, Diagnostic>,
+        mut observer: Option<&mut ProgressObserver>,
     ) -> Result<Verdict, Verdict> {
         let (Query::Invariant(expr) | Query::Reachable(expr)) = query;
         let invariant = matches!(query, Query::Invariant(_));
@@ -568,12 +572,18 @@ impl Bound<'_> {
                 Verdict::Found(witness)
             });
         }
+        if let Some(observer) = observer.as_deref_mut() {
+            observer.initial_states_finished(run.states.len());
+        }
         if run.states.is_empty() {
             return Ok(Verdict::NoInitialState);
         }
 
         let mut index = 0;
         while index < run.states.len() {
+            if let Some(observer) = observer.as_deref_mut() {
+                observer.start_expansion();
+            }
             let state = run.states.get(index);
             let result = self
                 .visit_named(&state, run, |run, edge| {
@@ -603,6 +613,9 @@ impl Bound<'_> {
                 } else {
                     Verdict::Found(witness)
                 });
+            }
+            if let Some(observer) = observer.as_deref_mut() {
+                observer.finish_expansion(run.states.len());
             }
             index += 1;
         }

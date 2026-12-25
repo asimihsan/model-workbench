@@ -1,6 +1,6 @@
 //! Behavioral traversal over independently admitted static instances.
 use super::super::exhaustion::{AggregateOutcome, aggregate_exhaustion};
-use super::super::{Query, Run, Stats, evaluation, invalid};
+use super::super::{InvariantProgress, ProgressObserver, Query, Run, Stats, evaluation, invalid};
 use super::*;
 
 impl CheckedTemplate {
@@ -29,6 +29,41 @@ impl CheckedTemplate {
         self.run_with(query, Some(constants), meter, |bound, run| {
             bound.search(query, run)
         })
+    }
+
+    /// Check with an opt-in progress snapshot on a labeled invariant work cutoff.
+    /// Other queries return their usual report without an invariant snapshot.
+    pub fn run_with_invariant_progress(
+        &self,
+        query: &Query,
+        pinned: Option<&[Value]>,
+        meter: &Meter,
+    ) -> (InstanceReport, Option<InvariantProgress>) {
+        if !matches!(query, Query::Invariant(_)) {
+            return (
+                self.run_with(query, pinned, meter, |bound, run| bound.search(query, run)),
+                None,
+            );
+        }
+        let mut completed_instances = 0;
+        let mut active = None;
+        let report = self.run_with(query, pinned, meter, |bound, run| {
+            let mut observer = ProgressObserver::default();
+            let result = bound.search_with(query, run, |_, _| Ok(true), Some(&mut observer));
+            match result {
+                Ok(Verdict::Holds | Verdict::NoInitialState) => completed_instances += 1,
+                Err(Verdict::Cutoff) => active = Some(observer.snapshot(run.states.len())),
+                _ => {}
+            }
+            result
+        });
+        // The active traversal is recorded only when it stops on a work
+        // limit. A structural cutoff between traversals has no active source.
+        let progress = (report.verdict == Verdict::Cutoff).then_some(InvariantProgress {
+            completed_instances,
+            active,
+        });
+        (report, progress)
     }
 
     /// Check a fixed safety instance with a certified participant quotient.
@@ -66,7 +101,7 @@ impl CheckedTemplate {
             Err(error) => return Err(error),
         };
         Ok(self.run_with(query, None, meter, |bound, run| {
-            bound.search_with(query, run, plan.membership())
+            bound.search_with(query, run, plan.membership(), None)
         }))
     }
 

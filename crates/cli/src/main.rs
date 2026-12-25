@@ -38,20 +38,37 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             scenario,
             property,
             options,
+            progress,
             trace,
             instance,
             instance_out,
             diagram,
         } => {
             let document = files::source(&model)?;
-            let report = if let Some(path) = instance {
-                let bytes = files::instance(&path)?;
-                let instance = workbench::decode_instance(&document, &bytes)?;
-                workbench::check_instance_with_options(
-                    &document, &scenario, &property, &instance, &options,
-                )?
+            let instance = instance
+                .map(|path| {
+                    let bytes = files::instance(&path)?;
+                    workbench::decode_instance(&document, &bytes)
+                })
+                .transpose()?;
+            let (report, snapshot) = if progress {
+                let observed = workbench::check_with_progress(
+                    &document,
+                    &scenario,
+                    &property,
+                    instance.as_ref(),
+                    &options,
+                );
+                (observed.result?, observed.progress)
             } else {
-                workbench::check_with_options(&document, &scenario, &property, &options)?
+                let report = if let Some(instance) = &instance {
+                    workbench::check_instance_with_options(
+                        &document, &scenario, &property, instance, &options,
+                    )?
+                } else {
+                    workbench::check_with_options(&document, &scenario, &property, &options)?
+                };
+                (report, None)
             };
             let configuration = instance_out
                 .filter(|_| report.instance.is_some())
@@ -93,6 +110,9 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
                 })
                 .transpose();
             render::check(&mut out, &report).map_err(output_error)?;
+            if progress && report.outcome == workbench::Outcome::Cutoff {
+                render::cutoff_progress(&mut out, snapshot.as_ref()).map_err(output_error)?;
+            }
             publication?;
             configuration?;
             drawing?;

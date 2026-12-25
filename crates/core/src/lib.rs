@@ -18,6 +18,7 @@ pub use search::{
     Template, TemporalCoverage, TemporalGraphSession, TemporalQuery, TemporalReport, TemporalStep,
     TemporalVerdict, Verdict, Witness,
 };
+pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
 pub use value::{MapRef, MapValue, SetRef, SetValue, ValueKind, ValueRef};
 
 /// Physical collection storage policy, independent of search algorithms.

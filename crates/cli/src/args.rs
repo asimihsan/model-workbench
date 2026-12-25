@@ -12,6 +12,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        Setting coordinates define the caller's order among listed scenarios.\n\
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
      model-workbench replay MODEL TRACE [--work-limit N]\n\
+     A single check accepts --progress to describe an invariant cutoff\n\
      Check also accepts --execution auto|enumerate\n\
      --all runs every declared query in source order and judges each against its `expect` clause\n\
      Check and replay also accept --mermaid PATH to write the witness as a Mermaid sequence diagram, with\n\
@@ -28,6 +29,7 @@ pub(crate) enum Command {
         scenario: String,
         property: String,
         options: CheckOptions,
+        progress: bool,
         trace: Option<PathBuf>,
         instance: Option<PathBuf>,
         instance_out: Option<PathBuf>,
@@ -93,6 +95,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut caption: Option<String> = None;
     let mut detail: Option<DiagramDetail> = None;
     let mut all = false;
+    let mut progress = false;
     let mut trace_dir: Option<PathBuf> = None;
     while let Some(flag) = args.next() {
         match flag.to_str() {
@@ -143,6 +146,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 }
                 symmetry = Some(CanonicalRows { keys });
             }
+            Some("--progress") if command == "check" && !progress => progress = true,
             Some("--all") if command == "check" && !all => all = true,
             Some("--trace-dir") if command == "check" && trace_dir.is_none() => {
                 trace_dir = Some(required(&mut args, "--trace-dir")?.into());
@@ -208,6 +212,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     if all {
         // These name or write one query's results; --all runs many.
         let single = [
+            (progress, "--progress"),
             (scenario.is_some(), "--scenario"),
             (property.is_some(), "--property"),
             (trace.is_some(), "--trace"),
@@ -242,6 +247,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             scenario: scenario.ok_or_else(|| input("missing --scenario (or --all)"))?,
             property: property.ok_or_else(|| input("missing --property"))?,
             options,
+            progress,
             trace,
             instance,
             instance_out,

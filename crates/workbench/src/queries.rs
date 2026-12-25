@@ -89,6 +89,39 @@ pub fn check_with_trigger_coverage(
     )
 }
 
+/// A check and, for a labeled invariant work cutoff, its completed exploration.
+#[derive(Debug)]
+pub struct ObservedProgressCheck {
+    pub result: Result<CheckReport, Diagnostic>,
+    pub progress: Option<core::InvariantProgress>,
+}
+
+/// Check with optional progress evidence. The ordinary result, witness and
+/// charged work are preserved. Other query kinds have no invariant progress.
+pub fn check_with_progress(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    instance: Option<&Instance>,
+    options: &crate::CheckOptions,
+) -> ObservedProgressCheck {
+    let mut progress = None;
+    let result = elaborate_with_storage(document.tree.root(), scenario, property, options.storage)
+        .and_then(|selected| {
+            let selection = report::selection(&selected, scenario, property);
+            run_selected(
+                document,
+                selected,
+                selection,
+                instance,
+                options,
+                &check_meter(options),
+                Some(Observation::InvariantProgress(&mut progress)),
+            )
+        });
+    ObservedProgressCheck { result, progress }
+}
+
 pub(crate) fn observe_selection(
     document: &Document,
     scenario: &str,
@@ -212,6 +245,7 @@ fn run(
 
 enum Observation<'a> {
     Temporal(TemporalObservation<'a>),
+    InvariantProgress(&'a mut Option<core::InvariantProgress>),
     #[cfg(feature = "safety-orbit-study")]
     SafetyOrbits(&'a str),
 }
@@ -333,6 +367,12 @@ fn run_selected(
         }
         SelectedQuery::Behavior { model, query } => {
             let checked = match (observation, pinned.as_deref()) {
+                (Some(Observation::InvariantProgress(progress)), pinned) => {
+                    let (checked, snapshot) =
+                        model.run_with_invariant_progress(query, pinned, meter);
+                    *progress = snapshot;
+                    checked
+                }
                 #[cfg(feature = "safety-orbit-study")]
                 (Some(Observation::SafetyOrbits(participant)), None) => {
                     let checked = model
