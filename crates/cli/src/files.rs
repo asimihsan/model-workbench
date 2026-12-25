@@ -7,8 +7,15 @@ use std::{
 use model_workbench::{self as workbench, Diagnostic, DiagnosticKind, Document};
 
 pub(crate) fn source(path: &Path) -> Result<Document, Diagnostic> {
-    let bytes = read(path, workbench::SOURCE_BYTE_LIMIT, DiagnosticKind::Cutoff)?;
-    let text = std::str::from_utf8(&bytes).map_err(|error| Diagnostic {
+    prepare_source(path, &source_bytes(path)?)
+}
+
+pub(crate) fn source_bytes(path: &Path) -> Result<Vec<u8>, Diagnostic> {
+    read(path, workbench::SOURCE_BYTE_LIMIT, DiagnosticKind::Cutoff)
+}
+
+pub(crate) fn prepare_source(path: &Path, bytes: &[u8]) -> Result<Document, Diagnostic> {
+    let text = std::str::from_utf8(bytes).map_err(|error| Diagnostic {
         kind: DiagnosticKind::Input,
         message: format!("{} is not UTF-8", path.display()),
         span: Some(error.valid_up_to()..error.valid_up_to() + error.error_len().unwrap_or(1)),

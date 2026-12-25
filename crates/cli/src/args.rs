@@ -5,7 +5,7 @@ use model_workbench::{
     ExecutionMode, GenerationMode,
 };
 
-pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...]\n\
+pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...] [--json]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N]\n\
      model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N]\n\
      model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1]\n\
@@ -30,6 +30,7 @@ pub(crate) enum Command {
         property: String,
         options: CheckOptions,
         progress: bool,
+        json: bool,
         trace: Option<PathBuf>,
         instance: Option<PathBuf>,
         instance_out: Option<PathBuf>,
@@ -98,6 +99,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut detail: Option<DiagramDetail> = None;
     let mut all = false;
     let mut progress = false;
+    let mut json = false;
     let mut trace_dir: Option<PathBuf> = None;
     let mut explain_fairness = false;
     let mut guard_work = None;
@@ -151,6 +153,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 symmetry = Some(CanonicalRows { keys });
             }
             Some("--progress") if command == "check" && !progress => progress = true,
+            Some("--json") if command == "check" && !json => json = true,
             Some("--all") if command == "check" && !all => all = true,
             Some("--trace-dir") if command == "check" && trace_dir.is_none() => {
                 trace_dir = Some(required(&mut args, "--trace-dir")?.into());
@@ -226,6 +229,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         // These name or write one query's results; --all runs many.
         let single = [
             (progress, "--progress"),
+            (json, "--json"),
             (scenario.is_some(), "--scenario"),
             (property.is_some(), "--property"),
             (trace.is_some(), "--trace"),
@@ -263,6 +267,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             property: property.ok_or_else(|| input("missing --property"))?,
             options,
             progress,
+            json,
             trace,
             instance,
             instance_out,

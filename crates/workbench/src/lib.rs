@@ -116,6 +116,13 @@ pub struct Document {
     source_sha256: String,
 }
 
+impl Document {
+    /// Lowercase SHA-256 of the exact source bytes used to prepare this model.
+    pub fn source_sha256(&self) -> &str {
+        &self.source_sha256
+    }
+}
+
 /// Parse bounded UTF-8 model source and record its exact byte identity.
 pub fn prepare(source: &str) -> Result<Document, Diagnostic> {
     let _phase = observe::span(observe::Phase::Parse);

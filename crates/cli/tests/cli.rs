@@ -993,3 +993,197 @@ fn bounded_invariant_progress_is_opt_in_for_one_check() {
             .contains("progress=")
     );
 }
+
+fn json_check(args: &[&str], expected_exit: i32) -> serde_json::Value {
+    use std::str;
+
+    let result = run(args);
+    assert_eq!(
+        result.status.code(),
+        Some(expected_exit),
+        "{args:?}: {} / {}",
+        str::from_utf8(&result.stdout).unwrap(),
+        str::from_utf8(&result.stderr).unwrap()
+    );
+    let parsed: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(parsed["schema"], "model-workbench/check/v1");
+    parsed
+}
+
+#[test]
+fn json_check_shares_verdict_and_work_with_text_at_each_limit() {
+    for limit in ["0", "1", "64", "512", "18446744073709551615"] {
+        let args = [
+            "check",
+            LOCK,
+            "--scenario",
+            "Weak",
+            "--property",
+            "MutualExclusion",
+            "--work-limit",
+            limit,
+            "--progress",
+        ];
+        let text = run(&args);
+        let json = json_check(
+            &[&args[..], &["--json"]].concat(),
+            text.status.code().unwrap(),
+        );
+        let result = &json["result"];
+        assert!(json["diagnostic"].is_null(), "{json}");
+        assert_eq!(json["request"]["options"]["work_limit"], limit);
+        assert_eq!(json["source_sha256"].as_str().unwrap().len(), 64);
+        let text = String::from_utf8(text.stdout).unwrap();
+        assert!(text.contains(&format!(
+            "verdict={} work={} states={}",
+            result["verdict"].as_str().unwrap(),
+            result["stats"]["work"].as_str().unwrap(),
+            result["stats"]["states"].as_str().unwrap(),
+        )));
+        if !result["progress"].is_null() {
+            assert_eq!(result["verdict"], "cutoff");
+            assert_eq!(result["progress"]["kind"], "invariant_cutoff");
+        }
+    }
+}
+
+#[test]
+fn json_check_preserves_expected_violation_and_distinguishes_saved_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("expected.model");
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(ROLLBACK);
+    let expected = fs::read_to_string(source).unwrap().replace(
+        "check ConvergedWhenQuiescent in reorderable",
+        "check ConvergedWhenQuiescent in reorderable expect violation",
+    );
+    fs::write(&model, &expected).unwrap();
+    let trace = dir.path().join("test.trace.json");
+    let args = [
+        "check",
+        model.to_str().unwrap(),
+        "--scenario",
+        "reorderable",
+        "--property",
+        "ConvergedWhenQuiescent",
+        "--trace",
+        trace.to_str().unwrap(),
+        "--json",
+    ];
+    let first = json_check(&args, 0);
+    assert_eq!(first["result"]["verdict"], "violation");
+    assert_eq!(first["result"]["expectation"], "violation");
+    assert_eq!(first["result"]["judgement"], "met");
+    assert_eq!(first["evidence"]["trace"]["status"], "saved");
+    assert_run(&["replay", args[1], args[7]], 0, &[]);
+    let bytes = fs::read(&trace).unwrap();
+    assert_eq!(first["evidence"]["trace"]["sha256"], json_digest(&bytes));
+    assert_eq!(first["source_sha256"], json_digest(expected.as_bytes()));
+
+    let second = json_check(&args, 2);
+    assert_eq!(second["result"], first["result"]);
+    assert_eq!(second["evidence"]["trace"]["status"], "failed");
+    assert_eq!(second["diagnostic"]["kind"], "input");
+    assert_eq!(fs::read(&trace).unwrap(), bytes);
+}
+
+#[test]
+fn json_check_distinguishes_input_resource_diagnostic_from_search_cutoff() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("too-large.model");
+    fs::write(&model, vec![b' '; model_workbench::SOURCE_BYTE_LIMIT + 1]).unwrap();
+    let json = json_check(
+        &[
+            "check",
+            model.to_str().unwrap(),
+            "--scenario",
+            "Weak",
+            "--property",
+            "MutualExclusion",
+            "--json",
+        ],
+        3,
+    );
+    assert!(json["result"].is_null());
+    assert!(json["source_sha256"].is_null());
+    assert_eq!(json["diagnostic"]["kind"], "cutoff");
+}
+
+fn json_digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |mut hash, byte| {
+            write!(hash, "{byte:02x}").unwrap();
+            hash
+        })
+}
+
+#[test]
+fn json_check_binds_diagnostic_to_invalid_utf8_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("invalid.model");
+    fs::write(&model, [255]).unwrap();
+    let json = json_check(
+        &[
+            "check",
+            model.to_str().unwrap(),
+            "--scenario",
+            "Weak",
+            "--property",
+            "MutualExclusion",
+            "--json",
+        ],
+        2,
+    );
+    assert!(json["result"].is_null());
+    assert_eq!(json["diagnostic"]["kind"], "input");
+    assert_eq!(json["source_sha256"], json_digest(&[255]));
+}
+
+#[test]
+fn json_check_reports_a_pinned_instance_and_an_unavailable_trace() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lock.instance.json");
+    let instance = json_check(
+        &[
+            "check",
+            LOCK,
+            "--scenario",
+            "Weak",
+            "--property",
+            "BothWaiting",
+            "--instance-out",
+            path.to_str().unwrap(),
+            "--json",
+        ],
+        0,
+    );
+    assert_eq!(instance["evidence"]["instance"]["status"], "saved");
+    let trace = dir.path().join("unused.trace.json");
+    let check = json_check(
+        &[
+            "check",
+            LOCK,
+            "--scenario",
+            "Weak",
+            "--property",
+            "MutualExclusion",
+            "--instance",
+            path.to_str().unwrap(),
+            "--trace",
+            trace.to_str().unwrap(),
+            "--json",
+        ],
+        0,
+    );
+    assert_eq!(check["request"]["instance_requested"], true);
+    assert!(check["request"]["instance"].is_object());
+    assert_eq!(check["result"]["verdict"], "holds");
+    assert!(check["result"]["expectation"].is_null());
+    assert_eq!(check["evidence"]["trace"]["status"], "unavailable");
+    assert!(!trace.exists());
+}

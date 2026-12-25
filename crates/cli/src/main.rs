@@ -2,6 +2,7 @@ mod args;
 mod fairness;
 mod files;
 mod render;
+mod result_json;
 
 use std::{
     io::{self, Write},
@@ -39,48 +40,86 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             property,
             options,
             progress,
+            json,
             trace,
             instance,
             instance_out,
             diagram,
         } => {
-            let document = files::source(&model)?;
-            let instance = instance
-                .map(|path| {
-                    let bytes = files::instance(&path)?;
-                    workbench::decode_instance(&document, &bytes)
-                })
-                .transpose()?;
-            let (report, snapshot) = if progress {
-                let observed = workbench::check_with_progress(
-                    &document,
+            let mut record = json.then(|| {
+                result_json::Check::new(
                     &scenario,
                     &property,
-                    instance.as_ref(),
                     &options,
-                );
-                (observed.result?, observed.progress)
-            } else {
-                let report = if let Some(instance) = &instance {
-                    workbench::check_instance_with_options(
-                        &document, &scenario, &property, instance, &options,
-                    )?
+                    progress,
+                    instance.is_some(),
+                )
+            });
+            let checked = (|| {
+                let bytes = files::source_bytes(&model)?;
+                let document = files::prepare_source(&model, &bytes);
+                if let Some(record) = &mut record {
+                    record.source_sha256 = Some(document.as_ref().map_or_else(
+                        |_| result_json::sha256(&bytes),
+                        |document| document.source_sha256().to_owned(),
+                    ));
+                }
+                drop(bytes);
+                let document = document?;
+                let instance = instance
+                    .as_ref()
+                    .map(|path| {
+                        let bytes = files::instance(path)?;
+                        workbench::decode_instance(&document, &bytes)
+                    })
+                    .transpose()?;
+                if let Some(record) = &mut record {
+                    record.requested_instance = instance.clone();
+                }
+                if progress {
+                    let observed = workbench::check_with_progress(
+                        &document,
+                        &scenario,
+                        &property,
+                        instance.as_ref(),
+                        &options,
+                    );
+                    Ok((observed.result?, observed.progress))
                 } else {
-                    workbench::check_with_options(&document, &scenario, &property, &options)?
-                };
-                (report, None)
+                    let report = if let Some(instance) = &instance {
+                        workbench::check_instance_with_options(
+                            &document, &scenario, &property, instance, &options,
+                        )?
+                    } else {
+                        workbench::check_with_options(&document, &scenario, &property, &options)?
+                    };
+                    Ok((report, None))
+                }
+            })();
+            let (report, snapshot) = match checked {
+                Ok(checked) => checked,
+                Err(error) => {
+                    if let Some(record) = record {
+                        record.write(&mut out, None, Some(&error))?;
+                    }
+                    return Err(error);
+                }
             };
             let configuration = instance_out
+                .as_ref()
                 .filter(|_| report.instance.is_some())
                 .map(|path| {
                     workbench::encode_instance(&report)
-                        .and_then(|bytes| files::publish(&path, &bytes))
+                        .and_then(|bytes| files::publish(path, &bytes))
                 })
                 .transpose();
             let publication = trace
+                .as_ref()
                 .filter(|_| report.witness.is_some())
                 .map(|path| {
-                    workbench::encode_trace(&report).and_then(|bytes| files::publish(&path, &bytes))
+                    let bytes = workbench::encode_trace(&report)?;
+                    files::publish(path, &bytes)?;
+                    Ok(json.then(|| result_json::sha256(&bytes)))
                 })
                 .transpose();
             let drawing = diagram
@@ -109,15 +148,40 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
                     }
                 })
                 .transpose();
-            render::check(&mut out, &report).map_err(output_error)?;
-            if progress && report.outcome == workbench::Outcome::Cutoff {
-                render::cutoff_progress(&mut out, snapshot.as_ref()).map_err(output_error)?;
+            if let Some(mut record) = record {
+                record.trace = result_json::evidence(trace.is_some(), &publication);
+                if let Ok(Some(Some(digest))) = &publication {
+                    record.trace["sha256"] = serde_json::Value::String(digest.clone());
+                }
+                record.configuration =
+                    result_json::evidence(instance_out.is_some(), &configuration);
+                record.diagram = if report.witness.is_some()
+                    && workbench::WitnessEnding::for_outcome(report.outcome).is_some()
+                {
+                    result_json::evidence(diagram.is_some(), &drawing)
+                } else {
+                    result_json::evidence::<()>(diagram.is_some(), &Ok(None))
+                };
+                let error = publication
+                    .as_ref()
+                    .err()
+                    .or_else(|| configuration.as_ref().err())
+                    .or_else(|| drawing.as_ref().err());
+                record.write(&mut out, Some((&report, snapshot.as_ref())), error)?;
+            } else {
+                render::check(&mut out, &report).map_err(output_error)?;
+                if progress && report.outcome == workbench::Outcome::Cutoff {
+                    render::cutoff_progress(&mut out, snapshot.as_ref()).map_err(output_error)?;
+                }
             }
             publication?;
             configuration?;
             drawing?;
             let status = Status::of(&report);
-            if let (Some(expectation), Some(judgement)) = (report.expectation, report.judgement()) {
+            if !json
+                && let (Some(expectation), Some(judgement)) =
+                    (report.expectation, report.judgement())
+            {
                 let judged = match judgement {
                     workbench::Judgement::Met => "met",
                     workbench::Judgement::Unmet => "unmet",

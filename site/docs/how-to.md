@@ -107,6 +107,25 @@ target/release/model-workbench check examples/print-shop/print_shop.model --all 
 
 The command exits 0 when every query meets its expectation. It exits 1 for a mismatch, 2 for an error and 3 for a cutoff. Replay a saved witness with `replay MODEL witnesses/SCENARIO-PROPERTY.trace.json`. An expected violation passes the check. The [reference](reference.md#expected-outcomes) lists the verdict words.
 
+## Save a machine-readable check result
+
+Use `--json` for a single check. The command writes one versioned
+record to standard output after it accepts the command arguments.
+It uses the same exit codes as text mode.
+
+```sh
+model-workbench check examples/fair-lock/fair_lock.model \
+  --scenario Weak --property MutualExclusion --json > result.json
+```
+
+The record includes the exact source digest when the source can be
+read within the size limit. It also records the selected options
+and the resolved scope and bindings. Builds can set
+`MODEL_WORKBENCH_REVISION` to include a revision. Work limits and search counters
+are decimal strings so readers can recover their exact values.
+A diagnostic can prevent a verdict, and an output error can occur
+after a verdict. A trace marked `saved` can be checked with `replay`.
+
 ## Check progress
 
 The temporal fragment is `always(P implies eventually(Q))`, optionally universally quantified. Weak and strong fairness apply to named bound actions. Temporal checks require fixed constants or an explicitly pinned configuration.
