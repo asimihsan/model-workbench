@@ -77,7 +77,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
                     record.requested_instance = instance.clone();
                 }
                 if progress {
-                    let observed = workbench::check_with_progress(
+                    let observed = workbench::check_with_cutoff_progress(
                         &document,
                         &scenario,
                         &property,

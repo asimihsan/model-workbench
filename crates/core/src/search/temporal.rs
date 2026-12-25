@@ -115,6 +115,33 @@ pub struct TemporalReport {
     pub fair_instances: u64,
 }
 
+/// The operation interrupted by a work cutoff in the active instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TemporalCutoffPhase {
+    GraphConstruction,
+    Fairness,
+    ResponseScan,
+    SuffixReachability,
+    FairScc,
+    Witness,
+}
+
+impl TemporalCutoffPhase {
+    /// Whether the active instance's reachable graph finished construction.
+    pub fn graph_complete(self) -> bool {
+        self != Self::GraphConstruction
+    }
+}
+
+enum TemporalObservation {
+    Phase(Option<TemporalCutoffPhase>),
+    CompletedScan {
+        clause: usize,
+        triggered: bool,
+        seeds: usize,
+    },
+}
+
 /// Counts for one response clause across the instances and bindings visited.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ResponseCoverage {
@@ -309,7 +336,7 @@ impl CheckedTemplate {
     }
 
     pub fn run_temporal(&self, query: &TemporalQuery, meter: &Meter) -> TemporalReport {
-        self.run_temporal_with(query, None, meter, None, |_, _, _| {})
+        self.run_temporal_with(query, None, meter, None, |_| {})
     }
 
     pub fn run_temporal_pinned(
@@ -318,7 +345,27 @@ impl CheckedTemplate {
         constants: &[Value],
         meter: &Meter,
     ) -> TemporalReport {
-        self.run_temporal_with(query, Some(constants), meter, None, |_, _, _| {})
+        self.run_temporal_with(query, Some(constants), meter, None, |_| {})
+    }
+
+    /// Run the exact check and identify the active phase at a work cutoff.
+    /// A cutoff before an instance starts has no active phase.
+    pub fn run_temporal_with_progress(
+        &self,
+        query: &TemporalQuery,
+        pinned: Option<&[Value]>,
+        meter: &Meter,
+    ) -> (TemporalReport, Option<TemporalCutoffPhase>) {
+        let mut phase = None;
+        let report = self.run_temporal_with(query, pinned, meter, None, |observation| {
+            if let TemporalObservation::Phase(active) = observation {
+                phase = active;
+            }
+        });
+        if report.verdict != TemporalVerdict::Cutoff {
+            phase = None;
+        }
+        (report, phase)
     }
 
     /// Run the exact check and count completed trigger scans without charging
@@ -340,8 +387,13 @@ impl CheckedTemplate {
         cache: Option<&mut GraphCache>,
     ) -> (TemporalReport, TemporalCoverage) {
         let mut responses = vec![ResponseCoverage::default(); query.responses.len()];
-        let report =
-            self.run_temporal_with(query, pinned, meter, cache, |clause, triggered, seeds| {
+        let report = self.run_temporal_with(query, pinned, meter, cache, |observation| {
+            if let TemporalObservation::CompletedScan {
+                clause,
+                triggered,
+                seeds,
+            } = observation
+            {
                 let coverage = &mut responses[clause];
                 if seeds != 0 {
                     coverage.pending = coverage.pending.saturating_add(1);
@@ -351,7 +403,8 @@ impl CheckedTemplate {
                 } else {
                     coverage.no_trigger = coverage.no_trigger.saturating_add(1);
                 }
-            });
+            }
+        });
         let exhaustive = report.verdict == TemporalVerdict::Holds;
         (
             report,
@@ -368,7 +421,7 @@ impl CheckedTemplate {
         pinned: Option<&[Value]>,
         meter: &Meter,
         mut cache: Option<&mut GraphCache>,
-        mut observe: impl FnMut(usize, bool, usize),
+        mut observe: impl FnMut(TemporalObservation),
     ) -> TemporalReport {
         let storage = std::rc::Rc::new(crate::expression::StorageContext::new(self.storage_mode()));
         let mut instances = InstanceStats::default();
@@ -412,6 +465,7 @@ impl CheckedTemplate {
                         constants = Some(values.to_vec());
                         Ok(ControlFlow::Break(lasso))
                     } else {
+                        observe(TemporalObservation::Phase(None));
                         Ok(ControlFlow::Continue(()))
                     }
                 },
@@ -487,7 +541,7 @@ impl Bound<'_> {
         constants: &[Value],
         mut cache: Option<&mut GraphCache>,
         fair: &mut bool,
-        observe: &mut impl FnMut(usize, bool, usize),
+        observe: &mut impl FnMut(TemporalObservation),
     ) -> InstanceSearch {
         if let Some(entry) = cache
             .as_deref_mut()
@@ -514,6 +568,9 @@ impl Bound<'_> {
         }
         let before = meter.work();
         let mut run = Run::new(meter);
+        observe(TemporalObservation::Phase(Some(
+            TemporalCutoffPhase::GraphConstruction,
+        )));
         let graph = graph::Graph::build(self, &mut run);
         let cost = meter.work() - before;
         let lasso = graph.as_ref().map_err(|error| *error).and_then(|graph| {
@@ -555,13 +612,16 @@ impl Bound<'_> {
         graph: &graph::Graph,
         initialized: bool,
         fair: &mut bool,
-        observe: &mut impl FnMut(usize, bool, usize),
+        observe: &mut impl FnMut(TemporalObservation),
     ) -> Result<Option<Lasso>, Diagnostic> {
         let meter = run.meter;
         let _phase = crate::observe::span(crate::observe::Phase::Fairness);
         if !initialized {
             return Ok(None);
         }
+        observe(TemporalObservation::Phase(Some(
+            TemporalCutoffPhase::Fairness,
+        )));
         let fairness = self.ground_fairness(query, meter)?;
         // Every initialized finite full graph has a bottom SCC. Every
         // state-changing successor from it stays inside, so a closed walk
@@ -571,6 +631,9 @@ impl Bound<'_> {
         for (response, clause) in query.responses.iter().enumerate() {
             let widths = axis_widths(&clause.binders)?;
             let result = visit_assignments(&widths, None, |ordinals, _| {
+                observe(TemporalObservation::Phase(Some(
+                    TemporalCutoffPhase::ResponseScan,
+                )));
                 meter.charge()?;
                 let bindings = tuple(&clause.binders, ordinals, meter, &self.storage)?;
                 let search = witness::Suffix::build(
@@ -580,9 +643,19 @@ impl Bound<'_> {
                     clause,
                     &bindings,
                     |triggered, seeds| {
-                        observe(response, triggered, seeds);
+                        observe(TemporalObservation::CompletedScan {
+                            clause: response,
+                            triggered,
+                            seeds,
+                        });
+                        observe(TemporalObservation::Phase(Some(
+                            TemporalCutoffPhase::SuffixReachability,
+                        )));
                     },
                 )?;
+                observe(TemporalObservation::Phase(Some(
+                    TemporalCutoffPhase::FairScc,
+                )));
                 let Some(component) = scc::fair_component_with_storage(
                     graph,
                     &evidence,
@@ -593,6 +666,9 @@ impl Bound<'_> {
                 else {
                     return Ok::<_, Diagnostic>(ControlFlow::Continue(()));
                 };
+                observe(TemporalObservation::Phase(Some(
+                    TemporalCutoffPhase::Witness,
+                )));
                 let lasso = search.lasso(self, run, graph, &component, response, bindings)?;
                 Ok(ControlFlow::Break(lasso))
             })?;
@@ -611,6 +687,8 @@ struct InstanceSearch {
     named_edges: u64,
 }
 
+#[cfg(test)]
+mod progress_tests;
 #[cfg(test)]
 mod reuse_tests;
 #[cfg(test)]

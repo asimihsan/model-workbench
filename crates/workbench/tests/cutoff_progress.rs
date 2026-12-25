@@ -66,3 +66,34 @@ fn temporal_cutoff_and_selection_error_do_not_claim_invariant_progress() {
     );
     assert!(observed.progress.is_none());
 }
+
+#[test]
+fn temporal_phase_is_separate_from_the_invariant_snapshot() {
+    use model_workbench::{CutoffProgress, TemporalCutoffPhase, check_with_cutoff_progress};
+
+    let document = prepare(FAIR_LOCK).unwrap();
+    let complete =
+        check_with_options(&document, "Weak", "NoStarvation", &CheckOptions::default()).unwrap();
+    assert_eq!(complete.outcome, Outcome::Violation);
+
+    let options = limit(complete.stats.work - 1);
+    let observed = check_with_cutoff_progress(&document, "Weak", "NoStarvation", None, &options);
+    let ordinary = check_with_options(&document, "Weak", "NoStarvation", &options).unwrap();
+    let actual = observed.result.unwrap();
+    assert_eq!(actual.outcome, Outcome::Cutoff);
+    assert_eq!(actual.stats, ordinary.stats);
+    assert_eq!(actual.witness, ordinary.witness);
+    assert_eq!(
+        observed.progress,
+        Some(CutoffProgress::Temporal(TemporalCutoffPhase::Witness))
+    );
+    assert!(
+        check_with_progress(&document, "Weak", "NoStarvation", None, &options)
+            .progress
+            .is_none()
+    );
+
+    let observed = check_with_cutoff_progress(&document, "Weak", "NoStarvation", None, &limit(1));
+    assert_eq!(observed.result.unwrap().outcome, Outcome::Cutoff);
+    assert!(observed.progress.is_none());
+}

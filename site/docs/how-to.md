@@ -128,6 +128,14 @@ after a verdict. A trace marked `saved` can be checked with `replay`.
 
 ## Check progress
 
+Add `--progress` to a single check to see what the work limit interrupted.
+For an invariant, the output shows the deepest fully checked layer when one
+is available. For a temporal query, it shows the search phase and whether
+the active instance's reachable graph was complete. For example, a cutoff
+during suffix reachability can report a complete graph while the temporal
+check is still unfinished. A cutoff before graph construction can have
+unavailable progress.
+
 The temporal fragment is `always(P implies eventually(Q))`, optionally universally quantified. Weak and strong fairness apply to named bound actions. Temporal checks require fixed constants or an explicitly pinned configuration.
 
 ## Use representative coverage honestly

@@ -1187,3 +1187,47 @@ fn json_check_reports_a_pinned_instance_and_an_unavailable_trace() {
     assert_eq!(check["evidence"]["trace"]["status"], "unavailable");
     assert!(!trace.exists());
 }
+
+#[test]
+fn temporal_cutoff_progress_does_not_change_the_verdict_or_report_prefix() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(LOCK);
+    let document = model_workbench::prepare(&fs::read_to_string(path).unwrap()).unwrap();
+    let complete = model_workbench::check(&document, "Weak", "NoStarvation", None).unwrap();
+    assert_eq!(complete.outcome, model_workbench::Outcome::Violation);
+    let limit = (complete.stats.work - 1).to_string();
+    let mut args = vec![
+        "check",
+        LOCK,
+        "--scenario",
+        "Weak",
+        "--property",
+        "NoStarvation",
+        "--work-limit",
+        &limit,
+    ];
+    let ordinary = run(&args);
+    assert_eq!(ordinary.status.code(), Some(3));
+    args.push("--progress");
+    let observed = run(&args);
+    assert_eq!(observed.status.code(), Some(3));
+    assert_eq!(observed.stderr, ordinary.stderr);
+    assert!(observed.stdout.starts_with(&ordinary.stdout));
+    assert_eq!(
+        &observed.stdout[ordinary.stdout.len()..],
+        b"progress=temporal-cutoff phase=witness graph_complete=true\n"
+    );
+    args.push("--json");
+    let observed = json_check(&args, 3);
+    assert_eq!(
+        observed["result"]["progress"],
+        serde_json::json!({"kind": "temporal_cutoff", "phase": "witness", "graph_complete": true}),
+    );
+    let mut plain = args;
+    plain.retain(|flag| *flag != "--progress");
+    let plain = json_check(&plain, 3);
+    assert!(plain["result"]["progress"].is_null());
+    assert_eq!(plain["result"]["stats"], observed["result"]["stats"]);
+    assert_eq!(plain["result"]["verdict"], observed["result"]["verdict"]);
+}

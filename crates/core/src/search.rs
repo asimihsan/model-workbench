@@ -23,8 +23,8 @@ pub use replay::{ReplayError, ReplayFailure};
 pub use temporal::{
     Fairness, FairnessKind, GraphReuseStats, Lasso, LassoStart, ReplayDisablingEdges,
     ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard, Response,
-    ResponseCoverage, TemporalCoverage, TemporalGraphSession, TemporalQuery, TemporalReport,
-    TemporalStep, TemporalVerdict,
+    ResponseCoverage, TemporalCoverage, TemporalCutoffPhase, TemporalGraphSession, TemporalQuery,
+    TemporalReport, TemporalStep, TemporalVerdict,
 };
 
 use std::borrow::Cow;

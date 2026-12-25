@@ -51,10 +51,19 @@ pub(crate) fn check(out: &mut impl Write, report: &CheckReport) -> io::Result<()
 
 pub(crate) fn cutoff_progress(
     out: &mut impl Write,
-    snapshot: Option<&model_workbench::InvariantProgress>,
+    snapshot: Option<&model_workbench::CutoffProgress>,
 ) -> io::Result<()> {
-    let Some(snapshot) = snapshot else {
-        return writeln!(out, "progress=unavailable");
+    let snapshot = match snapshot {
+        Some(model_workbench::CutoffProgress::Invariant(snapshot)) => snapshot,
+        Some(model_workbench::CutoffProgress::Temporal(phase)) => {
+            return writeln!(
+                out,
+                "progress=temporal-cutoff phase={} graph_complete={}",
+                temporal_phase(*phase),
+                phase.graph_complete()
+            );
+        }
+        None => return writeln!(out, "progress=unavailable"),
     };
     writeln!(
         out,
@@ -91,6 +100,18 @@ pub(crate) fn cutoff_progress(
         )?;
     }
     Ok(())
+}
+
+pub(crate) fn temporal_phase(phase: model_workbench::TemporalCutoffPhase) -> &'static str {
+    use model_workbench::TemporalCutoffPhase;
+    match phase {
+        TemporalCutoffPhase::GraphConstruction => "graph-construction",
+        TemporalCutoffPhase::Fairness => "fairness",
+        TemporalCutoffPhase::ResponseScan => "response-scan",
+        TemporalCutoffPhase::SuffixReachability => "suffix-reachability",
+        TemporalCutoffPhase::FairScc => "fair-scc",
+        TemporalCutoffPhase::Witness => "witness",
+    }
 }
 
 /// The verdict word the report prints.

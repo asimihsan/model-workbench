@@ -1,8 +1,8 @@
 use std::io::Write;
 
 use model_workbench::{
-    CheckOptions, CheckReport, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Instance,
-    InvariantProgress, Judgement,
+    CheckOptions, CheckReport, CutoffProgress, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind,
+    Instance, InvariantProgress, Judgement,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -47,7 +47,7 @@ impl<'a> Check<'a> {
     pub(crate) fn write(
         self,
         mut out: impl Write,
-        report: Option<(&CheckReport, Option<&InvariantProgress>)>,
+        report: Option<(&CheckReport, Option<&CutoffProgress>)>,
         error: Option<&Diagnostic>,
     ) -> Result<(), Diagnostic> {
         let document = json!({
@@ -83,7 +83,7 @@ impl<'a> Check<'a> {
     }
 }
 
-fn report_json(report: &CheckReport, progress: Option<&InvariantProgress>) -> Value {
+fn report_json(report: &CheckReport, progress: Option<&CutoffProgress>) -> Value {
     let stats = report.stats;
     json!({
         "selection": {
@@ -114,7 +114,14 @@ fn report_json(report: &CheckReport, progress: Option<&InvariantProgress>) -> Va
             "states": stats.states.to_string(),
             "named_edges": stats.named_edges.to_string(),
         },
-        "progress": progress.map(invariant_progress),
+        "progress": progress.map(|progress| match progress {
+            CutoffProgress::Invariant(snapshot) => invariant_progress(snapshot),
+            CutoffProgress::Temporal(phase) => json!({
+                "kind": "temporal_cutoff",
+                "phase": render::temporal_phase(*phase),
+                "graph_complete": phase.graph_complete(),
+            }),
+        }),
     })
 }
 

@@ -11,7 +11,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
      model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1]\n\
        Setting coordinates define the caller's order among listed scenarios.\n\
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
-     A single check accepts --progress to describe an invariant cutoff\n\
+     A single check accepts --progress to describe an invariant or temporal cutoff\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
      Check also accepts --execution auto|enumerate\n\
      --all runs every declared query in source order and judges each against its `expect` clause\n\

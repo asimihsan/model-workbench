@@ -105,6 +105,51 @@ pub fn check_with_progress(
     instance: Option<&Instance>,
     options: &crate::CheckOptions,
 ) -> ObservedProgressCheck {
+    let observed = observe_cutoff(document, scenario, property, instance, options, false);
+    let progress = match observed.progress {
+        Some(CutoffProgress::Invariant(progress)) => Some(progress),
+        _ => None,
+    };
+    ObservedProgressCheck {
+        result: observed.result,
+        progress,
+    }
+}
+
+/// Progress from a labeled invariant or temporal check interrupted by its work limit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CutoffProgress {
+    Invariant(core::InvariantProgress),
+    Temporal(core::TemporalCutoffPhase),
+}
+
+/// The ordinary check result and the available cutoff observation.
+#[derive(Debug)]
+pub struct ObservedCutoffCheck {
+    pub result: Result<CheckReport, Diagnostic>,
+    pub progress: Option<CutoffProgress>,
+}
+
+/// Check with opt-in cutoff evidence without changing the result or charged work.
+/// A cutoff before temporal graph construction has no temporal phase.
+pub fn check_with_cutoff_progress(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    instance: Option<&Instance>,
+    options: &crate::CheckOptions,
+) -> ObservedCutoffCheck {
+    observe_cutoff(document, scenario, property, instance, options, true)
+}
+
+fn observe_cutoff(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    instance: Option<&Instance>,
+    options: &crate::CheckOptions,
+    include_temporal: bool,
+) -> ObservedCutoffCheck {
     let mut progress = None;
     let result = elaborate_with_storage(document.tree.root(), scenario, property, options.storage)
         .and_then(|selected| {
@@ -116,10 +161,13 @@ pub fn check_with_progress(
                 instance,
                 options,
                 &check_meter(options),
-                Some(Observation::InvariantProgress(&mut progress)),
+                Some(Observation::CutoffProgress {
+                    progress: &mut progress,
+                    include_temporal,
+                }),
             )
         });
-    ObservedProgressCheck { result, progress }
+    ObservedCutoffCheck { result, progress }
 }
 
 pub(crate) fn observe_selection(
@@ -245,7 +293,10 @@ fn run(
 
 enum Observation<'a> {
     Temporal(TemporalObservation<'a>),
-    InvariantProgress(&'a mut Option<core::InvariantProgress>),
+    CutoffProgress {
+        progress: &'a mut Option<CutoffProgress>,
+        include_temporal: bool,
+    },
     #[cfg(feature = "safety-orbit-study")]
     SafetyOrbits(&'a str),
 }
@@ -367,10 +418,10 @@ fn run_selected(
         }
         SelectedQuery::Behavior { model, query } => {
             let checked = match (observation, pinned.as_deref()) {
-                (Some(Observation::InvariantProgress(progress)), pinned) => {
+                (Some(Observation::CutoffProgress { progress, .. }), pinned) => {
                     let (checked, snapshot) =
                         model.run_with_invariant_progress(query, pinned, meter);
-                    *progress = snapshot;
+                    *progress = snapshot.map(CutoffProgress::Invariant);
                     checked
                 }
                 #[cfg(feature = "safety-orbit-study")]
@@ -413,25 +464,34 @@ fn run_selected(
             query,
             response_binders,
         } => {
-            let checked = if let Some(Observation::Temporal(observation)) = observation {
-                let (checked, scans) = match observation.graph_reuse {
-                    Some(reuse) => reuse.session(model, &selected.constants).check(
-                        query,
-                        pinned.as_deref(),
-                        meter,
-                    ),
-                    None => model.run_temporal_with_coverage(query, pinned.as_deref(), meter),
-                };
-                *observation.trigger_coverage = TriggerCoverage::Observed {
-                    admissible_instances: checked.instances.admissible,
-                    initialized_instances: checked.instances.initialized,
-                    scans,
-                };
-                checked
-            } else if let Some(values) = pinned.as_deref() {
-                model.run_temporal_pinned(query, values, meter)
-            } else {
-                model.run_temporal(query, meter)
+            let checked = match (observation, pinned.as_deref()) {
+                (Some(Observation::Temporal(observation)), pinned) => {
+                    let (checked, scans) = match observation.graph_reuse {
+                        Some(reuse) => reuse
+                            .session(model, &selected.constants)
+                            .check(query, pinned, meter),
+                        None => model.run_temporal_with_coverage(query, pinned, meter),
+                    };
+                    *observation.trigger_coverage = TriggerCoverage::Observed {
+                        admissible_instances: checked.instances.admissible,
+                        initialized_instances: checked.instances.initialized,
+                        scans,
+                    };
+                    checked
+                }
+                (
+                    Some(Observation::CutoffProgress {
+                        progress,
+                        include_temporal: true,
+                    }),
+                    pinned,
+                ) => {
+                    let (checked, phase) = model.run_temporal_with_progress(query, pinned, meter);
+                    *progress = phase.map(CutoffProgress::Temporal);
+                    checked
+                }
+                (_, Some(values)) => model.run_temporal_pinned(query, values, meter),
+                _ => model.run_temporal(query, meter),
             };
             report.outcome = match checked.verdict {
                 core::TemporalVerdict::Holds => Outcome::Holds,
