@@ -18,6 +18,7 @@ impl Suffix {
         graph: &Graph,
         response: &Response,
         bindings: &[Value],
+        observe: impl FnOnce(bool, usize),
     ) -> Result<Self, Diagnostic> {
         let meter = run.meter;
         let mut allowed = BTreeSet::new();
@@ -27,6 +28,7 @@ impl Suffix {
         let mut q_free = vec![None; run.states.len()];
         let mut queue = VecDeque::new();
         let mut cursor = run.states.cursor();
+        let mut triggered = false;
         for (ordinal, cached) in q_free.iter_mut().enumerate() {
             meter.charge()?;
             let mut context = bound
@@ -34,6 +36,7 @@ impl Suffix {
                 .with_binding_sorts(&response.binders);
             parents.push(None);
             if response.trigger.predicate(&mut context)? {
+                triggered = true;
                 let lacks_response = !response.response.predicate(&mut context)?;
                 *cached = Some(lacks_response);
                 if lacks_response {
@@ -42,6 +45,7 @@ impl Suffix {
                 }
             }
         }
+        observe(triggered, queue.len());
         while let Some(source) = queue.pop_front() {
             meter.charge()?;
             for (ordinal, edge) in graph.outgoing[source].iter().enumerate() {
