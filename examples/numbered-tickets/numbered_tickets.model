@@ -66,7 +66,8 @@ model NumberedTickets {
   predicate TwoWriting = tickets[One] == Writing and tickets[Two] == Writing
   predicate ReadPastVoid = tickets[One] is Void and Two in read
 
-  // Every visitor who stays files in the end, and the clerk keeps working.
+  // Filing and reading eventually run if they stay enabled. Leaving or
+  // voiding a ticket can disable filing.
   scenario HighestNumber {
     bind numberAtDesk = false
     bind stopAtGap = false

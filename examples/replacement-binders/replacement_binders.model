@@ -41,6 +41,7 @@ model ReplacementBinders {
   }
   fn officeCounts(c: Courier): Bool =
     not officeIgnoresOldCourier or c == Second or heardFrom == First
+  // The office learns about the handoff when it reads a receipt from Second.
   action readReceipt(c: Courier, e: Edition) when bags[c] == Receipt(e) {
     bags := put(bags, c, Empty)
     recorded := if officeCounts(c) then e else recorded
@@ -59,7 +60,7 @@ model ReplacementBinders {
     hired := Second
     bags := put(bags, Second, Receipt(shelf))
   }
-  // After a flood, the branch puts an old copy of its shelf back.
+  // A restored backup can contain any older edition. We do not store snapshots.
   action restoreBackup(e: Edition) when canRestoreBackup and not restored
     and hired == First and older(e, shelf) {
     restored := true

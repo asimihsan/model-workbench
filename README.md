@@ -138,6 +138,14 @@ change. Use **Replay trace** to verify the trace against the current source.
 
 ## What to try next
 
+After building the CLI, run the following from the checkout. Then change
+into an example directory and follow its commands.
+
+```sh
+export PATH="$PWD/target/release:$PATH"
+cd examples/room-four
+```
+
 | If you want to explore… | Start with |
 | --- | --- |
 | Recovery after a notification disappears | [Print Shop](examples/print-shop/README.md) |

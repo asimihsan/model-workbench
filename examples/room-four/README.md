@@ -13,7 +13,11 @@ model-workbench check room_four.model --all --trace-dir witnesses
 | IsAnybodyThere | Dr Hill answers the call, and the desk sends Dr Reed's patient in. `NeverTheWrongDoctor` fails. |
 | IsDrReedThere | The desk asks for the name. The check holds, as long as nobody moves while the patient walks. |
 | MoveDuringWalk | The desk asks for the name, and Dr Reed answers. Then Dr Reed moves out and Dr Hill moves in before the patient arrives. The answer was right when the desk heard it. |
-| NameAtTheDoor | The doctor also asks at the door who the patient has come to see, and sends back a patient for somebody else. The check holds, and a patient who was sent back can still reach Dr Reed in room 7. |
+| NameAtTheDoor | The doctor also asks at the door who the patient has come to see, and sends back a patient for somebody else. The check holds, and the patient can reach Dr Reed in room 7 after Dr Hill sends them back. |
+
+`SeenAfterHillRefuses` looks for that recovery. An empty room also
+sends the patient back, but only a refusal by Dr Hill counts. The same
+witness is unreachable in **MoveDuringWalk**, which has no door check.
 
 **Try another question.** If the door decides, what does the desk's question buy? Add these lines before the model's last brace. They take the question away and look for a wasted walk:
 

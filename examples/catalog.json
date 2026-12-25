@@ -998,7 +998,7 @@
           "The clerk reads the lowest filed number after the bookmark. The office may void a number that is still open."
         ],
         "assumptions": [
-          "Weak fairness lets a visitor who stays file in the end, and keeps the clerk reading. VoidLateTickets adds weak fairness for voiding.",
+          "Weak fairness makes an action run if it stays enabled. Leaving or voiding can disable filing. VoidLateTickets adds weak fairness for voiding.",
           "No assumption keeps a visitor from going home. Reading a form and moving the bookmark are one step."
         ],
         "scenarios": [
@@ -1101,7 +1101,7 @@
         "assumptions": [
           "Every page is in at least two copies from the moment it is written, and a new head keeper has every page.",
           "The pilot returns once. Messengers bring only the pages that are written after that, in order except where a rule says otherwise.",
-          "The last answer and the start of listening are one step."
+          "Messengers can collect pages while the pilot is asking. The pilot opens the messages after the final answer."
         ],
         "scenarios": [
           {
@@ -1129,8 +1129,12 @@
             "explanation": "The pilot asks two copies, and a later messenger may arrive first."
           },
           {
+            "name": "AllFaults",
+            "explanation": "Any copy may answer, a replaced keeper can still act as head, and messengers may get lost or overtake each other."
+          },
+          {
             "name": "PreviousPageKnown",
-            "explanation": "The bookmark moves only to the page that directly follows it. Any copy may answer, and messengers may get lost or overtake each other."
+            "explanation": "Keeps the same faults as AllFaults. The bookmark can move only to the next page."
           }
         ],
         "properties": [
@@ -1188,7 +1192,7 @@
         ],
         "actions": [
           "The office publishes an edition and sends it when its record differs. The branch accepts or refuses a binder, and an accepted binder sends a receipt back.",
-          "The branch may hire a second courier, who first reports the label on the shelf. It may once restore an old copy of its shelf."
+          "The branch may hire a second courier, who first reports the label on the shelf. It may once restore a backup with any older edition."
         ],
         "assumptions": [
           "The branch can compare labels only for equality. A courier makes one trip at a time.",
@@ -1197,7 +1201,7 @@
         "scenarios": [
           {
             "name": "NewestCourier",
-            "explanation": "The branch and the office count only the courier who was hired last, also after a backup."
+            "explanation": "The branch switches when it hires the second courier. The office switches when it reads the first receipt from that courier."
           },
           {
             "name": "AnyCourier",
@@ -1247,7 +1251,7 @@
           {
             "title": "xDS REST and gRPC protocol",
             "url": "https://www.envoyproxy.io/docs/envoy/latest/api-docs/xds_protocol",
-            "context": "Ties each acknowledgment to one stream, and has a new stream start with the last version that the client saw."
+            "context": "Ties each acknowledgment to one stream. In state-of-the-world xDS, the first request can name the last version seen."
           },
           {
             "title": "RFC 9110: ETag",
@@ -1270,7 +1274,7 @@
       "property": "ShopperIsServed",
       "description": "Stop a broken till from attracting every shopper because its queue is always short.",
       "guide": {
-        "purpose": "Find why the shortest queue leads to the broken till. Then repair the choice without losing a till for good or closing the whole shop.",
+        "purpose": "Find why the shortest queue leads to the broken till. Then compare rules that let a repaired till return and keep at least one queue joinable.",
         "state": [
           "Two tills are broken or working. Each one has a count of refusals in a row, up to three.",
           "One shopper is choosing, turned away, or served, and remembers the refusals so far."
@@ -1281,7 +1285,7 @@
         ],
         "assumptions": [
           "The shop is busy, so a working till always has a queue and a broken till never has one.",
-          "Strong fairness stands for a random choice between the tills that are open. Only AllRoped and NeverRopeAll assume that a repair happens."
+          "Strong fairness makes the shopper eventually pick a till they can join repeatedly. Only AllRoped and NeverRopeAll assume that a repair happens."
         ],
         "scenarios": [
           {
@@ -1323,7 +1327,7 @@
             "explanation": "A repaired till with a rope is opened again in the end."
           },
           {
-            "name": "ShopStaysOpen",
+            "name": "SomeTillJoinable",
             "explanation": "If some till works, the shopper may join at least one till."
           },
           {
@@ -1341,6 +1345,10 @@
           {
             "name": "BothFailedOneWorks",
             "explanation": "Find two tills that have both failed, although one of them works again."
+          },
+          {
+            "name": "OnlyBrokenTillJoinable",
+            "explanation": "Find a shopper who can join only a broken till while a working till is roped off."
           }
         ],
         "outcomes": {
@@ -1409,8 +1417,8 @@
             "explanation": "Find a patient who reaches Dr Reed in room 7."
           },
           {
-            "name": "SeenAfterTurningBack",
-            "explanation": "Find a patient who is sent back once and then reaches Dr Reed in room 7."
+            "name": "SeenAfterHillRefuses",
+            "explanation": "Find a patient who reaches Dr Reed in room 7 after Dr Hill sends them back."
           }
         ],
         "outcomes": {

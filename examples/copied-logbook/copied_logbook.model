@@ -95,12 +95,13 @@ model CopiedLogbook {
   scenario TwoOfThree extends HeadNotTold { bind question = TwoCopies }
   scenario TwoOfThreeLostPage extends TwoOfThree { bind messengerCanFail = true }
   scenario TwoOfThreeOvertaken extends TwoOfThree { bind messengersCanOvertake = true }
-  // Every fault above, and the weakest question. Only the bookmark rule changes.
-  scenario PreviousPageKnown extends TwoOfThreeLostPage {
+  // Combine the faults and ask the weakest question.
+  scenario AllFaults extends TwoOfThreeLostPage {
     bind question = AnyCopy
-    bind checkPreviousPage = true
     bind messengersCanOvertake = true
   }
+  // Keep all those faults and change only when the bookmark can move.
+  scenario PreviousPageKnown extends AllFaults { bind checkPreviousPage = true }
 
   check NoPageSkipped in AnyCopy expect violation
   check NoPageSkipped in HeadToldAtOnce expect holds
@@ -110,6 +111,7 @@ model CopiedLogbook {
   find reachable ReadBoth in TwoOfThree expect found
   check NoPageSkipped in TwoOfThreeLostPage expect violation
   check NoPageSkipped in TwoOfThreeOvertaken expect violation
+  check NoPageSkipped in AllFaults expect violation
   check NoPageSkipped in PreviousPageKnown expect holds
   find reachable ReadBothAfterGap in PreviousPageKnown expect found
   find reachable BehindAndUnaware in PreviousPageKnown expect found

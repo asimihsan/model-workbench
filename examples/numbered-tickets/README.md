@@ -16,7 +16,11 @@ model-workbench check numbered_tickets.model --all --trace-dir witnesses
 | VoidLateTickets | The office can void a number that is still open, and the clerk then passes it. Both checks hold. From behind the desk, a slow visitor and an absent one look the same, so a slow visitor can lose the number. |
 | VoidStillAccepted | The slow visitor files the void number, and the office accepts it. The bookmark has already passed that number, and `NoFormSkipped` fails again. |
 
-`EveryFormRead` assumes weak fairness for filing and reading: a visitor who stays files in the end, and the clerk reads any form that the rule allows. **VoidLateTickets** also assumes that the office voids a number that stays open. No assumption keeps a visitor from going home, so that is what blocks the clerk in **StopAtGap**.
+`EveryFormRead` assumes weak fairness for filing and reading. An action
+that stays enabled eventually runs. Leaving or voiding the ticket can
+disable filing, even if a visitor was still writing. **VoidLateTickets**
+also assumes that the office voids a number that stays open. A visitor
+can go home and leave a gap that blocks the clerk in **StopAtGap**.
 
 **Try a counterexample.** Remove the fairness assumption for `voidTicket`. The office may then put off the decision forever. `EveryFormRead` fails, and `NoFormSkipped` still holds.
 
@@ -26,7 +30,7 @@ model-workbench check numbered_tickets.model --all --trace-dir witnesses
 
 A database sequence or an auto-increment column hands out a number when a transaction asks for it. Other readers see the row only after the commit, and a transaction with a later number can commit first. A job that asks for every row above the highest number it has seen can then miss a row for good.
 
-The PostgreSQL documentation explains that [an aborted transaction leaves a gap in a sequence](https://www.postgresql.org/docs/current/functions-sequence.html), so a reader that stops at a gap needs a rule for numbers that will never arrive. It also says that [numbers without gaps need an exclusive lock on a counter table](https://www.postgresql.org/docs/current/sql-createsequence.html), at a much higher cost when many transactions need a number at once. **NumberAtDesk** pays that cost.
+The PostgreSQL documentation explains that [an aborted transaction leaves a gap in a sequence](https://www.postgresql.org/docs/current/functions-sequence.html), so a reader that stops at a gap needs a rule for numbers that will never arrive. It also says that [an exclusive lock on a counter table can provide numbers without gaps](https://www.postgresql.org/docs/current/sql-createsequence.html), at a much higher cost when many transactions need a number at once. **NumberAtDesk** pays that cost.
 
 A job can void a number with a placeholder row under the same unique key, because the database refuses whichever row comes second. That doesn't help if the slow transaction has already inserted its row: [the job then waits until that transaction ends](https://www.postgresql.org/docs/current/index-unique-checks.html). Another way is to keep the bookmark by transaction ID, and to stop below [the lowest ID that is still active](https://www.postgresql.org/docs/current/functions-info.html#FUNCTIONS-INFO-SNAPSHOT).
 

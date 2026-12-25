@@ -56,13 +56,17 @@ model ShortestQueue {
   fn forgotten(t: Till): Bool = roped(t) and not broken[t]
   temporal RepairedTillReturns =
     all t in Till: always(forgotten(t) implies eventually(not forgotten(t)))
-  // Ropes must not close the whole shop while a till works.
-  invariant ShopStaysOpen =
+  // If a till works, at least one queue must remain joinable.
+  invariant SomeTillJoinable =
     (any t in Till: not broken[t]) implies (any t in Till: mayJoin(t))
 
   predicate ServedAfterTwoRefusals = shopper is ServedAt and refusals == Two
   predicate RepairedTillRoped = forgotten(Left)
   predicate SentBackAfterTwo = any t in Till: failures[t] == Three
+  predicate OnlyBrokenTillJoinable = shopper == Choosing
+    and (any t in Till: broken[t] and mayJoin(t))
+    and (any t in Till: not broken[t])
+    and (all t in Till: (not broken[t]) implies not mayJoin(t))
   predicate BothFailedOneWorks = failing(Left) and failing(Right) and not broken[Left]
 
   // Strong fairness is the random part: a till that a shopper may join again and
@@ -101,10 +105,11 @@ model ShortestQueue {
   find reachable ServedAfterTwoRefusals in RopeAndTest expect found
   find reachable RepairedTillRoped in RopeAndTest expect found
   check ShopperIsServed in AllRoped expect holds
-  check ShopStaysOpen in AllRoped expect violation
+  check SomeTillJoinable in AllRoped expect violation
   find reachable SentBackAfterTwo in AllRoped expect unreachable
-  check ShopStaysOpen in NeverRopeAll expect holds
+  check SomeTillJoinable in NeverRopeAll expect holds
   check ShopperIsServed in NeverRopeAll expect holds
   find reachable SentBackAfterTwo in NeverRopeAll expect found
   find reachable BothFailedOneWorks in NeverRopeAll expect found
+  find reachable OnlyBrokenTillJoinable in NeverRopeAll expect found
 }

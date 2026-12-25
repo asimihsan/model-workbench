@@ -15,11 +15,12 @@ model RoomFour {
   var card: Room
   // This patient has an appointment with Dr Reed.
   var patient: Patient
-  var turnedBack: Bool
+  // Remember a refusal by the wrong doctor, even after the patient leaves.
+  var refusedByHill: Bool
 
   init {
     inside == (map r in Room: if r == Room4 then Works(Reed) else Nobody)
-    and card == Room4 and patient == AtDesk and not turnedBack
+    and card == Room4 and patient == AtDesk and not refusedByHill
   }
 
   fn canMove(): Bool = movesDuringWalk or not (patient is WalkingTo)
@@ -38,7 +39,8 @@ model RoomFour {
   action sendPatient() when patient == AtDesk and goodAnswer(card) {
     patient := WalkingTo(card)
   }
-  // An empty room sends the patient back. At the door, a doctor may ask who is expected.
+  // An empty room sends the patient back. A doctor may also ask whom
+  // the patient came to see.
   fn admits(r: Room, d: Doctor): Bool =
     inside[r] == Works(d) and (d == Reed or not doorNamesDoctor)
   action enter(r: Room, d: Doctor) when patient == WalkingTo(r) and admits(r, d) {
@@ -47,12 +49,12 @@ model RoomFour {
   action goBack(r: Room) when patient == WalkingTo(r)
     and (all d in Doctor: not admits(r, d)) {
     patient := AtDesk
-    turnedBack := true
+    refusedByHill := refusedByHill or inside[r] == Works(Hill)
   }
 
   invariant NeverTheWrongDoctor = all r in Room: patient != SeenBy(Hill, r)
   predicate SeenInNewRoom = patient == SeenBy(Reed, Room7)
-  predicate SeenAfterTurningBack = SeenInNewRoom and turnedBack
+  predicate SeenAfterHillRefuses = SeenInNewRoom and refusedByHill
 
   // The first two rules get the easy case: nobody moves while the patient walks.
   scenario IsAnybodyThere {
@@ -68,6 +70,7 @@ model RoomFour {
   check NeverTheWrongDoctor in IsDrReedThere expect holds
   find reachable SeenInNewRoom in IsDrReedThere expect found
   check NeverTheWrongDoctor in MoveDuringWalk expect violation
+  find reachable SeenAfterHillRefuses in MoveDuringWalk expect unreachable
   check NeverTheWrongDoctor in NameAtTheDoor expect holds
-  find reachable SeenAfterTurningBack in NameAtTheDoor expect found
+  find reachable SeenAfterHillRefuses in NameAtTheDoor expect found
 }

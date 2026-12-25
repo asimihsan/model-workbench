@@ -16,7 +16,8 @@ model-workbench check copied_logbook.model --all --trace-dir witnesses
 | TwoOfThree | The pilot asks two copies. Every page is in at least two of the three, so one of the answers knows about it. No page is skipped, even while a replaced keeper still answers. |
 | TwoOfThreeLostPage | Both answers were right. Then the messenger with page one gets lost, and page two moves the bookmark past it. |
 | TwoOfThreeOvertaken | No messenger gets lost, but the one with page two arrives first. The bookmark passes page one. |
-| PreviousPageKnown | The bookmark moves only to the page that directly follows it. If a messenger brings any other new page, the pilot asks again. No page is skipped, although any copy may answer, and messengers may get lost or overtake each other. |
+| AllFaults | Any copy may answer, a replaced keeper may still act as head, and messengers may get lost or overtake each other. The pilot can skip a page. |
+| PreviousPageKnown | The bookmark moves only to the page that directly follows it. If a messenger brings any other new page, the pilot asks again. This is the only change from **AllFaults**, and no page is skipped. |
 
 The last rule still has a limit. `BehindAndUnaware` is reachable, so the pilot can miss the newest page and not know it until a later page arrives. A real reader would also ask again from time to time.
 
@@ -30,6 +31,8 @@ The [Raft paper](https://raft.github.io/raft.pdf) handles both halves. In sectio
 
 ## What the model leaves out
 
-There are two pages, three copies and one pilot, who returns once. The two answers arrive in one step, and so do the two copies of a new page. No copy loses or changes a page. Messengers arrive in the order in which the pages were written, except in **TwoOfThreeOvertaken** and **PreviousPageKnown**. The model doesn't check that the pilot reads every page in the end. A result of `holds` covers only this small case.
+There are two pages, three copies and one pilot, who returns once. The two answers arrive in one step, and so do the two copies of a new page. No copy loses or changes a page. Messengers arrive in the order in which the pages were written, except in **TwoOfThreeOvertaken**, **AllFaults**, and **PreviousPageKnown**. The model doesn't check that the pilot reads every page in the end. A result of `holds` covers only this small case.
 
-The last answer and the start of listening are one step, and the pilot opens no messenger's page before that. A real reader has to start listening before it asks, because a page can be written in between.
+Messengers start collecting newly written pages when the pilot returns.
+The pilot opens those messages after the final answer. Starting to
+collect earlier covers pages written while the pilot is still asking.

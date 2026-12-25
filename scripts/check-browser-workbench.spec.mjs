@@ -154,6 +154,40 @@ test("photo submission separates capture time from append position", async ({pag
   await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
 });
 
+test("room four recovers after the wrong doctor refuses the patient", async ({page}) => {
+  await ready(page);
+  await example(page, "room-four");
+  await page.locator("#scenario").selectOption("NameAtTheDoor");
+  await page.locator("#property").selectOption("SeenAfterHillRefuses");
+  await run(page, "found");
+  await page.locator("#replay").click();
+  await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
+  await page.locator("#scenario").selectOption("MoveDuringWalk");
+  await page.locator("#property").selectOption("SeenAfterHillRefuses");
+  await run(page, "unreachable");
+});
+
+test("copied logbook isolates the bookmark guard", async ({page}) => {
+  await ready(page);
+  await example(page, "copied-logbook");
+  await page.locator("#scenario").selectOption("AllFaults");
+  await page.locator("#property").selectOption("NoPageSkipped");
+  await run(page, "violation");
+  await page.locator("#scenario").selectOption("PreviousPageKnown");
+  await page.locator("#property").selectOption("NoPageSkipped");
+  await run(page, "holds");
+});
+
+test("shortest queue distinguishes a joinable queue from service", async ({page}) => {
+  await ready(page);
+  await example(page, "shortest-queue");
+  await page.locator("#scenario").selectOption("NeverRopeAll");
+  await page.locator("#property").selectOption("OnlyBrokenTillJoinable");
+  await run(page, "found");
+  await page.locator("#property").selectOption("ShopperIsServed");
+  await run(page, "holds");
+});
+
 test("library enrollment separates membership from opening the bulletin", async ({page}) => {
   await ready(page);
   await example(page, "library-enrollment");
