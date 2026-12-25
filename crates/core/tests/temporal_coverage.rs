@@ -115,7 +115,7 @@ proptest! {
             fairness: vec![],
         };
         let (verdict, complete, full) = observed(&model, &query, pinned, None);
-        prop_assert_eq!(&complete.responses, &[expected.clone()]);
+        prop_assert_eq!(complete.responses.as_slice(), std::slice::from_ref(&expected));
         prop_assert_eq!(complete.exhaustive, seeds == 0);
         prop_assert_eq!(matches!(verdict, TemporalVerdict::Violation(_)), seeds != 0);
         for cap in 0..full {
