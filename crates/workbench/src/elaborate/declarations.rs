@@ -269,6 +269,38 @@ impl<'a> Declarations<'a> {
         self.select_resolved(scenario_node, prop, kind, expectation, sources)
     }
 
+    pub(super) fn ad_hoc_names(
+        &self,
+        scenario: &str,
+        property: &str,
+    ) -> Result<(&'a str, &'a str), Diagnostic> {
+        let scenario_node = self.scenario(scenario)?;
+        let property_node = self
+            .properties
+            .get(property)
+            .copied()
+            .ok_or_else(|| input(scenario_node, format!("unknown property {property}")))?;
+        if !matches!(word(kids(property_node).at(0)), "invariant" | "temporal") {
+            return Err(input(
+                property_node,
+                "ad hoc checks require an invariant or temporal property",
+            ));
+        }
+        for query in &self.queries {
+            let (p, s, _) = query_parts(*query);
+            if word(p) == property && word(s) == scenario {
+                return Err(input(
+                    *query,
+                    "a query already exists for this scenario and property",
+                ));
+            }
+        }
+        Ok((
+            scenario_name(scenario_node),
+            word(kids(property_node).at(1)),
+        ))
+    }
+
     pub(super) fn select_action_order(
         &self,
         scenario: &str,

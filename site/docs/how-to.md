@@ -113,6 +113,16 @@ target/release/model-workbench check examples/print-shop/print_shop.model --all 
 
 The command exits 0 when every query meets its expectation. It exits 1 for a mismatch, 2 for an error and 3 for a cutoff. Replay a saved witness with `replay MODEL witnesses/SCENARIO-PROPERTY.trace.json`. An expected violation passes the check. The [reference](reference.md#expected-outcomes) lists the verdict words.
 
+## Check a property in another scenario
+
+Use `--ad-hoc` to check a declared invariant or temporal property in
+a scenario that has no query for it. Existing queries keep their
+expectations. An ad hoc check has no expectation of its own.
+
+To save a trace, configuration, or diagram, use `--derived-model PATH`
+with a new destination. This writes a copy of the source with the added
+query. Replay a saved trace against that derived file.
+
 ## Save a machine-readable check result
 
 Use `--json` for a single check or a batch. The command writes one versioned

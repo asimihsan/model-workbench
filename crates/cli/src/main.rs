@@ -43,6 +43,8 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             options,
             progress,
             json,
+            ad_hoc,
+            derived_model,
             trace,
             instance,
             instance_out,
@@ -57,11 +59,31 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
                     instance.is_some(),
                 )
             });
+            if let Some(record) = &mut record {
+                record.ad_hoc = ad_hoc;
+            }
             let checked = (|| {
-                let document = result_json::source(
-                    &model,
-                    record.as_mut().map(|record| &mut record.source_sha256),
-                )?;
+                let document = if ad_hoc {
+                    let bytes = files::source_bytes(&model)?;
+                    if let Some(record) = &mut record {
+                        record.baseline_source_sha256 = Some(result_json::sha256(&bytes));
+                    }
+                    let source = files::source_text(&model, &bytes)?;
+                    let (derived, document) =
+                        workbench::prepare_ad_hoc(source, &scenario, &property)?;
+                    if let Some(record) = &mut record {
+                        record.source_sha256 = Some(document.source_sha256().to_owned());
+                    }
+                    if let Some(path) = &derived_model {
+                        files::publish(path, derived.as_bytes())?;
+                    }
+                    document
+                } else {
+                    result_json::source(
+                        &model,
+                        record.as_mut().map(|record| &mut record.source_sha256),
+                    )?
+                };
                 let instance = instance
                     .as_ref()
                     .map(|path| {

@@ -146,6 +146,38 @@ pub fn prepare(source: &str) -> Result<Document, Diagnostic> {
     })
 }
 
+/// Add one ordinary check for an undeclared scenario and property pair.
+/// The returned source differs from the original only by that check, has
+/// no expectation on the added query, and can be saved for ordinary replay.
+pub fn prepare_ad_hoc(
+    source: &str,
+    scenario: &str,
+    property: &str,
+) -> Result<(String, Document), Diagnostic> {
+    let baseline = prepare(source)?;
+    let root = baseline.tree.root();
+    let (scenario, property) = elaborate::ad_hoc_names(root, scenario, property)?;
+    // The parser omits punctuation children but includes their lexemes
+    // in the model span. Trailing trivia is outside that span.
+    let offset = root
+        .span()
+        .and_then(|span| span.end.checked_sub(1))
+        .filter(|offset| source.as_bytes().get(*offset) == Some(&b'}'))
+        .ok_or_else(|| Diagnostic::new(DiagnosticKind::Input, "missing model closing brace"))?;
+    let (prefix, suffix) = source.split_at(offset);
+    let newline = if prefix
+        .rsplit_once('\n')
+        .is_some_and(|(line, _)| line.ends_with('\r'))
+    {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let derived = format!("{prefix}{newline}  check {property} in {scenario}{newline}{suffix}");
+    let document = prepare(&derived)?;
+    Ok((derived, document))
+}
+
 /// Lowercase hexadecimal for digest bytes; `sha2` 0.11 outputs no longer implement `LowerHex`.
 pub(crate) fn lower_hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;

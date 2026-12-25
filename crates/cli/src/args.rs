@@ -5,7 +5,7 @@ use model_workbench::{
     ExecutionMode, GenerationMode,
 };
 
-pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...] [--json]\n\
+pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json]\n\
      model-workbench compare-runs BEFORE AFTER\n\
      model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N]\n\
@@ -36,6 +36,8 @@ pub(crate) enum Command {
         options: CheckOptions,
         progress: bool,
         json: bool,
+        ad_hoc: bool,
+        derived_model: Option<PathBuf>,
         trace: Option<PathBuf>,
         instance: Option<PathBuf>,
         instance_out: Option<PathBuf>,
@@ -114,6 +116,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut all = false;
     let mut progress = false;
     let mut json = false;
+    let mut ad_hoc = false;
+    let mut derived_model = None;
     let mut trace_dir: Option<PathBuf> = None;
     let mut explain_fairness = false;
     let mut guard_work = None;
@@ -167,6 +171,10 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 symmetry = Some(CanonicalRows { keys });
             }
             Some("--progress") if command == "check" && !progress => progress = true,
+            Some("--ad-hoc") if command == "check" && !ad_hoc => ad_hoc = true,
+            Some("--derived-model") if command == "check" && derived_model.is_none() => {
+                derived_model = Some(required(&mut args, "--derived-model")?.into());
+            }
             Some("--json") if command == "check" && !json => json = true,
             Some("--all") if command == "check" && !all => all = true,
             Some("--trace-dir") if command == "check" && trace_dir.is_none() => {
@@ -242,6 +250,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     if all {
         // These name or write one query's results; --all runs many.
         let single = [
+            (ad_hoc, "--ad-hoc"),
+            (derived_model.is_some(), "--derived-model"),
             (progress, "--progress"),
             (scenario.is_some(), "--scenario"),
             (property.is_some(), "--property"),
@@ -265,6 +275,18 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     if trace_dir.is_some() {
         return Err(input("--trace-dir requires --all"));
     }
+    if ad_hoc {
+        if instance.is_some() {
+            return Err(input("--ad-hoc cannot be combined with --instance"));
+        }
+        if derived_model.is_none()
+            && (trace.is_some() || instance_out.is_some() || diagram.is_some())
+        {
+            return Err(input("ad hoc evidence requires --derived-model"));
+        }
+    } else if derived_model.is_some() {
+        return Err(input("--derived-model requires --ad-hoc"));
+    }
     if let Some(trace) = replay_trace {
         Ok(Command::Replay {
             model,
@@ -282,6 +304,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             options,
             progress,
             json,
+            ad_hoc,
+            derived_model,
             trace,
             instance,
             instance_out,
