@@ -59,15 +59,7 @@ pub fn check_with_options(
     property: &str,
     options: &crate::CheckOptions,
 ) -> Result<CheckReport, Diagnostic> {
-    run(
-        document,
-        scenario,
-        property,
-        None,
-        options,
-        &check_meter(options),
-        None,
-    )
+    run(document, scenario, property, None, options)
 }
 /// Check a complete configuration with an explicit work budget.
 pub fn check_instance_with_options(
@@ -77,15 +69,7 @@ pub fn check_instance_with_options(
     instance: &Instance,
     options: &crate::CheckOptions,
 ) -> Result<CheckReport, Diagnostic> {
-    run(
-        document,
-        scenario,
-        property,
-        Some(instance),
-        options,
-        &check_meter(options),
-        None,
-    )
+    run(document, scenario, property, Some(instance), options)
 }
 
 /// Run a declared query with opt-in trigger coverage. Provide an instance
@@ -98,17 +82,33 @@ pub fn check_with_trigger_coverage(
     instance: Option<&Instance>,
     options: &crate::CheckOptions,
 ) -> ObservedCheck {
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, options.storage);
+    observe_selection(document, scenario, property, instance, options, selected)
+}
+
+pub(crate) fn observe_selection(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    instance: Option<&Instance>,
+    options: &crate::CheckOptions,
+    selected: Result<Selection, Diagnostic>,
+) -> ObservedCheck {
     let mut trigger_coverage = TriggerCoverage::NotStarted;
     let meter = check_meter(options);
-    let result = run(
-        document,
-        scenario,
-        property,
-        instance,
-        options,
-        &meter,
-        Some(&mut trigger_coverage),
-    );
+    let result = selected.and_then(|selected| {
+        let selection = report::selection(&selected, scenario, property);
+        run_selected(
+            document,
+            selected,
+            selection,
+            instance,
+            options,
+            &meter,
+            Some(&mut trigger_coverage),
+        )
+    });
     ObservedCheck {
         result,
         trigger_coverage,
@@ -139,17 +139,35 @@ fn run(
     property: &str,
     pinned: Option<&Instance>,
     options: &crate::CheckOptions,
+) -> Result<CheckReport, Diagnostic> {
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, options.storage)?;
+    let selection = report::selection(&selected, scenario, property);
+    run_selected(
+        document,
+        selected,
+        selection,
+        pinned,
+        options,
+        &check_meter(options),
+        None,
+    )
+}
+
+fn run_selected(
+    document: &Document,
+    mut selected: Selection,
+    selection: crate::SelectionInfo,
+    pinned: Option<&Instance>,
+    options: &crate::CheckOptions,
     meter: &core::Meter,
     mut trigger_coverage: Option<&mut TriggerCoverage>,
 ) -> Result<CheckReport, Diagnostic> {
-    let mut selected =
-        elaborate_with_storage(document.tree.root(), scenario, property, options.storage)?;
     if !matches!(&selected.plan, SelectedQuery::Temporal { .. })
         && let Some(observation) = trigger_coverage.as_deref_mut()
     {
         *observation = TriggerCoverage::NotApplicable;
     }
-    let selection = report::selection(&selected, scenario, property);
     let mut report = CheckReport {
         execution: crate::ExecutionInfo {
             mode: options.execution,

@@ -1,8 +1,9 @@
-use crate::elaborate::{SelectedQuery, Selection, elaborate_with_storage};
+use crate::elaborate::{Elaboration, SelectedQuery, Selection};
+use crate::queries::observe_selection;
 use crate::report::named;
 use crate::{
     CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Instance,
-    ObservedCheck, Outcome, check_with_trigger_coverage,
+    ObservedCheck, Outcome,
 };
 
 pub const FAIRNESS_PROBE_LIMIT: usize = 64;
@@ -44,7 +45,7 @@ pub fn compare_fairness(
             format!("a fairness comparison requires 1 to {FAIRNESS_PROBE_LIMIT} scenarios"),
         ));
     }
-    preflight(document, property, scenarios, instance, options)?;
+    let elaboration = preflight(document, property, scenarios, instance, options)?;
 
     let limit = options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
     let mut remaining = limit;
@@ -55,8 +56,15 @@ pub fn compare_fairness(
             break;
         }
         probe_options.work_limit = Some(remaining);
-        let check =
-            check_with_trigger_coverage(document, scenario, property, instance, &probe_options);
+        let selected = elaboration.select(scenario, property, options.storage);
+        let check = observe_selection(
+            document,
+            scenario,
+            property,
+            instance,
+            &probe_options,
+            selected,
+        );
         remaining -= check.work;
         let stop = match &check.result {
             Ok(report) => report.outcome == Outcome::Cutoff,
@@ -80,19 +88,19 @@ pub fn compare_fairness(
     })
 }
 
-fn preflight(
-    document: &Document,
+fn preflight<'a>(
+    document: &'a Document,
     property: &str,
     scenarios: &[&str],
     instance: Option<&Instance>,
     options: &CheckOptions,
-) -> Result<(), Diagnostic> {
+) -> Result<Elaboration<'a>, Diagnostic> {
     #[cfg(feature = "instrumentation")]
     let _phase = crate::observe::span(crate::observe::Phase::ComparisonPreflight);
+    let elaboration = Elaboration::read(document.tree.root())?;
     let mut reference: Option<Selection> = None;
     for &scenario in scenarios {
-        let selected =
-            elaborate_with_storage(document.tree.root(), scenario, property, options.storage)?;
+        let selected = elaboration.select(scenario, property, options.storage)?;
         if !matches!(&selected.plan, SelectedQuery::Temporal { .. }) {
             return Err(Diagnostic::new(
                 DiagnosticKind::Unsupported,
@@ -120,7 +128,7 @@ fn preflight(
             reference = Some(selected);
         }
     }
-    Ok(())
+    Ok(elaboration)
 }
 
 // The ordinary check validates types and fact admission. Preflight binds all

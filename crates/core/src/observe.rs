@@ -22,6 +22,8 @@ pub enum Phase {
     #[cfg(feature = "instrumentation")]
     ComparisonPreflight,
     #[cfg(feature = "instrumentation")]
+    Declarations,
+    #[cfg(feature = "instrumentation")]
     TemporalGraph,
     #[cfg(feature = "instrumentation")]
     TemporalSuffix,

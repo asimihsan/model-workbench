@@ -69,6 +69,7 @@ pub(super) fn run(
     assert!(phases.stack.is_empty() && !phases.invalid);
     for phase in [
         Phase::ComparisonPreflight,
+        Phase::Declarations,
         Phase::Elaborate,
         Phase::TemporalGraph,
         Phase::TemporalSuffix,
@@ -81,6 +82,11 @@ pub(super) fn run(
             "missing phase {phase:?}"
         );
     }
+    assert_eq!(
+        phases.totals[&Phase::Declarations].0,
+        phases.totals[&Phase::ComparisonPreflight].0 + phases.totals[&Phase::Replay].0,
+        "each comparison and replay should read declarations once"
+    );
     let rows: BTreeMap<_, _> = phases.totals.iter().map(|(phase, (calls, inclusive, exclusive))| {
         (
             format!("{phase:?}"),
