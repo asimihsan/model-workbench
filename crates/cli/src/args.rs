@@ -6,7 +6,7 @@ use model_workbench::{
 };
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...] [--json]\n\
-     model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N]\n\
+     model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json]\n\
      model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N]\n\
      model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1]\n\
        Setting coordinates define the caller's order among listed scenarios.\n\
@@ -41,6 +41,7 @@ pub(crate) enum Command {
         model: PathBuf,
         options: CheckOptions,
         trace_dir: Option<PathBuf>,
+        json: bool,
     },
     Fairness(crate::fairness::Request),
     Replay {
@@ -229,7 +230,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         // These name or write one query's results; --all runs many.
         let single = [
             (progress, "--progress"),
-            (json, "--json"),
             (scenario.is_some(), "--scenario"),
             (property.is_some(), "--property"),
             (trace.is_some(), "--trace"),
@@ -246,6 +246,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             model,
             options,
             trace_dir,
+            json,
         });
     }
     if trace_dir.is_some() {

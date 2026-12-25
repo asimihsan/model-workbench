@@ -115,7 +115,7 @@ The command exits 0 when every query meets its expectation. It exits 1 for a mis
 
 ## Save a machine-readable check result
 
-Use `--json` for a single check. The command writes one versioned
+Use `--json` for a single check or a batch. The command writes one versioned
 record to standard output after it accepts the command arguments.
 It uses the same exit codes as text mode.
 
@@ -131,6 +131,13 @@ and the resolved scope and bindings. Builds can set
 are decimal strings so readers can recover their exact values.
 A diagnostic can prevent a verdict, and an output error can occur
 after a verdict. A trace marked `saved` can be checked with `replay`.
+
+With `--all --json`, the `model-workbench/check-all/v1` report lists
+declared queries in source order. Each query gets the full work limit.
+The totals separate completed checks, work cutoffs, diagnostics and
+unstarted queries. A failed trace write leaves the verdict in its row.
+A saved trace has a name relative to the trace directory and a SHA-256
+digest. Use `replay` to validate the witness.
 
 ## Check progress
 

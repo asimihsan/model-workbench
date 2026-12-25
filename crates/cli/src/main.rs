@@ -56,16 +56,10 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
                 )
             });
             let checked = (|| {
-                let bytes = files::source_bytes(&model)?;
-                let document = files::prepare_source(&model, &bytes);
-                if let Some(record) = &mut record {
-                    record.source_sha256 = Some(document.as_ref().map_or_else(
-                        |_| result_json::sha256(&bytes),
-                        |document| document.source_sha256().to_owned(),
-                    ));
-                }
-                drop(bytes);
-                let document = document?;
+                let document = result_json::source(
+                    &model,
+                    record.as_mut().map(|record| &mut record.source_sha256),
+                )?;
                 let instance = instance
                     .as_ref()
                     .map(|path| {
@@ -203,86 +197,8 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             model,
             options,
             trace_dir,
-        } => {
-            let document = files::source(&model)?;
-            let description = workbench::describe(&document)?;
-            if let Some(directory) = &trace_dir {
-                std::fs::create_dir_all(directory).map_err(|error| {
-                    args::input(format!("cannot create {}: {error}", directory.display()))
-                })?;
-            }
-            let mut tally = Tally::default();
-            for query in &description.queries {
-                let label = render::query(query);
-                match workbench::check_with_options(
-                    &document,
-                    &query.scenario,
-                    &query.property,
-                    &options,
-                ) {
-                    Ok(report) => {
-                        let status = Status::of(&report);
-                        let expect = report
-                            .expectation
-                            .map_or("none", |e| render::verdict(e.outcome()));
-                        tally.expected += usize::from(report.expectation.is_some());
-                        // Save the witness first, so a failed write is the query's line.
-                        let saved = match (&trace_dir, &report.witness) {
-                            (Some(directory), Some(_)) => {
-                                let path = directory.join(format!(
-                                    "{}-{}.trace.json",
-                                    query.scenario, query.property
-                                ));
-                                workbench::encode_trace(&report)
-                                    .and_then(|bytes| files::replace(&path, &bytes))
-                            }
-                            _ => Ok(()),
-                        };
-                        let word = match &saved {
-                            Ok(()) => status.word(),
-                            Err(_) => "error",
-                        };
-                        writeln!(
-                            out,
-                            "{word:<10} {label} verdict={} expect={expect} work={} states={}",
-                            render::verdict(report.outcome),
-                            report.stats.work,
-                            report.stats.states
-                        )
-                        .map_err(output_error)?;
-                        match saved {
-                            Ok(()) => {
-                                if status == Status::Failed && report.expectation.is_some() {
-                                    note_failure(&report);
-                                }
-                                tally.count(status);
-                            }
-                            Err(error) => {
-                                let _ = writeln!(io::stderr().lock(), "error: {label}: {error}");
-                                tally.errors += 1;
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        writeln!(out, "{:<10} {label}", "error").map_err(output_error)?;
-                        let _ = writeln!(io::stderr().lock(), "error: {label}: {error}");
-                        tally.errors += 1;
-                    }
-                }
-            }
-            writeln!(
-                out,
-                "queries={} ok={} failed={} cutoff={} errors={} with_expect={}",
-                description.queries.len(),
-                tally.passed,
-                tally.failed,
-                tally.cutoff,
-                tally.errors,
-                tally.expected
-            )
-            .map_err(output_error)?;
-            Ok(tally.code())
-        }
+            json,
+        } => check_all(&mut out, &model, &options, trace_dir.as_deref(), json),
         Command::Fairness(request) => fairness::run(&mut out, request),
         Command::Replay {
             model,
@@ -384,6 +300,157 @@ fn draw(
     files::publish(&diagram.path, drawn.text.as_bytes())
 }
 
+fn check_all(
+    mut out: impl Write,
+    model: &std::path::Path,
+    options: &workbench::CheckOptions,
+    trace_dir: Option<&std::path::Path>,
+    json: bool,
+) -> Result<u8, workbench::Diagnostic> {
+    let mut source_sha256 = None;
+    let prepared =
+        result_json::source(model, json.then_some(&mut source_sha256)).and_then(|document| {
+            workbench::describe(&document).map(|description| (document, description))
+        });
+    let (document, description) = match prepared {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            if json {
+                result_json::Batch::begin(
+                    &mut out,
+                    options,
+                    source_sha256.as_deref(),
+                    None,
+                    trace_dir.is_some(),
+                    Some(&error),
+                )?
+                .finish(&mut out, None, &Tally::default())?;
+            }
+            return Err(error);
+        }
+    };
+    let setup = trace_dir.map_or(Ok(()), |directory| {
+        std::fs::create_dir_all(directory)
+            .map_err(|error| args::input(format!("cannot create {}: {error}", directory.display())))
+    });
+    let mut batch = json
+        .then(|| {
+            result_json::Batch::begin(
+                &mut out,
+                options,
+                source_sha256.as_deref(),
+                Some(&description.model),
+                trace_dir.is_some(),
+                setup.as_ref().err(),
+            )
+        })
+        .transpose()?;
+    let mut tally = Tally::default();
+    if let Err(error) = setup {
+        if let Some(mut batch) = batch {
+            for query in &description.queries {
+                batch.row(&mut out, query, None, None, None)?;
+            }
+            tally.unstarted = description.queries.len();
+            batch.finish(&mut out, Some(description.queries.len()), &tally)?;
+        }
+        return Err(error);
+    }
+    for query in &description.queries {
+        let label = render::query(query);
+        match workbench::check_with_options(&document, &query.scenario, &query.property, options) {
+            Ok(report) => {
+                let status = Status::of(&report);
+                if report.outcome == workbench::Outcome::Cutoff {
+                    tally.work_cutoffs += 1;
+                } else {
+                    tally.completed += 1;
+                }
+                tally.expected += usize::from(report.expectation.is_some());
+                // Save the witness first, so a failed write is the query's line.
+                let saved = match (trace_dir, &report.witness) {
+                    (Some(directory), Some(_)) => {
+                        let name = format!("{}-{}.trace.json", query.scenario, query.property);
+                        workbench::encode_trace(&report).and_then(|bytes| {
+                            files::replace(&directory.join(&name), &bytes)?;
+                            Ok(Some(result_json::SavedTrace {
+                                name,
+                                sha256: json.then(|| result_json::sha256(&bytes)),
+                            }))
+                        })
+                    }
+                    _ => Ok(None),
+                };
+                if let Some(batch) = &mut batch {
+                    let trace = result_json::batch_trace(trace_dir.is_some(), &saved);
+                    batch.row(
+                        &mut out,
+                        query,
+                        Some(&report),
+                        saved.as_ref().err(),
+                        Some(trace),
+                    )?;
+                } else {
+                    let word = if saved.is_ok() {
+                        status.word()
+                    } else {
+                        "error"
+                    };
+                    let expect = report
+                        .expectation
+                        .map_or("none", |e| render::verdict(e.outcome()));
+                    writeln!(
+                        out,
+                        "{word:<10} {label} verdict={} expect={expect} work={} states={}",
+                        render::verdict(report.outcome),
+                        report.stats.work,
+                        report.stats.states
+                    )
+                    .map_err(output_error)?;
+                }
+                match saved {
+                    Ok(_) => {
+                        if status == Status::Failed && report.expectation.is_some() {
+                            note_failure(&report);
+                        }
+                        tally.count(status);
+                    }
+                    Err(error) => {
+                        let _ = writeln!(io::stderr().lock(), "error: {label}: {error}");
+                        tally.errors += 1;
+                    }
+                }
+            }
+            Err(error) => {
+                if let Some(batch) = &mut batch {
+                    batch.row(&mut out, query, None, Some(&error), None)?;
+                } else {
+                    writeln!(out, "{:<10} {label}", "error").map_err(output_error)?;
+                }
+                let _ = writeln!(io::stderr().lock(), "error: {label}: {error}");
+                tally.errors += 1;
+                tally.check_diagnostics += 1;
+            }
+        }
+    }
+    if let Some(batch) = batch {
+        batch.finish(&mut out, Some(description.queries.len()), &tally)?;
+    } else {
+        writeln!(
+            out,
+            "queries={} ok={} failed={} cutoff={} errors={} with_expect={}",
+            description.queries.len(),
+            tally.passed,
+            tally.failed,
+            tally.cutoff,
+            tally.errors,
+            tally.expected
+        )
+        .map_err(output_error)?;
+    }
+    Ok(tally.code())
+}
+
 /// A query's result as the exit status sees it. With an `expect` clause the declared
 /// verdict passes; without one, holds, found and instance-found pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -431,6 +498,10 @@ struct Tally {
     cutoff: usize,
     errors: usize,
     expected: usize,
+    completed: usize,
+    work_cutoffs: usize,
+    check_diagnostics: usize,
+    unstarted: usize,
 }
 
 impl Tally {

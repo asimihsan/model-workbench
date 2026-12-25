@@ -1231,3 +1231,133 @@ fn temporal_cutoff_progress_does_not_change_the_verdict_or_report_prefix() {
     assert_eq!(plain["result"]["stats"], observed["result"]["stats"]);
     assert_eq!(plain["result"]["verdict"], observed["result"]["verdict"]);
 }
+
+fn batch_json(args: &[&str], expected: i32) -> serde_json::Value {
+    let text = run(args);
+    let output = run(&[args, &["--json"]].concat());
+    assert_eq!(text.status.code(), Some(expected));
+    assert_eq!(output.status.code(), text.status.code());
+    assert_eq!(output.stderr, text.stderr);
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn check_all_json_preserves_order_and_separates_diagnostics_from_verdicts() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("mixed.model");
+    let broken = EXPECTING
+        .replace("EXPECT_REACH", "expect unreachable\n  check Back in S")
+        .replace(
+            "  scenario S {}",
+            "  temporal Back = always(IsTrue implies eventually(AlwaysFalse))\n  scenario S {}",
+        );
+    fs::write(&model, broken).unwrap();
+    let args = ["check", model.to_str().unwrap(), "--all"];
+    let report = batch_json(&args, 2);
+    assert_eq!(report["schema"], "model-workbench/check-all/v1");
+    assert_eq!(report["request"]["work_limit_scope"], "per_query");
+    let rows = report["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["query"]["property"], "AlwaysFalse");
+    assert_eq!(rows[0]["query"]["kind"], "invariant");
+    assert_eq!(rows[0]["query"]["expectation"], "violation");
+    assert_eq!(rows[0]["result"]["verdict"], "violation");
+    assert_eq!(rows[0]["result"]["judgement"], "met");
+    assert_eq!(rows[1]["query"]["property"], "IsTrue");
+    assert_eq!(rows[1]["result"]["judgement"], "unmet");
+    assert_eq!(rows[2]["query"]["property"], "Back");
+    assert_eq!(rows[2]["status"], "check_error");
+    assert!(rows[2]["result"].is_null());
+    assert!(rows[2]["diagnostic"].is_object());
+    assert_eq!(report["totals"]["completed"], "2");
+    assert_eq!(report["totals"]["failed"], "1");
+    assert_eq!(report["totals"]["check_diagnostics"], "1");
+
+    let report = batch_json(&[&args[..], &["--work-limit", "1"]].concat(), 2);
+    assert_eq!(report["request"]["options"]["work_limit"], "1");
+    assert_eq!(report["rows"][0]["result"]["verdict"], "cutoff");
+    assert_eq!(report["rows"][1]["result"]["verdict"], "cutoff");
+    assert_eq!(report["totals"]["work_cutoffs"], "2");
+    assert_eq!(report["totals"]["check_diagnostics"], "1");
+}
+
+#[test]
+fn check_all_json_separates_failed_writes_and_saves_later_traces() {
+    use sha2::{Digest, Sha256};
+
+    let (temp, model) = expecting("expect found");
+    let traces = temp.path().join("traces");
+    fs::create_dir_all(traces.join("S-AlwaysFalse.trace.json")).unwrap();
+    let report = batch_json(
+        &[
+            "check",
+            &model,
+            "--all",
+            "--trace-dir",
+            traces.to_str().unwrap(),
+        ],
+        2,
+    );
+    assert_eq!(report["rows"][0]["status"], "publication_error");
+    assert_eq!(report["rows"][0]["result"]["verdict"], "violation");
+    assert_eq!(report["rows"][0]["trace"]["status"], "failed");
+    assert!(report["rows"][0]["trace"]["sha256"].is_null());
+    let trace = &report["rows"][1]["trace"];
+    assert_eq!(trace["status"], "saved");
+    assert_eq!(trace["name"], "S-IsTrue.trace.json");
+    let bytes = fs::read(traces.join(trace["name"].as_str().unwrap())).unwrap();
+    let digest: String = Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(trace["sha256"], digest);
+    assert_eq!(report["totals"]["completed"], "2");
+    assert_eq!(report["totals"]["publication_errors"], "1");
+    assert_eq!(report["totals"]["ok"], "1");
+}
+
+#[test]
+fn check_all_json_distinguishes_unknown_unstarted_and_empty_query_lists() {
+    let (temp, model) = expecting("expect found");
+    let bad_directory = temp.path().join("file");
+    fs::write(&bad_directory, "").unwrap();
+    let report = batch_json(
+        &[
+            "check",
+            &model,
+            "--all",
+            "--trace-dir",
+            bad_directory.to_str().unwrap(),
+        ],
+        2,
+    );
+    assert_eq!(report["totals"]["queries"], "2");
+    assert_eq!(report["totals"]["unstarted"], "2");
+    assert_eq!(report["rows"][0]["query"]["property"], "AlwaysFalse");
+    assert_eq!(report["rows"][0]["status"], "unstarted");
+    assert!(report["rows"][0]["result"].is_null());
+    assert_eq!(report["diagnostic"]["kind"], "input");
+
+    let invalid = temp.path().join("invalid.model");
+    for bytes in [b"model {".as_slice(), b"model \xff".as_slice()] {
+        use sha2::{Digest, Sha256};
+
+        fs::write(&invalid, bytes).unwrap();
+        let report = batch_json(&["check", invalid.to_str().unwrap(), "--all"], 2);
+        let digest: String = Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(report["source_sha256"], digest);
+        assert!(report["totals"]["queries"].is_null());
+        assert_eq!(report["rows"], serde_json::json!([]));
+        assert_eq!(report["diagnostic"]["kind"], "input");
+    }
+
+    let empty = temp.path().join("empty.model");
+    fs::write(&empty, "model Empty { scenario S {} }").unwrap();
+    let report = batch_json(&["check", empty.to_str().unwrap(), "--all"], 0);
+    assert_eq!(report["totals"]["queries"], "0");
+    assert_eq!(report["rows"], serde_json::json!([]));
+    assert!(report["diagnostic"].is_null());
+}

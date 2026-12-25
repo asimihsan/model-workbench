@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::{io::Write, path::Path};
 
 use model_workbench::{
     CheckOptions, CheckReport, CutoffProgress, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind,
@@ -7,7 +7,7 @@ use model_workbench::{
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::{output_error, render};
+use crate::{files, output_error, render};
 
 pub(crate) struct Check<'a> {
     scenario: &'a str,
@@ -52,10 +52,7 @@ impl<'a> Check<'a> {
     ) -> Result<(), Diagnostic> {
         let document = json!({
             "schema": "model-workbench/check/v1",
-            "engine": {
-                "version": env!("CARGO_PKG_VERSION"),
-                "revision": option_env!("MODEL_WORKBENCH_REVISION"),
-            },
+            "engine": engine(),
             "source_sha256": self.source_sha256,
             "request": {
                 "scenario": self.scenario,
@@ -63,12 +60,7 @@ impl<'a> Check<'a> {
                 "instance": self.requested_instance,
                 "instance_requested": self.instance_requested,
                 "progress_requested": self.progress_requested,
-                "options": {
-                    "work_limit": self.options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT).to_string(),
-                    "generation": self.options.generation,
-                    "symmetry": self.options.symmetry,
-                    "execution": self.options.execution,
-                },
+                "options": options(self.options),
             },
             "result": report.map(|(report, progress)| report_json(report, progress)),
             "diagnostic": error.map(diagnostic),
@@ -80,6 +72,143 @@ impl<'a> Check<'a> {
         });
         serde_json::to_writer(&mut out, &document).map_err(|error| output_error(error.into()))?;
         writeln!(out).map_err(output_error)
+    }
+}
+
+/// Report the identity of bounded bytes even when they cannot be prepared.
+pub(crate) fn source(
+    path: &Path,
+    digest: Option<&mut Option<String>>,
+) -> Result<model_workbench::Document, Diagnostic> {
+    let Some(digest) = digest else {
+        return files::source(path);
+    };
+    let bytes = files::source_bytes(path)?;
+    let document = files::prepare_source(path, &bytes);
+    *digest = Some(document.as_ref().map_or_else(
+        |_| sha256(&bytes),
+        |document| document.source_sha256().to_owned(),
+    ));
+    document
+}
+
+fn engine() -> Value {
+    json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "revision": option_env!("MODEL_WORKBENCH_REVISION"),
+    })
+}
+
+fn options(options: &CheckOptions) -> Value {
+    json!({
+        "work_limit": options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT).to_string(),
+        "generation": options.generation,
+        "symmetry": options.symmetry,
+        "execution": options.execution,
+    })
+}
+
+/// Streams rows so repeated selections do not have to be retained until completion.
+pub(crate) struct Batch {
+    first: bool,
+}
+
+impl Batch {
+    pub(crate) fn begin(
+        mut out: impl Write,
+        policy: &CheckOptions,
+        source_sha256: Option<&str>,
+        model: Option<&str>,
+        trace_requested: bool,
+        error: Option<&Diagnostic>,
+    ) -> Result<Self, Diagnostic> {
+        let header = json!({
+            "schema": "model-workbench/check-all/v1",
+            "engine": engine(),
+            "source_sha256": source_sha256,
+            "model": model,
+            "request": {
+                "work_limit_scope": "per_query",
+                "options": options(policy),
+                "trace_requested": trace_requested,
+            },
+            "diagnostic": error.map(diagnostic),
+        });
+        let mut bytes = serde_json::to_vec(&header).map_err(|error| output_error(error.into()))?;
+        bytes.pop();
+        out.write_all(&bytes).map_err(output_error)?;
+        out.write_all(b",\"rows\":[").map_err(output_error)?;
+        Ok(Self { first: true })
+    }
+
+    pub(crate) fn row(
+        &mut self,
+        mut out: impl Write,
+        query: &model_workbench::QueryDescription,
+        report: Option<&CheckReport>,
+        error: Option<&Diagnostic>,
+        trace: Option<Value>,
+    ) -> Result<(), Diagnostic> {
+        if !self.first {
+            out.write_all(b",").map_err(output_error)?;
+        }
+        self.first = false;
+        let row = json!({
+            "query": {
+                "scenario": query.scenario,
+                "property": query.property,
+                "kind": query.kind,
+                "expectation": query.expectation.map(|expect| render::verdict(expect.outcome())),
+            },
+            "status": match (report, error) {
+                (Some(_), Some(_)) => "publication_error",
+                (Some(_), None) => "checked",
+                (None, Some(_)) => "check_error",
+                (None, None) => "unstarted",
+            },
+            "result": report.map(|report| report_json(report, None)),
+            "diagnostic": error.map(diagnostic),
+            "trace": trace,
+        });
+        serde_json::to_writer(&mut out, &row).map_err(|error| output_error(error.into()))
+    }
+
+    pub(crate) fn finish(
+        self,
+        mut out: impl Write,
+        queries: Option<usize>,
+        tally: &crate::Tally,
+    ) -> Result<(), Diagnostic> {
+        let totals = json!({
+            "queries": queries.map(|n| n.to_string()),
+            "completed": tally.completed.to_string(),
+            "work_cutoffs": tally.work_cutoffs.to_string(),
+            "check_diagnostics": tally.check_diagnostics.to_string(),
+            "publication_errors": (tally.errors - tally.check_diagnostics).to_string(),
+            "unstarted": tally.unstarted.to_string(),
+            "ok": tally.passed.to_string(),
+            "failed": tally.failed.to_string(),
+            "with_expect": tally.expected.to_string(),
+        });
+        out.write_all(b"],\"totals\":").map_err(output_error)?;
+        serde_json::to_writer(&mut out, &totals).map_err(|error| output_error(error.into()))?;
+        writeln!(out, "}}").map_err(output_error)
+    }
+}
+
+pub(crate) struct SavedTrace {
+    pub(crate) name: String,
+    pub(crate) sha256: Option<String>,
+}
+
+pub(crate) fn batch_trace(
+    requested: bool,
+    saved: &Result<Option<SavedTrace>, Diagnostic>,
+) -> Value {
+    if let Ok(Some(trace)) = saved {
+        json!({"status": "saved", "name": trace.name, "sha256": trace.sha256})
+    } else {
+        evidence(requested, saved)
     }
 }
 
