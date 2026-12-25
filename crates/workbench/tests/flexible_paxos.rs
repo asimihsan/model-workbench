@@ -114,6 +114,7 @@ fn catalog_defaults_load_real_source_and_have_expected_outcomes() {
         ("fencing", Outcome::Holds),
         ("flexible-paxos", Outcome::InstanceFound),
         ("library-enrollment", Outcome::Found),
+        ("museum-directory", Outcome::Violation),
         ("numbered-tickets", Outcome::Violation),
         ("packages", Outcome::Holds),
         ("photo-submission", Outcome::Violation),

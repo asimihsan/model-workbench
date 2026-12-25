@@ -1,0 +1,68 @@
+// The museum sends a directory as a snapshot followed by the live stream.
+model MuseumDirectory {
+  enum Position { BeforeOpening, Opening }
+  enum Phase { Idle, InTransit, Installed }
+  const advertiseCapturedPosition: Bool
+
+  var head: Position
+  var phase: Phase
+  var capturedPosition: Position
+  var capturedOpen: Bool
+  var displayPosition: Position
+  var displayOpen: Bool
+  var openedInTransit: Bool
+
+  init {
+    head == BeforeOpening and phase == Idle
+    and capturedPosition == BeforeOpening and not capturedOpen
+    and displayPosition == BeforeOpening and not displayOpen
+    and not openedInTransit
+  }
+
+  action capture() when phase == Idle {
+    // The directory and stream position describe the same instant.
+    capturedPosition := head
+    capturedOpen := head == Opening
+    phase := InTransit
+  }
+  action openGallery() when head == BeforeOpening {
+    head := Opening
+    openedInTransit := phase == InTransit
+  }
+  action install() when phase == InTransit {
+    displayOpen := capturedOpen
+    displayPosition :=
+      if advertiseCapturedPosition then capturedPosition else head
+    phase := Installed
+  }
+  action applyTail() when phase == Installed and
+    head == Opening and displayPosition == BeforeOpening {
+    displayOpen := true
+    displayPosition := Opening
+  }
+
+  invariant ContentMatchesPosition =
+    phase == Installed implies (displayOpen == (displayPosition == Opening))
+  temporal OpeningAppears =
+    always((phase != Idle and head == Opening) implies
+      eventually(phase == Installed and displayPosition == Opening
+        and displayOpen))
+  predicate RecoveredInTransit =
+    openedInTransit and capturedPosition == BeforeOpening
+    and phase == Installed and displayPosition == Opening and displayOpen
+
+  scenario AdvertiseCurrentHead {
+    bind advertiseCapturedPosition = false
+    assume weak_fair(install())
+    assume weak_fair(applyTail())
+  }
+  scenario AdvertiseSnapshotPosition extends AdvertiseCurrentHead {
+    bind advertiseCapturedPosition = true
+  }
+
+  check ContentMatchesPosition in AdvertiseCurrentHead expect violation
+  check OpeningAppears in AdvertiseCurrentHead expect violation
+  check ContentMatchesPosition in AdvertiseSnapshotPosition expect holds
+  check OpeningAppears in AdvertiseSnapshotPosition expect holds
+  find reachable RecoveredInTransit in AdvertiseSnapshotPosition expect found
+}

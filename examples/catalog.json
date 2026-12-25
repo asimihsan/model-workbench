@@ -1508,6 +1508,68 @@
           }
         ]
       }
+    },
+    {
+      "id": "museum-directory",
+      "title": "Museum Directory",
+      "source": "examples/museum-directory/museum_directory.model",
+      "scenario": "AdvertiseCurrentHead",
+      "property": "ContentMatchesPosition",
+      "description": "Pair a snapshot with its own stream position so later changes still arrive.",
+      "guide": {
+        "purpose": "Check that the resume offset describes the snapshot contents even when an update commits in transit.",
+        "state": [
+          "The publisher tracks whether the gallery opened. The captured snapshot stores its position and contents.",
+          "The installed display stores the position it will resume from and whether it shows the gallery open."
+        ],
+        "actions": [
+          "Capture records the directory and stream position in one step. Opening the gallery can happen before installation.",
+          "Install copies the snapshot and chooses which position to advertise. Apply tail consumes the opening event only when it follows that position."
+        ],
+        "assumptions": [
+          "There is one installation and one opening event. The stream retains the event after the snapshot position.",
+          "Weak fairness of installation and tail application supplies progress when those actions stay enabled."
+        ],
+        "scenarios": [
+          {
+            "name": "AdvertiseCurrentHead",
+            "explanation": "Install the captured directory while claiming the publisher position at installation."
+          },
+          {
+            "name": "AdvertiseSnapshotPosition",
+            "explanation": "Install the captured directory together with the position recorded at capture."
+          }
+        ],
+        "properties": [
+          {
+            "name": "ContentMatchesPosition",
+            "explanation": "The installed directory agrees with the advertised position."
+          },
+          {
+            "name": "OpeningAppears",
+            "explanation": "Once a snapshot has begun and the gallery has opened, will the installed display eventually show the opening?"
+          },
+          {
+            "name": "RecoveredInTransit",
+            "explanation": "Find an opening in transit that is applied through the tail after installation."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "A completed search covers the finite states and assumptions of the selected scenario.",
+          "found": "Look for an opening between capture and installation. Compare the display contents with the position used to resume.",
+          "cutoff": "The work limit stopped exploration before a result was established."
+        },
+        "nonclaims": [
+          "The model omits reconnects, concurrent snapshots, and stream retention limits."
+        ],
+        "references": [
+          {
+            "title": "PostgreSQL exported snapshots",
+            "url": "https://www.postgresql.org/docs/18/logicaldecoding-explanation.html#LOGICALDECODING-SNAPSHOTS",
+            "context": "Shows how a snapshot supplies the state from which a subscriber can apply the change stream."
+          }
+        ]
+      }
     }
   ]
 }

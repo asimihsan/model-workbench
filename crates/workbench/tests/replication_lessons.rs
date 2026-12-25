@@ -31,3 +31,11 @@ fn weather_display_declared_checks_and_replays() {
         6,
     );
 }
+
+#[test]
+fn museum_directory_declared_checks_and_replays() {
+    verify_lesson(
+        include_str!("../../../examples/museum-directory/museum_directory.model"),
+        5,
+    );
+}
