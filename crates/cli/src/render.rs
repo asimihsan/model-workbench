@@ -216,6 +216,41 @@ pub(crate) fn replay_fairness(
     Ok(())
 }
 
+pub(crate) fn replay_guards(
+    out: &mut impl Write,
+    guards: &model_workbench::ReplayGuardReport,
+) -> io::Result<()> {
+    use model_workbench::GuardEvidence;
+
+    writeln!(
+        out,
+        "fairness-guards work={} exhausted={} unstarted={}",
+        guards.work, guards.exhausted, guards.unstarted,
+    )?;
+    for edge in &guards.edges {
+        write!(out, "  guard-rule={} step={} ", edge.rule, edge.source + 1,)?;
+        match &edge.evidence {
+            GuardEvidence::FalseGuard { span, excerpt } => {
+                write!(out, "status=false")?;
+                if let Some(span) = span {
+                    write!(out, " bytes={}..{}", span.start, span.end)?;
+                }
+                if let Some(excerpt) = excerpt {
+                    write!(out, " expression={excerpt:?}")?;
+                }
+                writeln!(out)?;
+            }
+            GuardEvidence::UnchangedUpdate => writeln!(out, "status=unchanged-update")?,
+            GuardEvidence::RelationWithoutChangingSuccessor => {
+                writeln!(out, "status=relation-without-changing-successor")?;
+            }
+            GuardEvidence::Cutoff => writeln!(out, "status=cutoff")?,
+            GuardEvidence::Unavailable => writeln!(out, "status=unavailable")?,
+        }
+    }
+    Ok(())
+}
+
 fn selection(out: &mut impl Write, info: &SelectionInfo) -> io::Result<()> {
     writeln!(
         out,

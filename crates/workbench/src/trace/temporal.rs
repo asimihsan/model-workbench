@@ -42,7 +42,7 @@ pub(super) fn replay<const EXPLAIN: bool>(
     bytes: &[u8],
     limit: u64,
     storage: core::StorageMode,
-    transitions: Option<&mut Vec<ReplayDisablingEdges>>,
+    details: Option<&mut ReplayDetails>,
 ) -> Result<ObservedReplay, Diagnostic> {
     check_record_shapes(bytes)?;
     let Envelope {
@@ -60,12 +60,22 @@ pub(super) fn replay<const EXPLAIN: bool>(
     if payload.source_sha256 != document.source_sha256 {
         return Err(bad_trace("trace source digest does not match this model"));
     }
-    let selected = elaborate_with_storage(
-        document.tree.root(),
-        &payload.scenario,
-        &payload.property,
-        storage,
-    )
+    let guard_elaboration = details
+        .as_ref()
+        .filter(|details| details.guards.is_some())
+        .map(|_| crate::elaborate::Elaboration::read(document.tree.root()))
+        .transpose()
+        .map_err(replay_input)?;
+    let selected = if let Some(elaboration) = &guard_elaboration {
+        elaboration.select(&payload.scenario, &payload.property, storage)
+    } else {
+        elaborate_with_storage(
+            document.tree.root(),
+            &payload.scenario,
+            &payload.property,
+            storage,
+        )
+    }
     .map_err(replay_input)?;
     let info = selection(&selected, &payload.scenario, &payload.property);
     if payload.model != info.model {
@@ -115,11 +125,27 @@ pub(super) fn replay<const EXPLAIN: bool>(
         response: 0,
         bindings: &grounding,
     };
-    let verified = if let Some(disabling) = transitions {
+    let verified = if let Some(details) = details {
         model
             .observe_pinned_lasso_transitions(query, &constants, start, steps, &meter)
-            .map(|(observed, edges)| {
-                *disabling = edges;
+            .map(|(observed, disabling_edges)| {
+                if let Some((limit, report)) = &mut details.guards {
+                    *report = super::guard::diagnose(
+                        super::guard::GuardReplay {
+                            elaboration: guard_elaboration
+                                .as_ref()
+                                .expect("requested guard diagnostics"),
+                            selected: &selected,
+                            model,
+                            constants: &constants,
+                            witness: &payload.witness,
+                        },
+                        &observed,
+                        &disabling_edges,
+                        *limit,
+                    );
+                }
+                details.disabling_edges = disabling_edges;
                 Some(observed)
             })
     } else if EXPLAIN {

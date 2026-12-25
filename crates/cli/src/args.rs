@@ -12,7 +12,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        Setting coordinates define the caller's order among listed scenarios.\n\
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
      A single check accepts --progress to describe an invariant cutoff\n\
-     model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness]\n\
+     model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
      Check also accepts --execution auto|enumerate\n\
      --all runs every declared query in source order and judges each against its `expect` clause\n\
      Check and replay also accept --mermaid PATH to write the witness as a Mermaid sequence diagram, with\n\
@@ -47,6 +47,7 @@ pub(crate) enum Command {
         trace: PathBuf,
         work_limit: Option<u64>,
         explain_fairness: bool,
+        guard_work: Option<u64>,
         diagram: Option<Diagram>,
     },
 }
@@ -99,6 +100,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut progress = false;
     let mut trace_dir: Option<PathBuf> = None;
     let mut explain_fairness = false;
+    let mut guard_work = None;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--scenario") if command == "check" && scenario.is_none() => {
@@ -155,6 +157,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             }
             Some("--explain-fairness") if command == "replay" && !explain_fairness => {
                 explain_fairness = true;
+            }
+            Some("--explain-guards") if command == "replay" && guard_work.is_none() => {
+                guard_work =
+                    Some(text(&mut args, "--explain-guards")?.parse().map_err(|_| {
+                        input("--explain-guards requires an unsigned work allowance")
+                    })?);
             }
             Some("--mermaid") if mermaid.is_none() => {
                 mermaid = Some(required(&mut args, "--mermaid")?.into());
@@ -244,7 +252,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             model,
             trace: trace.into(),
             work_limit,
-            explain_fairness,
+            explain_fairness: explain_fairness || guard_work.is_some(),
+            guard_work,
             diagram,
         })
     } else {

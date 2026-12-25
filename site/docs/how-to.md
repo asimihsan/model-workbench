@@ -17,7 +17,15 @@ rule is enabled and which changing state pairs satisfy it. A pair can
 satisfy a rule even when replay prints another action for that step.
 The explanation indexes source states from zero and replay steps from
 one. Counts cover the whole loop. The display lists up to 32 rules and
-128 positions per rule and marks each limit independently.
+128 positions per rule and marks each limit independently. Each
+`disabled-by` row names the edge that moves a rule from enabled to
+disabled, including the loop's closing edge.
+
+Use `--explain-guards WORK` to also inspect those destination states.
+For a direct update, the report describes a false guard or an update
+that leaves the state unchanged. When it can locate the evaluated
+false condition, it prints that condition from the model. `WORK`
+bounds this extra diagnosis separately from the replay work limit.
 
 ## Draw a witness as a sequence diagram
 

@@ -42,6 +42,18 @@ impl DisablingEdges {
     }
 }
 
+/// Diagnostic evidence for a grounded action at a replayed state.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReplayGuard {
+    /// The guard evaluated false. Localization is optional diagnostic work.
+    False {
+        conjunct: Result<Vec<usize>, Diagnostic>,
+    },
+    Unchanged,
+    Changing,
+    Relation,
+}
+
 /// Fairness observations from a successfully validated lasso.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ReplayFairness {
@@ -110,6 +122,46 @@ pub struct ReplayFairnessPosition {
 }
 
 impl CheckedTemplate {
+    /// Evaluate a grounded update with a caller-supplied diagnostic meter.
+    pub fn diagnose_pinned_replay_guard(
+        &self,
+        constants: &[Value],
+        state: &State,
+        action: usize,
+        arguments: &[Value],
+        meter: &Meter,
+    ) -> Result<ReplayGuard, Diagnostic> {
+        let action = self.actions.get(action).ok_or(Diagnostic::InvalidLiteral)?;
+        self.static_part.validate_pin(constants, meter)?;
+        if !typed(&self.variables, state, Some(meter))?
+            || !typed(&action.parameters, arguments, Some(meter))?
+        {
+            return Err(Diagnostic::InvalidLiteral);
+        }
+        let crate::Step::Update { guard, writes } = &action.step else {
+            return Ok(ReplayGuard::Relation);
+        };
+        let bound = self.bind(constants);
+        match bound.update(
+            state,
+            arguments,
+            &action.parameters,
+            guard,
+            writes,
+            Some(meter),
+        )? {
+            Some(target) if target == *state => Ok(ReplayGuard::Unchanged),
+            Some(_) => Ok(ReplayGuard::Changing),
+            None => {
+                let mut context = bound
+                    .context(state, &[], arguments, Some(meter))
+                    .with_binding_sorts(&action.parameters);
+                let conjunct = first_false_conjunct(guard, &mut context, meter);
+                Ok(ReplayGuard::False { conjunct })
+            }
+        }
+    }
+
     /// Replay a lasso under its supplied constants without regenerating instances.
     pub fn validate_pinned_lasso<T: Borrow<TemporalStep>, E>(
         &self,
@@ -374,6 +426,29 @@ impl Bound<'_> {
         })?;
         Ok(successors)
     }
+}
+
+// Follow only conjunction operands the ordinary evaluator would visit.
+fn first_false_conjunct(
+    mut expression: &crate::Expr,
+    context: &mut crate::expression::Context<'_, Value>,
+    meter: &Meter,
+) -> Result<Vec<usize>, Diagnostic> {
+    let mut path = Vec::new();
+    while let crate::Expr::And(parts) = expression {
+        meter.charge()?;
+        let mut failed = None;
+        for (index, part) in parts.iter().enumerate() {
+            if !part.predicate(context)? {
+                failed = Some((index, part));
+                break;
+            }
+        }
+        let (index, part) = failed.ok_or(Diagnostic::InvalidLiteral)?;
+        path.push(index);
+        expression = part;
+    }
+    Ok(path)
 }
 
 fn destination(step: &TemporalStep) -> &State {

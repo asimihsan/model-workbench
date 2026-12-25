@@ -49,6 +49,13 @@ fn explain_fairness_appends_facts_to_a_validated_temporal_replay() {
     assert!(output.contains("disabling-edges="));
     assert!(output.contains("disabled-by source-state="));
 
+    let guarded = run(&["replay", LOCK, path, "--explain-guards", "0"]);
+    assert!(guarded.status.success());
+    assert!(guarded.stdout.starts_with(&explained.stdout));
+    let guard_output = std::str::from_utf8(&guarded.stdout[explained.stdout.len()..]).unwrap();
+    assert!(guard_output.starts_with("fairness-guards work=0 exhausted=true"));
+    assert!(guard_output.contains("status=cutoff"));
+
     let cutoff = run(&["replay", LOCK, path, "--work-limit", "0"]);
     let explained_cutoff = run(&[
         "replay",

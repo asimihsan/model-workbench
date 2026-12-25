@@ -225,29 +225,40 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             trace,
             work_limit,
             explain_fairness,
+            guard_work,
             diagram,
         } => {
             let document = files::source(&model)?;
             let bytes = files::trace(&trace)?;
-            let (report, fairness, disabling_edges) = if explain_fairness {
-                let observed = workbench::replay_with_fairness_transitions(
-                    &document,
-                    &bytes,
-                    &workbench::ReplayOptions {
-                        work_limit,
-                        ..Default::default()
-                    },
+            let options = workbench::ReplayOptions {
+                work_limit,
+                ..Default::default()
+            };
+            let (report, fairness, disabling_edges, guards) = if let Some(guard_work) = guard_work {
+                let observed = workbench::replay_with_fairness_guards(
+                    &document, &bytes, &options, guard_work,
                 )?;
+                (
+                    observed.transitions.replay.report,
+                    observed.transitions.replay.fairness,
+                    observed.transitions.disabling_edges,
+                    Some(observed.guards),
+                )
+            } else if explain_fairness {
+                let observed =
+                    workbench::replay_with_fairness_transitions(&document, &bytes, &options)?;
                 (
                     observed.replay.report,
                     observed.replay.fairness,
                     observed.disabling_edges,
+                    None,
                 )
             } else {
                 (
-                    workbench::replay(&document, &bytes, work_limit)?,
+                    workbench::replay_with_options(&document, &bytes, &options)?,
                     None,
                     Vec::new(),
+                    None,
                 )
             };
             let drawing = diagram
@@ -274,6 +285,9 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
                     &disabling_edges,
                 )
                 .map_err(output_error)?;
+            }
+            if let Some(guards) = guards {
+                render::replay_guards(&mut out, &guards).map_err(output_error)?;
             }
             drawing?;
             Ok(0)

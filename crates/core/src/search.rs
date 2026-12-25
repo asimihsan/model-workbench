@@ -20,9 +20,9 @@ pub use progress::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, I
 pub use replay::{ReplayError, ReplayFailure};
 pub use temporal::{
     Fairness, FairnessKind, GraphReuseStats, Lasso, LassoStart, ReplayDisablingEdges,
-    ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule, Response, ResponseCoverage,
-    TemporalCoverage, TemporalGraphSession, TemporalQuery, TemporalReport, TemporalStep,
-    TemporalVerdict,
+    ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard, Response,
+    ResponseCoverage, TemporalCoverage, TemporalGraphSession, TemporalQuery, TemporalReport,
+    TemporalStep, TemporalVerdict,
 };
 
 use std::borrow::Cow;

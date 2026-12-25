@@ -520,3 +520,116 @@ fn reported_rule_and_position_limits_do_not_hide_late_fairness_evidence() {
         crate::replay(&document, &bytes, None).unwrap().work
     );
 }
+
+#[test]
+fn guard_diagnostics_explain_only_validated_disabling_edges() {
+    use crate::{GuardEvidence, ReplayOptions, State, Step, Value, replay_with_fairness_guards};
+
+    let source = "model Guard {
+        const empty: Seq<Bool,0>
+        var enabled: Bool
+        var flag: Bool
+        init { enabled and not flag }
+        action drain() when enabled { enabled := false }
+        action reset() when not enabled { enabled := true }
+        action guarded(want: Bool) when true and
+            ((enabled == want) and (if enabled == want then true else head(empty))) {
+            flag := not flag
+        }
+        action possiblyUnchanged() when true { flag := enabled and not flag }
+        action related() where { enabled and not enabled' and flag' == flag }
+        temporal Live = always(true implies eventually(false))
+        scenario S {
+            bind empty = []
+            assume weak_fair(guarded(true))
+            assume weak_fair(guarded(false))
+            assume weak_fair(possiblyUnchanged())
+            assume weak_fair(related())
+        }
+        check Live in S
+    }";
+    let document = prepare(source).unwrap();
+    let mut report = check(&document, "S", "Live", None).unwrap();
+    let state = |enabled| -> State {
+        vec![
+            Binding {
+                name: "enabled".to_owned(),
+                value: Value::Bool(enabled),
+            },
+            Binding {
+                name: "flag".to_owned(),
+                value: Value::Bool(false),
+            },
+        ]
+    };
+    report.witness = Some(Witness {
+        initial: state(true),
+        steps: vec![
+            Step {
+                action: "drain".to_owned(),
+                arguments: vec![],
+                destination: state(false),
+            },
+            Step {
+                action: "reset".to_owned(),
+                arguments: vec![],
+                destination: state(true),
+            },
+        ],
+    });
+    let lasso = report.lasso.as_mut().unwrap();
+    lasso.trigger = 0;
+    lasso.loop_start = 0;
+    let trace = encode_trace(&report).unwrap();
+
+    let options = ReplayOptions::default();
+    let ordinary = crate::replay(&document, &trace, None).unwrap();
+    let detailed = replay_with_fairness_guards(&document, &trace, &options, 10_000).unwrap();
+    assert_eq!(detailed.transitions.replay.report.work, ordinary.work);
+    assert_eq!(detailed.transitions.replay.report.witness, ordinary.witness);
+    let guards = detailed.guards;
+    assert!(!guards.exhausted);
+    assert_eq!(guards.unstarted, 0);
+    for (rule, edge) in guards.edges[..2].iter().enumerate() {
+        let GuardEvidence::FalseGuard { span, excerpt } = &edge.evidence else {
+            panic!("expected a false guard: {edge:?}");
+        };
+        assert_eq!(excerpt.as_deref(), Some("(enabled == want)"));
+        assert_eq!(&source[span.clone().unwrap()], "(enabled == want)");
+        assert_eq!(edge.rule, rule);
+        assert_eq!(edge.source, rule);
+    }
+    assert_eq!(guards.edges[2].evidence, GuardEvidence::UnchangedUpdate);
+    assert_eq!(
+        guards.edges[3].evidence,
+        GuardEvidence::RelationWithoutChangingSuccessor
+    );
+
+    let exhausted = replay_with_fairness_guards(&document, &trace, &options, 0).unwrap();
+    assert_eq!(exhausted.transitions.replay.report.work, ordinary.work);
+    assert!(exhausted.guards.exhausted);
+    assert_eq!(exhausted.guards.unstarted, 3);
+    assert_eq!(exhausted.guards.edges[0].evidence, GuardEvidence::Cutoff);
+
+    let during_localization = (0..guards.work)
+        .map(|work| replay_with_fairness_guards(&document, &trace, &options, work).unwrap().guards)
+        .find(|partial| {
+            partial.exhausted && partial.unstarted == 3
+                && matches!(
+                    &partial.edges[0].evidence,
+                    GuardEvidence::FalseGuard { excerpt: Some(text), .. } if text.contains("head(empty)")
+                )
+        });
+    assert!(
+        during_localization.is_some(),
+        "whole guard must survive a localization cutoff"
+    );
+
+    let invalid = rewrite_temporal(&trace, |payload| {
+        payload["witness"]["steps"][1]["action"] = "drain".into();
+    });
+    assert_eq!(
+        replay_with_fairness_guards(&document, &invalid, &options, 10_000).unwrap_err(),
+        crate::replay(&document, &invalid, None).unwrap_err(),
+    );
+}

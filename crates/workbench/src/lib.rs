@@ -56,9 +56,9 @@ pub use report::{
 };
 pub use syntax::SOURCE_BYTE_LIMIT;
 pub use trace::{
-    FairnessKind, ObservedReplay, ObservedReplayTransitions, ReplayDisablingEdges, ReplayFairness,
-    ReplayFairnessPosition, ReplayFairnessReason, ReplayFairnessRule, TRACE_BYTE_LIMIT,
-    encode_trace,
+    FairnessKind, GuardEvidence, ObservedReplay, ObservedReplayGuards, ObservedReplayTransitions,
+    ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition, ReplayFairnessReason,
+    ReplayFairnessRule, ReplayGuardEdge, ReplayGuardReport, TRACE_BYTE_LIMIT, encode_trace,
 };
 
 pub const DEFAULT_WORK_LIMIT: u64 = 5_000_000;
@@ -221,17 +221,45 @@ pub fn replay_with_fairness_transitions(
     options: &ReplayOptions,
 ) -> Result<ObservedReplayTransitions, Diagnostic> {
     let _phase = observe::span(observe::Phase::Replay);
-    let mut disabling_edges = Vec::new();
+    let mut details = trace::ReplayDetails::default();
     let replay = trace::replay_with_transitions_inner::<true>(
         document,
         trace_bytes,
         options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
         options.storage,
-        Some(&mut disabling_edges),
+        Some(&mut details),
     )?;
     Ok(ObservedReplayTransitions {
         replay,
-        disabling_edges,
+        disabling_edges: details.disabling_edges,
+    })
+}
+
+/// Explain disabling guards with a distinct work allowance after replay succeeds.
+pub fn replay_with_fairness_guards(
+    document: &Document,
+    trace_bytes: &[u8],
+    options: &ReplayOptions,
+    guard_work_limit: u64,
+) -> Result<ObservedReplayGuards, Diagnostic> {
+    let _phase = observe::span(observe::Phase::Replay);
+    let mut details = trace::ReplayDetails {
+        disabling_edges: Vec::new(),
+        guards: Some((guard_work_limit, ReplayGuardReport::default())),
+    };
+    let replay = trace::replay_with_transitions_inner::<true>(
+        document,
+        trace_bytes,
+        options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
+        options.storage,
+        Some(&mut details),
+    )?;
+    Ok(ObservedReplayGuards {
+        transitions: ObservedReplayTransitions {
+            replay,
+            disabling_edges: details.disabling_edges,
+        },
+        guards: details.guards.expect("requested guard diagnostics").1,
     })
 }
 

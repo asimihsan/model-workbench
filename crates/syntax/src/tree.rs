@@ -91,6 +91,11 @@ impl<'a> Node<'a> {
         self.entry().span.map(ByteSpan::range)
     }
 
+    /// Original source bytes covered by this node.
+    pub fn source_text(self) -> Option<&'a str> {
+        self.tree.source.get(self.span()?)
+    }
+
     pub fn syntax(self) -> SyntaxNode<'a> {
         let entry = self.entry();
         if let Some(production) = &entry.production {

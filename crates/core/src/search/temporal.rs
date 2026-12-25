@@ -11,7 +11,7 @@ mod seen;
 mod witness;
 
 pub use replay::{
-    ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule,
+    ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard,
 };
 
 use std::{ops::ControlFlow, rc::Rc};

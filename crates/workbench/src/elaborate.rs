@@ -95,6 +95,11 @@ impl<'a> Elaboration<'a> {
         self.lower(scenario, property, storage)
     }
 
+    pub(crate) fn replay_guard(&self, action: usize) -> Option<Node<'a>> {
+        let parts = kids(*self.declarations.actions.get(action)?);
+        (word(parts.at(3)) == "when").then(|| parts.at(4))
+    }
+
     fn lower(
         &self,
         scenario: &str,
@@ -293,6 +298,20 @@ fn name(node: Node<'_>) -> &'static str {
         SyntaxNode::Production { name, .. } => name,
         SyntaxNode::Token { kind, .. } => kind,
     }
+}
+
+pub(crate) fn replay_guard_conjunct<'a>(mut node: Node<'a>, path: &[usize]) -> Option<Node<'a>> {
+    for &index in path {
+        while let Some(inner) = unwrap_expression(node) {
+            node = inner;
+        }
+        let parts = kids(node);
+        if name(node) != "conjunction" || parts.len() != 3 || word(parts.at(1)) != "and" {
+            return None;
+        }
+        node = parts.get(index.checked_mul(2)?)?;
+    }
+    Some(node)
 }
 
 fn unwrap_expression(node: Node<'_>) -> Option<Node<'_>> {

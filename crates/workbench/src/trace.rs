@@ -1,4 +1,7 @@
+mod guard;
 mod temporal;
+
+pub use guard::{GuardEvidence, ReplayGuardEdge, ReplayGuardReport};
 
 use std::io::{self, Write};
 
@@ -30,6 +33,19 @@ pub struct ObservedReplayTransitions {
     /// Rows correspond to those in the inner fairness report.
     /// Finite traces have no rows.
     pub disabling_edges: Vec<ReplayDisablingEdges>,
+}
+
+/// Replay with separately budgeted guard diagnostics.
+#[derive(Debug)]
+pub struct ObservedReplayGuards {
+    pub transitions: ObservedReplayTransitions,
+    pub guards: ReplayGuardReport,
+}
+
+#[derive(Default)]
+pub(crate) struct ReplayDetails {
+    pub disabling_edges: Vec<ReplayDisablingEdges>,
+    pub guards: Option<(u64, ReplayGuardReport)>,
 }
 
 /// Bounded observations from the loop of a validated temporal trace.
@@ -183,7 +199,7 @@ pub(crate) fn replay_with_transitions_inner<const EXPLAIN: bool>(
     bytes: &[u8],
     limit: u64,
     storage: core::StorageMode,
-    transitions: Option<&mut Vec<ReplayDisablingEdges>>,
+    details: Option<&mut ReplayDetails>,
 ) -> Result<ObservedReplay, Diagnostic> {
     let finite = || {
         replay_finite(document, bytes, limit, storage).map(|report| ObservedReplay {
@@ -203,9 +219,7 @@ pub(crate) fn replay_with_transitions_inner<const EXPLAIN: bool>(
         .version;
     match version {
         FINITE_VERSION => finite(),
-        TEMPORAL_VERSION => {
-            temporal::replay::<EXPLAIN>(document, bytes, limit, storage, transitions)
-        }
+        TEMPORAL_VERSION => temporal::replay::<EXPLAIN>(document, bytes, limit, storage, details),
         _ => Err(bad_trace(format!("unsupported trace version {version}"))),
     }
 }
