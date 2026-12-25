@@ -129,6 +129,72 @@ pub(crate) fn replay(out: &mut impl Write, report: &ReplayReport) -> io::Result<
     path(out, &report.witness, report.lasso.as_ref())
 }
 
+pub(crate) fn replay_fairness(
+    out: &mut impl Write,
+    witness: &Witness,
+    fairness: Option<&model_workbench::ReplayFairness>,
+) -> io::Result<()> {
+    use model_workbench::{FairnessKind, ReplayFairnessReason};
+
+    let Some(explanation) = fairness else {
+        return writeln!(out, "fairness=not-applicable");
+    };
+    writeln!(
+        out,
+        "fairness-loop start-state={} positions={} shown-positions={} positions-truncated={} grounded-rules={} shown-rules={} rules-truncated={}",
+        explanation.loop_start,
+        explanation.loop_positions,
+        explanation.shown_positions,
+        explanation.shown_positions < explanation.loop_positions,
+        explanation.grounded_rules,
+        explanation.rules.len(),
+        explanation.rules.len() < explanation.grounded_rules,
+    )?;
+    for row in &explanation.rules {
+        let kind = match row.kind {
+            FairnessKind::Weak => "weak",
+            FairnessKind::Strong => "strong",
+        };
+        let reason = match row.reason {
+            ReplayFairnessReason::SatisfyingStatePair => "satisfying-state-pair",
+            ReplayFairnessReason::WeakNotContinuouslyEnabled => "not-continuously-enabled",
+            ReplayFairnessReason::StrongNeverEnabledInLoop => "never-enabled-in-loop",
+        };
+        writeln!(
+            out,
+            "fairness-rule={} kind={kind} action={}({}) enabled={} satisfied={} reason={reason}",
+            row.rule,
+            row.action,
+            bindings(row.arguments.iter()),
+            row.enabled_count,
+            row.satisfied_count,
+        )?;
+        for (label, enabled) in [("enabled-at", true), ("disabled-at", false)] {
+            let positions = row
+                .positions
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| item.enabled == enabled)
+                .map(|(offset, _)| (explanation.loop_start + offset).to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            writeln!(out, "  {label}=[{positions}]")?;
+        }
+        for (offset, item) in row.positions.iter().enumerate() {
+            if item.satisfies {
+                let source = explanation.loop_start + offset;
+                writeln!(
+                    out,
+                    "  satisfying-pair source-state={source} step={} displayed-action={}",
+                    source + 1,
+                    witness.steps[source].action,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn selection(out: &mut impl Write, info: &SelectionInfo) -> io::Result<()> {
     writeln!(
         out,

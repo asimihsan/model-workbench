@@ -13,6 +13,52 @@ use crate::{
     Binding, CheckReport, Diagnostic, DiagnosticKind, Document, Instance, ReplayReport, Witness,
 };
 
+pub use core::{FairnessKind, ReplayFairnessPosition};
+
+/// A replay that may also explain a temporal counterexample's fairness.
+#[derive(Debug)]
+pub struct ObservedReplay {
+    pub report: ReplayReport,
+    /// Present for validated temporal traces, including those without rules.
+    pub fairness: Option<ReplayFairness>,
+}
+
+/// Bounded observations from the loop of a validated temporal trace.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ReplayFairness {
+    /// Zero-based index of the first loop source in the witness.
+    pub loop_start: usize,
+    pub loop_positions: usize,
+    pub shown_positions: usize,
+    pub grounded_rules: usize,
+    pub rules: Vec<ReplayFairnessRule>,
+}
+
+/// One grounded obligation. The position prefix is bounded independently of
+/// the rule count; enabled and satisfied counts cover the whole loop.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ReplayFairnessRule {
+    /// Zero-based ordinal in the validator's grounding order.
+    pub rule: usize,
+    pub action: String,
+    pub arguments: Vec<Binding>,
+    pub kind: FairnessKind,
+    pub enabled_count: usize,
+    pub satisfied_count: usize,
+    pub reason: ReplayFairnessReason,
+    /// Positions start at the loop source. To find a displayed edge, index
+    /// into the ordinary witness steps at `loop_start + offset`.
+    pub positions: Vec<ReplayFairnessPosition>,
+}
+
+/// Why this rule accepts a validated repeating loop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplayFairnessReason {
+    SatisfyingStatePair,
+    WeakNotContinuouslyEnabled,
+    StrongNeverEnabledInLoop,
+}
+
 pub const TRACE_BYTE_LIMIT: usize = 16 * 1024 * 1024;
 const FINITE_VERSION: u32 = 1;
 const TEMPORAL_VERSION: u32 = 2;
@@ -111,19 +157,34 @@ pub(crate) fn replay(
     limit: u64,
     storage: core::StorageMode,
 ) -> Result<ReplayReport, Diagnostic> {
+    replay_inner::<false>(document, bytes, limit, storage).map(|observed| observed.report)
+}
+
+pub(crate) fn replay_inner<const EXPLAIN: bool>(
+    document: &Document,
+    bytes: &[u8],
+    limit: u64,
+    storage: core::StorageMode,
+) -> Result<ObservedReplay, Diagnostic> {
+    let finite = || {
+        replay_finite(document, bytes, limit, storage).map(|report| ObservedReplay {
+            report,
+            fairness: None,
+        })
+    };
     if bytes.len() > TRACE_BYTE_LIMIT {
         return Err(bad_trace(format!("trace exceeds {TRACE_BYTE_LIMIT} bytes")));
     }
     // Keep the legacy finite deserializer's positional input behavior.
     if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'[') {
-        return replay_finite(document, bytes, limit, storage);
+        return finite();
     }
     let version = serde_json::from_slice::<Version>(bytes)
         .map_err(|error| bad_trace(format!("invalid trace JSON: {error}")))?
         .version;
     match version {
-        FINITE_VERSION => replay_finite(document, bytes, limit, storage),
-        TEMPORAL_VERSION => temporal::replay(document, bytes, limit, storage),
+        FINITE_VERSION => finite(),
+        TEMPORAL_VERSION => temporal::replay::<EXPLAIN>(document, bytes, limit, storage),
         _ => Err(bad_trace(format!("unsupported trace version {version}"))),
     }
 }

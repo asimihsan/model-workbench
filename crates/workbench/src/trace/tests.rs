@@ -368,3 +368,116 @@ fn replay_rejects_a_false_trigger_before_evaluating_its_response() {
     let error = crate::replay(&document, &forged, None).unwrap_err();
     assert_eq!(error.kind, DiagnosticKind::InvalidReplay);
 }
+
+#[test]
+fn a_finite_trace_has_no_fairness_explanation_and_preserves_its_cutoff() {
+    use crate::{ReplayOptions, replay_with_fairness};
+
+    let document = prepare(LOCK).unwrap();
+    let report = check(&document, "Weak", "BothWaiting", None).unwrap();
+    let trace = encode_trace(&report).unwrap();
+    let options = |work| ReplayOptions {
+        work_limit: Some(work),
+        ..Default::default()
+    };
+    assert_eq!(
+        replay_with_fairness(&document, &trace, &options(198)).unwrap_err(),
+        crate::replay(&document, &trace, Some(198)).unwrap_err(),
+    );
+    let observed = replay_with_fairness(&document, &trace, &options(199)).unwrap();
+    assert_eq!(observed.report.work, 199);
+    assert!(observed.fairness.is_none());
+}
+
+#[test]
+fn reported_rule_and_position_limits_do_not_hide_late_fairness_evidence() {
+    use crate::{
+        Atom, ReplayFairnessReason, ReplayOptions, STUTTER_ACTION, State, Step, Value,
+        replay_with_fairness,
+    };
+
+    let source = format!(
+        "model Long {{
+            sig Node
+            var at: Node
+            init {{ at == start }}
+            action chosen() where {{ at == start and at' == end }}
+            action alternate() where {{ at == start and at' == end }}
+            action reset() where {{ at == end and at' == start }}
+            action skipped() where {{ at == start and at' == spare }}
+            temporal Live = always(true implies eventually(false))
+            scenario S {{
+                scope Node = {{start, end, spare}}
+                assume strong_fair(chosen())
+                assume weak_fair(skipped())
+                {}
+            }}
+            check Live in S
+        }}",
+        "assume strong_fair(chosen())
+"
+        .repeat(31)
+    );
+    let document = prepare(&source).unwrap();
+    let mut report = check(&document, "S", "Live", None).unwrap();
+    let state = |name: &str| -> State {
+        vec![Binding {
+            name: "at".to_owned(),
+            value: Value::Atom(Atom {
+                sort: "Node".to_owned(),
+                name: name.to_owned(),
+            }),
+        }]
+    };
+    let step = |action: &str, to: &str| Step {
+        action: action.to_owned(),
+        arguments: vec![],
+        destination: state(to),
+    };
+    let mut steps = vec![step(STUTTER_ACTION, "start"); 128];
+    steps.extend([step("alternate", "end"), step("reset", "start")]);
+    report.witness = Some(Witness {
+        initial: state("start"),
+        steps,
+    });
+    let lasso = report.lasso.as_mut().unwrap();
+    lasso.trigger = 0;
+    lasso.loop_start = 0;
+    let bytes = encode_trace(&report).unwrap();
+    let observed = replay_with_fairness(&document, &bytes, &ReplayOptions::default()).unwrap();
+    let explanation = observed.fairness.unwrap();
+    assert_eq!(explanation.grounded_rules, 33);
+    assert_eq!(explanation.rules.len(), 32);
+    assert_eq!(explanation.loop_positions, 130);
+    assert_eq!(explanation.shown_positions, 128);
+    let satisfied_late = &explanation.rules[0];
+    assert_eq!(satisfied_late.enabled_count, 129);
+    assert_eq!(satisfied_late.satisfied_count, 1);
+    assert_eq!(
+        satisfied_late.reason,
+        ReplayFairnessReason::SatisfyingStatePair
+    );
+    let disabled_late = &explanation.rules[1];
+    assert_eq!(disabled_late.enabled_count, 129);
+    assert_eq!(disabled_late.satisfied_count, 0);
+    assert_eq!(
+        disabled_late.reason,
+        ReplayFairnessReason::WeakNotContinuouslyEnabled
+    );
+    for row in &explanation.rules {
+        assert_eq!(row.positions.len(), 128);
+        assert!(row.positions.iter().all(|p| p.enabled && !p.satisfies));
+    }
+    assert_eq!(
+        observed.report.work,
+        crate::replay(&document, &bytes, None).unwrap().work
+    );
+
+    let invalid = rewrite_temporal(&bytes, |payload| {
+        payload["witness"]["steps"][129]["action"] = "alternate".into();
+    });
+    assert_eq!(
+        replay_with_fairness(&document, &invalid, &ReplayOptions::default()).unwrap_err(),
+        crate::replay(&document, &invalid, None).unwrap_err()
+    );
+}

@@ -37,12 +37,12 @@ impl TemporalTrace {
     }
 }
 
-pub(super) fn replay(
+pub(super) fn replay<const EXPLAIN: bool>(
     document: &Document,
     bytes: &[u8],
     limit: u64,
     storage: core::StorageMode,
-) -> Result<ReplayReport, Diagnostic> {
+) -> Result<ObservedReplay, Diagnostic> {
     check_record_shapes(bytes)?;
     let Envelope {
         version,
@@ -114,22 +114,73 @@ pub(super) fn replay(
         response: 0,
         bindings: &grounding,
     };
-    model
-        .validate_pinned_lasso(query, &constants, start, steps, &meter)
+    let verified = if EXPLAIN {
+        model
+            .observe_pinned_lasso(query, &constants, start, steps, &meter)
+            .map(Some)
+    } else {
+        model
+            .validate_pinned_lasso(query, &constants, start, steps, &meter)
+            .map(|()| None)
+    };
+    let fairness = verified
         .map_err(|error| match error {
             core::ReplayFailure::Decode(error) => error,
             core::ReplayFailure::Validation(error) => replay_error(error, meter.work()),
-        })?;
-    Ok(ReplayReport {
-        selection: info,
-        instance: Instance {
-            scope: selected.atoms,
-            bindings: payload.bindings,
+        })?
+        .map(|observed| explain(&selected, observed));
+    Ok(ObservedReplay {
+        report: ReplayReport {
+            selection: info,
+            instance: Instance {
+                scope: selected.atoms,
+                bindings: payload.bindings,
+            },
+            witness: payload.witness,
+            lasso: Some(payload.lasso),
+            work: meter.work(),
         },
-        witness: payload.witness,
-        lasso: Some(payload.lasso),
-        work: meter.work(),
+        fairness,
     })
+}
+
+fn explain(selected: &Selection, observed: core::ReplayFairness) -> ReplayFairness {
+    ReplayFairness {
+        loop_start: observed.loop_start,
+        loop_positions: observed.loop_positions,
+        shown_positions: observed.shown_positions(),
+        grounded_rules: observed.grounded_rules,
+        rules: observed
+            .rules
+            .into_iter()
+            .enumerate()
+            .map(|(rule, data)| {
+                let action = &selected.actions[data.action];
+                let reason = if data.satisfied_count > 0 {
+                    ReplayFairnessReason::SatisfyingStatePair
+                } else {
+                    match data.kind {
+                        FairnessKind::Weak => ReplayFairnessReason::WeakNotContinuouslyEnabled,
+                        FairnessKind::Strong => ReplayFairnessReason::StrongNeverEnabledInLoop,
+                    }
+                };
+                ReplayFairnessRule {
+                    rule,
+                    action: action.name.clone(),
+                    arguments: crate::report::bindings(
+                        &selected.atoms,
+                        &action.parameters,
+                        data.arguments,
+                    ),
+                    kind: data.kind,
+                    enabled_count: data.enabled_count,
+                    satisfied_count: data.satisfied_count,
+                    reason,
+                    positions: data.positions,
+                }
+            })
+            .collect(),
+    }
 }
 
 fn decode_temporal_step(

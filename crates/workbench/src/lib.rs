@@ -55,7 +55,10 @@ pub use report::{
     STUTTER_ACTION, Scope, SelectionInfo, State, Stats, Step, TriggerCoverage, Value, Witness,
 };
 pub use syntax::SOURCE_BYTE_LIMIT;
-pub use trace::{TRACE_BYTE_LIMIT, encode_trace};
+pub use trace::{
+    FairnessKind, ObservedReplay, ReplayFairness, ReplayFairnessPosition, ReplayFairnessReason,
+    ReplayFairnessRule, TRACE_BYTE_LIMIT, encode_trace,
+};
 
 pub const DEFAULT_WORK_LIMIT: u64 = 5_000_000;
 
@@ -187,6 +190,22 @@ pub fn replay_with_options(
 ) -> Result<ReplayReport, Diagnostic> {
     let _phase = observe::span(observe::Phase::Replay);
     trace::replay(
+        document,
+        trace_bytes,
+        options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
+        options.storage,
+    )
+}
+
+/// Validate an ordinary trace and explain its fairness when it is temporal.
+/// Finite traces still validate normally and have no fairness explanation.
+pub fn replay_with_fairness(
+    document: &Document,
+    trace_bytes: &[u8],
+    options: &ReplayOptions,
+) -> Result<ObservedReplay, Diagnostic> {
+    let _phase = observe::span(observe::Phase::Replay);
+    trace::replay_inner::<true>(
         document,
         trace_bytes,
         options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),

@@ -224,11 +224,24 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             model,
             trace,
             work_limit,
+            explain_fairness,
             diagram,
         } => {
             let document = files::source(&model)?;
             let bytes = files::trace(&trace)?;
-            let report = workbench::replay(&document, &bytes, work_limit)?;
+            let (report, fairness) = if explain_fairness {
+                let observed = workbench::replay_with_fairness(
+                    &document,
+                    &bytes,
+                    &workbench::ReplayOptions {
+                        work_limit,
+                        ..Default::default()
+                    },
+                )?;
+                (observed.report, observed.fairness)
+            } else {
+                (workbench::replay(&document, &bytes, work_limit)?, None)
+            };
             let drawing = diagram
                 .as_ref()
                 .map(|diagram| {
@@ -245,6 +258,10 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
                 })
                 .transpose();
             render::replay(&mut out, &report).map_err(output_error)?;
+            if explain_fairness {
+                render::replay_fairness(&mut out, &report.witness, fairness.as_ref())
+                    .map_err(output_error)?;
+            }
             drawing?;
             Ok(0)
         }

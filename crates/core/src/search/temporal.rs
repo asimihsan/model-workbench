@@ -10,6 +10,8 @@ mod scc;
 mod seen;
 mod witness;
 
+pub use replay::{ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule};
+
 use std::{ops::ControlFlow, rc::Rc};
 
 use constraint_solver_finite_search::{VisitOutcome, visit_assignments};

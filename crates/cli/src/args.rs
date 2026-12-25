@@ -11,8 +11,8 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
      model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1]\n\
        Setting coordinates define the caller's order among listed scenarios.\n\
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
-     model-workbench replay MODEL TRACE [--work-limit N]\n\
      A single check accepts --progress to describe an invariant cutoff\n\
+     model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness]\n\
      Check also accepts --execution auto|enumerate\n\
      --all runs every declared query in source order and judges each against its `expect` clause\n\
      Check and replay also accept --mermaid PATH to write the witness as a Mermaid sequence diagram, with\n\
@@ -46,6 +46,7 @@ pub(crate) enum Command {
         model: PathBuf,
         trace: PathBuf,
         work_limit: Option<u64>,
+        explain_fairness: bool,
         diagram: Option<Diagram>,
     },
 }
@@ -97,6 +98,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut all = false;
     let mut progress = false;
     let mut trace_dir: Option<PathBuf> = None;
+    let mut explain_fairness = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--scenario") if command == "check" && scenario.is_none() => {
@@ -150,6 +152,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             Some("--all") if command == "check" && !all => all = true,
             Some("--trace-dir") if command == "check" && trace_dir.is_none() => {
                 trace_dir = Some(required(&mut args, "--trace-dir")?.into());
+            }
+            Some("--explain-fairness") if command == "replay" && !explain_fairness => {
+                explain_fairness = true;
             }
             Some("--mermaid") if mermaid.is_none() => {
                 mermaid = Some(required(&mut args, "--mermaid")?.into());
@@ -239,6 +244,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             model,
             trace: trace.into(),
             work_limit,
+            explain_fairness,
             diagram,
         })
     } else {

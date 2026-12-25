@@ -1,7 +1,9 @@
 //! Compare the temporal source API with an independent finite support oracle.
 
 use model_workbench::{
-    CheckReport, Outcome, STUTTER_ACTION, State, Value, check, encode_trace, prepare, replay,
+    CheckReport, FairnessKind, Outcome, ReplayFairness, ReplayFairnessPosition,
+    ReplayFairnessReason, ReplayOptions, STUTTER_ACTION, State, Value, Witness, check,
+    encode_trace, prepare, replay, replay_with_fairness,
 };
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
@@ -166,6 +168,64 @@ impl Graph {
         )
     }
 
+    fn validate_explanation(self, witness: &Witness, start: usize, report: &ReplayFairness) {
+        let states = std::iter::once(ordinal(&witness.initial))
+            .chain(witness.steps.iter().map(|step| ordinal(&step.destination)))
+            .collect::<Vec<_>>();
+        assert_eq!(report.loop_start, start);
+        assert_eq!(report.loop_positions, witness.steps.len() - start);
+        assert_eq!(report.shown_positions, report.loop_positions);
+        let assumptions = self
+            .fairness
+            .iter()
+            .enumerate()
+            .filter(|(_, grade)| !matches!(grade, Fair::Off));
+        assert_eq!(report.grounded_rules, assumptions.clone().count());
+        assert_eq!(report.rules.len(), report.grounded_rules);
+        for (rule, ((label, grade), row)) in assumptions.zip(&report.rules).enumerate() {
+            assert_eq!(row.rule, rule);
+            assert_eq!(row.action, ["left", "right"][label]);
+            assert!(row.arguments.is_empty());
+            let kind = match grade {
+                Fair::Off => unreachable!(),
+                Fair::Weak => FairnessKind::Weak,
+                Fair::Strong => FairnessKind::Strong,
+            };
+            assert_eq!(row.kind, kind);
+            let positions = states[start..]
+                .windows(2)
+                .map(|pair| {
+                    let (from, to) = (pair[0], pair[1]);
+                    let labelled = self.labels[label];
+                    ReplayFairnessPosition {
+                        enabled: (0..self.n).any(|v| from != v && labelled & edge(from, v) != 0),
+                        satisfies: from != to && labelled & edge(from, to) != 0,
+                    }
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(row.positions, positions);
+            let enabled = positions.iter().filter(|p| p.enabled).count();
+            let satisfied = positions.iter().filter(|p| p.satisfies).count();
+            assert_eq!(row.enabled_count, enabled);
+            assert_eq!(row.satisfied_count, satisfied);
+            let reason = if satisfied > 0 {
+                ReplayFairnessReason::SatisfyingStatePair
+            } else {
+                match kind {
+                    FairnessKind::Weak => {
+                        assert!(enabled < positions.len());
+                        ReplayFairnessReason::WeakNotContinuouslyEnabled
+                    }
+                    FairnessKind::Strong => {
+                        assert_eq!(enabled, 0);
+                        ReplayFairnessReason::StrongNeverEnabledInLoop
+                    }
+                }
+            };
+            assert_eq!(row.reason, reason);
+        }
+    }
+
     fn validate_witness(self, report: &CheckReport) {
         let witness = report.witness.as_ref().unwrap();
         let lasso = report.lasso.as_ref().unwrap();
@@ -228,8 +288,27 @@ fn check_graph(graph: Graph) -> CheckReport {
         graph.validate_witness(&report);
         let bytes = encode_trace(&report).unwrap();
         let replayed = replay(&document, &bytes, None).unwrap();
+        let replay_work = replayed.work;
         assert_eq!(Some(replayed.witness), report.witness);
         assert_eq!(replayed.lasso, report.lasso);
+        let options = |work_limit| ReplayOptions {
+            work_limit: Some(work_limit),
+            ..Default::default()
+        };
+        let observed = replay_with_fairness(&document, &bytes, &options(replay_work)).unwrap();
+        assert_eq!(observed.report.work, replay_work);
+        assert_eq!(observed.report.lasso, report.lasso);
+        assert_eq!(Some(&observed.report.witness), report.witness.as_ref());
+        graph.validate_explanation(
+            &observed.report.witness,
+            observed.report.lasso.as_ref().unwrap().loop_start as usize,
+            &observed.fairness.unwrap(),
+        );
+        let cutoff = replay_work - 1;
+        assert_eq!(
+            replay_with_fairness(&document, &bytes, &options(cutoff)).unwrap_err(),
+            replay(&document, &bytes, Some(cutoff)).unwrap_err(),
+        );
     } else {
         assert_eq!(report.outcome, Outcome::Holds, "{graph:?}");
         assert!(report.witness.is_none());

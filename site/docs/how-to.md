@@ -12,6 +12,13 @@ Leave a finite constant unbound and declare `find instance`. Save a selected res
 
 Use `--trace PATH` on an invariant or reachability query. The checker preserves an existing destination file. Replay with `model-workbench replay MODEL TRACE` against the exact source bytes.
 
+Add `--explain-fairness` to a lasso replay to see where each grounded
+rule is enabled and which changing state pairs satisfy it. A pair can
+satisfy a rule even when replay prints another action for that step.
+The explanation indexes source states from zero and replay steps from
+one. Counts cover the whole loop. The display lists up to 32 rules and
+128 positions per rule and marks each limit independently.
+
 ## Draw a witness as a sequence diagram
 
 Add `--mermaid PATH` to `check` or `replay` to write the witness as a Mermaid `sequenceDiagram`. Each step is a numbered message, followed by a note with what changed. A lasso's repeating part sits in a `loop` block, with a note where its obligation starts. A finite counterexample's last step is shaded and marked where the property breaks. A query without a witness writes nothing and says so on stderr.

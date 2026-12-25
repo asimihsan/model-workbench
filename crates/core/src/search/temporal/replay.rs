@@ -10,6 +10,76 @@ use super::{
 };
 use crate::search::replay::{ReplayError, ReplayFailure, typed};
 
+const MAX_EXPLAINED_RULES: usize = 32;
+const MAX_EXPLAINED_POSITIONS: usize = 128;
+
+/// Fairness observations from a successfully validated lasso.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ReplayFairness {
+    pub loop_start: usize,
+    pub loop_positions: usize,
+    pub grounded_rules: usize,
+    /// The first grounded rules, in the same order as validation.
+    pub rules: Vec<ReplayFairnessRule>,
+}
+
+impl ReplayFairness {
+    /// The number of loop source positions retained for each shown rule.
+    pub fn shown_positions(&self) -> usize {
+        self.loop_positions.min(MAX_EXPLAINED_POSITIONS)
+    }
+
+    fn new(loop_start: usize, fairness: &[super::GroundFairness]) -> Self {
+        Self {
+            loop_start,
+            loop_positions: 0,
+            grounded_rules: fairness.len(),
+            rules: fairness
+                .iter()
+                .take(MAX_EXPLAINED_RULES)
+                .map(|rule| ReplayFairnessRule {
+                    action: rule.key.action,
+                    arguments: rule.key.bindings.clone(),
+                    kind: rule.kind,
+                    enabled_count: 0,
+                    satisfied_count: 0,
+                    positions: Vec::new(),
+                })
+                .collect(),
+        }
+    }
+
+    fn record(&mut self, rule: usize, enabled: bool, satisfies: bool) {
+        if let Some(row) = self.rules.get_mut(rule) {
+            row.enabled_count += usize::from(enabled);
+            row.satisfied_count += usize::from(satisfies);
+            if self.loop_positions <= MAX_EXPLAINED_POSITIONS {
+                row.positions
+                    .push(ReplayFairnessPosition { enabled, satisfies });
+            }
+        }
+    }
+}
+
+/// A grounded rule and its complete loop counts. Positions correspond to a
+/// prefix of that loop's source states in trace order, including repeats.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ReplayFairnessRule {
+    pub action: usize,
+    pub arguments: Vec<Value>,
+    pub kind: FairnessKind,
+    pub enabled_count: usize,
+    pub satisfied_count: usize,
+    pub positions: Vec<ReplayFairnessPosition>,
+}
+
+/// The rule's semantics at one loop source and adjoining replayed state pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplayFairnessPosition {
+    pub enabled: bool,
+    pub satisfies: bool,
+}
+
 impl CheckedTemplate {
     /// Replay a lasso under its supplied constants without regenerating instances.
     pub fn validate_pinned_lasso<T: Borrow<TemporalStep>, E>(
@@ -20,6 +90,31 @@ impl CheckedTemplate {
         steps: impl IntoIterator<Item = Result<T, E>>,
         meter: &Meter,
     ) -> Result<(), ReplayFailure<E>> {
+        self.validate_pinned_lasso_inner::<false, _, _>(query, constants, start, steps, meter)
+            .map(drop)
+    }
+
+    /// Validate normally and retain bounded, exact observations of loop fairness.
+    /// The same work is charged as in [Self::validate_pinned_lasso].
+    pub fn observe_pinned_lasso<T: Borrow<TemporalStep>, E>(
+        &self,
+        query: &TemporalQuery,
+        constants: &[Value],
+        start: LassoStart<'_>,
+        steps: impl IntoIterator<Item = Result<T, E>>,
+        meter: &Meter,
+    ) -> Result<ReplayFairness, ReplayFailure<E>> {
+        self.validate_pinned_lasso_inner::<true, _, _>(query, constants, start, steps, meter)
+    }
+
+    fn validate_pinned_lasso_inner<const EXPLAIN: bool, T: Borrow<TemporalStep>, E>(
+        &self,
+        query: &TemporalQuery,
+        constants: &[Value],
+        start: LassoStart<'_>,
+        steps: impl IntoIterator<Item = Result<T, E>>,
+        meter: &Meter,
+    ) -> Result<ReplayFairness, ReplayFailure<E>> {
         self.static_part
             .validate_pin(constants, meter)
             .map_err(|error| {
@@ -30,7 +125,7 @@ impl CheckedTemplate {
                 }
             })?;
         self.bind(constants)
-            .validate_lasso(query, start, steps, meter)
+            .validate_lasso::<EXPLAIN, _, _>(query, start, steps, meter)
     }
 }
 
@@ -48,13 +143,13 @@ struct LoopSuccessors {
 }
 
 impl Bound<'_> {
-    fn validate_lasso<T: Borrow<TemporalStep>, E>(
+    fn validate_lasso<const EXPLAIN: bool, T: Borrow<TemporalStep>, E>(
         &self,
         query: &TemporalQuery,
         start: LassoStart<'_>,
         steps: impl IntoIterator<Item = Result<T, E>>,
         meter: &Meter,
-    ) -> Result<(), ReplayFailure<E>> {
+    ) -> Result<ReplayFairness, ReplayFailure<E>> {
         self.template
             .check_temporal_metered(query, Some(meter))
             .map_err(|error| {
@@ -81,6 +176,11 @@ impl Bound<'_> {
             .ground_fairness(query, meter)
             .map_err(ReplayError::from)?;
         let lookup = FairLookup::build(&fairness, meter).map_err(ReplayError::from)?;
+        let mut explanation = if EXPLAIN {
+            ReplayFairness::new(start.loop_start, &fairness)
+        } else {
+            ReplayFairness::default()
+        };
         let mut observations = vec![
             Observation {
                 enabled_somewhere: false,
@@ -127,6 +227,9 @@ impl Bound<'_> {
             if !valid {
                 return Err(ReplayError::BadEdge(ordinal).into());
             }
+            if EXPLAIN && ordinal >= start.loop_start {
+                explanation.loop_positions = ordinal - start.loop_start + 1;
+            }
             if ordinal >= start.loop_start && !observations.is_empty() {
                 if !loop_cache.contains_key(source) {
                     let successors = self
@@ -142,7 +245,11 @@ impl Bound<'_> {
                     observed.enabled_somewhere |= enabled;
                     observed.enabled_everywhere &= enabled;
                     // A pair can satisfy several actions regardless of its label.
-                    observed.occurs |= occurred.is_some_and(|rules| rules.contains(&rule));
+                    let satisfies = occurred.is_some_and(|rules| rules.contains(&rule));
+                    observed.occurs |= satisfies;
+                    if EXPLAIN {
+                        explanation.record(rule, enabled, satisfies);
+                    }
                 }
             }
             previous = Some(step);
@@ -164,7 +271,7 @@ impl Bound<'_> {
                 return Err(ReplayError::BadLasso.into());
             }
         }
-        Ok(())
+        Ok(explanation)
     }
 
     fn loop_successors(
