@@ -1,7 +1,8 @@
-name: Private Workbench safety orbit study
+name: Private Workbench Two-Phase Commit profiles
 on:
   push:
-    branches: [main, validation/w18b-qualified]
+    # Cover every ordinary CI push and keep profiling on new validation refs.
+    branches: [main, 'validation/**']
 permissions:
   contents: read
 jobs:
