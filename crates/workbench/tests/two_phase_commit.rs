@@ -3,6 +3,8 @@
 mod oracle;
 use model_workbench::{Outcome, check, encode_trace, prepare, replay};
 use oracle::{Edge, edge};
+use proptest::prelude::*;
+use std::collections::{BTreeMap, btree_map::Entry};
 const MODEL: &str = include_str!("../../../examples/two-phase-commit/two_phase_commit.model");
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -88,6 +90,157 @@ fn decode(state: &model_workbench::State, rms: &[&str]) -> Transaction {
 fn violates(s: &Transaction) -> bool {
     s.rms.contains(&2) && s.rms.contains(&3)
 }
+type Participant = (u8, bool, bool);
+
+fn row(state: &Transaction, r: usize) -> Participant {
+    let bit = 1 << r;
+    (
+        state.rms[r],
+        state.sent & bit != 0,
+        state.received & bit != 0,
+    )
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Orbit {
+    rows: Vec<Participant>,
+    tm: u8,
+    commit: bool,
+    abort: bool,
+}
+
+fn key(state: &Transaction) -> Orbit {
+    let mut rows: Vec<_> = (0..state.rms.len()).map(|r| row(state, r)).collect();
+    rows.sort_unstable();
+    Orbit {
+        rows,
+        tm: state.tm,
+        commit: state.commit,
+        abort: state.abort,
+    }
+}
+
+fn shadow<S: Ord, K: Clone + Ord, A: Ord>(
+    states: &BTreeMap<S, usize>,
+    key: impl Fn(&S) -> K,
+    successors: impl Fn(&S) -> Vec<Edge<S>>,
+    argument: impl Fn(&S, u8) -> A,
+    violates: impl Fn(&S) -> bool,
+) -> (usize, u64, Option<usize>) {
+    let mut classes = BTreeMap::new();
+    let mut named_edges = 0;
+    for (state, depth) in states {
+        let mut outgoing = successors(state)
+            .into_iter()
+            .map(|edge| {
+                assert!(states.contains_key(&edge.target));
+                let arguments: Vec<_> = edge
+                    .arguments
+                    .into_iter()
+                    .map(|index| argument(state, index))
+                    .collect();
+                (edge.action, arguments, key(&edge.target))
+            })
+            .collect::<Vec<_>>();
+        // Preserve multiplicity, including named self-loops. Anonymous
+        // arguments denote the participant's whole source row.
+        outgoing.sort_unstable();
+        named_edges += u64::try_from(outgoing.len()).unwrap();
+        let bad = violates(state);
+        match classes.entry(key(state)) {
+            Entry::Vacant(entry) => {
+                entry.insert((*depth, bad, outgoing));
+            }
+            Entry::Occupied(mut entry) => {
+                let (first, member_bad, expected) = entry.get_mut();
+                assert_eq!(bad, *member_bad);
+                assert!(
+                    &outgoing == expected,
+                    "orbit changes the named outgoing multiset"
+                );
+                *first = (*first).min(*depth);
+            }
+        }
+    }
+    let shortest = classes
+        .values()
+        .filter(|(_, bad, _)| *bad)
+        .map(|(depth, _, _)| *depth)
+        .min();
+    (classes.len(), named_edges, shortest)
+}
+
+fn matches_permutation(left: &Transaction, right: &Transaction) -> bool {
+    fn visit(left: &Transaction, right: &Transaction, at: usize, taken: u8) -> bool {
+        at == left.rms.len()
+            || (0..right.rms.len()).any(|target| {
+                let bit = 1 << target;
+                taken & bit == 0
+                    && left.rms[at] == right.rms[target]
+                    && ((left.sent >> at) & 1) == ((right.sent >> target) & 1)
+                    && ((left.received >> at) & 1) == ((right.received >> target) & 1)
+                    && visit(left, right, at + 1, taken | bit)
+            })
+    }
+    left.rms.len() == right.rms.len()
+        && left.tm == right.tm
+        && left.commit == right.commit
+        && left.abort == right.abort
+        && visit(left, right, 0, 0)
+}
+
+fn permute(state: &Transaction, order: &[usize]) -> Transaction {
+    let mut next = initial(order.len());
+    next.tm = state.tm;
+    next.commit = state.commit;
+    next.abort = state.abort;
+    for (at, &from) in order.iter().enumerate() {
+        let (status, sent, received) = row(state, from);
+        next.rms[at] = status;
+        next.sent |= u8::from(sent) << at;
+        next.received |= u8::from(received) << at;
+    }
+    next
+}
+
+proptest! {
+    #[test]
+    fn joint_row_keys_match_brute_force_bijections(
+        left in prop::collection::vec(0u8..4, 2..=4),
+        right in prop::collection::vec(0u8..4, 2..=4),
+        bits in any::<[u8; 6]>(),
+        ranking in any::<[u8; 4]>(),
+        flags in any::<[bool; 4]>(),
+    ) {
+        let a = Transaction { rms: left, tm: bits[0] % 3, sent: bits[2], received: bits[3], commit: flags[0], abort: flags[1] };
+        let b = Transaction { rms: right, tm: bits[1] % 3, sent: bits[4], received: bits[5], commit: flags[2], abort: flags[3] };
+        let mut order: Vec<_> = (0..a.rms.len()).collect();
+        order.sort_by_key(|&i| (ranking[i], i));
+        let permuted = permute(&a, &order);
+        prop_assert!(matches_permutation(&a, &permuted));
+        prop_assert_eq!(key(&a), key(&permuted));
+        prop_assert_eq!(key(&a) == key(&b), matches_permutation(&a, &b));
+    }
+}
+
+#[test]
+fn equal_column_counts_do_not_merge_different_joint_rows_or_globals() {
+    let state = Transaction {
+        rms: vec![0, 1],
+        tm: 0,
+        sent: 1,
+        received: 1,
+        commit: false,
+        abort: false,
+    };
+    let mut changed = state.clone();
+    changed.sent = 2;
+    assert_ne!(key(&state), key(&changed));
+    changed.sent = 1;
+    changed.commit = true;
+    assert_ne!(key(&state), key(&changed));
+}
+
 fn exercise(n: usize, limit: Option<u64>) {
     let source = MODEL.replace("exactly 2", &format!("exactly {n}"));
     let names: Vec<_> = (0..n).map(|r| format!("@RM#{r}")).collect();
@@ -101,12 +254,27 @@ fn exercise(n: usize, limit: Option<u64>) {
             (report.stats.states, report.stats.named_edges),
             (states.len() as u64, edges)
         );
+        let (orbits, named, shortest) = shadow(
+            &states,
+            key,
+            |s| successors(s, broken),
+            |s, r| row(s, usize::from(r)),
+            violates,
+        );
+        assert_eq!(named, edges);
+        match (n, broken) {
+            (2, false) => assert_eq!((states.len(), orbits), (56, 34)),
+            (4, false) => assert_eq!((states.len(), orbits), (1_568, 166)),
+            (4, true) => assert_eq!((states.len(), orbits, shortest), (2_673, 267, Some(11))),
+            _ => {}
+        }
         let report = check(&doc, scenario, "Consistent", limit).unwrap();
         let first = states
             .iter()
             .filter(|(s, _)| violates(s))
             .map(|(_, d)| *d)
             .min();
+        assert_eq!(shortest, first);
         if let Some(distance) = first {
             assert_eq!(report.outcome, Outcome::Violation);
             let witness = report.witness.as_ref().unwrap();
@@ -135,7 +303,7 @@ fn exercise(n: usize, limit: Option<u64>) {
             (report.stats.states, report.stats.named_edges)
         );
         eprintln!(
-            "2pc participants={n} {scenario} states={} edges={edges} shortest_failure={first:?}",
+            "2pc participants={n} {scenario} states={} orbits={orbits} edges={edges} shortest_failure={first:?}",
             states.len()
         );
     }
@@ -173,4 +341,117 @@ fn successful_commit_is_reachable_and_replays() {
             .witness,
         *witness
     );
+}
+
+#[test]
+fn fair_lock_names_preserve_labels_and_anonymous_rows_form_orbits() {
+    const LOCK: &str = include_str!("../../../examples/fair-lock/fair_lock.model");
+    let successors = |state: &[u8; 2]| {
+        let mut outgoing = Vec::new();
+        for client in 0..state.len() {
+            let (action, phase) = match state[client] {
+                0 => ("request", 1),
+                1 if !state.contains(&2) => ("acquire", 2),
+                2 => ("release", 0),
+                _ => continue,
+            };
+            let mut target = *state;
+            target[client] = phase;
+            outgoing.push(edge(action, &[u8::try_from(client).unwrap()], target));
+        }
+        outgoing
+    };
+    let (states, edges) = oracle::graph([0; 2], successors);
+    assert_eq!((states.len(), edges), (8, 14));
+    for anonymous in [false, true] {
+        let source = if anonymous {
+            LOCK.replace("{alice, bob}", "exactly 2")
+        } else {
+            LOCK.to_owned()
+        };
+        let report = check(&prepare(&source).unwrap(), "Weak", "MutualExclusion", None).unwrap();
+        assert_eq!(report.outcome, Outcome::Holds);
+        assert_eq!((report.stats.states, report.stats.named_edges), (8, 14));
+        let (classes, named, shortest) = shadow(
+            &states,
+            |state| {
+                let mut result = *state;
+                if anonymous {
+                    result.sort_unstable();
+                }
+                result
+            },
+            successors,
+            |state, index| {
+                if anonymous {
+                    state[usize::from(index)]
+                } else {
+                    index
+                }
+            },
+            |state| *state == [2, 2],
+        );
+        assert_eq!(
+            (classes, named, shortest),
+            (if anonymous { 5 } else { 8 }, 14, None)
+        );
+    }
+}
+
+#[test]
+#[ignore = "private W18 participant orbit profile"]
+fn six_participant_shadow_profile() {
+    let mode = std::env::var("WORKBENCH_W18_MODE").unwrap();
+    let budget = 50_000_000;
+    let mut work = None;
+    let mut orbits = None;
+    let (states, edges, outcome) = if mode == "engine" {
+        let source = MODEL.replace("exactly 2", "exactly 6");
+        let report = check(
+            &prepare(&source).unwrap(),
+            "Safe",
+            "Consistent",
+            Some(budget),
+        )
+        .unwrap();
+        assert!(report.stats.work <= budget);
+        work = Some(report.stats.work);
+        match report.outcome {
+            Outcome::Holds => {
+                assert_eq!(report.stats.states, 50_816);
+                (report.stats.states, report.stats.named_edges, "holds")
+            }
+            Outcome::Cutoff => (report.stats.states, report.stats.named_edges, "cutoff"),
+            unexpected => panic!("unexpected Safe result: {unexpected:?}"),
+        }
+    } else {
+        let (labeled, edges) = oracle::graph(initial(6), |state| successors(state, false));
+        assert_eq!(labeled.len(), 50_816);
+        if mode == "shadow" {
+            let (count, named, shortest) = shadow(
+                &labeled,
+                key,
+                |s| successors(s, false),
+                |s, r| row(s, usize::from(r)),
+                violates,
+            );
+            assert_eq!((count, named, shortest), (553, edges, None));
+            orbits = Some(count);
+        } else {
+            assert_eq!(mode, "oracle");
+            assert!(!labeled.keys().any(violates));
+        }
+        (labeled.len() as u64, edges, "holds")
+    };
+    let receipt = serde_json::json!({
+        "mode": mode,
+        "participants": 6,
+        "work_cap": (mode == "engine").then_some(budget),
+        "work": work,
+        "states": states,
+        "named_edges": edges,
+        "orbits": orbits,
+        "outcome": outcome,
+    });
+    println!("W18_SHADOW {receipt}");
 }

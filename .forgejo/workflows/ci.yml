@@ -2,7 +2,7 @@ name: Workbench CI
 
 on:
   push:
-    branches: [main, validation/clean-main-ci]
+    branches: [main, validation/clean-main-ci, validation/w18a-landed]
 
 permissions:
   contents: read

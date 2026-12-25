@@ -1,0 +1,60 @@
+name: Private Workbench symmetry shadow
+on:
+  push:
+    branches: [validation/w18a-landed]
+permissions:
+  contents: read
+jobs:
+  shadow:
+    if: github.repository == 'asim/model-workbench-clean' && github.event.repository.private == true && github.event.repository.fork == false
+    runs-on: [self-hosted, linux, arm64, ec2-spot, docker]
+    timeout-minutes: 30
+    env:
+      MISE_NO_HOOKS: "1"
+      MISE_AUTO_INSTALL: "false"
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact source and install pinned Mise
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash scripts/forgejo/install-mise.sh
+      - name: Install locked Rust
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise install --locked rust
+      - name: Fetch locked dependencies
+        env:
+          CARGO_GIT_READ_TOKEN: ${{ secrets.CARGO_GIT_READ_TOKEN }}
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise exec -- bash scripts/forgejo/fetch-dependencies.sh
+      - name: Validate the labeled and shadow oracles
+        id: evidence
+        env:
+          CARGO_NET_OFFLINE: "true"
+          CARGO_PROFILE_RELEASE_DEBUG: "1"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          test "$(uname -m)" = aarch64
+          mise exec -- cargo test --locked --offline --release -p model-workbench --test two_phase_commit -- --nocapture
+          binary=$(mise exec -- cargo test --locked --offline --release -p model-workbench --test two_phase_commit --no-run --message-format=json |
+            jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "two_phase_commit" and .profile.test and .executable != null) | .executable] | if length == 1 then .[0] else error("ambiguous test binary") end')
+          binary=$(realpath "$binary")
+          digest=$(sha256sum "$binary" | cut -d ' ' -f1)
+          printf 'WORKBENCH_W18_SHADOW_BUILD sha=%s run=%s attempt=%s binary_sha256=%s\n' \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$digest"
+          out=$(mktemp -d "$RUNNER_TEMP/workbench-w18-shadow.XXXXXXXX")
+          /usr/bin/python3 -I scripts/forgejo/workbench-orbit-shadow.py "$binary" "$out"
+          (cd "$out" && sha256sum -- ./* > SHA256SUMS)
+          test "$(du -sk "$out" | cut -f1)" -le 65536
+          git diff --exit-code HEAD -- Cargo.lock
+          printf 'directory=%s/\n' "$out" >> "$GITHUB_OUTPUT"
+      - name: Retain shadow measurements
+        uses: actions/upload-artifact@v3
+        with:
+          name: workbench-w18-shadow-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.evidence.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
