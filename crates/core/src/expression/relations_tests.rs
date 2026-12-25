@@ -17,7 +17,7 @@ fn execute(
     let meter = Meter::new(limit);
     let mut cx = Context {
         constants,
-        current: &[],
+        current: crate::expression::Current::Slice(&[]),
         next: &[],
         bindings: vec![],
         scope: Default::default(),

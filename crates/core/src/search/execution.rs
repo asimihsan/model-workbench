@@ -41,7 +41,7 @@ impl Plans {
         let mut analysis = Analysis::new();
         let mut cx = Context {
             constants,
-            current: variables,
+            current: crate::expression::Current::Slice(variables),
             next: variables,
             bindings: vec![],
             scope: Default::default(),

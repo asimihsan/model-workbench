@@ -124,7 +124,7 @@ impl TypeMetadata {
         }
         let mut cx = Context {
             constants: types.constants,
-            current: types.current,
+            current: crate::expression::Current::Slice(types.current),
             next: types.next,
             bindings: types.bindings.to_vec(),
             scope: Default::default(),

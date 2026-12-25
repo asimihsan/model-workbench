@@ -169,7 +169,7 @@ impl CheckedTemplate {
         let typing = StaticTypeBudget::new();
         let mut context = Context {
             constants: &self.static_part.sorts,
-            current: &self.variables,
+            current: crate::expression::Current::Slice(&self.variables),
             next: &[],
             bindings: vec![],
             scope: self.scope.clone(),
@@ -187,7 +187,7 @@ impl CheckedTemplate {
             require(response.trigger.sort(&mut context)?, &Sort::Bool)?;
             require(response.response.sort(&mut context)?, &Sort::Bool)?;
         }
-        context.current = &[];
+        context.current = crate::expression::Current::Slice(&[]);
         for fairness in &query.fairness {
             axis_widths(&fairness.binders)?;
             for sort in &fairness.binders {

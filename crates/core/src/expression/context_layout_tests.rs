@@ -15,7 +15,7 @@ fn candidate_frame_is_indirect_and_production_none_builder_preserves_values() {
         let storage = StorageContext::new(mode);
         let cx = Context {
             constants: &[],
-            current: &[],
+            current: crate::expression::Current::Slice(&[]),
             next: &[],
             bindings: vec![Value::Bool(true)],
             scope: Default::default(),
@@ -36,7 +36,7 @@ fn candidate_frame_is_indirect_and_production_none_builder_preserves_values() {
     let candidate = StorageContext::candidate(StorageMode::Auto);
     let cx = Context {
         constants: &[],
-        current: &[],
+        current: crate::expression::Current::Slice(&[]),
         next: &[],
         bindings: Vec::<Value>::new(),
         scope: Default::default(),

@@ -25,7 +25,7 @@ fn evaluate_in(
     let meter = Meter::new(limit);
     let mut cx = Context {
         constants: &[],
-        current: &[],
+        current: crate::expression::Current::Slice(&[]),
         next: &[],
         bindings: vec![],
         scope: Default::default(),
@@ -157,7 +157,7 @@ fn decoding_and_optional_preparation_exhaustion_preserve_every_logical_charge() 
     let meter = Meter::new(None);
     let mut cx = Context {
         constants: &[],
-        current: &[],
+        current: crate::expression::Current::Slice(&[]),
         next: &[],
         bindings: vec![],
         scope: Default::default(),
@@ -189,7 +189,7 @@ fn shared_call_body_is_specialized_by_complete_declared_argument_frame() {
         let meter = Meter::new(None);
         let mut cx = Context {
             constants: &[],
-            current: &[],
+            current: crate::expression::Current::Slice(&[]),
             next: &[],
             bindings: vec![],
             scope: Default::default(),
@@ -242,7 +242,7 @@ proptest::proptest! {
                     let constants = [input.clone()];
                     let sorts = [sort.clone()];
                     let mut cx = Context {
-                        constants: &constants, current: &[], next: &[], bindings: vec![], scope: Default::default(),
+                        constants: &constants, current: crate::expression::Current::Slice(&[]), next: &[], bindings: vec![], scope: Default::default(),
                         meter: Some(&meter), typing: None, storage: Some(&storage),
                         runtime: storage.runtime_types(&sorts, &[], &[]),
                     };
@@ -282,7 +282,7 @@ fn production_has_no_runtime_type_framework_and_candidate_shares_borrowed_frames
     let ground = [Sort::Bool];
     let mut cx = Context {
         constants: &constants,
-        current: &[],
+        current: crate::expression::Current::Slice(&[]),
         next: &[],
         bindings: vec![Value::Bool(false)],
         scope: Default::default(),
@@ -326,7 +326,7 @@ fn production_set_construction_does_not_prepare_result_sort_metadata() {
     let expression = Expr::MakeSet(Sort::Bool, vec![literal(true)]);
     let mut cx = Context {
         constants: &[],
-        current: &[],
+        current: crate::expression::Current::Slice(&[]),
         next: &[],
         bindings: vec![],
         scope: Default::default(),
@@ -445,7 +445,7 @@ fn already_generic_map_updates_have_explicit_production_fallback() {
         let meter = Meter::new(limit);
         let mut cx = Context {
             constants: &constants,
-            current: &[],
+            current: crate::expression::Current::Slice(&[]),
             next: &[],
             bindings: vec![],
             scope: Default::default(),

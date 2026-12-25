@@ -20,6 +20,26 @@ impl Suffix {
         bindings: &[Value],
         observe: impl FnOnce(bool, usize),
     ) -> Result<Self, Diagnostic> {
+        Self::build_with_view(
+            bound,
+            run,
+            graph,
+            response,
+            bindings,
+            |index| run.states.view(index),
+            observe,
+        )
+    }
+
+    fn build_with_view<'a>(
+        bound: &Bound<'_>,
+        run: &Run<'_>,
+        graph: &Graph,
+        response: &Response,
+        bindings: &[Value],
+        view: impl Fn(usize) -> crate::expression::Current<'a, Value>,
+        observe: impl FnOnce(bool, usize),
+    ) -> Result<Self, Diagnostic> {
         #[cfg(feature = "instrumentation")]
         let _phase = crate::observe::span(crate::observe::Phase::TemporalSuffix);
         let meter = run.meter;
@@ -29,12 +49,11 @@ impl Suffix {
         // trigger or a destination on a suffix whose response is still unmet.
         let mut q_free = vec![None; run.states.len()];
         let mut queue = VecDeque::new();
-        let mut cursor = run.states.cursor();
         let mut triggered = false;
         for (ordinal, cached) in q_free.iter_mut().enumerate() {
             meter.charge()?;
             let mut context = bound
-                .context(cursor.move_to(ordinal), &[], bindings, Some(meter))
+                .context_with_current(view(ordinal), &[], bindings, Some(meter))
                 .with_binding_sorts(&response.binders);
             parents.push(None);
             if response.trigger.predicate(&mut context)? {
@@ -55,9 +74,13 @@ impl Suffix {
                 let lacks_response = match q_free[edge.target.index()] {
                     Some(cached) => cached,
                     None => {
-                        let state = cursor.move_to(edge.target.index());
                         let mut context = bound
-                            .context(state, &[], bindings, Some(meter))
+                            .context_with_current(
+                                view(edge.target.index()),
+                                &[],
+                                bindings,
+                                Some(meter),
+                            )
                             .with_binding_sorts(&response.binders);
                         let value = !response.response.predicate(&mut context)?;
                         q_free[edge.target.index()] = Some(value);
@@ -224,3 +247,6 @@ impl Paths {
         Ok(Self { from_root, to_root })
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -115,7 +115,7 @@ impl StaticTemplate {
         );
         let mut context = Context {
             constants: &sorts,
-            current: &[],
+            current: crate::expression::Current::Slice(&[]),
             next: &[],
             bindings: vec![],
             scope,
@@ -202,7 +202,7 @@ impl CheckedStaticTemplate {
         let typing = StaticTypeBudget::new();
         let mut context = Context {
             constants: &self.sorts,
-            current: &[],
+            current: crate::expression::Current::Slice(&[]),
             next: &[],
             bindings: vec![],
             scope: self.scope.clone(),
@@ -222,7 +222,7 @@ impl CheckedStaticTemplate {
     ) -> Context<'a, Value> {
         Context {
             constants,
-            current: &[],
+            current: crate::expression::Current::Slice(&[]),
             next: &[],
             bindings: vec![],
             scope: BTreeMap::new(),
