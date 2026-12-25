@@ -133,3 +133,18 @@ jobs:
           path: ${{ steps.profile.outputs.receipt_path || steps.checkout_failure.outputs.receipt_path }}
           if-no-files-found: error
           retention-days: 14
+      - name: Profile visited states in safety and temporal checks
+        if: always() && matrix.lane == 'profile' && steps.checkout.outcome == 'success'
+        id: visited_profile
+        timeout-minutes: 20
+        env:
+          P05_PREPARATION_STATUS: ${{ steps.fetch.outcome }}
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN bash profile-ci/run.sh visited-state
+      - name: Upload the visited-state profile
+        if: always() && matrix.lane == 'profile' && steps.visited_profile.outputs.receipt_path != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: p05-workbench-visited-state-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.visited_profile.outputs.receipt_path }}
+          if-no-files-found: error
+          retention-days: 14

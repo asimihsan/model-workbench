@@ -8,6 +8,19 @@ export CARGO_TARGET_DIR="$PWD/target"
 export CARGO_NET_OFFLINE=true
 export CARGO_PROFILE_RELEASE_DEBUG=1
 
+profile="${1:-rollback}"
+case "$profile" in
+  rollback)
+    example=profile_rollback
+    marker=P05_BUILD_IDENTITY
+    ;;
+  visited-state)
+    example=profile_visited_states
+    marker=P05_VISITED_BUILD_IDENTITY
+    ;;
+  *) exit 2 ;;
+esac
+
 source_sha=$(git rev-parse HEAD)
 [[ "$WORKBENCH_CI_REPOSITORY_ID" =~ ^[1-9][0-9]{0,19}$ ]]
 test "$source_sha" = "$GITHUB_SHA"
@@ -17,7 +30,7 @@ test "$source_sha" = "$GITHUB_SHA"
 mkdir -p target/p05-common
 staging_dir=$(mktemp -d target/p05-common/attempt.XXXXXXXX)
 receipt_dir="$staging_dir/receipt"
-receipt_args=(--repo-id "$WORKBENCH_CI_REPOSITORY_ID" --source "$source_sha" --workflow "$GITHUB_SHA"
+receipt_args=(--profile "$profile" --repo-id "$WORKBENCH_CI_REPOSITORY_ID" --source "$source_sha" --workflow "$GITHUB_SHA"
   --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT")
 on_exit() {
   local status=$?
@@ -45,10 +58,10 @@ test "$(mise exec -- rustc -vV | sed -n 's/^host: //p')" = aarch64-unknown-linux
 test "$(mise exec -- rustc --version | cut -d ' ' -f1,2)" = 'rustc 1.100.1'
 
 (cd profile-ci && python3 -E -s -B -m unittest -v test_profile)
-mise exec -- cargo build --locked --offline --release -p model-workbench --example profile_rollback
-binary="$CARGO_TARGET_DIR/release/examples/profile_rollback"
+mise exec -- cargo build --locked --offline --release -p model-workbench --example "$example"
+binary="$CARGO_TARGET_DIR/release/examples/$example"
 binary_sha=$(sha256sum "$binary" | cut -d ' ' -f1)
-printf 'P05_BUILD_IDENTITY repo=%s run=%s attempt=%s source=%s workflow=%s binary_sha256=%s\n' \
-  "$WORKBENCH_CI_REPOSITORY_ID" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$source_sha" "$GITHUB_SHA" "$binary_sha"
+printf '%s repo=%s run=%s attempt=%s source=%s workflow=%s binary_sha256=%s\n' \
+  "$marker" "$WORKBENCH_CI_REPOSITORY_ID" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$source_sha" "$GITHUB_SHA" "$binary_sha"
 python3 -E -s -B profile-ci/collect_profile.py "${receipt_args[@]}" --out "$receipt_dir" --binary "$binary" --binary-sha "$binary_sha"
 git diff --exit-code HEAD -- Cargo.lock

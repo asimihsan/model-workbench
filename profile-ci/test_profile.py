@@ -33,6 +33,14 @@ HEAP = {
 
 
 class ProfileTest(unittest.TestCase):
+    def test_named_workload_specs_remain_distinct(self):
+        visited = load_spec("visited-state")
+        self.assertEqual(visited["binary_name"], "profile_visited_states")
+        self.assertEqual(visited["required_label"], "visited-state-checks")
+        self.assertNotEqual(workload(visited), workload(SPEC))
+        with self.assertRaises(Rejected):
+            load_spec("../workload")
+
     def test_heap_scope_and_aggregation(self):
         self.assertEqual(
             heap_counts(json.dumps(HEAP).encode(), BINARY, 31),
