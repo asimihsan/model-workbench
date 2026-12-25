@@ -76,11 +76,60 @@ jobs:
         env:
           P05_PREPARATION_STATUS: ${{ steps.fetch.outcome }}
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN bash profile-ci/run.sh
+      - name: Record a checkout failure before profiling
+        if: always() && matrix.lane == 'profile' && steps.checkout.outcome == 'failure'
+        id: checkout_failure
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          receipt_dir=$(mktemp -d "$RUNNER_TEMP/workbench-profile-checkout.XXXXXX")
+          /usr/bin/python3 -I - "$receipt_dir" <<'PYTHON'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import sys
+
+          identity = {
+              "repository_id": os.environ["WORKBENCH_CI_REPOSITORY_ID"],
+              "source_sha": os.environ["GITHUB_SHA"],
+              "workflow_sha": os.environ["GITHUB_SHA"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+          }
+          if identity["repository_id"] != "50" or not (
+              re.fullmatch(r"[0-9a-f]{40}", identity["source_sha"])
+              and all(re.fullmatch(r"[1-9][0-9]{0,19}", identity[key])
+                      for key in ("run_id", "attempt"))
+          ):
+              raise SystemExit("profile receipt identity mismatch")
+          receipt = {
+              "schema": "p05-native-unprivileged-v1",
+              "identity": identity,
+              "build": {
+                  "compiler": "rustc 1.100.1",
+                  "target": "aarch64-unknown-linux-gnu",
+                  "profile": "release",
+              },
+              "status": "failed",
+              "failure": "checkout-failed",
+          }
+          directory = Path(sys.argv[1])
+          body = (json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\n").encode()
+          (directory / "receipt.json").write_bytes(body)
+          (directory / "SHA256SUMS").write_text(
+              f"{hashlib.sha256(body).hexdigest()}  receipt.json\n", encoding="ascii"
+          )
+          PYTHON
+          printf 'receipt_path=%s/\n' "$receipt_dir" >> "$GITHUB_OUTPUT"
       - name: Upload the exact attempt receipt
-        if: always() && matrix.lane == 'profile' && steps.profile.outputs.receipt_path != ''
+        if: >-
+          always() && matrix.lane == 'profile' &&
+          (steps.profile.outputs.receipt_path != '' || steps.checkout_failure.outputs.receipt_path != '')
         uses: actions/upload-artifact@v3
         with:
           name: p05-workbench-common-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ steps.profile.outputs.receipt_path }}
+          path: ${{ steps.profile.outputs.receipt_path || steps.checkout_failure.outputs.receipt_path }}
           if-no-files-found: error
           retention-days: 14
