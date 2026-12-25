@@ -95,6 +95,28 @@ inspecting its grounded obligations. Labels must be unique across a scenario and
 its ancestors. Two unrelated scenarios can reuse a label. The checker applies
 the same fairness rule with or without the label.
 
+### Try one fairness relaxation at a time
+
+With a labeled temporal scenario, run the baseline and try each assumption
+change independently.
+
+```sh
+model-workbench fairness model.model --scenario Baseline \
+  --property Progress --relax --trace-dir evidence
+```
+
+The checker tries weakening and dropping each labeled strong assumption.
+It tries dropping each labeled weak assumption. The report counts unlabeled
+assumptions that it left untested. With no labels, it runs only the baseline.
+A shared work limit covers checking and replay. The report shows which
+checks were left unstarted. The result for one change doesn't establish the
+result for combinations.
+
+Replay a saved counterexample against its paired model, such as
+`model-workbench replay evidence/01.model evidence/01.trace.json`.
+The derived source keeps the original query and expectation.
+The relaxation report uses the verdict of the derived check.
+
 ## Record the result each query should reach
 
 Write the expected verdict after each query so the model doubles as a regression suite:

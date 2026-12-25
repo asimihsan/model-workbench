@@ -9,6 +9,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
      model-workbench compare-runs BEFORE AFTER\n\
      model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N]\n\
+     model-workbench fairness MODEL --property P --scenario S --relax\n\
      model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1]\n\
        Setting coordinates define the caller's order among listed scenarios.\n\
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
@@ -336,6 +337,7 @@ fn parse_fairness(
     let mut property = None;
     let mut scenarios = Vec::new();
     let mut settings = Vec::new();
+    let mut relax = false;
     let mut instance = None;
     let mut trace_dir = None;
     let mut work_limit = None;
@@ -345,6 +347,7 @@ fn parse_fairness(
             Some("--property") if property.is_none() => {
                 property = Some(text(&mut args, "--property")?);
             }
+            Some("--relax") if !relax => relax = true,
             Some("--scenario") => {
                 if !settings.is_empty() {
                     return Err(input("--scenario and --setting are mutually exclusive"));
@@ -380,6 +383,12 @@ fn parse_fairness(
             _ => return Err(input(format!("unexpected or repeated argument {flag:?}"))),
         }
     }
+    if relax && reuse_graph {
+        return Err(input("--relax and --reuse-graph are mutually exclusive"));
+    }
+    if relax && (scenarios.len() != 1 || !settings.is_empty()) {
+        return Err(input("--relax requires exactly one --scenario"));
+    }
     if scenarios.is_empty() && settings.is_empty() {
         return Err(input(
             "fairness requires at least one --scenario or --setting",
@@ -388,7 +397,9 @@ fn parse_fairness(
     Ok(Request {
         model,
         property: property.ok_or_else(|| input("missing --property"))?,
-        scope: if settings.is_empty() {
+        scope: if relax {
+            Scope::Relaxation(scenarios.pop().expect("validated single scenario"))
+        } else if settings.is_empty() {
             Scope::Scenarios(scenarios)
         } else {
             Scope::Settings(settings)

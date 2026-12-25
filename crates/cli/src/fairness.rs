@@ -1,5 +1,7 @@
 //! Report exact results for selected, source-bound fairness settings.
 
+mod relaxation;
+
 use std::{io::Write, path::PathBuf};
 
 use model_workbench::{
@@ -24,6 +26,7 @@ pub(crate) struct Request {
 pub(crate) enum Scope {
     Scenarios(Vec<String>),
     Settings(Vec<Setting>),
+    Relaxation(String),
 }
 
 pub(crate) struct Setting {
@@ -102,6 +105,9 @@ impl SettingSummary<'_> {
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
+    if let Scope::Relaxation(scenario) = &request.scope {
+        return relaxation::run(out, &request, scenario);
+    }
     let document = files::source(&request.model)?;
     let instance = request
         .instance
@@ -126,6 +132,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             };
             (comparison, None)
         }
+        Scope::Relaxation(_) => unreachable!("handled before comparison"),
         Scope::Settings(settings) => {
             let points: Vec<_> = settings
                 .iter()
