@@ -376,6 +376,7 @@ impl<'a> Declarations<'a> {
                             sources.push(AssumptionSource {
                                 scenario: scenario_name(scenario),
                                 label,
+                                body,
                                 span: directive.span().expect("assume directive has source"),
                             });
                         }

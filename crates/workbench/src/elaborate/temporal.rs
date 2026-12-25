@@ -57,12 +57,7 @@ fn fairness(
     assumption: Node<'_>,
 ) -> Result<core::Fairness, Diagnostic> {
     let (binders, body) = outer_all(assumption, atoms)?;
-    let (callee, arguments) = call_parts(body).ok_or_else(|| {
-        unsupported(
-            body,
-            "assumptions must call weak_fair or strong_fair on an action",
-        )
-    })?;
+    let (callee, arguments) = fairness_call(body)?;
     let kind = match identifier(callee) {
         Some("weak_fair") => core::FairnessKind::Weak,
         Some("strong_fair") => core::FairnessKind::Strong,
@@ -103,6 +98,25 @@ fn fairness(
         binders: sorts(&binders, atoms),
         action: index,
         arguments,
+    })
+}
+
+pub(super) fn strength_token<'a>(
+    assumption: Node<'a>,
+    atoms: &Atoms,
+) -> Result<Node<'a>, Diagnostic> {
+    let (_, body) = outer_all(assumption, atoms)?;
+    let (callee, _) = fairness_call(body)?;
+    identifier_token(callee)
+        .ok_or_else(|| unsupported(callee, "unsupported scenario fairness assumption"))
+}
+
+fn fairness_call(body: Node<'_>) -> Result<(Node<'_>, Vec<Node<'_>>), Diagnostic> {
+    call_parts(body).ok_or_else(|| {
+        unsupported(
+            body,
+            "assumptions must call weak_fair or strong_fair on an action",
+        )
     })
 }
 
@@ -165,10 +179,14 @@ fn call_parts(node: Node<'_>) -> Option<(Node<'_>, Vec<Node<'_>>)> {
 }
 
 fn identifier(node: Node<'_>) -> Option<&str> {
+    identifier_token(node).map(word)
+}
+
+fn identifier_token(node: Node<'_>) -> Option<Node<'_>> {
     let node = unwrap(node);
     match (name(node), kids(node).is_empty(), kids(node).exact()) {
-        ("atom", _, Some([token])) if name(token) == "id" => Some(word(token)),
-        ("id", true, _) => Some(word(node)),
+        ("atom", _, Some([token])) if name(token) == "id" => Some(token),
+        ("id", true, _) => Some(node),
         _ => None,
     }
 }

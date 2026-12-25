@@ -44,7 +44,14 @@ pub(crate) enum SelectedQuery {
 pub(crate) struct AssumptionSource<'a> {
     pub scenario: &'a str,
     pub label: Option<&'a str>,
+    pub body: Node<'a>,
     pub span: std::ops::Range<usize>,
+}
+
+impl AssumptionSource<'_> {
+    pub(crate) fn strength_token(&self, scope: &crate::Scope) -> Result<Node<'_>, Diagnostic> {
+        temporal::strength_token(self.body, scope)
+    }
 }
 
 pub(crate) struct ActionNames {

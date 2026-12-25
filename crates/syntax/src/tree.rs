@@ -51,6 +51,11 @@ pub struct SyntaxTree {
 }
 
 impl SyntaxTree {
+    /// The full input, including leading and trailing trivia.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
     /// The root of this tree.
     pub fn root(&self) -> Node<'_> {
         Node {

@@ -9,6 +9,7 @@ mod elaborate;
 mod expectation;
 mod fairness_assumptions;
 mod fairness_minimality;
+mod fairness_relaxation;
 mod mermaid;
 mod options;
 mod queries;
@@ -41,6 +42,9 @@ pub use fairness_assumptions::{
 pub use fairness_minimality::{
     FAIRNESS_AXIS_LIMIT, FairnessMinimality, FairnessMinimalityReport, FairnessSetting,
     compare_fairness_minimality, compare_fairness_minimality_reusing_graph,
+};
+pub use fairness_relaxation::{
+    DerivedFairnessModel, FairnessRelaxation, derive_fairness_relaxation,
 };
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;
