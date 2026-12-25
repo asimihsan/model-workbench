@@ -14,7 +14,7 @@ use std::ops::ControlFlow;
 
 use constraint_solver_finite_search::{VisitOutcome, visit_assignments};
 
-use super::{Bound, CheckedTemplate, Edge, InstanceStats, Run, State, Stats, tuple};
+use super::{Bound, CheckedTemplate, Edge, GroundAction, InstanceStats, Run, State, Stats, tuple};
 use crate::budget::{Meter, StaticTypeBudget};
 use crate::domain::axis_widths;
 use crate::expression::{Context, require};
@@ -106,12 +106,6 @@ pub struct TemporalReport {
     pub constants: Option<Vec<Value>>,
     pub instances: InstanceStats,
     pub fair_instances: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct GroundAction {
-    action: usize,
-    bindings: Vec<Value>,
 }
 
 impl From<&Edge> for GroundAction {

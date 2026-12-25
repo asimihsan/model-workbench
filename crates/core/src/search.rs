@@ -4,6 +4,7 @@ mod instance;
 mod model;
 mod replay;
 mod seeds;
+mod states;
 mod temporal;
 pub use execution::{ExecutionInfo, ExecutionMode};
 
@@ -18,7 +19,7 @@ pub use temporal::{
 };
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashSet};
 use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -28,6 +29,7 @@ use constraint_solver_finite_search::{VisitOutcome, visit_assignments};
 use crate::budget::{Meter, StaticTypeBudget};
 use crate::expression::{Context, StorageContext, require};
 use crate::{Diagnostic, Expr, Sort, Value};
+use states::{Row, States};
 
 pub type State = Vec<Value>;
 
@@ -146,13 +148,22 @@ pub struct Report {
     pub states: Vec<State>,
 }
 
+/// An action with the values bound to its parameters.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct GroundAction {
+    action: usize,
+    bindings: Vec<Value>,
+}
+
 struct Run<'a> {
     meter: &'a Meter,
     initialized: bool,
     stats: Stats,
-    states: Vec<State>,
-    index: HashMap<State, usize>,
-    parents: Vec<Option<(usize, usize, Vec<Value>)>>,
+    states: States,
+    /// How each state was first reached: the source state and the action taken.
+    parents: Vec<Option<(usize, Rc<GroundAction>)>>,
+    /// Every action taken, held once however many edges it labels.
+    actions: HashSet<Rc<GroundAction>>,
 }
 
 impl<'a> Run<'a> {
@@ -161,40 +172,49 @@ impl<'a> Run<'a> {
             meter,
             initialized: false,
             stats: Stats::default(),
-            states: vec![],
-            index: HashMap::new(),
+            states: States::new(),
             parents: vec![],
+            actions: HashSet::new(),
         }
     }
 
-    fn insert(&mut self, state: State, parent: Option<(usize, usize, Vec<Value>)>) -> usize {
-        use std::collections::hash_map::Entry;
-        match self.index.entry(state.clone()) {
-            Entry::Occupied(entry) => *entry.get(),
-            Entry::Vacant(entry) => {
-                let index = self.states.len();
-                entry.insert(index);
-                self.states.push(state);
-                self.parents.push(parent);
-                index
-            }
+    fn insert(
+        &mut self,
+        row: Row,
+        parent: Option<(usize, Rc<GroundAction>)>,
+    ) -> Result<usize, Diagnostic> {
+        let index = self.states.insert(row)?;
+        // Only a newly added state has no parent entry yet.
+        if index == self.parents.len() {
+            self.parents.push(parent);
         }
+        Ok(index)
+    }
+
+    fn ground(&mut self, action: usize, bindings: Vec<Value>) -> Rc<GroundAction> {
+        let taken = GroundAction { action, bindings };
+        if let Some(shared) = self.actions.get(&taken) {
+            return Rc::clone(shared);
+        }
+        let shared = Rc::new(taken);
+        self.actions.insert(Rc::clone(&shared));
+        shared
     }
 
     fn witness(&self, mut index: usize, actions: &[Action]) -> Witness {
         let mut edges = Vec::new();
-        while let Some((source, action, bindings)) = &self.parents[index] {
+        while let Some((source, taken)) = &self.parents[index] {
             edges.push(Edge {
-                action: *action,
-                name: Arc::clone(&actions[*action].name),
-                bindings: bindings.clone(),
-                target: self.states[index].clone(),
+                action: taken.action,
+                name: Arc::clone(&actions[taken.action].name),
+                bindings: taken.bindings.clone(),
+                target: self.states.get(index),
             });
             index = *source;
         }
         edges.reverse();
         Witness {
-            initial: self.states[index].clone(),
+            initial: self.states.get(index),
             edges,
         }
     }
@@ -354,7 +374,7 @@ impl Bound<'_> {
         Report {
             verdict,
             stats: run.stats,
-            states: run.states,
+            states: run.states.iter().collect(),
         }
     }
 
@@ -502,7 +522,8 @@ impl Bound<'_> {
                 run.initialized = true;
                 let found = expr.predicate(&mut self.context(&state, &[], &[], Some(run.meter)))?
                     != invariant;
-                run.insert(state, None);
+                let row = run.states.row(&state)?;
+                run.insert(row, None)?;
                 if found {
                     return Ok(ControlFlow::Break(run.states.len() - 1));
                 }
@@ -523,16 +544,18 @@ impl Bound<'_> {
 
         let mut index = 0;
         while index < run.states.len() {
-            let state = run.states[index].clone();
+            let state = run.states.get(index);
             let result = self
                 .visit_named(&state, run, |run, edge| {
-                    if run.index.contains_key(&edge.target) {
+                    let row = run.states.row(&edge.target)?;
+                    if run.states.contains(&row) {
                         return Ok(ControlFlow::Continue(()));
                     }
                     let found =
                         expr.predicate(&mut self.context(&edge.target, &[], &[], Some(run.meter)))?
                             != invariant;
-                    run.insert(edge.target, Some((index, edge.action, edge.bindings)));
+                    let taken = run.ground(edge.action, edge.bindings);
+                    run.insert(row, Some((index, taken)))?;
                     Ok(if found {
                         ControlFlow::Break(run.states.len() - 1)
                     } else {

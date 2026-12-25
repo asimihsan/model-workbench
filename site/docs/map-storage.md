@@ -12,7 +12,7 @@ The measured build qualifies the scoped map policy. All 312 native cases across 
 
 ## Which maps already use slots?
 
-The checker already represents a state as `Vec<Value>` (`crates/core/src/search.rs`). Constants, current-state variables, next-state variables, and bound variables use indexed slots through `Read::Constant`, `Current`, `Next`, and `Binding`; `Context::read` selects a slice and checks an index. Replacing those arrays with a slot-map library would add machinery without removing the allocation hotspot.
+The checker already evaluates a state as `Vec<Value>` (`crates/core/src/search.rs`); [visited states are stored more compactly](architecture.md). Constants, current-state variables, next-state variables, and bound variables use indexed slots through `Read::Constant`, `Current`, `Next`, and `Binding`; `Context::read` selects a slice and checks an index. Replacing those arrays with a slot-map library would add machinery without removing the allocation hotspot.
 
 The specialization is **inside a modeled value**. `Value::Map(BTreeMap<Value, Value>)` remains a logical conversion constructor; callers inspect an opaque value through borrowed collection views. For example, `phase: TotalMap<Client, Phase>` is one state slot containing a map from clients to phases.
 

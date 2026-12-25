@@ -263,26 +263,26 @@ mod tests {
                 vec![
                     Link {
                         target: super::super::ids::StateId::checked(1, 4).unwrap(),
-                        label: Some(cycles_inside.clone()),
+                        label: Some(cycles_inside.clone().into()),
                     },
                     Link {
                         target: super::super::ids::StateId::checked(3, 4).unwrap(),
-                        label: Some(exits_suffix.clone()),
+                        label: Some(exits_suffix.clone().into()),
                     },
                 ],
                 vec![
                     Link {
                         target: super::super::ids::StateId::checked(0, 4).unwrap(),
-                        label: Some(cycles_inside.clone()),
+                        label: Some(cycles_inside.clone().into()),
                     },
                     Link {
                         target: super::super::ids::StateId::checked(2, 4).unwrap(),
-                        label: Some(cycles_inside.clone()),
+                        label: Some(cycles_inside.clone().into()),
                     },
                 ],
                 vec![Link {
                     target: super::super::ids::StateId::checked(1, 4).unwrap(),
-                    label: Some(cycles_inside.clone()),
+                    label: Some(cycles_inside.clone().into()),
                 }],
                 vec![Link {
                     target: super::super::ids::StateId::checked(3, 4).unwrap(),

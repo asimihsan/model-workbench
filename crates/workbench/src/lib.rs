@@ -179,7 +179,21 @@ pub fn replay_with_options(
 
 fn evaluation_kind(error: core::Diagnostic) -> DiagnosticKind {
     match error {
-        core::Diagnostic::Domain(core::DomainError::MaterializationLimit) => DiagnosticKind::Cutoff,
+        core::Diagnostic::Domain(core::DomainError::MaterializationLimit)
+        | core::Diagnostic::StateLimit => DiagnosticKind::Cutoff,
         _ => DiagnosticKind::Evaluation,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn running_out_of_state_numbers_is_reported_as_incomplete() {
+        assert_eq!(
+            evaluation_kind(core::Diagnostic::StateLimit),
+            DiagnosticKind::Cutoff
+        );
     }
 }

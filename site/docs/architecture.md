@@ -26,6 +26,12 @@ The built-in grammar has one immutable index of its production strings. Lowering
 
 State-variable environments use indexed slices. Core `Value` is an opaque logical value with borrowed and owned collection views. Its physical representation can use ordered trees, complete map slots or set bits. Equality, ordering, hashing, reports and artifact serialization depend on logical contents. Empty collections compare by contents across declared domains. Scalar values do not carry an inline collection-layout payload.
 
+A search stores each distinct value once and records a visited state as one 32-bit number per variable (`crates/core/src/search/states.rs`). A transition usually changes a few variables, so the states of a search share most of their values. The checker rebuilds a state before evaluating it. Parent links and temporal graph edges share one copy of each action and its parameter values.
+
+Value and state tables compare whole entries after a hash match, so a hash collision cannot merge two states. Equality is logical: a value has the same number in tree and dense storage. If a search runs out of numbers, it stops with `StateLimit` and gives no verdict. The numbers are private to one search and do not appear in reports or artifacts.
+
+`CheckedModel::run` in the core library still returns every visited state as complete values, so its report needs about as much memory as one full copy. The command line does not use it.
+
 Evaluator ingress copies Bool, Atom and Nat values directly through a private scalar view; atom names retain their existing immutable Arc sharing. Scalars cannot contain a dense collection, so they need neither a heap-capable collection clone nor storage coercion. They still incur the same expression and node charges. Collection results retain the ordinary clone, packing and Generic-conversion paths.
 
 Membership can borrow a set held directly in an immutable constant, current-state or next-state slot. It evaluates the member first, then retains the original Read charge and full set-node accounting before lookup. This removes temporary tree allocation without reducing semantic work. Sequences, binding slots and other collection expressions keep their ordinary evaluation path; invalid slots and type errors keep their existing priority.

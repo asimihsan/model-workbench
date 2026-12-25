@@ -89,6 +89,38 @@ At the ordinary five-million-work cap, the relational lock behaves as follows. T
 
 The cutoff timings describe time to stop, not time to prove the invariant. The eight-client guarded-update model does finish in Auto: 1,280 states / 6,656 edges and 4,880,711 work units. That is a separate source form with cheaper transition evaluation; it does not turn the incomplete eight-client relational run into a completed check.
 
+## Memory for visited states
+
+A search used to hold every visited state twice: in discovery order and as a key of its lookup table. In a model with 57 variables, that took about 22 KB per state. A limit of 4 GB was reached after about 180,000 states. A counting allocator attributed 99% of the live heap of an invariant search to those two copies. That search had 91,388 states, but no variable had more than 19 distinct values.
+
+The search now stores each distinct value once, and a state as one 32-bit number per variable. Verdicts, state and edge counts, work, cutoffs, traces and printed output are identical.
+
+| Search | Peak before | Peak after |
+| --- | ---: | ---: |
+| 57 variables, 91,388 states | 2,079 MB | 41 MB |
+| 57 variables, temporal check, 63,065 states | 1,499 MB | 65 MB |
+| Two-phase commit, six participants, 50,816 states | 133 MB | 12 MB |
+| One queue of up to ten items, 88,573 states | 106 MB | 53 MB |
+| One map with 16 keys, 65,536 states | 94 MB | 58 MB |
+
+These are median peak RSS values of three fresh processes on an ARM64 Mac, built with Rust 1.100.1. The baseline is revision `8d47f6f8`. They include the parser and type checker, which alone need about 35 MB for the 57-variable model. That model is not in this repository. The two-phase commit row changes `exactly 2` to `exactly 6` in the `Safe` scenario of the example. The queue and the map are unfavorable shapes: each is its model's only variable, and its value is different in every state.
+
+The 57-variable searches take 14% to 18% less processor time, because copying states had a cost too. Across the lab's 37 workloads, the ratio of new to old time runs from 0.84 to 1.14, with a median of 0.99. The slowest is `set-toggle4`. With 1,200 samples its ratio was 1.11, which is 3 microseconds.
+
+Three artificial shapes are clearly slower:
+
+- With three million atoms as the only variable and no transitions, a search takes 1.7 times as long and uses 70% of the memory. Each value goes through two tables and is never shared, which costs 0.17 microseconds more per state.
+- With 200,000 instances of one state each, a search takes 1.35 times as long. Each instance starts with an empty value table, which costs 0.06 microseconds.
+- A temporal check reads every state once for each response binding. If a large map changes in every state, each of these reads copies it, which costs 0.25 microseconds. With 1,024 states, 64 bindings take 1.5 times as long and 512 take 4.7 times as long.
+
+Storing a variable of the first shape directly would need a second state format and a rule that chooses it from the values seen so far. The queue above also has a new value in every state, and it is no slower than before, because its actions take most of the time.
+
+Other designs were considered:
+
+- One copy of each state with a table of hashes removes only half of the memory.
+- The ordinal of each value in its domain needs no value table, but it requires an exact inverse of decoding, and every read would build the value again from its parts.
+- Numbers of 8 or 16 bits would make the rows smaller again, at the price of several row formats.
+
 ## Distinct memory measurements
 
 DHAT reports allocation traffic and peak live heap. Jemalloc checkpoint profiles estimate sampled live bytes and can miss allocations freed between checkpoints. Process peak RSS includes memory beyond the Rust heap and is a lifetime high-water mark. Receipts label these measurements separately.

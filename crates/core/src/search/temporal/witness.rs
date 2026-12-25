@@ -26,15 +26,16 @@ impl Suffix {
         // trigger or a destination on a suffix whose response is still unmet.
         let mut q_free = vec![None; run.states.len()];
         let mut queue = VecDeque::new();
-        for (ordinal, state) in run.states.iter().enumerate() {
+        let mut cursor = run.states.cursor();
+        for (ordinal, cached) in q_free.iter_mut().enumerate() {
             meter.charge()?;
             let mut context = bound
-                .context(state, &[], bindings, Some(meter))
+                .context(cursor.move_to(ordinal), &[], bindings, Some(meter))
                 .with_binding_sorts(&response.binders);
             parents.push(None);
             if response.trigger.predicate(&mut context)? {
                 let lacks_response = !response.response.predicate(&mut context)?;
-                q_free[ordinal] = Some(lacks_response);
+                *cached = Some(lacks_response);
                 if lacks_response {
                     allowed.insert(ordinal);
                     queue.push_back(ordinal);
@@ -48,8 +49,9 @@ impl Suffix {
                 let lacks_response = match q_free[edge.target.index()] {
                     Some(cached) => cached,
                     None => {
+                        let state = cursor.move_to(edge.target.index());
                         let mut context = bound
-                            .context(&run.states[edge.target.index()], &[], bindings, Some(meter))
+                            .context(state, &[], bindings, Some(meter))
                             .with_binding_sorts(&response.binders);
                         let value = !response.response.predicate(&mut context)?;
                         q_free[edge.target.index()] = Some(value);
@@ -85,13 +87,13 @@ impl Suffix {
         }
         let mut prefix = Vec::new();
         let mut initial = seed;
-        while let Some((source, action, bindings)) = &run.parents[initial] {
+        while let Some((source, taken)) = &run.parents[initial] {
             meter.charge()?;
             prefix.push(TemporalStep::Named(Edge {
-                action: *action,
-                name: bound.template.actions[*action].name.clone(),
-                bindings: bindings.clone(),
-                target: run.states[initial].clone(),
+                action: taken.action,
+                name: bound.template.actions[taken.action].name.clone(),
+                bindings: taken.bindings.clone(),
+                target: run.states.get(initial),
             }));
             initial = *source;
         }
@@ -134,10 +136,10 @@ impl Suffix {
         }
         if prefix.len() == loop_start {
             meter.charge()?;
-            prefix.push(TemporalStep::Stutter(run.states[root].clone()));
+            prefix.push(TemporalStep::Stutter(run.states.get(root)));
         }
         Ok(Lasso {
-            initial: run.states[initial].clone(),
+            initial: run.states.get(initial),
             steps: prefix,
             loop_start,
             trigger,
@@ -157,7 +159,7 @@ fn append_step(
 ) -> Result<usize, Diagnostic> {
     run.meter.charge()?;
     let edge = &graph.outgoing[source][ordinal];
-    let target = run.states[edge.target.index()].clone();
+    let target = run.states.get(edge.target.index());
     steps.push(if let Some(key) = &edge.label {
         TemporalStep::Named(Edge {
             action: key.action,
