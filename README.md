@@ -181,6 +181,17 @@ a completed graph across named scenarios with the same model binding.
 Each probe still pays the ordinary work charge and finds its own result
 and witness. Use `compare_fairness` for fresh checks throughout.
 
+To ask whether a sufficient setting is minimal, supply the finite set
+of scenarios and an explicit order through `compare_fairness_minimality`.
+In the [Fair Lock minimality example](crates/workbench/examples/fairness_minimality.rs),
+Weak has coordinate `0` and Strong has coordinate `1`. Strong is minimal
+in this two-scenario set because its only predecessor violates the
+property. An incomplete predecessor check leaves minimality unresolved.
+
+```sh
+cargo run -p model-workbench --example fairness_minimality
+```
+
 ## What a result means
 
 A result of `holds` covers the selected finite scenario when the search
