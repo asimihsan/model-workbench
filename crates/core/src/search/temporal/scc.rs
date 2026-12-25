@@ -207,6 +207,8 @@ pub(super) fn fair_component_with_storage(
     meter: &Meter,
     mode: StorageMode,
 ) -> Result<Option<Component>, Diagnostic> {
+    #[cfg(feature = "instrumentation")]
+    let _phase = crate::observe::span(crate::observe::Phase::TemporalScc);
     for &state in allowed {
         meter.charge()?;
         // A stutter is fair when no obligation is enabled at this state.

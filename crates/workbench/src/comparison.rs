@@ -87,6 +87,8 @@ fn preflight(
     instance: Option<&Instance>,
     options: &CheckOptions,
 ) -> Result<(), Diagnostic> {
+    #[cfg(feature = "instrumentation")]
+    let _phase = crate::observe::span(crate::observe::Phase::ComparisonPreflight);
     let mut reference: Option<Selection> = None;
     for &scenario in scenarios {
         let selected =

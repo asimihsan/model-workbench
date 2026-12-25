@@ -38,6 +38,12 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(visited["binary_name"], "profile_visited_states")
         self.assertEqual(visited["required_label"], "visited-state-checks")
         self.assertNotEqual(workload(visited), workload(SPEC))
+        fairness = load_spec("fairness-comparison")
+        self.assertEqual(fairness["binary_name"], "profile_fairness_comparison")
+        self.assertEqual(fairness["required_label"], "fairness-batch")
+        for other in (SPEC, visited):
+            for field in workload(fairness):
+                self.assertNotEqual(workload(fairness)[field], workload(other)[field])
         with self.assertRaises(Rejected):
             load_spec("../workload")
 

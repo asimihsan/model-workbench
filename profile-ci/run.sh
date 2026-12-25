@@ -18,6 +18,10 @@ case "$profile" in
     example=profile_visited_states
     marker=P05_VISITED_BUILD_IDENTITY
     ;;
+  fairness-comparison)
+    example=profile_fairness_comparison
+    marker=P05_FAIRNESS_BUILD_IDENTITY
+    ;;
   *) exit 2 ;;
 esac
 

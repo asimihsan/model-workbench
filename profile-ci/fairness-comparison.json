@@ -1,0 +1,11 @@
+{
+  "binary_name": "profile_fairness_comparison",
+  "functions": {
+    "profile_fairness_comparison::exercise": "fairness-batch",
+    "profile_fairness_comparison::main": "workload-entry"
+  },
+  "required_label": "fairness-batch",
+  "stdout_sha256": "96810fcbc7966a6fdc7c19add318ab719c6f59e74e217c6edb4581e84eade946",
+  "work_units": 4,
+  "workload_id": "fairness-comparison-v1"
+}

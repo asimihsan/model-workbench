@@ -148,3 +148,36 @@ jobs:
           path: ${{ steps.visited_profile.outputs.receipt_path }}
           if-no-files-found: error
           retention-days: 14
+      - name: Profile bounded fairness comparisons
+        if: always() && matrix.lane == 'profile' && steps.checkout.outcome == 'success'
+        id: fairness_profile
+        timeout-minutes: 20
+        env:
+          P05_PREPARATION_STATUS: ${{ steps.fetch.outcome }}
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN bash profile-ci/run.sh fairness-comparison
+      - name: Upload the fairness-comparison profile
+        if: always() && matrix.lane == 'profile' && steps.fairness_profile.outputs.receipt_path != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: p05-workbench-fairness-comparison-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.fairness_profile.outputs.receipt_path }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Attribute fairness comparison phases
+        if: matrix.lane == 'profile' && steps.fairness_profile.outcome == 'success'
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          export CARGO_TARGET_DIR="$PWD/target/fairness-phases"
+          export CARGO_NET_OFFLINE=true
+          source_sha=$(git rev-parse HEAD)
+          test "$source_sha" = "$GITHUB_SHA"
+          mise exec -- cargo build --locked --offline --release -p model-workbench \
+            --features instrumentation --example profile_fairness_comparison
+          binary="$CARGO_TARGET_DIR/release/examples/profile_fairness_comparison"
+          binary_sha=$(sha256sum "$binary" | cut -d ' ' -f1)
+          printf 'P05_FAIRNESS_PHASE_BUILD_IDENTITY repo=%s run=%s attempt=%s source=%s workflow=%s binary_sha256=%s\n' \
+            "$WORKBENCH_CI_REPOSITORY_ID" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$source_sha" "$GITHUB_SHA" "$binary_sha"
+          timeout 90s "$binary" --phases
+          git diff --exit-code HEAD -- Cargo.lock

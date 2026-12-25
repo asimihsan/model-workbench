@@ -37,6 +37,11 @@ METRICS = (
     "peak_live_bytes",
     "live_allocations_at_peak",
 )
+PROFILE_SPECS = {
+    "rollback": "workload.json",
+    "visited-state": "visited-state.json",
+    "fairness-comparison": "fairness-comparison.json",
+}
 
 
 def sha(data):
@@ -363,9 +368,8 @@ def verify(directory, identity, binary_sha, spec):
 
 def load_spec(profile="rollback"):
     """Read only the closed configuration under the reviewed workflow tree."""
-    names = {"rollback": "workload.json", "visited-state": "visited-state.json"}
-    check(profile in names, "workload-profile")
-    spec = parse(bounded(Path(__file__).with_name(names[profile]), 4096))
+    check(profile in PROFILE_SPECS, "workload-profile")
+    spec = parse(bounded(Path(__file__).with_name(PROFILE_SPECS[profile]), 4096))
     check(
         fields(
             spec,
@@ -414,7 +418,7 @@ def workload(spec):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=("rollback", "visited-state"), default="rollback")
+    parser.add_argument("--profile", choices=PROFILE_SPECS, default="rollback")
     for key in ("repo-id", "source", "workflow", "run", "attempt"):
         parser.add_argument("--" + key, required=True)
     parser.add_argument("--binary", type=Path)

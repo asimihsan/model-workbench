@@ -26,6 +26,8 @@ pub(super) struct Graph {
 
 impl Graph {
     pub fn build(bound: &Bound<'_>, run: &mut Run<'_>) -> Result<Self, Diagnostic> {
+        #[cfg(feature = "instrumentation")]
+        let _phase = crate::observe::span(crate::observe::Phase::TemporalGraph);
         let meter = run.meter;
         let _ = bound.visit_initial(meter, |state| {
             run.initialized = true;

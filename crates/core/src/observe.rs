@@ -19,6 +19,16 @@ pub enum Phase {
     Successors,
     Fairness,
     Replay,
+    #[cfg(feature = "instrumentation")]
+    ComparisonPreflight,
+    #[cfg(feature = "instrumentation")]
+    TemporalGraph,
+    #[cfg(feature = "instrumentation")]
+    TemporalSuffix,
+    #[cfg(feature = "instrumentation")]
+    TemporalScc,
+    #[cfg(feature = "instrumentation")]
+    TemporalWitness,
 }
 
 /// Balanced boundaries, including when a checked operation fails or unwinds.

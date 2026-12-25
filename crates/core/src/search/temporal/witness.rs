@@ -20,6 +20,8 @@ impl Suffix {
         bindings: &[Value],
         observe: impl FnOnce(bool, usize),
     ) -> Result<Self, Diagnostic> {
+        #[cfg(feature = "instrumentation")]
+        let _phase = crate::observe::span(crate::observe::Phase::TemporalSuffix);
         let meter = run.meter;
         let mut allowed = BTreeSet::new();
         let mut parents = Vec::new();
@@ -80,6 +82,8 @@ impl Suffix {
         response: usize,
         bindings: Vec<Value>,
     ) -> Result<Lasso, Diagnostic> {
+        #[cfg(feature = "instrumentation")]
+        let _phase = crate::observe::span(crate::observe::Phase::TemporalWitness);
         let meter = run.meter;
         let root = *component.members.first().ok_or(Diagnostic::InvalidRead)?;
         let mut from_trigger = Vec::new();
