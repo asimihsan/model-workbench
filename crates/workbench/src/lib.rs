@@ -6,6 +6,7 @@ mod configuration;
 mod description;
 mod elaborate;
 mod expectation;
+mod fairness_minimality;
 mod mermaid;
 mod options;
 mod queries;
@@ -26,6 +27,10 @@ pub use comparison::{
 pub use core::{ResponseCoverage, TemporalCoverage, observe};
 pub use description::{ModelDescription, QueryDescription, QueryKind, describe};
 pub use expectation::{Expectation, Judgement};
+pub use fairness_minimality::{
+    FAIRNESS_AXIS_LIMIT, FairnessMinimality, FairnessMinimalityReport, FairnessSetting,
+    compare_fairness_minimality,
+};
 pub use queries::{
     check, check_instance, check_instance_with_options, check_with_options,
     check_with_trigger_coverage,
