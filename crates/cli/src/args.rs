@@ -7,7 +7,7 @@ use model_workbench::{
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
-     model-workbench contrast MODEL --property P --baseline A --alternative B [--mode fairness] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json]\n\
+     model-workbench contrast MODEL --property P --baseline A --alternative B [--mode fairness] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR]\n\
      model-workbench compare-runs BEFORE AFTER\n\
      model-workbench compare MODEL --property P --scenario S --scenario T [--trace-dir DIR] [--work-limit N]\n\
      model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N] [--json]\n\

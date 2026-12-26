@@ -1,4 +1,5 @@
 mod json;
+mod publication;
 
 use std::{
     collections::BTreeMap,
@@ -23,6 +24,7 @@ pub(crate) struct Request {
     work_limit: Option<u64>,
     instance: Option<PathBuf>,
     baseline_trace: Option<PathBuf>,
+    trace_dir: Option<PathBuf>,
     json: bool,
 }
 
@@ -32,6 +34,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let mut explicit_mode = false;
     let mut instance = None;
     let mut baseline_trace = None;
+    let mut trace_dir = None;
     let mut json = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
@@ -57,6 +60,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             Some("--baseline-trace") if baseline_trace.is_none() => {
                 baseline_trace = Some(args::required(&mut args, "--baseline-trace")?.into());
             }
+            Some("--trace-dir") if trace_dir.is_none() => {
+                trace_dir = Some(args::required(&mut args, "--trace-dir")?.into());
+            }
             Some("--json") if !json => json = true,
             Some("--mode") if !explicit_mode => {
                 explicit_mode = true;
@@ -79,6 +85,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         work_limit,
         instance,
         baseline_trace,
+        trace_dir,
         json,
     })
 }
@@ -87,6 +94,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     let mut source_sha256 = None;
     let mut resolved_instance = None;
     let report = execute(&request, &mut source_sha256, &mut resolved_instance);
+    let publication = publication::save(request.trace_dir.as_deref(), report.as_ref().ok());
     if request.json {
         json::write(
             out,
@@ -94,11 +102,20 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             source_sha256,
             resolved_instance.as_ref(),
             &report,
+            &publication,
         )?;
     } else if let Ok(report) = &report {
         render_report(out, report).map_err(output_error)?;
+        publication.render(out).map_err(output_error)?;
     }
-    match report?.status {
+    let status = report?.status;
+    if let ContrastStatus::Error(error) = status {
+        return Err(error);
+    }
+    if let Some(error) = publication.error() {
+        return Err(error);
+    }
+    match status {
         ContrastStatus::Complete => Ok(0),
         ContrastStatus::Cutoff(None) => Ok(3),
         ContrastStatus::Cutoff(Some(error)) | ContrastStatus::Error(error) => Err(error),

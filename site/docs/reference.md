@@ -27,13 +27,16 @@ that assignment. A `--baseline-trace` must identify that exact baseline.
 | --- | --- |
 | `baseline.result`, `alternative.result` | Ordinary search results. A supplied baseline or an unstarted search has a null result. |
 | `baseline.replay`, `alternative.replay` | Verification status and, for verified traces, the SHA-256 digest of the original bytes. |
+| `baseline.replay.publication`, `alternative.replay.publication` | Per-file outcome for `--trace-dir`. A saved trace includes its relative name and SHA-256 digest. A failed save includes its diagnostic. |
 | `assessment.disposition` | `survives`, `excluded_by_fairness`, or `no_baseline_violation`. An unfinished assessment has a null disposition. |
 | `assessment.loop` | The trigger, loop start, number of loop positions and closure for the verified baseline lasso. |
 | `assessment.fairness.rejected` | All distinct rejecting obligations in first-grounded order. Counts cover the full loop. At most 32 rules have position samples of up to 128 positions each. |
 | `stages` | Stage statuses and decimal work charges. An interrupted stage may have an unknown charge, shown as null with `work_is_lower_bound` set. |
 
 The alternative verdict comes from an independent check. Exit 0 means the
-analysis completed, exit 2 means an error, and exit 3 means a cutoff.
+analysis completed, exit 2 means an error, and exit 3 means a cutoff. A
+publication error takes precedence over a cutoff. The envelope's status
+continues to describe the semantic analysis.
 
 ## Enums with payloads
 

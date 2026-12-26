@@ -142,6 +142,13 @@ An excluded lasso has disposition `excluded_by_fairness`.
 Positions index witness states starting at zero. JSON uses the same exit
 codes as the text report.
 
+Pass `--trace-dir DIR` to save verified traces as `01-baseline.trace.json`
+and `02-alternative.trace.json`. The command preserves a supplied baseline's
+original bytes and gives each saved file's relative name and SHA-256 digest.
+Use `model-workbench replay MODEL TRACE` with the original model to validate
+either file independently. Existing files keep their contents. A save error
+exits 2 and leaves any other saved evidence in place.
+
 ### Try one fairness relaxation at a time
 
 With a labeled temporal scenario, run the baseline and try each assumption

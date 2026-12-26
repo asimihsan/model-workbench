@@ -7,7 +7,7 @@ use model_workbench::{
 };
 use serde_json::{Value, json};
 
-use super::{Request, stage_name};
+use super::{Request, publication::Publication, stage_name};
 use crate::{output_error, result_json};
 
 pub(super) fn write(
@@ -16,6 +16,7 @@ pub(super) fn write(
     source_sha256: Option<String>,
     instance: Option<&Instance>,
     result: &Result<ContrastReport, Diagnostic>,
+    publication: &Publication,
 ) -> Result<(), Diagnostic> {
     let (status, diagnostic) = match result {
         Ok(report) => match &report.status {
@@ -40,14 +41,21 @@ pub(super) fn write(
             "instance_requested": request.instance.is_some(),
             "baseline_origin": origin(if request.baseline_trace.is_some() { ContrastOrigin::Supplied } else { ContrastOrigin::Generated }),
             "work_limit": request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT).to_string(),
+            "trace_publication_requested": publication.requested,
         },
         "status": status,
         "diagnostic": diagnostic.map(result_json::diagnostic),
         "work": report.map_or_else(|| "0".into(), |report| report.work.to_string()),
         "work_is_lower_bound": report.is_some_and(|report| report.stages.iter().any(|stage| stage.charged.is_none())),
         "stages": report.map(stages).unwrap_or_default(),
-        "baseline": report.map(|report| side(report, &report.baseline, ContrastStage::BaselineReplay)),
-        "alternative": report.map(|report| side(report, &report.alternative, ContrastStage::AlternativeReplay)),
+        "baseline": report.map(|report| side(
+            report, &report.baseline, ContrastStage::BaselineReplay,
+            result_json::batch_trace(publication.requested, &publication.baseline),
+        )),
+        "alternative": report.map(|report| side(
+            report, &report.alternative, ContrastStage::AlternativeReplay,
+            result_json::batch_trace(publication.requested, &publication.alternative),
+        )),
         "input_changes": report.and_then(|report| report.fairness_changes.as_ref()).map(|changes| json!({
             "transition_system": "identical",
             "fairness": { "added": changes.added, "removed": changes.removed },
@@ -144,11 +152,16 @@ fn replay_status(
     }
 }
 
-fn side(report: &ContrastReport, side: &ContrastSide, replay_stage: ContrastStage) -> Value {
+fn side(
+    report: &ContrastReport,
+    side: &ContrastSide,
+    replay_stage: ContrastStage,
+    publication: Value,
+) -> Value {
     let check = side.check.as_ref();
     let mut replay = json!({
         "status": replay_status(report, side, replay_stage),
-        "publication": {"status": "not_requested"},
+        "publication": publication,
     });
     if let Some(trace) = &side.trace {
         let evidence = trace.replay();
