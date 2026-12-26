@@ -315,6 +315,20 @@ fn supplied_baseline_uses_the_saved_lasso_and_reports_unverified_cutoff() {
     assert!(stdout.contains("alternative verdict=holds"));
     assert!(!stdout.contains("baseline verdict=violation states="));
 
+    let json = execute(
+        &model,
+        property,
+        "Weak",
+        "Strong",
+        &["--baseline-trace", path, "--json"],
+    );
+    assert_eq!(json.status.code(), Some(0), "{json:?}");
+    let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(report["baseline"]["origin"], "supplied");
+    assert!(report["baseline"]["search"].is_null());
+    assert_eq!(report["stages"][0]["name"], "baseline_replay");
+    assert_eq!(report["alternative"]["verdict"], "holds");
+
     let cutoff = execute(
         &model,
         property,
@@ -326,4 +340,102 @@ fn supplied_baseline_uses_the_saved_lasso_and_reports_unverified_cutoff() {
     let stdout = String::from_utf8(cutoff.stdout).unwrap();
     assert!(stdout.contains("baseline origin=supplied replay=unverified"));
     assert!(stdout.contains("alternative check=unstarted"));
+}
+
+#[test]
+fn json_contrast_keeps_completed_evidence_at_budget_boundaries() {
+    let source = fixture::FAIR_LOCK;
+    let property = "NoStarvation";
+    let document = prepare(source).unwrap();
+    let full = |alternative| {
+        let text = invoke(source, property, "Weak", alternative, &["--json"], 0);
+        assert_eq!(
+            text,
+            invoke(source, property, "Weak", alternative, &["--json"], 0)
+        );
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()
+    };
+    let through = |alternative, stage| {
+        let report =
+            assess_fairness_contrast(&document, property, "Weak", alternative, None).unwrap();
+        let end = report
+            .stages
+            .iter()
+            .position(|row| row.stage == stage)
+            .unwrap();
+        report.stages[..=end]
+            .iter()
+            .map(|row| row.charged.unwrap())
+            .sum::<u64>()
+            .to_string()
+    };
+
+    let excluded = full("Strong");
+    assert_eq!(excluded["schema"], "model-workbench/contrast/v1");
+    assert_eq!(excluded["request"]["mode"], "fairness");
+    assert_eq!(excluded["input_changes"]["transition_system"], "identical");
+    assert_eq!(excluded["baseline"]["verdict"], "violation");
+    assert_eq!(excluded["baseline"]["replay"]["status"], "verified");
+    assert_eq!(excluded["assessment"]["status"], "excluded");
+    assert_eq!(excluded["assessment"]["blocking_rules"], 1);
+    assert_eq!(excluded["alternative"]["verdict"], "holds");
+
+    let limit = through("Strong", ContrastStage::Assessment);
+    let cutoff = invoke(
+        source,
+        property,
+        "Weak",
+        "Strong",
+        &["--json", "--work-limit", &limit],
+        3,
+    );
+    let cutoff: serde_json::Value = serde_json::from_str(&cutoff).unwrap();
+    assert_eq!(cutoff["work"], limit);
+    assert_eq!(cutoff["status"], "cutoff");
+    assert_eq!(cutoff["assessment"], excluded["assessment"]);
+    assert!(cutoff["alternative"]["verdict"].is_null());
+    assert!(cutoff["alternative"]["search"].is_null());
+
+    let survives = full("Weak");
+    assert_eq!(survives["status"], "complete");
+    assert_eq!(survives["assessment"]["status"], "survives");
+    assert_eq!(survives["alternative"]["verdict"], "violation");
+    let limit = through("Weak", ContrastStage::AlternativeCheck);
+    let cutoff = invoke(
+        source,
+        property,
+        "Weak",
+        "Weak",
+        &["--json", "--work-limit", &limit],
+        3,
+    );
+    let cutoff: serde_json::Value = serde_json::from_str(&cutoff).unwrap();
+    assert_eq!(cutoff["alternative"]["verdict"], "violation");
+    assert_eq!(cutoff["alternative"]["replay"]["status"], "unstarted");
+    assert_eq!(cutoff["status"], "cutoff");
+}
+
+#[test]
+fn json_contrast_reports_preflight_errors_with_source_identity() {
+    let out = invoke(
+        fixture::FAIR_LOCK,
+        "NoStarvation",
+        "Missing",
+        "Strong",
+        &["--json", "--work-limit", "0"],
+        2,
+    );
+    let value: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(value["schema"], "model-workbench/contrast/v1");
+    assert_eq!(value["status"], "error");
+    assert_eq!(value["diagnostic"]["kind"], "input");
+    assert_eq!(value["work"], "0");
+    assert_eq!(
+        value["source_sha256"],
+        prepare(fixture::FAIR_LOCK).unwrap().source_sha256()
+    );
+    assert!(value["baseline"].is_null());
+    assert!(value["alternative"].is_null());
+    assert!(value["assessment"].is_null());
+    assert_eq!(value["stages"], serde_json::json!([]));
 }

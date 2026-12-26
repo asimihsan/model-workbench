@@ -126,6 +126,20 @@ exits with status 0, including when a side violates the property. An input or
 execution error exits with status 2. A cutoff exits with status 3 and keeps
 the findings completed before the cutoff.
 
+Use `--json` for one `model-workbench/contrast/v1` document. The request
+records direction, the source digest, the requested instance, and whether the
+baseline is generated or supplied. Each side records its verdict, search,
+replay, and inspected assumptions. A supplied baseline has a null search.
+If preflight fails, both sides are null and the diagnostic is included.
+
+The ordered stage list contains attempted work. Missing stages were never
+attempted. Work values are decimal strings, and null stage work means the
+total is a lower bound. Results reached before a cutoff remain available.
+Fairness differences index the two sides' own obligation lists. Assessment
+rows retain exact counts, with explicit omissions for capped position samples.
+Positions index witness states starting at zero. JSON uses the same exit
+codes as the text report.
+
 ### Try one fairness relaxation at a time
 
 With a labeled temporal scenario, run the baseline and try each assumption

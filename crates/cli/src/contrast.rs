@@ -1,3 +1,5 @@
+mod json;
+
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -11,7 +13,7 @@ use model_workbench::{
     Outcome, assess_fairness_contrast_with_options, decode_instance,
 };
 
-use crate::{args, files, output_error, render};
+use crate::{args, files, output_error, render, result_json};
 
 pub(crate) struct Request {
     model: PathBuf,
@@ -21,6 +23,7 @@ pub(crate) struct Request {
     work_limit: Option<u64>,
     instance: Option<PathBuf>,
     baseline_trace: Option<PathBuf>,
+    json: bool,
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
@@ -29,6 +32,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let mut explicit_mode = false;
     let mut instance = None;
     let mut baseline_trace = None;
+    let mut json = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--property") if property.is_none() => {
@@ -53,6 +57,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             Some("--baseline-trace") if baseline_trace.is_none() => {
                 baseline_trace = Some(args::required(&mut args, "--baseline-trace")?.into());
             }
+            Some("--json") if !json => json = true,
             Some("--mode") if !explicit_mode => {
                 explicit_mode = true;
                 if args::text(&mut args, "--mode")? != "fairness" {
@@ -74,11 +79,38 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         work_limit,
         instance,
         baseline_trace,
+        json,
     })
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
-    let document = files::source(&request.model)?;
+    let mut source_sha256 = None;
+    let mut resolved_instance = None;
+    let report = execute(&request, &mut source_sha256, &mut resolved_instance);
+    if request.json {
+        json::write(
+            out,
+            &request,
+            source_sha256,
+            resolved_instance.as_ref(),
+            &report,
+        )?;
+    } else if let Ok(report) = &report {
+        render_report(out, report).map_err(output_error)?;
+    }
+    match report?.status {
+        ContrastStatus::Complete => Ok(0),
+        ContrastStatus::Cutoff(None) => Ok(3),
+        ContrastStatus::Cutoff(Some(error)) | ContrastStatus::Error(error) => Err(error),
+    }
+}
+
+fn execute(
+    request: &Request,
+    source_sha256: &mut Option<String>,
+    resolved_instance: &mut Option<model_workbench::Instance>,
+) -> Result<ContrastReport, Diagnostic> {
+    let document = result_json::source(&request.model, request.json.then_some(source_sha256))?;
     let instance = request
         .instance
         .as_deref()
@@ -87,12 +119,15 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             decode_instance(&document, &bytes)
         })
         .transpose()?;
+    if request.json {
+        *resolved_instance = instance.clone();
+    }
     let baseline_trace = request
         .baseline_trace
         .as_deref()
         .map(files::trace)
         .transpose()?;
-    let report = assess_fairness_contrast_with_options(
+    assess_fairness_contrast_with_options(
         &document,
         &request.property,
         &request.baseline,
@@ -102,13 +137,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             instance: instance.as_ref(),
             baseline_trace: baseline_trace.as_deref(),
         },
-    )?;
-    render_report(out, &report).map_err(output_error)?;
-    match report.status {
-        ContrastStatus::Complete => Ok(0),
-        ContrastStatus::Cutoff(None) => Ok(3),
-        ContrastStatus::Cutoff(Some(error)) | ContrastStatus::Error(error) => Err(error),
-    }
+    )
 }
 
 fn render_report(out: &mut impl Write, report: &ContrastReport) -> io::Result<()> {
@@ -144,15 +173,7 @@ fn render_report(out: &mut impl Write, report: &ContrastReport) -> io::Result<()
         report.work, report.work_limit
     )?;
     for stage in &report.stages {
-        let stage_name = match stage.stage {
-            ContrastStage::BaselineCheck => "baseline_check",
-            ContrastStage::BaselineReplay => "baseline_replay",
-            ContrastStage::BaselineAssumptions => "baseline_assumptions",
-            ContrastStage::AlternativeAssumptions => "alternative_assumptions",
-            ContrastStage::Assessment => "assessment",
-            ContrastStage::AlternativeCheck => "alternative_check",
-            ContrastStage::AlternativeReplay => "alternative_replay",
-        };
+        let stage_name = stage_name(stage.stage);
         if let Some(charged) = stage.charged {
             writeln!(out, "stage={stage_name} work={charged}")?;
         } else {
@@ -160,6 +181,18 @@ fn render_report(out: &mut impl Write, report: &ContrastReport) -> io::Result<()
         }
     }
     Ok(())
+}
+
+fn stage_name(stage: ContrastStage) -> &'static str {
+    match stage {
+        ContrastStage::BaselineCheck => "baseline_check",
+        ContrastStage::BaselineReplay => "baseline_replay",
+        ContrastStage::BaselineAssumptions => "baseline_assumptions",
+        ContrastStage::AlternativeAssumptions => "alternative_assumptions",
+        ContrastStage::Assessment => "assessment",
+        ContrastStage::AlternativeCheck => "alternative_check",
+        ContrastStage::AlternativeReplay => "alternative_replay",
+    }
 }
 
 fn render_side(out: &mut impl Write, role: &str, side: &ContrastSide) -> io::Result<()> {
