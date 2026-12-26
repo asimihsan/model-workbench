@@ -22,9 +22,14 @@ The [worked examples](examples.md) supply executable syntax. The repository's `s
 
 `describe` returns source-ordered **scenario/property/kind associations**, not independent name lists, each with the outcome its `expect` clause declares, when it has one. It validates declarations without searching or claiming full expression type validation. A selected check performs semantic elaboration.
 
+For a runnable workflow, see the [task guides](how-to.md).
+
 Every wire work limit and 64-bit statistic is a decimal string. JavaScript callers can use `BigInt` without losing precision. Requests reject unknown fields and malformed artifacts.
 
 ## Fairness contrast JSON
+
+See the how-to guides for [fairness contrast](how-to.md#explain-what-rules-out-a-counterexample)
+and [behavioral contrast](how-to.md#rollback-policy-contrast).
 
 `model-workbench contrast MODEL --property P --baseline A --alternative B --json`
 emits `model-workbench/contrast/v1`. The two declared temporal checks use the
@@ -61,7 +66,11 @@ analysis completed, exit 2 means an error, and exit 3 means a cutoff. A
 publication error takes precedence over a cutoff. The envelope's status
 continues to describe the semantic analysis.
 
+(model-quality-reports)=
 ## Model quality reports
+
+The [quality guide](how-to.md#check-model-quality) runs a trigger probe
+on Print Shop and shows the manifest for a fault probe.
 
 With a `model-workbench/quality-probes/v1` manifest,
 `quality MODEL MANIFEST [--work-limit N]` emits
@@ -170,6 +179,9 @@ revisiting the earlier assignments, which count against the work limit.
 
 ## Limits and coverage
 
+The [completion and cutoff explanation](foundations.md#completion-cutoff-and-replay)
+describes what these limits mean for a verdict.
+
 The source limit is {{ source_limit }}. Configuration and trace artifacts are capped at 16 MiB each. The JSON wire limit is 64 MiB. The default semantic work limit is five million units. Parser, type-expansion, and materialization limits are separate bounded stages. One search can number 4,294,967,296 states and the same number of distinct variable values. Past either limit, it stops with `StateLimit` and gives no verdict.
 
 Each free constant must fit the portable ordinal-domain limit and the
@@ -191,6 +203,7 @@ keeps the same domain limits and leaves an empty product empty.
 
 Guarded assignments update simultaneously and frame unwritten variables. Explicit relations constrain the whole next state; omitted variables remain unconstrained. Automatic execution never invents a frame rule for a partial relation. It retains enumeration whenever uniqueness or totality is uncertified.
 
+(artifacts)=
 ## Artifacts
 
 Configurations and traces bind to exact source bytes. Checksums detect accidental changes; they do not certify semantic validity. Loading and replay revalidate the assignment, initial state, named actions, endpoint, and, for lassos, the response grounding, loop, and fairness obligations.

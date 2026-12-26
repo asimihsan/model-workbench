@@ -1,5 +1,15 @@
 # Task guides
 
+- [Check and replay a finite failure](#find-a-finite-failure)
+- [Explain why another fairness policy excludes a loop](#explain-what-rules-out-a-counterexample)
+- [Follow the same calls under another policy](#rollback-policy-contrast)
+- [Check whether a progress trigger occurs](#check-model-quality)
+- [Try dropping or weakening a fairness assumption](#try-one-fairness-relaxation-at-a-time)
+
+Use the [reference](reference.md) to look up commands and report fields.
+[What a model can tell you](foundations.md) explains how scope,
+assumptions, and cutoffs affect the result.
+
 ## Search configurations before executions
 
 Leave a finite constant unbound and declare `find instance`. Save a selected result with `--instance-out PATH`, then use `--instance PATH` for another compatible property. Structural generation defaults to `auto`; `generic` forces ordinal traversal, and `structured` requires an eligible constraint-aware plan.
@@ -10,7 +20,7 @@ Leave a finite constant unbound and declare `find instance`. Save a selected res
 
 ## Find a finite failure
 
-Use `--trace PATH` on an invariant or reachability query. The checker preserves an existing destination file. Replay with `model-workbench replay MODEL TRACE` against the exact source bytes.
+Use `--trace PATH` on an invariant or reachability query. The checker preserves an existing destination file. Replay with `model-workbench replay MODEL TRACE` against the exact source bytes. See [artifact identity and replay](reference.md#artifacts) for what the checker validates.
 
 Add `--explain-fairness` to a lasso replay to see where each grounded
 rule is enabled and which changing state pairs satisfy it. A pair can
@@ -95,6 +105,7 @@ inspecting its grounded obligations. Labels must be unique across a scenario and
 its ancestors. Two unrelated scenarios can reuse a label. The checker applies
 the same fairness rule with or without the label.
 
+(explain-what-rules-out-a-counterexample)=
 ### Explain what rules out a counterexample
 
 Run a directional fairness contrast between two declared temporal checks with
@@ -181,11 +192,23 @@ the checker evaluates the alternative's fairness rules on the new state
 pairs. In Museum Directory, the snapshot-position policy enables
 `applyTail()` at a point where the original policy could continue stuttering.
 
-### Check model quality
+(check-model-quality)=
+## Check model quality
 
 `model-workbench quality MODEL MANIFEST` reports whether a temporal trigger
 occurs, whether a declared fault target is reachable, and whether a verified
-witness contains required named calls. The manifest lists the checks to run.
+witness contains required named calls. Start with the Print Shop's
+manifest to see how many job bindings can actually wait to be printed.
+
+```sh
+model-workbench quality examples/print-shop/print_shop.model \
+  examples/print-shop/quality.json
+```
+
+The report records two pending bindings in `RoutineInspection`, one for
+each job. A pending binding is one that can satisfy the trigger before
+the eventual response has happened. See the [quality report fields](reference.md#model-quality-reports)
+for how the checker records incomplete evidence.
 
 Use an actions probe (`"probe": {"kind": "actions"}`) on a declared
 behavioral or temporal query to inspect reachable named actions in its
@@ -196,6 +219,9 @@ an action changes state. A disabled or enabled-without-change finding
 requires a completed scan.
 Read the finding on each row in `action_activity`. The general finding field
 stays `unknown` because this probe reports multiple actions.
+
+The manifest lists the checks to run. The following probe asks whether
+the modeled crash-before-acknowledgement condition can arise in Durable Inbox.
 
 ```json
 {
@@ -217,7 +243,7 @@ and typed `arguments`. An optional `instance` path pins a probe. These
 paths are relative to the manifest. The report identifies the scope and
 evidence behind each finding. A missing call applies only to that witness.
 
-### Try one fairness relaxation at a time
+## Try one fairness relaxation at a time
 
 With a labeled temporal scenario, run the baseline and try each assumption
 change independently.

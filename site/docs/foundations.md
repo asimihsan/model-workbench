@@ -52,6 +52,7 @@ A temporal counterexample can be represented by a **lasso**: a finite prefix fol
 
 Inspect both the action sequence and the fairness assumptions. A loop that forever ignores a continuously enabled fair action would not be an admitted counterexample under that fairness rule. A displayed lasso is evidence about the model's schedules, not a timing trace captured from a deployed system.
 
+(completion-cutoff-and-replay)=
 ## Completion, cutoff and replay
 
 Completed exploration can establish a property for the admitted finite scope. Increasing the number of services, changing a queue bound or adding a restart creates a different question. A small bound is useful when it exposes a bug or supports an independent oracle; it is not automatically a theorem about arbitrary system sizes.
