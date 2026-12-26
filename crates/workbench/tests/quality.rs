@@ -296,3 +296,41 @@ fn action_activity_proves_changes_early_but_needs_exhaustion_for_absence() {
         }
     }
 }
+
+#[test]
+fn action_activity_without_initial_states_keeps_absence_unknown() {
+    let document = prepare(
+        r"
+        model NoStart {
+          var bit: Bool
+          init { false }
+          action flip() when true { bit := not bit }
+          temporal Progress = always(not bit implies eventually(bit))
+          scenario S {}
+          check Progress in S
+        }
+        ",
+    )
+    .unwrap();
+    let report = inspect_quality(
+        &document,
+        "S",
+        "Progress",
+        None,
+        QualityProbe::Actions,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        report.diagnostic.unwrap().kind,
+        DiagnosticKind::NoInitialState
+    );
+    let activity = report.action_activity.unwrap();
+    assert!(!activity.exhaustive);
+    assert_eq!(activity.initialized_instances, 0);
+    assert_eq!(activity.rows.len(), 1);
+    assert_eq!(
+        activity.rows[0].finding,
+        model_workbench::ActionActivityFinding::Unknown
+    );
+}

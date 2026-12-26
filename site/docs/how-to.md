@@ -183,6 +183,8 @@ keep the same state. The changing count includes only edges whose
 destination differs from the source. A partial scan can establish that
 an action changes state. A disabled or enabled-without-change finding
 requires a completed scan.
+Read the finding on each row in `action_activity`. The general finding field
+stays `unknown` because this probe reports multiple actions.
 
 ```json
 {
