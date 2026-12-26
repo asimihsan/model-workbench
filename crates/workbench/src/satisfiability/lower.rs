@@ -256,6 +256,24 @@ impl Lowerer {
 
     fn contains(&mut self, set: &Term, item: &Term) -> Result<Literal, Diagnostic> {
         self.charge()?;
+        if let Some(ground) = known(item) {
+            let fixed = match set {
+                Term::Input(choice) => match choice.as_ref() {
+                    Choice::Set(tuples) => {
+                        return Ok(tuples.get(&ground).copied().unwrap_or(Literal::FALSE));
+                    }
+                    Choice::Fixed(value) => Some(value),
+                    _ => None,
+                },
+                Term::Known(value) => Some(value),
+                _ => None,
+            };
+            if let Some(value) = fixed
+                && let ValueRef::Set(tuples) = value.kind()
+            {
+                return Ok(truth(tuples.contains(&ground)));
+            }
+        }
         let mut matching = Vec::new();
         for (candidate, present) in members(set)? {
             let belongs = self.equal_known(item, candidate)?;

@@ -157,3 +157,32 @@ fn clause_input_preserves_relations_beyond_the_ordinal_axis_limit() {
         );
     }
 }
+
+#[test]
+fn grounded_membership_uses_each_relation_tuple_directly() {
+    let document = prepare(
+        "model Routes {
+            sig Request sig Service sig Zone
+            const routes: Rel<Request,Service,Zone>
+            predicate Complete =
+                all r in Request: all s in Service: all z in Zone: (r,s,z) in routes
+            scenario S {
+                scope Request = exactly 8
+                scope Service = exactly 8
+                scope Zone = exactly 8
+            }
+            find instance Complete in S
+         }",
+    )
+    .unwrap();
+    let formula = satisfiability::compile(&document, "S", "Complete").unwrap();
+    assert!(formula.variables >= 513);
+    let all_routes = vec![true; formula.variables as usize];
+    assert_eq!(
+        formula.verify_match(&document, &all_routes, None).unwrap(),
+        Outcome::InstanceFound
+    );
+    let mut missing_route = all_routes;
+    missing_route[512] = false;
+    assert!(formula.decode_values(&missing_route, true).is_none());
+}
