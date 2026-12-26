@@ -4,6 +4,7 @@ mod contrast;
 mod enumeration;
 mod fairness;
 mod files;
+mod owned_check;
 mod quality;
 mod render;
 mod result_json;
@@ -39,6 +40,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             writeln!(out, "{}", args::USAGE).map_err(output_error)?;
             Ok(0)
         }
+        Command::OwnedCheck(request) => owned_check::run(&mut out, request),
         Command::Contrast(request) => contrast::run(&mut out, request),
         Command::Enumerate(request) => enumeration::run(&mut out, request),
         Command::Quality(request) => quality::run(&mut out, request),
@@ -516,8 +518,12 @@ enum Status {
 
 impl Status {
     fn of(report: &workbench::CheckReport) -> Self {
+        Self::from_verdict(report.outcome, report.judgement())
+    }
+
+    fn from_verdict(outcome: workbench::Outcome, judgement: Option<workbench::Judgement>) -> Self {
         use workbench::{Judgement, Outcome};
-        match (report.judgement(), report.outcome) {
+        match (judgement, outcome) {
             (Some(Judgement::Met), _) => Self::Passed,
             (Some(Judgement::Unmet), _) => Self::Failed,
             (Some(Judgement::Unresolved), _) | (None, Outcome::Cutoff) => Self::Cutoff,

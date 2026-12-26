@@ -5,7 +5,7 @@ use model_workbench::{
     ExecutionMode, GenerationMode,
 };
 
-pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
+pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE] [--out-dir DIR] [--work-limit N]\n\
@@ -57,6 +57,7 @@ pub(crate) enum Command {
         json: bool,
         verdict_words: bool,
     },
+    OwnedCheck(crate::owned_check::Request),
     Fairness(crate::fairness::Request),
     Compare(crate::scenario_compare::Request),
     Contrast(crate::contrast::Request),
@@ -125,6 +126,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut scenario = None;
     let mut property = None;
     let mut work_limit = None;
+    let mut owned_solver = false;
     let mut trace = None;
     let mut instance = None;
     let mut instance_out = None;
@@ -152,6 +154,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             }
             Some("--property") if command == "check" && property.is_none() => {
                 property = Some(text(&mut args, "--property")?);
+            }
+            Some("--solver") if command == "check" && !owned_solver => {
+                if text(&mut args, "--solver")? != "owned" {
+                    return Err(input("--solver requires owned"));
+                }
+                owned_solver = true;
             }
             Some("--work-limit") if work_limit.is_none() => {
                 work_limit = Some(
@@ -246,6 +254,37 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             }
             _ => return Err(input(format!("unexpected or repeated argument {:?}", flag))),
         }
+    }
+    if owned_solver {
+        if all
+            || progress
+            || trace.is_some()
+            || instance.is_some()
+            || instance_out.is_some()
+            || trace_dir.is_some()
+            || ad_hoc
+            || derived_model.is_some()
+            || verdict_words
+            || generation.is_some()
+            || symmetry.is_some()
+            || execution.is_some()
+            || mermaid.is_some()
+            || style.is_some()
+            || !lanes.is_empty()
+            || caption.is_some()
+            || detail.is_some()
+        {
+            return Err(input(
+                "--solver owned accepts one declared structural query, --work-limit and --json",
+            ));
+        }
+        return Ok(Command::OwnedCheck(crate::owned_check::Request {
+            model,
+            scenario: scenario.ok_or_else(|| input("missing --scenario"))?,
+            property: property.ok_or_else(|| input("missing --property"))?,
+            work_limit,
+            json,
+        }));
     }
     if mermaid.is_none() {
         let drawing_flag = [
