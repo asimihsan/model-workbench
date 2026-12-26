@@ -36,7 +36,7 @@ fn args() -> Result<Args, String> {
         command.as_str(),
         "list" | "identity" | "run" | "sample" | "heap-control" | "buffer-experiment"
     ) {
-        return Err("usage: model-workbench-lab list | run WORKLOAD [--repeat N --rss-samples N --out FILE] [--generation auto|generic|structured] | sample WORKLOAD [--duration SECONDS --prepare-each --replay]".into());
+        return Err("usage: model-workbench-lab list | run WORKLOAD [--repeat N --rss-samples N --out FILE] [--generation auto|generic|structured|projected] | sample WORKLOAD [--duration SECONDS --prepare-each --replay]".into());
     }
     let mut args = Args {
         command,
@@ -121,7 +121,12 @@ fn args() -> Result<Args, String> {
                     Some("auto") => model_workbench::GenerationMode::Auto,
                     Some("generic") => model_workbench::GenerationMode::Generic,
                     Some("structured") => model_workbench::GenerationMode::Structured,
-                    _ => return Err("generation must be auto, generic, or structured".into()),
+                    Some("projected") => model_workbench::GenerationMode::Projected,
+                    _ => {
+                        return Err(
+                            "generation must be auto, generic, structured, or projected".into()
+                        );
+                    }
                 };
             }
             "--execution" => {

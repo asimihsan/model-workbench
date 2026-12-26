@@ -385,3 +385,81 @@ fn all_three_node_label_orbits_expand_with_both_endpoints_and_map_keys() {
         100
     );
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    #[test]
+    fn unread_axes_preserve_structural_search_and_complete_witnesses(
+        required in any::<bool>(),
+        selected in any::<bool>(),
+        admit in any::<bool>(),
+        select in any::<bool>(),
+    ) {
+        let model = StaticTemplate {
+            constants: vec![
+                (relation(2), None),
+                (Sort::Bool, None),
+                (Sort::Bool, Some(Value::Bool(false))),
+                (relation(2), None),
+            ],
+            facts: vec![
+                Expr::Eq(Box::new(constant(1)), Box::new(boolean(required))),
+                boolean(admit),
+            ],
+        }.check().unwrap();
+        let query = Expr::And(vec![
+            Expr::Eq(Box::new(constant(1)), Box::new(boolean(selected))),
+            if select { Expr::Not(Box::new(constant(2))) } else { boolean(false) },
+        ]);
+        let original = model.run(&query, &Meter::new(None));
+        let projected = model.run_projecting_unused(&query, &Meter::new(None));
+        prop_assert_eq!(&projected.verdict, &original.verdict);
+        prop_assert!(projected.instances.candidates <= original.instances.candidates);
+        if let StaticVerdict::Found(values) = projected.verdict {
+            prop_assert_eq!(&values, &vec![
+                Value::Set(BTreeSet::new()),
+                Value::Bool(selected),
+                Value::Bool(false),
+                Value::Set(BTreeSet::new()),
+            ]);
+            let pinned = model.run_pinned(&query, &values, &Meter::new(None));
+            prop_assert_eq!(pinned.verdict, StaticVerdict::Found(values));
+        }
+    }
+}
+
+#[test]
+fn unread_projection_keeps_certified_dag_generation() {
+    let query = boolean(false);
+    let model = || graph_template(511, true);
+    let original =
+        configured(model(), GenerationMode::Auto, None, &query).run(&query, &Meter::new(None));
+    assert_eq!(original.instances.admissible, 75);
+
+    let projected = |mode| {
+        configured(model(), mode, None, &query).run_projecting_unused(&query, &Meter::new(None))
+    };
+    let generic = projected(GenerationMode::Generic);
+    for mode in [GenerationMode::Auto, GenerationMode::Structured] {
+        let report = projected(mode);
+        assert_eq!(report.projected_axes, 1);
+        assert_eq!(report.verdict, StaticVerdict::Unreachable);
+        assert_eq!(report.instances.admissible, 25);
+        assert!(report.instances.candidates < generic.instances.candidates);
+    }
+
+    let witness = boolean(true);
+    let checked = configured(model(), GenerationMode::Auto, None, &witness);
+    let original = checked.run(&witness, &Meter::new(None));
+    let projected = checked.run_projecting_unused(&witness, &Meter::new(None));
+    assert_eq!(projected.verdict, original.verdict);
+    assert_eq!(
+        projected.verdict,
+        StaticVerdict::Found(vec![
+            Value::Bool(true),
+            Value::Set(BTreeSet::new()),
+            Value::Atom("Tag".into(), 0),
+        ])
+    );
+}

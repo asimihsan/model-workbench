@@ -141,18 +141,18 @@ impl GenerationPlan {
 }
 
 pub(super) fn generation_widths<'a>(
-    sorts: impl Iterator<Item = &'a Sort>,
-) -> Result<Vec<usize>, DomainError> {
+    sorts: impl Iterator<Item = (usize, &'a Sort)>,
+) -> Result<Vec<usize>, (usize, DomainError)> {
     let mut widths = Vec::new();
     let mut first_error = None;
-    for sort in sorts {
+    for (constant, sort) in sorts {
         match sort.axis_width() {
             // The visitor makes no callback for an empty axis, so the widths of
             // every other axis are irrelevant to this empty product.
             Ok(0) => return Ok(vec![0]),
             Ok(width) => widths.push(width),
             Err(error) => {
-                first_error.get_or_insert(error);
+                first_error.get_or_insert((constant, error));
             }
         }
     }

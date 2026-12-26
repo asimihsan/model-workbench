@@ -115,7 +115,20 @@ The run exits 2 if any query could not be checked or its witness could not be sa
 
 The source limit is {{ source_limit }}. Configuration and trace artifacts are capped at 16 MiB each. The JSON wire limit is 64 MiB. The default semantic work limit is five million units. Parser, type-expansion, and materialization limits are separate bounded stages. One search can number 4,294,967,296 states and the same number of distinct variable values. Past either limit, it stops with `StateLimit` and gives no verdict.
 
-Unbound binary relation generation over six atoms exceeds the portable ordinal-domain contract. This is not a universal six-node model limit: fixed sparse relations can be larger. Structured generation does not silently weaken that contract. Full Alloy/TLA+ language parity and arbitrary temporal logic are outside current coverage.
+Each free constant must fit the portable ordinal-domain limit and the
+materialized value limit. For a free relation with 31 possible tuples,
+there are 2³¹ values. With 32 possible tuples, there are 2³² values,
+which exceeds the ordinal-domain limit. A fixed sparse relation can
+have a larger tuple domain. Full Alloy/TLA+ language parity and
+arbitrary temporal logic are outside current coverage.
+
+For a structural query, `--generation projected` can skip repeated
+search over free constants that its facts and query never read. When
+the projection applies, the report says `coverage=projected`. Candidate
+and admissible counts refer to representatives visited. Saved
+instances contain every constant and can be checked with `--instance`.
+Use the ordinary generator with a pin or canonical row keys. Projection
+keeps the same domain limits and leaves an empty product empty.
 
 ## Meaning of actions
 

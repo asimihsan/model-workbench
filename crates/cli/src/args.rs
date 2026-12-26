@@ -5,7 +5,7 @@ use model_workbench::{
     ExecutionMode, GenerationMode,
 };
 
-pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
+pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--mode fairness|behavior] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR]\n\
      model-workbench quality MODEL MANIFEST [--work-limit N]\n\
@@ -169,7 +169,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                     "auto" => GenerationMode::Auto,
                     "generic" => GenerationMode::Generic,
                     "structured" => GenerationMode::Structured,
-                    _ => return Err(input("--generation requires auto, generic, or structured")),
+                    "projected" => GenerationMode::Projected,
+                    _ => {
+                        return Err(input(
+                            "--generation requires auto, generic, structured, or projected",
+                        ));
+                    }
                 });
             }
             Some("--execution") if command == "check" && execution.is_none() => {

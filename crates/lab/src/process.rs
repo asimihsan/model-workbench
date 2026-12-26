@@ -27,6 +27,7 @@ fn child(args: &Args, repeat: usize) -> Result<Value, String> {
         model_workbench::GenerationMode::Auto => "auto",
         model_workbench::GenerationMode::Generic => "generic",
         model_workbench::GenerationMode::Structured => "structured",
+        model_workbench::GenerationMode::Projected => "projected",
     });
     command.arg("--storage").arg(match args.storage {
         model_workbench::StorageMode::Auto => "auto",

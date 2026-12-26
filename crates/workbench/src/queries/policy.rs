@@ -13,6 +13,13 @@ pub(crate) fn configure(
             "requested generator or canonical keys are not certified for this query",
         )
     };
+    if options.generation == GenerationMode::Projected
+        && (pinned
+            || options.symmetry.is_some()
+            || !matches!(selected.plan, SelectedQuery::Structural { .. }))
+    {
+        return Err(unsupported());
+    }
     if pinned {
         if options.symmetry.is_some() || options.generation == GenerationMode::Structured {
             return Err(unsupported());
@@ -20,7 +27,7 @@ pub(crate) fn configure(
         return Ok(GenerationEngine::Pinned);
     }
     let mode = match options.generation {
-        GenerationMode::Auto => core::GenerationMode::Auto,
+        GenerationMode::Auto | GenerationMode::Projected => core::GenerationMode::Auto,
         GenerationMode::Generic => core::GenerationMode::Generic,
         GenerationMode::Structured => core::GenerationMode::Structured,
     };
@@ -58,6 +65,14 @@ pub(crate) fn configure(
             return Err(unsupported());
         }
     }
+    if options.generation == GenerationMode::Structured
+        && let SelectedQuery::Structural { model, .. } = &selected.plan
+        && model.generation_axis_error().is_some()
+    {
+        // Let structural validation retain the axis diagnostic. A cutoff
+        // from generation planning means the shared work meter ran out.
+        return Ok(GenerationEngine::Structured);
+    }
     let structured = match &mut selected.plan {
         SelectedQuery::Structural { model, .. } => model.set_generation(mode, meter),
         SelectedQuery::Behavior { model, .. } => model.set_generation(mode, meter),
@@ -81,4 +96,29 @@ fn policy_error(error: core::Diagnostic, unsupported: &impl Fn() -> Diagnostic) 
     } else {
         unsupported()
     }
+}
+
+pub(super) fn axis_limit(name: &str, limit: core::DomainError) -> Diagnostic {
+    use core::DomainError;
+    let (kind, detail) = match limit {
+        DomainError::CardinalityOverflow => (
+            DiagnosticKind::Unsupported,
+            "its domain has more than 4,294,967,295 values".to_owned(),
+        ),
+        DomainError::Unbounded => (
+            DiagnosticKind::Unsupported,
+            "its domain is unbounded".to_owned(),
+        ),
+        DomainError::MaterializationLimit => (
+            DiagnosticKind::Cutoff,
+            format!(
+                "its domain can contain a value larger than {} nodes",
+                core::MAX_VALUE_NODES
+            ),
+        ),
+    };
+    Diagnostic::new(
+        kind,
+        format!("cannot enumerate free constant '{name}': {detail}"),
+    )
 }

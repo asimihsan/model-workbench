@@ -479,15 +479,27 @@ fn run_selected(
         SelectedQuery::Structural { model, predicate } => {
             let checked = if let Some(values) = pinned.as_deref() {
                 model.run_pinned(predicate, values, meter)
+            } else if options.generation == crate::GenerationMode::Projected {
+                model.run_projecting_unused(predicate, meter)
             } else {
                 model.run(predicate, meter)
             };
+            if checked.projected_axes != 0 {
+                report.coverage = crate::Coverage::Projected;
+            }
             let (outcome, constants) = match checked.verdict {
                 core::StaticVerdict::Found(values) => (Outcome::InstanceFound, Some(values)),
                 core::StaticVerdict::Unreachable => (Outcome::InstanceNotFound, None),
                 core::StaticVerdict::Cutoff => (Outcome::Cutoff, None),
                 core::StaticVerdict::NoInstance => return Err(no_instance()),
-                core::StaticVerdict::Invalid(error) => return Err(invalid(error)),
+                core::StaticVerdict::Invalid(error) => {
+                    return Err(match checked.axis_error {
+                        Some((constant, limit)) => {
+                            policy::axis_limit(&selected.constants[constant].0, limit)
+                        }
+                        None => invalid(error),
+                    });
+                }
                 core::StaticVerdict::EvaluationError(error) => {
                     return Err(evaluation(error, meter.work()));
                 }

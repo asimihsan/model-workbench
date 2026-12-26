@@ -19,6 +19,7 @@ pub use generation::GenerationMode;
 use generation::{GenerationPlan, generation_widths};
 mod memo;
 mod pruning;
+mod structural;
 
 use memo::FactMemo;
 use pruning::FactPlan;
@@ -35,7 +36,7 @@ pub struct CheckedStaticTemplate {
     storage: crate::StorageMode,
     pub(super) sorts: Vec<Sort>,
     pub(super) fixed: Vec<Option<Value>>,
-    widths: Result<Vec<usize>, DomainError>,
+    widths: Result<Vec<usize>, (usize, DomainError)>,
     facts: Vec<Expr>,
     fact_plan: Option<FactPlan>,
     generation: GenerationMode,
@@ -74,6 +75,10 @@ pub enum StaticVerdict {
 
 #[derive(Debug)]
 pub struct StaticReport {
+    /// Free axes whose search was confined to their canonical ordinal.
+    pub projected_axes: usize,
+    /// Declaration index and limit that prevented free structural generation.
+    pub axis_error: Option<(usize, DomainError)>,
     pub verdict: StaticVerdict,
     pub work: u64,
     pub instances: InstanceStats,
@@ -111,7 +116,8 @@ impl StaticTemplate {
             sorts
                 .iter()
                 .zip(&fixed)
-                .filter_map(|(sort, value)| value.is_none().then_some(sort)),
+                .enumerate()
+                .filter_map(|(index, (sort, value))| value.is_none().then_some((index, sort))),
         );
         let mut context = Context {
             constants: &sorts,
@@ -169,6 +175,12 @@ impl CheckedStaticTemplate {
         self.rows = Some(plan);
         Ok(name)
     }
+    /// The first declaration that prevents generating free instances, if any.
+    /// An empty product has no axis error, and pinned checks do not enumerate.
+    pub fn generation_axis_error(&self) -> Option<(usize, DomainError)> {
+        self.widths.as_ref().err().copied()
+    }
+
     /// Choose a generator; explicit structured mode requires a certified prefix.
     pub fn set_generation(
         &mut self,
@@ -289,6 +301,18 @@ impl CheckedStaticTemplate {
         meter: &Meter,
         stats: &mut InstanceStats,
         storage: &crate::expression::StorageContext,
+        visit: impl FnMut(&[Value], &mut InstanceStats) -> Result<ControlFlow<B>, Diagnostic>,
+    ) -> Result<ControlFlow<B>, Diagnostic> {
+        self.visit_with_widths(pinned, None, meter, stats, storage, visit)
+    }
+
+    fn visit_with_widths<B>(
+        &self,
+        pinned: Option<&[Value]>,
+        projected_widths: Option<&[usize]>,
+        meter: &Meter,
+        stats: &mut InstanceStats,
+        storage: &crate::expression::StorageContext,
         mut visit: impl FnMut(&[Value], &mut InstanceStats) -> Result<ControlFlow<B>, Diagnostic>,
     ) -> Result<ControlFlow<B>, Diagnostic> {
         let _phase = crate::observe::span(crate::observe::Phase::Generation);
@@ -312,7 +336,8 @@ impl CheckedStaticTemplate {
                 Ok(ControlFlow::Continue(()))
             };
         }
-        let widths = self.widths.as_ref().map_err(|error| *error)?;
+        let widths = self.widths.as_ref().map_err(|(_, error)| *error)?;
+        let widths = projected_widths.unwrap_or(widths);
         let mut generated = if self.generation == GenerationMode::Generic {
             None
         } else {
@@ -323,7 +348,7 @@ impl CheckedStaticTemplate {
         }
         let visitor_widths = generated
             .as_ref()
-            .map_or_else(|| widths.clone(), |plan| plan.widths.clone());
+            .map_or_else(|| widths.to_vec(), |plan| plan.widths.clone());
         let mut memo = self
             .fact_plan
             .as_ref()
@@ -426,64 +451,10 @@ impl CheckedStaticTemplate {
         )
     }
 
-    pub fn run(&self, query: &Expr, meter: &Meter) -> StaticReport {
-        self.run_with(query, None, meter)
-    }
-
-    pub fn run_pinned(&self, query: &Expr, constants: &[Value], meter: &Meter) -> StaticReport {
-        self.run_with(query, Some(constants), meter)
-    }
-
     pub(super) fn check_generation(&self, generated: bool) -> Result<(), Diagnostic> {
-        if generated && let Err(error) = self.widths {
+        if generated && let Err((_, error)) = self.widths {
             return Err(error.into());
         }
         Ok(())
-    }
-
-    fn run_with(&self, query: &Expr, pinned: Option<&[Value]>, meter: &Meter) -> StaticReport {
-        let storage = crate::expression::StorageContext::new(self.storage_mode());
-        let mut instances = InstanceStats::default();
-        let verdict = match self
-            .check_query_metered(query, Some(meter))
-            .and_then(|()| self.check_generation(pinned.is_none()))
-            .and_then(|()| {
-                if pinned.is_none()
-                    && let Some(rows) = &self.rows
-                {
-                    rows.certify_query(query, meter)?;
-                }
-                Ok(())
-            }) {
-            Err(Diagnostic::WorkLimit) => StaticVerdict::Cutoff,
-            Err(error) => StaticVerdict::Invalid(error),
-            Ok(()) => {
-                let visit = self.visit(pinned, meter, &mut instances, &storage, |constants, _| {
-                    if query.predicate(&mut self.context(constants, meter, &storage))? {
-                        Ok(ControlFlow::Break(constants.to_vec()))
-                    } else {
-                        Ok(ControlFlow::Continue(()))
-                    }
-                });
-                match visit {
-                    Ok(ControlFlow::Break(constants)) => StaticVerdict::Found(constants),
-                    Ok(ControlFlow::Continue(())) if instances.admissible == 0 => {
-                        StaticVerdict::NoInstance
-                    }
-                    Ok(ControlFlow::Continue(())) => StaticVerdict::Unreachable,
-                    Err(Diagnostic::WorkLimit) => StaticVerdict::Cutoff,
-                    Err(Diagnostic::InvalidPinnedConstants) => {
-                        StaticVerdict::Invalid(Diagnostic::InvalidPinnedConstants)
-                    }
-                    Err(error) => StaticVerdict::EvaluationError(error),
-                }
-            }
-        };
-        instances.structural_work = meter.work();
-        StaticReport {
-            verdict,
-            work: meter.work(),
-            instances,
-        }
     }
 }

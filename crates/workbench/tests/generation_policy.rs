@@ -1,6 +1,6 @@
 use model_workbench::{
     CanonicalRows, CheckOptions, DiagnosticKind, GenerationEngine, GenerationMode, Outcome,
-    check_with_options, prepare,
+    check_instance_with_options, check_with_options, prepare,
 };
 fn options(mode: GenerationMode) -> CheckOptions {
     CheckOptions {
@@ -65,6 +65,7 @@ fn portable_relation_axis_boundary_is_never_truncated() {
         GenerationMode::Generic,
         GenerationMode::Auto,
         GenerationMode::Structured,
+        GenerationMode::Projected,
     ] {
         assert_eq!(
             check_with_options(&document, "S", "Pick", &options(mode))
@@ -142,6 +143,7 @@ fn empty_product_before_or_after_a_relation_never_builds_or_addresses_its_axes()
                 GenerationMode::Generic,
                 GenerationMode::Auto,
                 GenerationMode::Structured,
+                GenerationMode::Projected,
             ] {
                 assert_eq!(
                     check_with_options(&document, "S", "Pick", &options(mode))
@@ -152,5 +154,204 @@ fn empty_product_before_or_after_a_relation_never_builds_or_addresses_its_axes()
                 );
             }
         }
+    }
+}
+
+#[test]
+fn wire_distinguishes_projection_from_the_generator_that_runs() {
+    for (facts, engine, coverage) in [
+        ("", "generic", "projected"),
+        ("fact Dag = acyclic(edges)", "structured", "projected"),
+        (
+            "fact Keys = allDistinct(label) fact Dag = acyclic(edges)",
+            "structured",
+            "labeled",
+        ),
+    ] {
+        let source = source(facts, "true", "exactly 2");
+        let request = serde_json::json!({
+            "operation": "check",
+            "source": source,
+            "scenario": "S",
+            "property": "Pick",
+            "options": {"generation": "projected"},
+        });
+        let actual: serde_json::Value =
+            serde_json::from_str(&model_workbench::wire::execute_json(&request.to_string()))
+                .unwrap();
+        assert_eq!(actual["ok"], true, "{actual}");
+        assert_eq!(actual["report"]["engine"], engine, "{actual}");
+        assert_eq!(actual["report"]["coverage"], coverage, "{actual}");
+    }
+}
+
+#[test]
+fn projected_generation_rejects_behavior_and_canonical_keys() {
+    let behavior = prepare(
+        r"
+        model B {
+          var state: Bool
+          init { not state }
+          action jump() when not state { state := true }
+          invariant Safe = true
+          temporal Progress = always(not state implies eventually(state))
+          scenario S {}
+          check Safe in S
+          check Progress in S
+        }
+        ",
+    )
+    .unwrap();
+    for property in ["Safe", "Progress"] {
+        assert_eq!(
+            check_with_options(
+                &behavior,
+                "S",
+                property,
+                &options(GenerationMode::Projected)
+            )
+            .unwrap_err()
+            .kind,
+            DiagnosticKind::Unsupported
+        );
+    }
+    let structural = prepare(&source(
+        "fact Keys = allDistinct(label) fact Dag = acyclic(edges)",
+        "true",
+        "exactly 2",
+    ))
+    .unwrap();
+    let combined = CheckOptions {
+        symmetry: Some(CanonicalRows {
+            keys: vec!["label".into()],
+        }),
+        ..options(GenerationMode::Projected)
+    };
+    assert_eq!(
+        check_with_options(&structural, "S", "Pick", &combined)
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::Unsupported
+    );
+}
+
+#[test]
+fn the_limit_identifies_the_free_constant_and_does_not_reject_pins() {
+    let document = prepare(
+        r"
+        model LargeRelation {
+          sig Person
+          sig Channel
+          const boxed: Bool
+          const flag: Bool
+          const unused: Rel<Person, Channel>
+          predicate Pick = boxed and flag
+          scenario Free {
+            scope Person = exactly 4
+            scope Channel = exactly 8
+            bind boxed = true
+          }
+          scenario Fixed extends Free { bind unused = {} }
+          find instance Pick in Free
+          find instance Pick in Fixed
+        }
+        ",
+    )
+    .unwrap();
+    for mode in [
+        GenerationMode::Auto,
+        GenerationMode::Projected,
+        GenerationMode::Structured,
+    ] {
+        let error = check_with_options(&document, "Free", "Pick", &options(mode)).unwrap_err();
+        assert_eq!(error.kind, DiagnosticKind::Unsupported);
+        assert!(error.message.contains("free constant 'unused'"), "{error}");
+        assert!(error.message.contains("4,294,967,295"), "{error}");
+    }
+
+    let fixed = check_with_options(&document, "Fixed", "Pick", &CheckOptions::default()).unwrap();
+    let pinned = check_instance_with_options(
+        &document,
+        "Free",
+        "Pick",
+        &fixed.instance.unwrap(),
+        &CheckOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(pinned.outcome, Outcome::InstanceFound);
+}
+
+#[test]
+fn a_free_relation_with_31_tuples_can_supply_its_first_value() {
+    let document = prepare(
+        r"
+        model SmallEnough {
+          sig Person
+          sig Channel
+          const guests: Rel<Person, Channel>
+          predicate Pick = true
+          scenario S {
+            scope Person = exactly 1
+            scope Channel = exactly 31
+          }
+          find instance Pick in S
+        }
+        ",
+    )
+    .unwrap();
+    for generation in [GenerationMode::Generic, GenerationMode::Projected] {
+        let report = check_with_options(
+            &document,
+            "S",
+            "Pick",
+            &CheckOptions {
+                generation,
+                work_limit: Some(1_000),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(report.outcome, Outcome::InstanceFound);
+        assert_eq!(report.stats.candidates_started, 1);
+        let bindings = report.instance.unwrap().bindings;
+        assert_eq!(bindings[0].name, "guests");
+        assert_eq!(bindings[0].value, model_workbench::Value::Set(Vec::new()));
+    }
+}
+
+#[test]
+fn materialization_limits_keep_their_diagnostic_in_every_generation_mode() {
+    let document = prepare(
+        r"
+        model LargeValue {
+          sig Key
+          enum Singleton { One }
+          const table: TotalMap<Key, Singleton>
+          predicate Pick = true
+          scenario S { scope Key = exactly 2048 }
+          find instance Pick in S
+        }
+        ",
+    )
+    .unwrap();
+    for generation in [
+        GenerationMode::Auto,
+        GenerationMode::Generic,
+        GenerationMode::Structured,
+        GenerationMode::Projected,
+    ] {
+        let limit = check_with_options(&document, "S", "Pick", &options(generation)).unwrap_err();
+        assert_eq!(limit.kind, DiagnosticKind::Cutoff);
+        assert!(limit.message.contains("free constant 'table'"), "{limit}");
+        assert!(limit.message.contains("4096 nodes"), "{limit}");
+
+        let zero = CheckOptions {
+            generation,
+            work_limit: Some(0),
+            ..Default::default()
+        };
+        let cutoff = check_with_options(&document, "S", "Pick", &zero).unwrap();
+        assert_eq!(cutoff.outcome, Outcome::Cutoff);
+        assert_eq!(cutoff.stats.work, 0);
     }
 }

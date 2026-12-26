@@ -38,6 +38,8 @@ pub enum GenerationMode {
     Auto,
     Generic,
     Structured,
+    /// Search structural queries using one value for each unread constant.
+    Projected,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -66,6 +68,8 @@ pub enum Coverage {
     #[default]
     Labeled,
     Representatives,
+    /// Enumerated assignments are representatives for unread axes.
+    Projected,
 }
 
 pub use model_workbench_core::StorageMode;

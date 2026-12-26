@@ -12,6 +12,7 @@ pub(crate) fn check(out: &mut impl Write, report: &CheckReport) -> io::Result<()
     let coverage = match report.coverage {
         model_workbench::Coverage::Labeled => "labeled",
         model_workbench::Coverage::Representatives => "representatives",
+        model_workbench::Coverage::Projected => "projected",
     };
     writeln!(out, "generation={engine} coverage={coverage}")?;
     let execution = match report.execution.mode {
