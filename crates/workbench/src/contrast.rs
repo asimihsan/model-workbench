@@ -380,22 +380,4 @@ fn inconsistent(message: &str) -> Diagnostic {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_independent_hold_cannot_override_a_surviving_validated_failure() {
-        let survives = ContrastAssessment::Lasso(core::LassoAssessment {
-            loop_positions: 1,
-            ..Default::default()
-        });
-        assert_eq!(
-            check_consistency(Some(&survives), Outcome::Holds)
-                .unwrap_err()
-                .kind,
-            DiagnosticKind::Evaluation
-        );
-        assert!(check_consistency(Some(&survives), Outcome::Violation).is_ok());
-        assert!(check_consistency(Some(&survives), Outcome::Cutoff).is_ok());
-    }
-}
+mod tests;

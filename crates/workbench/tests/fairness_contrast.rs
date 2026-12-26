@@ -185,10 +185,14 @@ fn every_work_prefix_preserves_completed_stages() {
                 assess_fairness_contrast(&document, property, "Base", alternative, Some(limit))
                     .unwrap();
             assert!(partial.work <= limit);
-            assert_eq!(
-                partial.status == ContrastStatus::Complete,
-                limit >= full.work
-            );
+            if limit >= full.work {
+                assert_eq!(partial.status, ContrastStatus::Complete);
+            } else {
+                assert!(
+                    matches!(partial.status, ContrastStatus::Cutoff(_)),
+                    "{partial:?}"
+                );
+            }
             let finished = |stage| {
                 boundaries
                     .iter()
@@ -220,12 +224,26 @@ fn every_work_prefix_preserves_completed_stages() {
             if finished(ContrastStage::AlternativeCheck) {
                 assert_eq!(outcome(&partial.alternative), outcome(&full.alternative));
             }
-            if let Some(index) = partial
-                .stages
-                .iter()
-                .position(|stage| stage.charged.is_none())
-            {
-                assert_eq!(index + 1, partial.stages.len());
+            let mut before = 0;
+            for &(stage, end) in &boundaries {
+                if before < limit && limit < end {
+                    let last = partial.stages.last().unwrap();
+                    assert_eq!(last.stage, stage);
+                    let hidden = matches!(
+                        stage,
+                        ContrastStage::BaselineReplay
+                            | ContrastStage::AlternativeReplay
+                            | ContrastStage::BaselineAssumptions
+                            | ContrastStage::AlternativeAssumptions
+                    );
+                    if hidden {
+                        assert_eq!(last.charged, None);
+                        assert_eq!(partial.work, before);
+                    } else {
+                        assert!(last.charged.is_some());
+                    }
+                }
+                before = end;
             }
         }
     }

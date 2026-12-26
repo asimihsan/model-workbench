@@ -250,7 +250,7 @@ fn temporal_steps<'a>(
     witness
         .steps
         .iter()
-        .map(|step| decode_temporal_step(selected, step, meter).map_err(replay_input))
+        .map(move |step| decode_temporal_step(selected, step, meter).map_err(replay_input))
 }
 
 pub(crate) fn assess_replayed_lasso(
