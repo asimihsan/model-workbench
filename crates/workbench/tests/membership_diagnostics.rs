@@ -34,7 +34,7 @@ model Bits {
   const active: Bool
   const bits: Set<Bool>
   predicate InactiveBit = not active in bits
-  scenario S { bind active = true bind bits = {false} }
+  scenario S { bind active = true bind bits = {false, true} }
   find instance InactiveBit in S
 }
 ",
