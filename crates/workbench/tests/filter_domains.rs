@@ -43,7 +43,7 @@ fn sparse_named_filters_do_not_allocate_the_whole_domain() {
         (
             4096,
             "true",
-            Err(model_workbench::DiagnosticKind::Evaluation),
+            Err(model_workbench::DiagnosticKind::Cutoff),
         ),
     ] {
         let source = format!(
