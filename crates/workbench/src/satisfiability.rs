@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use model_workbench_core::{Meter, StaticVerdict, Value};
 
-use crate::elaborate::{SelectedQuery, elaborate_with_storage};
+use crate::elaborate::{SelectedQuery, Selection, elaborate_with_storage};
 use crate::{DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Outcome};
 
 use self::circuit::{Circuit, Limits};
@@ -45,6 +45,16 @@ pub struct StructuralFormula {
     property: String,
 }
 
+/// Typed replay of a complete structural assignment.
+#[derive(Debug)]
+pub struct StructuralVerification {
+    /// Verdict for this single pinned configuration.
+    pub outcome: Outcome,
+    pub work: u64,
+    /// Set only when typed verification completed.
+    pub instance: Option<crate::Instance>,
+}
+
 impl StructuralFormula {
     /// Check a solver witness against both its clauses and the original typed query.
     /// A valid witness yields `InstanceFound` or `Violation` according to query polarity.
@@ -58,6 +68,31 @@ impl StructuralFormula {
         self.verify_assignment(document, assignment, work_limit, true)
     }
 
+    /// Verify a target witness or an admissible nonmatching configuration.
+    /// The result is local to the pinned assignment and cannot establish
+    /// target unsatisfiability. A cutoff carries no instance.
+    pub fn verify_configuration(
+        &self,
+        document: &Document,
+        assignment: &[bool],
+        work_limit: Option<u64>,
+        require_target: bool,
+    ) -> Result<StructuralVerification, Diagnostic> {
+        let (mut outcome, work, selected, values) =
+            self.check_assignment(document, assignment, work_limit, require_target)?;
+        if outcome != Outcome::Cutoff
+            && !crate::enumeration::name_bytes_fit(&selected, &values, crate::INSTANCE_BYTE_LIMIT)
+        {
+            outcome = Outcome::Cutoff;
+        }
+        Ok(StructuralVerification {
+            outcome,
+            work,
+            instance: (outcome != Outcome::Cutoff)
+                .then(|| crate::report::instance(&selected, values)),
+        })
+    }
+
     fn verify_assignment(
         &self,
         document: &Document,
@@ -65,6 +100,17 @@ impl StructuralFormula {
         work_limit: Option<u64>,
         require_target: bool,
     ) -> Result<Outcome, Diagnostic> {
+        self.check_assignment(document, assignment, work_limit, require_target)
+            .map(|(outcome, _, _, _)| outcome)
+    }
+
+    fn check_assignment(
+        &self,
+        document: &Document,
+        assignment: &[bool],
+        work_limit: Option<u64>,
+        require_target: bool,
+    ) -> Result<(Outcome, u64, Selection, Vec<Value>), Diagnostic> {
         if document.source_sha256() != self.source_sha256 {
             return Err(Diagnostic::new(
                 DiagnosticKind::Input,
@@ -89,24 +135,25 @@ impl StructuralFormula {
             model,
             predicate,
             universal,
-        } = selected.plan
+        } = &selected.plan
         else {
             return Err(unsupported(
                 "clause verification requires a structural query",
             ));
         };
         let meter = Meter::new(Some(work_limit.unwrap_or(DEFAULT_WORK_LIMIT)));
-        match model.run_pinned(&predicate, &values, &meter).verdict {
-            StaticVerdict::Found(_) if require_target && universal => Ok(Outcome::Violation),
+        let outcome = match model.run_pinned(predicate, &values, &meter).verdict {
+            StaticVerdict::Found(_) if require_target && *universal => Ok(Outcome::Violation),
             StaticVerdict::Found(_) if require_target => Ok(Outcome::InstanceFound),
-            StaticVerdict::Unreachable if !require_target && universal => Ok(Outcome::Holds),
+            StaticVerdict::Unreachable if !require_target && *universal => Ok(Outcome::Holds),
             StaticVerdict::Unreachable if !require_target => Ok(Outcome::InstanceNotFound),
             StaticVerdict::Cutoff => Ok(Outcome::Cutoff),
             _ => Err(Diagnostic::new(
                 DiagnosticKind::Evaluation,
                 "compiled assignment disagrees with the original structural query",
             )),
-        }
+        }?;
+        Ok((outcome, meter.work(), selected, values))
     }
 
     /// Decode a complete satisfying assignment, including all auxiliary bits.

@@ -170,7 +170,7 @@ pub fn enumerate_instances(
 // Each occurrence of an atom is expanded into its sort and atom name in the
 // artifact. Count a lower bound before cloning those names. The exact
 // encoded size, including payload structure and escapes, is checked later.
-fn name_bytes_fit(
+pub(crate) fn name_bytes_fit(
     selected: &crate::elaborate::Selection,
     values: &[core::Value],
     limit: usize,

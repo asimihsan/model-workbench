@@ -148,3 +148,68 @@ fn owned_solver_checks_six_by_six_grants_and_detects_missing_rules() {
         }
     }
 }
+
+#[test]
+fn facts_verification_retains_only_completed_typed_bindings() {
+    let source = "model Publishing {
+        const allowed: Bool
+        fact Legal = allowed
+        invariant Valid = allowed
+        scenario S {}
+        check Valid in S
+    }";
+    let document = prepare(source).unwrap();
+    let formula = satisfiability::compile(&document, "S", "Valid").unwrap();
+    assert_eq!(formula.variables, 2);
+    let assignment = [true, true];
+    let verified = formula
+        .verify_configuration(&document, &assignment, None, false)
+        .unwrap();
+    assert_eq!(verified.outcome, Outcome::Holds);
+    let instance = verified.instance.unwrap();
+    assert_eq!(instance.bindings.len(), 1);
+    assert_eq!(instance.bindings[0].name, "allowed");
+    assert!(verified.work > 0);
+
+    let interrupted = formula
+        .verify_configuration(&document, &assignment, Some(verified.work - 1), false)
+        .unwrap();
+    assert_eq!(interrupted.outcome, Outcome::Cutoff);
+    assert!(interrupted.instance.is_none());
+
+    let other_source = prepare(&format!("{source}\n")).unwrap();
+    assert_eq!(
+        formula
+            .verify_configuration(&other_source, &assignment, None, false)
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::Input
+    );
+}
+
+#[test]
+fn receipt_checks_repeated_names_before_materializing_bindings() {
+    let token = "t".repeat(16_384);
+    let document = prepare(&format!(
+        "model Publishing {{
+            sig Key sig Token
+            const value: TotalMap<Key, Token>
+            predicate Choose = true
+            scenario S {{ scope Key = exactly 2047 scope Token = {{{token}}} }}
+            find instance Choose in S
+        }}"
+    ))
+    .unwrap();
+    let formula = satisfiability::compile(&document, "S", "Choose").unwrap();
+    assert_eq!(formula.variables, 1);
+    let receipt = formula
+        .verify_configuration(&document, &[true], None, true)
+        .unwrap();
+    assert_eq!(receipt.outcome, Outcome::Cutoff);
+    assert!(receipt.work > 0);
+    assert!(receipt.instance.is_none());
+    assert_eq!(
+        formula.verify_match(&document, &[true], None).unwrap(),
+        Outcome::InstanceFound
+    );
+}
