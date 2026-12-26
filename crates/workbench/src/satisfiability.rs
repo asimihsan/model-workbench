@@ -83,7 +83,12 @@ impl StructuralFormula {
             &self.property,
             Default::default(),
         )?;
-        let SelectedQuery::Structural { model, predicate } = selected.plan else {
+        let SelectedQuery::Structural {
+            model,
+            predicate,
+            universal: false,
+        } = selected.plan
+        else {
             return Err(unsupported(
                 "clause verification requires a structural query",
             ));
@@ -134,7 +139,12 @@ pub fn compile(
     const TUPLE_LIMIT: usize = 4096;
     let selected =
         elaborate_with_storage(document.tree.root(), scenario, property, Default::default())?;
-    let SelectedQuery::Structural { model, predicate } = selected.plan else {
+    let SelectedQuery::Structural {
+        model,
+        predicate,
+        universal: false,
+    } = selected.plan
+    else {
         return Err(unsupported(
             "clause compilation requires a structural query",
         ));

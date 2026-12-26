@@ -268,3 +268,20 @@ fn owned_solver_preserves_all_three_structural_answers() {
         }
     }
 }
+
+#[test]
+fn clause_search_requires_an_existential_structural_query() {
+    let document = prepare(
+        "model Arrangement {
+            const ready: Bool
+            invariant Valid = ready
+            scenario S {}
+            check Valid in S
+        }",
+    )
+    .unwrap();
+    let error = satisfiability::compile(&document, "S", "Valid")
+        .err()
+        .expect("a universal arrangement check must not be compiled as a witness query");
+    assert_eq!(error.kind, DiagnosticKind::Unsupported);
+}
