@@ -396,7 +396,7 @@ fn execute(
     } else if let Some(trace) = baseline.trace.as_ref() {
         let meter = core::Meter::new(Some(budget.remaining()?));
         let mut assessment = BehaviorAssessment {
-            observations,
+            observations: observations.map(Box::new),
             ..Default::default()
         };
         let result = (|| {

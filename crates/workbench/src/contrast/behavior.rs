@@ -29,7 +29,7 @@ pub struct BehaviorAssessment {
     pub final_baseline_truth: Option<bool>,
     pub final_alternative_truth: Option<bool>,
     pub temporal: Option<Box<BehaviorLoop>>,
-    pub observations: Option<BehaviorObservations>,
+    pub observations: Option<Box<BehaviorObservations>>,
 }
 
 #[derive(Debug)]
@@ -290,11 +290,11 @@ pub(super) fn assess(
             let truth_a = observer
                 .evaluate(source, meter)
                 .map_err(|error| stage_error(error, meter))?;
-            if result.first_difference.is_none() {
-                result.first_difference = difference(&a, index, source, alternative);
-            }
             if let Some(observations) = &mut result.observations {
                 observations.observe(index, &a, source, alternative, meter)?;
+            }
+            if result.first_difference.is_none() {
+                result.first_difference = difference(&a, index, source, alternative);
             }
             if result.first_truth_difference.is_none() && truth_a != truth_b {
                 result.first_truth_difference = Some(BehaviorTruthDifference {
@@ -381,11 +381,11 @@ fn assess_temporal(
                     )?;
                     &baseline
                 };
-                if result.first_difference.is_none() {
-                    result.first_difference = difference(a, index, source, alternative);
-                }
                 if let Some(observations) = &mut result.observations {
                     observations.observe(index, a, source, alternative, meter)?;
+                }
+                if result.first_difference.is_none() {
+                    result.first_difference = difference(a, index, source, alternative);
                 }
             }
             if index == start.loop_start {

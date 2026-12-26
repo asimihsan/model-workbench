@@ -116,6 +116,9 @@ fn requested_observations_retain_differences_after_reconvergence() {
             let report = path.observations.unwrap();
             let compared = report.compared_states;
             assert!(compared <= 4);
+            if let Some(difference) = &path.first_difference {
+                assert!(difference.state < compared, "work limit {limit}");
+            }
             saw_partial_observations |= (1..4).contains(&compared);
             let [late, steady, near] = report.variables.as_slice() else {
                 panic!("expected all requested variables even on a cutoff");
