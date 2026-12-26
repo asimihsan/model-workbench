@@ -49,14 +49,19 @@ fn execute(
 
 #[test]
 fn rollback_call_three_is_blocked_at_fifo_state_two() {
-    let report = contrast(
-        ROLLBACK,
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("rollback.model");
+    fs::write(&model, ROLLBACK).unwrap();
+    let traces = root.path().join("traces");
+    let output = execute(
+        &model,
         "ConvergedWhenQuiescent",
         "reorderable",
         "fifo",
-        &[],
-        0,
+        &["--trace-dir", traces.to_str().unwrap()],
     );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["request"]["mode"], "behavior");
     assert_eq!(report["baseline"]["result"]["verdict"], "violation");
     assert_eq!(report["baseline"]["replay"]["status"], "verified");
@@ -73,6 +78,28 @@ fn rollback_call_three_is_blocked_at_fifo_state_two() {
         "RollbackCommand"
     );
     assert_eq!(report["alternative"]["result"]["verdict"], "holds");
+    assert_eq!(report["alternative"]["result"]["stats"]["states"], "6");
+    assert_eq!(report["baseline"]["replay"]["calls"], 4);
+
+    // Exercise the saved artifact and the reachability control from the README.
+    let trace = traces.join("01-baseline.trace.json");
+    let replay = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("replay")
+        .arg(&model)
+        .arg(trace)
+        .output()
+        .unwrap();
+    assert_eq!(replay.status.code(), Some(0), "{replay:?}");
+
+    let reachability = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("check")
+        .arg(&model)
+        .args(["--scenario", "fifo", "--property", "Quiescent", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(reachability.status.code(), Some(0), "{reachability:?}");
+    let reachability: Value = serde_json::from_slice(&reachability.stdout).unwrap();
+    assert_eq!(reachability["result"]["verdict"], "found");
 }
 
 #[test]

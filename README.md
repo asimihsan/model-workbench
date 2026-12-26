@@ -1,127 +1,69 @@
 # Model Workbench
 
-Model Workbench explores how a design can fail before you implement it.
-Write a small model of the rules, check a guarantee, and replay the sequence
-of events that breaks it.
+Your company sells software that runs on a customer's device. The device
+runs V1, the first version. Your team makes V2 available as a new
+**release** and sends the device an instruction to install it.
 
-![The browser workbench shows the Rollback source beside a violation of ConvergedWhenQuiescent.](docs/images/rollback-counterexample.png)
+Before the device reports back, you discover a bug in V2. You send a
+second instruction to return to V1. That's a **rollback**. When both
+instructions have arrived, what should the device be running?
 
-## Why model a design?
+You'd expect V1, because that was your last instruction. But the rollback
+can arrive first, when the device is already on V1. The delayed upgrade
+then installs V2. Both instructions arrived, and the device ended up on
+the version you wanted to roll back.
 
-A test usually exercises the sequence you wrote down. Delayed messages,
-retries, and crashes can produce sequences you didn't think to test. A model
-lets you choose which events are possible and ask a checker to explore their
-different orders within a finite scope.
+Model Workbench explores the possible executions of a small design. It
+can find the sequence that breaks a guarantee, show what a proposed fix
+does to that sequence, and check the revised design separately.
 
-## Try a rollback
+![The last witness step delivers the delayed upgrade. The operator expects V1 and the device runs V2.](docs/images/rollback-witness.png)
 
-An operator sends an upgrade to V2, then a rollback to V1. The device applies
-each command when it arrives. Once both commands are delivered, should the
-device be running the operator's final choice?
+## Check it from the terminal
 
-The [complete model](examples/rollback/rollback.model) records the intended
-and running versions separately. This excerpt shows the delivery action and
-the guarantee we want to check.
-
-```text
-action deliver(id: MessageId) when
-  queueCanTake(pending, id, order == Fifo)
-{
-  pending := removeFirst(pending, id)
-  running := put(running, payload(id).to, payload(id).release)
-}
-
-predicate Quiescent =
-  published == {Upgrade, RollbackCommand} and pending == []
-
-invariant ConvergedWhenQuiescent =
-  Quiescent implies running == intent
-```
-
-An `action` can run when its guard holds. The invariant says the device's
-running version should match the requested version once both commands have
-been sent and the queue is empty.
-A `scenario` supplies the concrete devices and delivery rules. Inheritance
-lets the second scenario vary only the ordering assumption.
-
-```text
-scenario fifo {
-  scope Device = {bus}
-  bind target = bus
-  bind order = Fifo
-}
-
-scenario reorderable extends fifo {
-  bind order = Reorderable
-}
-
-check ConvergedWhenQuiescent in fifo
-check ConvergedWhenQuiescent in reorderable
-```
-
-### Check it from the terminal
-
-Clone this repository and install [Rustup](https://rustup.rs/). Run the
-following from the checkout. Cargo selects the pinned toolchain.
+Install [Rustup](https://rustup.rs/) and run these commands from the
+repository root. Cargo selects the pinned toolchain. The `fifo` scenario
+uses first-in, first-out delivery, so commands arrive in the order they
+were sent. `ConvergedWhenQuiescent` asks whether the device matches the
+operator's final choice once both commands have arrived.
 
 ```sh
 cargo build --locked --release -p model-workbench-cli
 
 cli=target/release/model-workbench
 model=examples/rollback/rollback.model
+traces=$(mktemp -d)
 
-"$cli" check "$model" --scenario fifo \
-  --property ConvergedWhenQuiescent
-"$cli" check "$model" --scenario reorderable \
-  --property ConvergedWhenQuiescent --trace rollback.trace.json
+"$cli" contrast "$model" --mode behavior \
+  --property ConvergedWhenQuiescent --baseline reorderable --alternative fifo \
+  --trace-dir "$traces"
+"$cli" replay "$model" "$traces/01-baseline.trace.json"
+"$cli" check "$model" --scenario fifo --property Quiescent
 ```
 
-The FIFO check reports `verdict=holds` across six states. The reorderable
-check reports `verdict=violation` and exits with status 1. Its four-step
-witness ends with the operator expecting V1 while the device runs V2. The
-rollback arrives first, allowing the delayed upgrade to undo it.
+1. **See the failure.** Replay shows four steps. You send the upgrade,
+   send the rollback, and the device receives the rollback before the upgrade.
+2. **Test the fix on that sequence.** The first-in, first-out rule
+   blocks the third call, the attempt to deliver the rollback first.
+   The upgrade is still at the front of the queue.
+3. **Check the revised design.** A separate search explores all six
+   reachable states under FIFO and finds that the guarantee holds.
+   The final command reports `found`, showing a reachable state
+   in which both commands have arrived.
 
-![At the final witness step, Upgrade arrives late. The intended version is V1 and the running version is V2.](docs/images/rollback-witness.png)
+Both messages can arrive, and the model also permits waiting forever.
+The guarantee applies once both have arrived. The model covers one
+device, two commands, and delivery order.
 
-Replay the saved witness against the same model.
+Read the [Rollback walkthrough](examples/rollback/README.md) to see
+how the model encodes the guarantee, save a counterexample, or export
+its sequence diagram.
 
-```sh
-"$cli" replay "$model" rollback.trace.json
-```
-
-Use a fresh trace path if you repeat the check.
-
-### Export a sequence diagram
-
-Add `--mermaid` to the reorderable check to write its witness as a Mermaid
-sequence diagram. This check still exits with status 1.
-
-```sh
-"$cli" check "$model" --scenario reorderable \
-  --property ConvergedWhenQuiescent \
-  --mermaid rollback.mmd \
-  --lane publish=Operator:Channel \
-  --lane deliver=Channel:Device
-```
-
-Read the arrows from top to bottom. In steps 1 and 2 the operator sends
-the upgrade to V2, then the rollback to V1. In steps 3 and 4 the channel
-delivers the rollback first and the upgrade last. The shaded step marks
-the violation. The queue is empty and the device runs V2, although the
-operator requested V1.
-
-![The operator sends the upgrade first, but the device receives it last. The highlighted final step shows the empty queue and the device running V2.](docs/images/rollback-sequence.png)
-
-[View the Mermaid source](docs/images/rollback-sequence.mmd).
-
-The `--lane` flags give each action a sender and receiver in the diagram.
-Use a fresh diagram path each time you export.
-
-### Explore the witness in your browser
+## Open the local browser preview
 
 Install [Mise](https://mise.jdx.dev/), then build and serve the browser
-workbench from your checkout. The browser runs the same engine in a local
-WebAssembly Worker.
+workbench from the checkout. The preview runs the same Rust engine
+in a local WebAssembly Worker.
 
 ```sh
 mise trust ./mise.toml
@@ -131,86 +73,34 @@ mise run site:build
 mise run site:serve
 ```
 
-Open [Rollback in the local workbench](http://127.0.0.1:8097/workbench/?example=rollback).
-Select `reorderable` and `ConvergedWhenQuiescent`, then run the check. Step
-through the witness to see the content of the queue and both version maps
-change. Use **Replay trace** to verify the trace against the current source.
+Open [Rollback in your local Workbench](http://127.0.0.1:8097/workbench/?example=rollback).
+Select `reorderable` and `ConvergedWhenQuiescent`, run the check, and
+step through the witness.
 
-## What to try next
+## Keep investigating
 
-After building the CLI, add it to your path from the checkout root.
-Then open an example README and follow its working directory instructions.
+From the checkout root, add the binary to your path for guides that use
+`model-workbench` directly.
 
 ```sh
 export PATH="$PWD/target/release:$PATH"
 ```
 
-| If you want to explore… | Start with |
-| --- | --- |
-| Recovery after a notification disappears | [Print Shop](examples/print-shop/README.md) |
-| A form that is numbered early and filed late | [Numbered Tickets](examples/numbered-tickets/README.md) |
-| "Nothing new" from a copy that is behind | [Copied Logbook](examples/copied-logbook/README.md) |
-| A forecast reply that is older than a known revision | [Weather Display](examples/weather-display/README.md) |
-| A directory snapshot that skips a stream update | [Museum Directory](examples/museum-directory/README.md) |
-| A label that arrives before the recipe it needs | [Recipe Labels](examples/recipe-labels/README.md) |
-| A late old copy that replaces a newer one | [Replacement Binders](examples/replacement-binders/README.md) |
-| A broken server that looks the least busy | [Shortest Queue](examples/shortest-queue/README.md) |
-| A health check that somebody else answers | [Somebody Is in Room 4](examples/room-four/README.md) |
-| Stale writes after a lease changes hands | [Fencing](site/docs/fencing.md) |
-| Deduplication across a crash | [Durable Inbox](site/docs/durable-inbox.md) |
-| Which quorum sets intersect and stay available after one failure | [Flexible Paxos](examples/flexible-paxos/README.md) |
+- Learn to generate a configuration, check a property, and replay a
+  failure in the [service startup tutorial](site/docs/tutorial.md).
+  With the local preview running, open the [rendered tutorial](http://127.0.0.1:8097/docs/tutorial/).
+- Compare fairness, inspect a failing schedule under a changed policy,
+  or measure what a property exercises in the [task guides](site/docs/how-to.md).
+- Explore a missed notification in [Print Shop](examples/print-shop/README.md),
+  retries across a crash in [Durable Inbox](site/docs/durable-inbox.md),
+  or the [full example catalog](examples/catalog.json). Run the Print Shop
+  commands from `examples/print-shop`.
+- Look up the [language and interfaces](site/docs/reference.md) or read
+  [what a model can tell you](site/docs/foundations.md).
 
-Follow the [tutorial](site/docs/tutorial.md) to generate a startup graph,
-check two policies, and replay a failure.
-The [how-to guides](site/docs/how-to.md) cover CLI workflows, and the
-[language reference](site/docs/reference.md) explains the constructs and
-their limits. The [example catalog](examples/catalog.json) lists the full
-set of runnable models.
+The Rust examples show [graph reuse](crates/workbench/examples/fairness_graph_reuse.rs)
+and [minimality among listed fairness settings](crates/workbench/examples/fairness_minimality.rs).
 
-## Compare fairness settings from Rust
-
-Fair Lock checks whether a waiting client eventually acquires the lock.
-Weak fairness admits a starvation trace. Strong fairness satisfies the
-same property in the same finite instance.
-
-```sh
-cargo run -p model-workbench --example fairness_graph_reuse
-```
-
-The [Rust example](crates/workbench/examples/fairness_graph_reuse.rs)
-opts into `compare_fairness_reusing_graph`. One comparison can reuse
-a completed graph across named scenarios with the same model binding.
-Each probe still pays the ordinary work charge and finds its own result
-and witness. Use `compare_fairness` for fresh checks throughout.
-
-To ask whether a sufficient setting is minimal, supply the finite set
-of scenarios and an explicit order through `compare_fairness_minimality`.
-In the [Fair Lock minimality example](crates/workbench/examples/fairness_minimality.rs),
-Weak has coordinate `0` and Strong has coordinate `1`. Strong is minimal
-in this two-scenario set because its only predecessor violates the
-property. An incomplete predecessor check leaves minimality unresolved.
-
-```sh
-cargo run -p model-workbench --example fairness_minimality
-```
-
-## What a result means
-
-A result of `holds` covers the selected finite scenario when the search
-exhausts its state space. A violation supplies a reachable counterexample.
-A resource cutoff leaves the question open. The language also supports
-reachability and bounded-model progress checks with explicit fairness
-assumptions. See the [semantics](semantics.md) for the exact rules.
-
-## Development
-
-See [contributing](site/docs/contributing.md) for checks and
-[architecture](site/docs/architecture.md) for the engine, CLI, and browser
-boundaries. The [profiling lab](crates/lab/README.md) documents how to
-measure native execution.
-
-## License
-
-The code and original examples are available under the
-[Mozilla Public License 2.0](LICENSE). Third-party materials retain
-their own licenses and notices.
+See [contributing](site/docs/contributing.md) and [architecture](site/docs/architecture.md)
+for development. The code and original examples use the
+[Mozilla Public License 2.0](LICENSE). Third-party materials retain their own licenses and notices.
