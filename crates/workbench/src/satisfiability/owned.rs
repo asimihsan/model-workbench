@@ -5,7 +5,10 @@ use std::num::NonZeroU64;
 use constraint_solver_conflict_graph_backend::boolean_clauses::{
     BooleanFormula, BooleanVerdict, ClauseLimits,
 };
-use constraint_solver_model::CpSolveBudget;
+use constraint_solver_model::{
+    CandidateSelectionSearchTermination, CandidateSelectionTerminationDisposition, CpSolveBudget,
+    ExhaustedSearchCycleLimit,
+};
 
 use crate::{Diagnostic, DiagnosticKind, Document, Outcome};
 
@@ -51,10 +54,23 @@ fn solve_formula(
         Diagnostic::new(kind, error.to_string())
     })?;
     let budget = CpSolveBudget::search_cycle_limit(cycles);
-    formula
+    let answer = formula
         .solve(budget)
-        .map(|answer| answer.verdict)
-        .map_err(|error| Diagnostic::new(DiagnosticKind::Evaluation, error))
+        .map_err(|error| Diagnostic::new(DiagnosticKind::Evaluation, error))?;
+    if answer.verdict == BooleanVerdict::Unknown
+        && answer.termination
+            != Some(CandidateSelectionTerminationDisposition::Terminated(
+                CandidateSelectionSearchTermination::SearchCycleBudgetExhausted {
+                    exhausted: ExhaustedSearchCycleLimit::Total(cycles),
+                },
+            ))
+    {
+        return Err(Diagnostic::new(
+            DiagnosticKind::Evaluation,
+            "owned Boolean backend stopped without a search-cycle cutoff",
+        ));
+    }
+    Ok(answer.verdict)
 }
 
 /// Search the target first and check the facts alone only if the target is UNSAT.
@@ -92,7 +108,21 @@ pub fn solve_owned(
             };
             Ok(
                 match solve_formula(formula.variables as usize, &formula.clauses, facts_budget)? {
-                    BooleanVerdict::Sat(_) => OwnedStructuralAnswer::NoMatch,
+                    BooleanVerdict::Sat(assignment) => match formula.verify_assignment(
+                        document,
+                        &assignment,
+                        verification_work,
+                        false,
+                    )? {
+                        Outcome::InstanceNotFound => OwnedStructuralAnswer::NoMatch,
+                        Outcome::Cutoff => OwnedStructuralAnswer::Cutoff,
+                        _ => {
+                            return Err(Diagnostic::new(
+                                DiagnosticKind::Evaluation,
+                                "unexpected typed facts verification outcome",
+                            ));
+                        }
+                    },
                     BooleanVerdict::Unsat => OwnedStructuralAnswer::NoAdmissibleConfiguration,
                     BooleanVerdict::Unknown => OwnedStructuralAnswer::Cutoff,
                     BooleanVerdict::Unsupported => OwnedStructuralAnswer::Unsupported,

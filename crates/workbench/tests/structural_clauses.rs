@@ -220,7 +220,13 @@ fn owned_solver_preserves_all_three_structural_answers() {
                     OwnedStructuralAnswer::Cutoff
                 );
             }
-            Some(Outcome::InstanceNotFound) => assert_eq!(answer, OwnedStructuralAnswer::NoMatch),
+            Some(Outcome::InstanceNotFound) => {
+                assert_eq!(answer, OwnedStructuralAnswer::NoMatch);
+                assert_eq!(
+                    solve_owned(&document, "S", "Target", cycles, Some(0)).unwrap(),
+                    OwnedStructuralAnswer::Cutoff
+                );
+            }
             _ => unreachable!(),
         }
         let checked = check(&document, "S", "Target", None);

@@ -53,18 +53,30 @@ impl StructuralFormula {
         assignment: &[bool],
         work_limit: Option<u64>,
     ) -> Result<Outcome, Diagnostic> {
+        self.verify_assignment(document, assignment, work_limit, true)
+    }
+
+    fn verify_assignment(
+        &self,
+        document: &Document,
+        assignment: &[bool],
+        work_limit: Option<u64>,
+        require_target: bool,
+    ) -> Result<Outcome, Diagnostic> {
         if document.source_sha256() != self.source_sha256 {
             return Err(Diagnostic::new(
                 DiagnosticKind::Input,
                 "solver formula is bound to a different source document",
             ));
         }
-        let values = self.decode_values(assignment, true).ok_or_else(|| {
-            Diagnostic::new(
-                DiagnosticKind::Input,
-                "assignment does not satisfy the compiled target",
-            )
-        })?;
+        let values = self
+            .decode_values(assignment, require_target)
+            .ok_or_else(|| {
+                Diagnostic::new(
+                    DiagnosticKind::Input,
+                    "assignment does not satisfy the requested compiled clauses",
+                )
+            })?;
         let selected = elaborate_with_storage(
             document.tree.root(),
             &self.scenario,
@@ -78,7 +90,8 @@ impl StructuralFormula {
         };
         let meter = Meter::new(Some(work_limit.unwrap_or(DEFAULT_WORK_LIMIT)));
         match model.run_pinned(&predicate, &values, &meter).verdict {
-            StaticVerdict::Found(_) => Ok(Outcome::InstanceFound),
+            StaticVerdict::Found(_) if require_target => Ok(Outcome::InstanceFound),
+            StaticVerdict::Unreachable if !require_target => Ok(Outcome::InstanceNotFound),
             StaticVerdict::Cutoff => Ok(Outcome::Cutoff),
             _ => Err(Diagnostic::new(
                 DiagnosticKind::Evaluation,
