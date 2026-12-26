@@ -192,3 +192,78 @@ fn an_inspection_fault_exposes_a_formula_that_checks_poster_twice() {
         serde_json::from_slice(&run("check", &model, &["--all", "--json"], 0)).unwrap();
     checked_rows(&batch, false);
 }
+
+#[test]
+fn fair_lock_coverage_detects_excluding_bob_without_changing_the_verdicts() {
+    const FAIR_LOCK: &str = include_str!("../../../examples/fair-lock/fair_lock.model");
+    const TRIGGER: &str = "(phase[c] == Waiting) implies";
+    let alice_only = replace_one(
+        FAIR_LOCK,
+        TRIGGER,
+        "(c == alice and phase[c] == Waiting) implies",
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("lock.model");
+    let manifest = dir.path().join("quality.json");
+    fs::write(
+        &manifest,
+        serde_json::to_vec(&json!({
+            "schema": "model-workbench/quality-probes/v1",
+            "probes": [{
+                "id": "waiters", "scenario": "Strong", "property": "NoStarvation",
+                "probe": {"kind": "trigger"},
+            }],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    for (source, pending, absent, seeds) in
+        [(FAIR_LOCK, "2", "0", "6"), (&alice_only, "1", "1", "3")]
+    {
+        fs::write(&model, source).unwrap();
+        let document = prepare(source).unwrap();
+        let batch: Value =
+            serde_json::from_slice(&run("check", &model, &["--all", "--json"], 1)).unwrap();
+        let verdicts: Vec<_> = batch["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["query"]["property"] == "NoStarvation")
+            .map(|row| {
+                (
+                    row["query"]["scenario"].as_str().unwrap(),
+                    row["result"]["verdict"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(verdicts, [("Weak", "violation"), ("Strong", "holds")]);
+
+        let report: Value =
+            serde_json::from_slice(&run("quality", &model, &[manifest.to_str().unwrap()], 0))
+                .unwrap();
+        assert_eq!(report["source_sha256"], document.source_sha256());
+        assert_eq!(report["status"], "complete");
+        let rows = report["probes"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["id"], "waiters");
+        assert_eq!(rows[0]["status"], "complete");
+        let evidence = &rows[0]["evidence"];
+        assert_eq!(evidence["selection"]["scenario"], "Strong");
+        assert_eq!(evidence["selection"]["property"], "NoStarvation");
+        assert_eq!(evidence["finding"], "trigger_present");
+        assert_eq!(evidence["result"]["verdict"], "holds");
+        assert_eq!(evidence["result"]["states"], "8");
+        assert_eq!(evidence["result"]["named_edges"], "14");
+        assert_eq!(
+            evidence["trigger_coverage"],
+            json!({
+                "status": "observed", "exhaustive": true,
+                "admissible_instances": "1", "initialized_instances": "1",
+                "responses": [{
+                    "pending": pending, "immediate": "0", "no_trigger": absent,
+                    "pending_seeds": seeds,
+                }],
+            })
+        );
+    }
+}
