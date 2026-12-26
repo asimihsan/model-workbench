@@ -2,12 +2,13 @@
 
 import itertools
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from importlib import import_module
+from pathlib import Path
 
-import z3
+z3 = import_module("z3")
 
 Z3_VERSION = "4.15.4"
 PAIRS = tuple(itertools.product(range(2), repeat=2))
@@ -16,7 +17,11 @@ PAIRS = tuple(itertools.product(range(2), repeat=2))
 def invoke(probe, path, mode, witness=None):
     return subprocess.run(
         [probe, path, "S", "AllRouted", mode],
-        input=witness, capture_output=True, text=True, timeout=10, check=False,
+        input=witness,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
     )
 
 
@@ -32,10 +37,14 @@ def solve_dimacs(dimacs):
         *literals, ending = map(int, line.split())
         if ending != 0 or any(not 1 <= abs(value) <= len(atoms) for value in literals):
             raise ValueError("Invalid DIMACS literal or line terminator")
-        solver.add(z3.Or(*(
-            atoms[value - 1] if value > 0 else z3.Not(atoms[-value - 1])
-            for value in literals
-        )))
+        solver.add(
+            z3.Or(
+                *(
+                    atoms[value - 1] if value > 0 else z3.Not(atoms[-value - 1])
+                    for value in literals
+                )
+            )
+        )
     result = solver.check()
     if result != z3.sat:
         return str(result), None
@@ -51,14 +60,19 @@ def check(probe, path, fact, allowed):
         "  predicate AllRouted = all r in Request: any w in Worker: (r,w) in routes\n"
         "  scenario S { scope Request = exactly 2 scope Worker = exactly 2 }\n"
         "  find instance AllRouted in S\n"
-        "}\n", encoding="ascii",
+        "}\n",
+        encoding="ascii",
     )
-    possible = [set(pair for pair, present in zip(PAIRS, bits, strict=True) if present)
-                for bits in itertools.product((False, True), repeat=len(PAIRS))]
+    possible = [
+        {pair for pair, present in zip(PAIRS, bits, strict=True) if present}
+        for bits in itertools.product((False, True), repeat=len(PAIRS))
+    ]
     admissible = [routes for routes in possible if allowed(routes)]
-    matching = [routes for routes in admissible if all(
-        any((request, worker) in routes for worker in range(2)) for request in range(2)
-    )]
+    matching = [
+        routes
+        for routes in admissible
+        if all(any((request, worker) in routes for worker in range(2)) for request in range(2))
+    ]
     for mode, instances in (("facts", admissible), ("target", matching)):
         exported = invoke(probe, path, mode)
         if exported.returncode:
@@ -73,8 +87,12 @@ def check(probe, path, fact, allowed):
             witness[0] = False
             tampered = invoke(probe, path, "verify", json.dumps(witness))
             oversized = invoke(probe, path, "verify", " " * (128 * 1024 + 1))
-            if ("assignment does not satisfy" not in tampered.stderr or not tampered.returncode
-                    or "assignment exceeds its byte limit" not in oversized.stderr or not oversized.returncode):
+            if (
+                "assignment does not satisfy" not in tampered.stderr
+                or not tampered.returncode
+                or "assignment exceeds its byte limit" not in oversized.stderr
+                or not oversized.returncode
+            ):
                 raise ValueError("Typed witness probe accepted a tampered or oversized assignment")
 
 
@@ -84,7 +102,12 @@ def main(probe):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "routing.model"
         check(probe, path, "true", lambda routes: True)
-        check(probe, path, "all r in Request: all w in Worker: not ((r,w) in routes)", lambda routes: not routes)
+        check(
+            probe,
+            path,
+            "all r in Request: all w in Worker: not ((r,w) in routes)",
+            lambda routes: not routes,
+        )
         check(probe, path, "false", lambda routes: False)
     print(f"Z3 {Z3_VERSION} agreed with exhaustive routing on all six formulas")
 
