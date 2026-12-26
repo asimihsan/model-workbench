@@ -113,3 +113,23 @@ fn scenario_comparison_accepts_only_universal_structural_queries() {
         DiagnosticKind::Unsupported
     );
 }
+
+#[test]
+fn explicit_initialization_keeps_a_stateless_model_behavioral() {
+    let source = SOURCE.replace(
+        "  scenario S {}",
+        "  init { true }
+  scenario S {}",
+    );
+    let document = prepare(&source).unwrap();
+    assert!(
+        describe(&document)
+            .unwrap()
+            .queries
+            .iter()
+            .all(|query| query.kind == QueryKind::Invariant)
+    );
+    let report = check(&document, "S", "AllAcceptancesAreRecorded", None).unwrap();
+    assert_eq!(report.outcome, Outcome::Violation);
+    assert!(report.witness.is_some());
+}

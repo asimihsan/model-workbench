@@ -29,6 +29,49 @@ proptest! {
     })]
 
     #[test]
+    fn arrangement_invariants_match_an_independent_truth_table(
+        fact in 0u8..16,
+        claim in 0u8..16,
+    ) {
+        let source = format!(
+            "model Arrangements {{
+                const a: Bool
+                const b: Bool
+                fact Admitted = {}
+                invariant Claim = {}
+                scenario S {{}}
+                check Claim in S
+            }}",
+            predicate(fact, "a", "b"),
+            predicate(claim, "a", "b"),
+        );
+        let document = prepare(&source).unwrap();
+        let first_invalid = (0..4).find(|row| (fact & !claim) & (1 << row) != 0);
+        for generation in [crate::GenerationMode::Generic, crate::GenerationMode::Projected] {
+            let result = check_with_options(&document, "S", "Claim", &crate::CheckOptions {
+                generation,
+                ..Default::default()
+            });
+            if fact == 0 {
+                prop_assert_eq!(result.unwrap_err().kind, DiagnosticKind::NoInstance);
+            } else {
+                let report = result.unwrap();
+                prop_assert_eq!(report.stats.transition_work, 0);
+                prop_assert!(report.witness.is_none());
+                if let Some(row) = first_invalid {
+                    prop_assert_eq!(report.outcome, Outcome::Violation);
+                    let bindings = report.instance.unwrap().bindings;
+                    prop_assert_eq!(&bindings[0].value, &Value::Bool(row & 2 != 0));
+                    prop_assert_eq!(&bindings[1].value, &Value::Bool(row & 1 != 0));
+                } else {
+                    prop_assert_eq!(report.outcome, Outcome::Holds);
+                    prop_assert!(report.instance.is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn projected_facts_preserve_the_ordered_truth_table(
         first in 0u8..16,
         second in 0u8..16,
