@@ -174,7 +174,7 @@ impl GraphReuse {
     }
 }
 
-fn preflight<'a>(
+pub(crate) fn preflight<'a>(
     document: &'a Document,
     property: &str,
     scenarios: &[&str],

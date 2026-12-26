@@ -81,12 +81,7 @@ pub(super) fn replay<const EXPLAIN: bool>(
     if payload.model != info.model {
         return Err(bad_trace("trace model does not match"));
     }
-    let SelectedQuery::Temporal {
-        model,
-        query,
-        response_binders,
-    } = &selected.plan
-    else {
+    let SelectedQuery::Temporal { model, query, .. } = &selected.plan else {
         return Err(bad_trace("v2 trace requires a temporal query"));
     };
     let trigger = payload.lasso.trigger as usize;
@@ -97,37 +92,18 @@ pub(super) fn replay<const EXPLAIN: bool>(
         ));
     }
     let meter = core::Meter::new(Some(limit));
-    let constants = crate::queries::decode_constants(&selected, &payload.bindings, &meter)
-        .map_err(replay_input)?;
-    let initial = decode(
-        &selected.atoms,
-        &selected.variables,
-        &payload.witness.initial,
+    let decoded = DecodedLasso::read(
+        &selected,
+        &payload.bindings,
+        &payload.witness,
+        &payload.lasso,
         &meter,
-    )
-    .map_err(replay_input)?;
-    let grounding = decode(
-        &selected.atoms,
-        response_binders,
-        &payload.lasso.grounding,
-        &meter,
-    )
-    .map_err(replay_input)?;
-    let steps = payload
-        .witness
-        .steps
-        .iter()
-        .map(|step| decode_temporal_step(&selected, step, &meter).map_err(replay_input));
-    let start = core::LassoStart {
-        initial: &initial,
-        trigger,
-        loop_start,
-        response: 0,
-        bindings: &grounding,
-    };
+    )?;
+    let steps = temporal_steps(&selected, &payload.witness, &meter);
+    let start = decoded.start(&payload.lasso);
     let verified = if let Some(details) = details {
         model
-            .observe_pinned_lasso_transitions(query, &constants, start, steps, &meter)
+            .observe_pinned_lasso_transitions(query, &decoded.constants, start, steps, &meter)
             .map(|(observed, disabling_edges)| {
                 if let Some((limit, report)) = &mut details.guards {
                     *report = super::guard::diagnose(
@@ -137,7 +113,7 @@ pub(super) fn replay<const EXPLAIN: bool>(
                                 .expect("requested guard diagnostics"),
                             selected: &selected,
                             model,
-                            constants: &constants,
+                            constants: &decoded.constants,
                             witness: &payload.witness,
                         },
                         &observed,
@@ -150,11 +126,11 @@ pub(super) fn replay<const EXPLAIN: bool>(
             })
     } else if EXPLAIN {
         model
-            .observe_pinned_lasso(query, &constants, start, steps, &meter)
+            .observe_pinned_lasso(query, &decoded.constants, start, steps, &meter)
             .map(Some)
     } else {
         model
-            .validate_pinned_lasso(query, &constants, start, steps, &meter)
+            .validate_pinned_lasso(query, &decoded.constants, start, steps, &meter)
             .map(|()| None)
     };
     let fairness = verified
@@ -215,6 +191,99 @@ fn explain(selected: &Selection, observed: core::ReplayFairness) -> ReplayFairne
             })
             .collect(),
     }
+}
+
+struct DecodedLasso {
+    constants: Vec<core::Value>,
+    initial: core::State,
+    grounding: Vec<core::Value>,
+}
+
+impl DecodedLasso {
+    fn read(
+        selected: &Selection,
+        bindings: &[Binding],
+        witness: &Witness,
+        lasso: &Lasso,
+        meter: &core::Meter,
+    ) -> Result<Self, Diagnostic> {
+        let SelectedQuery::Temporal {
+            response_binders, ..
+        } = &selected.plan
+        else {
+            return Err(bad_trace("v2 trace requires a temporal query"));
+        };
+        let constants =
+            crate::queries::decode_constants(selected, bindings, meter).map_err(replay_input)?;
+        let initial = decode(
+            &selected.atoms,
+            &selected.variables,
+            &witness.initial,
+            meter,
+        )
+        .map_err(replay_input)?;
+        let grounding = decode(&selected.atoms, response_binders, &lasso.grounding, meter)
+            .map_err(replay_input)?;
+        Ok(Self {
+            constants,
+            initial,
+            grounding,
+        })
+    }
+
+    fn start(&self, lasso: &Lasso) -> core::LassoStart<'_> {
+        core::LassoStart {
+            initial: &self.initial,
+            trigger: lasso.trigger as usize,
+            loop_start: lasso.loop_start as usize,
+            response: 0,
+            bindings: &self.grounding,
+        }
+    }
+}
+
+fn temporal_steps<'a>(
+    selected: &'a Selection,
+    witness: &'a Witness,
+    meter: &'a core::Meter,
+) -> impl Iterator<Item = Result<core::TemporalStep, Diagnostic>> + 'a {
+    witness
+        .steps
+        .iter()
+        .map(|step| decode_temporal_step(selected, step, meter).map_err(replay_input))
+}
+
+pub(crate) fn assess_replayed_lasso(
+    selected: &Selection,
+    replay: &ReplayReport,
+    meter: &core::Meter,
+) -> Result<core::LassoAssessment, Diagnostic> {
+    let SelectedQuery::Temporal { model, query, .. } = &selected.plan else {
+        return Err(bad_trace("assessment requires a temporal query"));
+    };
+    let lasso = replay
+        .lasso
+        .as_ref()
+        .ok_or_else(|| bad_trace("assessment requires a lasso"))?;
+    let decoded = DecodedLasso::read(
+        selected,
+        &replay.instance.bindings,
+        &replay.witness,
+        lasso,
+        meter,
+    )?;
+    model
+        .assess_pinned_lasso(
+            query,
+            &decoded.constants,
+            decoded.start(lasso),
+            temporal_steps(selected, &replay.witness, meter),
+            meter,
+        )
+        .map_err(|error| match error {
+            core::ReplayFailure::Decode(error) => error,
+            core::ReplayFailure::Validation(error) => replay_error(error, meter.work()),
+        })
 }
 
 fn decode_temporal_step(

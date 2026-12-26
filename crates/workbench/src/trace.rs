@@ -1,5 +1,6 @@
 mod guard;
 mod temporal;
+pub(crate) use temporal::assess_replayed_lasso;
 
 pub use guard::{GuardEvidence, ReplayGuardEdge, ReplayGuardReport};
 

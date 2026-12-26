@@ -4,6 +4,7 @@ mod action_order;
 mod bindings;
 mod comparison;
 mod configuration;
+mod contrast;
 mod description;
 mod elaborate;
 mod expectation;
@@ -30,6 +31,10 @@ pub use action_order::{
 pub use comparison::{
     FAIRNESS_PROBE_LIMIT, FairnessComparison, FairnessProbe, GraphReuseStats, compare_fairness,
     compare_fairness_reusing_graph,
+};
+pub use contrast::{
+    ContrastAssessment, ContrastReport, ContrastSide, ContrastStage, ContrastStatus, ContrastWork,
+    VerifiedContrastTrace, assess_fairness_contrast,
 };
 pub use core::OrderFailureSteps;
 pub use core::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
