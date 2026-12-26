@@ -4,6 +4,12 @@ The model language supports signatures, enums (including variants with payloads,
 
 A set filter can use a set, a signature, an enum or `Bool` as its domain. For example, `{ c in Channel | eligible(c) }` evaluates eligibility for each channel in scope.
 
+Dot joins match the last column of the left relation to the first column of
+the right relation. The result drops those two columns and includes each
+remaining tuple once. For example, `subscriptions.routes` joins account-to-group
+subscriptions with group-to-endpoint routes. `a.subscriptions.routes` returns
+the endpoints for account `a`. A record on the left still selects its field.
+
 The [worked examples](examples.md) supply executable syntax. The repository's `semantics.md` is the authoritative semantic specification; `crates/syntax/src/model.grammar` is the grammar. Rustdoc documents the public library API.
 
 ## Operations

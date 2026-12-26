@@ -1,6 +1,7 @@
 mod calls;
 mod literals;
 mod membership;
+mod navigation;
 mod variants;
 
 use std::collections::BTreeMap;
@@ -221,22 +222,8 @@ impl<'a, 'source> Lowerer<'a, 'source> {
                 Ok((E::Get(Box::new(map), Box::new(key)), *value_ty))
             }
             ("postfix", 3) => {
-                let [record, _, field] = p.exact().expect("matched child count");
-                let (record, ty) = self.lower(record, None, cx)?;
-                let Ty::Record(label, fields) = ty else {
-                    return Err(input(field, "field access requires a record"));
-                };
-                let (index, (_, ty)) = fields
-                    .into_iter()
-                    .enumerate()
-                    .find(|(_, (label, _))| label == word(field))
-                    .ok_or_else(|| {
-                        input(
-                            field,
-                            format!("record {label} has no field {}", word(field)),
-                        )
-                    })?;
-                Ok((E::Field(Box::new(record), index), ty))
+                let [left, _, field] = p.exact().expect("matched child count");
+                self.select_field_or_join(left, field, cx)
             }
             ("atom", _) => self.atom(node, expected, cx),
             ("id" | "reachable", 0) => self.identifier(node, false, expected, cx),
