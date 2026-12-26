@@ -1,5 +1,5 @@
 use model_workbench_core::{
-    Action, ActionActivity, Expr, Meter, Read, Sort, Step, Template, Value, Verdict,
+    Action, ActionActivity, Expr, Meter, Query, Read, Sort, Step, Template, Value, Verdict,
 };
 
 fn literal(value: bool) -> Expr {
@@ -56,6 +56,10 @@ fn counts_labeled_transitions_before_target_deduplication() {
     for limit in 0..=full_meter.work() + 1 {
         let meter = Meter::new(Some(limit));
         let (report, observed) = model.scan_action_activity(None, &meter);
+        let ordinary = model.run(&Query::Invariant(literal(true)), &Meter::new(Some(limit)));
+        assert_eq!(report.verdict, ordinary.verdict);
+        assert_eq!(report.stats, ordinary.stats);
+        assert_eq!(report.instances, ordinary.instances);
         assert_eq!(
             report.stats.named_edges,
             observed.iter().map(|action| action.named).sum::<u64>()
