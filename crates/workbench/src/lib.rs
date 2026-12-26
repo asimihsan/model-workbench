@@ -184,6 +184,34 @@ pub fn prepare_ad_hoc(
     let baseline = prepare(source)?;
     let root = baseline.tree.root();
     let (scenario, property) = elaborate::ad_hoc_names(root, scenario, property)?;
+    append_checks(source, &baseline, &[(scenario, property)])
+}
+
+/// Add only the missing ordinary checks for a behavioral contrast.
+/// Existing checks and expectations are preserved, and other queries are not selected.
+pub fn prepare_ad_hoc_contrast(
+    source: &str,
+    baseline: &str,
+    alternative: &str,
+    property: &str,
+) -> Result<(String, Document), Diagnostic> {
+    let original = prepare(source)?;
+    let checks =
+        elaborate::ad_hoc_contrast_names(original.tree.root(), baseline, alternative, property)?;
+    if checks.is_empty() {
+        return Ok((source.to_owned(), original));
+    }
+    append_checks(source, &original, &checks)
+}
+
+fn append_checks(
+    source: &str,
+    baseline: &Document,
+    checks: &[(&str, &str)],
+) -> Result<(String, Document), Diagnostic> {
+    use std::fmt::Write as _;
+
+    let root = baseline.tree.root();
     // The parser omits punctuation children but includes their lexemes
     // in the model span. Trailing trivia is outside that span.
     let offset = root
@@ -200,7 +228,12 @@ pub fn prepare_ad_hoc(
     } else {
         "\n"
     };
-    let derived = format!("{prefix}{newline}  check {property} in {scenario}{newline}{suffix}");
+    let mut derived = format!("{prefix}{newline}");
+    for (scenario, property) in checks {
+        write!(derived, "  check {property} in {scenario}{newline}")
+            .expect("infallible String write");
+    }
+    derived.push_str(suffix);
     let document = prepare(&derived)?;
     Ok((derived, document))
 }

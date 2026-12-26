@@ -278,6 +278,13 @@ impl<'a> Declarations<'a> {
         self.select_resolved(scenario_node, prop, kind, expectation, sources)
     }
 
+    pub(super) fn declared_query(&self, scenario: &str, property: &str) -> Option<Node<'a>> {
+        self.queries.iter().copied().find(|&query| {
+            let (p, s, _) = query_parts(query);
+            word(p) == property && word(s) == scenario
+        })
+    }
+
     pub(super) fn ad_hoc_names(
         &self,
         scenario: &str,
@@ -295,14 +302,11 @@ impl<'a> Declarations<'a> {
                 "ad hoc checks require an invariant or temporal property",
             ));
         }
-        for query in &self.queries {
-            let (p, s, _) = query_parts(*query);
-            if word(p) == property && word(s) == scenario {
-                return Err(input(
-                    *query,
-                    "a query already exists for this scenario and property",
-                ));
-            }
+        if let Some(query) = self.declared_query(scenario, property) {
+            return Err(input(
+                query,
+                "a query already exists for this scenario and property",
+            ));
         }
         Ok((
             scenario_name(scenario_node),

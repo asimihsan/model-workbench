@@ -81,3 +81,71 @@ fn one_missing_check_uses_the_same_evidence_as_an_explicit_derived_model() {
     model_workbench::replay(&derived, &trace, None).unwrap();
     assert_eq!(fs::read_to_string(model).unwrap(), SOURCE);
 }
+
+#[test]
+fn both_missing_checks_ignore_unrelated_query_errors() {
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("original.model");
+    let derived = root.path().join("derived.model");
+    let source = SOURCE.replace(
+        "check Safe in Original expect violation",
+        "check Missing in Original",
+    );
+    fs::write(&model, &source).unwrap();
+    let (status, report) = contrast(
+        &model,
+        &["--ad-hoc", "--derived-model", derived.to_str().unwrap()],
+    );
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(report["alternative"]["result"]["verdict"], "holds");
+    let derived = fs::read_to_string(derived).unwrap();
+    for declaration in [
+        "check Missing in Original",
+        "check Safe in Original",
+        "check Safe in Repaired",
+    ] {
+        assert_eq!(derived.matches(declaration).count(), 1);
+    }
+}
+
+#[test]
+fn malformed_source_retains_original_identity() {
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("malformed.model");
+    for bytes in [b"model Broken {".as_slice(), &[255]] {
+        fs::write(&model, bytes).unwrap();
+        let (status, original) = contrast(&model, &[]);
+        assert_eq!(status, 2);
+        let (status, derived) = contrast(&model, &["--ad-hoc"]);
+        assert_eq!(status, 2);
+        assert!(original["source_sha256"].is_string());
+        assert_eq!(
+            derived["request"]["baseline_source_sha256"],
+            original["source_sha256"]
+        );
+        assert!(derived["source_sha256"].is_null());
+    }
+}
+
+#[test]
+fn occupied_derived_path_prevents_trace_publication() {
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("original.model");
+    let derived = root.path().join("existing.model");
+    let traces = root.path().join("traces");
+    fs::write(&model, SOURCE).unwrap();
+    fs::write(&derived, "keep").unwrap();
+    let (status, report) = contrast(
+        &model,
+        &[
+            "--ad-hoc",
+            "--derived-model",
+            derived.to_str().unwrap(),
+            "--trace-dir",
+            traces.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(status, 2, "{report}");
+    assert_eq!(fs::read_to_string(derived).unwrap(), "keep");
+    assert!(!traces.exists());
+}

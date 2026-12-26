@@ -1,6 +1,6 @@
 //! Derive only missing contrast checks while preserving source-bound evidence.
 
-use model_workbench::{Diagnostic, Document, describe, prepare, prepare_ad_hoc};
+use model_workbench::{Diagnostic, Document, prepare_ad_hoc_contrast};
 
 use super::Request;
 use crate::{files, result_json};
@@ -15,20 +15,14 @@ pub(super) fn document(
     }
 
     let bytes = files::source_bytes(&request.model)?;
+    *original_sha256 = Some(result_json::sha256(&bytes));
     let original = files::source_text(&request.model, &bytes)?;
-    let mut document = prepare(original)?;
-    *original_sha256 = Some(document.source_sha256().to_owned());
-    let mut source = original.to_owned();
-    for scenario in [&request.baseline, &request.alternative] {
-        let description = describe(&document)?;
-        let declared = description
-            .queries
-            .iter()
-            .any(|query| query.scenario == *scenario && query.property == request.property);
-        if !declared {
-            (source, document) = prepare_ad_hoc(&source, scenario, &request.property)?;
-        }
-    }
+    let (source, document) = prepare_ad_hoc_contrast(
+        original,
+        &request.baseline,
+        &request.alternative,
+        &request.property,
+    )?;
     *source_sha256 = Some(document.source_sha256().to_owned());
     if let Some(path) = &request.derived_model {
         files::publish(path, source.as_bytes())?;

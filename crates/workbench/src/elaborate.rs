@@ -72,6 +72,25 @@ pub(crate) fn ad_hoc_names<'a>(
     Declarations::read(root)?.ad_hoc_names(scenario, property)
 }
 
+pub(crate) fn ad_hoc_contrast_names<'a>(
+    root: Node<'a>,
+    baseline: &str,
+    alternative: &str,
+    property: &str,
+) -> Result<Vec<(&'a str, &'a str)>, Diagnostic> {
+    let declarations = Declarations::read(root)?;
+    let scenarios = [
+        Some(baseline),
+        (alternative != baseline).then_some(alternative),
+    ];
+    scenarios
+        .into_iter()
+        .flatten()
+        .filter(|scenario| declarations.declared_query(scenario, property).is_none())
+        .map(|scenario| declarations.ad_hoc_names(scenario, property))
+        .collect()
+}
+
 #[cfg(test)]
 pub(crate) fn elaborate(
     root: Node<'_>,
