@@ -171,9 +171,7 @@ impl Certificate<'_> {
             Literal(_, value) if !distinguishes(value, self.sort) => Ok(()),
             Read(crate::Read::Constant(_) | crate::Read::Binding(_)) => Ok(()),
             Not(a) | Acyclic(a) | Field(a, _) | Length(a) => self.check(a),
-            All(sort, a) | Any(sort, a) | Tabulate(sort, a) | FilterDomain(sort, a)
-                if sort.axis_width().is_ok() =>
-            {
+            All(sort, a) | Any(sort, a) | Tabulate(sort, a) if sort.axis_width().is_ok() => {
                 self.check(a)
             }
             Eq(a, b)

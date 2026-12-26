@@ -40,11 +40,7 @@ fn sparse_named_filters_do_not_allocate_the_whole_domain() {
     for (count, condition, expected) in [
         (4095, "true", Ok(Outcome::InstanceFound)),
         (4096, "false", Ok(Outcome::InstanceNotFound)),
-        (
-            4096,
-            "true",
-            Err(model_workbench::DiagnosticKind::Cutoff),
-        ),
+        (4096, "true", Err(model_workbench::DiagnosticKind::Cutoff)),
     ] {
         let source = format!(
             "model Filter {{
@@ -79,4 +75,43 @@ model Binding {
     let error = check(&document, "S", "Nonempty", None).unwrap_err();
     assert_eq!(error.kind, model_workbench::DiagnosticKind::Input);
     assert!(error.message.contains("literal"));
+}
+
+#[test]
+fn canonical_rows_cannot_hide_a_named_filter_materialization_cutoff() {
+    use model_workbench::{CanonicalRows, CheckOptions, DiagnosticKind, check_with_options};
+
+    let atoms = (0..4096)
+        .map(|i| format!("b{i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let source = format!(
+        "model Filter {{
+            sig Key
+            sig Big
+            const flag: TotalMap<Key, Bool>
+            fact Keys = allDistinct(flag)
+            invariant Claim = any k in Key: (not flag[k]) or ({{ b in Big | true }} != {{}})
+            scenario S {{ scope Key = exactly 2 scope Big = {{{atoms}}} }}
+            check Claim in S
+        }}"
+    );
+    let document = prepare(&source).unwrap();
+    assert_eq!(
+        check(&document, "S", "Claim", None).unwrap_err().kind,
+        DiagnosticKind::Cutoff
+    );
+    let representative = check_with_options(
+        &document,
+        "S",
+        "Claim",
+        &CheckOptions {
+            symmetry: Some(CanonicalRows {
+                keys: vec!["flag".into()],
+            }),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(representative.kind, DiagnosticKind::Unsupported);
 }
