@@ -270,3 +270,99 @@ fn rejected_initial_states_and_invalid_or_partial_calls_are_distinct() {
         )))
     );
 }
+
+#[test]
+fn changing_the_pin_recomputes_initial_truth_and_destinations() {
+    let policy = Expr::Read(Read::Constant(0));
+    let x = Expr::Read(Read::Current(0));
+    let template = Template {
+        constants: vec![(Sort::Bool, None)],
+        facts: vec![],
+        variables: vec![Sort::Bool],
+        init: Expr::Not(Box::new(x.clone())),
+        actions: vec![Action {
+            name: "apply_policy".into(),
+            parameters: vec![],
+            step: Step::Update {
+                guard: lit(true),
+                writes: vec![(0, policy.clone())],
+            },
+        }],
+    };
+    let model = template.clone().check().unwrap();
+    let invariant = Query::Invariant(Expr::Eq(Box::new(x), Box::new(policy.clone())));
+    for enabled in [false, true] {
+        let mut observed = Vec::new();
+        let report = model.project_pinned_schedule(
+            &invariant,
+            &[Value::Bool(enabled)],
+            &vec![Value::Bool(false)],
+            [Ok::<_, Infallible>(action(0, vec![]))],
+            &Meter::new(None),
+            |index, state, truth| observed.push((index, state[0].clone(), truth)),
+        );
+        assert_eq!(report.outcome, Ok(ScheduleOutcome::Completed));
+        assert_eq!(report.completed, 1);
+        assert_eq!(report.first_false, enabled.then_some(0));
+        assert_eq!(
+            observed,
+            [
+                (0, Value::Bool(false), !enabled),
+                (1, Value::Bool(enabled), true)
+            ]
+        );
+    }
+
+    let restricted = Template {
+        facts: vec![policy],
+        ..template
+    }
+    .check()
+    .unwrap();
+    let rejected = restricted.project_pinned_schedule(
+        &invariant,
+        &[Value::Bool(false)],
+        &vec![Value::Bool(false)],
+        std::iter::once_with(|| -> Result<GroundedUpdate, Infallible> {
+            panic!("inadmissible instance read a call")
+        }),
+        &Meter::new(None),
+        |_, _, _| panic!("inadmissible instance emitted a state"),
+    );
+    assert_eq!(
+        rejected.outcome,
+        Err(ScheduleFailure::Validation(ReplayError::NoInstance))
+    );
+    assert_eq!(rejected.final_truth, None);
+}
+
+#[test]
+fn a_later_evaluation_error_keeps_the_preceding_failed_invariant() {
+    let model = model(lit(true));
+    let off = state([false, false, true]);
+    let attempt = |calls: Vec<_>| {
+        model.project_pinned_schedule(
+            &invariant(),
+            &[],
+            &off,
+            calls.into_iter().map(Ok::<_, Infallible>),
+            &Meter::new(None),
+            |_, _, _| {},
+        )
+    };
+    let invalid = attempt(vec![action(1, vec![Value::Atom("Other".into(), 0)])]);
+    assert_eq!(
+        invalid.outcome,
+        Err(ScheduleFailure::InvalidCall { call: 1 })
+    );
+    let partial = attempt(vec![call(2), action(4, vec![])]);
+    assert_eq!(
+        partial.outcome,
+        Err(ScheduleFailure::Validation(ReplayError::Evaluation(
+            Diagnostic::EmptyHead
+        )))
+    );
+    assert_eq!(partial.completed, 1);
+    assert_eq!(partial.first_false, Some(1));
+    assert_eq!(partial.final_truth, Some(false));
+}
