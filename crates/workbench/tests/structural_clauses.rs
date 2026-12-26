@@ -126,6 +126,31 @@ fn clause_input_preserves_relations_beyond_the_ordinal_axis_limit() {
             panic!("expected a set of tuples");
         };
         assert_eq!(tuples.len(), (8 * rows) as usize);
+        let selected = if rows == 4 {
+            vec![0, 31]
+        } else {
+            vec![0, 31, 32, 63]
+        };
+        let mut sparse = vec![false; bits.len()];
+        sparse[0] = true;
+        for &index in &selected {
+            sparse[1 + index] = true;
+        }
+        let sparse_values = formula.decode_values(&sparse, true).unwrap();
+        let model_workbench_core::ValueRef::Set(decoded) = sparse_values[0].kind() else {
+            panic!("expected a sparse relation");
+        };
+        let expected: Vec<_> = selected
+            .into_iter()
+            .map(|index| {
+                use model_workbench_core::Value;
+                Value::Record(vec![
+                    Value::Atom("A".into(), index / 8),
+                    Value::Atom("B".into(), index % 8),
+                ])
+            })
+            .collect();
+        assert_eq!(decoded.iter().cloned().collect::<Vec<_>>(), expected);
         assert_eq!(
             formula.verify_match(&document, &bits, None).unwrap(),
             Outcome::InstanceFound
