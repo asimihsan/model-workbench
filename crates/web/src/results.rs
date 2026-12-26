@@ -27,7 +27,7 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
     view! { {move || {
         let current=state.get();
         let Some(response)=current.response.clone() else {
-            return view! { <div class="result-empty"><h2>"Evidence appears here"</h2><p>"A check reports its scope, verdict, and work. A found state or violation also includes a replayable witness."</p><p>"Start with a bundled example, or open your own .model file."</p></div> }.into_any();
+            return view! { <div class="result-empty"><h2>"Evidence appears here"</h2><p>"A check reports its scope, verdict, and work. Behavioral checks can return a replayable witness. Arrangement checks can return a configuration."</p><p>"Start with a bundled example, or open your own .model file."</p></div> }.into_any();
         };
         let stale=current.stale();
         if response["ok"] != true {
