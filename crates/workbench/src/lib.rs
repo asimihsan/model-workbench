@@ -16,6 +16,8 @@ mod options;
 mod quality;
 mod queries;
 mod report;
+#[doc(hidden)]
+pub mod satisfiability;
 mod strict_json;
 mod trace;
 

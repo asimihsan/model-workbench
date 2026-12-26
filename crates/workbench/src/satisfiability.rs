@@ -1,0 +1,96 @@
+//! Bounded clause compilation for structural solver experiments.
+
+mod circuit;
+mod domain;
+mod lower;
+
+use std::rc::Rc;
+
+use model_workbench_core::Value;
+
+use crate::elaborate::{SelectedQuery, elaborate_with_storage};
+use crate::{Diagnostic, Document};
+
+use self::circuit::{Circuit, Limits};
+use self::domain::{Choice, input, unsupported};
+use self::lower::Lowerer;
+
+/// A clause formula whose base constraints represent admissible configurations.
+/// Assert the signed target literal as an additional unit to search for a match.
+pub struct StructuralFormula {
+    pub variables: u32,
+    pub clauses: Vec<Vec<i32>>,
+    pub literal_occurrences: usize,
+    pub target: i32,
+    constants: Vec<Rc<Choice>>,
+}
+
+impl StructuralFormula {
+    /// Decode a complete satisfying assignment, including all auxiliary bits.
+    /// The caller must also check the reconstructed values with typed evaluation.
+    pub fn decode_values(&self, assignment: &[bool], require_target: bool) -> Option<Vec<Value>> {
+        let holds = |literal: i32| {
+            assignment
+                .get((literal.unsigned_abs() as usize).checked_sub(1)?)
+                .map(|&bit| bit == (literal > 0))
+        };
+        if assignment.len() != self.variables as usize
+            || (require_target && holds(self.target) != Some(true))
+            || !self
+                .clauses
+                .iter()
+                .all(|clause| clause.iter().any(|&literal| holds(literal) == Some(true)))
+        {
+            return None;
+        }
+        self.constants
+            .iter()
+            .map(|choice| choice.decode(assignment))
+            .collect()
+    }
+}
+
+/// Compile the supported structural fragment without selecting a solver.
+/// Unsupported expressions and resource cutoffs remain distinct diagnostics.
+pub fn compile(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+) -> Result<StructuralFormula, Diagnostic> {
+    const TUPLE_LIMIT: usize = 4096;
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, Default::default())?;
+    let SelectedQuery::Structural { model, predicate } = selected.plan else {
+        return Err(unsupported(
+            "clause compilation requires a structural query",
+        ));
+    };
+    let mut circuit = Circuit::new(Limits {
+        variables: 16_384,
+        clauses: 65_536,
+        literal_occurrences: 262_144,
+        clause_width: 256,
+    })?;
+    let (declarations, facts) = model.structural_inputs();
+    let constants = declarations
+        .map(|(sort, fixed)| input(sort, fixed, &mut circuit, TUPLE_LIMIT).map(Rc::new))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut lowerer = Lowerer::new(circuit, constants.clone(), TUPLE_LIMIT, 262_144);
+    for fact in facts {
+        let required = lowerer.predicate(fact)?;
+        lowerer.circuit.assert(required)?;
+    }
+    let target = lowerer.predicate(&predicate)?.signed();
+    let formula = lowerer.circuit.finish();
+    Ok(StructuralFormula {
+        variables: formula.variables,
+        clauses: formula
+            .clauses
+            .into_iter()
+            .map(|clause| clause.into_iter().map(circuit::Literal::signed).collect())
+            .collect(),
+        literal_occurrences: formula.literal_occurrences,
+        target,
+        constants,
+    })
+}

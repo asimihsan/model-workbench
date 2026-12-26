@@ -83,6 +83,13 @@ pub(super) fn input(
             if keys.is_empty() {
                 return Ok(Choice::Map(BTreeMap::new()));
             }
+            if matches!(value.as_ref(), Sort::Bool) {
+                let entries = keys
+                    .into_iter()
+                    .map(|key| Ok((key, Choice::Boolean(circuit.variable()?))))
+                    .collect::<Result<_, Diagnostic>>()?;
+                return Ok(Choice::Map(entries));
+            }
             let values = candidates(value, width_limit)?;
             let mut entries = BTreeMap::new();
             for key in keys {
