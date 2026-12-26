@@ -20,6 +20,7 @@ pub(crate) mod pending;
 pub const QUALITY_EVENT_LIMIT: usize = 64;
 
 pub enum QualityProbe<'a> {
+    Actions,
     Trigger,
     Fault,
     Witness {
@@ -65,6 +66,7 @@ pub struct QualityReport {
     pub finding: QualityFinding,
     pub check: Option<ObservedCheck>,
     pub witness: Option<QualityWitness>,
+    pub action_activity: Option<ActionActivityReport>,
     pub diagnostic: Option<Diagnostic>,
     pub work: u64,
     pub work_is_lower_bound: bool,
@@ -121,12 +123,16 @@ pub fn inspect_quality(
         finding: QualityFinding::Unknown,
         check: None,
         witness: None,
+        action_activity: None,
         diagnostic: None,
         work: 0,
         work_is_lower_bound: false,
     };
     let limit = work_limit.unwrap_or(crate::DEFAULT_WORK_LIMIT);
     match probe {
+        QualityProbe::Actions => {
+            report.diagnostic = inspect_actions(&selected, instance, limit, &mut report).err();
+        }
         QualityProbe::Witness { trace, required } => {
             report.diagnostic =
                 inspect_witness(document, &selected, trace, required, limit, &mut report).err();
@@ -158,7 +164,7 @@ pub fn inspect_quality(
                     Ok(Outcome::Unreachable) => QualityFinding::FaultUnreachable,
                     _ => QualityFinding::Unknown,
                 },
-                QualityProbe::Witness { .. } => unreachable!(),
+                QualityProbe::Actions | QualityProbe::Witness { .. } => unreachable!(),
             };
             report.check = Some(checked);
         }
@@ -355,4 +361,97 @@ fn cutoff() -> Diagnostic {
         DiagnosticKind::Cutoff,
         "quality probe exhausted its work allowance",
     )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionActivityFinding {
+    Disabled,
+    EnabledNoChange,
+    Changing,
+    Unknown,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ActionActivityRow {
+    pub action: String,
+    pub named: u64,
+    pub changing: u64,
+    pub finding: ActionActivityFinding,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ActionActivityReport {
+    pub exhaustive: bool,
+    pub initialized_instances: u64,
+    pub rows: Vec<ActionActivityRow>,
+}
+
+fn inspect_actions(
+    selected: &Selection,
+    pin: Option<&Instance>,
+    limit: u64,
+    report: &mut QualityReport,
+) -> Result<(), Diagnostic> {
+    let model = match &selected.plan {
+        SelectedQuery::Behavior { model, .. } => model.as_ref(),
+        SelectedQuery::Temporal { model, .. } => model.as_ref(),
+        SelectedQuery::Structural { .. } => {
+            return Err(input(
+                "an action probe requires a behavioral or temporal property",
+            ));
+        }
+    };
+    let meter = core::Meter::new(Some(limit));
+    let pinned = pin
+        .map(|pin| {
+            if pin.scope != selected.atoms {
+                return Err(input("pinned scope does not match scenario"));
+            }
+            crate::queries::decode_constants(selected, &pin.bindings, &meter)
+        })
+        .transpose();
+    report.work = meter.work();
+    let (scan, activity) = model.scan_action_activity(pinned?.as_deref(), &meter);
+    report.work = meter.work();
+    let exhaustive =
+        matches!(scan.verdict, core::Verdict::Holds) && scan.instances.initialized != 0;
+    report.action_activity = Some(ActionActivityReport {
+        exhaustive,
+        initialized_instances: scan.instances.initialized,
+        rows: selected
+            .actions
+            .iter()
+            .zip(activity)
+            .map(|(action, count)| {
+                let finding = if count.changing != 0 {
+                    ActionActivityFinding::Changing
+                } else if !exhaustive {
+                    ActionActivityFinding::Unknown
+                } else if count.named != 0 {
+                    ActionActivityFinding::EnabledNoChange
+                } else {
+                    ActionActivityFinding::Disabled
+                };
+                ActionActivityRow {
+                    action: action.name.clone(),
+                    named: count.named,
+                    changing: count.changing,
+                    finding,
+                }
+            })
+            .collect(),
+    });
+    match scan.verdict {
+        core::Verdict::Holds if exhaustive => Ok(()),
+        core::Verdict::Cutoff => Err(cutoff()),
+        core::Verdict::NoInstance => Err(crate::queries::no_instance()),
+        core::Verdict::NoInitialState => Err(Diagnostic::new(
+            DiagnosticKind::NoInitialState,
+            "no initial state",
+        )),
+        core::Verdict::Invalid(error) => Err(crate::queries::invalid(error)),
+        core::Verdict::EvaluationError(error) => Err(evaluation(error, report.work)),
+        _ => Err(input("action scan returned an inconsistent verdict")),
+    }
 }

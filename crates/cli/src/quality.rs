@@ -47,6 +47,7 @@ struct Probe {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
+    Actions {},
     Trigger {},
     Fault {},
     Witness {
@@ -58,6 +59,7 @@ enum Operation {
 impl Operation {
     fn name(&self) -> &'static str {
         match self {
+            Self::Actions {} => "actions",
             Self::Trigger {} => "trigger",
             Self::Fault {} => "fault",
             Self::Witness { .. } => "witness",
@@ -236,6 +238,7 @@ fn execute(
         .transpose()?;
     let bytes;
     let operation = match &probe.probe {
+        Operation::Actions {} => QualityProbe::Actions,
         Operation::Trigger {} => QualityProbe::Trigger,
         Operation::Fault {} => QualityProbe::Fault,
         Operation::Witness { trace, required } => {
@@ -258,7 +261,7 @@ fn execute(
 
 fn evidence(report: &QualityReport) -> Value {
     let check = report.check.as_ref();
-    json!({
+    let mut evidence = json!({
         "finding": report.finding,
         "work": report.work.to_string(),
         "work_is_lower_bound": report.work_is_lower_bound,
@@ -278,5 +281,18 @@ fn evidence(report: &QualityReport) -> Value {
         })),
         "trigger_coverage": check.map(|check| result_json::trigger_coverage(&check.trigger_coverage)),
         "verified_witness": report.witness,
-    })
+    });
+    if let Some(activity) = &report.action_activity {
+        evidence["action_activity"] = json!({
+            "exhaustive": activity.exhaustive,
+            "initialized_instances": activity.initialized_instances.to_string(),
+            "rows": activity.rows.iter().map(|row| json!({
+                "action": row.action,
+                "named": row.named.to_string(),
+                "changing": row.changing.to_string(),
+                "finding": row.finding,
+            })).collect::<Vec<_>>(),
+        });
+    }
+    evidence
 }

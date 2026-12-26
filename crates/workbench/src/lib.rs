@@ -62,8 +62,8 @@ pub use quality::pending::{
     PendingCoverageJudgement, PendingCoverageReason, judge_pending_coverage,
 };
 pub use quality::{
-    QUALITY_EVENT_LIMIT, QualityEvent, QualityFinding, QualityProbe, QualityReport, QualityWitness,
-    inspect_quality,
+    ActionActivityFinding, ActionActivityReport, ActionActivityRow, QUALITY_EVENT_LIMIT,
+    QualityEvent, QualityFinding, QualityProbe, QualityReport, QualityWitness, inspect_quality,
 };
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;

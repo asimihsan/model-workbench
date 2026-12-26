@@ -136,3 +136,57 @@ fn a_failed_replay_with_an_unknown_charge_leaves_later_probes_unstarted() {
     assert_eq!(report["probes"][1]["status"], "unstarted");
     assert!(report["probes"][1]["evidence"].is_null());
 }
+
+#[test]
+fn quality_reports_named_no_ops_and_disabled_actions_separately() {
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("actions.model");
+    let manifest = root.path().join("quality.json");
+    fs::write(
+        &model,
+        r"
+model Activity {
+  var bit: Bool
+  init { not bit }
+  action noop() when true { bit := bit }
+  action disabled() when false { bit := bit }
+  action flip() when true { bit := not bit }
+  invariant Valid = true
+  scenario S {}
+  check Valid in S
+}
+",
+    )
+    .unwrap();
+    fs::write(
+        &manifest,
+        serde_json::to_vec(&json!({
+            "schema": "model-workbench/quality-probes/v1",
+            "probes": [{
+                "id": "calls", "scenario": "S", "property": "Valid", "probe": {"kind": "actions"},
+            }],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("quality")
+        .arg(model)
+        .arg(manifest)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["probes"][0]["evidence"]["action_activity"],
+        json!({
+            "exhaustive": true,
+            "initialized_instances": "1",
+            "rows": [
+                {"action": "noop", "named": "2", "changing": "0", "finding": "enabled_no_change"},
+                {"action": "disabled", "named": "0", "changing": "0", "finding": "disabled"},
+                {"action": "flip", "named": "2", "changing": "2", "finding": "changing"},
+            ],
+        })
+    );
+}

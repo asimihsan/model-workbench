@@ -227,3 +227,72 @@ fn a_valid_foreign_scenario_trace_is_a_charged_identity_mismatch() {
     );
     assert!(report.work > 0 && !report.work_is_lower_bound);
 }
+
+#[test]
+fn action_activity_proves_changes_early_but_needs_exhaustion_for_absence() {
+    use model_workbench::ActionActivityFinding::{Changing, Disabled, EnabledNoChange, Unknown};
+    let document = prepare(
+        r"
+        model Buttons {
+            var bit: Bool
+            init { not bit }
+            action noop() when true { bit := bit }
+            action disabled() when false { bit := bit }
+            action flip() when true { bit := not bit }
+            action assign(v: Bool) when true { bit := v }
+            action choose() where { true }
+            invariant Valid = true
+            scenario S {}
+            check Valid in S
+        }
+        ",
+    )
+    .unwrap();
+    let run = |work_limit| {
+        inspect_quality(
+            &document,
+            "S",
+            "Valid",
+            None,
+            QualityProbe::Actions,
+            work_limit,
+        )
+        .unwrap()
+    };
+    let full = run(None);
+    assert!(full.diagnostic.is_none());
+    let activity = full.action_activity.unwrap();
+    assert!(activity.exhaustive);
+    assert_eq!(activity.initialized_instances, 1);
+    let rows: Vec<_> = activity
+        .rows
+        .iter()
+        .map(|row| (row.action.as_str(), row.named, row.changing, row.finding))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("noop", 2, 0, EnabledNoChange),
+            ("disabled", 0, 0, Disabled),
+            ("flip", 2, 2, Changing),
+            ("assign", 4, 2, Changing),
+            ("choose", 4, 2, Changing),
+        ]
+    );
+
+    for limit in 0..full.work {
+        let partial = run(Some(limit));
+        let activity = partial.action_activity.unwrap();
+        assert!(!activity.exhaustive);
+        assert_eq!(partial.diagnostic.unwrap().kind, DiagnosticKind::Cutoff);
+        assert_eq!(activity.rows.len(), rows.len());
+        for (row, (name, named, changing, _)) in activity.rows.iter().zip(&rows) {
+            assert_eq!(row.action, *name);
+            assert!(row.named <= *named && row.changing <= *changing);
+            assert_eq!(
+                row.finding,
+                if row.changing != 0 { Changing } else { Unknown }
+            );
+        }
+    }
+}
