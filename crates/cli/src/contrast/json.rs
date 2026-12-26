@@ -66,7 +66,7 @@ pub(super) fn write(
 fn input_changes(report: &ContrastReport) -> Option<Value> {
     if report.mode == ContrastMode::Behavior {
         return Some(json!({
-            "transition_system": if report.binding_changes.is_empty() { "identical" } else { "changed" },
+            "transition_system": if report.binding_changes.is_empty() { "identical" } else { "may_differ" },
             "bindings": report.binding_changes,
         }));
     }

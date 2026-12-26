@@ -149,6 +149,20 @@ Use `model-workbench replay MODEL TRACE` with the original model to validate
 either file independently. Existing files keep their contents. A save error
 exits 2 and leaves any other saved evidence in place.
 
+### Follow a failing schedule under another policy
+
+```sh
+model-workbench contrast examples/rollback/rollback.model --mode behavior \
+  --property ConvergedWhenQuiescent --baseline reorderable --alternative fifo
+```
+
+Behavior mode follows the verified baseline's calls under the alternative's
+fixed bindings. In Rollback, the FIFO policy blocks `deliver(RollbackCommand)`
+at call 3, which leaves state 2 as the last observed state. The alternative
+also gets its own exhaustive check. Reports show the first changed state,
+the first difference in invariant truth, and any violation reached before
+the path stopped. Use `--baseline-trace` to select a saved invariant failure.
+
 ### Try one fairness relaxation at a time
 
 With a labeled temporal scenario, run the baseline and try each assumption

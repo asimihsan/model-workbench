@@ -294,14 +294,14 @@ fn bound_value(scope: &crate::Scope, value: &core::Value, remaining: &mut usize)
         }
         Set(items) => {
             for item in items.iter() {
-                bound_value(scope, &item, remaining)?;
+                bound_value(scope, item, remaining)?;
             }
         }
         Map(entries) => {
             for (key, value) in entries.iter() {
                 reserve(remaining, 4)?;
-                bound_value(scope, &key, remaining)?;
-                bound_value(scope, &value, remaining)?;
+                bound_value(scope, key, remaining)?;
+                bound_value(scope, value, remaining)?;
             }
         }
     }

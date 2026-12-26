@@ -33,6 +33,13 @@ that assignment. A `--baseline-trace` must identify that exact baseline.
 | `assessment.fairness.rejected` | All distinct rejecting obligations in first-grounded order. Counts cover the full loop. At most 32 rules have position samples of up to 128 positions each. |
 | `stages` | Stage statuses and decimal work charges. An interrupted stage may have an unknown charge, shown as null with `work_is_lower_bound` set. |
 
+With `--mode behavior`, the property is a declared invariant and both
+scenarios have fixed bindings and the same state and action layout. The
+assessment reports completed calls, the first changed state and property
+truth, and any blocked call with its typed arguments and source state. A
+scheduled relational action produces an unsupported diagnostic. States are
+numbered from zero and calls from one.
+
 The alternative verdict comes from an independent check. Exit 0 means the
 analysis completed, exit 2 means an error, and exit 3 means a cutoff. A
 publication error takes precedence over a cutoff. The envelope's status

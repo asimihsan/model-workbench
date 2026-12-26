@@ -123,3 +123,28 @@ fn incompatible_queries_are_rejected_before_work() {
     assert_eq!(report["work"], "0");
     assert!(report["baseline"].is_null());
 }
+
+#[test]
+fn changing_only_the_property_can_change_initial_truth_without_changing_states() {
+    let source = r"
+model TruthOnly {
+  const policy: Bool
+  var ready: Bool
+  init { ready }
+  invariant Safe = policy
+  scenario A { bind policy = false }
+  scenario B { bind policy = true }
+  check Safe in A
+  check Safe in B
+}
+";
+    let report = contrast(source, "Safe", "A", "B", &[], 0);
+    assert_eq!(report["input_changes"]["transition_system"], "may_differ");
+    assert_eq!(report["assessment"]["path"]["completed_steps"], 0);
+    assert!(report["assessment"]["path"]["first_different_state"].is_null());
+    assert_eq!(
+        report["assessment"]["property"]["first_truth_difference"],
+        serde_json::json!({"state": 0, "baseline": false, "alternative": true})
+    );
+    assert_eq!(report["alternative"]["result"]["verdict"], "holds");
+}
