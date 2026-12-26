@@ -2,14 +2,11 @@
 
 use std::num::NonZeroU64;
 
-use serde::Serialize;
-
 use crate::{Diagnostic, DiagnosticKind, Judgement, ObservedCheck, Outcome, TriggerCoverage};
 
 use super::input;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PendingCoverageReason {
     BindingCoverageMismatch,
     Violation,

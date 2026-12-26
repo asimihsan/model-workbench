@@ -240,7 +240,28 @@ fn pending_expectation_requires_one_exact_instance_and_response() {
             .judgement,
         Judgement::Met
     );
+    let wrong_count = judge_pending_coverage(&enabled, NonZeroU64::new(2).unwrap()).unwrap();
+    assert_eq!(wrong_count.judgement, Judgement::Unmet);
+    assert_eq!(
+        wrong_count.reason,
+        Some(PendingCoverageReason::BindingCoverageMismatch)
+    );
+
     let exact = enabled.trigger_coverage.clone();
+    for (immediate, no_trigger) in [(1, 0), (0, 1)] {
+        let TriggerCoverage::Observed { scans, .. } = &mut enabled.trigger_coverage else {
+            panic!("expected trigger coverage");
+        };
+        scans.responses[0].immediate = immediate;
+        scans.responses[0].no_trigger = no_trigger;
+        let extra_binding = judge_pending_coverage(&enabled, NonZeroU64::MIN).unwrap();
+        assert_eq!(extra_binding.judgement, Judgement::Unmet);
+        assert_eq!(
+            extra_binding.reason,
+            Some(PendingCoverageReason::BindingCoverageMismatch)
+        );
+    }
+    enabled.trigger_coverage = exact.clone();
     let TriggerCoverage::Observed {
         admissible_instances,
         initialized_instances,
