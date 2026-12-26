@@ -249,6 +249,24 @@ fn owned_solver_preserves_all_three_structural_answers() {
             }
             Some(Outcome::InstanceNotFound) => {
                 assert_eq!(answer, OwnedStructuralAnswer::NoMatch);
+                // Each phase needs six work units. The odd budget gives
+                // the target six, leaving the facts phase one unit short.
+                for (budget, expected) in [
+                    (11, OwnedStructuralAnswer::Cutoff),
+                    (12, OwnedStructuralAnswer::NoMatch),
+                ] {
+                    assert_eq!(
+                        solve_owned(
+                            &document,
+                            "S",
+                            "Target",
+                            NonZeroU64::new(budget).unwrap(),
+                            None,
+                        )
+                        .unwrap(),
+                        expected
+                    );
+                }
                 assert_eq!(
                     solve_owned(&document, "S", "Target", NonZeroU64::MIN, None).unwrap(),
                     OwnedStructuralAnswer::Cutoff
