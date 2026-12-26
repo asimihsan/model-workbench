@@ -100,3 +100,35 @@ fn a_late_empty_relation_column_eliminates_the_whole_product() {
         Outcome::InstanceFound
     );
 }
+
+#[test]
+fn clause_input_preserves_relations_beyond_the_ordinal_axis_limit() {
+    for rows in [4, 8] {
+        let source = format!(
+            "model LargeAxis {{
+                sig A sig B const edges: Rel<A,B>
+                predicate Target = true
+                scenario S {{ scope A = exactly {rows} scope B = exactly 8 }}
+                find instance Target in S
+            }}"
+        );
+        let document = prepare(&source).unwrap();
+        let ordinary = check(&document, "S", "Target", None).unwrap_err();
+        assert_eq!(ordinary.kind, DiagnosticKind::Unsupported);
+        let formula = satisfiability::compile(&document, "S", "Target").unwrap();
+        assert_eq!(formula.variables, 1 + 8 * rows);
+        let bits = vec![true; formula.variables as usize];
+        let values = formula.decode_values(&bits, true).unwrap();
+        let [relation] = values.as_slice() else {
+            panic!("expected one relation");
+        };
+        let model_workbench_core::ValueRef::Set(tuples) = relation.kind() else {
+            panic!("expected a set of tuples");
+        };
+        assert_eq!(tuples.len(), (8 * rows) as usize);
+        assert_eq!(
+            formula.verify_match(&document, &bits, None).unwrap(),
+            Outcome::InstanceFound
+        );
+    }
+}
