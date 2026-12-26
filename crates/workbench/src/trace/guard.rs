@@ -100,7 +100,7 @@ pub(super) fn diagnose(
                     let guard = localized.or(whole);
                     GuardEvidence::FalseGuard {
                         span: guard.and_then(Node::span),
-                        excerpt: guard.and_then(Node::source_text).map(excerpt),
+                        excerpt: guard.and_then(Node::source_text).map(guard_excerpt),
                     }
                 }
                 Ok(core::ReplayGuard::Unchanged) => GuardEvidence::UnchangedUpdate,
@@ -126,7 +126,7 @@ pub(super) fn diagnose(
     report
 }
 
-fn excerpt(source: &str) -> String {
+pub(crate) fn guard_excerpt(source: &str) -> String {
     const LIMIT: usize = 120;
     let mut end = source.len().min(LIMIT);
     while !source.is_char_boundary(end) {

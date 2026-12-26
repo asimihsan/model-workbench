@@ -31,6 +31,7 @@ pub struct BehaviorAssessment {
     pub final_alternative_truth: Option<bool>,
     pub temporal: Option<Box<BehaviorLoop>>,
     pub observations: Option<Box<BehaviorObservations>>,
+    pub(crate) blocked_guard_excerpt: Option<String>,
     pub(crate) selected_state: Option<Box<step::SelectedState>>,
 }
 
@@ -257,7 +258,7 @@ pub(super) fn assess(
     let a = elaboration.select(&baseline.selection.scenario, property, Default::default())?;
     let b = elaboration.select(alternative, property, Default::default())?;
     if let Some(lasso) = &baseline.lasso {
-        return assess_temporal(
+        let status = assess_temporal(
             &a,
             &b,
             &baseline.witness,
@@ -266,6 +267,8 @@ pub(super) fn assess(
             result,
             selected_state,
         );
+        record_blocked_guard(result, elaboration, &b);
+        return status;
     }
     let (model_a, property_a) = invariant(&a)?;
     let (model_b, property_b) = invariant(&b)?;
@@ -325,7 +328,25 @@ pub(super) fn assess(
             .map_err(|error| schedule_error(error, meter))?,
         witness,
     );
+    record_blocked_guard(result, elaboration, &b);
     Ok(())
+}
+
+fn record_blocked_guard(
+    result: &mut BehaviorAssessment,
+    elaboration: &Elaboration<'_>,
+    selected: &Selection,
+) {
+    let BehaviorPath::Blocked(blocked) = &result.path else {
+        return;
+    };
+    result.blocked_guard_excerpt = selected
+        .actions
+        .iter()
+        .position(|action| action.name == blocked.action)
+        .and_then(|action| elaboration.replay_guard(action))
+        .and_then(|node| node.source_text())
+        .map(crate::trace::guard_excerpt);
 }
 
 fn assess_temporal(

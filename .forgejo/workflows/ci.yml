@@ -88,6 +88,15 @@ jobs:
           mise install --locked java "github:AlloyTools/org.alloytools.alloy"
           mise exec -- uv run --no-project --python /usr/bin/python3 --with z3-solver==4.15.4.0 \
             scripts/forgejo/check-structural-clauses.py target/debug/examples/structural_clause_probe --alloy
+          diagram_dir=$(mktemp -d)
+          mise exec -- cargo run --locked --offline --quiet -p model-workbench-cli -- \
+            contrast examples/rollback/rollback.model --mode behavior --property ConvergedWhenQuiescent \
+            --baseline reorderable --alternative fifo --mermaid "$diagram_dir/rollback.mmd"
+          echo "BEGIN ROLLBACK CONTRAST MERMAID"
+          cat "$diagram_dir/rollback.mmd"
+          echo "END ROLLBACK CONTRAST MERMAID"
+          rm "$diagram_dir/rollback.mmd"
+          rmdir "$diagram_dir"
           mise exec -- cargo test --locked --offline -p model-workbench --example inbox_case
           mise exec -- cargo run --locked --offline --quiet -p model-workbench --example inbox_case > target/inbox-case.json
           mise exec -- python -B -m unittest discover -s examples/durable-inbox/conformance -p 'test_conformance.py'

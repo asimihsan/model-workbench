@@ -17,6 +17,10 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let mut ad_hoc = false;
     let mut derived_model = None;
     let mut observables = Vec::new();
+    let mut mermaid = None;
+    let mut diagram_style: Option<std::path::PathBuf> = None;
+    let mut caption = None;
+    let mut lanes: Vec<model_workbench::ActionLane> = Vec::new();
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--property") if property.is_none() => {
@@ -45,6 +49,25 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             }
             Some("--trace-dir") if trace_dir.is_none() => {
                 trace_dir = Some(args::required(&mut args, "--trace-dir")?.into());
+            }
+            Some("--mermaid") if mermaid.is_none() => {
+                mermaid = Some(args::required(&mut args, "--mermaid")?.into());
+            }
+            Some("--diagram-style") if diagram_style.is_none() => {
+                diagram_style = Some(args::required(&mut args, "--diagram-style")?.into());
+            }
+            Some("--caption") if caption.is_none() => {
+                caption = Some(args::text(&mut args, "--caption")?);
+            }
+            Some("--lane") => {
+                let lane = args::lane(&args::text(&mut args, "--lane")?)?;
+                if lanes.iter().any(|known| known.action == lane.action) {
+                    return Err(args::input(format!(
+                        "--lane repeats action {}",
+                        lane.action
+                    )));
+                }
+                lanes.push(lane);
             }
             Some("--json") if !json => json = true,
             Some("--ad-hoc") if !ad_hoc => ad_hoc = true,
@@ -86,6 +109,42 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     if !additional_alternatives.is_empty() && mode != ContrastMode::Behavior {
         return Err(args::input("multiple alternatives require --mode behavior"));
     }
+    if mermaid.is_none() && (diagram_style.is_some() || caption.is_some() || !lanes.is_empty()) {
+        return Err(args::input(
+            "--diagram-style, --lane and --caption require --mermaid",
+        ));
+    }
+    if mermaid.is_some() && (mode != ContrastMode::Behavior || !additional_alternatives.is_empty())
+    {
+        return Err(args::input(
+            "--mermaid requires --mode behavior with one alternative",
+        ));
+    }
+    if mermaid.is_some() && ad_hoc && derived_model.is_none() {
+        return Err(args::input(
+            "ad hoc diagram publication requires --derived-model",
+        ));
+    }
+    let diagram = mermaid
+        .map(|path| {
+            let style = diagram_style
+                .as_deref()
+                .map(crate::files::diagram_style)
+                .transpose()?
+                .map(|bytes| model_workbench::decode_diagram_style(&bytes))
+                .transpose()?
+                .unwrap_or_default();
+            Ok::<_, Diagnostic>(super::diagram::Output {
+                path,
+                options: model_workbench::MermaidOptions {
+                    style,
+                    caption,
+                    lanes,
+                    ..Default::default()
+                },
+            })
+        })
+        .transpose()?;
     Ok(Request {
         model,
         property: property.ok_or_else(|| args::input("missing --property"))?,
@@ -101,5 +160,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         json,
         ad_hoc,
         derived_model,
+        diagram,
     })
 }

@@ -7,6 +7,8 @@
 //! follow without the model. Output depends only on the inputs, so a diagram can be
 //! checked in and compared.
 
+mod contrast;
+pub use contrast::behavior_mermaid;
 mod text;
 
 use std::collections::BTreeMap;

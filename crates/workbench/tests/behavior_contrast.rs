@@ -170,3 +170,84 @@ fn strict_endpoint_replay_does_not_hide_an_intermediate_baseline_error() {
     assert!(report.baseline.trace.is_some());
     assert!(report.alternative.check.is_none());
 }
+
+#[test]
+fn diagram_shows_verified_values_and_marks_the_unshared_suffix() {
+    let document = prepare(SOURCE).unwrap();
+    let report =
+        assess_behavior_contrast(&document, "Safe", "A", "B", &Default::default()).unwrap();
+    let diagram = model_workbench::behavior_mermaid(
+        &report,
+        &model_workbench::MermaidOptions {
+            caption: Some("Compare checkpoints".to_owned()),
+            style: model_workbench::DiagramStyle {
+                variables: [("bad".to_owned(), "Needs repair".to_owned())].into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(diagram.contains("Compare checkpoints"));
+    assert!(diagram.contains("This diagram shows one schedule."));
+    assert!(diagram.contains("First state difference at 1"));
+    assert!(diagram.contains("A bad=false (Needs repair: false)"));
+    assert!(diagram.contains("B bad=true (Needs repair: true)"));
+    assert!(diagram.contains("B cannot take this call"));
+    assert!(
+        diagram
+            .replace("<br/>", " ")
+            .contains("False guard: phase == Two and not policy")
+    );
+    assert!(diagram.contains("Remaining calls show the baseline<br/>only"));
+    assert_eq!(diagram.matches("->>").count(), 3);
+}
+
+#[test]
+fn diagram_rejects_oversized_captions_and_participant_lists() {
+    use model_workbench::{DiagnosticKind, MermaidOptions, behavior_mermaid};
+
+    let document = prepare(SOURCE).unwrap();
+    let report =
+        assess_behavior_contrast(&document, "Safe", "A", "B", &Default::default()).unwrap();
+    let mut options = MermaidOptions {
+        caption: Some("a".repeat(4096)),
+        ..Default::default()
+    };
+    assert!(behavior_mermaid(&report, &options).is_ok());
+    options.caption.as_mut().unwrap().push('a');
+    assert_eq!(
+        behavior_mermaid(&report, &options).unwrap_err().kind,
+        DiagnosticKind::Cutoff
+    );
+    options.caption = None;
+    options.style.participants = (0..129).map(|index| format!("p{index}")).collect();
+    assert_eq!(
+        behavior_mermaid(&report, &options).unwrap_err().kind,
+        DiagnosticKind::Cutoff
+    );
+}
+
+#[test]
+fn diagram_marks_the_first_difference_after_the_final_shared_call() {
+    let source = SOURCE
+        .replace("bad := policy", "bad := false")
+        .replace("phase == Two and not policy", "phase == Two")
+        .replace("phase := End bad := true", "phase := End bad := not policy");
+    let report = assess_behavior_contrast(
+        &prepare(&source).unwrap(),
+        "Safe",
+        "A",
+        "B",
+        &Default::default(),
+    )
+    .unwrap();
+    let diagram = model_workbench::behavior_mermaid(&report, &Default::default()).unwrap();
+    assert_eq!(diagram.matches("->>").count(), 3);
+    assert!(
+        diagram.find("3. three()").unwrap() < diagram.find("First state difference at 3").unwrap()
+    );
+    assert!(diagram.contains("A bad=true"));
+    assert!(diagram.contains("B bad=false"));
+    assert!(!diagram.contains("baseline only"));
+}

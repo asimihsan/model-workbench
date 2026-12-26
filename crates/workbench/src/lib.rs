@@ -86,7 +86,7 @@ pub use configuration::{INSTANCE_BYTE_LIMIT, decode_instance, encode_instance};
 pub use mermaid::{
     ActionLane, ActionStyle, DIAGRAM_STYLE_BYTE_LIMIT, DiagramDetail, DiagramStyle,
     ENVIRONMENT_PARTICIPANT, MermaidDiagram, MermaidOptions, WitnessDiagramInput, WitnessEnding,
-    decode_diagram_style, witness_mermaid,
+    behavior_mermaid, decode_diagram_style, witness_mermaid,
 };
 pub use options::{
     CanonicalRows, CheckOptions, Coverage, ExecutionInfo, ExecutionMode, GenerationEngine,

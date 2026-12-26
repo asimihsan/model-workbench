@@ -28,22 +28,26 @@ const NOTE_COLUMNS: usize = 50;
 
 /// Wrap before escaping so entities cannot affect the visible width or split.
 pub(super) fn note_text(lines: &[String]) -> String {
+    note_text_with_width(lines, NOTE_COLUMNS)
+}
+
+pub(super) fn note_text_with_width(lines: &[String], columns: usize) -> String {
     let mut wrapped = Vec::new();
     for line in lines {
         let normalized = line.replace("\r\n", "\n").replace('\r', "\n");
         for paragraph in normalized.split('\n') {
-            wrap_paragraph(paragraph, &mut wrapped);
+            wrap_paragraph(paragraph, columns, &mut wrapped);
         }
     }
     wrapped.join("<br/>")
 }
 
-fn wrap_paragraph(text: &str, wrapped: &mut Vec<String>) {
+fn wrap_paragraph(text: &str, columns: usize, wrapped: &mut Vec<String>) {
     let mut line = String::new();
     let mut width = 0;
     for word in text.split_whitespace() {
         let word_width = word.chars().count();
-        if width != 0 && width + 1 + word_width > NOTE_COLUMNS {
+        if width != 0 && width + 1 + word_width > columns {
             wrapped.push(escape(&line));
             line.clear();
             width = 0;
@@ -53,7 +57,7 @@ fn wrap_paragraph(text: &str, wrapped: &mut Vec<String>) {
             width += 1;
         }
         for ch in word.chars() {
-            if width == NOTE_COLUMNS {
+            if width == columns {
                 wrapped.push(escape(&line));
                 line.clear();
                 width = 0;
@@ -65,9 +69,35 @@ fn wrap_paragraph(text: &str, wrapped: &mut Vec<String>) {
     wrapped.push(escape(&line));
 }
 
+/// Format trace values without first allocating their entire display text.
+/// Callers discard the partial buffer on overflow.
+pub(super) fn bounded_text(args: std::fmt::Arguments<'_>, limit: usize) -> Option<String> {
+    use std::fmt::{self, Write};
+
+    struct Bounded {
+        text: String,
+        remaining: usize,
+    }
+
+    impl Write for Bounded {
+        fn write_str(&mut self, value: &str) -> fmt::Result {
+            self.remaining = self.remaining.checked_sub(value.len()).ok_or(fmt::Error)?;
+            self.text.push_str(value);
+            Ok(())
+        }
+    }
+
+    let mut out = Bounded {
+        text: String::new(),
+        remaining: limit,
+    };
+    out.write_fmt(args).ok()?;
+    Some(out.text)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{escape, note_text, yaml_quoted};
+    use super::{bounded_text, escape, note_text, yaml_quoted};
 
     #[test]
     fn escapes_mermaid_syntax_in_text() {
@@ -98,5 +128,14 @@ mod tests {
     #[test]
     fn quotes_yaml_titles() {
         assert_eq!(yaml_quoted("a \"q\" \\ b\nc"), "a \\\"q\\\" \\\\ b c");
+    }
+    #[test]
+    fn bounded_formatting_counts_utf8_bytes_across_writes() {
+        for (limit, expected) in [(3, None), (4, Some("éxy")), (5, Some("éxy"))] {
+            assert_eq!(
+                bounded_text(format_args!("{}{}", 'é', "xy"), limit).as_deref(),
+                expected
+            );
+        }
     }
 }

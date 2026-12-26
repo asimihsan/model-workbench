@@ -2,6 +2,7 @@ mod guard;
 mod temporal;
 pub(crate) use temporal::{assess_replayed_lasso, validate_temporal_trace_identity};
 
+pub(crate) use guard::guard_excerpt;
 pub use guard::{GuardEvidence, ReplayGuardEdge, ReplayGuardReport};
 
 use std::io::{self, Write};

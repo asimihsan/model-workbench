@@ -424,3 +424,55 @@ fn waiting_for_replication_blocks_the_tombstone_compaction_failure() {
         );
     }
 }
+
+#[test]
+fn contrast_diagram_is_saved_without_clobbering_existing_output() {
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("rollback.model");
+    let drawing = root.path().join("contrast.mmd");
+    let style = root.path().join("style.json");
+    fs::write(
+        &style,
+        r#"{
+        "actions": {"deliver": {"from": "Default", "label": "uses {id} {unknown} {id}"}},
+        "values": {"Upgrade": "<br/>;{id}"}
+    }"#,
+    )
+    .unwrap();
+    fs::write(&model, ROLLBACK).unwrap();
+    let run = || {
+        execute(
+            &model,
+            "ConvergedWhenQuiescent",
+            "reorderable",
+            "fifo",
+            &[
+                "--mermaid",
+                drawing.to_str().unwrap(),
+                "--caption",
+                "One rollback schedule",
+                "--diagram-style",
+                style.to_str().unwrap(),
+                "--lane",
+                "deliver=Courier:Replica",
+            ],
+        )
+    };
+    let output = run();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["diagram"]["status"], "saved");
+    let initial = fs::read_to_string(&drawing).unwrap();
+    assert!(initial.contains("One rollback schedule"));
+    assert!(initial.contains("as Courier"));
+    assert!(initial.contains("as Replica"));
+    assert!(!initial.contains("as Default"));
+    assert!(initial.contains("uses #lt;br/#gt;#59;{id} {unknown} #lt;br/#gt;#59;{id}"));
+    assert!(initial.contains("fifo cannot take this call"));
+    assert!(initial.contains("This diagram shows one schedule."));
+    let output = run();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["diagram"]["status"], "failed");
+    assert_eq!(fs::read_to_string(&drawing).unwrap(), initial);
+}

@@ -1,6 +1,7 @@
 mod ad_hoc;
 mod batch;
 mod behavior_text;
+mod diagram;
 mod json;
 mod publication;
 mod request;
@@ -38,6 +39,7 @@ pub(crate) struct Request {
     json: bool,
     ad_hoc: bool,
     derived_model: Option<PathBuf>,
+    diagram: Option<diagram::Output>,
 }
 
 impl Request {
@@ -61,21 +63,28 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         &mut resolved_instance,
     );
     let publication = publication::save(request.trace_dir.as_deref(), report.as_ref().ok());
+    let drawing = diagram::save(request.diagram.as_ref(), report.as_ref().ok());
     if request.json {
-        json::write(
-            out,
-            &json::document(
-                &request,
-                source_sha256,
-                original_sha256,
-                resolved_instance.as_ref(),
-                report.as_ref(),
-                &publication,
-            ),
-        )?;
+        let mut document = json::document(
+            &request,
+            source_sha256,
+            original_sha256,
+            resolved_instance.as_ref(),
+            report.as_ref(),
+            &publication,
+        );
+        if request.diagram.is_some() {
+            document["diagram"] = crate::result_json::evidence(true, &drawing);
+        }
+        json::write(out, &document)?;
     } else if let Ok(report) = &report {
         render_report(out, report).map_err(output_error)?;
         publication.render(out).map_err(output_error)?;
+        if let Ok(Some(path)) = &drawing {
+            writeln!(out, "diagram={}", path.display()).map_err(output_error)?;
+        } else if request.diagram.is_some() && matches!(&drawing, Ok(None)) {
+            writeln!(out, "diagram=unavailable").map_err(output_error)?;
+        }
     }
     let status = report?.status;
     if let ContrastStatus::Error(error) = status {
@@ -84,6 +93,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     if let Some(error) = publication.error() {
         return Err(error);
     }
+    drawing?;
     match status {
         ContrastStatus::Complete => Ok(0),
         ContrastStatus::Cutoff(None) => Ok(3),

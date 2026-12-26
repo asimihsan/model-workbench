@@ -7,7 +7,7 @@ use model_workbench::{
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
-     model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR]\n\
+     model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE] [--out-dir DIR] [--work-limit N]\n\
      model-workbench quality MODEL MANIFEST [--work-limit N]\n\
      model-workbench compare-runs BEFORE AFTER\n\
@@ -27,6 +27,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        --lane ACTION=FROM:TO       draw an action between two participants (repeatable)\n\
        --caption TEXT              the diagram's title\n\
        --diagram-detail explained|full  full dumps every variable at every step\n\
+     Single-alternative behavior contrasts also accept --mermaid PATH, --diagram-style, --lane and --caption\n\
      e.g. --mermaid lock.mmd --lane acquire=Client:Lock";
 
 pub(crate) enum Command {
@@ -482,7 +483,7 @@ fn parse_fairness(
 }
 
 /// Parse `ACTION=FROM:TO`.
-fn lane(spec: &str) -> Result<ActionLane, Diagnostic> {
+pub(crate) fn lane(spec: &str) -> Result<ActionLane, Diagnostic> {
     let malformed = || input(format!("--lane requires ACTION=FROM:TO, got {spec:?}"));
     let (action, route) = spec.split_once('=').ok_or_else(malformed)?;
     let (from, to) = route.split_once(':').ok_or_else(malformed)?;
