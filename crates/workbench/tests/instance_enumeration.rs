@@ -23,8 +23,8 @@ fn supplied_cursor_returns_the_next_distinct_labeled_configurations() {
     let first = enumerate_instances(&document, "S", "All", None, limit, None).unwrap();
     assert_eq!(first.status, EnumerationStatus::More);
     assert_eq!(first.artifacts.len(), 2);
-    let cursor = decode_instance(&document, &first.artifacts[1]).unwrap();
-    let second = enumerate_instances(&document, "S", "All", Some(&cursor), limit, None).unwrap();
+    let cursor = &first.artifacts[1];
+    let second = enumerate_instances(&document, "S", "All", Some(cursor), limit, None).unwrap();
     assert_eq!(second.status, EnumerationStatus::Exhausted);
     let pairs: Vec<_> = first
         .artifacts
@@ -43,10 +43,10 @@ fn supplied_cursor_returns_the_next_distinct_labeled_configurations() {
         [(false, false), (false, true), (true, false), (true, true)]
     );
     let error =
-        enumerate_instances(&document, "S", "LeftOnly", Some(&cursor), limit, None).unwrap_err();
+        enumerate_instances(&document, "S", "LeftOnly", Some(cursor), limit, None).unwrap_err();
     assert_eq!(error.kind, DiagnosticKind::Input);
     let changed = prepare(&format!("{SOURCE}\n")).unwrap();
-    assert!(decode_instance(&changed, &first.artifacts[1]).is_err());
+    assert!(enumerate_instances(&changed, "S", "All", Some(cursor), limit, None).is_err());
 }
 
 #[test]

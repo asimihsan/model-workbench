@@ -1,6 +1,6 @@
 use std::{ffi::OsString, io::Write, num::NonZeroUsize, path::PathBuf};
 
-use model_workbench::{Diagnostic, EnumerationStatus, decode_instance, enumerate_instances};
+use model_workbench::{Diagnostic, EnumerationStatus, enumerate_instances};
 use serde_json::{Value, json};
 
 use crate::{
@@ -77,13 +77,13 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     let after = request
         .after
         .as_ref()
-        .map(|path| decode_instance(&document, &files::instance(path)?))
+        .map(|path| files::instance(path))
         .transpose()?;
     let report = enumerate_instances(
         &document,
         &request.scenario,
         &request.property,
-        after.as_ref(),
+        after.as_deref(),
         request.limit,
         request.work_limit,
     )?;

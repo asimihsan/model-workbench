@@ -4,7 +4,7 @@ use model_workbench_core as core;
 use serde::Serialize;
 
 use crate::{
-    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Instance,
+    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
     configuration::encode_configuration,
     elaborate::{SelectedQuery, elaborate_with_storage},
     queries::{axis_limit, decode_constants, evaluation, invalid},
@@ -44,7 +44,7 @@ pub fn enumerate_instances(
     document: &Document,
     scenario: &str,
     property: &str,
-    after: Option<&Instance>,
+    after: Option<&[u8]>,
     limit: NonZeroUsize,
     work_limit: Option<u64>,
 ) -> Result<EnumerationReport, Diagnostic> {
@@ -67,7 +67,8 @@ pub fn enumerate_instances(
         .set_generation(core::GenerationMode::Generic, &meter)
         .map_err(invalid)?;
     let cursor = after
-        .map(|after| {
+        .map(|bytes| {
+            let after = crate::decode_instance(document, bytes)?;
             if after.scope != selected.atoms {
                 return Err(Diagnostic::new(
                     DiagnosticKind::Input,
@@ -104,6 +105,9 @@ pub fn enumerate_instances(
         }
         if artifacts.len() == limit.get() {
             return Ok(ControlFlow::Break(Stop::More));
+        }
+        if !name_bytes_fit(&selected, values, remaining) {
+            return Ok(ControlFlow::Break(Stop::Size));
         }
         let artifact = encode_configuration(
             document.source_sha256(),
@@ -151,4 +155,59 @@ pub fn enumerate_instances(
         candidates_started: result.instances.candidates,
         admissible_instances: result.instances.admissible,
     })
+}
+
+// Each occurrence of an atom is expanded into its sort and atom name in the
+// artifact. Count a lower bound before cloning those names. The exact
+// encoded size, including payload structure and escapes, is checked later.
+fn name_bytes_fit(
+    selected: &crate::elaborate::Selection,
+    values: &[core::Value],
+    limit: usize,
+) -> bool {
+    fn add(remaining: &mut usize, size: usize) -> Option<()> {
+        *remaining = remaining.checked_sub(size)?;
+        Some(())
+    }
+    fn visit(scope: &crate::Scope, value: &core::Value, remaining: &mut usize) -> Option<()> {
+        match value.kind() {
+            core::ValueRef::Atom(sort, index) => {
+                add(remaining, sort.len())?;
+                add(remaining, scope.get(sort.as_ref())?.get(index)?.len())?;
+            }
+            core::ValueRef::Record(values) | core::ValueRef::Seq(values) => {
+                for value in values {
+                    visit(scope, value, remaining)?;
+                }
+            }
+            core::ValueRef::Set(values) => {
+                for value in values.iter() {
+                    visit(scope, value, remaining)?;
+                }
+            }
+            core::ValueRef::Map(values) => {
+                for (key, value) in values.iter() {
+                    visit(scope, key, remaining)?;
+                    visit(scope, value, remaining)?;
+                }
+            }
+            core::ValueRef::Bool(_) | core::ValueRef::Nat(_) => {}
+        }
+        Some(())
+    }
+    let fits = || -> Option<()> {
+        let mut remaining = limit;
+        for (sort, atoms) in &selected.atoms {
+            add(&mut remaining, sort.len())?;
+            for atom in atoms {
+                add(&mut remaining, atom.len())?;
+            }
+        }
+        for ((name, _), value) in selected.constants.iter().zip(values) {
+            add(&mut remaining, name.len())?;
+            visit(&selected.atoms, value, &mut remaining)?;
+        }
+        Some(())
+    };
+    fits().is_some()
 }
