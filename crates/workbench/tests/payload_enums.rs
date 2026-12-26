@@ -754,6 +754,8 @@ fn every_built_in_is_reserved_from_variant_names() {
         "put",
         "contains",
         "subset",
+        "exactlyOne",
+        "atMostOne",
         "head",
         "length",
         "append",
