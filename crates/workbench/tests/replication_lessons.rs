@@ -47,3 +47,11 @@ fn recipe_labels_declared_checks_and_replays() {
         8,
     );
 }
+
+#[test]
+fn tombstone_repair_declared_checks_and_replays() {
+    verify_lesson(
+        include_str!("../../../examples/tombstone-repair/tombstone_repair.model"),
+        7,
+    );
+}
