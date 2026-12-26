@@ -362,7 +362,7 @@ fn action_activity_respects_pinned_policy_and_meters_binding_decode() {
             value: Value::Bool(enabled),
         }],
     };
-    let run = |scenario, instance, work_limit| {
+    let run = |scenario: &str, instance: &Instance, work_limit| {
         inspect_quality(
             &document,
             scenario,
