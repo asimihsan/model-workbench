@@ -299,3 +299,36 @@ fn assessment_preserves_ordered_groundings_and_duplicate_obligations() {
         ]
     );
 }
+
+#[test]
+fn a_late_distinct_blocker_displaces_a_passing_sample() {
+    let mut masks = vec![0; 32];
+    masks.push(bit(0, 1));
+    let model = model(&masks, 0);
+    let rules: Vec<_> = (0..masks.len())
+        .map(|action| (action, FairnessKind::Strong))
+        .collect();
+    let query = query(&rules);
+    let initial = state(0);
+    let path = [TemporalStep::Stutter(initial.clone())];
+    let result = model
+        .assess_pinned_lasso(
+            &query,
+            &[],
+            start(&initial, 0),
+            steps(&path),
+            &Meter::new(None),
+        )
+        .unwrap();
+    assert!(
+        result.rules[..31]
+            .iter()
+            .all(|rule| !rule.rejects && rule.positions.len() == 1)
+    );
+    assert!(!result.rules[31].rejects && result.rules[31].positions.is_empty());
+    let blocker = &result.rules[32];
+    assert!(blocker.rejects);
+    assert_eq!(blocker.positions.len(), 1);
+    assert!(blocker.positions[0].enabled);
+    assert!(!blocker.positions[0].satisfies);
+}
