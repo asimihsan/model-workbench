@@ -1,6 +1,8 @@
 //! Conservative finite expression lowering. Unsupported evaluation paths
 //! must stay in ordinary Workbench search, even in a constant branch.
 
+mod join;
+
 use std::rc::Rc;
 
 use model_workbench_core::{Expr, Value, ValueRef};
@@ -144,6 +146,14 @@ impl Lowerer {
                 let key = self.expr(key)?;
                 self.lookup(&map, &key)?
             }
+            MakeSet(sort, items) if items.len() <= 1 => {
+                self.singleton_relation(sort, items.first())?
+            }
+            Join(left, right, left_columns, right_columns) => {
+                let left = self.expr(left)?;
+                let right = self.expr(right)?;
+                self.join(&left, &right, *left_columns, *right_columns)?
+            }
             Contains(set, item) => {
                 let set = self.expr(set)?;
                 let item = self.expr(item)?;
@@ -281,6 +291,24 @@ impl Lowerer {
                 .iter()
                 .find(|(candidate, _)| candidate == value)
                 .map_or(Literal::FALSE, |(_, literal)| *literal));
+        }
+        if let ValueRef::Set(expected) = value.kind()
+            && let Term::Input(choice) = symbolic
+            && let Choice::Set(rows) = choice.as_ref()
+        {
+            if expected.iter().any(|row| !rows.contains_key(row)) {
+                return Ok(Literal::FALSE);
+            }
+            let mut terms = Vec::with_capacity(rows.len());
+            for (row, present) in rows {
+                self.charge()?;
+                terms.push(if expected.contains(row) {
+                    *present
+                } else {
+                    present.negated()
+                });
+            }
+            return self.circuit.conjunction(terms);
         }
         Err(unsupported("unsupported equality against a fixed value"))
     }

@@ -64,6 +64,8 @@ proptest! {
         let document = prepare(&source).unwrap();
         let outcome = check(&document, "S", "HasRoute", None).unwrap().outcome;
         prop_assert_eq!(outcome, if connected { Outcome::InstanceFound } else { Outcome::InstanceNotFound });
+        let compiled = model_workbench::satisfiability::compile(&document, "S", "HasRoute").unwrap();
+        prop_assert_eq!(compiled.target, if connected { 1 } else { -1 });
     }
 }
 
@@ -156,7 +158,16 @@ fn join_result_size_and_search_work_have_exact_cutoffs() {
     assert_eq!(report.outcome, Outcome::InstanceFound);
     let limited = check(&full, "S", "Connected", Some(report.stats.work - 1)).unwrap();
     assert_eq!(limited.outcome, Outcome::Cutoff);
+    let formula = model_workbench::satisfiability::compile(&full, "S", "Connected").unwrap();
+    assert_eq!(formula.target, 1);
     let oversized = model(36, 38);
+    assert_eq!(
+        model_workbench::satisfiability::compile(&oversized, "S", "Connected")
+            .err()
+            .unwrap()
+            .kind,
+        DiagnosticKind::Cutoff
+    );
     let error = check(&oversized, "S", "Connected", None).unwrap_err();
     assert_eq!(error.kind, DiagnosticKind::Cutoff);
     assert!(error.message.contains("MaterializationLimit"));
@@ -180,4 +191,31 @@ model Unary {
     let error = check(&document, "S", "Bad", None).unwrap_err();
     assert_eq!(error.kind, DiagnosticKind::Input);
     assert!(error.message.contains("no output columns"));
+}
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn owned_joins_agree_with_the_quantified_definition_for_all_two_by_two_inputs() {
+    use std::num::NonZeroU64;
+
+    use model_workbench::satisfiability::{OwnedStructuralAnswer, solve_owned};
+
+    let document = prepare(SOURCE).unwrap();
+    let budget = NonZeroU64::new(1_000_000).unwrap();
+    for property in ["Composed", "PerAccount"] {
+        assert_eq!(
+            solve_owned(&document, "S", property, budget, None).unwrap(),
+            OwnedStructuralAnswer::Holds
+        );
+    }
+
+    let counterexample = prepare(&SOURCE.replace("== byHand(a, e)", "!= byHand(a, e)")).unwrap();
+    assert!(matches!(
+        solve_owned(&counterexample, "S", "Composed", budget, None).unwrap(),
+        OwnedStructuralAnswer::Violation { .. }
+    ));
+    assert!(matches!(
+        solve_owned(&document, "S", "HasRoute", budget, None).unwrap(),
+        OwnedStructuralAnswer::Match { .. }
+    ));
 }

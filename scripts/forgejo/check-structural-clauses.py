@@ -28,7 +28,7 @@ def invoke(probe, path, mode, witness=None, options=()):
     )
 
 
-def solve_dimacs(dimacs):
+def solve_dimacs(dimacs, expected_count=None):
     header, *lines = dimacs.splitlines()
     marker, format_, variables, count = header.split()
     if (marker, format_) != ("p", "cnf") or len(lines) != int(count):
@@ -49,10 +49,26 @@ def solve_dimacs(dimacs):
             )
         )
     result = solver.check()
-    if result != z3.sat:
-        return str(result), None
-    model = solver.model()
-    return "sat", [z3.is_true(model.eval(atom, model_completion=True)) for atom in atoms]
+    assignment = None
+    count = 0
+    conclusion = str(result)
+    while result == z3.sat:
+        model = solver.model()
+        bits = [z3.is_true(model.eval(atom, model_completion=True)) for atom in atoms]
+        if assignment is None:
+            assignment = bits
+        if expected_count is None:
+            break
+        count += 1
+        if count > expected_count:
+            raise ValueError(f"More than {expected_count} DIMACS assignments")
+        solver.add(
+            z3.Or(*(z3.Not(atom) if bit else atom for atom, bit in zip(atoms, bits, strict=True)))
+        )
+        result = solver.check()
+    if expected_count is not None and (result != z3.unsat or count != expected_count):
+        raise ValueError(f"Expected {expected_count} DIMACS assignments, got {count} then {result}")
+    return conclusion, assignment
 
 
 def check(probe, path, fact, allowed, *, universal=False):
@@ -79,13 +95,19 @@ def check(probe, path, fact, allowed, *, universal=False):
         if all(any((request, worker) in routes for worker in range(2)) for request in range(2))
         != universal
     ]
+    return check_model(probe, path, admissible, matching, universal=universal)
+
+
+def check_model(probe, path, admissible, matching, *, universal=False, exact_counts=False):
     for mode, instances in (("facts", admissible), ("target", matching)):
         exported = invoke(probe, path, mode)
         if exported.returncode:
             raise ValueError(f"{mode} export failed: {exported.stderr}")
-        result, witness = solve_dimacs(exported.stdout)
+        result, witness = solve_dimacs(exported.stdout, len(instances) if exact_counts else None)
         if result != ("sat" if instances else "unsat"):
-            raise ValueError(f"Z3 disagreed with exhaustive routing for {fact}, {mode}: {result}")
+            raise ValueError(
+                f"Z3 disagreed with exhaustive routing in {path.name}, {mode}: {result}"
+            )
         if mode == "target" and witness is not None:
             verified = invoke(probe, path, "verify", json.dumps(witness))
             if verified.returncode:
@@ -116,21 +138,13 @@ def check(probe, path, fact, allowed, *, universal=False):
         or result["verdict"] != expected
         or (result["assignment"] is None) != (not matching)
     ):
-        raise ValueError(f"Owned check disagreed with exhaustive routing for {fact}: {result}")
+        raise ValueError(f"Owned check disagreed with exhaustive routing in {path.name}: {result}")
     if matching and invoke(probe, path, "verify", json.dumps(result["assignment"])).returncode:
         raise ValueError("The owned solution did not verify against the typed routing model")
     return bool(admissible), bool(matching)
 
 
 def check_alloy(directory, cases):
-    jar = shutil.which("alloy.jar")
-    if jar is None:
-        raise ValueError("The pinned Alloy JAR is required")
-    command = ["java", "-jar", jar]
-    version = subprocess.check_output([*command, "version"], text=True, timeout=30).strip()
-    if version != ALLOY_VERSION:
-        raise ValueError(f"Expected Alloy {ALLOY_VERSION}, got {version}")
-    source = directory / "routing.als"
     definitions = [
         "sig Request {}",
         "sig Worker {}",
@@ -152,8 +166,20 @@ def check_alloy(directory, cases):
         definitions.append(f"assert {label} {{ ({expression}) implies allRouted }}")
         definitions.append(f"check {label} for exactly 2 Request, exactly 2 Worker")
         expected[label] = violating
+    run_alloy(directory, "routing", definitions, expected)
+
+
+def run_alloy(directory, name, definitions, expected):
+    jar = shutil.which("alloy.jar")
+    if jar is None:
+        raise ValueError("The pinned Alloy JAR is required")
+    command = ["java", "-jar", jar]
+    version = subprocess.check_output([*command, "version"], text=True, timeout=30).strip()
+    if version != ALLOY_VERSION:
+        raise ValueError(f"Expected Alloy {ALLOY_VERSION}, got {version}")
+    source = directory / f"{name}.als"
     source.write_text("\n".join(definitions) + "\n", encoding="ascii")
-    output = directory / "alloy"
+    output = directory / f"alloy-{name}"
     subprocess.run(
         [*command, "exec", "-c", "*", "-t", "json", "-o", output, source],
         check=True,
@@ -165,6 +191,84 @@ def check_alloy(directory, cases):
     }
     if verdicts != expected:
         raise ValueError(f"Alloy disagreed with exhaustive routing: {verdicts} != {expected}")
+
+
+def join_case_definitions():
+    return [
+        ("Any", "some Caller", "true", lambda l, r: True),
+        (
+            "Empty",
+            "no Network.left",
+            "all c in Caller: all h in Hub: not ((c,h) in left)",
+            lambda l, r: not l,
+        ),
+        (
+            "Full",
+            "Network.left = Caller -> Hub and Network.right = Hub -> Receiver",
+            "(all c in Caller: all h in Hub: (c,h) in left) and (all h in Hub: all r in Receiver: (h,r) in right)",
+            lambda l, r: l == r == {0, 1},
+        ),
+        ("Impossible", "no Caller", "false", lambda l, r: False),
+    ]
+
+
+def check_join(probe, directory, *, alloy):
+    definitions = [
+        "sig Caller {}",
+        "abstract sig Hub {}",
+        "one sig HubA, HubB extends Hub {}",
+        "sig Receiver {}",
+        "one sig Network { left: Caller -> Hub, right: Hub -> Receiver }",
+    ]
+    expected = {}
+    hub_sets = [{i for i in range(2) if mask & (1 << i)} for mask in range(4)]
+    for name, expression, fact, allowed in join_case_definitions():
+        path = directory / f"join-{name}.model"
+        path.write_text(
+            "model Routing {\n"
+            "  sig Caller sig Hub sig Receiver\n"
+            "  const left: Rel<Caller,Hub> const right: Rel<Hub,Receiver>\n"
+            f"  fact Allowed = {fact}\n"
+            "  predicate AllRouted = left.right != {}\n"
+            "  scenario S { scope Caller = exactly 1 scope Hub = exactly 2 scope Receiver = exactly 1 }\n"
+            "  find instance AllRouted in S\n"
+            "}\n",
+            encoding="ascii",
+        )
+        admissible = [(l, r) for l, r in itertools.product(hub_sets, repeat=2) if allowed(l, r)]
+        matching = [(l, r) for l, r in admissible if l & r]
+        if probe is not None:
+            check_model(probe, path, admissible, matching, exact_counts=True)
+        for suffix, predicate, instances in (
+            ("Facts", expression, admissible),
+            ("Target", f"({expression}) and some (Network.left).(Network.right)", matching),
+        ):
+            label = name + suffix
+            definitions.append(
+                f"{label}: run {{ {predicate} }} for exactly 1 Caller, exactly 2 Hub, exactly 1 Receiver"
+            )
+            expected[label] = bool(instances)
+    if alloy:
+        # Pin each labeled input pair before asking Alloy to solve. This
+        # avoids solution enumeration identifying swapped hub labels.
+        for index, (left, right) in enumerate(itertools.product(hub_sets, repeat=2)):
+            left_hubs = " + ".join("HubA" if h == 0 else "HubB" for h in sorted(left))
+            right_hubs = " + ".join("HubA" if h == 0 else "HubB" for h in sorted(right))
+            left_pin = f"Network.left = Caller -> ({left_hubs})" if left else "no Network.left"
+            right_pin = (
+                f"Network.right = ({right_hubs}) -> Receiver" if right else "no Network.right"
+            )
+            pins = f"{left_pin} and {right_pin}"
+            for suffix, predicate, matches in (
+                ("Facts", pins, True),
+                ("Target", f"{pins} and some (Network.left).(Network.right)", bool(left & right)),
+            ):
+                label = f"Pin{index}{suffix}"
+                definitions.append(
+                    f"{label}: run {{ {predicate} }} for exactly 1 Caller, exactly 2 Hub, exactly 1 Receiver"
+                )
+                expected[label] = matches
+        run_alloy(directory, "joins", definitions, expected)
 
 
 def main(probe, alloy=False):
@@ -198,6 +302,7 @@ def main(probe, alloy=False):
             expected.append((name, expression, admissible, matching, violating))
         if alloy:
             check_alloy(directory, expected)
+        check_join(probe, directory, alloy=alloy)
     tools = f"Z3 {Z3_VERSION}" + (f", Alloy {ALLOY_VERSION}," if alloy else "")
     print(f"{tools} and the owned solver agreed with exhaustive routing")
 

@@ -82,7 +82,7 @@ jobs:
           mise exec -- cargo test --locked --offline -p model-workbench --example mutation_matrix
           mise exec -- cargo test --locked --offline -p model-workbench --example policy_sweep
           mise exec -- cargo test --locked --offline -p model-workbench --example structural_clause_probe --test structural_clauses
-          mise exec -- cargo test --locked --offline -p model-workbench --features owned-structural-solver --test structural_clauses --test structural_invariants
+          mise exec -- cargo test --locked --offline -p model-workbench --features owned-structural-solver --test structural_clauses --test structural_invariants --test relational_joins
           mise exec -- cargo build --locked --offline -p model-workbench --features owned-structural-solver --example structural_clause_probe
           mise install --locked java "github:AlloyTools/org.alloytools.alloy"
           mise exec -- uv run --no-project --python /usr/bin/python3 --with z3-solver==4.15.4.0 \
