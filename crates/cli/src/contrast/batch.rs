@@ -13,10 +13,11 @@ use crate::{args, files, output_error, result_json};
 
 pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnostic> {
     if request.instance.is_some() {
-        return Err(Diagnostic::new(
-            DiagnosticKind::Unsupported,
-            "behavior contrast requires fixed scenarios",
-        ));
+        return Err(Diagnostic {
+            kind: DiagnosticKind::Unsupported,
+            message: "behavior contrast requires fixed scenarios".into(),
+            span: None,
+        });
     }
     let alternatives: Vec<_> = request.alternatives().collect();
     let unique: std::collections::BTreeSet<_> = alternatives.iter().copied().collect();

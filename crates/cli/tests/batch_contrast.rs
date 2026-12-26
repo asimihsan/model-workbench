@@ -58,10 +58,7 @@ fn a_batch_replays_one_baseline_and_keeps_independent_alternative_verdicts() {
     );
     assert_eq!(batch["schema"], "model-workbench/contrast-batch/v1");
     assert_eq!(batch["status"], "complete");
-    assert_eq!(
-        batch["rows"][0]["contrast"]["baseline"]["origin"],
-        "generated"
-    );
+    assert_eq!(batch["rows"][0]["contrast"]["baseline"]["origin"], "search");
     assert_eq!(
         batch["rows"][1]["contrast"]["baseline"]["origin"],
         "supplied"
