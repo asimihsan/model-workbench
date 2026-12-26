@@ -10,7 +10,9 @@ license = "MPL-2.0"
 publish = false
 
 [workspace.dependencies]
-constraint-solver-finite-search = { git = "https://github.com/asimihsan/constraint-solver.git", rev = "143a45f79e8397c3470778463b88385c1a338704" }
+constraint-solver-conflict-graph-backend = { git = "https://github.com/asimihsan/constraint-solver.git", rev = "09d8a84856a4acc9cec2adf26c31f0d63b4a76bc" }
+constraint-solver-model = { git = "https://github.com/asimihsan/constraint-solver.git", rev = "09d8a84856a4acc9cec2adf26c31f0d63b4a76bc" }
+constraint-solver-finite-search = { git = "https://github.com/asimihsan/constraint-solver.git", rev = "09d8a84856a4acc9cec2adf26c31f0d63b4a76bc" }
 earley-parsing-core = { git = "https://github.com/asimihsan/earley-parsing.git", rev = "35584f63e02c3e519d437e74b57d000e0f662347" }
 sha2 = "0.11"
 

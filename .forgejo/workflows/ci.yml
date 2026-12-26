@@ -79,6 +79,7 @@ jobs:
           mise run check-rust
           mise exec -- cargo test --locked --offline -p model-workbench --example mutation_matrix
           mise exec -- cargo test --locked --offline -p model-workbench --example structural_clause_probe --test structural_clauses
+          mise exec -- cargo test --locked --offline -p model-workbench --features owned-structural-solver --test structural_clauses
           mise exec -- cargo build --locked --offline -p model-workbench --example structural_clause_probe
           mise exec -- uv run --no-project --python /usr/bin/python3 --with z3-solver==4.15.4.0 \
             scripts/forgejo/check-structural-clauses.py target/debug/examples/structural_clause_probe

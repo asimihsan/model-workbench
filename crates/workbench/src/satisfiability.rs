@@ -3,6 +3,10 @@
 mod circuit;
 mod domain;
 mod lower;
+#[cfg(feature = "owned-structural-solver")]
+mod owned;
+#[cfg(feature = "owned-structural-solver")]
+pub use owned::{OwnedStructuralAnswer, solve_owned};
 
 use std::rc::Rc;
 
@@ -14,6 +18,13 @@ use crate::{DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Outcome};
 use self::circuit::{Circuit, Limits};
 use self::domain::{CandidateBudget, Choice, input, unsupported};
 use self::lower::Lowerer;
+
+struct StructureLimits;
+
+impl StructureLimits {
+    const VARIABLES: u32 = 16_384;
+    const CLAUSE_WIDTH: usize = 256;
+}
 
 /// Maximum clauses accepted by the comparable DIMACS probe.
 pub const CLAUSE_LIMIT: usize = 65_536;
@@ -116,10 +127,10 @@ pub fn compile(
         ));
     };
     let mut circuit = Circuit::new(Limits {
-        variables: 16_384,
+        variables: StructureLimits::VARIABLES,
         clauses: CLAUSE_LIMIT,
         literal_occurrences: LITERAL_LIMIT,
-        clause_width: 256,
+        clause_width: StructureLimits::CLAUSE_WIDTH,
     })?;
     let (declarations, facts) = model.structural_inputs();
     let mut candidate_budget = CandidateBudget::new(TUPLE_LIMIT, 262_144);

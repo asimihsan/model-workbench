@@ -44,6 +44,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "arrayvec"
+version = "0.7.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
+
+[[package]]
 name = "async-lock"
 version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -138,6 +144,19 @@ name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+
+[[package]]
+name = "blake3"
+version = "1.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6"
+dependencies = [
+ "arrayvec",
+ "cc",
+ "cfg-if",
+ "constant_time_eq",
+ "cpufeatures 0.3.2",
+]
 
 [[package]]
 name = "block-buffer"
@@ -305,9 +324,44 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f67855af358fcb20fac58f9d714c94e2b228fe5694c1c9b4ead4a366343eda1b"
 
 [[package]]
+name = "constant_time_eq"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
+name = "constraint-solver-conflict-graph-backend"
+version = "0.1.0"
+source = "git+https://github.com/asimihsan/constraint-solver.git?rev=09d8a84856a4acc9cec2adf26c31f0d63b4a76bc#09d8a84856a4acc9cec2adf26c31f0d63b4a76bc"
+dependencies = [
+ "bon",
+ "constraint-solver-model",
+ "serde",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "constraint-solver-finite-search"
 version = "0.1.0"
-source = "git+https://github.com/asimihsan/constraint-solver.git?rev=143a45f79e8397c3470778463b88385c1a338704#143a45f79e8397c3470778463b88385c1a338704"
+source = "git+https://github.com/asimihsan/constraint-solver.git?rev=09d8a84856a4acc9cec2adf26c31f0d63b4a76bc#09d8a84856a4acc9cec2adf26c31f0d63b4a76bc"
+
+[[package]]
+name = "constraint-solver-model"
+version = "0.1.0"
+source = "git+https://github.com/asimihsan/constraint-solver.git?rev=09d8a84856a4acc9cec2adf26c31f0d63b4a76bc#09d8a84856a4acc9cec2adf26c31f0d63b4a76bc"
+dependencies = [
+ "bon",
+ "constraint-solver-finite-search",
+ "deterministic-rng",
+ "evidence-operand",
+ "rustc-hash 2.1.5",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+]
 
 [[package]]
 name = "convert_case"
@@ -434,6 +488,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "deterministic-rng"
+version = "0.1.0"
+source = "git+https://github.com/asimihsan/deterministic-rng.git?rev=e8fd5af86d2ff837ff06f6cf103f69e075e82dab#e8fd5af86d2ff837ff06f6cf103f69e075e82dab"
+dependencies = [
+ "blake3",
+ "rand_core",
+ "rand_pcg",
+ "serde",
+]
+
+[[package]]
 name = "dhat"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -557,6 +622,11 @@ dependencies = [
  "event-listener",
  "pin-project-lite",
 ]
+
+[[package]]
+name = "evidence-operand"
+version = "0.1.0"
+source = "git+https://github.com/asimihsan/failure-evidence.git?rev=33f53fea027f0569c5653cfe87957e2f52614537#33f53fea027f0569c5653cfe87957e2f52614537"
 
 [[package]]
 name = "fastrand"
@@ -1209,7 +1279,9 @@ checksum = "c505b3e17ed6b70a7ed2e67fbb2c560ee327353556120d6e72f5232b6880d536"
 name = "model-workbench"
 version = "0.1.0"
 dependencies = [
+ "constraint-solver-conflict-graph-backend",
  "constraint-solver-finite-search",
+ "constraint-solver-model",
  "model-workbench-core",
  "model-workbench-syntax",
  "proptest",
@@ -1556,6 +1628,15 @@ name = "rand_core"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
+
+[[package]]
+name = "rand_pcg"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eb95882a1e14462c69aea9984bb261293ccfe6022ef8de0eda18bd5afb0052df"
+dependencies = [
+ "rand_core",
+]
 
 [[package]]
 name = "rand_xorshift"

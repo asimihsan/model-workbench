@@ -186,3 +186,48 @@ fn grounded_membership_uses_each_relation_tuple_directly() {
     missing_route[512] = false;
     assert!(formula.decode_values(&missing_route, true).is_none());
 }
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn owned_solver_preserves_all_three_structural_answers() {
+    use std::num::NonZeroU64;
+
+    use satisfiability::{OwnedStructuralAnswer, solve_owned};
+
+    for (fact, target, ordinary) in [
+        ("false", "true", None),
+        ("flag", "not flag", Some(Outcome::InstanceNotFound)),
+        ("flag", "flag", Some(Outcome::InstanceFound)),
+    ] {
+        let document = prepare(&format!(
+            "model SolverComparison {{
+                const flag: Bool
+                fact Allowed = {fact}
+                predicate Target = {target}
+                scenario S {{}}
+                find instance Target in S
+             }}"
+        ))
+        .unwrap();
+        let cycles = NonZeroU64::new(10_000).unwrap();
+        let answer = solve_owned(&document, "S", "Target", cycles, None).unwrap();
+        match ordinary {
+            None => assert_eq!(answer, OwnedStructuralAnswer::NoAdmissibleConfiguration),
+            Some(Outcome::InstanceFound) => {
+                assert!(matches!(answer, OwnedStructuralAnswer::Match { .. }));
+                assert_eq!(
+                    solve_owned(&document, "S", "Target", cycles, Some(0)).unwrap(),
+                    OwnedStructuralAnswer::Cutoff
+                );
+            }
+            Some(Outcome::InstanceNotFound) => assert_eq!(answer, OwnedStructuralAnswer::NoMatch),
+            _ => unreachable!(),
+        }
+        let checked = check(&document, "S", "Target", None);
+        if let Some(outcome) = ordinary {
+            assert_eq!(checked.unwrap().outcome, outcome);
+        } else {
+            assert_eq!(checked.unwrap_err().kind, DiagnosticKind::NoInstance);
+        }
+    }
+}

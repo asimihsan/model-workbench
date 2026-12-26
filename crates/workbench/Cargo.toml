@@ -7,10 +7,13 @@ license.workspace = true
 publish.workspace = true
 
 [features]
+owned-structural-solver = ["dep:constraint-solver-conflict-graph-backend", "dep:constraint-solver-model"]
 safety-orbit-study = ["model-workbench-core/safety-orbit-study"]
 instrumentation = ["model-workbench-core/instrumentation"]
 
 [dependencies]
+constraint-solver-conflict-graph-backend = { workspace = true, optional = true }
+constraint-solver-model = { workspace = true, optional = true }
 model-workbench-core = { path = "../core" }
 model-workbench-syntax = { path = "../syntax" }
 serde = { version = "1", features = ["derive"] }
