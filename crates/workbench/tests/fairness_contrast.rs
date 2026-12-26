@@ -367,3 +367,111 @@ model Bounded {{
         }
     }
 }
+
+fn delivery_pin(enabled: model_workbench::Value) -> model_workbench::Instance {
+    model_workbench::Instance {
+        scope: [("Item".into(), vec!["a".into(), "b".into()])].into(),
+        bindings: vec![model_workbench::Binding {
+            name: "enabled".into(),
+            value: enabled,
+        }],
+    }
+}
+
+#[test]
+fn a_shared_pin_accepts_different_fixed_masks_and_suppresses_expectations() {
+    use model_workbench::{ContrastOptions, Value, assess_fairness_contrast_with_options};
+    let document = prepare(&DELIVERY.replace(
+        "check Progress in Weak",
+        "check Progress in Weak expect violation",
+    ))
+    .unwrap();
+    let pin = delivery_pin(Value::Bool(true));
+    let report = assess_fairness_contrast_with_options(
+        &document,
+        "Progress",
+        "Free",
+        "Weak",
+        &ContrastOptions {
+            instance: Some(&pin),
+            work_limit: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(report.status, ContrastStatus::Complete);
+    assert_eq!(report.instance.as_ref(), Some(&pin));
+    assert_eq!(outcome(&report.baseline), Outcome::Violation);
+    assert_eq!(outcome(&report.alternative), Outcome::Holds);
+    assert_eq!(blockers(&report), ["deliver"]);
+    assert_eq!(
+        report.baseline.trace.as_ref().unwrap().replay().instance,
+        pin
+    );
+    assert_eq!(report.alternative.assumptions.unwrap().instance, pin);
+    let alternative = report.alternative.check.unwrap().result.unwrap();
+    assert!(alternative.expectation.is_none());
+    assert_eq!(alternative.selection.bindings, pin.bindings);
+}
+
+#[test]
+fn pinned_preflight_checks_shape_at_zero_and_leaves_facts_to_search() {
+    use model_workbench::{Atom, ContrastOptions, Value, assess_fairness_contrast_with_options};
+    let document = prepare(DELIVERY).unwrap();
+    let good = delivery_pin(Value::Bool(true));
+    let wrong_sort = delivery_pin(Value::Atom(Atom {
+        sort: "Item".into(),
+        name: "a".into(),
+    }));
+    let mut missing = good.clone();
+    missing.bindings.clear();
+    for (alternative, instance) in [
+        ("Free", &wrong_sort),
+        ("Free", &missing),
+        ("Reordered", &good),
+        ("Different", &good),
+        ("Undeclared", &good),
+    ] {
+        let error = assess_fairness_contrast_with_options(
+            &document,
+            "Progress",
+            "Free",
+            alternative,
+            &ContrastOptions {
+                instance: Some(instance),
+                work_limit: Some(0),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, DiagnosticKind::Input, "{alternative}: {error}");
+    }
+
+    let document = prepare(&DELIVERY.replace(
+        "  var done: Bool",
+        "  fact Allowed = enabled\n  var done: Bool",
+    ))
+    .unwrap();
+    let denied = delivery_pin(Value::Bool(false));
+    let contrast = |limit| {
+        assess_fairness_contrast_with_options(
+            &document,
+            "Progress",
+            "Free",
+            "Free",
+            &ContrastOptions {
+                instance: Some(&denied),
+                work_limit: limit,
+            },
+        )
+        .unwrap()
+    };
+    let zero = contrast(Some(0));
+    assert_eq!(zero.status, ContrastStatus::Cutoff(None));
+    assert!(zero.stages.is_empty());
+    let denied = contrast(None);
+    assert!(
+        matches!(denied.status, ContrastStatus::Error(ref error) if error.kind == DiagnosticKind::NoInstance)
+    );
+    assert_eq!(denied.stages.len(), 1);
+    assert!(denied.work > 0);
+    assert!(denied.alternative.check.is_none());
+}

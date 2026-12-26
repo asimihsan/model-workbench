@@ -246,3 +246,46 @@ model Delivery {
     assert!(removed.contains("assumption_change=removed rule=strong_fair(deliver(c=a))"));
     assert!(removed.contains("assumption_change=removed rule=weak_fair(deliver(c=a))"));
 }
+
+#[test]
+fn one_saved_instance_pins_both_scenarios() {
+    let source = r"
+model Delivery {
+  const on: Bool
+  var done: Bool
+  init { not done }
+  action deliver() when on and not done { done := true }
+  temporal Progress = always(not done implies eventually(done))
+  scenario Fixed { bind on = true }
+  scenario Free {}
+  scenario Fair extends Fixed { assume weak_fair(deliver()) }
+  check Progress in Fixed
+  check Progress in Free
+  check Progress in Fair expect violation
+}
+";
+    let directory = tempfile::tempdir().unwrap();
+    let model = directory.path().join("delivery.model");
+    let pin = directory.path().join("instance.json");
+    let doc = prepare(source).unwrap();
+    let checked = model_workbench::check(&doc, "Fixed", "Progress", None).unwrap();
+    fs::write(&model, source).unwrap();
+    fs::write(&pin, model_workbench::encode_instance(&checked).unwrap()).unwrap();
+    let output = execute(
+        &model,
+        "Progress",
+        "Free",
+        "Fair",
+        &["--instance", pin.to_str().unwrap()],
+    );
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        output.status.success(),
+        "{text}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(text.contains("instance on=true"));
+    assert!(text.contains("assessment=excluded"));
+    assert!(text.contains("alternative verdict=holds"));
+    assert!(!text.contains("expect="));
+}

@@ -112,6 +112,10 @@ number of changing loop steps that satisfy the rule. The independent
 alternative check can still find a different failure. When it does, the report
 shows that witness after verifying it separately.
 
+For scenarios with free constants, use `--instance PATH` with a saved
+configuration. The ordered scope and complete binding assignment must fit both
+scenarios, including their fixed bindings. Pinned checks omit declared expectations.
+
 Use `--work-limit N` to bound the combined analysis. A completed comparison
 exits with status 0, including when a side violates the property. An input or
 execution error exits with status 2. A cutoff exits with status 3 and keeps

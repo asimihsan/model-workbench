@@ -6,9 +6,13 @@ use model_workbench_core as core;
 
 use crate::{
     CheckOptions, CheckReport, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
-    FairnessAssumptions, ObservedCheck, Outcome, ReplayOptions, ReplayReport,
-    comparison::preflight, elaborate::Elaboration, encode_trace, inspect_fairness_assumptions,
-    queries::observe_selection, replay_with_options, trace::assess_replayed_lasso,
+    FairnessAssumptions, Instance, ObservedCheck, Outcome, ReplayOptions, ReplayReport,
+    comparison::preflight,
+    elaborate::{Elaboration, SelectedQuery},
+    encode_trace, inspect_fairness_assumptions,
+    queries::{decode_constants, invalid, observe_selection},
+    replay_with_options,
+    trace::assess_replayed_lasso,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +76,7 @@ pub enum ContrastAssessment {
 pub struct ContrastReport {
     pub source_sha256: String,
     pub property: String,
+    pub instance: Option<Instance>,
     pub baseline: ContrastSide,
     pub alternative: ContrastSide,
     pub assessment: Option<ContrastAssessment>,
@@ -86,6 +91,12 @@ pub struct ContrastReport {
     pub stages: Vec<ContrastWork>,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ContrastOptions<'a> {
+    pub work_limit: Option<u64>,
+    pub instance: Option<&'a Instance>,
+}
+
 /// Compare two declared temporal checks with the same fixed scope and bindings.
 /// The alternative search is independent of the result for the baseline loop.
 /// Invalid request identities fail before search. A partial execution retains
@@ -97,13 +108,48 @@ pub fn assess_fairness_contrast(
     alternative: &str,
     work_limit: Option<u64>,
 ) -> Result<ContrastReport, Diagnostic> {
+    assess_fairness_contrast_with_options(
+        document,
+        property,
+        baseline,
+        alternative,
+        &ContrastOptions {
+            work_limit,
+            ..Default::default()
+        },
+    )
+}
+
+/// Compare one exact common configuration. An explicit instance must agree
+/// with both scenarios, including their individual fixed bindings. Facts
+/// and initialization are checked under the ordinary metered search.
+pub fn assess_fairness_contrast_with_options(
+    document: &Document,
+    property: &str,
+    baseline: &str,
+    alternative: &str,
+    options: &ContrastOptions<'_>,
+) -> Result<ContrastReport, Diagnostic> {
     let elaboration = preflight(
         document,
         property,
         &[baseline, alternative],
-        None,
+        options.instance,
         &CheckOptions::default(),
     )?;
+    if let Some(instance) = options.instance {
+        // Scope, names and fixed values were checked for each side above.
+        // Sort declarations are shared by both scenarios in this document.
+        let selected = elaboration.select(baseline, property, Default::default())?;
+        let SelectedQuery::Temporal { model, .. } = &selected.plan else {
+            unreachable!("preflight selects temporal queries")
+        };
+        let meter = core::Meter::new(None);
+        let constants = decode_constants(&selected, &instance.bindings, &meter)?;
+        model
+            .validate_pinned_constants(&constants, &meter)
+            .map_err(invalid)?;
+    }
     let side = |scenario: &str| ContrastSide {
         scenario: scenario.to_owned(),
         check: None,
@@ -113,13 +159,14 @@ pub fn assess_fairness_contrast(
     let mut result = ContrastReport {
         source_sha256: document.source_sha256().to_owned(),
         property: property.to_owned(),
+        instance: options.instance.cloned(),
         baseline: side(baseline),
         alternative: side(alternative),
         assessment: None,
         fairness_changes: None,
         rule_evidence: None,
         status: ContrastStatus::Complete,
-        work_limit: work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
+        work_limit: options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
         work: 0,
         stages: Vec::new(),
     };
@@ -174,6 +221,7 @@ fn execute(
         stages: &mut report.stages,
     };
     let property = &report.property;
+    let pin = report.instance.as_ref();
     let baseline = &mut report.baseline;
     let alternative = &mut report.alternative;
     let outcome = check_side(
@@ -181,6 +229,7 @@ fn execute(
         elaboration,
         property,
         baseline,
+        pin,
         &mut budget,
         BaselineCheck,
     )?;
@@ -194,6 +243,7 @@ fn execute(
         document,
         property,
         baseline,
+        pin,
         &mut budget,
         BaselineAssumptions,
     )?;
@@ -201,6 +251,7 @@ fn execute(
         document,
         property,
         alternative,
+        pin,
         &mut budget,
         AlternativeAssumptions,
     )?;
@@ -231,6 +282,7 @@ fn execute(
         elaboration,
         property,
         alternative,
+        pin,
         &mut budget,
         AlternativeCheck,
     )?;
@@ -261,6 +313,7 @@ fn check_side(
     elaboration: &Elaboration<'_>,
     property: &str,
     side: &mut ContrastSide,
+    pin: Option<&Instance>,
     budget: &mut Budget<'_>,
     stage: ContrastStage,
 ) -> Result<Outcome, ContrastStatus> {
@@ -272,7 +325,7 @@ fn check_side(
         document,
         &side.scenario,
         property,
-        None,
+        pin,
         &options,
         elaboration.select(&side.scenario, property, options.storage),
         None,
@@ -295,12 +348,13 @@ fn inspect_side(
     document: &Document,
     property: &str,
     side: &mut ContrastSide,
+    pin: Option<&Instance>,
     budget: &mut Budget<'_>,
     stage: ContrastStage,
 ) -> Result<(), ContrastStatus> {
     let limit = budget.remaining()?;
     let inspected =
-        inspect_fairness_assumptions(document, &side.scenario, property, None, Some(limit));
+        inspect_fairness_assumptions(document, &side.scenario, property, pin, Some(limit));
     budget.record(
         stage,
         inspected.as_ref().ok().map(|inspection| inspection.work),

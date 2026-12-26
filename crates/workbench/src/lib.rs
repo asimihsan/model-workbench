@@ -33,9 +33,10 @@ pub use comparison::{
     compare_fairness_reusing_graph,
 };
 pub use contrast::{
-    ContrastAssessment, ContrastFairnessChanges, ContrastReport, ContrastRuleEvidence,
-    ContrastRuleOrigin, ContrastSide, ContrastStage, ContrastStatus, ContrastWork,
-    VerifiedContrastTrace, assess_fairness_contrast,
+    ContrastAssessment, ContrastFairnessChanges, ContrastOptions, ContrastReport,
+    ContrastRuleEvidence, ContrastRuleOrigin, ContrastSide, ContrastStage, ContrastStatus,
+    ContrastWork, VerifiedContrastTrace, assess_fairness_contrast,
+    assess_fairness_contrast_with_options,
 };
 pub use core::OrderFailureSteps;
 pub use core::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};

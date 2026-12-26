@@ -345,6 +345,16 @@ impl CheckedTemplate {
         Ok(())
     }
 
+    /// Check the arity, sorts and fixed values of a pinned assignment.
+    /// This does not evaluate facts or initialization.
+    pub fn validate_pinned_constants(
+        &self,
+        constants: &[Value],
+        meter: &Meter,
+    ) -> Result<(), Diagnostic> {
+        self.static_part.validate_pin(constants, meter)
+    }
+
     /// Visit the grounded rules of one facts-admissible pinned instance.
     /// The callback receives the zero-based source clause index in query order.
     /// This spends a separate inspection budget and evaluates no initial states

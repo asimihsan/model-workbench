@@ -6,8 +6,9 @@ use std::{
 };
 
 use model_workbench::{
-    ContrastAssessment, ContrastReport, ContrastSide, ContrastStage, ContrastStatus, Diagnostic,
-    DiagnosticKind, FairnessKind, FairnessObligation, Outcome, assess_fairness_contrast,
+    ContrastAssessment, ContrastOptions, ContrastReport, ContrastSide, ContrastStage,
+    ContrastStatus, Diagnostic, DiagnosticKind, FairnessKind, FairnessObligation, Outcome,
+    assess_fairness_contrast_with_options, decode_instance,
 };
 
 use crate::{args, files, output_error, render};
@@ -18,12 +19,14 @@ pub(crate) struct Request {
     baseline: String,
     alternative: String,
     work_limit: Option<u64>,
+    instance: Option<PathBuf>,
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
     let model = args::required(&mut args, "MODEL")?.into();
     let (mut property, mut baseline, mut alternative, mut work_limit) = (None, None, None, None);
     let mut explicit_mode = false;
+    let mut instance = None;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--property") if property.is_none() => {
@@ -41,6 +44,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                         .parse()
                         .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
                 );
+            }
+            Some("--instance") if instance.is_none() => {
+                instance = Some(args::required(&mut args, "--instance")?.into());
             }
             Some("--mode") if !explicit_mode => {
                 explicit_mode = true;
@@ -61,17 +67,29 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         baseline: baseline.ok_or_else(|| args::input("missing --baseline"))?,
         alternative: alternative.ok_or_else(|| args::input("missing --alternative"))?,
         work_limit,
+        instance,
     })
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
     let document = files::source(&request.model)?;
-    let report = assess_fairness_contrast(
+    let instance = request
+        .instance
+        .as_deref()
+        .map(|path| {
+            let bytes = files::instance(path)?;
+            decode_instance(&document, &bytes)
+        })
+        .transpose()?;
+    let report = assess_fairness_contrast_with_options(
         &document,
         &request.property,
         &request.baseline,
         &request.alternative,
-        request.work_limit,
+        &ContrastOptions {
+            work_limit: request.work_limit,
+            instance: instance.as_ref(),
+        },
     )?;
     render_report(out, &report).map_err(output_error)?;
     match report.status {
@@ -87,6 +105,13 @@ fn render_report(out: &mut impl Write, report: &ContrastReport) -> io::Result<()
         "contrast mode=fairness property={:?} baseline={:?} alternative={:?}",
         report.property, report.baseline.scenario, report.alternative.scenario,
     )?;
+    if let Some(instance) = &report.instance {
+        writeln!(
+            out,
+            "instance {}",
+            render::bindings(instance.bindings.iter())
+        )?;
+    }
     render_side(out, "baseline", &report.baseline)?;
     render_changes(out, report)?;
     render_assessment(out, report)?;
