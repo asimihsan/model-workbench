@@ -136,6 +136,7 @@ proptest! {
         prop_assert_eq!(report.loop_positions, cycle.len());
         prop_assert_eq!(report.rules.len(), rules.len());
 
+        let mut sampled = std::collections::BTreeSet::new();
         for (row, &(action, kind)) in report.rules.iter().zip(&rules) {
             let mut enabled = Vec::new();
             let mut disabled = Vec::new();
@@ -157,7 +158,8 @@ proptest! {
             prop_assert_eq!(row.first_enabled, enabled.first().copied());
             prop_assert_eq!(row.first_disabled, disabled.first().copied());
             prop_assert_eq!(row.first_satisfied, occurred.first().copied());
-            prop_assert_eq!(row.positions.len(), cycle.len());
+            let expected_samples = if sampled.insert((action, kind)) { cycle.len() } else { 0 };
+            prop_assert_eq!(row.positions.len(), expected_samples);
             for (index, position) in row.positions.iter().enumerate() {
                 prop_assert_eq!(position.enabled, enabled.contains(&(index + prefix.len())));
                 prop_assert_eq!(position.satisfies, occurred.contains(&(index + prefix.len())));
@@ -194,15 +196,23 @@ fn late_blocker_uses_off_loop_successors_and_absolute_indices() {
         .assess_pinned_lasso(&query, &[], start, steps(&path), &Meter::new(None))
         .unwrap();
     assert_eq!(report.loop_positions, 129);
+    assert!(!report.rules[0].rejects);
+    assert_eq!(report.rules[0].positions.len(), 128);
     assert!(
-        report.rules[..32]
+        report.rules[1..32]
             .iter()
-            .all(|r| !r.rejects && r.positions.len() == 128)
+            .all(|r| !r.rejects && r.positions.is_empty())
     );
     assert!(report.rules[32].rejects);
     assert_eq!(report.rules[32].first_enabled, Some(128));
     assert_eq!(report.rules[32].satisfied_count, 0);
-    assert!(report.rules[32].positions.is_empty());
+    assert_eq!(report.rules[32].positions.len(), 128);
+    assert!(
+        report.rules[32]
+            .positions
+            .iter()
+            .all(|position| !position.enabled)
+    );
     assert!(!report.rules[33].rejects);
     assert_eq!(report.rules[33].first_satisfied, Some(128));
 

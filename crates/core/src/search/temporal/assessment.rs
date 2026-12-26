@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::{FairnessKind, GroundFairness, ReplayFairnessPosition};
 use crate::Value;
 
@@ -22,7 +24,8 @@ pub struct AssessedFairnessRule {
     pub first_enabled: Option<usize>,
     pub first_disabled: Option<usize>,
     pub first_satisfied: Option<usize>,
-    /// At most the first 128 positions, and only for the first 32 rules.
+    /// At most the first 128 positions, for up to 32 distinct rules.
+    /// Rejecting rules take priority, then grounding order.
     pub positions: Vec<ReplayFairnessPosition>,
     pub rejects: bool,
 }
@@ -46,10 +49,28 @@ impl LassoAssessment {
             })
             .collect();
     }
+
+    pub(super) fn sample_rows(&self, limit: usize) -> Vec<usize> {
+        let mut seen = BTreeSet::new();
+        [true, false]
+            .into_iter()
+            .flat_map(|rejects| {
+                self.rules
+                    .iter()
+                    .enumerate()
+                    .filter(move |(_, row)| row.rejects == rejects)
+            })
+            .filter_map(|(index, row)| {
+                seen.insert((row.kind, row.action, row.arguments.as_slice()))
+                    .then_some(index)
+            })
+            .take(limit)
+            .collect()
+    }
 }
 
 impl AssessedFairnessRule {
-    pub(super) fn record(&mut self, source: usize, enabled: bool, satisfies: bool, sample: bool) {
+    pub(super) fn record(&mut self, source: usize, enabled: bool, satisfies: bool) {
         if enabled {
             self.enabled_count += 1;
             self.first_enabled.get_or_insert(source);
@@ -59,10 +80,6 @@ impl AssessedFairnessRule {
         if satisfies {
             self.satisfied_count += 1;
             self.first_satisfied.get_or_insert(source);
-        }
-        if sample {
-            self.positions
-                .push(ReplayFairnessPosition { enabled, satisfies });
         }
     }
 }

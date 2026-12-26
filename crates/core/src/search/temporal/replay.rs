@@ -267,7 +267,59 @@ struct Observation {
 #[derive(Default)]
 struct LoopSuccessors {
     enabled: BTreeSet<usize>,
-    occurrences: BTreeMap<State, BTreeSet<usize>>,
+    occurrences: BTreeMap<State, LoopOccurrence>,
+    sample_index: Option<u8>,
+}
+
+#[derive(Default)]
+struct LoopOccurrence {
+    rules: BTreeSet<usize>,
+    sample_index: Option<u8>,
+}
+
+#[derive(Default)]
+struct LoopSamples {
+    pairs: Vec<(u8, Option<u8>)>,
+}
+
+impl LoopSamples {
+    fn remember(&mut self, source_index: &mut Option<u8>, occurrence: Option<&mut LoopOccurrence>) {
+        if self.pairs.len() == MAX_EXPLAINED_POSITIONS {
+            return;
+        }
+        let position = u8::try_from(self.pairs.len()).expect("bounded sample position");
+        let source = *source_index.get_or_insert(position);
+        let pair = occurrence.map(|entry| *entry.sample_index.get_or_insert(position));
+        self.pairs.push((source, pair));
+    }
+
+    fn finish(&self, assessment: &mut LassoAssessment, cache: &BTreeMap<State, LoopSuccessors>) {
+        let mut enabled = [None; MAX_EXPLAINED_POSITIONS];
+        let mut occurs = [None; MAX_EXPLAINED_POSITIONS];
+        for entry in cache.values() {
+            if let Some(index) = entry.sample_index {
+                enabled[usize::from(index)] = Some(&entry.enabled);
+                for occurrence in entry.occurrences.values() {
+                    if let Some(index) = occurrence.sample_index {
+                        occurs[usize::from(index)] = Some(&occurrence.rules);
+                    }
+                }
+            }
+        }
+        for rule in assessment.sample_rows(MAX_EXPLAINED_RULES) {
+            assessment.rules[rule].positions = self
+                .pairs
+                .iter()
+                .map(|&(source, pair)| ReplayFairnessPosition {
+                    enabled: enabled[usize::from(source)]
+                        .is_some_and(|rules| rules.contains(&rule)),
+                    satisfies: pair
+                        .and_then(|index| occurs[usize::from(index)])
+                        .is_some_and(|rules| rules.contains(&rule)),
+                })
+                .collect();
+        }
+    }
 }
 
 impl Bound<'_> {
@@ -328,6 +380,7 @@ impl Bound<'_> {
         let mut previous: Option<T> = None;
         let mut loop_entry = None;
         let mut loop_cache = BTreeMap::<State, LoopSuccessors>::new();
+        let mut samples = LoopSamples::default();
         for (ordinal, step) in steps.into_iter().enumerate() {
             meter.charge().map_err(ReplayError::from)?;
             let step = step.map_err(ReplayFailure::Decode)?;
@@ -378,23 +431,26 @@ impl Bound<'_> {
                         .map_err(ReplayError::from)?;
                     loop_cache.insert(source.clone(), successors);
                 }
-                let successors = &loop_cache[source];
-                let occurred = successors.occurrences.get(destination(step.borrow()));
+                let successors = loop_cache.get_mut(source).expect("cached successors");
+                let mut occurred = successors.occurrences.get_mut(destination(step.borrow()));
+                if assessment.is_some() {
+                    samples.remember(&mut successors.sample_index, occurred.as_deref_mut());
+                }
                 for (rule, observed) in observations.iter_mut().enumerate() {
                     meter.charge().map_err(ReplayError::from)?;
                     let enabled = successors.enabled.contains(&rule);
                     observed.enabled_somewhere |= enabled;
                     observed.enabled_everywhere &= enabled;
                     // A pair can satisfy several actions regardless of its label.
-                    let satisfies = occurred.is_some_and(|rules| rules.contains(&rule));
+                    let satisfies = occurred
+                        .as_ref()
+                        .is_some_and(|entry| entry.rules.contains(&rule));
                     observed.occurs |= satisfies;
                     if EXPLAIN {
                         explanation.record(rule, enabled, satisfies);
                     }
                     if let Some(assessment) = assessment.as_deref_mut() {
-                        let sample = rule < MAX_EXPLAINED_RULES
-                            && assessment.loop_positions <= MAX_EXPLAINED_POSITIONS;
-                        assessment.rules[rule].record(ordinal, enabled, satisfies, sample);
+                        assessment.rules[rule].record(ordinal, enabled, satisfies);
                     }
                     if TRANSITIONS && let Some(tracker) = disabling.get_mut(rule) {
                         if ordinal == start.loop_start {
@@ -428,6 +484,9 @@ impl Bound<'_> {
                     return Err(ReplayError::BadLasso.into());
                 }
             }
+        }
+        if let Some(assessment) = assessment {
+            samples.finish(assessment, &loop_cache);
         }
         let disabling = if TRANSITIONS {
             let last_source = start.loop_start + explanation.loop_positions - 1;
@@ -463,7 +522,7 @@ impl Bound<'_> {
                         let rule = rule.index();
                         meter.charge()?;
                         successors.enabled.insert(rule);
-                        occurrence.insert(rule);
+                        occurrence.rules.insert(rule);
                     }
                 }
             }
