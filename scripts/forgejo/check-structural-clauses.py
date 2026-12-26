@@ -55,14 +55,16 @@ def solve_dimacs(dimacs):
     return "sat", [z3.is_true(model.eval(atom, model_completion=True)) for atom in atoms]
 
 
-def check(probe, path, fact, allowed):
+def check(probe, path, fact, allowed, *, universal=False):
+    property_kind = "invariant" if universal else "predicate"
+    query = "check AllRouted in S" if universal else "find instance AllRouted in S"
     path.write_text(
         "model Routing {\n"
         "  sig Request sig Worker const routes: Rel<Request,Worker>\n"
         f"  fact Allowed = {fact}\n"
-        "  predicate AllRouted = all r in Request: any w in Worker: (r,w) in routes\n"
+        f"  {property_kind} AllRouted = all r in Request: any w in Worker: (r,w) in routes\n"
         "  scenario S { scope Request = exactly 2 scope Worker = exactly 2 }\n"
-        "  find instance AllRouted in S\n"
+        f"  {query}\n"
         "}\n",
         encoding="ascii",
     )
@@ -75,6 +77,7 @@ def check(probe, path, fact, allowed):
         routes
         for routes in admissible
         if all(any((request, worker) in routes for worker in range(2)) for request in range(2))
+        != universal
     ]
     for mode, instances in (("facts", admissible), ("target", matching)):
         exported = invoke(probe, path, mode)
@@ -102,7 +105,8 @@ def check(probe, path, fact, allowed):
     if owned.returncode:
         raise ValueError(f"Owned check failed: {owned.stderr}")
     result = json.loads(owned.stdout)
-    expected = "match" if matching else "no_match" if admissible else "no_admissible_configuration"
+    matched, absent = ("violation", "holds") if universal else ("match", "no_match")
+    expected = matched if matching else absent if admissible else "no_admissible_configuration"
     if (
         result["schema"] != "model-workbench/structural-solver-probe/v2"
         or result["source_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest()
@@ -134,7 +138,7 @@ def check_alloy(directory, cases):
         "pred allRouted { all r: Request | some r.(Network.routes) }",
     ]
     expected = {}
-    for name, expression, (admissible, matching) in cases:
+    for name, expression, admissible, matching, violating in cases:
         for suffix, predicate, satisfiable in (
             ("Facts", expression, admissible),
             ("Target", f"({expression}) and allRouted", matching),
@@ -144,6 +148,10 @@ def check_alloy(directory, cases):
                 f"{label}: run {{ {predicate} }} for exactly 2 Request, exactly 2 Worker"
             )
             expected[label] = satisfiable
+        label = name + "Claim"
+        definitions.append(f"assert {label} {{ ({expression}) implies allRouted }}")
+        definitions.append(f"check {label} for exactly 2 Request, exactly 2 Worker")
+        expected[label] = violating
     source.write_text("\n".join(definitions) + "\n", encoding="ascii")
     output = directory / "alloy"
     subprocess.run(
@@ -173,12 +181,21 @@ def main(probe, alloy=False):
                 "all r in Request: all w in Worker: not ((r,w) in routes)",
                 lambda routes: not routes,
             ),
+            (
+                "Routed",
+                "allRouted",
+                "all r in Request: any w in Worker: (r,w) in routes",
+                lambda routes: all(any((r, w) in routes for w in range(2)) for r in range(2)),
+            ),
             ("Impossible", "no Request", "false", lambda routes: False),
         ]
-        expected = [
-            (name, expression, check(probe, path, fact, allowed))
-            for name, expression, fact, allowed in cases
-        ]
+        expected = []
+        for name, expression, fact, allowed in cases:
+            admissible, matching = check(probe, path, fact, allowed)
+            universal_admissible, violating = check(probe, path, fact, allowed, universal=True)
+            if universal_admissible != admissible:
+                raise ValueError(f"Admissibility changed with query polarity for {name}")
+            expected.append((name, expression, admissible, matching, violating))
         if alloy:
             check_alloy(directory, expected)
     tools = f"Z3 {Z3_VERSION}" + (f", Alloy {ALLOY_VERSION}," if alloy else "")

@@ -133,3 +133,116 @@ fn explicit_initialization_keeps_a_stateless_model_behavioral() {
     assert_eq!(report.outcome, Outcome::Violation);
     assert!(report.witness.is_some());
 }
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn owned_universal_results_match_ordinary_structural_checks() {
+    use std::num::NonZeroU64;
+
+    use model_workbench::satisfiability::{OwnedStructuralAnswer, compile, solve_owned};
+
+    for (fact, invariant, expected) in [
+        ("true", "ready", Some(Outcome::Violation)),
+        ("ready", "ready", Some(Outcome::Holds)),
+        ("false", "ready", None),
+    ] {
+        let document = prepare(&format!(
+            "model Arrangement {{
+                const ready: Bool
+                fact Legal = {fact}
+                invariant Valid = {invariant}
+                scenario S {{}}
+                check Valid in S
+            }}"
+        ))
+        .unwrap();
+        let ordinary = check(&document, "S", "Valid", None);
+        let work = NonZeroU64::new(10_000).unwrap();
+        let owned = solve_owned(&document, "S", "Valid", work, None).unwrap();
+        match expected {
+            Some(Outcome::Violation) => {
+                let OwnedStructuralAnswer::Violation { assignment } = owned else {
+                    panic!("expected a checked violating arrangement");
+                };
+                let formula = compile(&document, "S", "Valid").unwrap();
+                assert_eq!(
+                    formula.verify_match(&document, &assignment, None).unwrap(),
+                    Outcome::Violation
+                );
+            }
+            Some(Outcome::Holds) => assert_eq!(owned, OwnedStructuralAnswer::Holds),
+            None => assert_eq!(owned, OwnedStructuralAnswer::NoAdmissibleConfiguration),
+            _ => unreachable!(),
+        }
+        if let Some(expected) = expected {
+            assert_eq!(ordinary.unwrap().outcome, expected);
+            assert_eq!(
+                solve_owned(&document, "S", "Valid", work, Some(0)).unwrap(),
+                OwnedStructuralAnswer::Cutoff
+            );
+        } else {
+            assert_eq!(ordinary.unwrap_err().kind, DiagnosticKind::NoInstance);
+        }
+    }
+}
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn an_owned_universal_hold_requires_both_search_phases_to_finish() {
+    use std::num::NonZeroU64;
+
+    use model_workbench::satisfiability::{OwnedStructuralAnswer, solve_owned};
+
+    let document = prepare(
+        "model Arrangement {
+            const ready: Bool
+            invariant Valid = true
+            scenario S {}
+            check Valid in S
+        }",
+    )
+    .unwrap();
+    // Target needs four charges to see the conflicting unit clauses. Facts
+    // need four as well to process the truth unit and scan both variables.
+    for (budget, expected) in [
+        (6, OwnedStructuralAnswer::Cutoff),
+        (7, OwnedStructuralAnswer::Cutoff),
+        (8, OwnedStructuralAnswer::Holds),
+    ] {
+        assert_eq!(
+            solve_owned(
+                &document,
+                "S",
+                "Valid",
+                NonZeroU64::new(budget).unwrap(),
+                None
+            )
+            .unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn universal_compilation_preserves_fallback_for_partial_expressions() {
+    let document = prepare(
+        "model Arrangement {
+            const values: Seq<Bool,1>
+            invariant Valid = head(values)
+            scenario S { bind values = [] }
+            check Valid in S
+        }",
+    )
+    .unwrap();
+    assert_eq!(
+        model_workbench::satisfiability::compile(&document, "S", "Valid")
+            .err()
+            .unwrap()
+            .kind,
+        DiagnosticKind::Unsupported
+    );
+    assert_eq!(
+        check(&document, "S", "Valid", None).unwrap_err().kind,
+        DiagnosticKind::Evaluation
+    );
+}

@@ -288,7 +288,7 @@ fn owned_solver_preserves_all_three_structural_answers() {
 }
 
 #[test]
-fn clause_search_requires_an_existential_structural_query() {
+fn structural_invariant_targets_its_negated_claim() {
     let document = prepare(
         "model Arrangement {
             const ready: Bool
@@ -298,8 +298,16 @@ fn clause_search_requires_an_existential_structural_query() {
         }",
     )
     .unwrap();
-    let error = satisfiability::compile(&document, "S", "Valid")
-        .err()
-        .expect("a universal arrangement check must not be compiled as a witness query");
-    assert_eq!(error.kind, DiagnosticKind::Unsupported);
+    let formula = satisfiability::compile(&document, "S", "Valid").unwrap();
+    assert_eq!(
+        formula
+            .verify_match(&document, &[true, false], None)
+            .unwrap(),
+        Outcome::Violation
+    );
+    assert!(
+        formula
+            .verify_match(&document, &[true, true], None)
+            .is_err()
+    );
 }

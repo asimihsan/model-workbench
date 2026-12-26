@@ -22,6 +22,10 @@ pub enum OwnedStructuralAnswer {
     Match { assignment: Vec<bool> },
     /// Some configuration satisfies the facts, and none match the target.
     NoMatch,
+    /// A complete typed configuration violates a universal property.
+    Violation { assignment: Vec<bool> },
+    /// Some configuration satisfies the facts, and none violate the property.
+    Holds,
     /// The facts alone have no satisfying assignment.
     NoAdmissibleConfiguration,
     /// Clause search or typed verification exhausted its allowance.
@@ -95,6 +99,7 @@ pub fn solve_owned(
         (BooleanVerdict::Sat(assignment), None) => {
             match formula.verify_match(document, &assignment, verification_work)? {
                 Outcome::InstanceFound => Ok(OwnedStructuralAnswer::Match { assignment }),
+                Outcome::Violation => Ok(OwnedStructuralAnswer::Violation { assignment }),
                 Outcome::Cutoff => Ok(OwnedStructuralAnswer::Cutoff),
                 _ => Err(Diagnostic::new(
                     DiagnosticKind::Evaluation,
@@ -117,6 +122,7 @@ pub fn solve_owned(
                         false,
                     )? {
                         Outcome::InstanceNotFound => OwnedStructuralAnswer::NoMatch,
+                        Outcome::Holds => OwnedStructuralAnswer::Holds,
                         Outcome::Cutoff => OwnedStructuralAnswer::Cutoff,
                         _ => {
                             return Err(Diagnostic::new(

@@ -32,7 +32,8 @@ pub const CLAUSE_LIMIT: usize = 65_536;
 pub const LITERAL_LIMIT: usize = 262_144;
 
 /// A clause formula whose base constraints represent admissible configurations.
-/// Assert the signed target literal as an additional unit to search for a match.
+/// The target represents a match for an existential query and a violation for
+/// a universal query.
 pub struct StructuralFormula {
     pub variables: u32,
     pub clauses: Vec<Vec<i32>>,
@@ -46,6 +47,7 @@ pub struct StructuralFormula {
 
 impl StructuralFormula {
     /// Check a solver witness against both its clauses and the original typed query.
+    /// A valid witness yields `InstanceFound` or `Violation` according to query polarity.
     /// A bounded typed check can return a cutoff, which callers must propagate.
     pub fn verify_match(
         &self,
@@ -86,7 +88,7 @@ impl StructuralFormula {
         let SelectedQuery::Structural {
             model,
             predicate,
-            universal: false,
+            universal,
         } = selected.plan
         else {
             return Err(unsupported(
@@ -95,7 +97,9 @@ impl StructuralFormula {
         };
         let meter = Meter::new(Some(work_limit.unwrap_or(DEFAULT_WORK_LIMIT)));
         match model.run_pinned(&predicate, &values, &meter).verdict {
+            StaticVerdict::Found(_) if require_target && universal => Ok(Outcome::Violation),
             StaticVerdict::Found(_) if require_target => Ok(Outcome::InstanceFound),
+            StaticVerdict::Unreachable if !require_target && universal => Ok(Outcome::Holds),
             StaticVerdict::Unreachable if !require_target => Ok(Outcome::InstanceNotFound),
             StaticVerdict::Cutoff => Ok(Outcome::Cutoff),
             _ => Err(Diagnostic::new(
@@ -140,9 +144,7 @@ pub fn compile(
     let selected =
         elaborate_with_storage(document.tree.root(), scenario, property, Default::default())?;
     let SelectedQuery::Structural {
-        model,
-        predicate,
-        universal: false,
+        model, predicate, ..
     } = selected.plan
     else {
         return Err(unsupported(
@@ -165,6 +167,7 @@ pub fn compile(
         let required = lowerer.predicate(fact)?;
         lowerer.circuit.assert(required)?;
     }
+    // Elaboration already negates the predicate for a universal check.
     let target = lowerer.predicate(&predicate)?.signed();
     let formula = lowerer.circuit.finish();
     Ok(StructuralFormula {

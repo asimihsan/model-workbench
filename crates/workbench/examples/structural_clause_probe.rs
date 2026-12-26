@@ -76,6 +76,8 @@ fn solve_owned(
     let (verdict, assignment) = match answer {
         OwnedStructuralAnswer::Match { assignment } => ("match", Some(assignment)),
         OwnedStructuralAnswer::NoMatch => ("no_match", None),
+        OwnedStructuralAnswer::Violation { assignment } => ("violation", Some(assignment)),
+        OwnedStructuralAnswer::Holds => ("holds", None),
         OwnedStructuralAnswer::NoAdmissibleConfiguration => ("no_admissible_configuration", None),
         OwnedStructuralAnswer::Cutoff => ("cutoff", None),
         OwnedStructuralAnswer::LearnedStorageCutoff => ("learned_storage_cutoff", None),
@@ -137,7 +139,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let document = prepare(&source)?;
             let formula = satisfiability::compile(&document, scenario, property)?;
             match formula.verify_match(&document, &assignment, None)? {
-                Outcome::InstanceFound => Ok(()),
+                Outcome::InstanceFound | Outcome::Violation => Ok(()),
                 Outcome::Cutoff => Err("typed witness check exhausted its work budget".into()),
                 _ => Err("typed witness check did not find an instance".into()),
             }

@@ -199,6 +199,22 @@ instances contain every constant and can be checked with `--instance`.
 Use the ordinary generator with a pin or canonical row keys. Projection
 keeps the same domain limits and leaves an empty product empty.
 
+## Owned solver results for arrangements
+
+The opt-in Rust solver can check supported arrangement invariants as well
+as find matching instances. For an invariant, the compiled target describes
+a violating arrangement. The solver checks the individual assignment with
+the original typed evaluator before returning `Violation`. A `Holds`
+result also requires a verified arrangement that satisfies the facts.
+Inconsistent facts return `NoAdmissibleConfiguration`. An exhausted search
+or verification budget gives a cutoff.
+
+When updating a Rust consumer, add `Violation { assignment }` and `Holds`
+to exhaustive matches on `OwnedStructuralAnswer`. The solver probe reports
+the corresponding verdict strings `violation` and `holds`. Code that calls
+`StructuralFormula::verify_match` for an invariant should expect
+`Outcome::Violation` for a verified witness.
+
 ## Meaning of actions
 
 Guarded assignments update simultaneously and frame unwritten variables. Explicit relations constrain the whole next state; omitted variables remain unconstrained. Automatic execution never invents a frame rule for a partial relation. It retains enumeration whenever uniqueness or totality is uncertified.
