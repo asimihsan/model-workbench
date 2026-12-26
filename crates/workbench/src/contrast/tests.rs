@@ -195,3 +195,46 @@ fn the_six_position_lock_loop_reports_exact_acquisition_evidence() {
         .collect();
     assert_eq!(positions, [1, 2, 4, 5]);
 }
+
+#[test]
+fn selecting_a_step_preserves_observations_over_the_aligned_prefix() {
+    let source = include_str!("../../tests/fixtures/behavior-contrast-prefix.model");
+    let document = crate::prepare(source).unwrap();
+    for index in [1, 2, 3] {
+        let report = assess_behavior_contrast_at(
+            &document,
+            "Safe",
+            "A",
+            "B",
+            &ContrastOptions {
+                observables: &["bad".into()],
+                ..Default::default()
+            },
+            Some(index),
+        )
+        .unwrap();
+        let Some(ContrastAssessment::Behavior(path)) = &report.assessment else {
+            panic!("expected a behavior assessment");
+        };
+        let observed = path.observations.as_ref().unwrap();
+        assert_eq!(
+            (observed.compared_states, observed.scheduled_states),
+            (3, 4)
+        );
+        assert_eq!(observed.variables[0].differing_states, 1);
+        assert_eq!(observed.variables[0].first_different_state, Some(1));
+        assert_eq!(path.first_difference.as_ref().unwrap().state, 1);
+        match (index, &path.selected_state) {
+            (1, Some(step)) => {
+                assert_eq!(step.index, 1);
+                assert_eq!(step.difference.as_ref().unwrap().state, 1);
+            }
+            (2, Some(step)) => {
+                assert_eq!(step.index, 2);
+                assert!(step.difference.is_none());
+            }
+            (3, None) => {}
+            _ => panic!("unexpected selected state at {index}"),
+        }
+    }
+}
