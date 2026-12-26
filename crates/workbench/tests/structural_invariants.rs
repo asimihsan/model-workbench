@@ -84,3 +84,32 @@ fn behavioral_model_still_requires_initialization() {
         assert!(result.message.contains("missing init"), "{result}");
     }
 }
+
+#[test]
+fn scenario_comparison_accepts_only_universal_structural_queries() {
+    let source = SOURCE.replace(
+        "  scenario S {}",
+        "  scenario S {}\n  scenario Bound extends S { bind recorded = true }\n  predicate Candidate = true\n  find instance Candidate in S\n  check AllAcceptancesAreRecorded in Bound",
+    );
+    let document = prepare(&source).unwrap();
+    let compare = |scenario, property| {
+        model_workbench::check_scenario_selection(
+            &document,
+            scenario,
+            property,
+            &Default::default(),
+        )
+    };
+    for (scenario, expected) in [("S", Outcome::Violation), ("Bound", Outcome::Holds)] {
+        let side = compare(scenario, "AllAcceptancesAreRecorded");
+        assert!(side.inputs.is_some());
+        let report = side.result.unwrap();
+        assert_eq!(report.outcome, expected);
+        assert!(report.witness.is_none());
+        assert_eq!(report.stats.states, 0);
+    }
+    assert_eq!(
+        compare("S", "Candidate").result.unwrap_err().kind,
+        DiagnosticKind::Unsupported
+    );
+}

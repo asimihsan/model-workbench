@@ -125,7 +125,10 @@ pub fn check_scenario_selection(
         .and_then(|selected| {
             if !matches!(
                 &selected.plan,
-                SelectedQuery::Behavior {
+                SelectedQuery::Structural {
+                    universal: true,
+                    ..
+                } | SelectedQuery::Behavior {
                     query: core::Query::Invariant(_),
                     ..
                 } | SelectedQuery::Temporal { .. }
