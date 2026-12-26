@@ -14,6 +14,7 @@ pub(super) fn write(
     mut out: impl Write,
     request: &Request,
     source_sha256: Option<String>,
+    original_sha256: Option<String>,
     instance: Option<&Instance>,
     result: &Result<ContrastReport, Diagnostic>,
     publication: &Publication,
@@ -59,6 +60,10 @@ pub(super) fn write(
         "input_changes": report.and_then(input_changes),
         "assessment": report.map(contrast_assessment),
     });
+    if request.ad_hoc {
+        document["request"]["ad_hoc"] = json!(true);
+        document["request"]["baseline_source_sha256"] = json!(original_sha256);
+    }
     if !request.observables.is_empty() {
         document["request"]["observables"] = json!(request.observables);
     }

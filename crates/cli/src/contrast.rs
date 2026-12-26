@@ -1,3 +1,4 @@
+mod ad_hoc;
 mod behavior_text;
 mod json;
 mod publication;
@@ -17,7 +18,7 @@ use model_workbench::{
     assess_fairness_contrast_with_options, decode_instance,
 };
 
-use crate::{args, files, output_error, render, result_json};
+use crate::{args, files, output_error, render};
 
 pub(crate) struct Request {
     model: PathBuf,
@@ -31,6 +32,8 @@ pub(crate) struct Request {
     mode: ContrastMode,
     observables: Vec<String>,
     json: bool,
+    ad_hoc: bool,
+    derived_model: Option<PathBuf>,
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
@@ -41,6 +44,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let mut baseline_trace = None;
     let mut trace_dir = None;
     let mut json = false;
+    let mut ad_hoc = false;
+    let mut derived_model = None;
     let mut observables = Vec::new();
     while let Some(flag) = args.next() {
         match flag.to_str() {
@@ -70,6 +75,10 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                 trace_dir = Some(args::required(&mut args, "--trace-dir")?.into());
             }
             Some("--json") if !json => json = true,
+            Some("--ad-hoc") if !ad_hoc => ad_hoc = true,
+            Some("--derived-model") if derived_model.is_none() => {
+                derived_model = Some(args::required(&mut args, "--derived-model")?.into());
+            }
             Some("--observe") => observables.push(args::text(&mut args, "--observe")?),
             Some("--mode") if mode.is_none() => {
                 mode = Some(match args::text(&mut args, "--mode")?.as_str() {
@@ -85,6 +94,18 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             }
         }
     }
+    let mode = mode.unwrap_or(ContrastMode::Fairness);
+    if ad_hoc && mode != ContrastMode::Behavior {
+        return Err(args::input("--ad-hoc requires --mode behavior"));
+    }
+    if derived_model.is_some() && !ad_hoc {
+        return Err(args::input("--derived-model requires --ad-hoc"));
+    }
+    if ad_hoc && trace_dir.is_some() && derived_model.is_none() {
+        return Err(args::input(
+            "ad hoc trace publication requires --derived-model",
+        ));
+    }
     Ok(Request {
         model,
         property: property.ok_or_else(|| args::input("missing --property"))?,
@@ -94,22 +115,31 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         instance,
         baseline_trace,
         trace_dir,
-        mode: mode.unwrap_or(ContrastMode::Fairness),
+        mode,
         observables,
         json,
+        ad_hoc,
+        derived_model,
     })
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
     let mut source_sha256 = None;
+    let mut original_sha256 = None;
     let mut resolved_instance = None;
-    let report = execute(&request, &mut source_sha256, &mut resolved_instance);
+    let report = execute(
+        &request,
+        &mut source_sha256,
+        &mut original_sha256,
+        &mut resolved_instance,
+    );
     let publication = publication::save(request.trace_dir.as_deref(), report.as_ref().ok());
     if request.json {
         json::write(
             out,
             &request,
             source_sha256,
+            original_sha256,
             resolved_instance.as_ref(),
             &report,
             &publication,
@@ -135,9 +165,10 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
 fn execute(
     request: &Request,
     source_sha256: &mut Option<String>,
+    original_sha256: &mut Option<String>,
     resolved_instance: &mut Option<model_workbench::Instance>,
 ) -> Result<ContrastReport, Diagnostic> {
-    let document = result_json::source(&request.model, request.json.then_some(source_sha256))?;
+    let document = ad_hoc::document(request, source_sha256, original_sha256)?;
     let instance = request
         .instance
         .as_deref()
@@ -445,40 +476,4 @@ fn render_changes(out: &mut impl Write, report: &ContrastReport) -> io::Result<(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use model_workbench::{ObservedCheck, TriggerCoverage};
-
-    #[test]
-    fn result_diagnostics_distinguish_cutoff_from_error() {
-        for (kind, line) in [
-            (
-                DiagnosticKind::Cutoff,
-                b"baseline check=cutoff\n".as_slice(),
-            ),
-            (
-                DiagnosticKind::Evaluation,
-                b"baseline check=error\n".as_slice(),
-            ),
-        ] {
-            let side = ContrastSide {
-                scenario: "A".into(),
-                origin: ContrastOrigin::Generated,
-                check: Some(ObservedCheck {
-                    result: Err(Diagnostic {
-                        kind,
-                        message: "example diagnostic".into(),
-                        span: None,
-                    }),
-                    trigger_coverage: TriggerCoverage::NotStarted,
-                    work: 1,
-                }),
-                trace: None,
-                assumptions: None,
-            };
-            let mut out = Vec::new();
-            render_side(&mut out, "baseline", &side).unwrap();
-            assert_eq!(out, line);
-        }
-    }
-}
+mod tests;
