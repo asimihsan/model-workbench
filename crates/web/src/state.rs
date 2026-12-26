@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod contrast;
+
 pub const SOURCE_LIMIT: usize = include!("../../../source-limit.bytes");
 pub const ARTIFACT_LIMIT: usize = 16 * 1024 * 1024;
 
@@ -50,6 +52,8 @@ pub struct Inputs {
     pub source: String,
     pub scenario: String,
     pub property: String,
+    pub contrast_mode: String,
+    pub alternative: String,
     pub work_limit: String,
     pub generation: String,
     pub execution: String,
@@ -64,6 +68,8 @@ impl Default for Inputs {
             source: String::new(),
             scenario: String::new(),
             property: String::new(),
+            contrast_mode: "behavior".into(),
+            alternative: String::new(),
             work_limit: "5000000".into(),
             generation: "auto".into(),
             execution: "auto".into(),
@@ -124,6 +130,21 @@ impl Inputs {
         if !self.pin_compatible() {
             return Err("The pinned configuration belongs to an earlier editor source. Clear it or reopen a compatible artifact.".into());
         }
+        if operation == "contrast" {
+            if self.alternative.is_empty() || self.alternative == self.scenario {
+                return Err("Choose a different scenario to compare.".into());
+            }
+            return Ok(json!({
+                "operation": "contrast",
+                "source": self.source,
+                "mode": self.contrast_mode,
+                "baseline": self.scenario,
+                "alternative": self.alternative,
+                "property": self.property,
+                "work_limit": self.work_limit,
+                "instance": self.pin.as_ref().map(|pin| pin.text.as_str()),
+            }));
+        }
         let mut options = json!({"work_limit": self.work_limit, "generation": self.generation, "execution":self.execution});
         if !self.canonical_keys.trim().is_empty() {
             let keys: Vec<_> = self.canonical_keys.split(',').map(str::trim).collect();
@@ -153,6 +174,8 @@ pub struct AppState {
     pub status: String,
     pub busy: bool,
     pub selected_step: usize,
+    pub contrast_detail: Option<Arc<Value>>,
+    pub contrast_replay: Option<Arc<Value>>,
 }
 
 impl Default for AppState {
@@ -168,6 +191,8 @@ impl Default for AppState {
             status: "Loading examples…".into(),
             busy: false,
             selected_step: 0,
+            contrast_detail: None,
+            contrast_replay: None,
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Semantic results remain separate from browser transport status.
 use crate::{
+    contrast::ContrastResults,
     guide::selected_guide,
     runtime,
     state::{AppState, format_value},
@@ -17,7 +18,7 @@ impl std::ops::Deref for Report {
 }
 
 #[component]
-fn Bindings(values: Value) -> impl IntoView {
+pub(crate) fn Bindings(values: Value) -> impl IntoView {
     let entries = values.as_array().cloned().unwrap_or_default();
     view! { <dl class="bindings">{entries.into_iter().map(|binding| view! { <dt>{binding["name"].as_str().unwrap_or("?").to_owned()}</dt><dd>{format_value(&binding["value"])}</dd> }).collect_view()}</dl> }
 }
@@ -33,6 +34,9 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
         if response["ok"] != true {
             let error=&response["error"];
             return view! { <div class="result-body"><div class="panel-heading"><h2>"Engine diagnostic"</h2></div>{stale.then(||view!{<p class="stale">"Earlier inputs — this diagnostic is stale."</p>})}<p class="error-kind">{error["kind"].as_str().unwrap_or("error").to_owned()}</p><p id="engine-error">{error["message"].as_str().unwrap_or("Unknown diagnostic").to_owned()}</p>{error["span"].is_object().then(||view!{<p class="muted">{format!("Source bytes {}–{}",error["span"]["start"],error["span"]["end"])}</p>})}</div> }.into_any();
+        }
+        if response["report"]["kind"] == "contrast" {
+            return view! { <ContrastResults response=response stale=stale state=state /> }.into_any();
         }
         let report=Report(response.clone());
         let replay=report["kind"]=="replay";

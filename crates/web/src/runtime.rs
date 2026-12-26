@@ -183,17 +183,50 @@ pub fn run_operation(operation: &str) {
             });
             return;
         }
-        if let Err(message) = runtime.send(operation) {
+        if let Err(message) = runtime.send(operation, None) {
             runtime.fail(&message);
         }
     });
 }
+pub fn select_contrast_state(index: u32) {
+    with(|runtime| {
+        runtime.debounce.take();
+        if let Err(message) = runtime.send("contrast_detail", Some(index)) {
+            runtime.fail(&message);
+        }
+    });
+}
+
+pub fn replay_contrast_side(side: &str) {
+    with(|runtime| {
+        runtime.debounce.take();
+        let operation = match side {
+            "baseline" => "replay_baseline",
+            "alternative" => "replay_alternative",
+            _ => return,
+        };
+        if let Err(message) = runtime.send(operation, None) {
+            runtime.fail(&message);
+        }
+    });
+}
+
 pub fn cancel() {
     with(|runtime| {
+        let detail = runtime.pending.as_ref().is_some_and(|pending| {
+            matches!(
+                pending.operation.as_str(),
+                "contrast_detail" | "replay_baseline" | "replay_alternative"
+            )
+        });
         runtime.stop_worker();
         runtime.debounce.take();
         runtime.state.update(|state| {
-            state.invalidate();
+            if detail {
+                state.busy = false;
+            } else {
+                state.invalidate();
+            }
             state.status =
                 "Cancelled. The worker was stopped; no semantic verdict was produced.".into();
         });
@@ -291,13 +324,29 @@ impl Runtime {
         self._error = Some(error);
         Ok(())
     }
-    fn send(&mut self, operation: &str) -> Result<(), String> {
+    fn send(&mut self, operation: &str, detail: Option<u32>) -> Result<(), String> {
         if self.pending.is_some() {
             self.stop_worker();
         }
         let snapshot = self.state.get_untracked();
+        if operation == "contrast"
+            && !snapshot
+                .contrast_alternatives()
+                .contains(&snapshot.inputs.alternative)
+        {
+            return Err("Choose an alternative that declares this property.".into());
+        }
         let trace = snapshot.evidence("trace");
-        let request = snapshot.inputs.request(operation, trace.as_deref())?;
+        let replay_side = match operation {
+            "replay_baseline" => Some("baseline"),
+            "replay_alternative" => Some("alternative"),
+            _ => None,
+        };
+        let request = match (detail, replay_side) {
+            (Some(index), _) => snapshot.contrast_detail_request(index)?,
+            (_, Some(side)) => snapshot.contrast_replay_request(side)?,
+            _ => snapshot.inputs.request(operation, trace.as_deref())?,
+        };
         self.start_worker()?;
         self.next_id = self
             .next_id
@@ -317,13 +366,24 @@ impl Runtime {
         });
         self.state.update(|state| {
             state.busy = true;
-            if operation != "describe" {
+            if operation != "describe" && detail.is_none() && replay_side.is_none() {
                 state.response = None;
                 state.response_revision = None;
+                state.contrast_detail = None;
+                state.contrast_replay = None;
+            }
+            if let Some(index) = detail {
+                state.selected_step = index as usize;
+                state.contrast_detail = None;
+            }
+            if replay_side.is_some() {
+                state.contrast_replay = None;
             }
             state.status = match operation {
                 "describe" => "Reading model declarations…",
-                "replay" => "Replaying trace…",
+                "replay" | "replay_baseline" | "replay_alternative" => "Replaying trace…",
+                "contrast" => "Checking both scenarios and comparing evidence…",
+                "contrast_detail" => "Reading the selected contrast state…",
                 _ => "Running check…",
             }
             .into();

@@ -1,0 +1,144 @@
+// The UI sends comparison, detail, and replay through the real Worker.
+export function registerContrastCases({ test, expect, ready, example, openSource, source }) {
+  async function compare(page, { scenario, property, mode, alternative }) {
+    await page.locator("#scenario").selectOption(scenario);
+    await page.locator("#property").selectOption(property);
+    await page.getByText("Compare two scenarios", { exact: true }).click();
+    await page.locator("#contrast-mode").selectOption(mode);
+    await page.locator("#contrast-alternative").selectOption(alternative);
+    await expect(page.locator("#run-contrast")).toBeEnabled();
+    await page.locator("#run-contrast").click();
+    await expect(page.locator("#contrast-result")).toBeVisible();
+    await expect(page.locator("#contrast-baseline-verdict")).toContainText("violation found");
+    await expect(page.locator("#contrast-alternative-verdict")).toContainText("holds");
+  }
+
+  test("Fair Lock separates fairness exclusion from the alternative verdict", async ({ page }) => {
+    await ready(page);
+    await example(page, "fair-lock");
+    await compare(page, {
+      scenario: "Weak", property: "NoStarvation", mode: "fairness", alternative: "Strong",
+    });
+    await expect(page.locator("#contrast-disposition")).toContainText("fairness assumptions exclude");
+    await expect(page.locator("#contrast-fairness")).toContainText("strong_fair(acquire(");
+    await page.getByRole("button", { name: "Loop start" }).click();
+    await expect(page.locator("#contrast-state-alternative")).toContainText("same values");
+    await expect(page.locator("#contrast-loop-position")).toContainText("Loop position");
+    await page.locator("#contrast-replay-baseline").click();
+    await expect(page.locator("#contrast-replay-result")).toHaveText("Weak · original trace replayed");
+    await expect(page.locator("#contrast-alternative-verdict")).toContainText("Strong · holds");
+    await openSource(page, source("fair-lock") + "\n");
+    await expect(page.locator("#stale-result")).toBeVisible();
+    await expect(page.locator("#contrast-replay-baseline")).toHaveCount(0);
+  });
+
+  test("cancel a contrast detail request and retry without losing the summary", async ({ page }) => {
+    await page.addInitScript(() => {
+      const send = Worker.prototype.postMessage;
+      let held = false;
+      Worker.prototype.postMessage = function (packet, ...rest) {
+        if (!held && typeof packet === "string") {
+          const envelope = JSON.parse(packet);
+          const request = typeof envelope.request === "string" ? JSON.parse(envelope.request) : {};
+          if (request.operation === "contrast" && Object.hasOwn(request, "state")) {
+            held = true;
+            return;
+          }
+        }
+        return send.call(this, packet, ...rest);
+      };
+    });
+    await ready(page);
+    await example(page, "fair-lock");
+    await compare(page, {
+      scenario: "Weak", property: "NoStarvation", mode: "fairness", alternative: "Strong",
+    });
+    await page.locator("#contrast-inspect-state").click();
+    await expect(page.locator("#cancel")).toBeEnabled();
+    await page.locator("#cancel").click();
+    await expect(page.locator("#transport-status")).toContainText("Cancelled");
+    await expect(page.locator("#contrast-alternative-verdict")).toContainText("Strong · holds");
+    await expect(page.locator("#stale-result")).toHaveCount(0);
+    await expect(page.locator("#contrast-state-detail")).toHaveCount(0);
+    await page.locator("#contrast-inspect-state").click();
+    await expect(page.locator("#contrast-state-detail")).toContainText("State 0");
+    await expect(page.locator("#contrast-alternative-verdict")).toContainText("Strong · holds");
+  });
+
+  test("a zero-work comparison reports a cutoff in the transport and evidence panels", async ({ page }) => {
+    await ready(page);
+    await example(page, "fair-lock");
+    await page.locator("#scenario").selectOption("Weak");
+    await page.locator("#property").selectOption("NoStarvation");
+    await page.getByText("Advanced search options", { exact: true }).click();
+    await page.locator("#work-limit").fill("0");
+    await page.getByText("Compare two scenarios", { exact: true }).click();
+    await page.locator("#contrast-mode").selectOption("fairness");
+    await page.locator("#contrast-alternative").selectOption("Strong");
+    await page.locator("#run-contrast").click();
+    await expect(page.locator("#transport-status")).toContainText("comparison is incomplete");
+    await expect(page.locator("#contrast-result")).toContainText("Cutoff");
+    await expect(page.locator("#contrast-baseline-verdict")).toContainText("check incomplete");
+    await expect(page.locator("#contrast-alternative-verdict")).toContainText("check incomplete");
+  });
+
+  for (const spec of [
+    {
+      id: "print-shop", scenario: "ReadThrough", property: "AllOrdersPrinted",
+      alternative: "RoutineInspection",
+    },
+    {
+      id: "rollback", scenario: "reorderable", property: "ConvergedWhenQuiescent",
+      alternative: "fifo",
+    },
+    {
+      id: "museum-directory", scenario: "AdvertiseCurrentHead", property: "ContentMatchesPosition",
+      alternative: "AdvertiseSnapshotPosition",
+    },
+  ]) {
+    test(`behavior comparison verifies both verdicts on ${spec.id}`, async ({ page }) => {
+      await ready(page);
+      await example(page, spec.id);
+      await compare(page, { ...spec, mode: "behavior" });
+      await expect(page.locator("#contrast-alternative-verdict")).toContainText(spec.alternative);
+      if (spec.id === "print-shop") {
+        await expect(page.locator("#contrast-disposition")).toContainText("fairness assumptions exclude");
+        await expect(page.locator("#contrast-fairness")).toContainText("weak_fair(inspect())");
+      } else if (spec.id === "rollback") {
+        await expect(page.locator("#contrast-blocked")).toContainText("Call 3 (deliver)");
+        await page.getByRole("button", { name: "Before blocked call" }).click();
+        await expect(page.locator("#contrast-state-detail")).toContainText("State 2");
+        await page.locator("#contrast-next-state").click();
+        await expect(page.locator("#contrast-incoming-call")).toContainText("RollbackCommand");
+        await expect(page.locator("#contrast-state-alternative")).toContainText("did not reach");
+      } else {
+        await page.getByRole("button", { name: "First difference" }).click();
+        await expect(page.locator("#contrast-state-detail")).toContainText("State 3");
+        await expect(page.locator("#contrast-state-detail")).toContainText("displayPosition");
+      }
+    });
+  }
+
+  test("a blocked projected call does not invent an alternative destination", async ({ page }) => {
+    await ready(page);
+    await openSource(page, `
+model Gate {
+  const block: Bool
+  var failed: Bool
+  init { not failed }
+  action change() when not block and not failed { failed := true }
+  invariant Safe = not failed
+  scenario Open { bind block = false }
+  scenario Closed { bind block = true }
+  check Safe in Open
+  check Safe in Closed
+}`);
+    await compare(page, { scenario: "Open", property: "Safe", mode: "behavior", alternative: "Closed" });
+    await expect(page.locator("#contrast-blocked")).toContainText("Call 1 (change)");
+    await page.locator("#contrast-next-state").click();
+    await expect(page.locator("#contrast-state-alternative")).toHaveText("The alternative did not reach this state.");
+    await expect(page.locator("#contrast-state-detail")).toContainText("Baseline values");
+    await expect(page.locator("#contrast-incoming-call")).toHaveText("change()");
+    await expect(page.locator("#contrast-alternative-verdict")).toContainText("Closed · holds");
+  });
+}

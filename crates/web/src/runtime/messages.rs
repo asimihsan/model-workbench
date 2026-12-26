@@ -63,6 +63,27 @@ pub(super) fn receive(text: &str) {
         let operation = pending.operation.clone();
         runtime.watchdog.take();
         runtime.pending.take();
+        if matches!(operation.as_str(), "replay_baseline" | "replay_alternative") {
+            runtime.state.update(|state| {
+                state.busy = false;
+                state.status = if response["ok"] == true {
+                    "The original trace replayed successfully."
+                } else {
+                    "The original trace could not be replayed."
+                }
+                .into();
+                state.contrast_replay = Some(response.into());
+            });
+            return;
+        }
+        if operation == "contrast_detail" {
+            runtime.state.update(|state| {
+                state.busy = false;
+                state.status = contrast_status(&response, true);
+                state.contrast_detail = Some(response.into());
+            });
+            return;
+        }
         if operation == "describe" && response["ok"] == true {
             let description: Description =
                 match serde_json::from_value(response["report"]["description"].clone()) {
@@ -101,16 +122,40 @@ pub(super) fn receive(text: &str) {
             }
             runtime.state.update(|state| {
                 state.busy = false;
-                state.status = if response["ok"] == true {
-                    "Complete. Results apply to the current inputs."
+                state.status = if operation == "contrast" {
+                    contrast_status(&response, false)
+                } else if response["ok"] == true {
+                    "Complete. Results apply to the current inputs.".into()
                 } else {
-                    "The engine returned a diagnostic."
-                }
-                .into();
+                    "The engine returned a diagnostic.".into()
+                };
                 state.response = Some(response.into());
                 state.response_revision = Some(state.revision);
                 state.selected_step = 0;
             });
         }
     });
+}
+
+fn contrast_status(response: &serde_json::Value, detail: bool) -> String {
+    let report = &response["report"];
+    let headline = match (response["ok"].as_bool(), report["status"].as_str(), detail) {
+        (Some(true), Some("complete"), true) if report["selected_state"].is_object() => {
+            "Selected contrast state is ready."
+        }
+        (Some(true), Some("complete"), false) => "Comparison complete.",
+        (Some(true), Some("cutoff"), true) => {
+            "Detail search reached its work limit. The comparison above is unchanged."
+        }
+        (Some(true), Some("cutoff"), false) => "Work limit reached. The comparison is incomplete.",
+        (_, _, true) => "The checker could not read this contrast state.",
+        _ => "The checker could not complete the comparison.",
+    };
+    let diagnostic = report["diagnostic"]["message"]
+        .as_str()
+        .or_else(|| response["error"]["message"].as_str());
+    match diagnostic {
+        Some(message) => format!("{headline} {message}"),
+        None => headline.to_owned(),
+    }
 }

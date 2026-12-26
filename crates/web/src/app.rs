@@ -1,5 +1,6 @@
 //! Leptos composition; all model operations are delegated to the Worker.
 use crate::{
+    contrast::ContrastControls,
     guide::ModelGuide,
     results::Results,
     runtime::{self, FileKind},
@@ -55,6 +56,7 @@ pub(crate) fn App() -> impl IntoView {
                 <div class="run-controls"><button id="run" class="primary" disabled=move || { let s=state.get(); s.busy || s.description.is_none() || s.inputs.scenario.is_empty() || s.inputs.property.is_empty() || !s.inputs.pin_compatible() } on:click=move |_| runtime::run_operation("check")>"Run check"</button>
                 <button id="cancel" disabled=move || !state.get().busy on:click=move |_| runtime::cancel()>"Cancel"</button></div>
             </section>
+            <ContrastControls state=state />
             <ModelGuide state=state />
             <details class="advanced"><summary>"Advanced search options"</summary><div class="option-grid">
                 <label>"Work limit"<input id="work-limit" type="text" inputmode="numeric" spellcheck="false" prop:value=move || state.get().inputs.work_limit on:input=move |ev| field("work",event_target_value(&ev)) /></label>

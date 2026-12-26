@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { registerContrastCases } from "./browser-contrast-cases.mjs";
 import {browserBenchmarkIdentity} from "./browser_benchmark_identity.mjs";
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
 const { test, expect } = require("@playwright/test");
@@ -46,6 +47,8 @@ async function startHeavy(page) {
   await page.locator("#run").click();
   await expect(page.locator("#cancel")).toBeEnabled();
 }
+
+registerContrastCases({test, expect, ready, example, openSource, source});
 
 test("all catalog defaults execute the real browser engine", async ({page}) => {
   const errors=[];
