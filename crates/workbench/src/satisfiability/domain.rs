@@ -17,6 +17,23 @@ pub(super) enum Choice {
 }
 
 impl Choice {
+    pub(super) fn max_nodes(&self) -> Result<usize, Diagnostic> {
+        let nodes = |value: &Value| value.logical_nodes().map_err(|_| node_limit());
+        match self {
+            Self::Fixed(value) => nodes(value),
+            Self::Boolean(_) => Ok(1),
+            Self::OneOf(values) => values
+                .iter()
+                .try_fold(0, |max, (value, _)| Ok(max.max(nodes(value)?))),
+            Self::Set(values) => values
+                .keys()
+                .try_fold(1, |sum, key| add_nodes(sum, nodes(key)?)),
+            Self::Map(entries) => entries.iter().try_fold(1, |sum, (key, value)| {
+                add_nodes(add_nodes(sum, nodes(key)?)?, value.max_nodes()?)
+            }),
+        }
+    }
+
     pub(super) fn decode(&self, assignment: &[bool]) -> Option<Value> {
         let test = |literal: Literal| {
             let signed = literal.signed();
@@ -67,6 +84,9 @@ pub(super) fn input(
 ) -> Result<Choice, Diagnostic> {
     if let Some(value) = fixed {
         return Ok(Choice::Fixed(value.clone()));
+    }
+    if sort.maximum_value_nodes().is_none() {
+        return Err(node_limit());
     }
     match sort {
         Sort::Bool => Ok(Choice::Boolean(circuit.variable()?)),
@@ -132,31 +152,36 @@ pub(super) fn candidates(sort: &Sort, limit: usize) -> Result<Vec<Value>, Diagno
 }
 
 fn column_width(sort: &Sort, limit: usize) -> Result<usize, Diagnostic> {
-    let width = match sort {
-        Sort::Bool => 2,
-        Sort::Atom { size, .. } => *size,
-        Sort::Record(fields) => {
-            let mut width = 1usize;
-            for field in fields {
-                let next = column_width(field, limit)?;
-                width = width.checked_mul(next).ok_or_else(width_limit)?;
-                if width > limit {
-                    return Err(width_limit());
-                }
-            }
-            width
-        }
-        _ => {
-            return Err(unsupported(
-                "symbolic domains require Boolean, atom or tuple columns",
-            ));
-        }
-    };
+    ensure_tuple_sort(sort)?;
+    let width = sort.width().map_err(|_| width_limit())?;
     if width > limit {
         Err(width_limit())
     } else {
         Ok(width)
     }
+}
+
+fn ensure_tuple_sort(sort: &Sort) -> Result<(), Diagnostic> {
+    match sort {
+        Sort::Bool | Sort::Atom { .. } => Ok(()),
+        Sort::Record(fields) => fields.iter().try_for_each(ensure_tuple_sort),
+        _ => Err(unsupported(
+            "symbolic domains require Boolean, atom or tuple columns",
+        )),
+    }
+}
+
+pub(super) fn add_nodes(sum: usize, nodes: usize) -> Result<usize, Diagnostic> {
+    sum.checked_add(nodes)
+        .filter(|&count| count <= model_workbench_core::MAX_VALUE_NODES)
+        .ok_or_else(node_limit)
+}
+
+pub(super) fn node_limit() -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticKind::Cutoff,
+        "finite Boolean lowering cannot certify the value node limit",
+    )
 }
 
 fn column_value(sort: &Sort, mut index: usize, limit: usize) -> Result<Value, Diagnostic> {

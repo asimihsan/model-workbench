@@ -6,10 +6,10 @@ mod lower;
 
 use std::rc::Rc;
 
-use model_workbench_core::Value;
+use model_workbench_core::{Meter, StaticVerdict, Value};
 
 use crate::elaborate::{SelectedQuery, elaborate_with_storage};
-use crate::{CheckReport, Diagnostic, DiagnosticKind, Document, Outcome, check_instance, report};
+use crate::{DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Outcome};
 
 use self::circuit::{Circuit, Limits};
 use self::domain::{Choice, input, unsupported};
@@ -36,7 +36,7 @@ impl StructuralFormula {
         document: &Document,
         assignment: &[bool],
         work_limit: Option<u64>,
-    ) -> Result<CheckReport, Diagnostic> {
+    ) -> Result<Outcome, Diagnostic> {
         if document.source_sha256() != self.source_sha256 {
             return Err(Diagnostic::new(
                 DiagnosticKind::Input,
@@ -55,16 +55,15 @@ impl StructuralFormula {
             &self.property,
             Default::default(),
         )?;
-        let instance = report::instance(&selected, values);
-        let checked = check_instance(
-            document,
-            &self.scenario,
-            &self.property,
-            &instance,
-            work_limit,
-        )?;
-        match checked.outcome {
-            Outcome::InstanceFound | Outcome::Cutoff => Ok(checked),
+        let SelectedQuery::Structural { model, predicate } = selected.plan else {
+            return Err(unsupported(
+                "clause verification requires a structural query",
+            ));
+        };
+        let meter = Meter::new(Some(work_limit.unwrap_or(DEFAULT_WORK_LIMIT)));
+        match model.run_pinned(&predicate, &values, &meter).verdict {
+            StaticVerdict::Found(_) => Ok(Outcome::InstanceFound),
+            StaticVerdict::Cutoff => Ok(Outcome::Cutoff),
             _ => Err(Diagnostic::new(
                 DiagnosticKind::Evaluation,
                 "compiled assignment disagrees with the original structural query",

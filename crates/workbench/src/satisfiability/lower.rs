@@ -9,7 +9,7 @@ use crate::{Diagnostic, DiagnosticKind};
 
 use super::{
     circuit::{Circuit, Literal},
-    domain::{Choice, candidates, unsupported},
+    domain::{Choice, add_nodes, candidates, node_limit, unsupported},
 };
 
 #[derive(Clone)]
@@ -18,6 +18,19 @@ enum Term {
     Bool(Literal),
     Fields(Vec<Term>),
     Input(Rc<Choice>),
+}
+
+impl Term {
+    fn max_nodes(&self) -> Result<usize, Diagnostic> {
+        match self {
+            Self::Known(value) => value.logical_nodes().map_err(|_| node_limit()),
+            Self::Bool(_) => Ok(1),
+            Self::Input(choice) => choice.max_nodes(),
+            Self::Fields(fields) => fields
+                .iter()
+                .try_fold(1, |sum, field| add_nodes(sum, field.max_nodes()?)),
+        }
+    }
 }
 
 pub(super) struct Lowerer {
@@ -116,12 +129,16 @@ impl Lowerer {
                     self.circuit.either(branches)?
                 })
             }
-            Record(items) => Term::Fields(
-                items
+            Record(items) => {
+                let fields = items
                     .iter()
                     .map(|item| self.expr(item))
-                    .collect::<Result<_, _>>()?,
-            ),
+                    .collect::<Result<Vec<_>, _>>()?;
+                fields
+                    .iter()
+                    .try_fold(1, |sum, field| add_nodes(sum, field.max_nodes()?))?;
+                Term::Fields(fields)
+            }
             Get(map, key) => {
                 let map = self.expr(map)?;
                 let key = self.expr(key)?;

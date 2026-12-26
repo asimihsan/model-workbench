@@ -9,6 +9,13 @@ use crate::{
 };
 
 impl Value {
+    /// Count logical nodes, or return a materialization error past the value cap.
+    pub fn logical_nodes(&self) -> Result<usize, Diagnostic> {
+        let mut nodes = 0;
+        self.account_nodes(&mut nodes, None)?;
+        Ok(nodes)
+    }
+
     /// Charge and count each node, stopping before walking an oversized value.
     pub(crate) fn account_nodes(
         &self,

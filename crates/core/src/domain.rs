@@ -71,6 +71,44 @@ impl Sort {
         Ok(())
     }
 
+    /// Upper bound on materialized value nodes independent of ordinal width.
+    pub fn maximum_value_nodes(&self) -> Option<usize> {
+        let add = |a: usize, b: usize| a.checked_add(b).filter(|n| *n <= crate::MAX_VALUE_NODES);
+        let collection = |count: usize, entry: usize| add(1, count.checked_mul(entry)?);
+        match self {
+            Sort::Bool | Sort::Atom { .. } | Sort::Nat => Some(1),
+            Sort::Record(fields) => fields
+                .iter()
+                .try_fold(1, |sum, field| add(sum, field.maximum_value_nodes()?)),
+            Sort::Set(item) => {
+                let count = item.width().ok()?;
+                if count == 0 {
+                    Some(1)
+                } else {
+                    collection(count, item.maximum_value_nodes()?)
+                }
+            }
+            Sort::Map(keys, values) => {
+                let count = keys.width().ok()?;
+                if count == 0 {
+                    Some(1)
+                } else {
+                    collection(
+                        count,
+                        add(keys.maximum_value_nodes()?, values.maximum_value_nodes()?)?,
+                    )
+                }
+            }
+            Sort::Seq(item, capacity) => {
+                if *capacity == 0 {
+                    Some(1)
+                } else {
+                    collection(*capacity, item.maximum_value_nodes()?)
+                }
+            }
+        }
+    }
+
     pub fn width(&self) -> Result<usize, DomainError> {
         use DomainError::CardinalityOverflow as Overflow;
         match self {

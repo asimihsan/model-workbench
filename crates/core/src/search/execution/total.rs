@@ -47,9 +47,7 @@ impl Analysis {
         // Every intermediate constructed value must fit the evaluator's node cap.
         // A finite type alone does not establish this for large sets/records.
         let sort = self.sort(expr, cx)?;
-        if nodes(&sort)? > crate::MAX_VALUE_NODES {
-            return None;
-        }
+        sort.maximum_value_nodes()?;
         use Expr::*;
         let mut reads = Reads::default();
         match expr {
@@ -136,40 +134,5 @@ impl Analysis {
             storage: None,
         })
         .ok()
-    }
-}
-
-// Upper bound independent of the platform's ordinal-product representation.
-fn nodes(sort: &Sort) -> Option<usize> {
-    let add = |a: usize, b: usize| a.checked_add(b).filter(|n| *n <= crate::MAX_VALUE_NODES);
-    let collection = |count: usize, entry: usize| add(1, count.checked_mul(entry)?);
-    match sort {
-        Sort::Bool | Sort::Atom { .. } | Sort::Nat => Some(1),
-        Sort::Record(fields) => fields
-            .iter()
-            .try_fold(1, |sum, field| add(sum, nodes(field)?)),
-        Sort::Set(item) => {
-            let count = item.width().ok()?;
-            if count == 0 {
-                Some(1)
-            } else {
-                collection(count, nodes(item)?)
-            }
-        }
-        Sort::Map(keys, values) => {
-            let count = keys.width().ok()?;
-            if count == 0 {
-                Some(1)
-            } else {
-                collection(count, add(nodes(keys)?, nodes(values)?)?)
-            }
-        }
-        Sort::Seq(item, capacity) => {
-            if *capacity == 0 {
-                Some(1)
-            } else {
-                collection(*capacity, nodes(item)?)
-            }
-        }
     }
 }

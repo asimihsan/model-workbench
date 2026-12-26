@@ -30,12 +30,11 @@ fn clauses_distinguish_admissibility_from_matching() {
             counts.1 += usize::from(matches);
             let checked = formula.verify_match(&document, &assignment, None);
             if matches {
-                assert_eq!(checked.unwrap().outcome, Outcome::InstanceFound);
+                assert_eq!(checked.unwrap(), Outcome::InstanceFound);
                 assert_eq!(
                     formula
                         .verify_match(&document, &assignment, Some(0))
-                        .unwrap()
-                        .outcome,
+                        .unwrap(),
                     Outcome::Cutoff
                 );
             } else {
@@ -50,4 +49,54 @@ fn clauses_distinguish_admissibility_from_matching() {
             _ => assert_eq!(ordinary.unwrap(), Outcome::InstanceFound),
         }
     }
+}
+
+#[test]
+fn oversized_values_do_not_become_definitive_clause_answers() {
+    for source in [
+        "model LargeMap {
+            sig Key enum Only { One }
+            const m: TotalMap<Key,Only>
+            predicate Target = true
+            scenario S { scope Key = exactly 2048 }
+            find instance Target in S
+        }",
+        "model LargeRecord {
+            sig Key enum Only { One }
+            const m: TotalMap<Key,Only>
+            record Pair { a: TotalMap<Key,Only> b: TotalMap<Key,Only> }
+            fn ignore(p: Pair): Bool = false
+            predicate Target = ignore(Pair { a: m, b: m })
+            scenario S { scope Key = exactly 1024 }
+            find instance Target in S
+        }",
+    ] {
+        let document = prepare(source).unwrap();
+        assert_eq!(
+            satisfiability::compile(&document, "S", "Target")
+                .err()
+                .unwrap()
+                .kind,
+            DiagnosticKind::Cutoff,
+        );
+    }
+}
+
+#[test]
+fn a_late_empty_relation_column_eliminates_the_whole_product() {
+    let document = prepare(
+        "model EmptyRelation {
+            sig A sig B sig Empty const edges: Rel<A,B,Empty>
+            predicate Target = true
+            scenario S { scope A = exactly 65 scope B = exactly 65 scope Empty = exactly 0 }
+            find instance Target in S
+        }",
+    )
+    .unwrap();
+    let formula = satisfiability::compile(&document, "S", "Target").unwrap();
+    assert_eq!(formula.variables, 1);
+    assert_eq!(
+        formula.verify_match(&document, &[true], None).unwrap(),
+        Outcome::InstanceFound
+    );
 }
