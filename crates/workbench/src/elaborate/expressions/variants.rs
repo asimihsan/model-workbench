@@ -120,9 +120,6 @@ impl Lowerer<'_, '_> {
     fn member(&self, value: &core::Expr, field: &Field, members: &[usize]) -> core::Expr {
         use model_workbench_core::Expr as E;
         let size = self.domain_size(field);
-        if members.len() == size {
-            return E::Literal(core::Sort::Bool, core::Value::Bool(true));
-        }
         if let [single] = members {
             return E::Eq(
                 Box::new(value.clone()),
@@ -130,6 +127,8 @@ impl Lowerer<'_, '_> {
             );
         }
         let chosen: BTreeSet<usize> = members.iter().copied().collect();
+        // A full-domain test uses the empty complement, still evaluating
+        // the operand so a partial expression can report its error.
         let complement = chosen.len() * 2 > size;
         let listed: BTreeSet<core::Value> = (0..size)
             .filter(|digit| chosen.contains(digit) != complement)

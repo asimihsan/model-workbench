@@ -2,7 +2,7 @@ name: Workbench CI
 
 on:
   push:
-    branches: [main, validation/clean-main-ci, validation/w18a-landed, validation/w18b-qualified, validation/w20-print-shop, validation/w24-two-phase-profile]
+    branches: [main, validation/c1-preserve-variant-evaluation, validation/clean-main-ci, validation/w18a-landed, validation/w18b-qualified, validation/w20-print-shop, validation/w24-two-phase-profile]
 
 permissions:
   contents: read

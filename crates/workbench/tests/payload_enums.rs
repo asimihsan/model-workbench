@@ -883,3 +883,50 @@ fn each_pending_request_has_the_same_crash_orderings_with_inherited_and_explicit
         }
     }
 }
+
+#[test]
+fn full_domain_variant_tests_evaluate_the_operand() {
+    let reported = "model EmptyQueue {
+      enum Msg { Data(Bool) }
+      var q: Seq<Msg, 1>
+      init { q == [] }
+      invariant Valid = head(q) is Data
+      scenario S {}
+      check Valid in S expect holds
+    }";
+    for (queue, operand, expected) in [
+        ("[]", "head(q)", Some("EmptyHead")),
+        (
+            "[Data(false)]",
+            "head(append(q, Data(true)))",
+            Some("SequenceFull"),
+        ),
+        ("[Data(true)]", "head(q)", None),
+    ] {
+        let strict = reported
+            .replace("q == []", &format!("q == {queue}"))
+            .replace("head(q)", operand);
+        let test = format!("{operand} is Data");
+        let reference = strict.replace(
+            &test,
+            &format!("({operand} == Data(false) or {operand} == Data(true))"),
+        );
+        let lazy = strict.replace(&test, &format!("if true then true else ({test})"));
+        for source in [&reference, &strict] {
+            let result = check(&prepare(source).unwrap(), "S", "Valid", None);
+            if let Some(expected) = expected {
+                let diagnostic = result.expect_err(source);
+                assert_eq!(diagnostic.kind, DiagnosticKind::Evaluation);
+                assert!(diagnostic.message.contains(expected), "{diagnostic}");
+            } else {
+                assert_eq!(result.unwrap().outcome, model_workbench::Outcome::Holds);
+            }
+        }
+        assert_eq!(
+            check(&prepare(&lazy).unwrap(), "S", "Valid", None)
+                .unwrap()
+                .outcome,
+            model_workbench::Outcome::Holds
+        );
+    }
+}
