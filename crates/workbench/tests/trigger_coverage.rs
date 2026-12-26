@@ -221,13 +221,16 @@ fn pending_expectation_requires_one_exact_instance_and_response() {
             &CheckOptions::default(),
         )
     };
-    let both = run(None);
-    assert_eq!(both.result.as_ref().unwrap().outcome, Outcome::Holds);
+    let unpinned = run(None);
     assert_eq!(
-        judge_pending_coverage(&both, NonZeroU64::MIN)
-            .unwrap_err()
-            .kind,
-        DiagnosticKind::Input
+        unpinned.result.as_ref().unwrap_err().kind,
+        DiagnosticKind::Unsupported
+    );
+    let unresolved = judge_pending_coverage(&unpinned, NonZeroU64::MIN).unwrap();
+    assert_eq!(unresolved.judgement, Judgement::Unresolved);
+    assert_eq!(
+        unresolved.reason,
+        Some(PendingCoverageReason::CheckDiagnostic)
     );
 
     let mut enabled = run(Some(&pin(true)));
@@ -237,6 +240,25 @@ fn pending_expectation_requires_one_exact_instance_and_response() {
             .judgement,
         Judgement::Met
     );
+    let exact = enabled.trigger_coverage.clone();
+    let TriggerCoverage::Observed {
+        admissible_instances,
+        initialized_instances,
+        ..
+    } = &mut enabled.trigger_coverage
+    else {
+        panic!("expected trigger coverage");
+    };
+    *admissible_instances = 2;
+    *initialized_instances = 2;
+    assert_eq!(
+        judge_pending_coverage(&enabled, NonZeroU64::MIN)
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::Input
+    );
+
+    enabled.trigger_coverage = exact;
     let TriggerCoverage::Observed { scans, .. } = &mut enabled.trigger_coverage else {
         panic!("expected trigger coverage");
     };
