@@ -99,6 +99,34 @@ No fairness is assumed. Requests may remain unsubmitted, a receiver may stay dow
 
 The crash action is intentionally atomic: it loses the selected volatile state in one step. The Safe transaction is also atomic. A production implementation must justify that abstraction using the actual storage transaction and durability contract; Workbench does not prove those mechanisms merely because the model uses them.
 
+## Run the crash case against SQLite
+
+On Linux or macOS with Python 3.11 or newer, run the compiled native example with the local
+SQLite receiver test from the repository root.
+
+```sh
+cargo build --locked -p model-workbench --example inbox_case
+python3 -B examples/durable-inbox/conformance/run.py \
+  --workbench target/debug/examples/inbox_case --revision "$(git rev-parse HEAD)"
+```
+
+The native example finds and strictly replays a five-call schedule.
+The supervisor runs it against a fresh database for each receiver.
+It waits for the first delivery's commit, checks the stored effect,
+and kills only that receiver while it is waiting to acknowledge the
+request. A fresh receiver handles the retry. Independent read-only
+queries count actual effect rows through all six checkpoints.
+
+Both receivers suppress a repeat on the same connection. After
+restart, the receiver with a durable marker matches the model.
+The variant with a temporary marker reports a second effect at call
+five. The paired command exits successfully only when it sees both
+outcomes at the expected boundaries.
+
+This test covers one controlled receiver-process death after commit.
+A different database, machine failure, or concurrent transaction
+would require a separate test.
+
 ## Read the executable source
 
 ```{workbench-examples} durable-inbox
