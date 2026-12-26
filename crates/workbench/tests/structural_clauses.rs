@@ -26,7 +26,21 @@ fn clauses_distinguish_admissibility_from_matching() {
                 .map(|bit| mask & (1 << bit) != 0)
                 .collect();
             counts.0 += usize::from(formula.decode_values(&assignment, false).is_some());
-            counts.1 += usize::from(formula.decode_values(&assignment, true).is_some());
+            let matches = formula.decode_values(&assignment, true).is_some();
+            counts.1 += usize::from(matches);
+            let checked = formula.verify_match(&document, &assignment, None);
+            if matches {
+                assert_eq!(checked.unwrap().outcome, Outcome::InstanceFound);
+                assert_eq!(
+                    formula
+                        .verify_match(&document, &assignment, Some(0))
+                        .unwrap()
+                        .outcome,
+                    Outcome::Cutoff
+                );
+            } else {
+                assert_eq!(checked.unwrap_err().kind, DiagnosticKind::Input);
+            }
         }
         assert_eq!(counts, expected_counts, "{fact}; {target}");
         let ordinary = check(&document, "S", "Target", None).map(|report| report.outcome);

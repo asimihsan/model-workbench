@@ -9,7 +9,7 @@ use std::rc::Rc;
 use model_workbench_core::Value;
 
 use crate::elaborate::{SelectedQuery, elaborate_with_storage};
-use crate::{Diagnostic, Document};
+use crate::{CheckReport, Diagnostic, DiagnosticKind, Document, Outcome, check_instance, report};
 
 use self::circuit::{Circuit, Limits};
 use self::domain::{Choice, input, unsupported};
@@ -23,9 +23,55 @@ pub struct StructuralFormula {
     pub literal_occurrences: usize,
     pub target: i32,
     constants: Vec<Rc<Choice>>,
+    source_sha256: String,
+    scenario: String,
+    property: String,
 }
 
 impl StructuralFormula {
+    /// Check a solver witness against both its clauses and the original typed query.
+    /// A bounded typed check can return a cutoff, which callers must propagate.
+    pub fn verify_match(
+        &self,
+        document: &Document,
+        assignment: &[bool],
+        work_limit: Option<u64>,
+    ) -> Result<CheckReport, Diagnostic> {
+        if document.source_sha256() != self.source_sha256 {
+            return Err(Diagnostic::new(
+                DiagnosticKind::Input,
+                "solver formula is bound to a different source document",
+            ));
+        }
+        let values = self.decode_values(assignment, true).ok_or_else(|| {
+            Diagnostic::new(
+                DiagnosticKind::Input,
+                "assignment does not satisfy the compiled target",
+            )
+        })?;
+        let selected = elaborate_with_storage(
+            document.tree.root(),
+            &self.scenario,
+            &self.property,
+            Default::default(),
+        )?;
+        let instance = report::instance(&selected, values);
+        let checked = check_instance(
+            document,
+            &self.scenario,
+            &self.property,
+            &instance,
+            work_limit,
+        )?;
+        match checked.outcome {
+            Outcome::InstanceFound | Outcome::Cutoff => Ok(checked),
+            _ => Err(Diagnostic::new(
+                DiagnosticKind::Evaluation,
+                "compiled assignment disagrees with the original structural query",
+            )),
+        }
+    }
+
     /// Decode a complete satisfying assignment, including all auxiliary bits.
     /// The caller must also check the reconstructed values with typed evaluation.
     pub fn decode_values(&self, assignment: &[bool], require_target: bool) -> Option<Vec<Value>> {
@@ -92,5 +138,8 @@ pub fn compile(
         literal_occurrences: formula.literal_occurrences,
         target,
         constants,
+        source_sha256: document.source_sha256().to_owned(),
+        scenario: scenario.to_owned(),
+        property: property.to_owned(),
     })
 }
