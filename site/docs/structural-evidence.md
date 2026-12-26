@@ -8,25 +8,8 @@ access.
 
 Save the following model as `publishing.model`.
 
-```text
-model Publishing {
-  enum Team { News, Books, Sports, Arts, Science, Travel }
-  enum Operation { Publish, Review, Stage, Archive, Read, Edit }
-  enum Grant { Granted(Team, Operation) }
-  const grants: Set<Grant>
-
-  fact PublishRule = all t in Team:
-    (Granted(t, Publish) in grants) implies (Granted(t, Review) in grants)
-
-  fact ReviewRule = all t in Team:
-    (Granted(t, Review) in grants) implies (Granted(t, Stage) in grants)
-
-  invariant Valid = all t in Team:
-    (Granted(t, Publish) in grants) implies (Granted(t, Stage) in grants)
-
-  scenario S {}
-  check Valid in S
-}
+```{literalinclude} ../../examples/structural-proof/publishing.model
+:language: text
 ```
 
 ## Use the owned solver
@@ -78,6 +61,10 @@ contradiction again for the exact source, selection, and phase. A target
 proof rules out violations in the compiled clauses. A nonvacuous hold
 also carries a legal table checked against the source. When the facts
 themselves are unsatisfiable, the saved proof uses the `facts` phase.
+
+Forgejo checks retain the example's model, proof, check report, and replay
+report as the `structural-proofs` workflow artifact. It also includes a
+model with inconsistent facts and its verified `facts` proof.
 
 Use `--proof-work-limit` to bound proof generation and checking during
 export. Proof replay uses its own `--work-limit`. If proof export hits

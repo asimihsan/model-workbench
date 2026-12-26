@@ -1,0 +1,18 @@
+model Publishing {
+  enum Team { News, Books, Sports, Arts, Science, Travel }
+  enum Operation { Publish, Review, Stage, Archive, Read, Edit }
+  enum Grant { Granted(Team, Operation) }
+  const grants: Set<Grant>
+
+  fact PublishRule = all t in Team:
+    (Granted(t, Publish) in grants) implies (Granted(t, Review) in grants)
+
+  fact ReviewRule = all t in Team:
+    (Granted(t, Review) in grants) implies (Granted(t, Stage) in grants)
+
+  invariant Valid = all t in Team:
+    (Granted(t, Publish) in grants) implies (Granted(t, Stage) in grants)
+
+  scenario S {}
+  check Valid in S
+}

@@ -1,0 +1,11 @@
+model Inconsistent {
+  const a: Bool
+  const b: Bool
+  fact First = a or b
+  fact Second = a or not b
+  fact Third = not a or b
+  fact Fourth = not a or not b
+  invariant Valid = true
+  scenario S {}
+  check Valid in S
+}
