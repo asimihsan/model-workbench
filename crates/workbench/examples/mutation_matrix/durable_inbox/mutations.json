@@ -1,0 +1,22 @@
+{
+  "reference": "Safe",
+  "changed_binding": "policy",
+  "properties": ["AtMostOnce", "AckedEffect", "Defined"],
+  "mutations": [
+    {
+      "id": "split_write",
+      "scenario": "Split",
+      "activation": "SplitActivated"
+    },
+    {
+      "id": "volatile_deduplication",
+      "scenario": "Forgotten",
+      "activation": "DedupLossActivated"
+    },
+    {
+      "id": "volatile_effect",
+      "scenario": "LostEffect",
+      "activation": "EffectLossActivated"
+    }
+  ]
+}

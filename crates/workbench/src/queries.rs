@@ -87,6 +87,29 @@ pub struct ScenarioCheck {
     pub result: Result<CheckReport, Diagnostic>,
 }
 
+/// Resolve a declared query's scope and constant bindings without searching.
+pub fn select_query_inputs(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+) -> Result<ScenarioSelection, Diagnostic> {
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, Default::default())?;
+    Ok(selection_inputs(&selected, scenario, property))
+}
+
+fn selection_inputs(selected: &Selection, scenario: &str, property: &str) -> ScenarioSelection {
+    ScenarioSelection {
+        selection: report::selection(selected, scenario, property),
+        unbound_constants: selected
+            .constants
+            .iter()
+            .filter(|(_, value)| value.is_none())
+            .map(|(name, _)| name.clone())
+            .collect(),
+    }
+}
+
 /// Check one declared invariant or temporal property independently.
 ///
 /// The selected scope and constant bindings remain available when checking
@@ -112,16 +135,9 @@ pub fn check_scenario_selection(
                     "scenario comparison requires an invariant or temporal check",
                 ));
             }
-            let selection = report::selection(&selected, scenario, property);
-            inputs = Some(ScenarioSelection {
-                selection: selection.clone(),
-                unbound_constants: selected
-                    .constants
-                    .iter()
-                    .filter(|(_, value)| value.is_none())
-                    .map(|(name, _)| name.clone())
-                    .collect(),
-            });
+            let scenario_inputs = selection_inputs(&selected, scenario, property);
+            let selection = scenario_inputs.selection.clone();
+            inputs = Some(scenario_inputs);
             run_selected(
                 document,
                 selected,

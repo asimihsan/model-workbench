@@ -1,4 +1,6 @@
 //! Independent direct-state oracle, crash controls, and action-by-action replay.
+#[path = "durable_inbox/activation.rs"]
+mod activation;
 #[path = "fixtures/teaching_graph.rs"]
 mod oracle;
 use model_workbench::{

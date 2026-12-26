@@ -1,0 +1,18 @@
+  // Activation controls use the same request throughout each causal chain.
+  predicate SplitActivated = pending == AwaitingMarker(First)
+    and First in effects and not (First in inbox)
+  predicate DedupLossActivated = phase == Down and First in acknowledged
+    and First in effects and not (First in inbox)
+  predicate EffectLossActivated = phase == Down and First in acknowledged
+    and First in inbox and not (First in effects)
+
+  check AckedEffect in Split expect holds
+  check AckedEffect in Forgotten expect holds
+  check AtMostOnce in LostEffect expect holds
+
+  find reachable SplitActivated in Safe expect unreachable
+  find reachable SplitActivated in Split expect found
+  find reachable DedupLossActivated in Safe expect unreachable
+  find reachable DedupLossActivated in Forgotten expect found
+  find reachable EffectLossActivated in Safe expect unreachable
+  find reachable EffectLossActivated in LostEffect expect found

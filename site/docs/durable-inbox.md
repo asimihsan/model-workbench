@@ -56,6 +56,34 @@ The shortest Split failure has five actions: submit, apply, crash, recover, appl
 
 Checks of the broken scenarios deliberately exit with status **1**. Replay validates the saved sequence and its source identity. A later safe state cannot erase a previously found safety violation.
 
+## Check which properties catch each fault
+
+Each changed policy has an activation query for one request. Split reaches
+a pending marker after it applies the effect. Forgotten reaches a crash
+state with an acknowledged effect and no marker. LostEffect reaches a crash
+state with an acknowledged marker and no effect. All three targets are
+unreachable in Safe.
+
+Run the matrix from the repository root. Workbench creates the output
+directory, so choose a path that does not exist yet.
+
+```sh
+cargo run --locked -p model-workbench --example mutation_matrix -- \
+  --durable-inbox target/inbox-mutations
+```
+
+The JSON on stdout contains both verdicts, the activation results, and
+the score for each property. The directory holds the exact model used
+by the runner and the strictly replayed traces. Trace names pair the
+property or activation check with the reference or changed scenario.
+
+`AtMostOnce` detects Split and Forgotten. `AckedEffect` detects LostEffect.
+`Defined` holds even when all three faults are exercised. Its survival
+shows that it offers no protection against these particular faults.
+The runner reports a cutoff as inconclusive when it prevents a cell
+from being scored. Each detected cell also reports the result of
+following the original failure under Safe when a contrast is available.
+
 ## Evidence and limits
 
 | Scenario | Complete states | Named edges | Shortest failure |
