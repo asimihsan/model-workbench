@@ -128,3 +128,77 @@ fn requested_observations_retain_differences_after_reconvergence() {
     }
     assert!(saw_partial_observations);
 }
+
+#[test]
+fn temporal_observations_include_the_closing_attempt_even_when_the_loop_opens() {
+    let document = prepare(
+        r"
+        model ProjectedPoll {
+          const changes: Bool
+          var ready: Bool
+          var flag: Bool
+          init { not ready and not flag }
+          action poll() when true { flag := if changes then not flag else flag }
+          temporal Progress = always(not ready implies eventually(ready))
+          scenario Base { bind changes = false }
+          scenario Changed { bind changes = true }
+          check Progress in Base
+          check Progress in Changed
+        }
+        ",
+    )
+    .unwrap();
+    let mut baseline = check(&document, "Base", "Progress", None).unwrap();
+    let witness = baseline.witness.as_mut().unwrap();
+    assert_eq!(witness.steps.len(), 1);
+    witness.steps[0].action = "poll".into();
+    let trace = encode_trace(&baseline).unwrap();
+    let result = assess_behavior_contrast(
+        &document,
+        "Progress",
+        "Base",
+        "Changed",
+        &ContrastOptions {
+            baseline_trace: Some(&trace),
+            observables: &["flag".into(), "ready".into()],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(result.status, ContrastStatus::Complete);
+    let Some(ContrastAssessment::Behavior(path)) = result.assessment else {
+        panic!("expected a behavior assessment");
+    };
+    assert_eq!(path.disposition(), Some("loop_open"));
+    let observations = path.observations.unwrap();
+    assert_eq!(
+        (observations.compared_states, observations.scheduled_states),
+        (2, 2)
+    );
+    assert_eq!(observations.variables[0].first_different_state, Some(1));
+    assert_eq!(observations.variables[1].differing_states, 0);
+}
+
+#[test]
+fn invalid_observation_requests_are_rejected_before_work() {
+    let document = prepare(SOURCE).unwrap();
+    for names in [
+        vec!["missing".into()],
+        vec!["near".into(), "near".into()],
+        vec!["near".into(); 17],
+    ] {
+        let error = assess_behavior_contrast(
+            &document,
+            "Safe",
+            "Base",
+            "Changed",
+            &ContrastOptions {
+                observables: &names,
+                work_limit: Some(0),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, model_workbench::DiagnosticKind::Input);
+    }
+}
