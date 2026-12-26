@@ -79,4 +79,55 @@ mod tests {
         assert_eq!(summary.uncertain_maximal_violations, [1, 6]);
         assert_eq!(summary.unresolved, [2, 5, 7]);
     }
+
+    #[test]
+    fn every_two_switch_result_matches_a_set_based_oracle() {
+        use std::collections::BTreeSet;
+
+        use Verdict::*;
+        let masks = [
+            BTreeSet::new(),
+            BTreeSet::from([0]),
+            BTreeSet::from([1]),
+            BTreeSet::from([0, 1]),
+        ];
+        for mut assignment in 0..81 {
+            let rows: [Verdict; 4] = std::array::from_fn(|_| {
+                let verdict = [Holds, Violation, Unknown][assignment % 3];
+                assignment /= 3;
+                verdict
+            });
+            let mut expected = Boundaries::default();
+            for (index, current) in masks.iter().enumerate() {
+                let verdict = rows[index];
+                if verdict == Unknown {
+                    expected.unresolved.push(index);
+                    continue;
+                }
+                let mut comparable = Vec::new();
+                for (neighbor, other) in masks.iter().enumerate() {
+                    if neighbor != index
+                        && match verdict {
+                            Holds => other.is_subset(current),
+                            Violation => other.is_superset(current),
+                            Unknown => unreachable!(),
+                        }
+                    {
+                        comparable.push(rows[neighbor]);
+                    }
+                }
+                if comparable.contains(&verdict) {
+                    continue;
+                }
+                match (verdict, comparable.contains(&Unknown)) {
+                    (Holds, false) => expected.minimal_holds.push(index),
+                    (Holds, true) => expected.uncertain_minimal_holds.push(index),
+                    (Violation, false) => expected.maximal_violations.push(index),
+                    (Violation, true) => expected.uncertain_maximal_violations.push(index),
+                    (Unknown, _) => unreachable!(),
+                }
+            }
+            assert_eq!(summarize(&rows), expected, "{rows:?}");
+        }
+    }
 }
