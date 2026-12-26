@@ -3,23 +3,7 @@ use model_workbench::{
     assess_behavior_contrast, check, encode_trace, prepare, replay,
 };
 
-const SOURCE: &str = r"
-model Schedule {
-  enum Phase { Start, One, Two, End }
-  const policy: Bool
-  var phase: Phase
-  var bad: Bool
-  init { phase == Start and not bad }
-  action one() when phase == Start { phase := One bad := policy }
-  action two() when phase == One { phase := Two bad := false }
-  action three() when phase == Two and not policy { phase := End bad := true }
-  invariant Safe = not bad
-  scenario A { bind policy = false }
-  scenario B { bind policy = true }
-  check Safe in A
-  check Safe in B
-}
-";
+const SOURCE: &str = include_str!("fixtures/behavior-contrast-prefix.model");
 
 #[test]
 fn a_surviving_prefix_is_retained_across_recovery_and_blocking() {
@@ -40,11 +24,31 @@ fn a_surviving_prefix_is_retained_across_recovery_and_blocking() {
     assert_eq!(assessment.first_false, Some(1));
     assert_eq!(assessment.completed_steps, 2);
     assert_eq!(assessment.final_alternative_truth, Some(true));
-    assert_eq!(assessment.first_difference.unwrap().state, 1);
+    let difference = assessment.first_difference.unwrap();
+    assert_eq!(difference.state, 1);
+    let verified_baseline = report.baseline.trace.unwrap();
+    let baseline = &verified_baseline.replay().witness;
+    let mut first = baseline.steps[0].clone();
+    for change in difference.changes {
+        let binding = first
+            .destination
+            .iter_mut()
+            .find(|binding| binding.name == change.name)
+            .unwrap();
+        assert_eq!(binding.value, change.baseline);
+        binding.value = change.alternative;
+    }
+    let projected = model_workbench::Witness {
+        initial: baseline.initial.clone(),
+        steps: vec![first],
+    };
     assert_eq!(assessment.first_truth_difference.unwrap().state, 1);
     let other = report.alternative.trace.unwrap();
-    assert_eq!(other.replay().witness.steps.len(), 1);
-    assert!(replay(&document, other.bytes(), None).is_ok());
+    assert_eq!(other.replay().witness, projected);
+    let mut independent = check(&document, "B", "Safe", None).unwrap();
+    independent.witness = Some(projected.clone());
+    let verified = replay(&document, &encode_trace(&independent).unwrap(), None).unwrap();
+    assert_eq!(verified.witness, projected);
 }
 
 #[test]
@@ -128,4 +132,41 @@ fn a_supplied_invariant_trace_survives_budget_boundaries_without_searching_a() {
         }
     }
     assert!(cutoff_with_prefix);
+}
+
+#[test]
+fn strict_endpoint_replay_does_not_hide_an_intermediate_baseline_error() {
+    let source = SOURCE
+        .replace("var bad: Bool", "var bad: Bool\n  var q: Seq<Bool, 1>")
+        .replace("phase == Start and not bad", "phase == Start and not bad and q == []")
+        .replace("invariant Safe = not bad", "invariant Endpoint = not bad\n  invariant Safe = if not policy and phase == One then head(q) else not bad")
+        .replace("check Safe in A", "check Safe in A\n  check Endpoint in A");
+    let document = prepare(&source).unwrap();
+    let mut endpoint = check(&document, "A", "Endpoint", None).unwrap();
+    endpoint.selection.property = "Safe".into();
+    let bytes = encode_trace(&endpoint).unwrap();
+    assert!(replay(&document, &bytes, None).is_ok());
+    let report = assess_behavior_contrast(
+        &document,
+        "Safe",
+        "A",
+        "B",
+        &ContrastOptions {
+            baseline_trace: Some(&bytes),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let ContrastStatus::Error(error) = report.status else {
+        panic!("expected intermediate baseline error");
+    };
+    assert!(error.message.contains("EmptyHead"), "{error}");
+    let Some(ContrastAssessment::Behavior(assessment)) = report.assessment else {
+        panic!("expected partial assessment");
+    };
+    assert_eq!(assessment.completed_steps, 0);
+    assert_eq!(assessment.final_baseline_truth, Some(true));
+    assert_eq!(assessment.final_alternative_truth, Some(true));
+    assert!(report.baseline.trace.is_some());
+    assert!(report.alternative.check.is_none());
 }

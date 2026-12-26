@@ -394,6 +394,9 @@ fn render_behavior(out: &mut impl Write, assessment: &BehaviorAssessment) -> io:
                 change.name, change.baseline, change.alternative
             )?;
         }
+        for name in &difference.omitted_names {
+            writeln!(out, "  variable {name:?} values=omitted")?;
+        }
     }
     if let Some(difference) = &assessment.first_truth_difference {
         writeln!(

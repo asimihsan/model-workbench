@@ -340,7 +340,7 @@ fn behavior(report: &ContrastReport, assessment: &BehaviorAssessment) -> Value {
             "blocked_step": blocked,
         },
         "property": {
-            "first_false": assessment.first_false,
+            "first_false_state": assessment.first_false,
             "first_truth_difference": assessment.first_truth_difference,
             "final_baseline_truth": assessment.final_baseline_truth,
             "final_alternative_truth": assessment.final_alternative_truth,

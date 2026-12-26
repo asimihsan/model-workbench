@@ -1,0 +1,15 @@
+model Schedule {
+  enum Phase { Start, One, Two, End }
+  const policy: Bool
+  var phase: Phase
+  var bad: Bool
+  init { phase == Start and not bad }
+  action one() when phase == Start { phase := One bad := policy }
+  action two() when phase == One { phase := Two bad := false }
+  action three() when phase == Two and not policy { phase := End bad := true }
+  invariant Safe = not bad
+  scenario A { bind policy = false }
+  scenario B { bind policy = true }
+  check Safe in A
+  check Safe in B
+}

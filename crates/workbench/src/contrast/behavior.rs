@@ -47,6 +47,7 @@ pub struct BehaviorDifference {
     pub total_changed: usize,
     pub omitted: usize,
     pub changes: Vec<BehaviorValueDifference>,
+    pub omitted_names: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -239,14 +240,15 @@ fn difference(
     b: &core::State,
 ) -> Option<BehaviorDifference> {
     let mut changes = Vec::new();
+    let mut omitted_names = Vec::new();
     let mut total_changed = 0;
-    let mut remaining = CHANGE_BYTE_LIMIT - 2;
+    let mut remaining = CHANGE_BYTE_LIMIT - 128;
     for ((a, b), name) in a.iter().zip(b).zip(&selected.variables) {
         if a == b {
             continue;
         }
         total_changed += 1;
-        if changes.len() == MAX_SHOWN_CHANGES {
+        if changes.len() + omitted_names.len() == MAX_SHOWN_CHANGES {
             continue;
         }
         let mut allowance = remaining;
@@ -264,6 +266,13 @@ fn difference(
                 .len()
                 + 1;
             changes.push(change);
+        } else if name.len() < remaining {
+            let length = serde_json::to_vec(name)
+                .expect("serializable variable name")
+                .len();
+            if reserve(&mut remaining, length + 1).is_some() {
+                omitted_names.push(name.clone());
+            }
         }
     }
     (total_changed != 0).then(|| BehaviorDifference {
@@ -271,6 +280,7 @@ fn difference(
         total_changed,
         omitted: total_changed - changes.len(),
         changes,
+        omitted_names,
     })
 }
 
@@ -340,8 +350,17 @@ mod tests {
         let capped = difference(&selected, 1, &a, &b).unwrap();
         assert_eq!(
             (capped.total_changed, capped.changes.len(), capped.omitted),
-            (17, 16, 1)
+            (17, 15, 2)
         );
-        assert_ne!(capped.changes[0].name, selected.variables[0]);
+        assert_eq!(capped.omitted_names, [selected.variables[0].clone()]);
+
+        let mut one_large_change = a.clone();
+        one_large_change[0] = b[0].clone();
+        let capped = difference(&selected, 1, &a, &one_large_change).unwrap();
+        assert_eq!(
+            (capped.total_changed, capped.changes.len(), capped.omitted),
+            (1, 0, 1)
+        );
+        assert_eq!(capped.omitted_names, [selected.variables[0].clone()]);
     }
 }

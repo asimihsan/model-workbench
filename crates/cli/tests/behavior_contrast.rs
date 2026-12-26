@@ -148,3 +148,18 @@ model TruthOnly {
     );
     assert_eq!(report["alternative"]["result"]["verdict"], "holds");
 }
+
+#[test]
+fn a_blocked_call_does_not_erase_an_earlier_failure() {
+    let source = include_str!("../../workbench/tests/fixtures/behavior-contrast-prefix.model");
+    let report = contrast(source, "Safe", "A", "B", &[], 0);
+    assert_eq!(report["assessment"]["disposition"], "survives");
+    assert_eq!(report["assessment"]["path"]["status"], "blocked");
+    assert_eq!(report["assessment"]["path"]["blocked_step"]["call"], 3);
+    assert_eq!(report["assessment"]["property"]["first_false_state"], 1);
+    assert_eq!(
+        report["assessment"]["property"]["final_alternative_truth"],
+        true
+    );
+    assert_eq!(report["alternative"]["result"]["verdict"], "violation");
+}
