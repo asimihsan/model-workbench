@@ -142,6 +142,8 @@ fn invalid_expectations_fail_before_even_a_zero_budget_run() {
     fault["probe"] = json!({"kind": "fault"});
     let mut witness = valid.clone();
     witness["probe"] = json!({"kind": "witness", "trace": "missing.json", "required": []});
+    let mut positional = valid.clone();
+    positional["expect"] = json!(["holds_with_all_pending", "1"]);
     let mut kind = valid.clone();
     kind["expect"]["kind"] = json!("unknown");
     for (version, invalid) in [
@@ -152,6 +154,7 @@ fn invalid_expectations_fail_before_even_a_zero_budget_run() {
         (2, fault),
         (2, witness),
         (2, kind),
+        (2, positional),
         (2, probe("descriptive", "Fair", "Progress")),
     ]
     .into_iter()

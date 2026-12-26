@@ -1,10 +1,10 @@
-use std::num::NonZeroU64;
+use std::{fmt, num::NonZeroU64};
 
 use model_workbench::{
     Diagnostic, DiagnosticKind, Judgement, PendingCoverageReason, QualityReport,
     judge_pending_coverage,
 };
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, de};
 use serde_json::{Value, json};
 
 use crate::args;
@@ -22,7 +22,21 @@ pub(super) enum Expectation {
 pub(super) fn present<'de, D: Deserializer<'de>>(
     input: D,
 ) -> Result<Option<Expectation>, D::Error> {
-    Expectation::deserialize(input).map(Some)
+    struct ExpectationObject;
+
+    impl<'de> de::Visitor<'de> for ExpectationObject {
+        type Value = Option<Expectation>;
+
+        fn expecting(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+            output.write_str("a quality expectation object")
+        }
+
+        fn visit_map<M: de::MapAccess<'de>>(self, fields: M) -> Result<Self::Value, M::Error> {
+            Expectation::deserialize(de::value::MapAccessDeserializer::new(fields)).map(Some)
+        }
+    }
+
+    input.deserialize_map(ExpectationObject)
 }
 
 fn count<'de, D: Deserializer<'de>>(input: D) -> Result<NonZeroU64, D::Error> {
