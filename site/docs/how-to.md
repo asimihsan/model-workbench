@@ -149,6 +149,7 @@ Use `model-workbench replay MODEL TRACE` with the original model to validate
 either file independently. Existing files keep their contents. A save error
 exits 2 and leaves any other saved evidence in place.
 
+(rollback-policy-contrast)=
 ### Follow a failing schedule under another policy
 
 ```sh

@@ -64,7 +64,22 @@ async function journey(browser,browserName,mount,viewport){
   const shot=async(label)=>{await noOverflow(page);await page.screenshot({path:path.join(directory,`${label}.png`)});};
   try{
     await page.goto(origin+mount);
-    await expect(page.getByRole("heading",{level:1})).toContainText("Explore system behavior");
+    await expect(page.getByRole("heading",{level:1})).toContainText("Why is the device still on V2?");
+    await page.getByRole("link",{name:"Read the Rollback walkthrough",exact:true}).click();
+    await expect(page).toHaveURL(origin+mount+"docs/models/rollback/");
+    await expect(page.locator("article")).toContainText("Both messages can arrive");
+    await noOverflow(page);
+    await page.goto(origin+mount);
+    await page.getByRole("link",{name:"Try Rollback in the browser",exact:true}).click();
+    await expect(page).toHaveURL(origin+mount+"workbench/?example=rollback");
+    await expect(page.locator("#scenario")).toHaveValue("reorderable");
+    await expect(page.locator("#property")).toHaveValue("ConvergedWhenQuiescent");
+    await expect(page.locator("#run")).toBeEnabled();
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await page.locator("#replay").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+    await page.goto(origin+mount);
     // WebKit follows platform link-tab preferences. Focus the actual anchor and
     // test keyboard activation independently of that operating-system setting.
     const documentation=page.getByRole("link",{name:"Documentation",exact:true});

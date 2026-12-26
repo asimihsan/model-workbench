@@ -56,14 +56,14 @@ def landing(catalog: Catalog, revision: str) -> str:
     )
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Explore configurations, safety and progress with a small executable model.">
+<meta name="description" content="Find a design failure, replay it, and see what a proposed fix establishes.">
 <title>Model Workbench</title><link rel="stylesheet" href="site.css"></head><body>
 <header><a class="brand" href="./">Model Workbench</a><nav aria-label="Main"><a href="docs/">Documentation</a><a href="docs/examples/">Examples</a><a href="workbench/">Workbench</a></nav></header>
-<main><section class="intro"><h1>Explore system behavior<br>before you build it.</h1>
-<p>Write a small model of a system. Search its configurations, check safety and progress, and inspect the execution that explains a failure.</p>
-<div class="actions"><a class="primary" href="workbench/">Open the workbench <span aria-hidden="true">↗</span></a><a href="docs/tutorial/">Start the tutorial →</a></div>
+<main><section class="intro"><h1>You rolled back the update. Why is the device still on V2?</h1>
+<p>Your device runs V1. You release V2, making a new version available, and tell the device to install it. Then you find a bug and send a rollback, an instruction to return to V1. Both messages arrive. Which version is running?</p>
+<div class="actions"><a class="primary" href="workbench/?example=rollback">Try Rollback in the browser <span aria-hidden="true">↗</span></a><a href="docs/models/rollback/">Read the Rollback walkthrough</a></div>
 <p class="detail">The Rust checker runs locally in your browser through WebAssembly. Models and artifacts stay on your machine.</p></section>
-<section class="workflow"><h2>Make a design question executable.</h2><div><p>Generate a dependency graph, check the guarded policy, then compare an unsafe alternative on that exact configuration. Save the witness and replay each named step.</p><a href="docs/tutorial/">Walk through service startup →</a></div></section>
+<section class="workflow"><h2>See the failure. Then try a fix.</h2><div><p>The rollback arrives first. A delayed upgrade puts the device back on V2. Replay that failure, then use the CLI to see where ordered delivery blocks it and what the separate check establishes.</p><a href="docs/how-to/#rollback-policy-contrast">Compare the delivery policies</a></div></section>
 <section><h2>Start with a concrete problem.</h2><ul class="examples">{examples}</ul></section>
 <section class="bounds"><h2>Understand what a result establishes.</h2><p>An exhausted check covers the chosen finite model and assumptions. A cutoff leaves the question unresolved. The documentation keeps scope, fairness, representative coverage, and known limits visible.</p><a href="docs/reference/">Read the capability reference →</a></section></main>
 <footer><span>Model Workbench · source {escape(revision[:12])}</span><a href="docs/performance/">Performance and profiling</a><a href="LICENSE">License</a><a href="workbench/THIRD-PARTY-NOTICES.txt">Editor notices</a><a href="workbench/notices/rust.txt">Rust dependency notices</a><a href="workbench/notices/rust-stdlib.html">Rust standard-library notices</a><a href="workbench/notices/two-phase-commit/README.txt">Two-phase commit notices</a><a href="notices/documentation/README.txt">Documentation notices</a></footer></body></html>"""
