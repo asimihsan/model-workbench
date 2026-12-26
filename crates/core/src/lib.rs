@@ -16,9 +16,9 @@ pub use search::{
     GraphReuseStats, GroundedFairnessRule, InstanceReport, InstanceStats, Lasso, LassoAssessment,
     LassoStart, Model, Query, ReplayDisablingEdges, ReplayError, ReplayFailure, ReplayFairness,
     ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard, Report, Response, ResponseCoverage,
-    State, StaticReport, StaticTemplate, StaticVerdict, Stats, Step, Successors, Template,
-    TemporalCoverage, TemporalCutoffPhase, TemporalGraphSession, TemporalQuery, TemporalReport,
-    TemporalStep, TemporalVerdict, Verdict, Witness,
+    State, StaticReport, StaticTemplate, StaticVerdict, StaticVisit, Stats, Step, Successors,
+    Template, TemporalCoverage, TemporalCutoffPhase, TemporalGraphSession, TemporalQuery,
+    TemporalReport, TemporalStep, TemporalVerdict, Verdict, Witness,
 };
 pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};

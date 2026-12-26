@@ -20,6 +20,7 @@ use generation::{GenerationPlan, generation_widths};
 mod memo;
 mod pruning;
 mod structural;
+pub use structural::StaticVisit;
 
 use memo::FactMemo;
 use pruning::FactPlan;

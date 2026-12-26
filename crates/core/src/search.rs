@@ -23,7 +23,7 @@ pub struct ActionActivity {
 
 pub use instance::{
     CheckedStaticTemplate, GenerationMode, InstanceReport, InstanceStats, StaticReport,
-    StaticTemplate, StaticVerdict,
+    StaticTemplate, StaticVerdict, StaticVisit,
 };
 pub use order::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 use progress::ProgressObserver;

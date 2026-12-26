@@ -3,9 +3,17 @@
 use std::ops::ControlFlow;
 
 use crate::expression::dependencies::projections;
-use crate::{Diagnostic, Expr, Meter, Value};
+use crate::{Diagnostic, DomainError, Expr, Meter, Value};
 
 use super::{CheckedStaticTemplate, InstanceStats, StaticReport, StaticVerdict};
+
+/// Result and charged work for a streamed structural match query.
+#[derive(Debug)]
+pub struct StaticVisit<B> {
+    pub outcome: Result<ControlFlow<B>, Diagnostic>,
+    pub axis_error: Option<(usize, DomainError)>,
+    pub instances: InstanceStats,
+}
 
 impl CheckedStaticTemplate {
     pub fn run(&self, query: &Expr, meter: &Meter) -> StaticReport {
@@ -24,6 +32,56 @@ impl CheckedStaticTemplate {
         self.run_with(query, None, true, meter)
     }
 
+    /// Visit matching assignments in the configured generation order. A break
+    /// stops search at that assignment. Exhaustion is only reported on continue.
+    pub fn visit_matching<B>(
+        &self,
+        query: &Expr,
+        meter: &Meter,
+        mut matched: impl FnMut(&[Value]) -> Result<ControlFlow<B>, Diagnostic>,
+    ) -> StaticVisit<B> {
+        let mut instances = InstanceStats::default();
+        let mut axis_error = None;
+        let storage = crate::expression::StorageContext::new(self.storage_mode());
+        let outcome = self
+            .certify_search(query, false, meter, &mut axis_error)
+            .and_then(|()| {
+                self.visit(None, meter, &mut instances, &storage, |constants, _| {
+                    if query.predicate(&mut self.context(constants, meter, &storage))? {
+                        matched(constants)
+                    } else {
+                        Ok(ControlFlow::Continue(()))
+                    }
+                })
+            });
+        instances.structural_work = meter.work();
+        StaticVisit {
+            outcome,
+            axis_error,
+            instances,
+        }
+    }
+
+    fn certify_search(
+        &self,
+        query: &Expr,
+        pinned: bool,
+        meter: &Meter,
+        axis_error: &mut Option<(usize, DomainError)>,
+    ) -> Result<(), Diagnostic> {
+        self.check_query_metered(query, Some(meter))?;
+        if !pinned {
+            if let Err((constant, error)) = self.widths {
+                *axis_error = Some((constant, error));
+                return Err(error.into());
+            }
+            if let Some(rows) = &self.rows {
+                rows.certify_query(query, meter)?;
+            }
+        }
+        Ok(())
+    }
+
     fn run_with(
         &self,
         query: &Expr,
@@ -35,25 +93,7 @@ impl CheckedStaticTemplate {
         let mut instances = InstanceStats::default();
         let mut projected_axes = 0;
         let mut axis_error = None;
-        let verdict = match self
-            .check_query_metered(query, Some(meter))
-            .and_then(|()| {
-                if pinned.is_none()
-                    && let Err((constant, error)) = self.widths
-                {
-                    axis_error = Some((constant, error));
-                    return Err(error.into());
-                }
-                Ok(())
-            })
-            .and_then(|()| {
-                if pinned.is_none()
-                    && let Some(rows) = &self.rows
-                {
-                    rows.certify_query(query, meter)?;
-                }
-                Ok(())
-            }) {
+        let verdict = match self.certify_search(query, pinned.is_some(), meter, &mut axis_error) {
             Err(Diagnostic::WorkLimit) => StaticVerdict::Cutoff,
             Err(error) => StaticVerdict::Invalid(error),
             Ok(()) => {
