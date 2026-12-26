@@ -1,10 +1,11 @@
 """Check typed finite lowering with independent routing and pinned Z3 oracles."""
 
+import argparse
 import hashlib
 import itertools
 import json
+import shutil
 import subprocess
-import sys
 import tempfile
 from importlib import import_module
 from pathlib import Path
@@ -12,6 +13,7 @@ from pathlib import Path
 z3 = import_module("z3")
 
 Z3_VERSION = "4.15.4"
+ALLOY_VERSION = "6.2.0"
 PAIRS = tuple(itertools.product(range(2), repeat=2))
 
 
@@ -113,23 +115,79 @@ def check(probe, path, fact, allowed):
         raise ValueError(f"Owned check disagreed with exhaustive routing for {fact}: {result}")
     if matching and invoke(probe, path, "verify", json.dumps(result["assignment"])).returncode:
         raise ValueError("The owned solution did not verify against the typed routing model")
+    return bool(admissible), bool(matching)
 
 
-def main(probe):
+def check_alloy(directory, cases):
+    jar = shutil.which("alloy.jar")
+    if jar is None:
+        raise ValueError("The pinned Alloy JAR is required")
+    command = ["java", "-jar", jar]
+    version = subprocess.check_output([*command, "version"], text=True, timeout=30).strip()
+    if version != ALLOY_VERSION:
+        raise ValueError(f"Expected Alloy {ALLOY_VERSION}, got {version}")
+    source = directory / "routing.als"
+    definitions = [
+        "sig Request {}",
+        "sig Worker {}",
+        "one sig Network { routes: Request -> Worker }",
+        "pred allRouted { all r: Request | some r.(Network.routes) }",
+    ]
+    expected = {}
+    for name, expression, (admissible, matching) in cases:
+        for suffix, predicate, satisfiable in (
+            ("Facts", expression, admissible),
+            ("Target", f"({expression}) and allRouted", matching),
+        ):
+            label = name + suffix
+            definitions.append(
+                f"{label}: run {{ {predicate} }} for exactly 2 Request, exactly 2 Worker"
+            )
+            expected[label] = satisfiable
+    source.write_text("\n".join(definitions) + "\n", encoding="ascii")
+    output = directory / "alloy"
+    subprocess.run(
+        [*command, "exec", "-c", "*", "-t", "json", "-o", output, source],
+        check=True,
+        timeout=60,
+    )
+    receipt = json.loads((output / "receipt.json").read_text(encoding="utf-8"))
+    verdicts = {
+        name: bool(command.get("solution")) for name, command in receipt["commands"].items()
+    }
+    if verdicts != expected:
+        raise ValueError(f"Alloy disagreed with exhaustive routing: {verdicts} != {expected}")
+
+
+def main(probe, alloy=False):
     if z3.get_version_string() != Z3_VERSION:
         raise ValueError(f"Expected pinned Z3 {Z3_VERSION}, got {z3.get_version_string()}")
     with tempfile.TemporaryDirectory() as directory:
-        path = Path(directory) / "routing.model"
-        check(probe, path, "true", lambda routes: True)
-        check(
-            probe,
-            path,
-            "all r in Request: all w in Worker: not ((r,w) in routes)",
-            lambda routes: not routes,
-        )
-        check(probe, path, "false", lambda routes: False)
-    print(f"Z3 {Z3_VERSION} and the owned solver agreed with exhaustive routing")
+        directory = Path(directory)
+        path = directory / "routing.model"
+        cases = [
+            ("Any", "some Request", "true", lambda routes: True),
+            (
+                "Empty",
+                "no Network.routes",
+                "all r in Request: all w in Worker: not ((r,w) in routes)",
+                lambda routes: not routes,
+            ),
+            ("Impossible", "no Request", "false", lambda routes: False),
+        ]
+        expected = [
+            (name, expression, check(probe, path, fact, allowed))
+            for name, expression, fact, allowed in cases
+        ]
+        if alloy:
+            check_alloy(directory, expected)
+    tools = f"Z3 {Z3_VERSION}" + (f", Alloy {ALLOY_VERSION}," if alloy else "")
+    print(f"{tools} and the owned solver agreed with exhaustive routing")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(strict=True))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("probe", type=Path)
+    parser.add_argument("--alloy", action="store_true")
+    args = parser.parse_args()
+    main(args.probe.resolve(strict=True), args.alloy)
