@@ -15,6 +15,11 @@ use self::circuit::{Circuit, Limits};
 use self::domain::{CandidateBudget, Choice, input, unsupported};
 use self::lower::Lowerer;
 
+/// Maximum clauses accepted by the comparable DIMACS probe.
+pub const CLAUSE_LIMIT: usize = 65_536;
+/// Maximum literal occurrences accepted by the comparable DIMACS probe.
+pub const LITERAL_LIMIT: usize = 262_144;
+
 /// A clause formula whose base constraints represent admissible configurations.
 /// Assert the signed target literal as an additional unit to search for a match.
 pub struct StructuralFormula {
@@ -112,8 +117,8 @@ pub fn compile(
     };
     let mut circuit = Circuit::new(Limits {
         variables: 16_384,
-        clauses: 65_536,
-        literal_occurrences: 262_144,
+        clauses: CLAUSE_LIMIT,
+        literal_occurrences: LITERAL_LIMIT,
         clause_width: 256,
     })?;
     let (declarations, facts) = model.structural_inputs();

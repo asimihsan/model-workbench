@@ -6,6 +6,15 @@ use std::path::Path;
 
 use model_workbench::{Outcome, SOURCE_BYTE_LIMIT, prepare, satisfiability};
 
+fn target_fits(
+    clauses: usize,
+    occurrences: usize,
+    clause_limit: usize,
+    literal_limit: usize,
+) -> bool {
+    clauses < clause_limit && occurrences < literal_limit
+}
+
 fn export(
     source: &str,
     scenario: &str,
@@ -14,6 +23,16 @@ fn export(
     mut output: impl Write,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let formula = satisfiability::compile(&prepare(source)?, scenario, property)?;
+    if require_target
+        && !target_fits(
+            formula.clauses.len(),
+            formula.literal_occurrences,
+            satisfiability::CLAUSE_LIMIT,
+            satisfiability::LITERAL_LIMIT,
+        )
+    {
+        return Err("target unit would exceed the DIMACS clause or occurrence limit".into());
+    }
     writeln!(
         output,
         "p cnf {} {}",
@@ -80,7 +99,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::export;
+    use super::{export, target_fits};
 
     #[test]
     fn target_export_adds_exactly_one_unit_clause() {
@@ -96,5 +115,12 @@ mod tests {
         export(source, "S", "P", true, &mut target).unwrap();
         assert_eq!(facts, b"p cnf 2 1\n1 0\n");
         assert_eq!(target, b"p cnf 2 2\n1 0\n2 0\n");
+    }
+
+    #[test]
+    fn preflight_reserves_one_clause_and_one_occurrence() {
+        assert!(target_fits(3, 7, 4, 8));
+        assert!(!target_fits(4, 7, 4, 8));
+        assert!(!target_fits(3, 8, 4, 8));
     }
 }
