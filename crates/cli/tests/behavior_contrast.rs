@@ -320,3 +320,44 @@ fn observing_the_rollback_path_reports_only_the_aligned_prefix() {
         assert_eq!(row["last_state_differs"], false);
     }
 }
+
+#[test]
+fn observation_requests_without_aligned_states_keep_only_the_requested_names() {
+    let run = |baseline, alternative, options: &[&str], status| {
+        contrast(
+            ROLLBACK,
+            "ConvergedWhenQuiescent",
+            baseline,
+            alternative,
+            options,
+            status,
+        )
+    };
+    let no_failure = run("fifo", "reorderable", &["--observe", "pending"], 0);
+    assert_eq!(
+        no_failure["assessment"]["disposition"],
+        "no_baseline_violation"
+    );
+    assert_eq!(
+        no_failure["request"]["observables"],
+        serde_json::json!(["pending"])
+    );
+    assert!(no_failure["assessment"].get("observations").is_none());
+
+    let zero_budget = run(
+        "reorderable",
+        "fifo",
+        &["--observe", "pending", "--work-limit", "0"],
+        3,
+    );
+    assert_eq!(zero_budget["assessment"]["status"], "unstarted");
+    assert_eq!(
+        zero_budget["request"]["observables"],
+        serde_json::json!(["pending"])
+    );
+    assert!(zero_budget["assessment"].get("observations").is_none());
+
+    let default = run("reorderable", "fifo", &[], 0);
+    assert!(default["request"].get("observables").is_none());
+    assert!(default["assessment"].get("observations").is_none());
+}
