@@ -22,6 +22,9 @@ pub use search::{
 };
 pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
+pub use search::{
+    LassoSchedule, TemporalCall, TemporalScheduleObservations, TemporalScheduleReport,
+};
 pub use search::{PinnedInvariant, ScheduleFailure, ScheduleOutcome, ScheduleReport};
 pub use value::{MapRef, MapValue, SetRef, SetValue, ValueKind, ValueRef};
 

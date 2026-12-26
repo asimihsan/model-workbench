@@ -24,9 +24,10 @@ pub use progress::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, I
 pub use replay::{ReplayError, ReplayFailure};
 pub use temporal::{
     AssessedFairnessRule, Fairness, FairnessKind, GraphReuseStats, GroundedFairnessRule, Lasso,
-    LassoAssessment, LassoStart, ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition,
-    ReplayFairnessRule, ReplayGuard, Response, ResponseCoverage, TemporalCoverage,
-    TemporalCutoffPhase, TemporalGraphSession, TemporalQuery, TemporalReport, TemporalStep,
+    LassoAssessment, LassoSchedule, LassoStart, ReplayDisablingEdges, ReplayFairness,
+    ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard, Response, ResponseCoverage,
+    TemporalCall, TemporalCoverage, TemporalCutoffPhase, TemporalGraphSession, TemporalQuery,
+    TemporalReport, TemporalScheduleObservations, TemporalScheduleReport, TemporalStep,
     TemporalVerdict,
 };
 

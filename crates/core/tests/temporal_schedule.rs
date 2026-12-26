@@ -1,0 +1,254 @@
+use std::convert::Infallible;
+
+use model_workbench_core::{
+    Action, CheckedTemplate, Expr, Fairness, FairnessKind, GroundedUpdate, LassoSchedule,
+    LassoStart, Meter, Read, ReplayError, Response, ScheduleFailure, ScheduleOutcome, Sort, State,
+    Step, Template, TemporalCall, TemporalQuery, TemporalStep, Value,
+};
+
+fn lit(value: bool) -> Expr {
+    Expr::Literal(Sort::Bool, Value::Bool(value))
+}
+
+fn not(expression: Expr) -> Expr {
+    Expr::Not(Box::new(expression))
+}
+
+fn current() -> Expr {
+    Expr::Read(Read::Current(0))
+}
+
+fn policy() -> Expr {
+    Expr::Read(Read::Constant(0))
+}
+
+fn model() -> CheckedTemplate {
+    Template {
+        constants: vec![(Sort::Bool, None)],
+        facts: vec![],
+        variables: vec![Sort::Bool],
+        init: not(current()),
+        actions: vec![
+            Action {
+                name: "flip".into(),
+                parameters: vec![],
+                step: Step::Update {
+                    guard: lit(true),
+                    writes: vec![(
+                        0,
+                        Expr::If(
+                            Box::new(policy()),
+                            Box::new(not(current())),
+                            Box::new(current()),
+                        ),
+                    )],
+                },
+            },
+            Action {
+                name: "advance".into(),
+                parameters: vec![],
+                step: Step::Update {
+                    guard: Expr::And(vec![policy(), not(current())]),
+                    writes: vec![(0, lit(true))],
+                },
+            },
+        ],
+    }
+    .check()
+    .unwrap()
+}
+
+fn query(trigger: Expr, response: Expr) -> TemporalQuery {
+    TemporalQuery {
+        responses: vec![Response {
+            binders: vec![],
+            trigger,
+            response,
+        }],
+        fairness: vec![Fairness {
+            kind: FairnessKind::Weak,
+            binders: vec![],
+            action: 1,
+            arguments: vec![],
+        }],
+    }
+}
+
+fn start(initial: &State, calls: usize) -> LassoSchedule<'_> {
+    LassoSchedule {
+        start: LassoStart {
+            initial,
+            trigger: 0,
+            loop_start: 0,
+            response: 0,
+            bindings: &[],
+        },
+        calls,
+    }
+}
+
+fn named(action: usize) -> TemporalCall {
+    TemporalCall::Named(GroundedUpdate {
+        action,
+        bindings: vec![],
+    })
+}
+
+#[test]
+fn a_closed_loop_reports_changed_obligations_and_enabledness_independently() {
+    let model = model();
+    let query = query(not(policy()), policy());
+    let initial = vec![Value::Bool(false)];
+    let schedule = start(&initial, 1);
+    for enabled in [false, true] {
+        let report = model.project_pinned_lasso(
+            &query,
+            &[Value::Bool(enabled)],
+            schedule,
+            |_| Ok::<_, Infallible>(TemporalCall::Stutter),
+            &Meter::new(None),
+            |_, _| Ok(()),
+        );
+        assert_eq!(report.result, Ok(()));
+        let observations = report.observations;
+        assert_eq!(observations.path, Some(ScheduleOutcome::Completed));
+        assert_eq!(observations.loop_closed, Some(true));
+        assert_eq!(observations.trigger, Some(!enabled));
+        assert_eq!(observations.first_response, enabled.then_some(0));
+        let fairness = observations.fairness.unwrap();
+        assert_eq!(fairness.loop_positions, 1);
+        assert_eq!(fairness.rules[0].enabled_count, usize::from(enabled));
+        assert_eq!(fairness.rules[0].rejects, enabled);
+        assert_eq!(fairness.rules[0].satisfied_count, 0);
+    }
+    assert!(
+        model
+            .validate_pinned_lasso(
+                &query,
+                &[Value::Bool(false)],
+                schedule.start,
+                [Ok::<_, Infallible>(TemporalStep::Stutter(initial.clone()))],
+                &Meter::new(None),
+            )
+            .is_ok()
+    );
+}
+
+#[test]
+fn named_noop_can_open_the_loop_under_changed_policy() {
+    let model = model();
+    let initial = vec![Value::Bool(false)];
+    let mut observed = Vec::new();
+    let report = model.project_pinned_lasso(
+        &query(lit(true), current()),
+        &[Value::Bool(true)],
+        start(&initial, 1),
+        |_| Ok::<_, Infallible>(named(0)),
+        &Meter::new(None),
+        |index, state| {
+            observed.push((index, state.clone()));
+            Ok(())
+        },
+    );
+    assert_eq!(report.result, Ok(()));
+    assert_eq!(observed, [(0, initial), (1, vec![Value::Bool(true)])]);
+    assert_eq!(report.observations.loop_closed, Some(false));
+    assert_eq!(report.observations.first_response, Some(1));
+    assert!(report.observations.fairness.is_none());
+}
+
+#[test]
+fn a_block_stops_before_suffix_or_fairness_and_preserves_trigger() {
+    let model = model();
+    let initial = vec![Value::Bool(false)];
+    let report = model.project_pinned_lasso(
+        &query(lit(true), current()),
+        &[Value::Bool(false)],
+        start(&initial, 2),
+        |index| {
+            assert_eq!(index, 0);
+            Ok::<_, Infallible>(named(1))
+        },
+        &Meter::new(None),
+        |index, _| {
+            assert_eq!(index, 0);
+            Ok(())
+        },
+    );
+    assert_eq!(report.result, Ok(()));
+    assert_eq!(
+        report.observations.path,
+        Some(ScheduleOutcome::Blocked { call: 1 })
+    );
+    assert_eq!(report.observations.trigger, Some(true));
+    assert_eq!(report.observations.loop_closed, None);
+    assert!(report.observations.fairness.is_none());
+}
+
+#[test]
+fn fairness_counts_state_pairs_even_when_another_action_labels_the_call() {
+    let model = model();
+    let initial = vec![Value::Bool(false)];
+    let report = model.project_pinned_lasso(
+        &query(lit(true), lit(false)),
+        &[Value::Bool(true)],
+        start(&initial, 2),
+        |_| Ok::<_, Infallible>(named(0)),
+        &Meter::new(None),
+        |_, _| Ok(()),
+    );
+    assert_eq!(report.result, Ok(()));
+    let fairness = report.observations.fairness.unwrap();
+    let row = &fairness.rules[0];
+    assert_eq!(
+        (
+            row.enabled_count,
+            row.satisfied_count,
+            row.first_satisfied,
+            row.rejects
+        ),
+        (1, 1, Some(0), false)
+    );
+}
+
+#[test]
+fn cutoff_keeps_the_closed_path_while_fairness_is_incomplete() {
+    let model = model();
+    let initial = vec![Value::Bool(false)];
+    let query = query(lit(true), current());
+    let execute = |meter| {
+        model.project_pinned_lasso(
+            &query,
+            &[Value::Bool(true)],
+            start(&initial, 1),
+            |_| Ok::<_, Infallible>(TemporalCall::Stutter),
+            meter,
+            |_, _| Ok(()),
+        )
+    };
+    let meter = Meter::new(None);
+    let complete = execute(&meter);
+    assert_eq!(complete.result, Ok(()));
+    let mut interrupted_closed_loop = false;
+    for limit in 0..=meter.work() + 1 {
+        let bounded = Meter::new(Some(limit));
+        let partial = execute(&bounded);
+        assert!(bounded.work() <= limit);
+        if limit < meter.work() {
+            assert_eq!(
+                partial.result,
+                Err(ScheduleFailure::Validation(ReplayError::Cutoff))
+            );
+            assert!(partial.observations.fairness.is_none());
+            if partial.observations.loop_closed == Some(true) {
+                interrupted_closed_loop = true;
+                assert_eq!(partial.observations.path, Some(ScheduleOutcome::Completed));
+                assert_eq!(partial.observations.completed, 1);
+                assert_eq!(partial.observations.trigger, Some(true));
+            }
+        } else {
+            assert_eq!(partial, complete);
+        }
+    }
+    assert!(interrupted_closed_loop);
+}

@@ -13,7 +13,9 @@ mod witness;
 
 pub use assessment::{AssessedFairnessRule, LassoAssessment};
 pub use replay::{
-    ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard,
+    LassoSchedule, ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition,
+    ReplayFairnessRule, ReplayGuard, TemporalCall, TemporalScheduleObservations,
+    TemporalScheduleReport,
 };
 
 use std::{ops::ControlFlow, rc::Rc};

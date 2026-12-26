@@ -1,3 +1,9 @@
+mod projection;
+
+pub use projection::{
+    LassoSchedule, TemporalCall, TemporalScheduleObservations, TemporalScheduleReport,
+};
+
 use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
@@ -425,13 +431,9 @@ impl Bound<'_> {
                 assessment.loop_positions = ordinal - start.loop_start + 1;
             }
             if ordinal >= start.loop_start && !observations.is_empty() {
-                if !loop_cache.contains_key(source) {
-                    let successors = self
-                        .loop_successors(source, &lookup, meter)
-                        .map_err(ReplayError::from)?;
-                    loop_cache.insert(source.clone(), successors);
-                }
-                let successors = loop_cache.get_mut(source).expect("cached successors");
+                let successors = self
+                    .cached_loop_successors(&mut loop_cache, source, &lookup, meter)
+                    .map_err(ReplayError::from)?;
                 let mut occurred = successors.occurrences.get_mut(destination(step.borrow()));
                 if assessment.is_some() {
                     samples.remember(&mut successors.sample_index, occurred.as_deref_mut());
@@ -501,6 +503,20 @@ impl Bound<'_> {
             Vec::new()
         };
         Ok((explanation, disabling))
+    }
+
+    fn cached_loop_successors<'a>(
+        &self,
+        cache: &'a mut BTreeMap<State, LoopSuccessors>,
+        source: &State,
+        lookup: &FairLookup,
+        meter: &Meter,
+    ) -> Result<&'a mut LoopSuccessors, Diagnostic> {
+        if !cache.contains_key(source) {
+            let successors = self.loop_successors(source, lookup, meter)?;
+            cache.insert(source.clone(), successors);
+        }
+        Ok(cache.get_mut(source).expect("cached successors"))
     }
 
     fn loop_successors(

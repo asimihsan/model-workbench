@@ -183,7 +183,7 @@ impl PinnedInvariant<'_> {
 }
 
 impl Bound<'_> {
-    fn project_update<E>(
+    pub(super) fn project_update<E>(
         &self,
         source: &State,
         call: GroundedUpdate,
