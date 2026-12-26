@@ -138,7 +138,11 @@ impl Lowerer<'_, '_> {
                 Ok((E::Record(values), Ty::Tuple(types)))
             }
             (_, _, Some([binder, _, domain, _, condition])) => {
-                let (set, ty) = self.lower(domain, expected, cx)?;
+                let (set, ty) = if let Some(item) = self.type_domain(domain, cx) {
+                    self.whole_domain_set(domain, item)?
+                } else {
+                    self.lower(domain, expected, cx)?
+                };
                 let Ty::Set(item) = &ty else {
                     return Err(input(domain, "filter requires a set domain"));
                 };
@@ -151,6 +155,39 @@ impl Lowerer<'_, '_> {
             }
             _ => Err(input(node, "unsupported literal syntax")),
         }
+    }
+
+    fn whole_domain_set(&mut self, source: Node<'_>, item: Ty) -> Result<Typed, Diagnostic> {
+        let count = match &item {
+            Ty::Atom(name) => self.atoms[name].len(),
+            Ty::Bool => 2,
+            _ => unreachable!("named filter domains are atoms or Bool"),
+        };
+        self.work_left = self
+            .work_left
+            .checked_sub(count)
+            .ok_or_else(|| Diagnostic {
+                kind: DiagnosticKind::Cutoff,
+                message: "set filter domain exceeds the expression elaboration limit".into(),
+                span: source.span(),
+            })?;
+        let values = match &item {
+            Ty::Atom(name) => {
+                let name: Arc<str> = Arc::from(name.as_str());
+                (0..count)
+                    .map(|index| core::Value::Atom(Arc::clone(&name), index))
+                    .collect()
+            }
+            Ty::Bool => [core::Value::Bool(false), core::Value::Bool(true)]
+                .into_iter()
+                .collect(),
+            _ => unreachable!("named filter domains are atoms or Bool"),
+        };
+        let ty = Ty::Set(Box::new(item));
+        Ok((
+            core::Expr::Literal(ty.sort(self.atoms), core::Value::Set(values)),
+            ty,
+        ))
     }
 
     pub(super) fn atom_value(

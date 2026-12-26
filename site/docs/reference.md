@@ -1,4 +1,4 @@
-# Language and interfaces
+# Language and interfaces A set filter can use a set, a signature, an enum or `Bool` as its domain. For example, `{ c in Channel | eligible(c) }` evaluates eligibility for each channel in scope.
 
 The model language supports signatures, enums (including variants with payloads, `enum Cursor { NoCursor, At(Pos) }`), records, sets, total maps, relations, bounded sequences, typed functions, facts, predicates, guarded assignments, and explicit two-state relations. `acyclic` and combined-row `allDistinct` are reusable structural constraints. For a set, `exactlyOne` requires one element and `atMostOne` permits zero or one.
 
