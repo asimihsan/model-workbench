@@ -58,6 +58,9 @@ pub use fairness_minimality::{
 pub use fairness_relaxation::{
     DerivedFairnessModel, FairnessRelaxation, derive_fairness_relaxation,
 };
+pub use quality::pending::{
+    PendingCoverageJudgement, PendingCoverageReason, judge_pending_coverage,
+};
 pub use quality::{
     QUALITY_EVENT_LIMIT, QualityEvent, QualityFinding, QualityProbe, QualityReport, QualityWitness,
     inspect_quality,

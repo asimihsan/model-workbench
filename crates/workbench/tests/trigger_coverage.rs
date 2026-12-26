@@ -1,7 +1,10 @@
+use std::num::NonZeroU64;
+
 use model_workbench::{
-    Binding, CheckOptions, CheckReport, DiagnosticKind, Instance, Outcome, ResponseCoverage,
-    TriggerCoverage, Value, check_instance_with_options, check_with_options,
-    check_with_trigger_coverage, encode_trace, prepare, replay,
+    Binding, CheckOptions, CheckReport, DiagnosticKind, Instance, Judgement, Outcome,
+    PendingCoverageReason, ResponseCoverage, TriggerCoverage, Value, check_instance_with_options,
+    check_with_options, check_with_trigger_coverage, encode_trace, judge_pending_coverage, prepare,
+    replay,
 };
 use proptest::prelude::*;
 
@@ -69,6 +72,18 @@ proptest! {
             None => check_with_options(&document, scenario, "Progress", &options),
         }.unwrap();
         let observed = check_with_trigger_coverage(&document, scenario, "Progress", instance.as_ref(), &options);
+        let judgement = judge_pending_coverage(&observed, NonZeroU64::MIN).unwrap();
+        let expected_judgement = match expected.outcome {
+            Outcome::Cutoff => (Judgement::Unresolved, Some(PendingCoverageReason::Cutoff)),
+            Outcome::Violation => (Judgement::Unmet, Some(PendingCoverageReason::Violation)),
+            Outcome::Holds if pinned && !enabled => (
+                Judgement::Unmet,
+                Some(PendingCoverageReason::BindingCoverageMismatch),
+            ),
+            Outcome::Holds => (Judgement::Met, None),
+            _ => unreachable!("expected a temporal result"),
+        };
+        prop_assert_eq!((judgement.judgement, judgement.reason), expected_judgement);
         let actual = observed.result.unwrap();
         same_report(&actual, &expected);
         prop_assert_eq!(observed.work, expected.stats.work);
@@ -164,6 +179,12 @@ fn evaluation_error_retains_a_completed_trigger_scan() {
     .unwrap();
     let observed =
         check_with_trigger_coverage(&document, "Default", "Progress", None, &Default::default());
+    let judgement = judge_pending_coverage(&observed, NonZeroU64::MIN).unwrap();
+    assert_eq!(judgement.judgement, Judgement::Unresolved);
+    assert_eq!(
+        judgement.reason,
+        Some(PendingCoverageReason::CheckDiagnostic)
+    );
     assert_eq!(
         observed.result.unwrap_err().kind,
         DiagnosticKind::Evaluation
@@ -179,5 +200,77 @@ fn evaluation_error_retains_a_completed_trigger_scan() {
             pending_seeds: 1,
             ..Default::default()
         }]
+    );
+}
+
+#[test]
+fn pending_expectation_requires_one_exact_instance_and_response() {
+    let source = MODEL.replace(
+        "  check Progress in Free",
+        "  scenario FreeFair extends Free { assume weak_fair(deliver()) }
+  check Progress in FreeFair
+  check Progress in Free",
+    );
+    let document = prepare(&source).unwrap();
+    let run = |instance: Option<&Instance>| {
+        check_with_trigger_coverage(
+            &document,
+            "FreeFair",
+            "Progress",
+            instance,
+            &CheckOptions::default(),
+        )
+    };
+    let both = run(None);
+    assert_eq!(both.result.as_ref().unwrap().outcome, Outcome::Holds);
+    assert_eq!(
+        judge_pending_coverage(&both, NonZeroU64::MIN)
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::Input
+    );
+
+    let mut enabled = run(Some(&pin(true)));
+    assert_eq!(
+        judge_pending_coverage(&enabled, NonZeroU64::MIN)
+            .unwrap()
+            .judgement,
+        Judgement::Met
+    );
+    let TriggerCoverage::Observed { scans, .. } = &mut enabled.trigger_coverage else {
+        panic!("expected trigger coverage");
+    };
+    scans.responses.push(ResponseCoverage::default());
+    assert_eq!(
+        judge_pending_coverage(&enabled, NonZeroU64::MIN)
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::Input
+    );
+}
+
+#[test]
+fn empty_binding_domain_is_a_completed_unmet_expectation() {
+    let document = prepare(
+        r"
+        model BindingCoverage {
+            sig Client
+            var ready: Bool
+            init { ready }
+            temporal Empty = all c in Client: always(true implies eventually(ready))
+            scenario Zero { scope Client = exactly 0 }
+            check Empty in Zero
+        }
+        ",
+    )
+    .unwrap();
+    let observed =
+        check_with_trigger_coverage(&document, "Zero", "Empty", None, &CheckOptions::default());
+    assert_eq!(observed.result.as_ref().unwrap().outcome, Outcome::Holds);
+    let judge = judge_pending_coverage(&observed, NonZeroU64::MIN).unwrap();
+    assert_eq!(judge.judgement, Judgement::Unmet);
+    assert_eq!(
+        judge.reason,
+        Some(PendingCoverageReason::BindingCoverageMismatch)
     );
 }

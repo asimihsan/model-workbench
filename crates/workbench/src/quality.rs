@@ -15,6 +15,8 @@ use crate::{
     trace::{bad_trace, decode_call, decode_call_parts},
 };
 
+pub(crate) mod pending;
+
 pub const QUALITY_EVENT_LIMIT: usize = 64;
 
 pub enum QualityProbe<'a> {
