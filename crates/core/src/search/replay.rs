@@ -225,6 +225,15 @@ impl Bound<'_> {
         initial: &State,
         meter: &Meter,
     ) -> Result<(), ReplayError> {
+        self.check_replay_instance(query, meter)?;
+        self.validate_initial(initial, meter)
+    }
+
+    pub(super) fn check_replay_instance(
+        &self,
+        query: &Query,
+        meter: &Meter,
+    ) -> Result<(), ReplayError> {
         self.template
             .check_query_metered(query, Some(meter))
             .map_err(|error| {
@@ -237,7 +246,7 @@ impl Bound<'_> {
         if !self.admissible_instance(meter)? {
             return Err(ReplayError::NoInstance);
         }
-        self.validate_initial(initial, meter)
+        Ok(())
     }
 
     pub(super) fn validate_initial(
@@ -245,6 +254,18 @@ impl Bound<'_> {
         initial: &State,
         meter: &Meter,
     ) -> Result<(), ReplayError> {
+        if self.admits_replay_initial(initial, meter)? {
+            Ok(())
+        } else {
+            Err(ReplayError::BadInitial)
+        }
+    }
+
+    pub(super) fn admits_replay_initial(
+        &self,
+        initial: &State,
+        meter: &Meter,
+    ) -> Result<bool, ReplayError> {
         meter.charge()?;
         if self.template.widths.contains(&0)
             || matches!(
@@ -254,12 +275,10 @@ impl Bound<'_> {
         {
             return Err(ReplayError::NoInitialState);
         }
-        if !typed(&self.template.variables, initial, Some(meter))?
-            || !self.initial_predicate(initial, meter)?
-        {
+        if !typed(&self.template.variables, initial, Some(meter))? {
             return Err(ReplayError::BadInitial);
         }
-        Ok(())
+        Ok(self.initial_predicate(initial, meter)?)
     }
 
     fn initial_predicate(&self, state: &State, meter: &Meter) -> Result<bool, Diagnostic> {

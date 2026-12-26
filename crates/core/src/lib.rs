@@ -22,6 +22,7 @@ pub use search::{
 };
 pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
+pub use search::{ScheduleFailure, ScheduleOutcome, ScheduleReport};
 pub use value::{MapRef, MapValue, SetRef, SetValue, ValueKind, ValueRef};
 
 /// Physical collection storage policy, independent of search algorithms.
