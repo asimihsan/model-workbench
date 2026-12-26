@@ -1,5 +1,6 @@
 mod calls;
 mod literals;
+mod membership;
 mod variants;
 
 use std::collections::BTreeMap;
@@ -315,27 +316,7 @@ impl<'a, 'source> Lowerer<'a, 'source> {
                 }
                 Ok((E::Union(Box::new(left), Box::new(right)), ty))
             }
-            "in" => {
-                let (collection, ty) = match self.lower(b, None, cx) {
-                    Ok(typed) => typed,
-                    Err(first) if first.kind != DiagnosticKind::Cutoff => match self
-                        .lower(a, None, cx)
-                    {
-                        Ok((_, item)) => self.lower(b, Some(&Ty::Set(Box::new(item))), cx)?,
-                        Err(second) if second.kind == DiagnosticKind::Cutoff => return Err(second),
-                        Err(_) => return Err(first),
-                    },
-                    Err(error) => return Err(error),
-                };
-                let (Ty::Set(item) | Ty::Seq(item, _)) = ty else {
-                    return Err(input(b, "membership requires a set or sequence"));
-                };
-                let (element, _) = self.lower(a, Some(&item), cx)?;
-                Ok((
-                    E::Contains(Box::new(collection), Box::new(element)),
-                    Ty::Bool,
-                ))
-            }
+            "in" => self.membership(a, b, cx),
             _ => Err(input(a, format!("unknown operator {op}"))),
         }
     }
