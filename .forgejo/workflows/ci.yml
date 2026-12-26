@@ -78,6 +78,8 @@ jobs:
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           mise run check-rust
           mise exec -- cargo test --locked --offline -p model-workbench --example mutation_matrix
+          mise exec -- cargo test --locked --offline -p model-workbench --example inbox_case
+          mise exec -- cargo run --locked --offline --quiet -p model-workbench --example inbox_case > target/inbox-case.json
           mise run check-wasm
           mise run site:test
           mise exec -- cargo run --locked --quiet -p model-workbench-wasm \
