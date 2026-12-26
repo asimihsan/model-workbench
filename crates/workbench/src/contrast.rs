@@ -1,3 +1,9 @@
+mod batch;
+pub use batch::{
+    BehaviorContrastBatch, BehaviorContrastRow, MAX_CONTRAST_ALTERNATIVES,
+    assess_behavior_contrast_batch,
+};
+
 mod behavior;
 mod fairness;
 

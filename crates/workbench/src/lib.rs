@@ -36,12 +36,14 @@ pub use comparison::{
     compare_fairness_reusing_graph,
 };
 pub use contrast::{
-    BehaviorAssessment, BehaviorBlockedCall, BehaviorDifference, BehaviorLoop, BehaviorObservable,
-    BehaviorObservations, BehaviorPath, BehaviorTruthDifference, BehaviorValueDifference,
-    ContrastAssessment, ContrastFairnessChanges, ContrastMode, ContrastOptions, ContrastOrigin,
-    ContrastReport, ContrastRuleEvidence, ContrastRuleOrigin, ContrastSide, ContrastStage,
-    ContrastStatus, ContrastWork, VerifiedContrastTrace, assess_behavior_contrast,
-    assess_fairness_contrast, assess_fairness_contrast_with_options,
+    BehaviorAssessment, BehaviorBlockedCall, BehaviorContrastBatch, BehaviorContrastRow,
+    BehaviorDifference, BehaviorLoop, BehaviorObservable, BehaviorObservations, BehaviorPath,
+    BehaviorTruthDifference, BehaviorValueDifference, ContrastAssessment, ContrastFairnessChanges,
+    ContrastMode, ContrastOptions, ContrastOrigin, ContrastReport, ContrastRuleEvidence,
+    ContrastRuleOrigin, ContrastSide, ContrastStage, ContrastStatus, ContrastWork,
+    MAX_CONTRAST_ALTERNATIVES, VerifiedContrastTrace, assess_behavior_contrast,
+    assess_behavior_contrast_batch, assess_fairness_contrast,
+    assess_fairness_contrast_with_options,
 };
 pub use core::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
 pub use core::{LassoAssessment, OrderFailureSteps};
