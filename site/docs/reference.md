@@ -29,7 +29,7 @@ Every wire work limit and 64-bit statistic is a decimal string. JavaScript calle
 ## Fairness contrast JSON
 
 See the how-to guides for [fairness contrast](how-to.md#explain-what-rules-out-a-counterexample)
-and [behavioral contrast](how-to.md#rollback-policy-contrast).
+and [behavioral contrast](how-to.md#follow-a-failing-schedule-under-another-policy).
 
 `model-workbench contrast MODEL --property P --baseline A --alternative B --json`
 emits `model-workbench/contrast/v1`. The two declared temporal checks use the

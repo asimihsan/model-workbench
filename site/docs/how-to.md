@@ -2,7 +2,7 @@
 
 - [Check and replay a finite failure](#find-a-finite-failure)
 - [Explain why another fairness policy excludes a loop](#explain-what-rules-out-a-counterexample)
-- [Follow the same calls under another policy](#rollback-policy-contrast)
+- [Follow the same calls under another policy](#follow-a-failing-schedule-under-another-policy)
 - [Check whether a progress trigger occurs](#check-model-quality)
 - [Try dropping or weakening a fairness assumption](#try-one-fairness-relaxation-at-a-time)
 
@@ -161,6 +161,7 @@ either file independently. Existing files keep their contents. A save error
 exits 2 and leaves any other saved evidence in place.
 
 (rollback-policy-contrast)=
+(follow-a-failing-schedule-under-another-policy)=
 ### Follow a failing schedule under another policy
 
 ```sh
@@ -206,8 +207,8 @@ model-workbench quality examples/print-shop/print_shop.model \
 ```
 
 The report records two pending bindings in `RoutineInspection`, one for
-each job. A pending binding is one that can satisfy the trigger before
-the eventual response has happened. See the [quality report fields](reference.md#model-quality-reports)
+each job. A binding is pending if a reachable state satisfies the
+trigger while the response is false. See the [quality report fields](reference.md#model-quality-reports)
 for how the checker records incomplete evidence.
 
 Use an actions probe (`"probe": {"kind": "actions"}`) on a declared
