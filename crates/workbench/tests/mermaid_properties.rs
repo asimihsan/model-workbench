@@ -488,7 +488,7 @@ fn notes_over_everyone(statements: &[Statement], prefixes: &[&str]) -> Vec<usize
 }
 
 const VERDICTS: [&str; 3] = [
-    "BREAKS HERE. ",
+    "BREAKS HERE\n",
     "violated. ",
     "never satisfied, the loop runs forever. ",
 ];
@@ -606,6 +606,11 @@ proptest! {
         case in case()
     ) {
         let statements = parsed(&case)?;
+        for statement in &statements {
+            if let Statement::Note { text, .. } = statement {
+                prop_assert!(text.lines().all(|line| line.chars().count() <= 50));
+            }
+        }
         let marks = notes_over_everyone(&statements, &VERDICTS);
         let rects: Vec<usize> = statements
             .iter()

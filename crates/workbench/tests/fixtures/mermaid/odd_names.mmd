@@ -19,5 +19,5 @@ sequenceDiagram
     rect rgb(255, 228, 228)
     p2->>p3: 5. receiveRequest()
     Note over p3: requests=[]<br/>acks=[Job]<br/>effect=Repeated<br/>sawDuplicate=true
-    Note over p0,p5: BREAKS HERE. AtMostOnce
+    Note over p0,p5: BREAKS HERE<br/>AtMostOnce
     end

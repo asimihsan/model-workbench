@@ -7,10 +7,14 @@
 //! follow without the model. Output depends only on the inputs, so a diagram can be
 //! checked in and compared.
 
+mod text;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use serde::Deserialize;
+
+use text::{escape, note_text, yaml_quoted};
 
 use crate::{
     Binding, Diagnostic, DiagnosticKind, Instance, Lasso, Outcome, STUTTER_ACTION, SelectionInfo,
@@ -243,7 +247,7 @@ impl Diagram<'_> {
     }
 
     fn note(&mut self, over: &str, lines: &[String]) {
-        let text = lines.join("<br/>");
+        let text = note_text(lines);
         self.line(format!("Note over {over}: {text}"));
     }
 
@@ -309,7 +313,6 @@ impl Diagram<'_> {
                         .map(|words| format!("{words}: {}", self.value(&binding.value)))
                 }
             })
-            .map(|line| escape(&line))
             .collect()
     }
 
@@ -393,7 +396,7 @@ impl Diagram<'_> {
             self.line(format!("participant p{index} as {}", escape(name)));
         }
         if let Some(words) = self.style().scenarios.get(&selection.scenario).cloned() {
-            let line = escape(&format!("{}: {words}", selection.scenario));
+            let line = format!("{}: {words}", selection.scenario);
             self.note(&everyone, &[line]);
         }
         if self.full() && !selection.bindings.is_empty() {
@@ -412,7 +415,7 @@ impl Diagram<'_> {
                     .bindings
                     .iter()
                     .filter(|binding| self.full() || !selection.bindings.contains(binding))
-                    .map(|binding| escape(&format!("{}={}", binding.name, binding.value))),
+                    .map(|binding| format!("{}={}", binding.name, binding.value)),
             );
             self.note(&everyone, &lines);
         }
@@ -434,7 +437,7 @@ impl Diagram<'_> {
         let mut previous = &input.witness.initial;
         for (index, step) in steps.iter().enumerate() {
             if trigger == Some(index) {
-                let line = escape(&format!("from here, {} is owed", self.property(": ")));
+                let line = format!("from here, {} is owed", self.property(": "));
                 self.note(&everyone, &[line]);
             }
             if loop_start == Some(index) {
@@ -463,17 +466,16 @@ impl Diagram<'_> {
                 }
             }
             if highlight == Some(index) {
-                let line = escape(&format!(
-                    "BREAKS HERE. {}",
-                    self.property(" requires that ")
-                ));
-                self.note(&everyone, &[line]);
+                self.note(
+                    &everyone,
+                    &["BREAKS HERE".to_owned(), self.property(" requires that ")],
+                );
                 self.line("end");
             }
             previous = &step.destination;
         }
         if trigger == Some(steps.len()) {
-            let line = escape(&format!("from here, {} is owed", self.property(": ")));
+            let line = format!("from here, {} is owed", self.property(": "));
             self.note(&everyone, &[line]);
         }
         if loop_start.is_some() {
@@ -493,7 +495,6 @@ impl Diagram<'_> {
             (WitnessEnding::Reaches, _) => format!("reached {}", self.property(": ")),
             (WitnessEnding::Replayed, _) => format!("replayed {}", self.property(": ")),
         };
-        let line = escape(&line);
         self.note(&everyone, &[line]);
     }
 }
@@ -503,46 +504,4 @@ fn raw<'a>(bindings: impl Iterator<Item = &'a Binding>) -> String {
         .map(|binding| format!("{}={}", binding.name, binding.value))
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// Mermaid reads `;` and `#` as syntax in message text, `<`/`>` as HTML, `%%{...}%%`
-/// as a directive it strips from anywhere in the source, and a line break ends a
-/// statement. Entity codes and spaces keep them literal.
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '#' => out.push_str("#35;"),
-            '%' => out.push_str("#37;"),
-            ';' => out.push_str("#59;"),
-            '<' => out.push_str("#lt;"),
-            '>' => out.push_str("#gt;"),
-            '\n' | '\r' => out.push(' '),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
-/// The front-matter title is YAML, where Mermaid decodes no entities.
-fn yaml_quoted(text: &str) -> String {
-    text.replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace(['\n', '\r'], " ")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{escape, yaml_quoted};
-
-    #[test]
-    fn escapes_mermaid_syntax_in_text() {
-        assert_eq!(escape("a;b#c<d>e\nf"), "a#59;b#35;c#lt;d#gt;e f");
-        assert_eq!(escape("%%{init}%%"), "#37;#37;{init}#37;#37;");
-    }
-
-    #[test]
-    fn quotes_yaml_titles() {
-        assert_eq!(yaml_quoted("a \"q\" \\ b\nc"), "a \\\"q\\\" \\\\ b c");
-    }
 }

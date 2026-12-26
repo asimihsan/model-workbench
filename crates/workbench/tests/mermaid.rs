@@ -92,14 +92,30 @@ fn a_styled_counterexample_reads_in_words_and_marks_where_it_breaks() {
     let actual = render(RETRY, "Broken", "AtMostOnce", &options);
     assert_matches("retry_ack_broken_explained.mmd", &actual);
     assert!(actual.contains("rect rgb(255, 228, 228)"));
-    assert!(
-        actual
-            .contains("BREAKS HERE. AtMostOnce requires that the request is applied at most once")
-    );
+    assert!(actual.contains(
+        "BREAKS HERE<br/>AtMostOnce requires that the request is applied at<br/>most once"
+    ));
     assert!(
         !actual.contains("sender=Idle"),
         "explained mode dumps no state"
     );
+}
+
+#[test]
+fn a_long_violation_note_wraps_below_its_marker() {
+    let mut options = MermaidOptions {
+        style: retry_style(),
+        caption: Some("Without deduplication a lost ack makes the retry apply twice".into()),
+        ..MermaidOptions::default()
+    };
+    let explanation = "one request can be applied only once even if its ack goes astray";
+    assert_eq!(explanation.chars().count(), 64);
+    options
+        .style
+        .properties
+        .insert("AtMostOnce".into(), explanation.into());
+    let actual = render(RETRY, "Broken", "AtMostOnce", &options);
+    assert_matches("retry_ack_long_note.mmd", &actual);
 }
 
 #[test]
@@ -216,7 +232,7 @@ fn a_replayed_trace_draws_the_same_steps() {
         !drawn.contains("BREAKS HERE"),
         "a replay records no verdict"
     );
-    assert!(drawn.ends_with("replayed AtMostOnce: the request is applied at most once\n"));
+    assert!(drawn.ends_with("replayed AtMostOnce: the request is applied at<br/>most once\n"));
 }
 
 #[test]
