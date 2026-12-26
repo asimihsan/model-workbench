@@ -109,3 +109,75 @@ model Routes {
         Outcome::Holds
     );
 }
+
+#[test]
+fn join_result_size_and_search_work_have_exact_cutoffs() {
+    let model = |left: usize, right: usize| {
+        let names = |prefix: &str, count| {
+            (0..count)
+                .map(|index| format!("{prefix}{index}"))
+                .collect::<Vec<_>>()
+        };
+        let senders = names("s", left);
+        let destinations = names("d", right);
+        let entering = senders
+            .iter()
+            .map(|name| format!("({name}, hub)"))
+            .collect::<Vec<_>>();
+        let leaving = destinations
+            .iter()
+            .map(|name| format!("(hub, {name})"))
+            .collect::<Vec<_>>();
+        prepare(&format!(
+            "model Routes {{
+                sig Sender sig Hub sig Destination
+                const intoHub: Rel<Sender, Hub>
+                const outOfHub: Rel<Hub, Destination>
+                predicate Connected = intoHub.outOfHub != {{}}
+                scenario S {{
+                    scope Sender = {{{}}}
+                    scope Hub = {{hub}}
+                    scope Destination = {{{}}}
+                    bind intoHub = {{{}}}
+                    bind outOfHub = {{{}}}
+                }}
+                find instance Connected in S
+            }}",
+            senders.join(", "),
+            destinations.join(", "),
+            entering.join(", "),
+            leaving.join(", "),
+        ))
+        .unwrap()
+    };
+    // The materialized set has one root and three nodes per tuple.
+    let full = model(35, 39);
+    let report = check(&full, "S", "Connected", None).unwrap();
+    assert_eq!(report.outcome, Outcome::InstanceFound);
+    let limited = check(&full, "S", "Connected", Some(report.stats.work - 1)).unwrap();
+    assert_eq!(limited.outcome, Outcome::Cutoff);
+    let oversized = model(36, 38);
+    let error = check(&oversized, "S", "Connected", None).unwrap_err();
+    assert_eq!(error.kind, DiagnosticKind::Cutoff);
+    assert!(error.message.contains("MaterializationLimit"));
+}
+
+#[test]
+fn a_join_must_leave_at_least_one_column() {
+    let document = prepare(
+        r"
+model Unary {
+  sig Item
+  const left: Set<Item>
+  const right: Set<Item>
+  predicate Bad = left.right != {}
+  scenario S { scope Item = exactly 1 }
+  find instance Bad in S
+}
+",
+    )
+    .unwrap();
+    let error = check(&document, "S", "Bad", None).unwrap_err();
+    assert_eq!(error.kind, DiagnosticKind::Input);
+    assert!(error.message.contains("no output columns"));
+}
