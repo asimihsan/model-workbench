@@ -42,8 +42,10 @@ def verify():
     assert [state for state in unsafe if violates(state)] == [failure]
     assert unsafe[failure] == ("deleteKey", "compact", "repair")
     assert not any(map(violates, safe))
-    assert [(len(g), sum(len(list(moves(state, w))) for state in g))
-            for w, g in [(False, unsafe), (True, safe)]] == [(9, 13), (7, 9)]
+    assert [
+        (len(g), sum(len(list(moves(state, w))) for state in g))
+        for w, g in [(False, unsafe), (True, safe)]
+    ] == [(9, 13), (7, 9)]
     for wait, states in [(False, unsafe), (True, safe)]:
         assert (REPLACEMENT, REPLACEMENT, REPLACEMENT) in states
         for state in states:
@@ -68,7 +70,9 @@ def verify():
                 assert "repair" not in dict(moves(replacement, wait))
                 if replacement[1] != REPLACEMENT:
                     assert dict(moves(replacement, wait))["replicate"] == (
-                        REPLACEMENT, REPLACEMENT, REPLACEMENT
+                        REPLACEMENT,
+                        REPLACEMENT,
+                        REPLACEMENT,
                     )
     after_delete = dict(moves(INITIAL, True))["deleteKey"]
     assert "compact" not in dict(moves(after_delete, True))
@@ -79,7 +83,9 @@ def verify():
     after_compact = dict(moves(after_ack, True))["compact"]
     assert after_compact[0] == ABSENT
     assert dict(moves(after_compact, True))["repair"] == (DELETED, DELETED, DELETED)
-    print(f"Tombstone repair oracle checked {len(unsafe)} local and {len(safe)} acknowledged states")
+    print(
+        f"Tombstone repair oracle checked {len(unsafe)} local and {len(safe)} acknowledged states"
+    )
 
 
 if __name__ == "__main__":
