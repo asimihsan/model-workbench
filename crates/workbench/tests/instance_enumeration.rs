@@ -118,3 +118,19 @@ fn zero_matches_and_a_cursor_at_the_final_match_are_exhausted() {
         assert_eq!(page.admissible_instances, 1);
     }
 }
+
+#[test]
+fn enumeration_requires_an_existential_structural_query() {
+    let document = prepare(
+        "model Arrangement {
+            const ready: Bool
+            invariant Valid = ready
+            scenario S {}
+            check Valid in S
+        }",
+    )
+    .unwrap();
+    let error = enumerate_instances(&document, "S", "Valid", None, NonZeroUsize::MIN, None)
+        .expect_err("a universal arrangement check cannot be enumerated as a witness query");
+    assert_eq!(error.kind, DiagnosticKind::Unsupported);
+}
