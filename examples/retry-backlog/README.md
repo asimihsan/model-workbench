@@ -1,17 +1,15 @@
 # Why can the queue stay stuck after overload clears?
 
-The worker's two queue slots contain retries for requests whose callers
-have already given up. A new request is waiting for a slot. When the
-overload clears, the worker can drain the queue, but another expired
-retry can take each slot that opens up.
+Imagine a service with one worker and a waiting list for two jobs. When
+a caller sends the same request again after waiting too long, that
+second attempt is a retry. A job can still be on the list after its
+caller gives up. The model starts with two such retries on the list
+and one fresh request waiting outside it.
 
-In one execution the worker serves an expired retry and another retry
-fills the slot. This repeats forever. Admission for the new request is
-possible between those two calls. A rule that guarantees service only
-for continuously enabled actions permits this loop. An admission
-attempt while the queue is full changes nothing.
+Once overload clears, the worker can serve another job. Will that be
+enough for the fresh request to finish?
 
-## Compare scheduling and admission
+## Find a run that finishes
 
 From the repository root, build the CLI and check the
 [model](retry_backlog.model).
@@ -20,15 +18,40 @@ From the repository root, build the CLI and check the
 cargo build --release -p model-workbench-cli
 cli=target/release/model-workbench
 model=examples/retry-backlog/retry_backlog.model
-"$cli" check "$model" --all
+"$cli" check "$model" --scenario SharedCapacity --property FreshCompleted
 ```
 
-Compare the shared queue with a scheduling guarantee for admission
-that applies even when the opportunity occurs intermittently.
+The checker finds a run that clears the overload, frees a slot, admits
+the fresh request, and eventually serves it. Admission means adding the
+request to the worker's queue. Completion means the worker has served it.
+
+## Find a run that gets stuck
+
+```sh
+trace=$(mktemp -d)/retry.trace.json
+"$cli" check "$model" --scenario SharedCapacity --property FreshCompletes \
+  --trace "$trace"
+"$cli" replay "$model" "$trace"
+```
+
+The check reports `violation` and exits successfully because the model
+expects that outcome. Replay checks the saved execution. In its loop,
+the worker serves an expired retry,
+then another retry fills the slot. Those steps can repeat forever. Between
+them, `admit()` could add the fresh request. Once the slot fills, an
+admission attempt leaves the state unchanged. Weak fairness requires an
+action to run if it stays able to change the state. Admission loses that
+opportunity each time a retry refills the queue.
+
+## Change one assumption at a time
+
+First ask what happens if the scheduler guarantees admission even when
+the opportunity to add the request keeps coming and going.
 
 ```sh
 "$cli" contrast "$model" --property FreshCompletes \
-  --baseline SharedCapacity --alternative StrongAdmission
+  --baseline SharedCapacity --alternative StrongAdmission \
+  --baseline-trace "$trace"
 ```
 
 Then keep the original scheduling guarantees and change the queue
@@ -37,14 +60,17 @@ for the waiting request.
 
 ```sh
 "$cli" contrast "$model" --mode behavior --property FreshCompletes \
-  --baseline SharedCapacity --alternative ReservedCapacity
+  --baseline SharedCapacity --alternative ReservedCapacity \
+  --baseline-trace "$trace"
 ```
 
-Stronger admission fairness excludes the failure by requiring admission
-to run. Slot reservation excludes it by blocking the refill with a retry.
-Each alternative also has an independent holding verdict. These checks
-cover one worker, two slots, one waiting fresh request, and a continuing
-supply of expired retries.
+Stronger admission fairness excludes the original loop by requiring
+an admission that changes the queue. Slot reservation blocks the retry
+that refills the open slot. Read each contrast report's separate result
+for the alternative.
+Those checks exhaust the finite model and establish progress under their
+respective assumptions. The scope covers one worker, two slots, one
+waiting fresh request, and a continuing supply of expired retries.
 
 The [Python oracle](check_retry_backlog.py) enumerates both finite graphs
 and verifies the response property under each policy. The native test
