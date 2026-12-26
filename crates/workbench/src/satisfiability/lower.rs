@@ -110,8 +110,16 @@ impl Lowerer {
             }
             If(condition, yes, no) => {
                 let condition = self.predicate(condition)?;
-                let yes = self.predicate(yes)?;
-                let no = self.predicate(no)?;
+                // Certify both arms before folding a grounded condition.
+                let yes = self.expr(yes)?;
+                let no = self.expr(no)?;
+                match condition {
+                    super::circuit::Literal::TRUE => return Ok(yes),
+                    super::circuit::Literal::FALSE => return Ok(no),
+                    _ => {}
+                }
+                let yes = boolean(&yes)?;
+                let no = boolean(&no)?;
                 let left = self.circuit.conjunction(vec![condition, yes])?;
                 let right = self.circuit.conjunction(vec![condition.negated(), no])?;
                 Term::Bool(self.circuit.either(vec![left, right])?)
