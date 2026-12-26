@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Lint maintained documentation with Vale"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+python scripts/check_prose.py "$@"

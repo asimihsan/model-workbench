@@ -1,0 +1,6 @@
+extends: occurrence
+message: "This sentence has %d words. Split it or move details to a list."
+level: warning
+scope: sentence
+max: 50
+token: '\b[\w''-]+(?:[.:/][\w''-]+|,\d{3})*\b|\*+'

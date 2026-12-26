@@ -12,6 +12,7 @@ mise run check-package-search
 mise run proof:verify
 mise run proof:mutations
 mise run check-wasm
+mise run site:lint
 mise run site:check
 mise run site:build
 mise run web:test
@@ -26,6 +27,27 @@ Python tooling uses the Mise-pinned Python, uv, Ruff and ty with the root `pypro
 The site builds from the checked teaching SVGs and verifies the source and output digests in their manifest. The illustrations were made with SheepText. If you have a compatible renderer, pass its path with `mise run site:diagrams -- --binary PATH` to update the SVGs and manifest. The executable tutorial receipts record the checker results.
 
 For engine or interface changes, explain the contract that changes and include an independent reference or a regression case that exercises it.
+
+## Documentation prose
+
+Install the pinned tools with `mise install --locked python vale`, then run
+`mise run site:lint`.
+The same check runs in CI. It scans maintained Markdown and reStructuredText
+and fails on new findings at every severity. The rules live under
+`.vale/styles/Personal`. Generated output and third-party notices are outside
+the scan.
+
+Existing findings are tracked in `.vale/baseline.json`. Run
+`mise run site:lint -- --inventory` to see every finding and its location.
+After fixing the prose, run `mise run site:lint -- --prune` to remove resolved
+entries, then commit the smaller baseline with the fix. CI rejects new
+findings, stale entries and baseline additions. Validation branches compare
+against their merge base with `origin/main`. Published `main` compares against
+the revision before the push. Both checks cover multi-commit changes.
+
+Reviewers can tune an overly strict rule. Test a case it should flag and a
+case it should accept, then run the full inventory again. Explain the rule
+change and any resulting baseline removals in review.
 
 ## Storage changes
 

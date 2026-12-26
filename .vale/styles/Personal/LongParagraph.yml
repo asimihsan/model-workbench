@@ -1,0 +1,6 @@
+extends: occurrence
+message: "This paragraph has %d words. Put the main point first and split the supporting details."
+level: suggestion
+scope: paragraph
+max: 90
+token: '\b[\w''-]+(?:[.:/][\w''-]+|,\d{3})*\b|\*+'

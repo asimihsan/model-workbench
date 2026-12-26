@@ -25,10 +25,33 @@ jobs:
         id: checkout
         with:
           persist-credentials: false
+          fetch-depth: ${{ matrix.lane == 'checks' && '0' || '1' }}
       - name: Verify the checkout
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Install pinned Mise
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN bash scripts/forgejo/install-mise.sh
+      - name: Check documentation prose
+        if: matrix.lane == 'checks'
+        env:
+          PROSE_PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            before=${PROSE_PUSH_BEFORE:-}
+            if [[ ! "$before" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$before" HEAD; then
+              echo "The published prose check requires the push's previous main revision." >&2
+              exit 1
+            fi
+            baseline_ref=$before
+          elif ! baseline_ref=$(git merge-base HEAD refs/remotes/origin/main); then
+            echo "The prose validation check requires a merge base with origin/main." >&2
+            exit 1
+          fi
+          mise install --locked python vale
+          mise exec -- python -m unittest discover -s scripts -p check_prose_test.py
+          mise exec -- python scripts/check_prose_vale_probe.py
+          mise run site:lint -- --baseline-ref "$baseline_ref"
       - name: Install locked Rust tools
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise install --locked rust
       - name: Fetch locked dependencies from Forgejo
@@ -41,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
-          mise install --locked node python uv bun github:wasm-bindgen/wasm-bindgen
+          mise install --locked node uv bun github:wasm-bindgen/wasm-bindgen
           mise exec -- rustup target add --toolchain 1.100.1 wasm32-unknown-unknown
           mise run web:setup
           cd crates/web/bridge

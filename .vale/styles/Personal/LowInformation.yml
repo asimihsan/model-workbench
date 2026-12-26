@@ -1,0 +1,10 @@
+extends: existence
+message: "Replace '%s' with the mechanism, condition, or measured result."
+level: suggestion
+ignorecase: true
+tokens:
+  - seamless(?:ly)?
+  - battle-tested
+  - bulletproof
+  - world-class
+  - blazing(?:ly)? fast

@@ -1,0 +1,10 @@
+extends: existence
+message: "Give evidence for the claim or remove '%s'."
+level: warning
+ignorecase: true
+tokens:
+  - make no mistake
+  - without a doubt
+  - there is no denying
+  - the only real solution
+  - without question

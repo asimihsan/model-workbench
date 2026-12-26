@@ -1,0 +1,9 @@
+extends: substitution
+message: "Consider '%s' instead of '%s'."
+level: suggestion
+ignorecase: true
+swap:
+  at this point in time: now
+  in advance of: before
+  in order to: to
+  in the event that: if

@@ -1,0 +1,163 @@
+[
+  {
+    "path": "crates/lab/README.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 123 words. Put the main point first and split the supporting details.",
+    "source": "New binaries embed a build-time digest of product source, manifests, lockfile, grammar and model files, plus revision, compiler, target, feature and flag identities. Capture-time tree identity is recorded separately, so a copied binary is never mislabeled as built from later edits. If its original source directory is absent, `identity` still returns embedded build metadata; capture-time tree, revision, and tool probes become null. It never substitutes the current working directory as a different source tree. Private `.codex` configuration and generated outputs are excluded. For a disposable source export without Git metadata, set `WORKBENCH_SOURCE_REVISION` to the full frozen revision hash when building; otherwise the embedded revision is explicitly `unavailable-source-export`. Frozen legacy baselines can explicitly use `--identity-from` only when the prior manifest's binary hash matches exactly."
+  },
+  {
+    "path": "crates/syntax/README.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 128 words. Put the main point first and split the supporting details.",
+    "source": "`model.grammar` supplies both Earley paths. The synchronous parser counts the forest before lowering and requires exactly one derivation. The bounded parser prepares the same grammar, recognizes a strict token lattice, and traverses the resulting forest. Its edges absorb trivia to form a continuous byte path from zero to EOF. The syntax tree uses the original lexer spans, including for primed names. The grammar excludes cycles that consume no tokens because bounded traversal can discard cyclic derivations. Synchronous rejection can identify expected terminals. The pinned bounded recognizer reports the source length for every syntax rejection, so the adapter returns the whole source range without an offending byte offset. Lexical failures still carry exact spans. The bounded path checks source length before hashing or lexing and reports resource limits separately."
+  },
+  {
+    "path": "docs/research-catalog.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 94 words. Put the main point first and split the supporting details.",
+    "source": "The [two-phase commit model](../examples/two-phase-commit/two_phase_commit.model) adapts Quint commit `07d7a1a69c2093b5bc656caf3b5dfefa0d766cd0`, `examples/classic/distributed/TwoPhaseCommit/two_phase_commit.qnt`. Its upstream source cites Lamport's transaction-commit specification. Splitting persistent messages into prepared-report sets and commit/abort booleans preserves the one-transaction rules. Safe consistency holds at the checked scopes, and an unsafe unilateral timeout produces a shortest seven-action two-participant failure. Complete two-participant graphs contain 56 states / 141 named edges under Safe and 81 / 268 under Broken. The five-participant release acceptance raises the work budget and compares 8,832 / 51,665 safe and 15,795 / 119,588 broken graphs with an independent direct-state oracle. No crashes, logs or termination guarantee are included."
+  },
+  {
+    "path": "research/p.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 94 words. Put the main point first and split the supporting details.",
+    "source": "Test drivers construct the system and choose inputs. Named tests compose those drivers with machines and monitors, including an alternative bank implementation and an explicit client-count sweep. A separate `scenario` declaration is an observational coverage goal. Its cold accepting state records a hit. The report counts schedules and abstract timelines, lists covered goals and gaps with partial progress, and reports activity coverage over registered state/event pairs. A scenario gap stays a coverage gap even when its monitor is hot. [Named tests and parameter sweep](https://github.com/p-org/P/blob/260da928f67569ca7a8c0039a02d0bad7cde6096/Tutorial/1_ClientServer/PTst/Testscript.p#L3-L21) · [Module substitution](https://github.com/p-org/P/blob/260da928f67569ca7a8c0039a02d0bad7cde6096/Tutorial/1_ClientServer/PSrc/ClientServerModules.p#L1-L8) · [Coverage monitor regression](https://github.com/p-org/P/blob/260da928f67569ca7a8c0039a02d0bad7cde6096/Tst/RegressionTests/Feature1SMLevelDecls/Correct/ScenarioCoverageBasic/ScenarioCoverageBasic.p#L29-L47) · [Coverage report](https://github.com/p-org/P/blob/260da928f67569ca7a8c0039a02d0bad7cde6096/Src/PChecker/CheckerCore/SystematicTesting/TestReport.cs#L332-L395) · [Event coverage denominator](https://github.com/p-org/P/blob/260da928f67569ca7a8c0039a02d0bad7cde6096/Src/PChecker/CheckerCore/Coverage/ActivityCoverageReporter.cs#L108-L124)"
+  },
+  {
+    "path": "research/practical-alloy.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 100 words. Put the main point first and split the supporting details.",
+    "source": "Kodkod represents each relation by lower and upper sets of tuples. The lower set gives required tuples and the upper set gives permitted tuples. Equal bounds fix a relation exactly. Membership of a tuple in the upper set outside the lower set becomes a Boolean choice in the SAT encoding. The atom scope supplies the universe for this problem. A trace horizon separately limits how many transitions Alloy explores in a lasso, including its loop edge. The solver's work budget is another axis. Keep all three visible in a verdict. [Kodkod problems](https://github.com/practicalalloy/practicalalloy.github.io/blob/8d07f624e80cb82a265f3ee5402db9b18991bcb2/_sources/chapters/structural-topics/topics/model-finding/index.rst.txt#L20-L36) · [Tuple encoding](https://github.com/practicalalloy/practicalalloy.github.io/blob/8d07f624e80cb82a265f3ee5402db9b18991bcb2/_sources/chapters/structural-topics/topics/model-finding/index.rst.txt#L153-L176) · [Temporal scope](https://github.com/practicalalloy/practicalalloy.github.io/blob/8d07f624e80cb82a265f3ee5402db9b18991bcb2/_sources/chapters/behavioral-modeling/index.rst.txt#L784-L821) · [Alloy 6 time horizon](https://alloytools.org/alloy6.html#time-horizon)"
+  },
+  {
+    "path": "research/practical-alloy.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 111 words. Put the main point first and split the supporting details.",
+    "source": "The file-system chapter starts with `Object`, `Dir`, and `File`. Generated instances first expose overlap between the two subsets and then objects outside both. Disjoint extensions and an abstract parent express the intended partition. An `Entry` then associates an object and a name within a directory. Composing the directory-to-entry and entry-to-object relations gives the containment edges. Closing those edges transitively lets the authors ask whether every object is reachable from `Root`. A `check` finds two directories containing each other away from the root. That witness motivates a constraint against indirect self-containment. The chapter recommends a fresh, nontrivial `run` witness after tightening the facts. [Signature design](https://github.com/practicalalloy/practicalalloy.github.io/blob/8d07f624e80cb82a265f3ee5402db9b18991bcb2/_sources/chapters/structural-modeling/index.rst.txt#L165-L214) · [Reachability check and repair](https://github.com/practicalalloy/practicalalloy.github.io/blob/8d07f624e80cb82a265f3ee5402db9b18991bcb2/_sources/chapters/structural-modeling/index.rst.txt#L1064-L1144) · [File-system counterexample model](https://github.com/practicalalloy/models/blob/2024-02-28/structural-modeling/instance_10/filesystem.als#L62-L81)"
+  },
+  {
+    "path": "research/quint.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 97 words. Put the main point first and split the supporting details.",
+    "source": "Quint's constant parameters are fixed when a module is instantiated. For example, `import Voting(Value = Set(0, 1), ...) as V` supplies values, and the instance flattener turns overrides into namespaced pure definitions. That is a good model for a bound transport policy. Our package example also needs Alloy-style model finding, where a declared `requires` relation is left open and the analyzer searches its valuations under a scope and facts. That search can return a static witness before any transition is defined. It belongs alongside scenario binding and reachable-state search as its own query. [Quint constant declarations](https://github.com/quint-co/quint/blob/07d7a1a69c2093b5bc656caf3b5dfefa0d766cd0/docs/content/docs/lang.md#L192-L217) · [Voting instance](https://github.com/quint-co/quint/blob/07d7a1a69c2093b5bc656caf3b5dfefa0d766cd0/docs/content/docs/lang.md#L1945-L1978) · [Instance flattener](https://github.com/quint-co/quint/blob/07d7a1a69c2093b5bc656caf3b5dfefa0d766cd0/quint/src/flattening/instanceFlattener.ts#L116-L140) · [Alloy instances and scope](https://alloytools.org/spec.html)"
+  },
+  {
+    "path": "semantics.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 105 words. Put the main point first and split the supporting details.",
+    "source": "A relational action `action acquire(c: Client) where { ... }` defines a predicate over the source state and a candidate next state. An unprimed variable reads the source and a primed variable reads the candidate. Any typed successor satisfying the predicate is a successor of the action. Constraints on carried fields are explicit in this form. An omitted frame admits any typed value for that field. The lock model writes a predicate over the entire `phase'` map, so its successor is unique for each enabled binding. An update action is shorthand for a relational action whose predicate includes the guard, update equalities, and frame equalities. [Specifying and Verifying Systems with TLA+](https://lamport.azurewebsites.net/pubs/spec-and-verifying.pdf)"
+  },
+  {
+    "path": "semantics.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 123 words. Put the main point first and split the supporting details.",
+    "source": "Fairness is expressed per bound **action relation**. For `acquire(alice)` a step counts if the pair of states satisfies that action and changes the state. The action is enabled if it has a state-changing successor. This is the standard TLA fairness interpretation with the full state as the projection. Weak fairness requires infinitely many occurrences if the action is continuously enabled from some point onward. Strong fairness requires infinitely many occurrences if it is enabled infinitely often. The witness can still record the chosen edge label for replay. Where two actions allow the same pair of states, occurrence for fairness follows the action predicate. Scheduling fairness on distinguishable events would need an explicit event identity in the model. [Specifying Systems on fairness](https://lamport.azurewebsites.net/tla/book.html) · [Quint built-ins](https://quint.sh/docs/builtin)"
+  },
+  {
+    "path": "semantics.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 131 words. Put the main point first and split the supporting details.",
+    "source": "A query may end with an **expected outcome**, `expect WORD`. It declares which of the query's two verdicts the author expects: `holds` or `violation` for `check`, `found` or `unreachable` for `find reachable`, and `found` or `not_found` for `find instance`. The clause is a claim about the verdict, not part of the question. The search, the evidence and the verdict are the same with or without it. A runner compares the verdict with the claim: **met** when they agree, **unmet** when the query reached the other verdict, and **unresolved** when the search was cut off. A word that is not one of the query's two is an input error. A query without the clause makes no claim. The claim covers every admissible instance of the scenario, so checking one chosen configuration does not test it."
+  },
+  {
+    "path": "semantics.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 146 words. Put the main point first and split the supporting details.",
+    "source": "`enum Cursor { NoCursor, At(Pos) }` declares a closed type whose values are `NoCursor` and `At(p)` for each value `p` of `Pos`. A variant has no payload or a list of payload fields: `Both(Pos, Bool)`. Each field is `Bool` or an enum, and no enum may contain itself through its fields, directly or through another enum. Signatures are excluded, so an enum's domain follows its declaration alone and does not vary by scenario. The domain is the disjoint union of the variants, in declaration order, and within a variant the payloads in order of their fields with the last field varying fastest; `Bool` orders `false` before `true`. That order serves enumeration and display only: `<` remains defined on `Nat` alone. The domain is finite, and its size, the sum over variants of the product of their field sizes, may not exceed 4,096 values; a larger enum is rejected as unsupported, naming it."
+  },
+  {
+    "path": "semantics.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 153 words. Put the main point first and split the supporting details.",
+    "source": "`At(e)` constructs a value; with literal arguments it is itself a literal, usable in `bind`. `c is At` tests the variant. `match c { NoCursor => e1, At(p) => e2 }` names every variant exactly once, binds the arm's names to the payload's fields, and has the type of its arms. A missing or repeated variant is an input error that names it. A payload is read only through `match`, so no expression can read the payload of a variant that does not carry it. An arm's names shadow outer names, and a quantifier inside the arm shadows them in turn. Equality compares variant and payload. A variant's name may not also name a constant, variable, function, property or built-in function. An arm's names may not reuse a constant or state variable, whose primed form they could not hide. A constructor declared in two enums needs a type context, as an atom label shared by two enums does. `match` and `is` are reserved words."
+  },
+  {
+    "path": "semantics.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 91 words. Put the main point first and split the supporting details.",
+    "source": "Within one scenario a constant may be bound, and a signature scoped, at most once, as before. A scenario extends at most one other. Each name after `extends` must be a scenario of the model, and no scenario may appear in its own lineage. Both are checked for every scenario, whether or not a query names it. An extended scenario means exactly the scenario written out with its effective directives; queries, witnesses and artifacts name the extending scenario and record its effective bindings. A parent needs no queries of its own."
+  },
+  {
+    "path": "semantics.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 94 words. Put the main point first and split the supporting details.",
+    "source": "A checker must keep the configured model, the analyzed horizon, and the search outcome separate. Exhausted finite graph, bounded trace search, inconsistent input, evaluation failure, and budget cutoff each carry different evidence. A counterexample should record the scenario bindings, the initial state, the action and parameter values at each step, state deltas, and the failed property. Replay should re-evaluate every step and report any disagreement. For liveness it must also validate the loop closure and fairness. The first implementation should establish those contracts on all three examples before claiming support for the draft language."
+  },
+  {
+    "path": "semantics.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 95 words. Put the main point first and split the supporting details.",
+    "source": "An update action gives a guard and a set of writes. For a binding \\(p\\) in source state \\(s\\), the guard selects whether the action is enabled. Each right-hand side reads the source state and bound parameters. The assignments take effect together and the frame rule carries every other variable forward. For instance, `deliver(id)` changes `pending` and `running` in one step. `published` and `intent` are supplied by the frame rule. A finite parameter such as `id: MessageId` lets the checker consider each legal binding as a separate choice. The order of definitions has no scheduling significance."
+  },
+  {
+    "path": "site/docs/architecture.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 106 words. Put the main point first and split the supporting details.",
+    "source": "Production state-map construction receives key sorts directly, and state decoding/literals receive complete sorts; configuration axes and constant bindings retain Generic storage after their conversion path failed qualification. It does not prepare per-expression runtime type frames. The private set candidate retains bounded runtime type metadata because a set result cannot reveal its complete universe. That inference framework is compiled only in core unit tests: production's private runtime-frame abstraction is zero-sized, with a compile-time size assertion. Candidate unit tests retain boxed optional frames. Integration, release-oracle and WASM/browser checks exercise the ordinary production build separately. Existing Generic maps may stay Generic when forwarded or updated; backend choice remains invisible."
+  },
+  {
+    "path": "site/docs/architecture.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 112 words. Put the main point first and split the supporting details.",
+    "source": "Temporal candidates use checked graph/rule IDs, contiguous edge rows, sorted component membership and reusable touched traversal tables. Fairness rows choose sparse IDs, an inline word, or packed bits according to physical byte cost. Original edge occurrences still incur their original charges before deduplication. These unqualified storage variants and their scratch allocation are compiled only in core unit tests; production wrappers retain only their standard tree, hash or nested-vector representation and direct iterators. Dense set variants follow the same test-only boundary. Public logical collection APIs and set-valued dense-map keys remain available in production. Traversal order, local edge ordinals and witness selection remain compatibility requirements. Generic algorithms and frozen pre-migration artifacts provide independent controls."
+  },
+  {
+    "path": "site/docs/contributing.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 91 words. Put the main point first and split the supporting details.",
+    "source": "Use property tests for mixed backends, compound ordering, builder failures and malformed public values. Small deterministic fixtures completing within 1,000 work units compare every budget prefix; larger cases use boundary and seeded sampled budgets. The Verus gate imports shared arithmetic predicates from production and the contiguous-row candidate; its mutation gate must reject compiling counterexamples. State explicitly which local contract is proved; do not describe these contracts as a proof of the whole checker. Candidate unit tests use wider physical types than production, so run ordinary-library integration, release-oracle and WASM/browser checks too."
+  },
+  {
+    "path": "site/docs/performance.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 100 words. Put the main point first and split the supporting details.",
+    "source": "The production module Worker was measured in Chromium and WebKit with the same six-client lock check (256 states / 1,056 named edges), after excluding initial WASM startup. Thirty repeated-source requests reused the prepared document; thirty fresh-source requests added a distinct comment to force invalidation without changing model behavior. Median Worker round-trip times were **5.45 ms cached versus 16.4 ms fresh** in Chromium, and **5 ms versus 14 ms** in WebKit. These include transport, JSON and WASM checking. They are local observations without a performance threshold assertion, not a browser-wide guarantee. The ordered cached/fresh groups can still reflect warmup or background activity."
+  },
+  {
+    "path": "site/docs/performance.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 111 words. Put the main point first and split the supporting details.",
+    "source": "An actual isolated Linux ARM64 control produced byte-for-byte identical before/after raw dumps, each retaining the 2,097,152-byte baseline sample. Matched lock6 captures completed the same 256-state/1,056-edge graph and imported eight checkpoints per mode after offline conversion. With `--heap-sample-log2 14` (16,384 bytes between allocation samples on average), completed estimates were 264,869 bytes and 215,962 bytes, each from three stack samples. These sparse estimates establish successful attribution without the former tens-of-MB symbolizer population; they do not establish a fine-grained memory ranking between execution modes. A preceding enumeration attempt at the default rate of 17 had no retained live samples and failed the attribution gate, rather than pretending that the application used zero memory."
+  },
+  {
+    "path": "site/docs/performance.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 94 words. Put the main point first and split the supporting details.",
+    "source": "The same command accepts a completed Linux jemalloc capture directory. Perfetto imports its retained pprof checkpoints directly and queries the `inuse_space` metric in bytes. Ordinary captures retain all **eight phase checkpoints**. These are sampled estimates of live allocations at specific observation points. They are not allocation traffic, an exact peak, or process RSS. Inclusive application-stack rows overlap, so their byte totals must not be added together. The unrestricted `heap-owners.sql` report includes every named function, including collector and library code; inspect it alongside the application-only view to avoid hiding profiler overhead behind an application filter."
+  },
+  {
+    "path": "site/docs/reference.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 127 words. Put the main point first and split the supporting details.",
+    "source": "Any other word is an input error that names the two words that fit, whichever query is checked. The clause changes only how the verdict is judged, never the search or the witness. It claims a verdict over every admissible instance, so a check of one pinned configuration (`--instance`, JSON `check_pinned`) is not judged. With a clause, `check` prints `expect=VERDICT met`, `unmet` or `unresolved`, in the verdict line's words. It exits 0 when the verdict is the declared one and 1 when it differs, and names the query on stderr. Declaring `expect holds` on the deliberately broken Print Shop scenario would report `expectation failed: check NoSkippedPage in LateBookmark expects holds, got violation`. A cutoff is unresolved and exits 3. Without a clause, exit statuses are as before: 0 for holds, found and instance-found, 1 for the other verdicts."
+  },
+  {
+    "path": "site/docs/reference.md",
+    "rule": "Personal.LongParagraph",
+    "severity": "suggestion",
+    "message": "This paragraph has 128 words. Put the main point first and split the supporting details.",
+    "source": "`check MODEL --all` runs every declared query in source order and prints one line per query, with its verdict, work and states, and a summary: `queries=7 ok=7 failed=0 cutoff=0 errors=0 with_expect=7`. A query passes as a single `check` of it would. A query that cannot be checked prints `error` and its diagnostic on stderr; this includes a temporal query whose scenario leaves a constant unbound, since `--all` pins no configuration. The run exits 2 if any query could not be checked or its witness could not be saved, otherwise 1 if any failed, otherwise 3 if any was cut off, otherwise 0. `--trace-dir DIR` writes each witness to `DIR/SCENARIO-PROPERTY.trace.json` for `replay`, replacing a file of that name and leaving other files alone. `--all` cannot be combined with flags that name or write a single query's results."
+  }
+]
