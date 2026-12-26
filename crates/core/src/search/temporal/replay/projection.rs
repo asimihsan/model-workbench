@@ -99,17 +99,25 @@ impl CheckedTemplate {
             let mut state = Cow::Borrowed(start.initial);
             let mut loop_entry = None;
             for index in 0..=schedule.calls {
-                let mut context = bound
-                    .context(&state, &[], start.bindings, Some(meter))
-                    .with_binding_sorts(&response.binders);
-                let trigger = if index == start.trigger {
-                    Some(response.trigger.predicate(&mut context)?)
-                } else {
-                    observations.trigger
-                };
-                let response_here = index >= start.trigger
+                let repeated_entry =
+                    index == schedule.calls && loop_entry.as_ref() == Some(state.as_ref());
+                let evaluate_trigger = index == start.trigger;
+                let evaluate_response = index >= start.trigger
                     && observations.first_response.is_none()
-                    && response.response.predicate(&mut context)?;
+                    && !repeated_entry;
+                let mut trigger = observations.trigger;
+                let mut response_here = false;
+                if evaluate_trigger || evaluate_response {
+                    let mut context = bound
+                        .context(&state, &[], start.bindings, Some(meter))
+                        .with_binding_sorts(&response.binders);
+                    if evaluate_trigger {
+                        trigger = Some(response.trigger.predicate(&mut context)?);
+                    }
+                    if evaluate_response {
+                        response_here = response.response.predicate(&mut context)?;
+                    }
+                }
                 observe(index, &state).map_err(ScheduleFailure::Observation)?;
                 observations.trigger = trigger;
                 if response_here {

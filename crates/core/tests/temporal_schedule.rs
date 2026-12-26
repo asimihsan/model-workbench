@@ -216,7 +216,7 @@ fn cutoff_keeps_the_closed_path_while_fairness_is_incomplete() {
     let model = model();
     let initial = vec![Value::Bool(false)];
     let query = query(lit(true), current());
-    let execute = |meter| {
+    let execute = |meter: &Meter| {
         model.project_pinned_lasso(
             &query,
             &[Value::Bool(true)],
@@ -329,5 +329,50 @@ proptest::proptest! {
                 prop_assert!(evidence.fairness.is_none());
             }
         }
+    }
+}
+
+#[test]
+fn a_bound_obligation_ignores_responses_before_its_nonzero_trigger() {
+    let model = model();
+    let initial = vec![Value::Bool(false)];
+    let predicate = Expr::Eq(Box::new(current()), Box::new(Expr::Read(Read::Binding(0))));
+    let mut query = query(predicate.clone(), predicate);
+    query.responses[0].binders = vec![Sort::Bool];
+    let calls = [
+        named(0),
+        TemporalCall::Stutter,
+        named(0),
+        named(0),
+        named(0),
+    ];
+    for binding in [false, true] {
+        let bindings = [Value::Bool(binding)];
+        let schedule = LassoSchedule {
+            start: LassoStart {
+                initial: &initial,
+                trigger: 2,
+                loop_start: 3,
+                response: 0,
+                bindings: &bindings,
+            },
+            calls: calls.len(),
+        };
+        let report = model.project_pinned_lasso(
+            &query,
+            &[Value::Bool(true)],
+            schedule,
+            |index| Ok::<_, Infallible>(calls[index].clone()),
+            &Meter::new(None),
+            |_, _| Ok(()),
+        );
+        assert_eq!(report.result, Ok(()));
+        let evidence = report.observations;
+        assert_eq!(evidence.trigger, Some(binding));
+        assert_eq!(evidence.first_response, Some(if binding { 2 } else { 3 }));
+        assert_eq!(evidence.loop_closed, Some(true));
+        let fairness = evidence.fairness.unwrap();
+        assert_eq!((fairness.loop_start, fairness.loop_positions), (3, 2));
+        assert_eq!(fairness.rules[0].first_satisfied, Some(3));
     }
 }
