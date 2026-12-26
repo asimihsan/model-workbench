@@ -1,0 +1,11 @@
+{
+  "schema": "model-workbench/quality-probes/v1",
+  "probes": [
+    {
+      "id": "orders",
+      "scenario": "RoutineInspection",
+      "property": "AllOrdersPrinted",
+      "probe": { "kind": "trigger" }
+    }
+  ]
+}
