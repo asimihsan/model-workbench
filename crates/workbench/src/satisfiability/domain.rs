@@ -1,0 +1,184 @@
+use std::collections::BTreeMap;
+
+use model_workbench_core::{Sort, Value};
+
+use crate::{Diagnostic, DiagnosticKind};
+
+use super::circuit::{Circuit, Literal};
+
+#[derive(Debug)]
+pub(super) enum Choice {
+    Fixed(Value),
+    Boolean(Literal),
+    Set(BTreeMap<Value, Literal>),
+    Map(BTreeMap<Value, Choice>),
+    /// Exactly one branch is true for each admitted assignment.
+    OneOf(Vec<(Value, Literal)>),
+}
+
+impl Choice {
+    pub(super) fn decode(&self, assignment: &[bool]) -> Option<Value> {
+        let test = |literal: Literal| {
+            let signed = literal.signed();
+            assignment
+                .get(signed.unsigned_abs() as usize - 1)
+                .map(|&value| value == (signed > 0))
+        };
+        match self {
+            Self::Fixed(value) => Some(value.clone()),
+            Self::Boolean(literal) => test(*literal).map(Value::Bool),
+            Self::Set(members) => {
+                let mut values = std::collections::BTreeSet::new();
+                for (value, literal) in members {
+                    if test(*literal)? {
+                        values.insert(value.clone());
+                    }
+                }
+                Some(Value::Set(values))
+            }
+            Self::Map(entries) => {
+                let mut values = BTreeMap::new();
+                for (key, value) in entries {
+                    values.insert(key.clone(), value.decode(assignment)?);
+                }
+                Some(Value::Map(values))
+            }
+            Self::OneOf(values) => {
+                let mut selected = None;
+                for (value, literal) in values {
+                    if test(*literal)? {
+                        if selected.is_some() {
+                            return None;
+                        }
+                        selected = Some(value.clone());
+                    }
+                }
+                selected
+            }
+        }
+    }
+}
+
+pub(super) fn input(
+    sort: &Sort,
+    fixed: Option<&Value>,
+    circuit: &mut Circuit,
+    width_limit: usize,
+) -> Result<Choice, Diagnostic> {
+    if let Some(value) = fixed {
+        return Ok(Choice::Fixed(value.clone()));
+    }
+    match sort {
+        Sort::Bool => Ok(Choice::Boolean(circuit.variable()?)),
+        Sort::Atom { .. } => select(candidates(sort, width_limit)?, circuit),
+        Sort::Set(item) => {
+            let mut choices = BTreeMap::new();
+            for value in candidates(item, width_limit)? {
+                choices.insert(value, circuit.variable()?);
+            }
+            Ok(Choice::Set(choices))
+        }
+        Sort::Map(key, value) => {
+            let keys = candidates(key, width_limit)?;
+            if keys.is_empty() {
+                return Ok(Choice::Map(BTreeMap::new()));
+            }
+            let values = candidates(value, width_limit)?;
+            let mut entries = BTreeMap::new();
+            for key in keys {
+                entries.insert(key, select(values.clone(), circuit)?);
+            }
+            Ok(Choice::Map(entries))
+        }
+        _ => Err(unsupported(
+            "free constant outside the Boolean, finite atom, set and map fragment",
+        )),
+    }
+}
+
+fn select(values: Vec<Value>, circuit: &mut Circuit) -> Result<Choice, Diagnostic> {
+    if values.is_empty() {
+        circuit.assert(Literal::FALSE)?;
+        return Ok(Choice::OneOf(Vec::new()));
+    }
+    if values.len() == 1 {
+        return Ok(Choice::Fixed(values.into_iter().next().expect("one value")));
+    }
+    let mut seen = Literal::FALSE;
+    let mut branches = Vec::with_capacity(values.len());
+    for value in values {
+        let label = circuit.variable()?;
+        let overlaps = circuit.conjunction(vec![seen, label])?;
+        circuit.assert(overlaps.negated())?;
+        seen = circuit.either(vec![seen, label])?;
+        branches.push((value, label));
+    }
+    circuit.assert(seen)?;
+    Ok(Choice::OneOf(branches))
+}
+
+pub(super) fn candidates(sort: &Sort, limit: usize) -> Result<Vec<Value>, Diagnostic> {
+    let width = column_width(sort, limit)?;
+    (0..width)
+        .map(|index| column_value(sort, index, limit))
+        .collect()
+}
+
+fn column_width(sort: &Sort, limit: usize) -> Result<usize, Diagnostic> {
+    let width = match sort {
+        Sort::Bool => 2,
+        Sort::Atom { size, .. } => *size,
+        Sort::Record(fields) => {
+            let mut width = 1usize;
+            for field in fields {
+                let next = column_width(field, limit)?;
+                width = width.checked_mul(next).ok_or_else(width_limit)?;
+                if width > limit {
+                    return Err(width_limit());
+                }
+            }
+            width
+        }
+        _ => {
+            return Err(unsupported(
+                "symbolic domains require Boolean, atom or tuple columns",
+            ));
+        }
+    };
+    if width > limit {
+        Err(width_limit())
+    } else {
+        Ok(width)
+    }
+}
+
+fn column_value(sort: &Sort, mut index: usize, limit: usize) -> Result<Value, Diagnostic> {
+    match sort {
+        Sort::Bool => Ok(Value::Bool(index != 0)),
+        Sort::Atom { name, .. } => Ok(Value::Atom(name.clone(), index)),
+        Sort::Record(fields) => {
+            let mut row = Vec::with_capacity(fields.len());
+            for field in fields.iter().rev() {
+                let width = column_width(field, limit)?;
+                row.push(column_value(field, index % width, limit)?);
+                index /= width;
+            }
+            row.reverse();
+            Ok(Value::Record(row))
+        }
+        _ => Err(unsupported(
+            "symbolic domains require Boolean, atom or tuple columns",
+        )),
+    }
+}
+
+fn width_limit() -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticKind::Cutoff,
+        "finite Boolean lowering exceeds its tuple limit",
+    )
+}
+
+pub(super) fn unsupported(message: &str) -> Diagnostic {
+    Diagnostic::new(DiagnosticKind::Unsupported, message)
+}

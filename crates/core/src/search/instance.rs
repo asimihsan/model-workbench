@@ -176,6 +176,15 @@ impl CheckedStaticTemplate {
         self.rows = Some(plan);
         Ok(name)
     }
+    /// Inspect the checked constant declarations and facts for an alternate
+    /// structural backend. Generated assignments still need pinned validation.
+    pub fn structural_inputs(&self) -> (impl Iterator<Item = (&Sort, Option<&Value>)>, &[Expr]) {
+        (
+            self.sorts.iter().zip(self.fixed.iter().map(Option::as_ref)),
+            &self.facts,
+        )
+    }
+
     /// The first declaration that prevents generating free instances, if any.
     /// An empty product has no axis error, and pinned checks do not enumerate.
     pub fn generation_axis_error(&self) -> Option<(usize, DomainError)> {
