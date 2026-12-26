@@ -1,4 +1,4 @@
-use std::{fs, path::Path, process::Command};
+use std::{fmt::Write as _, fs, path::Path, process::Command};
 
 use model_workbench::{assess_fairness_contrast, check, encode_trace, prepare, replay};
 use serde_json::Value;
@@ -42,7 +42,11 @@ fn assert_saved(report: &Value, directory: &Path, side: &str, name: &str) -> Vec
     assert_eq!(evidence["status"], "saved");
     assert_eq!(evidence["name"], name);
     let bytes = fs::read(directory.join(name)).unwrap();
-    assert_eq!(evidence["sha256"], format!("{:x}", Sha256::digest(&bytes)));
+    let mut digest = String::with_capacity(64);
+    for byte in Sha256::digest(&bytes) {
+        write!(digest, "{byte:02x}").unwrap();
+    }
+    assert_eq!(evidence["sha256"], digest);
     replay(&prepare(LOCK).unwrap(), &bytes, None).unwrap();
     bytes
 }
