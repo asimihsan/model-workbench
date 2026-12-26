@@ -56,7 +56,7 @@ pub fn enumerate_instances(
     }
     let mut selected =
         elaborate_with_storage(document.tree.root(), scenario, property, Default::default())?;
-    let SelectedQuery::Structural { model, predicate } = &mut selected.plan else {
+    let SelectedQuery::Structural { model, .. } = &mut selected.plan else {
         return Err(Diagnostic::new(
             DiagnosticKind::Unsupported,
             "enumeration requires find instance",
@@ -89,6 +89,9 @@ pub fn enumerate_instances(
             });
         }
         Err(error) => return Err(error),
+    };
+    let SelectedQuery::Structural { model, predicate } = &selected.plan else {
+        unreachable!("structural plan was selected above");
     };
     let mut artifacts = Vec::new();
     let mut remaining = crate::INSTANCE_BYTE_LIMIT;
