@@ -56,7 +56,10 @@ fn run(
 ) -> Trial {
     let document = prepare(&source(scope)).unwrap();
     let mut selected = elaborate(document.tree.root(), "guarded", "VersionClash").unwrap();
-    let SelectedQuery::Structural { model, predicate } = &mut selected.plan else {
+    let SelectedQuery::Structural {
+        model, predicate, ..
+    } = &mut selected.plan
+    else {
         panic!("static")
     };
     let meter = core::Meter::new(Some(limit));

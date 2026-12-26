@@ -476,7 +476,11 @@ fn run_selected(
     };
 
     let (instances, constants) = match &selected.plan {
-        SelectedQuery::Structural { model, predicate } => {
+        SelectedQuery::Structural {
+            model,
+            predicate,
+            universal,
+        } => {
             let checked = if let Some(values) = pinned.as_deref() {
                 model.run_pinned(predicate, values, meter)
             } else if options.generation == crate::GenerationMode::Projected {
@@ -488,7 +492,11 @@ fn run_selected(
                 report.coverage = crate::Coverage::Projected;
             }
             let (outcome, constants) = match checked.verdict {
+                core::StaticVerdict::Found(values) if *universal => {
+                    (Outcome::Violation, Some(values))
+                }
                 core::StaticVerdict::Found(values) => (Outcome::InstanceFound, Some(values)),
+                core::StaticVerdict::Unreachable if *universal => (Outcome::Holds, None),
                 core::StaticVerdict::Unreachable => (Outcome::InstanceNotFound, None),
                 core::StaticVerdict::Cutoff => (Outcome::Cutoff, None),
                 core::StaticVerdict::NoInstance => return Err(no_instance()),

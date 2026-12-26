@@ -50,7 +50,10 @@ pub(crate) fn configure(
                 Err(unsupported())
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let SelectedQuery::Structural { model, predicate } = &mut selected.plan else {
+        let SelectedQuery::Structural {
+            model, predicate, ..
+        } = &mut selected.plan
+        else {
             return Err(unsupported());
         };
         let sort = model

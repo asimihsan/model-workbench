@@ -48,7 +48,10 @@ fn mask(values: &[core::Value]) -> u16 {
 fn generated(scenario: &str, property: &str) -> (BTreeSet<u16>, BTreeSet<u16>) {
     let document = prepare(SOURCE).unwrap();
     let selected = elaborate(document.tree.root(), scenario, property).unwrap();
-    let SelectedQuery::Structural { model, predicate } = selected.plan else {
+    let SelectedQuery::Structural {
+        model, predicate, ..
+    } = selected.plan
+    else {
         panic!("structural query")
     };
     let meter = core::Meter::new(Some(LIMIT));

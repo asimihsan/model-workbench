@@ -28,6 +28,7 @@ pub struct QueryDescription {
 #[serde(rename_all = "snake_case")]
 pub enum QueryKind {
     Structural,
+    StructuralInvariant,
     Reachable,
     Invariant,
     Temporal,
@@ -39,7 +40,7 @@ impl QueryKind {
         match self {
             Self::Structural => "find instance",
             Self::Reachable => "find reachable",
-            Self::Invariant | Self::Temporal => "check",
+            Self::StructuralInvariant | Self::Invariant | Self::Temporal => "check",
         }
     }
 }

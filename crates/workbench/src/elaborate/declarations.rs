@@ -13,6 +13,7 @@ pub(super) enum Nominal<'a> {
 #[derive(Clone, Copy)]
 pub(super) enum QueryKind {
     Structural,
+    StructuralInvariant,
     Reachable,
     Invariant,
     Temporal,
@@ -22,6 +23,7 @@ impl QueryKind {
     fn public(self) -> crate::QueryKind {
         match self {
             Self::Structural => crate::QueryKind::Structural,
+            Self::StructuralInvariant => crate::QueryKind::StructuralInvariant,
             Self::Reachable => crate::QueryKind::Reachable,
             Self::Invariant => crate::QueryKind::Invariant,
             Self::Temporal => crate::QueryKind::Temporal,
@@ -264,7 +266,14 @@ impl<'a> Declarations<'a> {
             self.properties.get(property).copied().ok_or_else(|| {
                 input(query_parts(query).0, format!("unknown property {property}"))
             })?;
-        let kind = query_kind(query, prop)?;
+        let kind = match query_kind(query, prop)? {
+            QueryKind::Invariant
+                if self.init.is_none() && self.variables.is_empty() && self.actions.is_empty() =>
+            {
+                QueryKind::StructuralInvariant
+            }
+            kind => kind,
+        };
         let expectation = expectation(kind, query_parts(query).2)?;
         self.select_resolved(scenario_node, prop, kind, expectation, sources)
     }

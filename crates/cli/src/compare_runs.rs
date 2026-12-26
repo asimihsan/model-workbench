@@ -118,7 +118,9 @@ impl Verdict {
 
     fn matches(self, kind: QueryKind) -> bool {
         self.kind().is_none_or(|family| {
-            family == kind || (family == QueryKind::Invariant && kind == QueryKind::Temporal)
+            family == kind
+                || (family == QueryKind::Invariant
+                    && matches!(kind, QueryKind::Temporal | QueryKind::StructuralInvariant))
         })
     }
 

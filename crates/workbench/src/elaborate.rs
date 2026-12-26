@@ -29,6 +29,7 @@ pub(crate) enum SelectedQuery {
     Structural {
         model: Box<core::CheckedStaticTemplate>,
         predicate: core::Expr,
+        universal: bool,
     },
     Behavior {
         model: Box<core::CheckedTemplate>,
@@ -191,7 +192,8 @@ fn lower_selected(
         query_kind,
         expectation,
     } = selected;
-    let structural = matches!(query_kind, QueryKind::Structural);
+    let universal = matches!(query_kind, QueryKind::StructuralInvariant);
+    let structural = universal || matches!(query_kind, QueryKind::Structural);
     let mut lower = Lowerer::new(declarations, &atoms, !structural)?;
     let mut values = Vec::new();
     let mut constants = Vec::new();
@@ -211,6 +213,11 @@ fn lower_selected(
     let model_name = word(kids(root).at(1)).to_owned();
     if structural {
         let predicate = lower.in_phase(Phase::Static, &[], property_body, &Ty::Bool)?;
+        let predicate = if universal {
+            core::Expr::Not(Box::new(predicate))
+        } else {
+            predicate
+        };
         let model = core::StaticTemplate { constants, facts }
             .check_with_storage(storage)
             .map_err(|error| typing_error(root, "invalid structural model", error))?;
@@ -222,6 +229,7 @@ fn lower_selected(
             plan: SelectedQuery::Structural {
                 model: Box::new(model),
                 predicate,
+                universal,
             },
             atoms,
             constants: values,
@@ -341,7 +349,9 @@ fn lower_selected(
                 query,
             }
         }
-        QueryKind::Structural => unreachable!("structural queries return before behavior lowering"),
+        QueryKind::Structural | QueryKind::StructuralInvariant => {
+            unreachable!("structural queries return before behavior lowering")
+        }
     };
     Ok(Selection {
         model_name,

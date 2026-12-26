@@ -118,7 +118,10 @@ struct Experiment<'a> {
 
 impl<'a> Experiment<'a> {
     fn new(scope: PackageScope, selected: &'a Selection) -> Self {
-        let SelectedQuery::Structural { model, predicate } = &selected.plan else {
+        let SelectedQuery::Structural {
+            model, predicate, ..
+        } = &selected.plan
+        else {
             panic!("package experiment requires the static VersionClash query")
         };
         let [
