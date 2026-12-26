@@ -246,3 +246,51 @@ fn universal_compilation_preserves_fallback_for_partial_expressions() {
         DiagnosticKind::Evaluation
     );
 }
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn the_requested_selector_reaches_both_owned_search_phases() {
+    use std::num::NonZeroU64;
+
+    use model_workbench::satisfiability::{
+        OwnedLearningMode, OwnedStructuralAnswer, solve_owned_with_mode,
+    };
+
+    for (claim, scan_work, indexed_work) in [("true", 8, 10), ("false", 11, 13)] {
+        let document = prepare(&format!(
+            "model Arrangement {{
+                const ready: Bool
+                invariant Valid = {claim}
+                scenario S {{}}
+                check Valid in S
+            }}"
+        ))
+        .unwrap();
+
+        let solve = |work, mode| {
+            solve_owned_with_mode(
+                &document,
+                "S",
+                "Valid",
+                NonZeroU64::new(work).unwrap(),
+                None,
+                mode,
+            )
+            .unwrap()
+        };
+        let expected = solve(scan_work, OwnedLearningMode::Scan);
+        if claim == "true" {
+            assert_eq!(expected, OwnedStructuralAnswer::Holds);
+        } else {
+            assert!(matches!(expected, OwnedStructuralAnswer::Violation { .. }));
+        }
+        assert_eq!(solve(scan_work, OwnedLearningMode::MinimizedScan), expected);
+        for mode in [
+            OwnedLearningMode::Indexed,
+            OwnedLearningMode::MinimizedIndexed,
+        ] {
+            assert_eq!(solve(scan_work, mode), OwnedStructuralAnswer::Cutoff);
+            assert_eq!(solve(indexed_work, mode), expected);
+        }
+    }
+}

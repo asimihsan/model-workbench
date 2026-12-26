@@ -6,6 +6,8 @@ use constraint_solver_conflict_graph_backend::boolean_clauses::{
     BooleanFormula, BooleanVerdict, ClauseLimits, LearningLimits, LearningStop,
 };
 
+pub use constraint_solver_conflict_graph_backend::boolean_clauses::LearningMode as OwnedLearningMode;
+
 use crate::{Diagnostic, DiagnosticKind, Document, Outcome};
 
 use super::{CLAUSE_LIMIT, LITERAL_LIMIT, StructureLimits, compile};
@@ -40,6 +42,7 @@ fn solve_formula(
     variables: usize,
     clauses: &[Vec<i32>],
     work: NonZeroU64,
+    mode: OwnedLearningMode,
 ) -> Result<(BooleanVerdict, Option<LearningStop>), Diagnostic> {
     let formula = BooleanFormula::new(
         variables,
@@ -61,12 +64,15 @@ fn solve_formula(
         Diagnostic::new(kind, error.to_string())
     })?;
     let answer = formula
-        .solve_learning(LearningLimits {
-            work,
-            learned_clauses: CLAUSE_LIMIT,
-            learned_literals: LITERAL_LIMIT,
-            learned_clause_width: LEARNED_CLAUSE_WIDTH,
-        })
+        .solve_learning_with_mode(
+            LearningLimits {
+                work,
+                learned_clauses: CLAUSE_LIMIT,
+                learned_literals: LITERAL_LIMIT,
+                learned_clause_width: LEARNED_CLAUSE_WIDTH,
+            },
+            mode,
+        )
         .map_err(|error| Diagnostic::new(DiagnosticKind::Evaluation, error))?;
     if (answer.verdict == BooleanVerdict::Unknown) != answer.cutoff.is_some() {
         return Err(Diagnostic::new(
@@ -87,11 +93,37 @@ pub fn solve_owned(
     search_work: NonZeroU64,
     verification_work: Option<u64>,
 ) -> Result<OwnedStructuralAnswer, Diagnostic> {
+    solve_owned_with_mode(
+        document,
+        scenario,
+        property,
+        search_work,
+        verification_work,
+        OwnedLearningMode::Scan,
+    )
+}
+
+/// Run the typed two-stage check with an explicit solver mode.
+/// Both Boolean stages use the selected mode. The typed witness verification
+/// allowance is independent of the Boolean search allowance.
+pub fn solve_owned_with_mode(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    search_work: NonZeroU64,
+    verification_work: Option<u64>,
+    mode: OwnedLearningMode,
+) -> Result<OwnedStructuralAnswer, Diagnostic> {
     let mut formula = compile(document, scenario, property)?;
     let target_budget = NonZeroU64::new(search_work.get().div_ceil(2)).expect("positive share");
     let facts_budget = NonZeroU64::new(search_work.get() - target_budget.get());
     formula.clauses.push(vec![formula.target]);
-    let target = solve_formula(formula.variables as usize, &formula.clauses, target_budget)?;
+    let target = solve_formula(
+        formula.variables as usize,
+        &formula.clauses,
+        target_budget,
+        mode,
+    )?;
     formula.clauses.pop();
     match target {
         (_, Some(LearningStop::LearnedStorage)) => Ok(OwnedStructuralAnswer::LearnedStorageCutoff),
@@ -114,7 +146,12 @@ pub fn solve_owned(
                 return Ok(OwnedStructuralAnswer::Cutoff);
             };
             Ok(
-                match solve_formula(formula.variables as usize, &formula.clauses, facts_budget)? {
+                match solve_formula(
+                    formula.variables as usize,
+                    &formula.clauses,
+                    facts_budget,
+                    mode,
+                )? {
                     (BooleanVerdict::Sat(assignment), None) => match formula.verify_assignment(
                         document,
                         &assignment,

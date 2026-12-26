@@ -123,24 +123,38 @@ def check_model(probe, path, admissible, matching, *, universal=False, exact_cou
             ):
                 raise ValueError("Typed witness probe accepted a tampered or oversized assignment")
 
-    owned = invoke(probe, path, "owned", options=("1000000",))
-    if owned.returncode:
-        raise ValueError(f"Owned check failed: {owned.stderr}")
-    result = json.loads(owned.stdout)
     matched, absent = ("violation", "holds") if universal else ("match", "no_match")
     expected = matched if matching else absent if admissible else "no_admissible_configuration"
+    witnesses = {}
+    for solver_mode in ("scan", "indexed", "minimized-scan", "minimized-indexed"):
+        # Keep the original command in the compatibility checks.
+        options = ("1000000",) if solver_mode == "scan" else ("1000000", solver_mode)
+        owned = invoke(probe, path, "owned", options=options)
+        if owned.returncode:
+            raise ValueError(f"Owned check failed in {solver_mode}: {owned.stderr}")
+        result = json.loads(owned.stdout)
+        if (
+            result["schema"] != "model-workbench/structural-solver-probe/v2"
+            or result["source_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest()
+            or result["scenario"] != "S"
+            or result["search_work"] != "1000000"
+            or result["property"] != "AllRouted"
+            or result["solver_mode"] != solver_mode
+            or result["verdict"] != expected
+            or (result["assignment"] is None) != (not matching)
+        ):
+            raise ValueError(
+                f"Owned check disagreed with exhaustive routing in {path.name}: {result}"
+            )
+        assignment = result["assignment"]
+        if matching and invoke(probe, path, "verify", json.dumps(assignment)).returncode:
+            raise ValueError(f"The owned solution from {solver_mode} did not verify")
+        witnesses[solver_mode] = assignment
     if (
-        result["schema"] != "model-workbench/structural-solver-probe/v2"
-        or result["source_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest()
-        or result["scenario"] != "S"
-        or result["search_work"] != "1000000"
-        or result["property"] != "AllRouted"
-        or result["verdict"] != expected
-        or (result["assignment"] is None) != (not matching)
+        witnesses["scan"] != witnesses["indexed"]
+        or witnesses["minimized-scan"] != witnesses["minimized-indexed"]
     ):
-        raise ValueError(f"Owned check disagreed with exhaustive routing in {path.name}: {result}")
-    if matching and invoke(probe, path, "verify", json.dumps(result["assignment"])).returncode:
-        raise ValueError("The owned solution did not verify against the typed routing model")
+        raise ValueError("Indexed selection changed a completed search witness")
     return bool(admissible), bool(matching)
 
 

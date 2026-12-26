@@ -58,11 +58,20 @@ fn solve_owned(
     scenario: &str,
     property: &str,
     work: &std::ffi::OsStr,
+    mode: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use std::num::NonZeroU64;
     use std::time::Instant;
 
-    use model_workbench::satisfiability::OwnedStructuralAnswer;
+    use model_workbench::satisfiability::{OwnedLearningMode, OwnedStructuralAnswer};
+
+    let learning_mode = match mode {
+        "scan" => OwnedLearningMode::Scan,
+        "indexed" => OwnedLearningMode::Indexed,
+        "minimized-scan" => OwnedLearningMode::MinimizedScan,
+        "minimized-indexed" => OwnedLearningMode::MinimizedIndexed,
+        _ => return Err("expected scan, indexed, minimized-scan, or minimized-indexed".into()),
+    };
 
     let budget = work
         .to_str()
@@ -71,7 +80,14 @@ fn solve_owned(
     let start = Instant::now();
     let document = prepare(source)?;
     let prepared = start.elapsed();
-    let answer = satisfiability::solve_owned(&document, scenario, property, budget, None)?;
+    let answer = satisfiability::solve_owned_with_mode(
+        &document,
+        scenario,
+        property,
+        budget,
+        None,
+        learning_mode,
+    )?;
     let solved = start.elapsed() - prepared;
     let (verdict, assignment) = match answer {
         OwnedStructuralAnswer::Match { assignment } => ("match", Some(assignment)),
@@ -91,6 +107,7 @@ fn solve_owned(
             "source_sha256": document.source_sha256(),
             "scenario": scenario,
             "property": property,
+            "solver_mode": mode,
             "verdict": verdict,
             "assignment": assignment,
             "search_work": budget.get().to_string(),
@@ -107,7 +124,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [path, scenario, property, mode, options @ ..] = args.as_slice() else {
         return Err(
-            "usage: structural_clause_probe MODEL SCENARIO PROPERTY facts|target|verify|owned [WORK]".into(),
+            "usage: structural_clause_probe MODEL SCENARIO PROPERTY facts|target|verify|owned [WORK [MODE]]".into(),
         );
     };
     let scenario = scenario.to_str().ok_or("scenario must be UTF-8")?;
@@ -145,8 +162,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         #[cfg(feature = "owned-structural-solver")]
-        (Some("owned"), [work]) => solve_owned(&source, scenario, property, work),
-        _ => Err("expected facts, target, verify, or feature-gated owned WORK".into()),
+        (Some("owned"), [work]) => solve_owned(&source, scenario, property, work, "scan"),
+        #[cfg(feature = "owned-structural-solver")]
+        (Some("owned"), [work, mode]) => solve_owned(
+            &source,
+            scenario,
+            property,
+            work,
+            mode.to_str().ok_or("solver mode must be UTF-8")?,
+        ),
+        _ => Err("expected facts, target, verify, or feature-gated owned WORK [MODE]".into()),
     }
 }
 
