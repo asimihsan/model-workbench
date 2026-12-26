@@ -98,7 +98,7 @@ async function journey(browser,browserName,mount,viewport){
     await expect(page).toHaveURL(origin+mount+"docs/models/rollback/");
     await article.getByRole("link",{name:"CLI contrast guide",exact:true}).click();
     await expect(page).toHaveURL(origin+mount+"docs/how-to/#rollback-policy-contrast");
-    await expect(page.locator("#rollback-policy-contrast h3")).toBeInViewport();
+    await expect(article.getByRole("heading",{name:"Follow a failing schedule under another policy"})).toBeInViewport();
     await page.goto(origin+mount+"docs/");
     await article.getByRole("link",{name:"What a model can tell you",exact:true}).click();
     await expect(page).toHaveURL(origin+mount+"docs/foundations/");
