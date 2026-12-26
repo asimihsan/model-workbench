@@ -157,6 +157,7 @@ proptest! {
             prop_assert_eq!(row.first_enabled, enabled.first().copied());
             prop_assert_eq!(row.first_disabled, disabled.first().copied());
             prop_assert_eq!(row.first_satisfied, occurred.first().copied());
+            prop_assert_eq!(row.positions.len(), cycle.len());
             for (index, position) in row.positions.iter().enumerate() {
                 prop_assert_eq!(position.enabled, enabled.contains(&(index + prefix.len())));
                 prop_assert_eq!(position.satisfies, occurred.contains(&(index + prefix.len())));
@@ -224,4 +225,67 @@ fn late_blocker_uses_off_loop_successors_and_absolute_indices() {
         &Meter::new(None),
     );
     assert_eq!(decode, Err(ReplayFailure::Decode(())));
+}
+
+#[test]
+fn assessment_preserves_ordered_groundings_and_duplicate_obligations() {
+    let truth = |value| Expr::Literal(Sort::Bool, Value::Bool(value));
+    let binding = |index| Expr::Read(Read::Binding(index));
+    let model = Template {
+        constants: vec![],
+        variables: vec![atom_sort()],
+        facts: vec![],
+        init: is_vertex(Read::Current(0), 0),
+        actions: vec![Action {
+            name: "a0".into(),
+            parameters: vec![Sort::Bool, Sort::Bool],
+            step: Step::Relation(Expr::And(vec![
+                binding(0),
+                Expr::Not(Box::new(binding(1))),
+                is_vertex(Read::Current(0), 0),
+                is_vertex(Read::Next(0), 1),
+            ])),
+        }],
+    }
+    .check()
+    .unwrap();
+    let mut query = query(&[]);
+    query.fairness = vec![
+        Fairness {
+            kind: FairnessKind::Strong,
+            binders: vec![Sort::Bool],
+            action: 0,
+            arguments: vec![binding(0), Expr::Not(Box::new(binding(0)))],
+        },
+        Fairness {
+            kind: FairnessKind::Strong,
+            binders: vec![],
+            action: 0,
+            arguments: vec![truth(true), truth(false)],
+        },
+    ];
+    let initial = state(0);
+    let path = [TemporalStep::Stutter(initial.clone())];
+    let report = model
+        .assess_pinned_lasso(
+            &query,
+            &[],
+            start(&initial, 0),
+            steps(&path),
+            &Meter::new(None),
+        )
+        .unwrap();
+    let pairs: Vec<_> = report
+        .rules
+        .iter()
+        .map(|r| (r.arguments.as_slice(), r.rejects))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            (&[Value::Bool(false), Value::Bool(true)][..], false),
+            (&[Value::Bool(true), Value::Bool(false)][..], true),
+            (&[Value::Bool(true), Value::Bool(false)][..], true),
+        ]
+    );
 }
