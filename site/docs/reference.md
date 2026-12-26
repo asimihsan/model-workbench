@@ -77,6 +77,37 @@ bound and later probes stay unstarted. Exit 0 means the probes completed,
 exit 2 means an error, and exit 3 means a cutoff. Findings such as a missing
 witness event are reported in the JSON.
 
+Use `model-workbench/quality-probes/v2` to add an expectation to a trigger
+probe. The manifest must contain at least one expectation.
+
+```json
+{
+  "schema": "model-workbench/quality-probes/v2",
+  "probes": [
+    {
+      "id": "orders",
+      "scenario": "RoutineInspection",
+      "property": "AllOrdersPrinted",
+      "probe": {"kind": "trigger"},
+      "expect": {"kind": "holds_with_all_pending", "bindings": "2"}
+    }
+  ]
+}
+```
+
+Run this manifest against Print Shop. It requires the property to hold
+and every one of the two job bindings to have a reachable state where
+the trigger is true and the response is false. The count is a positive
+decimal string. The check needs one initialized instance and one response
+clause. An explicit pin scopes the expectation to one instance.
+
+The `model-workbench/quality/v2` result adds `expect`, `judgement`, and
+`reason` to each row. A completed probe can have an unmet expectation.
+Descriptive rows have null values for these fields. Exit 2 still takes
+precedence for errors, then exit 1 for an unmet expectation, then exit 3
+for incomplete work. The original findings and counts remain in the
+evidence.
+
 ## Enums with payloads
 
 | Form | Meaning |

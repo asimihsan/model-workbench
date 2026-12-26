@@ -6,13 +6,16 @@ use std::{
 };
 
 use model_workbench::{
-    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, GroundedAction, QualityProbe,
-    QualityReport, SOURCE_BYTE_LIMIT, decode_instance, inspect_quality,
+    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, GroundedAction, Judgement,
+    QualityProbe, QualityReport, SOURCE_BYTE_LIMIT, decode_instance, inspect_quality,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{args, files, output_error, render, result_json};
+
+mod expectation;
+use expectation::Expectation;
 
 const MAX_PROBES: usize = 128;
 
@@ -37,6 +40,8 @@ struct Probe {
     property: String,
     instance: Option<PathBuf>,
     probe: Operation,
+    #[serde(default, deserialize_with = "expectation::present")]
+    expect: Option<Expectation>,
 }
 
 #[derive(Deserialize)]
@@ -89,9 +94,11 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     let bytes = files::read(&request.manifest, SOURCE_BYTE_LIMIT, DiagnosticKind::Input)?;
     let manifest: Manifest = serde_json::from_slice(&bytes)
         .map_err(|error| args::input(format!("invalid quality manifest: {error}")))?;
-    if manifest.schema != "model-workbench/quality-probes/v1" {
-        return Err(args::input("unsupported quality manifest schema"));
-    }
+    let version = match manifest.schema.as_str() {
+        "model-workbench/quality-probes/v1" => 1,
+        "model-workbench/quality-probes/v2" => 2,
+        _ => return Err(args::input("unsupported quality manifest schema")),
+    };
     let mut ids = BTreeSet::new();
     if manifest.probes.is_empty()
         || manifest.probes.len() > MAX_PROBES
@@ -104,14 +111,34 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             "quality manifest needs 1 to {MAX_PROBES} probes with unique, nonempty ids"
         )));
     }
+    let mut asserted = manifest
+        .probes
+        .iter()
+        .filter(|probe| probe.expect.is_some());
+    if version == 1 && asserted.clone().next().is_some() {
+        return Err(args::input(
+            "quality probes v1 does not accept expectations",
+        ));
+    }
+    if version == 2 && asserted.clone().next().is_none() {
+        return Err(args::input(
+            "quality probes v2 requires at least one expectation",
+        ));
+    }
+    if asserted.any(|probe| !matches!(probe.probe, Operation::Trigger {})) {
+        return Err(args::input(
+            "only trigger probes accept pending coverage expectations",
+        ));
+    }
     let directory = request.manifest.parent().unwrap_or(Path::new("."));
     let mut work = 0;
     let mut lower_bound = false;
     let mut error = false;
     let mut cutoff = false;
+    let mut unmet = false;
     write!(
         out,
-        "{{\"schema\":\"model-workbench/quality/v1\",\"engine\":"
+        "{{\"schema\":\"model-workbench/quality/v{version}\",\"engine\":"
     )
     .map_err(output_error)?;
     write_json(&mut out, &result_json::engine())?;
@@ -127,6 +154,11 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             "scenario": probe.scenario, "property": probe.property,
             "status": "unstarted", "evidence": null, "diagnostic": null,
         });
+        if version == 2 {
+            row["expect"] = json!(probe.expect.map(Expectation::describe));
+            row["judgement"] = json!(probe.expect.map(|_| "unresolved"));
+            row["reason"] = json!(probe.expect.map(|_| "unstarted"));
+        }
         if lower_bound || work == request.work_limit {
             cutoff |= !lower_bound;
         } else {
@@ -147,6 +179,21 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                 None => json!("complete"),
             };
             row["diagnostic"] = json!(diagnostic.map(result_json::diagnostic));
+            if let Some(expectation) = probe.expect {
+                match expectation.judge(&report) {
+                    Ok((judgement, reason)) => {
+                        unmet |= judgement == Judgement::Unmet;
+                        row["judgement"] = json!(render::judgement(judgement));
+                        row["reason"] = json!(reason);
+                    }
+                    Err(diagnostic) => {
+                        error = true;
+                        row["status"] = json!("error");
+                        row["reason"] = json!("error");
+                        row["diagnostic"] = result_json::diagnostic(&diagnostic);
+                    }
+                }
+            }
             if let Ok(report) = report {
                 work += report.work;
                 lower_bound |= report.work_is_lower_bound;
@@ -158,9 +205,9 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     let (status, code) = if error {
         ("error", 2)
     } else if cutoff {
-        ("cutoff", 3)
+        ("cutoff", if unmet { 1 } else { 3 })
     } else {
-        ("complete", 0)
+        ("complete", u8::from(unmet))
     };
     writeln!(out,
         "],\"status\":\"{status}\",\"work\":\"{work}\",\"work_limit\":\"{}\",\"work_is_lower_bound\":{lower_bound}}}",
