@@ -4,7 +4,7 @@ use model_workbench::{Diagnostic, EnumerationStatus, decode_instance, enumerate_
 use serde_json::{Value, json};
 
 use crate::{
-    args::{input, required},
+    args::{input, required, text},
     files, output_error,
 };
 
@@ -29,14 +29,14 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     while let Some(argument) = args.next() {
         match argument.to_str() {
             Some("--scenario") if scenario.is_none() => {
-                scenario = Some(required(&mut args, "--scenario")?)
+                scenario = Some(text(&mut args, "--scenario")?)
             }
             Some("--property") if property.is_none() => {
-                property = Some(required(&mut args, "--property")?)
+                property = Some(text(&mut args, "--property")?)
             }
             Some("--limit") if limit.is_none() => {
                 limit = Some(
-                    required(&mut args, "--limit")?
+                    text(&mut args, "--limit")?
                         .parse()
                         .map_err(|_| input("invalid --limit"))?,
                 );
@@ -49,7 +49,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             }
             Some("--work-limit") if work_limit.is_none() => {
                 work_limit = Some(
-                    required(&mut args, "--work-limit")?
+                    text(&mut args, "--work-limit")?
                         .parse()
                         .map_err(|_| input("invalid --work-limit"))?,
                 );
