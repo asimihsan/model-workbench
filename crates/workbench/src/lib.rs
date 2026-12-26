@@ -33,7 +33,8 @@ pub use comparison::{
     compare_fairness_reusing_graph,
 };
 pub use contrast::{
-    ContrastAssessment, ContrastReport, ContrastSide, ContrastStage, ContrastStatus, ContrastWork,
+    ContrastAssessment, ContrastFairnessChanges, ContrastReport, ContrastRuleEvidence,
+    ContrastRuleOrigin, ContrastSide, ContrastStage, ContrastStatus, ContrastWork,
     VerifiedContrastTrace, assess_fairness_contrast,
 };
 pub use core::OrderFailureSteps;

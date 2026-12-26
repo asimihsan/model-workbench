@@ -1,10 +1,14 @@
+mod fairness;
+
+pub use fairness::{ContrastFairnessChanges, ContrastRuleEvidence, ContrastRuleOrigin};
+
 use model_workbench_core as core;
 
 use crate::{
     CheckOptions, CheckReport, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
     FairnessAssumptions, ObservedCheck, Outcome, ReplayOptions, ReplayReport,
     comparison::preflight, elaborate::Elaboration, encode_trace, inspect_fairness_assumptions,
-    queries::observe_selection, replay_with_options, report, trace::assess_replayed_lasso,
+    queries::observe_selection, replay_with_options, trace::assess_replayed_lasso,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +75,9 @@ pub struct ContrastReport {
     pub baseline: ContrastSide,
     pub alternative: ContrastSide,
     pub assessment: Option<ContrastAssessment>,
+    pub fairness_changes: Option<ContrastFairnessChanges>,
+    /// Checked distinct-obligation evidence, available after lasso assessment.
+    pub rule_evidence: Option<Vec<ContrastRuleEvidence>>,
     pub status: ContrastStatus,
     pub work_limit: u64,
     /// Sum of the known stage charges. A stage with an unknown charge makes
@@ -109,6 +116,8 @@ pub fn assess_fairness_contrast(
         baseline: side(baseline),
         alternative: side(alternative),
         assessment: None,
+        fairness_changes: None,
+        rule_evidence: None,
         status: ContrastStatus::Complete,
         work_limit: work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
         work: 0,
@@ -195,6 +204,12 @@ fn execute(
         &mut budget,
         AlternativeAssumptions,
     )?;
+    let inspected_a = baseline.assumptions.as_ref().expect("inspected baseline");
+    let inspected_b = alternative
+        .assumptions
+        .as_ref()
+        .expect("inspected alternative");
+    report.fairness_changes = Some(fairness::changes(inspected_a, inspected_b));
     if let Some(trace) = baseline.trace.as_ref() {
         let limit = budget.remaining()?;
         let meter = core::Meter::new(Some(limit));
@@ -202,39 +217,13 @@ fn execute(
             let selected =
                 elaboration.select(&alternative.scenario, property, Default::default())?;
             let assessment = assess_replayed_lasso(&selected, trace.replay(), &meter)?;
-            let assumptions = alternative.assumptions.as_ref().expect("inspected");
-            let mut raw = assumptions
-                .groups
-                .iter()
-                .flat_map(|group| &group.obligation_indices);
-            for row in &assessment.rules {
-                let matched = raw.next().is_some_and(|&index| {
-                    let obligation = &assumptions.obligations[index];
-                    let action = &selected.actions[row.action];
-                    obligation.kind == row.kind
-                        && obligation.action == action.name
-                        && obligation.arguments
-                            == report::bindings(
-                                &selected.atoms,
-                                &action.parameters,
-                                row.arguments.clone(),
-                            )
-                });
-                if !matched {
-                    return Err(inconsistent(
-                        "alternative grounding order differs from inspection",
-                    ));
-                }
-            }
-            if raw.next().is_some() {
-                return Err(inconsistent(
-                    "alternative grounding count differs from inspection",
-                ));
-            }
-            Ok(assessment)
+            let evidence = fairness::join(&selected, inspected_b, &assessment)?;
+            Ok::<_, Diagnostic>((assessment, evidence))
         })();
         budget.record(Assessment, Some(meter.work()));
-        report.assessment = Some(ContrastAssessment::Lasso(assessed?));
+        let (assessment, evidence) = assessed?;
+        report.assessment = Some(ContrastAssessment::Lasso(assessment));
+        report.rule_evidence = Some(evidence);
     }
 
     let outcome = check_side(

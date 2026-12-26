@@ -248,3 +248,122 @@ fn every_work_prefix_preserves_completed_stages() {
         }
     }
 }
+
+const PROVENANCE: &str = r"
+model Delivery {
+  sig Client
+  sig Empty
+  var done: Bool
+  init { not done }
+  action deliver(c: Client) when c == a and not done { done := true }
+  temporal Progress = always(true implies eventually(done))
+  scenario Base {
+    scope Client = {a, b}
+    scope Empty = exactly 0
+  }
+  scenario Parent extends Base {
+    // β makes a character count differ from a byte offset.
+    assume ParentRule: all c in Client: weak_fair(deliver(c))
+    assume EmptyRule: all x in Empty: weak_fair(deliver(a))
+  }
+  scenario Child extends Parent {
+    assume Copies: all c in Client: weak_fair(deliver(a))
+    assume StrongRule: strong_fair(deliver(a))
+  }
+  scenario Relabeled extends Parent {
+    assume StrongAgain: strong_fair(deliver(a))
+    assume CopiedAgain: all c in Client: weak_fair(deliver(a))
+  }
+  check Progress in Base
+  check Progress in Child
+  check Progress in Relabeled
+}
+";
+
+#[test]
+fn distinct_blockers_keep_all_origins_and_typed_changes() {
+    use model_workbench::{ContrastRuleOrigin, FairnessKind};
+    let document = prepare(PROVENANCE).unwrap();
+    let result = contrast(&document, "Progress", "Base", "Child");
+    let alternative = result.alternative.assumptions.as_ref().unwrap();
+    let changes = result.fairness_changes.as_ref().unwrap();
+    assert_eq!(changes.added, [0, 1, 2]);
+    assert!(changes.removed.is_empty());
+    assert_eq!(alternative.groups[1].label(), Some("EmptyRule"));
+    assert!(alternative.groups[1].obligation_indices.is_empty());
+    let Some(ContrastAssessment::Lasso(assessment)) = &result.assessment else {
+        panic!("missing assessment")
+    };
+    assert_eq!(assessment.rules.len(), 5);
+    let evidence = result.rule_evidence.as_ref().unwrap();
+    assert_eq!(evidence.len(), 3);
+    assert_eq!(
+        evidence[0].origins,
+        [
+            ContrastRuleOrigin {
+                group: 0,
+                occurrences: 1
+            },
+            ContrastRuleOrigin {
+                group: 2,
+                occurrences: 2
+            },
+        ]
+    );
+    assert_eq!(evidence[2].first_raw, 4);
+    assert_eq!(alternative.obligations[0].kind, FairnessKind::Weak);
+    assert_eq!(alternative.obligations[2].kind, FairnessKind::Strong);
+    assert_eq!(
+        alternative.obligations[0].arguments,
+        alternative.obligations[2].arguments
+    );
+    assert!(assessment.rules[evidence[0].first_raw].rejects);
+    assert!(!assessment.rules[evidence[1].first_raw].rejects);
+    assert!(assessment.rules[evidence[2].first_raw].rejects);
+    assert_eq!(
+        &PROVENANCE[alternative.groups[0].span.clone()],
+        "assume ParentRule: all c in Client: weak_fair(deliver(c))"
+    );
+    assert_eq!(outcome(&result.alternative), Outcome::Holds);
+    let relabel = contrast(&document, "Progress", "Child", "Relabeled");
+    let changes = relabel.fairness_changes.unwrap();
+    assert!(changes.added.is_empty() && changes.removed.is_empty());
+}
+
+#[test]
+fn inspection_limit_is_distinct_from_sample_truncation() {
+    for extra in ["", "assume weak_fair(skip())"] {
+        let document = prepare(&format!(
+            r"
+model Bounded {{
+  sig Client
+  var done: Bool
+  init {{ not done }}
+  action skip() when true {{ done := done }}
+  temporal Progress = always(true implies eventually(done))
+  scenario A {{ scope Client = exactly 4096 }}
+  scenario B extends A {{
+    assume all c in Client: weak_fair(skip())
+    {extra}
+  }}
+  check Progress in A
+  check Progress in B
+}}
+"
+        ))
+        .unwrap();
+        let result = assess_fairness_contrast(&document, "Progress", "A", "B", None).unwrap();
+        assert!(result.baseline.trace.is_some());
+        if extra.is_empty() {
+            assert_eq!(result.status, ContrastStatus::Complete);
+            assert_eq!(
+                result.rule_evidence.unwrap()[0].origins[0].occurrences,
+                4096
+            );
+        } else {
+            assert!(matches!(result.status, ContrastStatus::Cutoff(Some(_))));
+            assert!(result.assessment.is_none());
+            assert!(result.alternative.check.is_none());
+        }
+    }
+}

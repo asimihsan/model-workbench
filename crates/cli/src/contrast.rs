@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::BTreeMap,
     ffi::OsString,
     io::{self, Write},
     path::PathBuf,
@@ -7,7 +7,7 @@ use std::{
 
 use model_workbench::{
     ContrastAssessment, ContrastReport, ContrastSide, ContrastStage, ContrastStatus, Diagnostic,
-    DiagnosticKind, FairnessKind, Outcome, assess_fairness_contrast,
+    DiagnosticKind, FairnessKind, FairnessObligation, Outcome, assess_fairness_contrast,
 };
 
 use crate::{args, files, output_error, render};
@@ -88,6 +88,7 @@ fn render_report(out: &mut impl Write, report: &ContrastReport) -> io::Result<()
         report.property, report.baseline.scenario, report.alternative.scenario,
     )?;
     render_side(out, "baseline", &report.baseline)?;
+    render_changes(out, report)?;
     render_assessment(out, report)?;
     render_side(out, "alternative", &report.alternative)?;
     let status = match &report.status {
@@ -187,20 +188,16 @@ fn render_assessment(out: &mut impl Write, report: &ContrastReport) -> io::Resul
         .assumptions
         .as_ref()
         .expect("assessed alternative");
-    let raw = inspection
-        .groups
-        .iter()
-        .flat_map(|group| &group.obligation_indices);
-    let mut shown = BTreeSet::new();
-    for (row, &index) in assessment.rules.iter().zip(raw) {
-        if !row.rejects || !shown.insert(index) {
+    for evidence in report
+        .rule_evidence
+        .as_ref()
+        .expect("checked grounding evidence")
+    {
+        let row = &assessment.rules[evidence.first_raw];
+        if !row.rejects {
             continue;
         }
-        let obligation = &inspection.obligations[index];
-        let kind = match obligation.kind {
-            FairnessKind::Strong => "strong",
-            FairnessKind::Weak => "weak",
-        };
+        let obligation = &inspection.obligations[evidence.obligation];
         let enabled: Vec<_> = row
             .positions
             .iter()
@@ -217,10 +214,8 @@ fn render_assessment(out: &mut impl Write, report: &ContrastReport) -> io::Resul
             .collect();
         write!(
             out,
-            "blocker {}_fair({}({})) enabled={}/{} occurrences={} enabled_at={enabled:?} disabled_at={disabled:?}",
-            kind,
-            obligation.action,
-            render::bindings(obligation.arguments.iter()),
+            "blocker {} enabled={}/{} occurrences={} enabled_at={enabled:?} disabled_at={disabled:?}",
+            rule_text(obligation),
             row.enabled_count,
             assessment.loop_positions,
             row.satisfied_count,
@@ -234,6 +229,82 @@ fn render_assessment(out: &mut impl Write, report: &ContrastReport) -> io::Resul
             )?;
         }
         writeln!(out)?;
+        for origin in &evidence.origins {
+            let group = &inspection.groups[origin.group];
+            write!(out, "  origin scenario={:?}", group.declaring_scenario)?;
+            if let Some(label) = group.label() {
+                write!(out, " label={label:?}")?;
+            }
+            writeln!(
+                out,
+                " bytes={}..{} occurrences={}",
+                group.span.start, group.span.end, origin.occurrences
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn rule_text(obligation: &FairnessObligation) -> String {
+    let kind = match obligation.kind {
+        FairnessKind::Strong => "strong",
+        FairnessKind::Weak => "weak",
+    };
+    format!(
+        "{kind}_fair({}({}))",
+        obligation.action,
+        render::bindings(obligation.arguments.iter())
+    )
+}
+
+fn render_changes(out: &mut impl Write, report: &ContrastReport) -> io::Result<()> {
+    let Some(changes) = &report.fairness_changes else {
+        return Ok(());
+    };
+    let baseline = &report
+        .baseline
+        .assumptions
+        .as_ref()
+        .expect("inspected baseline")
+        .obligations;
+    let alternative = &report
+        .alternative
+        .assumptions
+        .as_ref()
+        .expect("inspected alternative")
+        .obligations;
+    fn action_key(rule: &FairnessObligation) -> (&str, Vec<&model_workbench::Value>) {
+        (
+            &rule.action,
+            rule.arguments.iter().map(|arg| &arg.value).collect(),
+        )
+    }
+    let mut removed: BTreeMap<_, _> = changes
+        .removed
+        .iter()
+        .map(|&index| (action_key(&baseline[index]), index))
+        .collect();
+    for &index in &changes.added {
+        let after = &alternative[index];
+        if let Some(before) = removed.remove(&action_key(after)) {
+            writeln!(
+                out,
+                "assumption_change=strength before={} after={}",
+                rule_text(&baseline[before]),
+                rule_text(after)
+            )?;
+        } else {
+            writeln!(out, "assumption_change=added rule={}", rule_text(after))?;
+        }
+    }
+    for &index in &changes.removed {
+        if removed.contains_key(&action_key(&baseline[index])) {
+            writeln!(
+                out,
+                "assumption_change=removed rule={}",
+                rule_text(&baseline[index])
+            )?;
+        }
     }
     Ok(())
 }
