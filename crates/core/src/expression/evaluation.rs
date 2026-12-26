@@ -25,7 +25,11 @@ fn set(value: Value) -> Result<SetValue, Diagnostic> {
     }
 }
 
-fn insert(set: &mut BTreeSet<Value>, value: Value, nodes: &mut usize) -> Result<(), Diagnostic> {
+pub(super) fn insert(
+    set: &mut BTreeSet<Value>,
+    value: Value,
+    nodes: &mut usize,
+) -> Result<(), Diagnostic> {
     if !set.contains(&value) {
         value.account_nodes(nodes, None)?;
         set.insert(value);
@@ -112,6 +116,11 @@ impl Expr {
                         result
                     });
                 }
+            }
+            Join(left, right, left_columns, right_columns) => {
+                let left = set(left.eval(cx)?)?;
+                let right = set(right.eval(cx)?)?;
+                super::join::evaluate(&left, &right, *left_columns, *right_columns, cx)?
             }
             Eq(a, b) => Value::Bool(a.eval(cx)? == b.eval(cx)?),
             Not(a) => Value::Bool(!a.predicate(cx)?),

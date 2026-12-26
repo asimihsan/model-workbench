@@ -22,6 +22,12 @@ impl Expr {
                 sort.clone()
             }
             Read(read) => cx.read(*read)?.clone(),
+            Join(left, right, left_columns, right_columns) => super::join::sort(
+                left.sort(cx)?,
+                right.sort(cx)?,
+                *left_columns,
+                *right_columns,
+            )?,
             Eq(a, b) => {
                 require(a.sort(cx)?, &b.sort(cx)?)?;
                 Sort::Bool

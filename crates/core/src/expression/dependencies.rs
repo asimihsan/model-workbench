@@ -86,6 +86,7 @@ impl Walk<'_> {
             | AnyIn(a, b)
             | Filter(a, b)
             | MapEach(a, b)
+            | Join(a, b, _, _)
             | Union(a, b)
             | Subset(a, b)
             | Reachable(a, b)

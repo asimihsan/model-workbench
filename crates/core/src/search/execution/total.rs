@@ -56,7 +56,7 @@ impl Analysis {
             Literal(..) | Read(crate::Read::Constant(_) | crate::Read::Binding(_)) => {}
             Read(crate::Read::Current(_)) => reads.current = true,
             Read(crate::Read::Next(_)) => reads.next = true,
-            Head(_) | Append(..) | RemoveFirst(..) | MakeMap(..) => return None,
+            Head(_) | Append(..) | RemoveFirst(..) | MakeMap(..) | Join(..) => return None,
             Not(a) | Field(a, _) | Length(a) | Acyclic(a) | QueueHasRoom(a, _) => {
                 reads.join(self.prove(a, cx)?);
             }

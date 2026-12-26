@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub(crate) mod dependencies;
+mod dependencies;
 mod evaluation;
-mod queue;
+mod join;
+pub(crate) mod queue;
 mod relations;
 mod storage;
 mod structural;
@@ -40,6 +41,8 @@ pub enum Expr {
     MapEach(Box<Self>, Box<Self>),
     Tabulate(Sort, Box<Self>),
     Union(Box<Self>, Box<Self>),
+    /// Join the final left column to the first right column, then drop both.
+    Join(Box<Self>, Box<Self>, usize, usize),
     Subset(Box<Self>, Box<Self>),
     MakeSet(Sort, Vec<Self>),
     MakeMap(Sort, Sort, Vec<(Self, Self)>),
