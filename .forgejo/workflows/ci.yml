@@ -80,6 +80,7 @@ jobs:
           mise exec -- python -I -B examples/retry-backlog/check_retry_backlog.py
           mise run check-rust
           mise exec -- cargo test --locked --offline -p model-workbench --example mutation_matrix
+          mise exec -- cargo test --locked --offline -p model-workbench --example policy_sweep
           mise exec -- cargo test --locked --offline -p model-workbench --example structural_clause_probe --test structural_clauses
           mise exec -- cargo test --locked --offline -p model-workbench --features owned-structural-solver --test structural_clauses
           mise exec -- cargo build --locked --offline -p model-workbench --features owned-structural-solver --example structural_clause_probe

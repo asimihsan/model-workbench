@@ -1,0 +1,18 @@
+model TrafficCutover {
+  const pauseWriter: Bool
+  const freezeRouter: Bool
+  const staleCache: Bool
+
+  var cutover: Bool
+  var mixedEpochs: Bool
+  init { not cutover and not mixedEpochs }
+
+  // A unilateral pause exposes mixed epochs when requests use cached routes.
+  action switchTraffic() when not cutover {
+    cutover := true
+    mixedEpochs := staleCache and pauseWriter != freezeRouter
+  }
+
+  invariant ConsistentEpoch = not mixedEpochs
+  scenario Reference {}
+}
