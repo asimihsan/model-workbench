@@ -235,10 +235,16 @@ fn bundled_print_shop_identifies_which_assumptions_progress_needs() {
     assert_eq!(lines.len(), 6, "{report}");
     assert!(lines[0].contains("labeled_assumptions=3 unlabeled_untested=0"));
     assert!(lines[1].contains("operation=baseline verdict=holds"));
-    for (row, label, verdict) in [
-        (2, "Warmup", "violation"),
-        (3, "BellHandling", "holds"),
-        (4, "LedgerInspection", "violation"),
+    for (row, label, declared_in, verdict, artifact) in [
+        (2, "Warmup", "ReadThrough", "violation", Some("01")),
+        (3, "BellHandling", "ReadThrough", "holds", None),
+        (
+            4,
+            "LedgerInspection",
+            "RoutineInspection",
+            "violation",
+            Some("03"),
+        ),
     ] {
         let line = lines[row];
         assert!(
@@ -246,15 +252,25 @@ fn bundled_print_shop_identifies_which_assumptions_progress_needs() {
             "{line}"
         );
         assert!(line.contains(&format!("verdict={verdict} ")), "{line}");
+        let drop = derive_fairness_relaxation(
+            &original,
+            "RoutineInspection",
+            "AllOrdersPrinted",
+            label,
+            FairnessRelaxation::Drop,
+        )
+        .unwrap();
+        assert_eq!(drop.declaring_scenario, declared_in);
+        if let Some(ordinal) = artifact {
+            let source = fs::read_to_string(evidence.join(format!("{ordinal}.model"))).unwrap();
+            let trace = fs::read(evidence.join(format!("{ordinal}.trace.json"))).unwrap();
+            assert_eq!(source, drop.source);
+            let derived = prepare(&source).unwrap();
+            assert!(model_workbench::replay(&original, &trace, None).is_err());
+            let checked = model_workbench::replay(&derived, &trace, None).unwrap();
+            assert_eq!(checked.selection.scenario, "RoutineInspection");
+            assert_eq!(checked.selection.property, "AllOrdersPrinted");
+        }
     }
     assert!(lines[5].contains("comparison=complete evidence=complete"));
-    for ordinal in ["01", "03"] {
-        let source = fs::read_to_string(evidence.join(format!("{ordinal}.model"))).unwrap();
-        let trace = fs::read(evidence.join(format!("{ordinal}.trace.json"))).unwrap();
-        let derived = prepare(&source).unwrap();
-        assert!(model_workbench::replay(&original, &trace, None).is_err());
-        let checked = model_workbench::replay(&derived, &trace, None).unwrap();
-        assert_eq!(checked.selection.scenario, "RoutineInspection");
-        assert_eq!(checked.selection.property, "AllOrdersPrinted");
-    }
 }
