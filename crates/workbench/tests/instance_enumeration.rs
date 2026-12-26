@@ -71,3 +71,50 @@ fn page_cutoff_retains_only_complete_artifacts_and_preserves_admissibility() {
     assert_eq!(absent.status, EnumerationStatus::NoInstance);
     assert!(absent.artifacts.is_empty());
 }
+
+#[test]
+fn artifact_cap_preflights_repeated_names_in_a_single_small_product() {
+    let token = "t".repeat(16_384);
+    let source = format!(
+        "model LargeNames {{
+            sig Key sig Token
+            const value: TotalMap<Key, Token>
+            predicate Choose = true
+            scenario S {{ scope Key = exactly 2047 scope Token = {{{token}}} }}
+            find instance Choose in S
+        }}"
+    );
+    let document = prepare(&source).unwrap();
+    let page =
+        enumerate_instances(&document, "S", "Choose", None, NonZeroUsize::MIN, None).unwrap();
+    assert_eq!(page.status, EnumerationStatus::Cutoff);
+    assert_eq!(page.admissible_instances, 1);
+    assert!(page.artifacts.is_empty());
+}
+
+#[test]
+fn zero_matches_and_a_cursor_at_the_final_match_are_exhausted() {
+    let document = prepare(
+        "model Singleton { predicate Present = true predicate Absent = false scenario S {} find instance Present in S find instance Absent in S }",
+    ).unwrap();
+    let first =
+        enumerate_instances(&document, "S", "Present", None, NonZeroUsize::MIN, None).unwrap();
+    assert_eq!(first.status, EnumerationStatus::Exhausted);
+    assert_eq!(first.artifacts.len(), 1);
+    let last = enumerate_instances(
+        &document,
+        "S",
+        "Present",
+        Some(&first.artifacts[0]),
+        NonZeroUsize::MIN,
+        None,
+    )
+    .unwrap();
+    let absent =
+        enumerate_instances(&document, "S", "Absent", None, NonZeroUsize::MIN, None).unwrap();
+    for page in [last, absent] {
+        assert_eq!(page.status, EnumerationStatus::Exhausted);
+        assert!(page.artifacts.is_empty());
+        assert_eq!(page.admissible_instances, 1);
+    }
+}
