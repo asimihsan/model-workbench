@@ -172,7 +172,7 @@ impl CheckedTemplate {
         meter: &Meter,
     ) -> Result<(), ReplayFailure<E>> {
         self.validate_pinned_lasso_inner::<false, false, _, _>(
-            query, constants, start, steps, meter,
+            query, constants, start, steps, meter, None,
         )
         .map(drop)
     }
