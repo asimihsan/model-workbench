@@ -251,6 +251,22 @@ each job. A binding is pending if a reachable state satisfies the
 trigger while the response is false. See the [quality report fields](reference.md#model-quality-reports)
 for how the checker records incomplete evidence.
 
+To make both jobs' coverage a requirement, run the companion manifest.
+
+```sh
+model-workbench quality examples/print-shop/print_shop.model \
+  examples/print-shop/progress-coverage.json
+```
+
+The expectation requires `AllOrdersPrinted` to hold and a reachable
+waiting state for each of the two jobs. To see the distinction, copy the
+model and change the trigger in `AllOrdersPrinted` from `j in orders()`
+to `j == Poster and j in orders()`. The ordinary check still holds in
+`RoutineInspection`. Run the same quality manifest against the copy. It
+reports an unmet expectation because Map never triggers the guarantee.
+This exercise catches one missing obligation. A separate fault control
+can test whether the property detects a broken inspection policy.
+
 Use an actions probe (`"probe": {"kind": "actions"}`) on a declared
 behavioral or temporal query to inspect reachable named actions in its
 scenario. The probe counts every legal named edge, including edges that

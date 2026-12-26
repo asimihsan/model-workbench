@@ -59,6 +59,62 @@ fn report(root: &Path, version: u8, probes: &[Value], limit: Option<u64>, code: 
 }
 
 #[test]
+fn print_shop_manifest_detects_a_silently_omitted_job() {
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("print-shop.model");
+    let manifest = root.path().join("progress-coverage.json");
+    fs::write(
+        &manifest,
+        include_str!("../../../examples/print-shop/progress-coverage.json"),
+    )
+    .unwrap();
+    let source = include_str!("../../../examples/print-shop/print_shop.model");
+    let trigger = "(j in orders()) implies eventually(j in printed)";
+    assert_eq!(source.matches(trigger).count(), 1);
+    let weakened = source.replacen(
+        trigger,
+        "(j == Poster and j in orders()) implies eventually(j in printed)",
+        1,
+    );
+
+    for (source, code, judgement, reason) in [
+        (source, 0, "met", Value::Null),
+        (
+            weakened.as_str(),
+            1,
+            "unmet",
+            json!("binding_coverage_mismatch"),
+        ),
+    ] {
+        fs::write(&model, source).unwrap();
+        let check = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("check")
+            .arg(&model)
+            .args([
+                "--scenario",
+                "RoutineInspection",
+                "--property",
+                "AllOrdersPrinted",
+            ])
+            .output()
+            .unwrap();
+        assert!(check.status.success(), "{check:?}");
+        assert!(String::from_utf8_lossy(&check.stdout).contains("verdict=holds"));
+        let quality = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("quality")
+            .arg(&model)
+            .arg(&manifest)
+            .output()
+            .unwrap();
+        assert_eq!(quality.status.code(), Some(code), "{quality:?}");
+        let report: Value = serde_json::from_slice(&quality.stdout).unwrap();
+        assert_eq!(report["probes"][0]["status"], "complete");
+        assert_eq!(report["probes"][0]["judgement"], judgement);
+        assert_eq!(report["probes"][0]["reason"], reason);
+    }
+}
+
+#[test]
 fn assertions_preserve_v1_evidence_and_work_at_each_budget_boundary() {
     let root = tempfile::tempdir().unwrap();
     let original = [probe("progress", "Fair", "Progress")];

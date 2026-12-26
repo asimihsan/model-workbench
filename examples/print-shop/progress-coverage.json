@@ -1,0 +1,12 @@
+{
+  "schema": "model-workbench/quality-probes/v2",
+  "probes": [
+    {
+      "id": "orders",
+      "scenario": "RoutineInspection",
+      "property": "AllOrdersPrinted",
+      "probe": { "kind": "trigger" },
+      "expect": { "kind": "holds_with_all_pending", "bindings": "2" }
+    }
+  ]
+}
