@@ -37,6 +37,7 @@ proptest! {
             "model Arrangements {{
                 const a: Bool
                 const b: Bool
+                const unused: Bool
                 fact Admitted = {}
                 invariant Claim = {}
                 scenario S {{}}
@@ -63,6 +64,10 @@ proptest! {
                     let bindings = report.instance.unwrap().bindings;
                     prop_assert_eq!(&bindings[0].value, &Value::Bool(row & 2 != 0));
                     prop_assert_eq!(&bindings[1].value, &Value::Bool(row & 1 != 0));
+                    prop_assert_eq!(&bindings[2].value, &Value::Bool(false));
+                    if generation == crate::GenerationMode::Projected {
+                        prop_assert_eq!(report.coverage, crate::Coverage::Projected);
+                    }
                 } else {
                     prop_assert_eq!(report.outcome, Outcome::Holds);
                     prop_assert!(report.instance.is_none());
