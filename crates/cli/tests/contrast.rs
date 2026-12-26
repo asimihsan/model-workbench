@@ -58,6 +58,8 @@ fn fair_lock_reports_a_typed_blocker_and_the_independent_hold() {
     assert!(excluded.contains("assessment=excluded"));
     assert!(excluded.contains("blocker strong_fair(acquire(c="));
     assert!(excluded.contains("occurrences=0"));
+    assert_eq!(excluded.matches("assumption_change=strength").count(), 2);
+    assert_eq!(excluded.matches("\nblocker ").count(), 1);
     assert!(excluded.contains("alternative verdict=holds states=8 named_edges=14"));
 
     let survives = invoke(
@@ -184,4 +186,63 @@ fn invalid_requests_cannot_start_comparison() {
         );
         assert!(out.is_empty());
     }
+}
+
+#[test]
+fn blocker_provenance_reports_duplicate_origins_and_keeps_both_strengths() {
+    let source = r"
+model Delivery {
+  sig Client
+  var done: Bool
+  init { not done }
+  action deliver(c: Client) when not done { done := true }
+  temporal Progress = always(true implies eventually(done))
+  scenario Base { scope Client = {a, b} }
+  scenario Parent extends Base {
+    // β precedes the directive so the span must count bytes.
+    assume Original: weak_fair(deliver(a))
+  }
+  scenario Child extends Parent {
+    assume Copies: all c in Client: weak_fair(deliver(a))
+    assume Required: strong_fair(deliver(a))
+  }
+  check Progress in Base
+  check Progress in Parent
+  check Progress in Child
+}
+";
+    let output = invoke(source, "Progress", "Base", "Child", &[], 0);
+    assert_eq!(output.matches("\nblocker ").count(), 2);
+    for (scenario, label, directive, occurrences) in [
+        (
+            "Parent",
+            "Original",
+            "assume Original: weak_fair(deliver(a))",
+            1,
+        ),
+        (
+            "Child",
+            "Copies",
+            "assume Copies: all c in Client: weak_fair(deliver(a))",
+            2,
+        ),
+        (
+            "Child",
+            "Required",
+            "assume Required: strong_fair(deliver(a))",
+            1,
+        ),
+    ] {
+        let start = source.find(directive).unwrap();
+        let end = start + directive.len();
+        assert!(output.contains(&format!(
+            "origin scenario={scenario:?} label={label:?} bytes={start}..{end} occurrences={occurrences}"
+        )));
+    }
+    let added = invoke(source, "Progress", "Parent", "Child", &[], 0);
+    assert!(added.contains("assumption_change=added rule=strong_fair(deliver(c=a))"));
+    assert!(!added.contains("assumption_change=strength"));
+    let removed = invoke(source, "Progress", "Child", "Base", &[], 0);
+    assert!(removed.contains("assumption_change=removed rule=strong_fair(deliver(c=a))"));
+    assert!(removed.contains("assumption_change=removed rule=weak_fair(deliver(c=a))"));
 }
