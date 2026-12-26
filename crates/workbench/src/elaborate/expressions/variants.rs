@@ -164,7 +164,7 @@ impl Lowerer<'_, '_> {
                 // then returns only the second argument.
                 return core::Expr::Call(
                     vec![value.clone(), last],
-                    Box::new(core::Expr::Read(core::Read::Binding(1))),
+                    Arc::new(core::Expr::Read(core::Read::Binding(1))),
                 );
             }
             return cases
