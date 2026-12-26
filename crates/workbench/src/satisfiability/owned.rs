@@ -3,11 +3,7 @@
 use std::num::NonZeroU64;
 
 use constraint_solver_conflict_graph_backend::boolean_clauses::{
-    BooleanFormula, BooleanVerdict, ClauseLimits,
-};
-use constraint_solver_model::{
-    CandidateSelectionSearchTermination, CandidateSelectionTerminationDisposition, CpSolveBudget,
-    ExhaustedSearchCycleLimit,
+    BooleanFormula, BooleanVerdict, ClauseLimits, LearningLimits, LearningStop,
 };
 
 use crate::{Diagnostic, DiagnosticKind, Document, Outcome};
@@ -25,6 +21,8 @@ pub enum OwnedStructuralAnswer {
     NoAdmissibleConfiguration,
     /// Clause search or typed verification exhausted its allowance.
     Cutoff,
+    /// Learned clauses exhausted their storage allowance.
+    LearnedStorageCutoff,
     /// The backend cannot answer this formula under the selected options.
     Unsupported,
 }
@@ -32,8 +30,8 @@ pub enum OwnedStructuralAnswer {
 fn solve_formula(
     variables: usize,
     clauses: &[Vec<i32>],
-    cycles: NonZeroU64,
-) -> Result<BooleanVerdict, Diagnostic> {
+    work: NonZeroU64,
+) -> Result<(BooleanVerdict, Option<LearningStop>), Diagnostic> {
     let formula = BooleanFormula::new(
         variables,
         clauses,
@@ -53,44 +51,43 @@ fn solve_formula(
         };
         Diagnostic::new(kind, error.to_string())
     })?;
-    let budget = CpSolveBudget::search_cycle_limit(cycles);
     let answer = formula
-        .solve(budget)
+        .solve_learning(LearningLimits {
+            work,
+            learned_clauses: CLAUSE_LIMIT,
+            learned_literals: LITERAL_LIMIT,
+            learned_clause_width: StructureLimits::CLAUSE_WIDTH,
+        })
         .map_err(|error| Diagnostic::new(DiagnosticKind::Evaluation, error))?;
-    if answer.verdict == BooleanVerdict::Unknown
-        && answer.termination
-            != Some(CandidateSelectionTerminationDisposition::Terminated(
-                CandidateSelectionSearchTermination::SearchCycleBudgetExhausted {
-                    exhausted: ExhaustedSearchCycleLimit::Total(cycles),
-                },
-            ))
-    {
+    if (answer.verdict == BooleanVerdict::Unknown) != answer.cutoff.is_some() {
         return Err(Diagnostic::new(
             DiagnosticKind::Evaluation,
-            "owned Boolean backend stopped without a search-cycle cutoff",
+            "owned Boolean verdict disagrees with its search termination",
         ));
     }
-    Ok(answer.verdict)
+    Ok((answer.verdict, answer.cutoff))
 }
 
 /// Search the target first and check the facts alone only if the target is UNSAT.
-/// The two solver calls together receive at most `search_cycles`. Typed witness
+/// The two solver calls together receive at most `search_work`. Typed witness
 /// verification has a separate work allowance.
 pub fn solve_owned(
     document: &Document,
     scenario: &str,
     property: &str,
-    search_cycles: NonZeroU64,
+    search_work: NonZeroU64,
     verification_work: Option<u64>,
 ) -> Result<OwnedStructuralAnswer, Diagnostic> {
     let mut formula = compile(document, scenario, property)?;
-    let target_budget = NonZeroU64::new(search_cycles.get().div_ceil(2)).expect("positive share");
-    let facts_budget = NonZeroU64::new(search_cycles.get() - target_budget.get());
+    let target_budget = NonZeroU64::new(search_work.get().div_ceil(2)).expect("positive share");
+    let facts_budget = NonZeroU64::new(search_work.get() - target_budget.get());
     formula.clauses.push(vec![formula.target]);
     let target = solve_formula(formula.variables as usize, &formula.clauses, target_budget)?;
     formula.clauses.pop();
     match target {
-        BooleanVerdict::Sat(assignment) => {
+        (_, Some(LearningStop::LearnedStorage)) => Ok(OwnedStructuralAnswer::LearnedStorageCutoff),
+        (_, Some(LearningStop::Work)) => Ok(OwnedStructuralAnswer::Cutoff),
+        (BooleanVerdict::Sat(assignment), None) => {
             match formula.verify_match(document, &assignment, verification_work)? {
                 Outcome::InstanceFound => Ok(OwnedStructuralAnswer::Match { assignment }),
                 Outcome::Cutoff => Ok(OwnedStructuralAnswer::Cutoff),
@@ -100,15 +97,15 @@ pub fn solve_owned(
                 )),
             }
         }
-        BooleanVerdict::Unknown => Ok(OwnedStructuralAnswer::Cutoff),
-        BooleanVerdict::Unsupported => Ok(OwnedStructuralAnswer::Unsupported),
-        BooleanVerdict::Unsat => {
+        (BooleanVerdict::Unknown, None) => unreachable!("checked termination"),
+        (BooleanVerdict::Unsupported, None) => Ok(OwnedStructuralAnswer::Unsupported),
+        (BooleanVerdict::Unsat, None) => {
             let Some(facts_budget) = facts_budget else {
                 return Ok(OwnedStructuralAnswer::Cutoff);
             };
             Ok(
                 match solve_formula(formula.variables as usize, &formula.clauses, facts_budget)? {
-                    BooleanVerdict::Sat(assignment) => match formula.verify_assignment(
+                    (BooleanVerdict::Sat(assignment), None) => match formula.verify_assignment(
                         document,
                         &assignment,
                         verification_work,
@@ -123,9 +120,15 @@ pub fn solve_owned(
                             ));
                         }
                     },
-                    BooleanVerdict::Unsat => OwnedStructuralAnswer::NoAdmissibleConfiguration,
-                    BooleanVerdict::Unknown => OwnedStructuralAnswer::Cutoff,
-                    BooleanVerdict::Unsupported => OwnedStructuralAnswer::Unsupported,
+                    (BooleanVerdict::Unsat, None) => {
+                        OwnedStructuralAnswer::NoAdmissibleConfiguration
+                    }
+                    (BooleanVerdict::Unknown, None) => unreachable!("checked termination"),
+                    (_, Some(LearningStop::Work)) => OwnedStructuralAnswer::Cutoff,
+                    (_, Some(LearningStop::LearnedStorage)) => {
+                        OwnedStructuralAnswer::LearnedStorageCutoff
+                    }
+                    (BooleanVerdict::Unsupported, None) => OwnedStructuralAnswer::Unsupported,
                 },
             )
         }

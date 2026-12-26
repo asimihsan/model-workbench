@@ -236,14 +236,14 @@ fn owned_solver_preserves_all_three_structural_answers() {
              }}"
         ))
         .unwrap();
-        let cycles = NonZeroU64::new(10_000).unwrap();
-        let answer = solve_owned(&document, "S", "Target", cycles, None).unwrap();
+        let work = NonZeroU64::new(10_000).unwrap();
+        let answer = solve_owned(&document, "S", "Target", work, None).unwrap();
         match ordinary {
             None => assert_eq!(answer, OwnedStructuralAnswer::NoAdmissibleConfiguration),
             Some(Outcome::InstanceFound) => {
                 assert!(matches!(answer, OwnedStructuralAnswer::Match { .. }));
                 assert_eq!(
-                    solve_owned(&document, "S", "Target", cycles, Some(0)).unwrap(),
+                    solve_owned(&document, "S", "Target", work, Some(0)).unwrap(),
                     OwnedStructuralAnswer::Cutoff
                 );
             }
@@ -254,7 +254,7 @@ fn owned_solver_preserves_all_three_structural_answers() {
                     OwnedStructuralAnswer::Cutoff
                 );
                 assert_eq!(
-                    solve_owned(&document, "S", "Target", cycles, Some(0)).unwrap(),
+                    solve_owned(&document, "S", "Target", work, Some(0)).unwrap(),
                     OwnedStructuralAnswer::Cutoff
                 );
             }

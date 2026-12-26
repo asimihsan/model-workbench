@@ -57,16 +57,16 @@ fn solve_owned(
     source: &str,
     scenario: &str,
     property: &str,
-    cycles: &std::ffi::OsStr,
+    work: &std::ffi::OsStr,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use std::num::NonZeroU64;
     use std::time::Instant;
 
     use model_workbench::satisfiability::OwnedStructuralAnswer;
 
-    let budget = cycles
+    let budget = work
         .to_str()
-        .ok_or("cycle allowance must be UTF-8")?
+        .ok_or("work allowance must be UTF-8")?
         .parse::<NonZeroU64>()?;
     let start = Instant::now();
     let document = prepare(source)?;
@@ -78,19 +78,20 @@ fn solve_owned(
         OwnedStructuralAnswer::NoMatch => ("no_match", None),
         OwnedStructuralAnswer::NoAdmissibleConfiguration => ("no_admissible_configuration", None),
         OwnedStructuralAnswer::Cutoff => ("cutoff", None),
+        OwnedStructuralAnswer::LearnedStorageCutoff => ("learned_storage_cutoff", None),
         OwnedStructuralAnswer::Unsupported => ("unsupported", None),
     };
     let mut output = BufWriter::new(io::stdout().lock());
     serde_json::to_writer(
         &mut output,
         &serde_json::json!({
-            "schema": "model-workbench/structural-solver-probe/v1",
+            "schema": "model-workbench/structural-solver-probe/v2",
             "source_sha256": document.source_sha256(),
             "scenario": scenario,
             "property": property,
             "verdict": verdict,
             "assignment": assignment,
-            "search_cycles": budget.get().to_string(),
+            "search_work": budget.get().to_string(),
             "parse_us": prepared.as_micros().to_string(),
             "lower_solve_verify_us": solved.as_micros().to_string(),
         }),
@@ -104,7 +105,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [path, scenario, property, mode, options @ ..] = args.as_slice() else {
         return Err(
-            "usage: structural_clause_probe MODEL SCENARIO PROPERTY facts|target|verify|owned [CYCLES]".into(),
+            "usage: structural_clause_probe MODEL SCENARIO PROPERTY facts|target|verify|owned [WORK]".into(),
         );
     };
     let scenario = scenario.to_str().ok_or("scenario must be UTF-8")?;
@@ -142,8 +143,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         #[cfg(feature = "owned-structural-solver")]
-        (Some("owned"), [cycles]) => solve_owned(&source, scenario, property, cycles),
-        _ => Err("expected facts, target, verify, or feature-gated owned CYCLES".into()),
+        (Some("owned"), [work]) => solve_owned(&source, scenario, property, work),
+        _ => Err("expected facts, target, verify, or feature-gated owned WORK".into()),
     }
 }
 

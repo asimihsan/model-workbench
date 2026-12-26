@@ -102,9 +102,10 @@ def check(probe, path, fact, allowed):
     result = json.loads(owned.stdout)
     expected = "match" if matching else "no_match" if admissible else "no_admissible_configuration"
     if (
-        result["schema"] != "model-workbench/structural-solver-probe/v1"
+        result["schema"] != "model-workbench/structural-solver-probe/v2"
         or result["source_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest()
         or result["scenario"] != "S"
+        or result["search_work"] != "1000000"
         or result["property"] != "AllRouted"
         or result["verdict"] != expected
         or (result["assignment"] is None) != (not matching)
