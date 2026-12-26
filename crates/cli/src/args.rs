@@ -8,6 +8,7 @@ use model_workbench::{
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--mode fairness|behavior] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR]\n\
+     model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE] [--out-dir DIR] [--work-limit N]\n\
      model-workbench quality MODEL MANIFEST [--work-limit N]\n\
      model-workbench compare-runs BEFORE AFTER\n\
      model-workbench compare MODEL --property P --scenario S --scenario T [--trace-dir DIR] [--work-limit N]\n\
@@ -60,6 +61,7 @@ pub(crate) enum Command {
     Compare(crate::scenario_compare::Request),
     Contrast(crate::contrast::Request),
     Quality(crate::quality::Request),
+    Enumerate(crate::enumeration::Request),
     Replay {
         model: PathBuf,
         trace: PathBuf,
@@ -100,6 +102,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     }
     if command.as_deref().and_then(|command| command.to_str()) == Some("contrast") {
         return crate::contrast::parse(args).map(Command::Contrast);
+    }
+    if command.as_deref().and_then(|command| command.to_str()) == Some("enumerate") {
+        return crate::enumeration::parse(args).map(Command::Enumerate);
     }
     if command.as_deref().and_then(|command| command.to_str()) == Some("quality") {
         return crate::quality::parse(args).map(Command::Quality);

@@ -1,6 +1,7 @@
 mod args;
 mod compare_runs;
 mod contrast;
+mod enumeration;
 mod fairness;
 mod files;
 mod quality;
@@ -39,6 +40,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             Ok(0)
         }
         Command::Contrast(request) => contrast::run(&mut out, request),
+        Command::Enumerate(request) => enumeration::run(&mut out, request),
         Command::Quality(request) => quality::run(&mut out, request),
         Command::Compare(request) => scenario_compare::run(&mut out, request),
         Command::CompareRuns { before, after } => compare_runs::run(&mut out, &before, &after),
