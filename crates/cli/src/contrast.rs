@@ -7,7 +7,7 @@ use std::{
 
 use model_workbench::{
     ContrastAssessment, ContrastReport, ContrastSide, ContrastStage, ContrastStatus, Diagnostic,
-    FairnessKind, Outcome, assess_fairness_contrast,
+    DiagnosticKind, FairnessKind, Outcome, assess_fairness_contrast,
 };
 
 use crate::{args, files, output_error, render};
@@ -128,8 +128,16 @@ fn render_side(out: &mut impl Write, role: &str, side: &ContrastSide) -> io::Res
     let Some(check) = &side.check else {
         return writeln!(out, "{role} check=unstarted");
     };
-    let Ok(result) = &check.result else {
-        return writeln!(out, "{role} check=error");
+    let result = match &check.result {
+        Ok(result) => result,
+        Err(error) => {
+            let status = if error.kind == DiagnosticKind::Cutoff {
+                "cutoff"
+            } else {
+                "error"
+            };
+            return writeln!(out, "{role} check={status}");
+        }
     };
     write!(
         out,
@@ -228,4 +236,42 @@ fn render_assessment(out: &mut impl Write, report: &ContrastReport) -> io::Resul
         writeln!(out)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use model_workbench::{ObservedCheck, TriggerCoverage};
+
+    #[test]
+    fn result_diagnostics_distinguish_cutoff_from_error() {
+        for (kind, line) in [
+            (
+                DiagnosticKind::Cutoff,
+                b"baseline check=cutoff\n".as_slice(),
+            ),
+            (
+                DiagnosticKind::Evaluation,
+                b"baseline check=error\n".as_slice(),
+            ),
+        ] {
+            let side = ContrastSide {
+                scenario: "A".into(),
+                check: Some(ObservedCheck {
+                    result: Err(Diagnostic {
+                        kind,
+                        message: "example diagnostic".into(),
+                        span: None,
+                    }),
+                    trigger_coverage: TriggerCoverage::NotStarted,
+                    work: 1,
+                }),
+                trace: None,
+                assumptions: None,
+            };
+            let mut out = Vec::new();
+            render_side(&mut out, "baseline", &side).unwrap();
+            assert_eq!(out, line);
+        }
+    }
 }

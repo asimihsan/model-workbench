@@ -147,6 +147,21 @@ fn cutoff_keeps_completed_assessment_and_unverified_alternative_result_separate(
         assert_eq!(out.matches("lasso trigger=").count(), 1);
         assert!(out.contains("status=cutoff"));
     }
+    let limit = (report.work - 1).to_string();
+    let out = invoke(
+        fixture::FAIR_LOCK,
+        property,
+        "Weak",
+        "Weak",
+        &["--work-limit", &limit],
+        3,
+    );
+    assert!(out.contains("assessment=survives"));
+    assert!(out.contains("alternative verdict=violation"));
+    assert!(out.contains("replay=unverified"));
+    assert!(out.contains("stage=alternative_replay work=unknown"));
+    assert!(out.contains("status=cutoff work_lower_bound="));
+    assert_eq!(out.matches("lasso trigger=").count(), 1);
 }
 
 #[test]
