@@ -1,0 +1,67 @@
+# Debug a retry backlog
+
+Suppose you run a service with one worker and room for two jobs in its
+queue. When a caller waits too long and sends a request again, that new
+attempt is a retry. During an overload, both queue slots fill with retries
+for callers who have since given up. After the overload clears, a fresh
+request is still waiting outside the queue.
+
+If the worker keeps taking jobs off the queue, will the fresh request
+finish? In [Rollback](models/rollback.md), you checked what could happen
+after both commands arrived. Here you will check whether something has
+to happen at all.
+
+## Find a successful run
+
+Build the [CLI from a local checkout](getting-started.md).
+Run these commands from the repository root.
+
+```sh
+cli=target/release/model-workbench
+model=examples/retry-backlog/retry_backlog.model
+"$cli" check "$model" --scenario SharedCapacity --property FreshCompleted
+```
+
+Look for `found`. The worker can free a slot, the service can admit the
+fresh request by adding it to the queue, and the worker can serve it.
+That run shows the model permits useful work.
+
+## Save a run that never finishes
+
+```sh
+trace=$(mktemp -d)/retry.trace.json
+"$cli" check "$model" --scenario SharedCapacity --property FreshCompletes \
+  --trace "$trace"
+"$cli" replay "$model" "$trace"
+```
+
+Look for `violation`. Follow the repeating part of the trace. The worker
+serves an expired retry. Another retry takes the slot, and the fresh
+request is still waiting. Admission briefly has a chance to change the
+queue, but that chance ends when the slot fills. Weak fairness requires
+an action to run when it remains able to change the state. This loop can
+repeat under weak fairness because the opportunity keeps disappearing.
+
+## Try two repairs on the saved run
+
+First require admission to happen if opportunities keep recurring.
+Then keep weak fairness and reserve the slot for the waiting request.
+
+```sh
+"$cli" contrast "$model" --property FreshCompletes \
+  --baseline SharedCapacity --alternative StrongAdmission \
+  --baseline-trace "$trace"
+"$cli" contrast "$model" --mode behavior --property FreshCompletes \
+  --baseline SharedCapacity --alternative ReservedCapacity \
+  --baseline-trace "$trace"
+```
+
+In the first report, find the fairness rule that excludes the loop.
+In the second, find the retry call that the reserved slot blocks. Then
+read the independent verdict in each report. Both alternatives guarantee
+completion once overload clears. The model permits overload to continue
+indefinitely. The result covers one worker, two slots, one fresh request,
+and a continuing supply of expired retries.
+
+Try the [Startup tutorial](tutorial.md) to explore a model with several
+configurations. For details on reading fairness reports, see [the how-to guide](how-to.md).
