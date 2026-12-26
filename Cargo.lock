@@ -335,7 +335,7 @@ dependencies = [
 [[package]]
 name = "constraint-solver-conflict-graph-backend"
 version = "0.1.0"
-source = "git+https://github.com/asimihsan/constraint-solver.git?rev=d0ac25b5ac04037592d5850c7ba1af1513c5f9fd#d0ac25b5ac04037592d5850c7ba1af1513c5f9fd"
+source = "git+https://github.com/asimihsan/constraint-solver.git?rev=5c8c1e1fc842dabbdf5223ec3f98756c9c3bb921#5c8c1e1fc842dabbdf5223ec3f98756c9c3bb921"
 dependencies = [
  "bon",
  "constraint-solver-model",
@@ -346,12 +346,12 @@ dependencies = [
 [[package]]
 name = "constraint-solver-finite-search"
 version = "0.1.0"
-source = "git+https://github.com/asimihsan/constraint-solver.git?rev=d0ac25b5ac04037592d5850c7ba1af1513c5f9fd#d0ac25b5ac04037592d5850c7ba1af1513c5f9fd"
+source = "git+https://github.com/asimihsan/constraint-solver.git?rev=5c8c1e1fc842dabbdf5223ec3f98756c9c3bb921#5c8c1e1fc842dabbdf5223ec3f98756c9c3bb921"
 
 [[package]]
 name = "constraint-solver-model"
 version = "0.1.0"
-source = "git+https://github.com/asimihsan/constraint-solver.git?rev=d0ac25b5ac04037592d5850c7ba1af1513c5f9fd#d0ac25b5ac04037592d5850c7ba1af1513c5f9fd"
+source = "git+https://github.com/asimihsan/constraint-solver.git?rev=5c8c1e1fc842dabbdf5223ec3f98756c9c3bb921#5c8c1e1fc842dabbdf5223ec3f98756c9c3bb921"
 dependencies = [
  "bon",
  "constraint-solver-finite-search",
