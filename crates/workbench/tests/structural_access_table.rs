@@ -91,9 +91,7 @@ fn grounded_non_boolean_conditional_does_not_hide_a_partial_branch() {
 #[cfg(feature = "owned-structural-solver")]
 #[test]
 fn owned_solver_checks_six_by_six_grants_and_detects_missing_rules() {
-    use std::num::NonZeroU64;
-
-    use satisfiability::{OwnedStructuralAnswer, solve_owned};
+    use satisfiability::{OwnedStructuralAnswer, check_owned};
 
     for (publish_requires_review, review_requires_stage) in
         [(true, true), (true, false), (false, true)]
@@ -126,14 +124,35 @@ fn owned_solver_checks_six_by_six_grants_and_detects_missing_rules() {
         ))
         .unwrap();
 
-        let answer = solve_owned(
-            &document,
-            "S",
-            "Valid",
-            NonZeroU64::new(5_000_000).unwrap(),
-            Some(5_000_000),
-        )
-        .unwrap();
+        let (cutoff, empty) = check_owned(&document, "S", "Valid", 0).unwrap();
+        assert_eq!(cutoff, OwnedStructuralAnswer::Cutoff);
+        assert!(empty.target.is_none() && empty.facts.is_none());
+        assert!(empty.verification.is_none() && empty.instance.is_none());
+
+        let budget = model_workbench::DEFAULT_WORK_LIMIT;
+        let (answer, evidence) = check_owned(&document, "S", "Valid", budget).unwrap();
+        assert!(evidence.instance.is_some());
+        assert!(evidence.target.unwrap().used > 0);
+        assert!(evidence.verification.unwrap().used > 0);
+        let phases = [evidence.target, evidence.facts, evidence.verification];
+        assert!(
+            phases
+                .into_iter()
+                .flatten()
+                .all(|phase| phase.used <= phase.limit)
+        );
+        assert!(
+            phases
+                .into_iter()
+                .flatten()
+                .map(|phase| phase.limit)
+                .sum::<u64>()
+                <= budget
+        );
+        assert_eq!(
+            evidence.facts.is_some(),
+            publish_requires_review && review_requires_stage
+        );
         if publish_requires_review && review_requires_stage {
             assert_eq!(answer, OwnedStructuralAnswer::Holds);
         } else {
@@ -212,4 +231,28 @@ fn receipt_checks_repeated_names_before_materializing_bindings() {
         formula.verify_match(&document, &[true], None).unwrap(),
         Outcome::InstanceFound
     );
+}
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn zero_and_one_work_still_validate_the_selected_query() {
+    let document = prepare(
+        "model Publishing {
+            const empty: Seq<Bool, 1>
+            predicate Partial = head(empty)
+            scenario S { bind empty = [] }
+            find instance Partial in S
+        }",
+    )
+    .unwrap();
+    for budget in [0, 1] {
+        for property in ["Partial", "Missing"] {
+            let normal = satisfiability::compile(&document, "S", property)
+                .err()
+                .unwrap();
+            let bounded =
+                satisfiability::check_owned(&document, "S", property, budget).unwrap_err();
+            assert_eq!(bounded.kind, normal.kind);
+        }
+    }
 }

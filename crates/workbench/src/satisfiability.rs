@@ -6,7 +6,10 @@ mod lower;
 #[cfg(feature = "owned-structural-solver")]
 mod owned;
 #[cfg(feature = "owned-structural-solver")]
-pub use owned::{OwnedLearningMode, OwnedStructuralAnswer, solve_owned, solve_owned_with_mode};
+pub use owned::{
+    OwnedCheckEvidence, OwnedLearningMode, OwnedStructuralAnswer, StructuralPhaseWork, check_owned,
+    solve_owned, solve_owned_with_mode,
+};
 
 use std::rc::Rc;
 

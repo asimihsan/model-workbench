@@ -3,14 +3,14 @@
 use std::num::NonZeroU64;
 
 use constraint_solver_conflict_graph_backend::boolean_clauses::{
-    BooleanFormula, BooleanVerdict, ClauseLimits, LearningLimits, LearningStop,
+    BooleanFormula, BooleanVerdict, ClauseLimits, LearningAnswer, LearningLimits, LearningStop,
 };
 
 pub use constraint_solver_conflict_graph_backend::boolean_clauses::LearningMode as OwnedLearningMode;
 
 use crate::{Diagnostic, DiagnosticKind, Document, Outcome};
 
-use super::{CLAUSE_LIMIT, LITERAL_LIMIT, StructureLimits, compile};
+use super::{CLAUSE_LIMIT, LITERAL_LIMIT, StructuralFormula, StructureLimits, compile};
 
 // Keep the learned clause limit separate from the input width. The larger
 // structural workload needs wider learned clauses within the same total
@@ -43,7 +43,7 @@ fn solve_formula(
     clauses: &[Vec<i32>],
     work: NonZeroU64,
     mode: OwnedLearningMode,
-) -> Result<(BooleanVerdict, Option<LearningStop>), Diagnostic> {
+) -> Result<LearningAnswer, Diagnostic> {
     let formula = BooleanFormula::new(
         variables,
         clauses,
@@ -80,7 +80,7 @@ fn solve_formula(
             "owned Boolean verdict disagrees with its search termination",
         ));
     }
-    Ok((answer.verdict, answer.cutoff))
+    Ok(answer)
 }
 
 /// Search the target first and check the facts alone only if the target is UNSAT.
@@ -114,7 +114,90 @@ pub fn solve_owned_with_mode(
     verification_work: Option<u64>,
     mode: OwnedLearningMode,
 ) -> Result<OwnedStructuralAnswer, Diagnostic> {
-    let mut formula = compile(document, scenario, property)?;
+    run_owned(
+        document,
+        compile(document, scenario, property)?,
+        search_work,
+        verification_work,
+        mode,
+        &mut OwnedCheckEvidence::default(),
+    )
+}
+
+/// Work allowed and consumed by one executed phase.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct StructuralPhaseWork {
+    pub limit: u64,
+    pub used: u64,
+}
+
+/// Measurements and typed evidence for an owned structural check.
+#[derive(Debug, Default)]
+pub struct OwnedCheckEvidence {
+    pub target: Option<StructuralPhaseWork>,
+    pub facts: Option<StructuralPhaseWork>,
+    pub verification: Option<StructuralPhaseWork>,
+    pub instance: Option<crate::Instance>,
+    retain_instance: bool,
+}
+
+impl OwnedCheckEvidence {
+    fn verify(
+        &mut self,
+        formula: &StructuralFormula,
+        document: &Document,
+        assignment: &[bool],
+        limit: Option<u64>,
+        require_target: bool,
+    ) -> Result<Outcome, Diagnostic> {
+        if !self.retain_instance {
+            return formula.verify_assignment(document, assignment, limit, require_target);
+        }
+        let verified = formula.verify_configuration(document, assignment, limit, require_target)?;
+        self.verification = Some(StructuralPhaseWork {
+            limit: limit.unwrap_or(crate::DEFAULT_WORK_LIMIT),
+            used: verified.work,
+        });
+        self.instance = verified.instance;
+        Ok(verified.outcome)
+    }
+}
+
+/// Give Boolean search and typed verification one metered allowance, reserving
+/// half for verification. Compilation has separate fixed resource bounds.
+pub fn check_owned(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work: u64,
+) -> Result<(OwnedStructuralAnswer, OwnedCheckEvidence), Diagnostic> {
+    let formula = compile(document, scenario, property)?;
+    let mut evidence = OwnedCheckEvidence {
+        retain_instance: true,
+        ..Default::default()
+    };
+    let Some(search) = NonZeroU64::new(work / 2) else {
+        return Ok((OwnedStructuralAnswer::Cutoff, evidence));
+    };
+    let answer = run_owned(
+        document,
+        formula,
+        search,
+        Some(work - search.get()),
+        OwnedLearningMode::Scan,
+        &mut evidence,
+    )?;
+    Ok((answer, evidence))
+}
+
+fn run_owned(
+    document: &Document,
+    mut formula: StructuralFormula,
+    search_work: NonZeroU64,
+    verification_work: Option<u64>,
+    mode: OwnedLearningMode,
+    evidence: &mut OwnedCheckEvidence,
+) -> Result<OwnedStructuralAnswer, Diagnostic> {
     let target_budget = NonZeroU64::new(search_work.get().div_ceil(2)).expect("positive share");
     let facts_budget = NonZeroU64::new(search_work.get() - target_budget.get());
     formula.clauses.push(vec![formula.target]);
@@ -125,11 +208,15 @@ pub fn solve_owned_with_mode(
         mode,
     )?;
     formula.clauses.pop();
-    match target {
+    evidence.target = Some(StructuralPhaseWork {
+        limit: target_budget.get(),
+        used: target.work.work,
+    });
+    match (target.verdict, target.cutoff) {
         (_, Some(LearningStop::LearnedStorage)) => Ok(OwnedStructuralAnswer::LearnedStorageCutoff),
         (_, Some(LearningStop::Work)) => Ok(OwnedStructuralAnswer::Cutoff),
         (BooleanVerdict::Sat(assignment), None) => {
-            match formula.verify_match(document, &assignment, verification_work)? {
+            match evidence.verify(&formula, document, &assignment, verification_work, true)? {
                 Outcome::InstanceFound => Ok(OwnedStructuralAnswer::Match { assignment }),
                 Outcome::Violation => Ok(OwnedStructuralAnswer::Violation { assignment }),
                 Outcome::Cutoff => Ok(OwnedStructuralAnswer::Cutoff),
@@ -145,40 +232,42 @@ pub fn solve_owned_with_mode(
             let Some(facts_budget) = facts_budget else {
                 return Ok(OwnedStructuralAnswer::Cutoff);
             };
-            Ok(
-                match solve_formula(
-                    formula.variables as usize,
-                    &formula.clauses,
-                    facts_budget,
-                    mode,
+            let facts = solve_formula(
+                formula.variables as usize,
+                &formula.clauses,
+                facts_budget,
+                mode,
+            )?;
+            evidence.facts = Some(StructuralPhaseWork {
+                limit: facts_budget.get(),
+                used: facts.work.work,
+            });
+            Ok(match (facts.verdict, facts.cutoff) {
+                (BooleanVerdict::Sat(assignment), None) => match evidence.verify(
+                    &formula,
+                    document,
+                    &assignment,
+                    verification_work,
+                    false,
                 )? {
-                    (BooleanVerdict::Sat(assignment), None) => match formula.verify_assignment(
-                        document,
-                        &assignment,
-                        verification_work,
-                        false,
-                    )? {
-                        Outcome::InstanceNotFound => OwnedStructuralAnswer::NoMatch,
-                        Outcome::Holds => OwnedStructuralAnswer::Holds,
-                        Outcome::Cutoff => OwnedStructuralAnswer::Cutoff,
-                        _ => {
-                            return Err(Diagnostic::new(
-                                DiagnosticKind::Evaluation,
-                                "unexpected typed facts verification outcome",
-                            ));
-                        }
-                    },
-                    (BooleanVerdict::Unsat, None) => {
-                        OwnedStructuralAnswer::NoAdmissibleConfiguration
+                    Outcome::InstanceNotFound => OwnedStructuralAnswer::NoMatch,
+                    Outcome::Holds => OwnedStructuralAnswer::Holds,
+                    Outcome::Cutoff => OwnedStructuralAnswer::Cutoff,
+                    _ => {
+                        return Err(Diagnostic::new(
+                            DiagnosticKind::Evaluation,
+                            "unexpected typed facts verification outcome",
+                        ));
                     }
-                    (BooleanVerdict::Unknown, None) => unreachable!("checked termination"),
-                    (_, Some(LearningStop::Work)) => OwnedStructuralAnswer::Cutoff,
-                    (_, Some(LearningStop::LearnedStorage)) => {
-                        OwnedStructuralAnswer::LearnedStorageCutoff
-                    }
-                    (BooleanVerdict::Unsupported, None) => OwnedStructuralAnswer::Unsupported,
                 },
-            )
+                (BooleanVerdict::Unsat, None) => OwnedStructuralAnswer::NoAdmissibleConfiguration,
+                (BooleanVerdict::Unknown, None) => unreachable!("checked termination"),
+                (_, Some(LearningStop::Work)) => OwnedStructuralAnswer::Cutoff,
+                (_, Some(LearningStop::LearnedStorage)) => {
+                    OwnedStructuralAnswer::LearnedStorageCutoff
+                }
+                (BooleanVerdict::Unsupported, None) => OwnedStructuralAnswer::Unsupported,
+            })
         }
     }
 }
