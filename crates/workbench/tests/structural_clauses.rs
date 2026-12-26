@@ -154,18 +154,28 @@ fn clause_input_preserves_relations_beyond_the_ordinal_axis_limit() {
         #[cfg(feature = "owned-structural-solver")]
         {
             use std::num::NonZeroU64;
+            let full_relation = prepare(&source.replace(
+                "predicate Target = true",
+                "predicate Target = all a in A: all b in B: (a,b) in edges",
+            ))
+            .unwrap();
             let solved = satisfiability::solve_owned(
-                &document,
+                &full_relation,
                 "S",
                 "Target",
                 NonZeroU64::new(50_000).unwrap(),
                 None,
             )
             .unwrap();
-            assert!(matches!(
-                solved,
-                satisfiability::OwnedStructuralAnswer::Match { .. }
-            ));
+            let satisfiability::OwnedStructuralAnswer::Match { assignment } = solved else {
+                panic!("the owned solver did not match the full relation");
+            };
+            let formula = satisfiability::compile(&full_relation, "S", "Target").unwrap();
+            let values = formula.decode_values(&assignment, true).unwrap();
+            let model_workbench_core::ValueRef::Set(decoded) = values[0].kind() else {
+                panic!("expected a solved relation");
+            };
+            assert_eq!(decoded.len(), (8 * rows) as usize);
         }
 
         assert_eq!(
