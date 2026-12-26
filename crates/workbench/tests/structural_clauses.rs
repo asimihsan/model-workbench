@@ -1,0 +1,39 @@
+use model_workbench::{DiagnosticKind, Outcome, check, prepare, satisfiability};
+
+#[test]
+fn clauses_distinguish_admissibility_from_matching() {
+    for (fact, target, expected_counts) in [
+        ("false", "true", (0, 0)),
+        ("flags[true]", "not flags[true]", (2, 0)),
+        ("flags[true]", "not flags[false]", (2, 1)),
+        ("true", "all b in Bool: flags[b]", (4, 1)),
+    ] {
+        let document = prepare(&format!(
+            "model Finite {{
+                const flags: TotalMap<Bool,Bool>
+                fact Allowed = {fact}
+                predicate Target = {target}
+                scenario S {{}}
+                find instance Target in S
+             }}"
+        ))
+        .unwrap();
+        let formula = satisfiability::compile(&document, "S", "Target").unwrap();
+        assert!(formula.variables <= 8, "tiny exhaustive control");
+        let mut counts = (0, 0);
+        for mask in 0..(1_u32 << formula.variables) {
+            let assignment: Vec<_> = (0..formula.variables)
+                .map(|bit| mask & (1 << bit) != 0)
+                .collect();
+            counts.0 += usize::from(formula.decode_values(&assignment, false).is_some());
+            counts.1 += usize::from(formula.decode_values(&assignment, true).is_some());
+        }
+        assert_eq!(counts, expected_counts, "{fact}; {target}");
+        let ordinary = check(&document, "S", "Target", None).map(|report| report.outcome);
+        match expected_counts {
+            (0, _) => assert_eq!(ordinary.unwrap_err().kind, DiagnosticKind::NoInstance),
+            (_, 0) => assert_eq!(ordinary.unwrap(), Outcome::InstanceNotFound),
+            _ => assert_eq!(ordinary.unwrap(), Outcome::InstanceFound),
+        }
+    }
+}
