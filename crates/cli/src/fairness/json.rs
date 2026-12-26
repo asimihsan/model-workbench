@@ -66,7 +66,7 @@ pub(super) fn row(
         "work": checked.map(|check| check.work.to_string()),
         "result": checked.and_then(|check| check.result.as_ref().ok()).map(|report| report_json(report, None)),
         "diagnostic": checked.and_then(|check| check.result.as_ref().err()).map(diagnostic),
-        "trigger_coverage": checked.map(|check| coverage(&check.trigger_coverage)),
+        "trigger_coverage": checked.map(|check| crate::result_json::trigger_coverage(&check.trigger_coverage)),
         "setting": settings.map(|settings| {
             let (kind, predecessor) = settings.classification(ordinal);
             json!({
@@ -81,29 +81,6 @@ pub(super) fn row(
         "evidence": evidence.map(replay_json),
     });
     serde_json::to_writer(out, &row).map_err(|error| output_error(error.into()))
-}
-
-fn coverage(coverage: &TriggerCoverage) -> Value {
-    match coverage {
-        TriggerCoverage::NotApplicable => json!({"status": "not_applicable"}),
-        TriggerCoverage::NotStarted => json!({"status": "not_started"}),
-        TriggerCoverage::Observed {
-            admissible_instances,
-            initialized_instances,
-            scans,
-        } => json!({
-            "status": "observed",
-            "exhaustive": scans.exhaustive,
-            "admissible_instances": admissible_instances.to_string(),
-            "initialized_instances": initialized_instances.to_string(),
-            "responses": scans.responses.iter().map(|response| json!({
-                "no_trigger": response.no_trigger.to_string(),
-                "immediate": response.immediate.to_string(),
-                "pending": response.pending.to_string(),
-                "pending_seeds": response.pending_seeds.to_string(),
-            })).collect::<Vec<_>>(),
-        }),
-    }
 }
 
 fn replay_json(evidence: &ReplayResult) -> Value {

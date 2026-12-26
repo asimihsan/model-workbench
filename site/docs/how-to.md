@@ -128,15 +128,17 @@ the findings completed before the cutoff.
 
 Use `--json` for one `model-workbench/contrast/v1` document. The request
 records direction, the source digest, the requested instance, and whether the
-baseline is generated or supplied. Each side records its verdict, search,
-replay, and inspected assumptions. A supplied baseline has a null search.
+baseline comes from search or a supplied trace. Each side records its search
+status, result, replay, and inspected assumptions. A supplied baseline has a
+null result and a verified replay when validation succeeds.
 If preflight fails, both sides are null and the diagnostic is included.
 
-The ordered stage list contains attempted work. Missing stages were never
-attempted. Work values are decimal strings, and null stage work means the
-total is a lower bound. Results reached before a cutoff remain available.
+The stage list records status and work in execution order. Work values are
+decimal strings. A null charge on a failed or interrupted stage makes the
+total a lower bound. Results reached before a cutoff remain available.
 Fairness differences index the two sides' own obligation lists. Assessment
 rows retain exact counts, with explicit omissions for capped position samples.
+An excluded lasso has disposition `excluded_by_fairness`.
 Positions index witness states starting at zero. JSON uses the same exit
 codes as the text report.
 

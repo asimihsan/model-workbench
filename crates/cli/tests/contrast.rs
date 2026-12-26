@@ -325,9 +325,11 @@ fn supplied_baseline_uses_the_saved_lasso_and_reports_unverified_cutoff() {
     assert_eq!(json.status.code(), Some(0), "{json:?}");
     let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(report["baseline"]["origin"], "supplied");
-    assert!(report["baseline"]["search"].is_null());
-    assert_eq!(report["stages"][0]["name"], "baseline_replay");
-    assert_eq!(report["alternative"]["verdict"], "holds");
+    assert!(report["baseline"]["result"].is_null());
+    assert_eq!(report["stages"][0]["status"], "not_applicable");
+    assert_eq!(report["stages"][1]["name"], "baseline_replay");
+    assert_eq!(report["stages"][1]["status"], "verified");
+    assert_eq!(report["alternative"]["result"]["verdict"], "holds");
 
     let cutoff = execute(
         &model,
@@ -374,11 +376,20 @@ fn json_contrast_keeps_completed_evidence_at_budget_boundaries() {
     assert_eq!(excluded["schema"], "model-workbench/contrast/v1");
     assert_eq!(excluded["request"]["mode"], "fairness");
     assert_eq!(excluded["input_changes"]["transition_system"], "identical");
-    assert_eq!(excluded["baseline"]["verdict"], "violation");
+    assert_eq!(excluded["baseline"]["result"]["verdict"], "violation");
     assert_eq!(excluded["baseline"]["replay"]["status"], "verified");
-    assert_eq!(excluded["assessment"]["status"], "excluded");
-    assert_eq!(excluded["assessment"]["blocking_rules"], 1);
-    assert_eq!(excluded["alternative"]["verdict"], "holds");
+    assert_eq!(excluded["assessment"]["status"], "complete");
+    assert_eq!(
+        excluded["assessment"]["disposition"],
+        "excluded_by_fairness"
+    );
+    assert_eq!(excluded["assessment"]["loop"]["closed"], true);
+    assert_eq!(
+        excluded["baseline"]["trigger_coverage"]["status"],
+        "observed"
+    );
+    assert_eq!(excluded["assessment"]["fairness"]["rejected_count"], 1);
+    assert_eq!(excluded["alternative"]["result"]["verdict"], "holds");
 
     let limit = through("Strong", ContrastStage::Assessment);
     let cutoff = invoke(
@@ -393,13 +404,13 @@ fn json_contrast_keeps_completed_evidence_at_budget_boundaries() {
     assert_eq!(cutoff["work"], limit);
     assert_eq!(cutoff["status"], "cutoff");
     assert_eq!(cutoff["assessment"], excluded["assessment"]);
-    assert!(cutoff["alternative"]["verdict"].is_null());
-    assert!(cutoff["alternative"]["search"].is_null());
+    assert!(cutoff["alternative"]["result"]["verdict"].is_null());
+    assert!(cutoff["alternative"]["result"].is_null());
 
     let survives = full("Weak");
     assert_eq!(survives["status"], "complete");
-    assert_eq!(survives["assessment"]["status"], "survives");
-    assert_eq!(survives["alternative"]["verdict"], "violation");
+    assert_eq!(survives["assessment"]["disposition"], "survives");
+    assert_eq!(survives["alternative"]["result"]["verdict"], "violation");
     let limit = through("Weak", ContrastStage::AlternativeCheck);
     let cutoff = invoke(
         source,
@@ -410,9 +421,29 @@ fn json_contrast_keeps_completed_evidence_at_budget_boundaries() {
         3,
     );
     let cutoff: serde_json::Value = serde_json::from_str(&cutoff).unwrap();
-    assert_eq!(cutoff["alternative"]["verdict"], "violation");
+    assert_eq!(cutoff["alternative"]["result"]["verdict"], "violation");
     assert_eq!(cutoff["alternative"]["replay"]["status"], "unstarted");
     assert_eq!(cutoff["status"], "cutoff");
+
+    let full_work: u64 = survives["work"].as_str().unwrap().parse().unwrap();
+    let limit = (full_work - 1).to_string();
+    let output = invoke(
+        source,
+        property,
+        "Weak",
+        "Weak",
+        &["--json", "--work-limit", &limit],
+        3,
+    );
+    let partial: serde_json::Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(partial["alternative"]["result"]["verdict"], "violation");
+    assert_eq!(partial["alternative"]["replay"]["status"], "cutoff");
+    assert!(partial["alternative"]["replay"]["sha256"].is_null());
+    assert_eq!(partial["work_is_lower_bound"], true);
+    let last = partial["stages"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["name"], "alternative_replay");
+    assert_eq!(last["status"], "cutoff");
+    assert!(last["work"].is_null());
 }
 
 #[test]
@@ -438,4 +469,37 @@ fn json_contrast_reports_preflight_errors_with_source_identity() {
     assert!(value["alternative"].is_null());
     assert!(value["assessment"].is_null());
     assert_eq!(value["stages"], serde_json::json!([]));
+}
+
+#[test]
+fn json_contrast_preserves_started_check_diagnostics() {
+    let source = r"
+model EmptyInitial {
+  var done: Bool
+  init { false }
+  temporal Progress = always(not done implies eventually(done))
+  scenario A {}
+  scenario B {}
+  check Progress in A
+  check Progress in B
+}
+";
+    let out = invoke(source, "Progress", "A", "B", &["--json"], 2);
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["status"], "error");
+    assert_eq!(report["diagnostic"]["kind"], "no_initial_state");
+    assert_eq!(report["baseline"]["search_status"], "error");
+    assert_eq!(report["baseline"]["diagnostic"], report["diagnostic"]);
+    assert!(report["baseline"]["result"].is_null());
+    assert_eq!(report["alternative"]["search_status"], "unstarted");
+    assert!(report["assessment"]["disposition"].is_null());
+    assert_eq!(report["stages"][0]["status"], "error");
+    assert!(
+        report["stages"][0]["work"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+            > 0
+    );
 }

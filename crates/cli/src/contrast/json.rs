@@ -8,7 +8,7 @@ use model_workbench::{
 use serde_json::{Value, json};
 
 use super::{Request, stage_name};
-use crate::{output_error, render, result_json};
+use crate::{output_error, result_json};
 
 pub(super) fn write(
     mut out: impl Write,
@@ -45,18 +45,14 @@ pub(super) fn write(
         "diagnostic": diagnostic.map(result_json::diagnostic),
         "work": report.map_or_else(|| "0".into(), |report| report.work.to_string()),
         "work_is_lower_bound": report.is_some_and(|report| report.stages.iter().any(|stage| stage.charged.is_none())),
-        "stages": report.into_iter().flat_map(|report| &report.stages).map(|stage| json!({
-            "name": stage_name(stage.stage),
-            "work": stage.charged.map(|work| work.to_string()),
-        })).collect::<Vec<_>>(),
+        "stages": report.map(stages).unwrap_or_default(),
         "baseline": report.map(|report| side(report, &report.baseline, ContrastStage::BaselineReplay)),
         "alternative": report.map(|report| side(report, &report.alternative, ContrastStage::AlternativeReplay)),
         "input_changes": report.and_then(|report| report.fairness_changes.as_ref()).map(|changes| json!({
             "transition_system": "identical",
             "fairness": { "added": changes.added, "removed": changes.removed },
         })),
-        "assessment": report.and_then(assessment),
-        "publication": { "baseline": {"status": "not_requested"}, "alternative": {"status": "not_requested"} },
+        "assessment": report.map(assessment),
     });
     serde_json::to_writer(&mut out, &document).map_err(|error| output_error(error.into()))?;
     writeln!(out).map_err(output_error)
@@ -64,52 +60,112 @@ pub(super) fn write(
 
 fn origin(origin: ContrastOrigin) -> &'static str {
     match origin {
-        ContrastOrigin::Generated => "generated",
+        ContrastOrigin::Generated => "search",
         ContrastOrigin::Supplied => "supplied",
     }
 }
 
-fn side(report: &ContrastReport, side: &ContrastSide, replay_stage: ContrastStage) -> Value {
-    let search_result = side
+fn checked_status(side: &ContrastSide) -> &'static str {
+    match side.check.as_ref().map(|check| &check.result) {
+        None if side.origin == ContrastOrigin::Supplied => "not_applicable",
+        None => "unstarted",
+        Some(Ok(result)) if result.outcome == Outcome::Cutoff => "cutoff",
+        Some(Ok(_)) => "complete",
+        Some(Err(error)) if error.kind == DiagnosticKind::Cutoff => "cutoff",
+        Some(Err(_)) => "error",
+    }
+}
+
+fn stages(report: &ContrastReport) -> Vec<Value> {
+    use ContrastStage::*;
+    [
+        BaselineCheck,
+        BaselineReplay,
+        BaselineAssumptions,
+        AlternativeAssumptions,
+        Assessment,
+        AlternativeCheck,
+        AlternativeReplay,
+    ]
+    .into_iter()
+    .map(|stage| {
+        let charge = report.stages.iter().find(|row| row.stage == stage);
+        let status = match stage {
+            BaselineCheck => checked_status(&report.baseline),
+            AlternativeCheck => checked_status(&report.alternative),
+            BaselineReplay => replay_status(report, &report.baseline, stage),
+            AlternativeReplay => replay_status(report, &report.alternative, stage),
+            BaselineAssumptions if report.baseline.assumptions.is_some() => "complete",
+            AlternativeAssumptions if report.alternative.assumptions.is_some() => "complete",
+            Assessment
+                if matches!(
+                    report.assessment,
+                    Some(ContrastAssessment::NoBaselineViolation)
+                ) =>
+            {
+                "not_applicable"
+            }
+            Assessment if report.assessment.is_some() => "complete",
+            _ if charge.is_none() => "unstarted",
+            _ => incomplete(&report.status),
+        };
+        json!({"name": stage_name(stage), "status": status,
+               "work": charge.and_then(|row| row.charged).map(|work| work.to_string())})
+    })
+    .collect()
+}
+
+fn incomplete(status: &ContrastStatus) -> &'static str {
+    match status {
+        ContrastStatus::Complete => unreachable!("incomplete attempted stage in complete report"),
+        ContrastStatus::Cutoff(_) => "cutoff",
+        ContrastStatus::Error(_) => "error",
+    }
+}
+
+fn replay_status(
+    report: &ContrastReport,
+    side: &ContrastSide,
+    stage: ContrastStage,
+) -> &'static str {
+    if side.trace.is_some() {
+        "verified"
+    } else if report.stages.iter().any(|row| row.stage == stage) {
+        incomplete(&report.status)
+    } else if side
         .check
         .as_ref()
-        .and_then(|check| check.result.as_ref().ok());
-    let search_error = side
-        .check
-        .as_ref()
-        .and_then(|check| check.result.as_ref().err());
-    let verified = side.trace.as_ref();
-    let verdict = if verified.is_some() && side.origin == ContrastOrigin::Supplied {
-        Some("violation")
-    } else {
-        search_result.map(|result| render::verdict(result.outcome))
-    };
-    let replay = if let Some(trace) = verified {
-        let replay = trace.replay();
-        json!({
-            "status": "verified",
-            "sha256": result_json::sha256(trace.bytes()),
-            "work": replay.work.to_string(),
-            "lasso": replay.lasso,
-            "calls": replay.witness.steps.len(),
-        })
-    } else if report
-        .stages
-        .iter()
-        .any(|stage| stage.stage == replay_stage)
+        .and_then(|check| check.result.as_ref().ok())
+        .is_some_and(|result| result.outcome == Outcome::Holds)
     {
-        json!({"status": "unverified"})
-    } else if search_result.is_some_and(|result| result.outcome == Outcome::Holds) {
-        json!({"status": "not_applicable"})
+        "not_applicable"
     } else {
-        json!({"status": "unstarted"})
-    };
+        "unstarted"
+    }
+}
+
+fn side(report: &ContrastReport, side: &ContrastSide, replay_stage: ContrastStage) -> Value {
+    let check = side.check.as_ref();
+    let mut replay = json!({
+        "status": replay_status(report, side, replay_stage),
+        "publication": {"status": "not_requested"},
+    });
+    if let Some(trace) = &side.trace {
+        let evidence = trace.replay();
+        replay["sha256"] = json!(result_json::sha256(trace.bytes()));
+        replay["work"] = json!(evidence.work.to_string());
+        replay["lasso"] = json!(evidence.lasso);
+        replay["calls"] = json!(evidence.witness.steps.len());
+    }
     json!({
         "scenario": side.scenario,
         "origin": origin(side.origin),
-        "verdict": verdict,
-        "search": search_result.map(|result| result_json::report_json(result, None)),
-        "search_diagnostic": search_error.map(result_json::diagnostic),
+        "search_status": checked_status(side),
+        "result": check.and_then(|check| check.result.as_ref().ok())
+            .map(|result| result_json::report_json(result, None)),
+        "diagnostic": check.and_then(|check| check.result.as_ref().err())
+            .map(result_json::diagnostic),
+        "trigger_coverage": check.map(|check| result_json::trigger_coverage(&check.trigger_coverage)),
         "replay": replay,
         "assumptions": side.assumptions.as_ref().map(assumptions),
     })
@@ -141,53 +197,90 @@ fn assumptions(inspection: &FairnessAssumptions) -> Value {
     })
 }
 
-fn assessment(report: &ContrastReport) -> Option<Value> {
-    let assessment = match report.assessment.as_ref()? {
-        ContrastAssessment::NoBaselineViolation => {
-            return Some(json!({"status": "no_baseline_violation"}));
+fn assessment(report: &ContrastReport) -> Value {
+    let assessment = match report.assessment.as_ref() {
+        None => {
+            return json!({"status": if report.stages.iter().any(|row| row.stage == ContrastStage::Assessment) {
+            incomplete(&report.status)
+        } else { "unstarted" }, "disposition": null});
         }
-        ContrastAssessment::Lasso(assessment) => assessment,
+        Some(ContrastAssessment::NoBaselineViolation) => {
+            return json!({"status": "not_applicable", "disposition": "no_baseline_violation"});
+        }
+        Some(ContrastAssessment::Lasso(assessment)) => assessment,
     };
+    let replay = report
+        .baseline
+        .trace
+        .as_ref()
+        .expect("assessed trace")
+        .replay();
+    let lasso = replay.lasso.as_ref().expect("assessed lasso");
     let evidence = report
         .rule_evidence
         .as_ref()
         .expect("checked grounding evidence");
-    let mut blockers = 0;
+    let inspection = report
+        .alternative
+        .assumptions
+        .as_ref()
+        .expect("assessed assumptions");
     let mut sampled_rules = 0;
-    let rules: Vec<_> = evidence
-        .iter()
-        .map(|entry| {
-            let row = &assessment.rules[entry.first_raw];
-            blockers += usize::from(row.rejects);
-            sampled_rules += usize::from(!row.positions.is_empty());
-            json!({
-                "obligation": entry.obligation,
-                "rejects": row.rejects,
-                "enabled": row.enabled_count,
-                "occurrences": row.satisfied_count,
-                "first_enabled": row.first_enabled,
-                "first_disabled": row.first_disabled,
-                "first_occurrence": row.first_satisfied,
-                "omitted_positions": assessment.loop_positions - row.positions.len(),
-                "positions": row.positions.iter().enumerate().map(|(index, position)| json!({
-                    "state": assessment.loop_start + index,
-                    "enabled": position.enabled,
-                    "satisfies": position.satisfies,
-                })).collect::<Vec<_>>(),
-                "origins": entry.origins.iter().map(|origin| json!({
-                    "group": origin.group, "occurrences": origin.occurrences,
-                })).collect::<Vec<_>>(),
-            })
-        })
-        .collect();
-    Some(json!({
-        "status": if blockers == 0 { "survives" } else { "excluded" },
-        "loop_start": assessment.loop_start,
-        "loop_positions": assessment.loop_positions,
-        "grounded_rules": assessment.rules.len(),
-        "distinct_rules": evidence.len(),
-        "blocking_rules": blockers,
-        "sampled_rules": sampled_rules,
-        "rules": rules,
-    }))
+    let mut rejected = Vec::new();
+    for entry in evidence {
+        let row = &assessment.rules[entry.first_raw];
+        sampled_rules += usize::from(!row.positions.is_empty());
+        if !row.rejects {
+            continue;
+        }
+        let obligation = &inspection.obligations[entry.obligation];
+        let (enabled_at, disabled_at): (Vec<_>, Vec<_>) = row
+            .positions
+            .iter()
+            .enumerate()
+            .map(|(index, position)| (assessment.loop_start + index, position.enabled))
+            .partition(|(_, enabled)| *enabled);
+        rejected.push(json!({
+            "obligation": entry.obligation,
+            "action": obligation.action,
+            "kind": strength(obligation.kind),
+            "arguments": obligation.arguments,
+            "enabled_count": row.enabled_count,
+            "occurrence_count": row.satisfied_count,
+            "first_enabled": row.first_enabled,
+            "first_disabled": row.first_disabled,
+            "first_occurrence": row.first_satisfied,
+            "omitted_positions": assessment.loop_positions - row.positions.len(),
+            "enabled_at": enabled_at.into_iter().map(|(state, _)| state).collect::<Vec<_>>(),
+            "disabled_at": disabled_at.into_iter().map(|(state, _)| state).collect::<Vec<_>>(),
+            "origins": entry.origins.iter().map(|origin| json!({
+                "group": origin.group, "occurrences": origin.occurrences,
+            })).collect::<Vec<_>>(),
+        }));
+    }
+    json!({
+        "status": "complete",
+        "disposition": if rejected.is_empty() { "survives" } else { "excluded_by_fairness" },
+        "path": {
+            "status": "completed",
+            "completed_steps": replay.witness.steps.len(),
+            "first_different_state": null,
+            "blocked_step": null,
+        },
+        "property": {
+            "grounding": lasso.grounding,
+            "trigger": lasso.trigger,
+            "trigger_truth": true,
+            "first_response": null,
+        },
+        "loop": {"trigger": lasso.trigger, "start": assessment.loop_start,
+                 "positions": assessment.loop_positions, "closed": true},
+        "fairness": {
+            "raw_rules": assessment.rules.len(),
+            "distinct_rules": evidence.len(),
+            "rejected_count": rejected.len(),
+            "sampled_rules": sampled_rules,
+            "rejected": rejected,
+        },
+    })
 }

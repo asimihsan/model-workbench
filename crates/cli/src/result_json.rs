@@ -314,3 +314,27 @@ pub(crate) fn sha256(bytes: &[u8]) -> String {
     }
     text
 }
+
+pub(crate) fn trigger_coverage(coverage: &model_workbench::TriggerCoverage) -> Value {
+    use model_workbench::TriggerCoverage;
+    match coverage {
+        TriggerCoverage::NotApplicable => json!({"status": "not_applicable"}),
+        TriggerCoverage::NotStarted => json!({"status": "not_started"}),
+        TriggerCoverage::Observed {
+            admissible_instances,
+            initialized_instances,
+            scans,
+        } => json!({
+            "status": "observed",
+            "exhaustive": scans.exhaustive,
+            "admissible_instances": admissible_instances.to_string(),
+            "initialized_instances": initialized_instances.to_string(),
+            "responses": scans.responses.iter().map(|response| json!({
+                "no_trigger": response.no_trigger.to_string(),
+                "immediate": response.immediate.to_string(),
+                "pending": response.pending.to_string(),
+                "pending_seeds": response.pending_seeds.to_string(),
+            })).collect::<Vec<_>>(),
+        }),
+    }
+}
