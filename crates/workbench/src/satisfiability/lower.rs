@@ -142,9 +142,7 @@ impl Lowerer {
             Get(map, key) => {
                 let map = self.expr(map)?;
                 let key = self.expr(key)?;
-                let key = known(&key)
-                    .ok_or_else(|| unsupported("symbolic total-map keys are unsupported"))?;
-                lookup(&map, &key)?
+                self.lookup(&map, &key)?
             }
             Contains(set, item) => {
                 let set = self.expr(set)?;
@@ -180,6 +178,39 @@ impl Lowerer {
                 ));
             }
         })
+    }
+
+    fn lookup(&mut self, map: &Term, key: &Term) -> Result<Term, Diagnostic> {
+        if let Some(key) = known(key) {
+            return lookup(map, &key);
+        }
+        let boolean_choices;
+        let keys = if let Ok(bit) = boolean(key) {
+            boolean_choices = [
+                (Value::Bool(false), bit.negated()),
+                (Value::Bool(true), bit),
+            ];
+            boolean_choices.as_slice()
+        } else if let Term::Input(choice) = key
+            && let Choice::OneOf(keys) = choice.as_ref()
+        {
+            keys.as_slice()
+        } else {
+            return Err(unsupported(
+                "unsupported symbolic total-map key representation",
+            ));
+        };
+
+        // Input construction requires exactly one atom branch (or makes
+        // facts unsatisfiable for an empty domain). Complementary Boolean
+        // branches also pick exactly one entry. Reject missing entries.
+        let mut terms = Vec::with_capacity(keys.len());
+        for (key, selected) in keys {
+            self.charge()?;
+            let entry = boolean(&lookup(map, key)?)?;
+            terms.push(self.circuit.conjunction(vec![*selected, entry])?);
+        }
+        Ok(Term::Bool(self.circuit.either(terms)?))
     }
 
     fn equal(&mut self, left: &Term, right: &Term) -> Result<Literal, Diagnostic> {
@@ -341,16 +372,22 @@ fn members(term: &Term) -> Result<Vec<(&Value, Literal)>, Diagnostic> {
 }
 
 fn lookup(map: &Term, key: &Value) -> Result<Term, Diagnostic> {
-    if let Term::Input(choice) = map
-        && let Choice::Map(entries) = choice.as_ref()
-    {
-        return entries
-            .get(key)
-            .cloned()
-            .map(Term::Input)
-            .ok_or_else(|| unsupported("total map key is outside its domain"));
-    }
-    if let Some(fixed) = known(map)
+    let fixed = match map {
+        Term::Input(choice) => match choice.as_ref() {
+            Choice::Map(entries) => {
+                return entries
+                    .get(key)
+                    .cloned()
+                    .map(Term::Input)
+                    .ok_or_else(|| unsupported("total map key is outside its domain"));
+            }
+            Choice::Fixed(value) => Some(value),
+            _ => None,
+        },
+        Term::Known(value) => Some(value),
+        _ => None,
+    };
+    if let Some(fixed) = fixed
         && let ValueRef::Map(entries) = fixed.kind()
         && let Some(value) = entries.get(key)
     {
