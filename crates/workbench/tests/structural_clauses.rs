@@ -151,6 +151,23 @@ fn clause_input_preserves_relations_beyond_the_ordinal_axis_limit() {
             })
             .collect();
         assert_eq!(decoded.iter().cloned().collect::<Vec<_>>(), expected);
+        #[cfg(feature = "owned-structural-solver")]
+        {
+            use std::num::NonZeroU64;
+            let solved = satisfiability::solve_owned(
+                &document,
+                "S",
+                "Target",
+                NonZeroU64::new(50_000).unwrap(),
+                None,
+            )
+            .unwrap();
+            assert!(matches!(
+                solved,
+                satisfiability::OwnedStructuralAnswer::Match { .. }
+            ));
+        }
+
         assert_eq!(
             formula.verify_match(&document, &bits, None).unwrap(),
             Outcome::InstanceFound
@@ -222,6 +239,10 @@ fn owned_solver_preserves_all_three_structural_answers() {
             }
             Some(Outcome::InstanceNotFound) => {
                 assert_eq!(answer, OwnedStructuralAnswer::NoMatch);
+                assert_eq!(
+                    solve_owned(&document, "S", "Target", NonZeroU64::MIN, None).unwrap(),
+                    OwnedStructuralAnswer::Cutoff
+                );
                 assert_eq!(
                     solve_owned(&document, "S", "Target", cycles, Some(0)).unwrap(),
                     OwnedStructuralAnswer::Cutoff
