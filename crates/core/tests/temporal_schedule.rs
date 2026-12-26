@@ -252,3 +252,82 @@ fn cutoff_keeps_the_closed_path_while_fairness_is_incomplete() {
     }
     assert!(interrupted_closed_loop);
 }
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(32))]
+    #[test]
+    fn projected_prefix_and_loop_match_a_boolean_oracle(
+        enabled in proptest::bool::ANY,
+        calls in proptest::collection::vec(0..3_u8, 1..=5),
+        indices in (0..8_usize, 0..8_usize),
+    ) {
+        use proptest::{prop_assert, prop_assert_eq};
+
+        let loop_start = indices.0 % calls.len();
+        let trigger = indices.1 % (loop_start + 1);
+        let model = model();
+        let initial = vec![Value::Bool(false)];
+        let mut selected = start(&initial, calls.len());
+        selected.start.loop_start = loop_start;
+        selected.start.trigger = trigger;
+        let mut states = vec![false];
+        let mut blocked = None;
+        for (index, call) in calls.iter().enumerate() {
+            let source = *states.last().unwrap();
+            match call {
+                0 => states.push(source),
+                1 => states.push(source ^ enabled),
+                2 if enabled && !source => states.push(true),
+                2 => {
+                    blocked = Some(index + 1);
+                    break;
+                }
+                _ => unreachable!(),
+            }
+        }
+
+        let mut observed = Vec::new();
+        let report = model.project_pinned_lasso(
+            &query(not(current()), current()), &[Value::Bool(enabled)], selected,
+            |index| Ok::<_, Infallible>(match calls[index] {
+                0 => TemporalCall::Stutter,
+                1 => named(0),
+                2 => named(1),
+                _ => unreachable!(),
+            }),
+            &Meter::new(None),
+            |index, state| {
+                observed.push((index, state[0].clone()));
+                Ok(())
+            },
+        );
+        prop_assert_eq!(report.result, Ok(()));
+        let evidence = report.observations;
+        prop_assert_eq!(evidence.completed, states.len() - 1);
+        prop_assert_eq!(evidence.trigger, states.get(trigger).map(|state| !state));
+        prop_assert_eq!(evidence.first_response, (trigger..states.len()).find(|&index| states[index]));
+        prop_assert_eq!(observed, states.iter().copied().enumerate()
+            .map(|(index, value)| (index, Value::Bool(value))).collect::<Vec<_>>());
+        if let Some(call) = blocked {
+            prop_assert_eq!(evidence.path, Some(ScheduleOutcome::Blocked { call }));
+            prop_assert_eq!(evidence.loop_closed, None);
+            prop_assert!(evidence.fairness.is_none());
+        } else {
+            prop_assert_eq!(evidence.path, Some(ScheduleOutcome::Completed));
+            let closed = states[loop_start] == states[calls.len()];
+            prop_assert_eq!(evidence.loop_closed, Some(closed));
+            if closed {
+                let pairs = states[loop_start..].windows(2);
+                let enabled_count = pairs.clone().filter(|pair| enabled && !pair[0]).count();
+                let occurrence_count = pairs.filter(|pair| enabled && !pair[0] && pair[1]).count();
+                let fairness = evidence.fairness.unwrap();
+                let rule = &fairness.rules[0];
+                prop_assert_eq!(rule.enabled_count, enabled_count);
+                prop_assert_eq!(rule.satisfied_count, occurrence_count);
+                prop_assert_eq!(rule.rejects, occurrence_count == 0 && enabled_count == calls.len() - loop_start);
+            } else {
+                prop_assert!(evidence.fairness.is_none());
+            }
+        }
+    }
+}
