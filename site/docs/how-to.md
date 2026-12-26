@@ -95,6 +95,28 @@ inspecting its grounded obligations. Labels must be unique across a scenario and
 its ancestors. Two unrelated scenarios can reuse a label. The checker applies
 the same fairness rule with or without the label.
 
+### Explain what rules out a counterexample
+
+Run a directional fairness contrast between two declared temporal checks with
+the same ordered scope and fixed bindings.
+
+```sh
+model-workbench contrast examples/fair-lock/fair_lock.model \
+  --property NoStarvation --baseline Weak --alternative Strong
+```
+
+The command verifies the baseline counterexample and assesses its repeating
+loop under the alternative's fairness rules. A blocker row gives the action
+and arguments, the number of loop states with a changing successor, and the
+number of changing loop steps that satisfy the rule. The independent
+alternative check can still find a different failure. When it does, the report
+shows that witness after verifying it separately.
+
+Use `--work-limit N` to bound the combined analysis. A completed comparison
+exits with status 0, including when a side violates the property. An input or
+execution error exits with status 2. A cutoff exits with status 3 and keeps
+the findings completed before the cutoff.
+
 ### Try one fairness relaxation at a time
 
 With a labeled temporal scenario, run the baseline and try each assumption

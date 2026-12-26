@@ -96,3 +96,85 @@ fn the_same_verified_warmup_loop_is_excluded_by_both_alternatives() {
         }
     }
 }
+
+#[test]
+fn the_six_position_lock_loop_reports_exact_acquisition_evidence() {
+    use crate::{Atom, Binding, Lasso, Step, Value, Witness, check, prepare};
+
+    let document = prepare(include_str!(
+        "../../../../examples/fair-lock/fair_lock.model"
+    ))
+    .unwrap();
+    let mut baseline = check(&document, "Weak", "NoStarvation", None).unwrap();
+    let initial = baseline.witness.take().unwrap().initial;
+    let mut state = initial.clone();
+    let atom = |sort: &str, name: &str| {
+        Value::Atom(Atom {
+            sort: sort.into(),
+            name: name.into(),
+        })
+    };
+    let mut steps = Vec::new();
+    for (action, client, phase) in [
+        ("request", "alice", "Waiting"),
+        ("request", "bob", "Waiting"),
+        ("acquire", "bob", "Critical"),
+        ("release", "bob", "Idle"),
+        ("request", "bob", "Waiting"),
+        ("acquire", "bob", "Critical"),
+        ("release", "bob", "Idle"),
+    ] {
+        let client = atom("Client", client);
+        let Value::Map(phases) = &mut state[0].value else {
+            panic!("expected the phase map");
+        };
+        phases.iter_mut().find(|(key, _)| key == &client).unwrap().1 = atom("Phase", phase);
+        steps.push(Step {
+            action: action.into(),
+            arguments: vec![Binding {
+                name: "c".into(),
+                value: client,
+            }],
+            destination: state.clone(),
+        });
+    }
+    baseline.witness = Some(Witness { initial, steps });
+    baseline.lasso = Some(Lasso {
+        grounding: vec![Binding {
+            name: "c".into(),
+            value: atom("Client", "alice"),
+        }],
+        trigger: 1,
+        loop_start: 1,
+    });
+    let bytes = encode_trace(&baseline).unwrap();
+    let replay = crate::replay(&document, &bytes, None).unwrap();
+    let verified = verify_identity(&baseline, bytes, replay).unwrap();
+    let selection = Elaboration::read(document.tree.root())
+        .unwrap()
+        .select("Strong", "NoStarvation", Default::default())
+        .unwrap();
+    let meter = core::Meter::new(Some(DEFAULT_WORK_LIMIT));
+    let assessment = assess_replayed_lasso(&selection, verified.replay(), &meter).unwrap();
+    let blockers: Vec<_> = assessment.rules.iter().filter(|row| row.rejects).collect();
+    assert_eq!(blockers.len(), 1);
+    let rule = blockers[0];
+    assert_eq!(selection.actions[rule.action].name, "acquire");
+    assert_eq!(rule.arguments, [core::Value::Atom("Client".into(), 0)]);
+    assert_eq!(
+        (
+            rule.enabled_count,
+            assessment.loop_positions,
+            rule.satisfied_count
+        ),
+        (4, 6, 0)
+    );
+    let positions: Vec<_> = rule
+        .positions
+        .iter()
+        .enumerate()
+        .filter(|(_, position)| position.enabled)
+        .map(|(i, _)| i + assessment.loop_start)
+        .collect();
+    assert_eq!(positions, [1, 2, 4, 5]);
+}

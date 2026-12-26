@@ -1,0 +1,231 @@
+use std::{
+    collections::BTreeSet,
+    ffi::OsString,
+    io::{self, Write},
+    path::PathBuf,
+};
+
+use model_workbench::{
+    ContrastAssessment, ContrastReport, ContrastSide, ContrastStage, ContrastStatus, Diagnostic,
+    FairnessKind, Outcome, assess_fairness_contrast,
+};
+
+use crate::{args, files, output_error, render};
+
+pub(crate) struct Request {
+    model: PathBuf,
+    property: String,
+    baseline: String,
+    alternative: String,
+    work_limit: Option<u64>,
+}
+
+pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
+    let model = args::required(&mut args, "MODEL")?.into();
+    let (mut property, mut baseline, mut alternative, mut work_limit) = (None, None, None, None);
+    let mut explicit_mode = false;
+    while let Some(flag) = args.next() {
+        match flag.to_str() {
+            Some("--property") if property.is_none() => {
+                property = Some(args::text(&mut args, "--property")?);
+            }
+            Some("--baseline") if baseline.is_none() => {
+                baseline = Some(args::text(&mut args, "--baseline")?);
+            }
+            Some("--alternative") if alternative.is_none() => {
+                alternative = Some(args::text(&mut args, "--alternative")?);
+            }
+            Some("--work-limit") if work_limit.is_none() => {
+                work_limit = Some(
+                    args::text(&mut args, "--work-limit")?
+                        .parse()
+                        .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
+                );
+            }
+            Some("--mode") if !explicit_mode => {
+                explicit_mode = true;
+                if args::text(&mut args, "--mode")? != "fairness" {
+                    return Err(args::input("contrast --mode requires fairness"));
+                }
+            }
+            _ => {
+                return Err(args::input(format!(
+                    "unknown or repeated contrast option {flag:?}"
+                )));
+            }
+        }
+    }
+    Ok(Request {
+        model,
+        property: property.ok_or_else(|| args::input("missing --property"))?,
+        baseline: baseline.ok_or_else(|| args::input("missing --baseline"))?,
+        alternative: alternative.ok_or_else(|| args::input("missing --alternative"))?,
+        work_limit,
+    })
+}
+
+pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
+    let document = files::source(&request.model)?;
+    let report = assess_fairness_contrast(
+        &document,
+        &request.property,
+        &request.baseline,
+        &request.alternative,
+        request.work_limit,
+    )?;
+    render_report(out, &report).map_err(output_error)?;
+    match report.status {
+        ContrastStatus::Complete => Ok(0),
+        ContrastStatus::Cutoff(None) => Ok(3),
+        ContrastStatus::Cutoff(Some(error)) | ContrastStatus::Error(error) => Err(error),
+    }
+}
+
+fn render_report(out: &mut impl Write, report: &ContrastReport) -> io::Result<()> {
+    writeln!(
+        out,
+        "contrast mode=fairness property={:?} baseline={:?} alternative={:?}",
+        report.property, report.baseline.scenario, report.alternative.scenario,
+    )?;
+    render_side(out, "baseline", &report.baseline)?;
+    render_assessment(out, report)?;
+    render_side(out, "alternative", &report.alternative)?;
+    let status = match &report.status {
+        ContrastStatus::Complete => "complete",
+        ContrastStatus::Cutoff(_) => "cutoff",
+        ContrastStatus::Error(_) => "error",
+    };
+    let work = if report.stages.iter().any(|stage| stage.charged.is_none()) {
+        "work_lower_bound"
+    } else {
+        "work"
+    };
+    writeln!(
+        out,
+        "status={status} {work}={} work_limit={}",
+        report.work, report.work_limit
+    )?;
+    for stage in &report.stages {
+        let stage_name = match stage.stage {
+            ContrastStage::BaselineCheck => "baseline_check",
+            ContrastStage::BaselineReplay => "baseline_replay",
+            ContrastStage::BaselineAssumptions => "baseline_assumptions",
+            ContrastStage::AlternativeAssumptions => "alternative_assumptions",
+            ContrastStage::Assessment => "assessment",
+            ContrastStage::AlternativeCheck => "alternative_check",
+            ContrastStage::AlternativeReplay => "alternative_replay",
+        };
+        if let Some(charged) = stage.charged {
+            writeln!(out, "stage={stage_name} work={charged}")?;
+        } else {
+            writeln!(out, "stage={stage_name} work=unknown")?;
+        }
+    }
+    Ok(())
+}
+
+fn render_side(out: &mut impl Write, role: &str, side: &ContrastSide) -> io::Result<()> {
+    let Some(check) = &side.check else {
+        return writeln!(out, "{role} check=unstarted");
+    };
+    let Ok(result) = &check.result else {
+        return writeln!(out, "{role} check=error");
+    };
+    write!(
+        out,
+        "{role} verdict={} states={} named_edges={}",
+        render::verdict(result.outcome),
+        result.stats.states,
+        result.stats.named_edges,
+    )?;
+    if let (Some(expect), Some(judgement)) = (result.expectation, result.judgement()) {
+        write!(
+            out,
+            " expect={} judgement={}",
+            render::verdict(expect.outcome()),
+            render::judgement(judgement)
+        )?;
+    }
+    if let Some(trace) = &side.trace {
+        let replay = trace.replay();
+        writeln!(out, " replay=verified")?;
+        render::path(out, &replay.witness, replay.lasso.as_ref())
+    } else if result.outcome == Outcome::Violation {
+        writeln!(out, " replay=unverified")
+    } else {
+        writeln!(out)
+    }
+}
+
+fn render_assessment(out: &mut impl Write, report: &ContrastReport) -> io::Result<()> {
+    let assessment = match &report.assessment {
+        Some(ContrastAssessment::NoBaselineViolation) => {
+            return writeln!(out, "assessment=no_baseline_violation");
+        }
+        Some(ContrastAssessment::Lasso(assessment)) => assessment,
+        None => return writeln!(out, "assessment=unknown"),
+    };
+    let excluded = assessment.rules.iter().any(|rule| rule.rejects);
+    writeln!(
+        out,
+        "assessment={} loop_start={} loop_positions={} grounded_rules={}",
+        if excluded { "excluded" } else { "survives" },
+        assessment.loop_start,
+        assessment.loop_positions,
+        assessment.rules.len(),
+    )?;
+    let inspection = report
+        .alternative
+        .assumptions
+        .as_ref()
+        .expect("assessed alternative");
+    let raw = inspection
+        .groups
+        .iter()
+        .flat_map(|group| &group.obligation_indices);
+    let mut shown = BTreeSet::new();
+    for (row, &index) in assessment.rules.iter().zip(raw) {
+        if !row.rejects || !shown.insert(index) {
+            continue;
+        }
+        let obligation = &inspection.obligations[index];
+        let kind = match obligation.kind {
+            FairnessKind::Strong => "strong",
+            FairnessKind::Weak => "weak",
+        };
+        let enabled: Vec<_> = row
+            .positions
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.enabled)
+            .map(|(i, _)| assessment.loop_start + i)
+            .collect();
+        let disabled: Vec<_> = row
+            .positions
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| !p.enabled)
+            .map(|(i, _)| assessment.loop_start + i)
+            .collect();
+        write!(
+            out,
+            "blocker {}_fair({}({})) enabled={}/{} occurrences={} enabled_at={enabled:?} disabled_at={disabled:?}",
+            kind,
+            obligation.action,
+            render::bindings(obligation.arguments.iter()),
+            row.enabled_count,
+            assessment.loop_positions,
+            row.satisfied_count,
+        )?;
+        let omitted = assessment.loop_positions - row.positions.len();
+        if omitted != 0 {
+            write!(
+                out,
+                " omitted_positions={omitted} first_enabled={:?} first_disabled={:?}",
+                row.first_enabled, row.first_disabled
+            )?;
+        }
+        writeln!(out)?;
+    }
+    Ok(())
+}

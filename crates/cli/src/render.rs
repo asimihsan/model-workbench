@@ -322,7 +322,11 @@ fn selection(out: &mut impl Write, info: &SelectionInfo) -> io::Result<()> {
     Ok(())
 }
 
-fn path(out: &mut impl Write, witness: &Witness, lasso: Option<&Lasso>) -> io::Result<()> {
+pub(crate) fn path(
+    out: &mut impl Write,
+    witness: &Witness,
+    lasso: Option<&Lasso>,
+) -> io::Result<()> {
     if let Some(lasso) = lasso {
         writeln!(
             out,
@@ -365,7 +369,7 @@ fn path(out: &mut impl Write, witness: &Witness, lasso: Option<&Lasso>) -> io::R
     Ok(())
 }
 
-fn bindings<'a>(values: impl Iterator<Item = &'a Binding>) -> String {
+pub(crate) fn bindings<'a>(values: impl Iterator<Item = &'a Binding>) -> String {
     values
         .map(|binding| format!("{}={}", binding.name, binding.value))
         .collect::<Vec<_>>()

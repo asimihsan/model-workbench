@@ -7,6 +7,7 @@ use model_workbench::{
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
+     model-workbench contrast MODEL --property P --baseline A --alternative B [--mode fairness] [--work-limit N]\n\
      model-workbench compare-runs BEFORE AFTER\n\
      model-workbench compare MODEL --property P --scenario S --scenario T [--trace-dir DIR] [--work-limit N]\n\
      model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N] [--json]\n\
@@ -56,6 +57,7 @@ pub(crate) enum Command {
     },
     Fairness(crate::fairness::Request),
     Compare(crate::scenario_compare::Request),
+    Contrast(crate::contrast::Request),
     Replay {
         model: PathBuf,
         trace: PathBuf,
@@ -93,6 +95,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     }
     if command.as_deref().and_then(|command| command.to_str()) == Some("compare") {
         return crate::scenario_compare::parse(args).map(Command::Compare);
+    }
+    if command.as_deref().and_then(|command| command.to_str()) == Some("contrast") {
+        return crate::contrast::parse(args).map(Command::Contrast);
     }
     let command = match command.as_deref().and_then(|command| command.to_str()) {
         Some(command @ ("check" | "replay" | "fairness")) => command,

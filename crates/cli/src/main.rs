@@ -1,5 +1,6 @@
 mod args;
 mod compare_runs;
+mod contrast;
 mod fairness;
 mod files;
 mod render;
@@ -36,6 +37,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             writeln!(out, "{}", args::USAGE).map_err(output_error)?;
             Ok(0)
         }
+        Command::Contrast(request) => contrast::run(&mut out, request),
         Command::Compare(request) => scenario_compare::run(&mut out, request),
         Command::CompareRuns { before, after } => compare_runs::run(&mut out, &before, &after),
         Command::Check {
