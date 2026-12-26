@@ -74,7 +74,7 @@ fn no_admissible_arrangement_and_cutoff_do_not_count_as_holds() {
 
 #[test]
 fn behavioral_model_still_requires_initialization() {
-    for declaration in ["var busy: Bool", "action advance() { true }"] {
+    for declaration in ["var busy: Bool", "action advance() where { true }"] {
         let source = SOURCE.replace(
             "  const accepted",
             &format!("  {declaration}\n  const accepted"),
