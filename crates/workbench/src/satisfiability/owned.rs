@@ -10,6 +10,11 @@ use crate::{Diagnostic, DiagnosticKind, Document, Outcome};
 
 use super::{CLAUSE_LIMIT, LITERAL_LIMIT, StructureLimits, compile};
 
+// Keep the learned clause limit separate from the input width. The larger
+// structural workload needs wider learned clauses within the same total
+// literal and clause limits.
+const LEARNED_CLAUSE_WIDTH: usize = 512;
+
 /// Result of the bounded two-stage solver check.
 #[derive(Debug, Eq, PartialEq)]
 pub enum OwnedStructuralAnswer {
@@ -56,7 +61,7 @@ fn solve_formula(
             work,
             learned_clauses: CLAUSE_LIMIT,
             learned_literals: LITERAL_LIMIT,
-            learned_clause_width: StructureLimits::CLAUSE_WIDTH,
+            learned_clause_width: LEARNED_CLAUSE_WIDTH,
         })
         .map_err(|error| Diagnostic::new(DiagnosticKind::Evaluation, error))?;
     if (answer.verdict == BooleanVerdict::Unknown) != answer.cutoff.is_some() {
