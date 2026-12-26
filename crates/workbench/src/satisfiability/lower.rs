@@ -1,0 +1,325 @@
+//! Conservative finite expression lowering. Unsupported evaluation paths
+//! must stay in ordinary Workbench search, even in a constant branch.
+
+use std::rc::Rc;
+
+use model_workbench_core::{Expr, Value, ValueRef};
+
+use crate::{Diagnostic, DiagnosticKind};
+
+use super::{
+    circuit::{Circuit, Literal},
+    domain::{Choice, candidates, unsupported},
+};
+
+#[derive(Clone)]
+enum Term {
+    Known(Value),
+    Bool(Literal),
+    Fields(Vec<Term>),
+    Input(Rc<Choice>),
+}
+
+pub(super) struct Lowerer {
+    pub(super) circuit: Circuit,
+    constants: Vec<Rc<Choice>>,
+    bindings: Vec<Term>,
+    tuple_limit: usize,
+    remaining: u64,
+}
+
+impl Lowerer {
+    pub(super) fn new(
+        circuit: Circuit,
+        constants: Vec<Rc<Choice>>,
+        tuple_limit: usize,
+        work: u64,
+    ) -> Self {
+        Self {
+            circuit,
+            constants,
+            bindings: Vec::new(),
+            tuple_limit,
+            remaining: work,
+        }
+    }
+
+    pub(super) fn predicate(&mut self, expr: &Expr) -> Result<Literal, Diagnostic> {
+        let value = self.expr(expr)?;
+        boolean(&value)
+    }
+
+    fn charge(&mut self) -> Result<(), Diagnostic> {
+        self.remaining = self.remaining.checked_sub(1).ok_or_else(|| {
+            Diagnostic::new(
+                DiagnosticKind::Cutoff,
+                "finite Boolean expression work exhausted",
+            )
+        })?;
+        Ok(())
+    }
+
+    fn expr(&mut self, expr: &Expr) -> Result<Term, Diagnostic> {
+        use Expr::*;
+        self.charge()?;
+        Ok(match expr {
+            Literal(_, value) => Term::Known(value.clone()),
+            Read(model_workbench_core::Read::Constant(index)) => Term::Input(
+                self.constants
+                    .get(*index)
+                    .cloned()
+                    .ok_or_else(|| unsupported("invalid constant read"))?,
+            ),
+            Read(model_workbench_core::Read::Binding(index)) => self
+                .bindings
+                .get(*index)
+                .cloned()
+                .ok_or_else(|| unsupported("invalid binding read"))?,
+            Not(item) => Term::Bool(self.predicate(item)?.negated()),
+            And(items) | Or(items) => {
+                let inputs = items
+                    .iter()
+                    .map(|item| self.predicate(item))
+                    .collect::<Result<_, _>>()?;
+                let gate = if matches!(expr, And(_)) {
+                    self.circuit.conjunction(inputs)?
+                } else {
+                    self.circuit.either(inputs)?
+                };
+                Term::Bool(gate)
+            }
+            Eq(left, right) => {
+                let left = self.expr(left)?;
+                let right = self.expr(right)?;
+                Term::Bool(self.equal(&left, &right)?)
+            }
+            If(condition, yes, no) => {
+                let condition = self.predicate(condition)?;
+                let yes = self.predicate(yes)?;
+                let no = self.predicate(no)?;
+                let left = self.circuit.conjunction(vec![condition, yes])?;
+                let right = self.circuit.conjunction(vec![condition.negated(), no])?;
+                Term::Bool(self.circuit.either(vec![left, right])?)
+            }
+            All(sort, body) | Any(sort, body) => {
+                let values = candidates(sort, self.tuple_limit)?;
+                let mut branches = Vec::with_capacity(values.len());
+                for value in values {
+                    self.bindings.push(Term::Known(value));
+                    let branch = self.predicate(body);
+                    self.bindings.pop();
+                    branches.push(branch?);
+                }
+                Term::Bool(if matches!(expr, All(..)) {
+                    self.circuit.conjunction(branches)?
+                } else {
+                    self.circuit.either(branches)?
+                })
+            }
+            Record(items) => Term::Fields(
+                items
+                    .iter()
+                    .map(|item| self.expr(item))
+                    .collect::<Result<_, _>>()?,
+            ),
+            Get(map, key) => {
+                let map = self.expr(map)?;
+                let key = self.expr(key)?;
+                let key = known(&key)
+                    .ok_or_else(|| unsupported("symbolic total-map keys are unsupported"))?;
+                lookup(&map, &key)?
+            }
+            Contains(set, item) => {
+                let set = self.expr(set)?;
+                let item = self.expr(item)?;
+                Term::Bool(self.contains(&set, &item)?)
+            }
+            Subset(left, right) => {
+                let left = self.expr(left)?;
+                let right = self.expr(right)?;
+                let mut required = Vec::new();
+                for (item, present) in members(&left)? {
+                    let present_right = self.contains(&right, &Term::Known(item.clone()))?;
+                    required.push(
+                        self.circuit
+                            .either(vec![present.negated(), present_right])?,
+                    );
+                }
+                Term::Bool(self.circuit.conjunction(required)?)
+            }
+            Call(args, body) => {
+                let args = args
+                    .iter()
+                    .map(|arg| self.expr(arg))
+                    .collect::<Result<_, _>>()?;
+                let outer = std::mem::replace(&mut self.bindings, args);
+                let result = self.expr(body);
+                self.bindings = outer;
+                result?
+            }
+            _ => {
+                return Err(unsupported(
+                    "expression is outside the certified finite Boolean fragment",
+                ));
+            }
+        })
+    }
+
+    fn equal(&mut self, left: &Term, right: &Term) -> Result<Literal, Diagnostic> {
+        self.charge()?;
+        if let Some(value) = known(left) {
+            return self.equal_known(right, &value);
+        }
+        if let Some(value) = known(right) {
+            return self.equal_known(left, &value);
+        }
+        if let (Ok(a), Ok(b)) = (boolean(left), boolean(right)) {
+            let both_true = self.circuit.conjunction(vec![a, b])?;
+            let both_false = self.circuit.conjunction(vec![a.negated(), b.negated()])?;
+            return self.circuit.either(vec![both_true, both_false]);
+        }
+        if let (Term::Fields(a), Term::Fields(b)) = (left, right) {
+            if a.len() != b.len() {
+                return Err(unsupported("tuple arity mismatch"));
+            }
+            let terms = a
+                .iter()
+                .zip(b)
+                .map(|(a, b)| self.equal(a, b))
+                .collect::<Result<_, _>>()?;
+            return self.circuit.conjunction(terms);
+        }
+        if let Term::Input(choice) = left
+            && let Choice::OneOf(values) = choice.as_ref()
+        {
+            let mut same = Vec::with_capacity(values.len());
+            for (value, present) in values {
+                let matches = self.equal_known(right, value)?;
+                same.push(self.circuit.conjunction(vec![*present, matches])?);
+            }
+            return self.circuit.either(same);
+        }
+        Err(unsupported(
+            "unsupported equality in the finite Boolean fragment",
+        ))
+    }
+
+    fn equal_known(&mut self, symbolic: &Term, value: &Value) -> Result<Literal, Diagnostic> {
+        self.charge()?;
+        if let Some(ground) = known(symbolic) {
+            return Ok(truth(&ground == value));
+        }
+        if let ValueRef::Bool(expected) = value.kind() {
+            let literal = boolean(symbolic)?;
+            return Ok(if expected { literal } else { literal.negated() });
+        }
+        if let Term::Fields(fields) = symbolic
+            && let ValueRef::Record(values) = value.kind()
+        {
+            if fields.len() != values.len() {
+                return Err(unsupported("tuple arity mismatch"));
+            }
+            let terms = fields
+                .iter()
+                .zip(values)
+                .map(|(field, value)| self.equal_known(field, value))
+                .collect::<Result<_, _>>()?;
+            return self.circuit.conjunction(terms);
+        }
+        if let Term::Input(choice) = symbolic
+            && let Choice::OneOf(values) = choice.as_ref()
+        {
+            return Ok(values
+                .iter()
+                .find(|(candidate, _)| candidate == value)
+                .map_or(Literal::FALSE, |(_, literal)| *literal));
+        }
+        Err(unsupported("unsupported equality against a fixed value"))
+    }
+
+    fn contains(&mut self, set: &Term, item: &Term) -> Result<Literal, Diagnostic> {
+        self.charge()?;
+        let mut matching = Vec::new();
+        for (candidate, present) in members(set)? {
+            let belongs = self.equal_known(item, candidate)?;
+            matching.push(self.circuit.conjunction(vec![present, belongs])?);
+        }
+        self.circuit.either(matching)
+    }
+}
+
+fn truth(value: bool) -> Literal {
+    if value { Literal::TRUE } else { Literal::FALSE }
+}
+
+fn boolean(term: &Term) -> Result<Literal, Diagnostic> {
+    match term {
+        Term::Bool(literal) => Ok(*literal),
+        Term::Input(choice) if matches!(choice.as_ref(), Choice::Boolean(_)) => {
+            let Choice::Boolean(literal) = choice.as_ref() else {
+                unreachable!()
+            };
+            Ok(*literal)
+        }
+        _ => match known(term).as_ref().map(Value::kind) {
+            Some(ValueRef::Bool(value)) => Ok(truth(value)),
+            _ => Err(unsupported("expected a Boolean expression")),
+        },
+    }
+}
+
+fn known(term: &Term) -> Option<Value> {
+    match term {
+        Term::Known(value) => Some(value.clone()),
+        Term::Fields(fields) => fields
+            .iter()
+            .map(known)
+            .collect::<Option<Vec<_>>>()
+            .map(Value::Record),
+        Term::Input(choice) => match choice.as_ref() {
+            Choice::Fixed(value) => Some(value.clone()),
+            _ => None,
+        },
+        Term::Bool(_) => None,
+    }
+}
+
+fn members(term: &Term) -> Result<Vec<(&Value, Literal)>, Diagnostic> {
+    let fixed = match term {
+        Term::Input(choice) => match choice.as_ref() {
+            Choice::Set(choices) => {
+                return Ok(choices
+                    .iter()
+                    .map(|(value, &literal)| (value, literal))
+                    .collect());
+            }
+            Choice::Fixed(value) => value,
+            _ => return Err(unsupported("expected finite set membership")),
+        },
+        Term::Known(value) => value,
+        _ => return Err(unsupported("expected finite set membership")),
+    };
+    let ValueRef::Set(values) = fixed.kind() else {
+        return Err(unsupported("expected a set"));
+    };
+    Ok(values.iter().map(|value| (value, Literal::TRUE)).collect())
+}
+
+fn lookup(map: &Term, key: &Value) -> Result<Term, Diagnostic> {
+    if let Term::Input(choice) = map
+        && let Choice::Map(entries) = choice.as_ref()
+    {
+        return entries
+            .get(key)
+            .cloned()
+            .map(|value| Term::Input(Rc::new(value)))
+            .ok_or_else(|| unsupported("total map key is outside its domain"));
+    }
+    if let Some(fixed) = known(map)
+        && let ValueRef::Map(entries) = fixed.kind()
+        && let Some(value) = entries.get(key)
+    {
+        return Ok(Term::Known(value.clone()));
+    }
+    Err(unsupported("expected a total map and a key in its domain"))
+}

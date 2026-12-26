@@ -6,7 +6,7 @@ use crate::{Diagnostic, DiagnosticKind};
 
 use super::circuit::{Circuit, Literal};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Choice {
     Fixed(Value),
     Boolean(Literal),
