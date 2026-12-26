@@ -92,7 +92,7 @@ impl Circuit {
         literals.retain(|literal| *literal != Literal::TRUE);
         literals.sort_unstable();
         literals.dedup();
-        if literals.first() == Some(&Literal::FALSE)
+        if literals.binary_search(&Literal::FALSE).is_ok()
             || literals
                 .iter()
                 .any(|literal| literals.binary_search(&literal.negated()).is_ok())
