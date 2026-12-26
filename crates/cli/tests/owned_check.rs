@@ -212,3 +212,246 @@ fn check_solves_larger_access_tables_and_matches_the_small_oracle() {
         }
     }
 }
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn checked_proof_export_and_replay_keep_the_two_phases_distinct() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = directory.path().join("publishing.model");
+    for (fact, phase, basis, status) in [
+        (
+            "allowed",
+            "target",
+            "checked_target_proof_and_typed_facts_witness",
+            0,
+        ),
+        ("false", "facts", "checked_facts_proof", 2),
+    ] {
+        fs::write(
+            &model,
+            format!(
+                "model Publishing {{
+                const allowed: Bool fact Legal = {fact}
+                invariant Valid = allowed scenario S {{}} check Valid in S
+            }}"
+            ),
+        )
+        .unwrap();
+        let artifact = directory.path().join(format!("{phase}.proof.json"));
+        let check = |work: &str| {
+            Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+                .arg("check")
+                .arg(&model)
+                .args([
+                    "--scenario",
+                    "S",
+                    "--property",
+                    "Valid",
+                    "--solver",
+                    "owned",
+                    "--proof-work-limit",
+                    work,
+                    "--proof-out",
+                ])
+                .arg(&artifact)
+                .arg("--json")
+                .output()
+                .unwrap()
+        };
+        let interrupted = check("0");
+        assert_eq!(interrupted.status.code(), Some(3), "{interrupted:?}");
+        let failed: serde_json::Value = serde_json::from_slice(&interrupted.stdout).unwrap();
+        assert_eq!(failed["proof"]["status"], "failed");
+        assert_ne!(failed["evidence_basis"], basis);
+        assert!(!artifact.exists());
+
+        let checked = check("5000000");
+        assert_eq!(checked.status.code(), Some(status), "{checked:?}");
+        let checked: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
+        assert_eq!(checked["proof"]["status"], "saved");
+        assert_eq!(checked["proof"]["phase"], phase);
+        assert_eq!(checked["evidence_basis"], basis);
+        let replay = |selected_phase: &str, work: &str| {
+            Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+                .arg("replay-proof")
+                .arg(&model)
+                .arg(&artifact)
+                .args([
+                    "--scenario",
+                    "S",
+                    "--property",
+                    "Valid",
+                    "--phase",
+                    selected_phase,
+                    "--work-limit",
+                    work,
+                    "--json",
+                ])
+                .output()
+                .unwrap()
+        };
+        let replayed = replay(phase, "5000000");
+        assert_eq!(replayed.status.code(), Some(0), "{replayed:?}");
+        let receipt: serde_json::Value = serde_json::from_slice(&replayed.stdout).unwrap();
+        assert_eq!(receipt["status"], "verified");
+        assert_eq!(receipt["work"], checked["proof"]["checker"]["used"]);
+        assert_eq!(receipt["proof_sha256"], checked["proof"]["sha256"]);
+        assert_eq!(receipt["source_sha256"], checked["source_sha256"]);
+        assert_eq!(replay(phase, "0").status.code(), Some(3));
+        let wrong = if phase == "target" { "facts" } else { "target" };
+        assert_eq!(replay(wrong, "5000000").status.code(), Some(2));
+        let sentinel = b"unrelated existing artifact";
+        fs::write(&artifact, sentinel).unwrap();
+        let collision = check("5000000");
+        assert_eq!(collision.status.code(), Some(2));
+        let rejected: serde_json::Value = serde_json::from_slice(&collision.stdout).unwrap();
+        assert_eq!(rejected["proof"]["status"], "failed");
+        assert_eq!(rejected["diagnostic"]["kind"], "input");
+        assert_ne!(rejected["evidence_basis"], basis);
+        assert_eq!(fs::read(&artifact).unwrap(), sentinel);
+    }
+}
+
+#[test]
+fn saved_proof_replay_reports_unavailable_or_oversized_input() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = directory.path().join("publishing.model");
+    let artifact = directory.path().join("proof.json");
+    fs::write(
+        &model,
+        "model Publishing {
+            const allowed: Bool fact Legal = allowed
+            invariant Valid = allowed scenario S {} check Valid in S
+        }",
+    )
+    .unwrap();
+    // Use a sparse input so this check also covers the bounded reader without
+    // requiring the test to allocate the oversized buffer.
+    fs::File::create(&artifact)
+        .unwrap()
+        .set_len(model_workbench::satisfiability::STRUCTURAL_PROOF_BYTE_LIMIT as u64 + 1)
+        .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("replay-proof")
+        .arg(&model)
+        .arg(&artifact)
+        .args([
+            "--scenario",
+            "S",
+            "--property",
+            "Valid",
+            "--phase",
+            "target",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["status"], "unverified");
+    assert!(report["proof_sha256"].is_null());
+    if cfg!(feature = "owned-structural-solver") {
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(report["diagnostic"]["kind"], "cutoff");
+        assert!(report["source_sha256"].is_string());
+    } else {
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(report["diagnostic"]["kind"], "unsupported");
+    }
+}
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn large_access_table_hold_retains_a_replayable_target_proof() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = directory.path().join("publishing.model");
+    let artifact = directory.path().join("publishing.proof.json");
+    fs::write(&model, publishing_table(6, 6, None)).unwrap();
+
+    let checked = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("check")
+        .arg(&model)
+        .args([
+            "--scenario",
+            "S",
+            "--property",
+            "Valid",
+            "--solver",
+            "owned",
+            "--proof-out",
+        ])
+        .arg(&artifact)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(checked.status.success(), "{checked:?}");
+    let result: serde_json::Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert_eq!(result["outcome"], "holds");
+    assert_eq!(
+        result["evidence_basis"],
+        "checked_target_proof_and_typed_facts_witness"
+    );
+    assert_eq!(result["proof"]["phase"], "target");
+    assert!(result["instance"]["bindings"].is_array());
+
+    let replayed = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("replay-proof")
+        .arg(&model)
+        .arg(&artifact)
+        .args([
+            "--scenario",
+            "S",
+            "--property",
+            "Valid",
+            "--phase",
+            "target",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(replayed.status.success(), "{replayed:?}");
+    let replay: serde_json::Value = serde_json::from_slice(&replayed.stdout).unwrap();
+    assert_eq!(replay["status"], "verified");
+    assert_eq!(replay["proof_sha256"], result["proof"]["sha256"]);
+    assert_eq!(replay["work"], result["proof"]["checker"]["used"]);
+}
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn proof_output_is_unavailable_for_a_witness_or_incomplete_search() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = directory.path().join("publishing.model");
+    let artifact = directory.path().join("proof.json");
+    fs::write(
+        &model,
+        "model Publishing {
+            const allowed: Bool
+            invariant Valid = allowed scenario S {} check Valid in S
+        }",
+    )
+    .unwrap();
+    for (limit, code, verdict) in [("5000000", 1, "violation"), ("0", 3, "cutoff")] {
+        let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("check")
+            .arg(&model)
+            .args([
+                "--scenario",
+                "S",
+                "--property",
+                "Valid",
+                "--solver",
+                "owned",
+                "--work-limit",
+                limit,
+                "--proof-out",
+            ])
+            .arg(&artifact)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["outcome"], verdict);
+        assert_eq!(report["proof"]["status"], "unavailable");
+        assert!(!artifact.exists());
+    }
+}

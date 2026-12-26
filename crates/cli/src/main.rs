@@ -5,6 +5,7 @@ mod enumeration;
 mod fairness;
 mod files;
 mod owned_check;
+mod proof_replay;
 mod quality;
 mod render;
 mod result_json;
@@ -40,6 +41,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             writeln!(out, "{}", args::USAGE).map_err(output_error)?;
             Ok(0)
         }
+        Command::ReplayProof(request) => proof_replay::run(&mut out, request),
         Command::OwnedCheck(request) => owned_check::run(&mut out, request),
         Command::Contrast(request) => contrast::run(&mut out, request),
         Command::Enumerate(request) => enumeration::run(&mut out, request),

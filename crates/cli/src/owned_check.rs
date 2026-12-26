@@ -5,12 +5,17 @@ use serde_json::{Value, json};
 
 use crate::result_json;
 
+#[cfg(feature = "owned-structural-solver")]
+mod proof;
+
 pub(crate) struct Request {
     pub model: PathBuf,
     pub scenario: String,
     pub property: String,
     pub work_limit: Option<u64>,
     pub json: bool,
+    pub proof_out: Option<PathBuf>,
+    pub proof_work_limit: Option<u64>,
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
@@ -33,13 +38,17 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         "instance": null,
         "diagnostic": null,
     });
+    if request.proof_out.is_some() {
+        report["proof"] = json!({"status": "unavailable", "work_limit":
+            request.proof_work_limit.unwrap_or(DEFAULT_WORK_LIMIT).to_string()});
+    }
     let result = check(&request, limit, &mut report);
     if request.json {
         if let Err(error) = &result {
             report["diagnostic"] = result_json::diagnostic(error);
         }
         writeln!(out, "{report}").map_err(crate::output_error)?;
-    } else if result.is_ok() {
+    } else if report["outcome"].is_string() {
         writeln!(
             out,
             "{} ({})",
@@ -54,6 +63,9 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 report["judgement"].as_str().unwrap_or("unresolved")
             )
             .map_err(crate::output_error)?;
+        }
+        if let Some(status) = report["proof"]["status"].as_str() {
+            writeln!(out, "proof={status}").map_err(crate::output_error)?;
         }
         if !report["instance"].is_null() {
             writeln!(out, "configuration {}", report["instance"]).map_err(crate::output_error)?;
@@ -138,6 +150,9 @@ fn check(request: &Request, limit: u64, report: &mut Value) -> Result<u8, Diagno
     report["facts"] = phase(evidence.facts);
     report["verification"] = phase(evidence.verification);
     report["instance"] = json!(evidence.instance);
+    if let Some(path) = &request.proof_out {
+        proof::publish(&document, request, path, word, report)?;
+    }
     Ok(outcome.map_or(2, |outcome| {
         crate::Status::from_verdict(outcome, judgement).code()
     }))

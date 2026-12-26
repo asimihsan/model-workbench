@@ -5,7 +5,7 @@ use model_workbench::{
     ExecutionMode, GenerationMode,
 };
 
-pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
+pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver owned [--proof-out PATH] [--proof-work-limit N]] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE] [--out-dir DIR] [--work-limit N]\n\
@@ -19,6 +19,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
        The --scenario and --setting comparisons accept --reuse-graph within one request.\n\
      A single check accepts --progress to describe an invariant or temporal cutoff\n\
+     model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
      Check also accepts --execution auto|enumerate\n\
      --all runs every declared query in source order and judges each against its `expect` clause\n\
@@ -59,6 +60,7 @@ pub(crate) enum Command {
         verdict_words: bool,
     },
     OwnedCheck(crate::owned_check::Request),
+    ReplayProof(crate::proof_replay::Request),
     Fairness(crate::fairness::Request),
     Compare(crate::scenario_compare::Request),
     Contrast(crate::contrast::Request),
@@ -108,6 +110,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     if command.as_deref().and_then(|command| command.to_str()) == Some("enumerate") {
         return crate::enumeration::parse(args).map(Command::Enumerate);
     }
+    if command.as_deref().and_then(|command| command.to_str()) == Some("replay-proof") {
+        return crate::proof_replay::parse(args).map(Command::ReplayProof);
+    }
     if command.as_deref().and_then(|command| command.to_str()) == Some("quality") {
         return crate::quality::parse(args).map(Command::Quality);
     }
@@ -128,6 +133,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut property = None;
     let mut work_limit = None;
     let mut owned_solver = false;
+    let mut proof_out = None;
+    let mut proof_work_limit = None;
     let mut trace = None;
     let mut instance = None;
     let mut instance_out = None;
@@ -161,6 +168,16 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                     return Err(input("--solver requires owned"));
                 }
                 owned_solver = true;
+            }
+            Some("--proof-out") if command == "check" && proof_out.is_none() => {
+                proof_out = Some(required(&mut args, "--proof-out")?.into());
+            }
+            Some("--proof-work-limit") if command == "check" && proof_work_limit.is_none() => {
+                proof_work_limit = Some(
+                    text(&mut args, "--proof-work-limit")?
+                        .parse()
+                        .map_err(|_| input("--proof-work-limit requires an unsigned integer"))?,
+                );
             }
             Some("--work-limit") if work_limit.is_none() => {
                 work_limit = Some(
@@ -256,6 +273,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             _ => return Err(input(format!("unexpected or repeated argument {:?}", flag))),
         }
     }
+    if proof_out.is_some() && !owned_solver {
+        return Err(input("--proof-out requires --solver owned"));
+    }
+    if proof_work_limit.is_some() && proof_out.is_none() {
+        return Err(input("--proof-work-limit requires --proof-out"));
+    }
     if owned_solver {
         if all
             || progress
@@ -285,6 +308,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             property: property.ok_or_else(|| input("missing --property"))?,
             work_limit,
             json,
+            proof_out,
+            proof_work_limit,
         }));
     }
     if mermaid.is_none() {
