@@ -193,6 +193,26 @@ the checker evaluates the alternative's fairness rules on the new state
 pairs. In Museum Directory, the snapshot-position policy enables
 `applyTail()` at a point where the original policy could continue stuttering.
 
+### Compare one counterexample with several policies
+
+Repeat `--alternative` in behavior mode to compare up to 16 policies.
+After finding a baseline failure, Workbench replays those same trace bytes
+for each remaining comparison. Each policy still receives an independent
+check. The batch shares a work limit. If a stage exhausts it, later rows
+may remain unstarted. JSON output uses `model-workbench/contrast-batch/v1`
+and keeps each comparison's assessment and independent verdict.
+
+Check the changed bindings alongside the first blocked call. If one policy
+disables an action used by the trace, the blocked call may come from that
+setting. Compare policies that differ in one binding to isolate its effect.
+
+Use `--ad-hoc` in behavior mode when either scenario lacks the chosen
+check. Workbench adds only missing checks to a derived source and keeps any
+existing expectations. When saving traces, also pass `--derived-model PATH`.
+Replay the saved trace against that derived source. A batch saves each
+row's evidence in its numbered subdirectory under `--trace-dir`.
+
+
 (check-model-quality)=
 ## Check model quality
 
