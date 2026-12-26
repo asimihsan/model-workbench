@@ -130,6 +130,36 @@ fn batch_keeps_known_work_and_reports_rejected_alternatives() {
     assert_eq!(exact["rows"][0]["status"], "complete");
     assert_eq!(exact["rows"][1]["status"], "unstarted");
 
+    let stage_work = |name: &str| {
+        first["stages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|stage| stage["name"] == name)
+            .unwrap()["work"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+    };
+    let search_work = stage_work("baseline_check");
+    let replay_work = stage_work("baseline_replay");
+    assert!(replay_work > 1);
+    let partial_replay_budget = (search_work + replay_work - 1).to_string();
+    let partial = contrast(
+        &source,
+        &[
+            choices.as_slice(),
+            &["--work-limit", &partial_replay_budget],
+        ]
+        .concat(),
+        3,
+    );
+    assert_eq!(partial["known_work"], search_work.to_string());
+    assert_eq!(partial["work_is_lower_bound"], true);
+    assert_eq!(partial["rows"][0]["status"], "cutoff");
+    assert_eq!(partial["rows"][1]["status"], "unstarted");
+
     let mixed = contrast(
         &source,
         &["--alternative", "Missing", "--alternative", "Repaired"],
