@@ -240,7 +240,17 @@ impl Lowerer<'_, '_> {
         }
         let count = self.shape(&enum_name).variants[index].count;
         self.charge(count, target)?;
-        let tree = self.choose_atom(&enum_name, first, &fields, &arguments, &mut Vec::new());
+        let tree = if fields.iter().any(|field| self.domain_size(field) == 1) {
+            // Evaluate even the singleton arguments, without adding a layer
+            // of expression nesting for each one.
+            let bindings: Vec<_> = (0..arguments.len())
+                .map(|index| core::Expr::Read(core::Read::Binding(index)))
+                .collect();
+            let body = self.choose_atom(&enum_name, first, &fields, &bindings, &mut Vec::new());
+            core::Expr::Call(arguments, Arc::new(body))
+        } else {
+            self.choose_atom(&enum_name, first, &fields, &arguments, &mut Vec::new())
+        };
         Ok(Some((tree, ty)))
     }
 
@@ -259,6 +269,12 @@ impl Lowerer<'_, '_> {
             return self.atom_literal(enum_name, atom);
         }
         let field = &fields[position];
+        if self.domain_size(field) == 1 {
+            chosen.push(0);
+            let body = self.choose_atom(enum_name, first, fields, arguments, chosen);
+            chosen.pop();
+            return body;
+        }
         let cases = (0..self.domain_size(field))
             .map(|digit| {
                 chosen.push(digit);

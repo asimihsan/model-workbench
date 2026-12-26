@@ -985,3 +985,41 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn wide_singleton_constructors_do_not_nest_evaluation_per_field() {
+    let fields = ["Unit"; 32].join(", ");
+    let arguments = ["u"; 32].join(", ");
+    let literals = ["Only"; 32].join(", ");
+    let source = model(&format!(
+        "enum Unit {{ Only }}
+         enum Wrapped {{ Wrap({fields}) }}
+         var u: Unit
+         init {{ u == Only }}
+         invariant Q = Wrap({arguments}) == Wrap({literals})
+         scenario S {{}}
+         check Q in S"
+    ));
+    assert_eq!(run(&source, "Q").outcome, model_workbench::Outcome::Holds);
+}
+
+#[test]
+fn singleton_constructor_arguments_report_the_first_error_in_source_order() {
+    let empty = "head(empty)";
+    let full = "head(append(full, Only))";
+    for (first, second, expected) in [(empty, full, "EmptyHead"), (full, empty, "SequenceFull")] {
+        let source = model(&format!(
+            "enum Unit {{ Only }}
+             enum Wrapped {{ Pair(Unit, Unit) }}
+             var empty: Seq<Unit, 1>
+             var full: Seq<Unit, 1>
+             init {{ empty == [] and full == [Only] }}
+             invariant Q = Pair({first}, {second}) == Pair(Only, Only)
+             scenario S {{}}
+             check Q in S"
+        ));
+        let (kind, message, _) = error(&source);
+        assert_eq!(kind, DiagnosticKind::Evaluation);
+        assert!(message.contains(expected), "{message}");
+    }
+}
