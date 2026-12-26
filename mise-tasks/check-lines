@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="List maintained files at the 500-line design-review threshold"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+python3 scripts/check_lines.py "$@"
