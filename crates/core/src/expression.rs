@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-mod dependencies;
+pub(crate) mod dependencies;
 mod evaluation;
 mod join;
-pub(crate) mod queue;
+mod queue;
 mod relations;
 mod storage;
 mod structural;
