@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{self, BufWriter, Read, Write};
 use std::path::Path;
 
-use model_workbench::{SOURCE_BYTE_LIMIT, prepare, satisfiability};
+use model_workbench::{Outcome, SOURCE_BYTE_LIMIT, prepare, satisfiability};
 
 fn export(
     source: &str,
@@ -36,12 +36,9 @@ fn export(
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [path, scenario, property, mode] = args.as_slice() else {
-        return Err("usage: structural_clause_probe MODEL SCENARIO PROPERTY facts|target".into());
-    };
-    let require_target = match mode.to_str() {
-        Some("facts") => false,
-        Some("target") => true,
-        _ => return Err("mode must be facts or target".into()),
+        return Err(
+            "usage: structural_clause_probe MODEL SCENARIO PROPERTY facts|target|verify".into(),
+        );
     };
     let scenario = scenario.to_str().ok_or("scenario must be UTF-8")?;
     let property = property.to_str().ok_or("property must be UTF-8")?;
@@ -49,13 +46,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     File::open(Path::new(path))?
         .take((SOURCE_BYTE_LIMIT + 1) as u64)
         .read_to_string(&mut source)?;
-    export(
-        &source,
-        scenario,
-        property,
-        require_target,
-        BufWriter::new(io::stdout().lock()),
-    )
+    match mode.to_str() {
+        Some("facts" | "target") => export(
+            &source,
+            scenario,
+            property,
+            mode == "target",
+            BufWriter::new(io::stdout().lock()),
+        ),
+        Some("verify") => {
+            // A complete assignment from the owned probe is a compact JSON Boolean array.
+            const ASSIGNMENT_BYTE_LIMIT: u64 = 128 * 1024;
+            let mut input = Vec::new();
+            io::stdin()
+                .lock()
+                .take(ASSIGNMENT_BYTE_LIMIT + 1)
+                .read_to_end(&mut input)?;
+            if input.len() as u64 > ASSIGNMENT_BYTE_LIMIT {
+                return Err("assignment exceeds its byte limit".into());
+            }
+            let assignment: Vec<bool> = serde_json::from_slice(&input)?;
+            let document = prepare(&source)?;
+            let formula = satisfiability::compile(&document, scenario, property)?;
+            match formula.verify_match(&document, &assignment, None)? {
+                Outcome::InstanceFound => Ok(()),
+                Outcome::Cutoff => Err("typed witness check exhausted its work budget".into()),
+                _ => Err("typed witness check did not find an instance".into()),
+            }
+        }
+        _ => Err("mode must be facts, target or verify".into()),
+    }
 }
 
 #[cfg(test)]
