@@ -14,6 +14,13 @@ mod temporal;
 pub use contrast::{PinnedInvariant, ScheduleFailure, ScheduleOutcome, ScheduleReport};
 pub use execution::{ExecutionInfo, ExecutionMode};
 
+/// Transition counts for one named action in a labeled search.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ActionActivity {
+    pub named: u64,
+    pub changing: u64,
+}
+
 pub use instance::{
     CheckedStaticTemplate, GenerationMode, InstanceReport, InstanceStats, StaticReport,
     StaticTemplate, StaticVerdict,
@@ -263,6 +270,33 @@ fn invalid(error: Diagnostic) -> Verdict {
 }
 
 impl CheckedTemplate {
+    /// Traverse the reachable labeled graph and count every legal named edge.
+    /// Counts follow declaration order. A cutoff retains the visited prefix.
+    pub fn scan_action_activity(
+        &self,
+        pinned: Option<&[Value]>,
+        meter: &Meter,
+    ) -> (InstanceReport, Vec<ActionActivity>) {
+        let mut activity = vec![ActionActivity::default(); self.actions.len()];
+        let query = Query::Invariant(Expr::Literal(Sort::Bool, Value::Bool(true)));
+        let report = self.run_with(&query, pinned, meter, |bound, run| {
+            bound.search_with_edges(
+                &query,
+                run,
+                |_, _| Ok(true),
+                None,
+                |source, edge| {
+                    let count = &mut activity[edge.action];
+                    count.named = count.named.saturating_add(1);
+                    if source != &edge.target {
+                        count.changing = count.changing.saturating_add(1);
+                    }
+                },
+            )
+        });
+        (report, activity)
+    }
+
     pub fn storage_mode(&self) -> crate::StorageMode {
         self.static_part.storage_mode()
     }
@@ -550,8 +584,19 @@ impl Bound<'_> {
         &self,
         query: &Query,
         run: &mut Run<'_>,
+        admit: impl FnMut(&State, &Meter) -> Result<bool, Diagnostic>,
+        observer: Option<&mut ProgressObserver>,
+    ) -> Result<Verdict, Verdict> {
+        self.search_with_edges(query, run, admit, observer, |_, _| {})
+    }
+
+    fn search_with_edges(
+        &self,
+        query: &Query,
+        run: &mut Run<'_>,
         mut admit: impl FnMut(&State, &Meter) -> Result<bool, Diagnostic>,
         mut observer: Option<&mut ProgressObserver>,
+        mut visit_edge: impl FnMut(&State, &Edge),
     ) -> Result<Verdict, Verdict> {
         let (Query::Invariant(expr) | Query::Reachable(expr)) = query;
         let invariant = matches!(query, Query::Invariant(_));
@@ -594,6 +639,7 @@ impl Bound<'_> {
             let state = run.states.get(index);
             let result = self
                 .visit_named(&state, run, |run, edge| {
+                    visit_edge(&state, &edge);
                     if !admit(&edge.target, run.meter)? {
                         return Ok(ControlFlow::Continue(()));
                     }
