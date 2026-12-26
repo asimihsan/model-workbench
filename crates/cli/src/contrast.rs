@@ -1,12 +1,14 @@
 mod ad_hoc;
+mod batch;
 mod behavior_text;
 mod json;
 mod publication;
+mod request;
+pub(crate) use request::parse;
 
 use model_workbench::wire::behavior_status;
 use std::{
     collections::BTreeMap,
-    ffi::OsString,
     io::{self, Write},
     path::PathBuf,
 };
@@ -18,13 +20,15 @@ use model_workbench::{
     assess_fairness_contrast_with_options, decode_instance,
 };
 
-use crate::{args, files, output_error, render};
+use crate::{files, output_error, render};
 
+#[derive(Clone)]
 pub(crate) struct Request {
     model: PathBuf,
     property: String,
     baseline: String,
     alternative: String,
+    additional_alternatives: Vec<String>,
     work_limit: Option<u64>,
     instance: Option<PathBuf>,
     baseline_trace: Option<PathBuf>,
@@ -36,94 +40,17 @@ pub(crate) struct Request {
     derived_model: Option<PathBuf>,
 }
 
-pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    let model = args::required(&mut args, "MODEL")?.into();
-    let (mut property, mut baseline, mut alternative, mut work_limit) = (None, None, None, None);
-    let mut mode = None;
-    let mut instance = None;
-    let mut baseline_trace = None;
-    let mut trace_dir = None;
-    let mut json = false;
-    let mut ad_hoc = false;
-    let mut derived_model = None;
-    let mut observables = Vec::new();
-    while let Some(flag) = args.next() {
-        match flag.to_str() {
-            Some("--property") if property.is_none() => {
-                property = Some(args::text(&mut args, "--property")?);
-            }
-            Some("--baseline") if baseline.is_none() => {
-                baseline = Some(args::text(&mut args, "--baseline")?);
-            }
-            Some("--alternative") if alternative.is_none() => {
-                alternative = Some(args::text(&mut args, "--alternative")?);
-            }
-            Some("--work-limit") if work_limit.is_none() => {
-                work_limit = Some(
-                    args::text(&mut args, "--work-limit")?
-                        .parse()
-                        .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
-                );
-            }
-            Some("--instance") if instance.is_none() => {
-                instance = Some(args::required(&mut args, "--instance")?.into());
-            }
-            Some("--baseline-trace") if baseline_trace.is_none() => {
-                baseline_trace = Some(args::required(&mut args, "--baseline-trace")?.into());
-            }
-            Some("--trace-dir") if trace_dir.is_none() => {
-                trace_dir = Some(args::required(&mut args, "--trace-dir")?.into());
-            }
-            Some("--json") if !json => json = true,
-            Some("--ad-hoc") if !ad_hoc => ad_hoc = true,
-            Some("--derived-model") if derived_model.is_none() => {
-                derived_model = Some(args::required(&mut args, "--derived-model")?.into());
-            }
-            Some("--observe") => observables.push(args::text(&mut args, "--observe")?),
-            Some("--mode") if mode.is_none() => {
-                mode = Some(match args::text(&mut args, "--mode")?.as_str() {
-                    "fairness" => ContrastMode::Fairness,
-                    "behavior" => ContrastMode::Behavior,
-                    _ => return Err(args::input("contrast --mode requires fairness or behavior")),
-                });
-            }
-            _ => {
-                return Err(args::input(format!(
-                    "unknown or repeated contrast option {flag:?}"
-                )));
-            }
-        }
+impl Request {
+    fn alternatives(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.alternative.as_str())
+            .chain(self.additional_alternatives.iter().map(String::as_str))
     }
-    let mode = mode.unwrap_or(ContrastMode::Fairness);
-    if ad_hoc && mode != ContrastMode::Behavior {
-        return Err(args::input("--ad-hoc requires --mode behavior"));
-    }
-    if derived_model.is_some() && !ad_hoc {
-        return Err(args::input("--derived-model requires --ad-hoc"));
-    }
-    if ad_hoc && trace_dir.is_some() && derived_model.is_none() {
-        return Err(args::input(
-            "ad hoc trace publication requires --derived-model",
-        ));
-    }
-    Ok(Request {
-        model,
-        property: property.ok_or_else(|| args::input("missing --property"))?,
-        baseline: baseline.ok_or_else(|| args::input("missing --baseline"))?,
-        alternative: alternative.ok_or_else(|| args::input("missing --alternative"))?,
-        work_limit,
-        instance,
-        baseline_trace,
-        trace_dir,
-        mode,
-        observables,
-        json,
-        ad_hoc,
-        derived_model,
-    })
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
+    if !request.additional_alternatives.is_empty() {
+        return batch::run(out, &request);
+    }
     let mut source_sha256 = None;
     let mut original_sha256 = None;
     let mut resolved_instance = None;
@@ -137,12 +64,14 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     if request.json {
         json::write(
             out,
-            &request,
-            source_sha256,
-            original_sha256,
-            resolved_instance.as_ref(),
-            &report,
-            &publication,
+            &json::document(
+                &request,
+                source_sha256,
+                original_sha256,
+                resolved_instance.as_ref(),
+                report.as_ref(),
+                &publication,
+            ),
         )?;
     } else if let Ok(report) = &report {
         render_report(out, report).map_err(output_error)?;

@@ -75,17 +75,14 @@ pub(crate) fn ad_hoc_names<'a>(
 pub(crate) fn ad_hoc_contrast_names<'a>(
     root: Node<'a>,
     baseline: &str,
-    alternative: &str,
+    alternatives: &[&str],
     property: &str,
 ) -> Result<Vec<(&'a str, &'a str)>, Diagnostic> {
     let declarations = Declarations::read(root)?;
-    let scenarios = [
-        Some(baseline),
-        (alternative != baseline).then_some(alternative),
-    ];
-    scenarios
-        .into_iter()
-        .flatten()
+    let mut seen = std::collections::BTreeSet::new();
+    std::iter::once(baseline)
+        .chain(alternatives.iter().copied())
+        .filter(|scenario| seen.insert(*scenario))
         .filter(|scenario| declarations.declared_query(scenario, property).is_none())
         .map(|scenario| declarations.ad_hoc_names(scenario, property))
         .collect()

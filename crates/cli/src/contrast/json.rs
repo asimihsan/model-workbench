@@ -10,15 +10,14 @@ use super::{Request, publication::Publication, stage_name};
 use crate::{output_error, result_json};
 use model_workbench::wire::{assumptions, contrast_assessment, incomplete_contrast_stage};
 
-pub(super) fn write(
-    mut out: impl Write,
+pub(super) fn document(
     request: &Request,
     source_sha256: Option<String>,
     original_sha256: Option<String>,
     instance: Option<&Instance>,
-    result: &Result<ContrastReport, Diagnostic>,
+    result: Result<&ContrastReport, &Diagnostic>,
     publication: &Publication,
-) -> Result<(), Diagnostic> {
+) -> Value {
     let (status, diagnostic) = match result {
         Ok(report) => match &report.status {
             ContrastStatus::Complete => ("complete", None),
@@ -28,7 +27,7 @@ pub(super) fn write(
         Err(error) if error.kind == DiagnosticKind::Cutoff => ("cutoff", Some(error)),
         Err(error) => ("error", Some(error)),
     };
-    let report = result.as_ref().ok();
+    let report = result.ok();
     let mut document = json!({
         "schema": "model-workbench/contrast/v1",
         "engine": result_json::engine(),
@@ -40,7 +39,10 @@ pub(super) fn write(
             "alternative": request.alternative,
             "instance": instance,
             "instance_requested": request.instance.is_some(),
-            "baseline_origin": origin(if request.baseline_trace.is_some() { ContrastOrigin::Supplied } else { ContrastOrigin::Generated }),
+            "baseline_origin": origin(report.map_or_else(
+                || if request.baseline_trace.is_some() { ContrastOrigin::Supplied } else { ContrastOrigin::Generated },
+                |report| report.baseline.origin,
+            )),
             "work_limit": request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT).to_string(),
             "trace_publication_requested": publication.requested,
         },
@@ -67,7 +69,11 @@ pub(super) fn write(
     if !request.observables.is_empty() {
         document["request"]["observables"] = json!(request.observables);
     }
-    serde_json::to_writer(&mut out, &document).map_err(|error| output_error(error.into()))?;
+    document
+}
+
+pub(super) fn write(mut out: impl Write, document: &Value) -> Result<(), Diagnostic> {
+    serde_json::to_writer(&mut out, document).map_err(|error| output_error(error.into()))?;
     writeln!(out).map_err(output_error)
 }
 

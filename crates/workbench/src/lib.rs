@@ -194,12 +194,12 @@ pub fn prepare_ad_hoc(
 pub fn prepare_ad_hoc_contrast(
     source: &str,
     baseline: &str,
-    alternative: &str,
+    alternatives: &[&str],
     property: &str,
 ) -> Result<(String, Document), Diagnostic> {
     let original = prepare(source)?;
     let checks =
-        elaborate::ad_hoc_contrast_names(original.tree.root(), baseline, alternative, property)?;
+        elaborate::ad_hoc_contrast_names(original.tree.root(), baseline, alternatives, property)?;
     if checks.is_empty() {
         return Ok((source.to_owned(), original));
     }

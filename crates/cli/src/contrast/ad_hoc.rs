@@ -17,10 +17,11 @@ pub(super) fn document(
     let bytes = files::source_bytes(&request.model)?;
     *original_sha256 = Some(result_json::sha256(&bytes));
     let original = files::source_text(&request.model, &bytes)?;
+    let alternatives: Vec<_> = request.alternatives().collect();
     let (source, document) = prepare_ad_hoc_contrast(
         original,
         &request.baseline,
-        &request.alternative,
+        &alternatives,
         &request.property,
     )?;
     *source_sha256 = Some(document.source_sha256().to_owned());
