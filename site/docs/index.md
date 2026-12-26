@@ -1,26 +1,56 @@
 # Model Workbench
 
-Use a small executable model to challenge a design before implementing it. Describe possible configurations, allowed state changes, and the properties that matter. The checker returns a bounded result and, when useful, an execution you can inspect and replay.
+Use a small executable model to challenge a design before implementing it.
+Find an execution that breaks a guarantee, replay it, and check what a
+proposed fix changes. A completed check applies to the chosen finite
+configuration and its assumptions.
 
-{workbench}`Open the browser workbench` or begin with the CLI tutorial. Models and artifacts stay on your machine; the browser executes the same Rust engine through WASM.
+Start with the [Rollback walkthrough](models/rollback.md) or
+{workbench}`open the browser workbench`. The Rust engine runs on your
+machine through WebAssembly, where models and artifacts stay.
 
 ```{toctree}
+:caption: Tutorials
 :maxdepth: 2
 
 getting-started
-foundations
 tutorial
+```
+
+```{toctree}
+:caption: How-to guides
+:maxdepth: 2
+
+how-to
+```
+
+```{toctree}
+:caption: Reference
+:maxdepth: 2
+
+reference
+examples
+```
+
+```{toctree}
+:caption: Explanations
+:maxdepth: 2
+
+foundations
 fencing
 quorums
 two-phase-commit
 workshop-claims
 durable-inbox
-how-to
-reference
-examples
+research
+```
+
+```{toctree}
+:caption: Contributor guide
+:maxdepth: 2
+
+contributing
 architecture
 performance
 map-storage
-contributing
-research
 ```

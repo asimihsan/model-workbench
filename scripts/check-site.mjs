@@ -89,6 +89,14 @@ async function journey(browser,browserName,mount,viewport){
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(origin+mount+"docs/");
     const article=page.locator("article");
+    await expect(article.locator(".toctree-wrapper .caption-text")).toHaveText([
+      "Tutorials","How-to guides","Reference","Explanations","Contributor guide",
+    ]);
+    await expect(article.getByRole("link",{name:"Task guides",exact:true})).toHaveAttribute("href","how-to/");
+    await expect(article.getByRole("link",{name:"Language and interfaces",exact:true})).toHaveAttribute("href","reference/");
+    await article.getByRole("link",{name:"Rollback walkthrough",exact:true}).click();
+    await expect(page).toHaveURL(origin+mount+"docs/models/rollback/");
+    await page.goto(origin+mount+"docs/");
     await article.getByRole("link",{name:"What a model can tell you",exact:true}).click();
     await expect(page).toHaveURL(origin+mount+"docs/foundations/");
     await expect(page.getByRole("heading",{name:"Completion, cutoff and replay",exact:false})).toBeVisible();
