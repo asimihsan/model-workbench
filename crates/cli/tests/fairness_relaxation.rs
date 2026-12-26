@@ -195,3 +195,66 @@ fn relax_rejects_the_graph_reuse_policy() {
             .contains("--relax and --reuse-graph are mutually exclusive")
     );
 }
+
+#[test]
+fn bundled_print_shop_identifies_which_assumptions_progress_needs() {
+    const PRINT_SHOP: &str = include_str!("../../../examples/print-shop/print_shop.model");
+    let original = prepare(PRINT_SHOP).unwrap();
+    let fixture = tempfile::tempdir().unwrap();
+    let model = fixture.path().join("print.model");
+    fs::write(&model, PRINT_SHOP).unwrap();
+    let checks = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("check")
+        .arg(&model)
+        .args(["--all", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(checks.status.code(), Some(0), "{checks:?}");
+    let checks: serde_json::Value = serde_json::from_slice(&checks.stdout).unwrap();
+    let rows = checks["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 7);
+    assert!(rows.iter().all(|row| row["result"]["judgement"] == "met"));
+    let evidence = fixture.path().join("evidence");
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("fairness")
+        .arg(&model)
+        .args([
+            "--scenario",
+            "RoutineInspection",
+            "--property",
+            "AllOrdersPrinted",
+            "--relax",
+            "--trace-dir",
+        ])
+        .arg(&evidence)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<_> = report.lines().collect();
+    assert_eq!(lines.len(), 6, "{report}");
+    assert!(lines[0].contains("labeled_assumptions=3 unlabeled_untested=0"));
+    assert!(lines[1].contains("operation=baseline verdict=holds"));
+    for (row, label, verdict) in [
+        (2, "Warmup", "violation"),
+        (3, "BellHandling", "holds"),
+        (4, "LedgerInspection", "violation"),
+    ] {
+        let line = lines[row];
+        assert!(
+            line.contains(&format!("operation=drop label={label} ")),
+            "{line}"
+        );
+        assert!(line.contains(&format!("verdict={verdict} ")), "{line}");
+    }
+    assert!(lines[5].contains("comparison=complete evidence=complete"));
+    for ordinal in ["01", "03"] {
+        let source = fs::read_to_string(evidence.join(format!("{ordinal}.model"))).unwrap();
+        let trace = fs::read(evidence.join(format!("{ordinal}.trace.json"))).unwrap();
+        let derived = prepare(&source).unwrap();
+        assert!(model_workbench::replay(&original, &trace, None).is_err());
+        let checked = model_workbench::replay(&derived, &trace, None).unwrap();
+        assert_eq!(checked.selection.scenario, "RoutineInspection");
+        assert_eq!(checked.selection.property, "AllOrdersPrinted");
+    }
+}

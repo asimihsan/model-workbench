@@ -77,3 +77,29 @@ target/release/model-workbench replay print-shop-settings.model \
 The conclusion covers these listed settings, the fixed shop policy,
 and the finite model. The property asks whether every placed order
 eventually prints. No order placement is required.
+
+## Drop one assumption at a time
+
+With the CLI built, run the relaxation experiment on the bundled model
+from the repository root. Use a fresh evidence directory.
+
+```sh
+target/release/model-workbench fairness examples/print-shop/print_shop.model \
+  --scenario RoutineInspection --property AllOrdersPrinted --relax \
+  --trace-dir print-shop-relaxation
+```
+
+| Assumption removed | All orders eventually print |
+| --- | --- |
+| None | Holds |
+| `Warmup` | Violation |
+| `BellHandling` | Holds |
+| `LedgerInspection` | Violation |
+
+The bell-handling label covers both jobs. Even without fair bell
+handling, the printer can recover missed notifications through fair
+inspection after warm-up. Removing either of those remaining
+assumptions permits a stuck order.
+
+The command saves a derived model and verified trace for each
+violation. Replay the printed model and trace paths together.
