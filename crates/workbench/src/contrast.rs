@@ -12,7 +12,7 @@ use crate::{
     encode_trace, inspect_fairness_assumptions,
     queries::{decode_constants, invalid, observe_selection},
     replay_with_options,
-    trace::assess_replayed_lasso,
+    trace::{assess_replayed_lasso, validate_temporal_trace_identity},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,9 +59,16 @@ impl VerifiedContrastTrace {
 #[derive(Debug)]
 pub struct ContrastSide {
     pub scenario: String,
+    pub origin: ContrastOrigin,
     pub check: Option<ObservedCheck>,
     pub trace: Option<VerifiedContrastTrace>,
     pub assumptions: Option<FairnessAssumptions>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContrastOrigin {
+    Generated,
+    Supplied,
 }
 
 #[derive(Debug)]
@@ -95,6 +102,8 @@ pub struct ContrastReport {
 pub struct ContrastOptions<'a> {
     pub work_limit: Option<u64>,
     pub instance: Option<&'a Instance>,
+    /// Original version-2 trace bytes to replay in place of baseline search.
+    pub baseline_trace: Option<&'a [u8]>,
 }
 
 /// Compare two declared temporal checks with the same fixed scope and bindings.
@@ -137,10 +146,10 @@ pub fn assess_fairness_contrast_with_options(
         options.instance,
         &CheckOptions::default(),
     )?;
+    let selected = elaboration.select(baseline, property, Default::default())?;
     if let Some(instance) = options.instance {
         // Scope, names and fixed values were checked for each side above.
         // Sort declarations are shared by both scenarios in this document.
-        let selected = elaboration.select(baseline, property, Default::default())?;
         let SelectedQuery::Temporal { model, .. } = &selected.plan else {
             unreachable!("preflight selects temporal queries")
         };
@@ -150,8 +159,13 @@ pub fn assess_fairness_contrast_with_options(
             .validate_pinned_constants(&constants, &meter)
             .map_err(invalid)?;
     }
+    let selection = crate::report::selection(&selected, baseline, property);
+    if let Some(bytes) = options.baseline_trace {
+        validate_temporal_trace_identity(document, bytes, &selection, options.instance)?;
+    }
     let side = |scenario: &str| ContrastSide {
         scenario: scenario.to_owned(),
+        origin: ContrastOrigin::Generated,
         check: None,
         trace: None,
         assumptions: None,
@@ -170,7 +184,10 @@ pub fn assess_fairness_contrast_with_options(
         work: 0,
         stages: Vec::new(),
     };
-    if let Err(status) = execute(document, &elaboration, &mut result) {
+    if options.baseline_trace.is_some() {
+        result.baseline.origin = ContrastOrigin::Supplied;
+    }
+    if let Err(status) = execute(document, &elaboration, options.baseline_trace, &mut result) {
         result.status = status;
     }
     Ok(result)
@@ -211,6 +228,7 @@ impl Budget<'_> {
 fn execute(
     document: &Document,
     elaboration: &Elaboration<'_>,
+    baseline_trace: Option<&[u8]>,
     report: &mut ContrastReport,
 ) -> Result<(), ContrastStatus> {
     use ContrastStage::*;
@@ -224,7 +242,13 @@ fn execute(
     let pin = report.instance.as_ref();
     let baseline = &mut report.baseline;
     let alternative = &mut report.alternative;
-    let outcome = check_side(
+    if let Some(bytes) = baseline_trace {
+        let replay = replay_side(document, bytes, &mut budget, BaselineReplay)?;
+        baseline.trace = Some(VerifiedContrastTrace {
+            bytes: bytes.to_vec(),
+            replay,
+        });
+    } else if check_side(
         document,
         elaboration,
         property,
@@ -232,8 +256,8 @@ fn execute(
         pin,
         &mut budget,
         BaselineCheck,
-    )?;
-    if outcome == Outcome::Violation {
+    )? == Outcome::Violation
+    {
         verify_side(document, baseline, &mut budget, BaselineReplay)?;
     } else {
         report.assessment = Some(ContrastAssessment::NoBaselineViolation);
@@ -369,7 +393,7 @@ fn verify_side(
     budget: &mut Budget<'_>,
     stage: ContrastStage,
 ) -> Result<(), ContrastStatus> {
-    let remaining = budget.remaining()?;
+    budget.remaining()?;
     let checked = side
         .check
         .as_ref()
@@ -384,17 +408,28 @@ fn verify_side(
             return Err(error.into());
         }
     };
+    let replay = replay_side(document, &bytes, budget, stage)?;
+    side.trace = Some(verify_identity(checked, bytes, replay)?);
+    Ok(())
+}
+
+fn replay_side(
+    document: &Document,
+    bytes: &[u8],
+    budget: &mut Budget<'_>,
+    stage: ContrastStage,
+) -> Result<ReplayReport, ContrastStatus> {
+    let remaining = budget.remaining()?;
     let replayed = replay_with_options(
         document,
-        &bytes,
+        bytes,
         &ReplayOptions {
             work_limit: Some(remaining),
             ..Default::default()
         },
     );
     budget.record(stage, replayed.as_ref().ok().map(|replay| replay.work));
-    side.trace = Some(verify_identity(checked, bytes, replayed?)?);
-    Ok(())
+    replayed.map_err(ContrastStatus::from)
 }
 
 fn verify_identity(

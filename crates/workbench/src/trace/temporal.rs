@@ -37,13 +37,10 @@ impl TemporalTrace {
     }
 }
 
-pub(super) fn replay<const EXPLAIN: bool>(
-    document: &Document,
-    bytes: &[u8],
-    limit: u64,
-    storage: core::StorageMode,
-    details: Option<&mut ReplayDetails>,
-) -> Result<ObservedReplay, Diagnostic> {
+fn read_payload(document: &Document, bytes: &[u8]) -> Result<TemporalTrace, Diagnostic> {
+    if bytes.len() > TRACE_BYTE_LIMIT {
+        return Err(bad_trace(format!("trace exceeds {TRACE_BYTE_LIMIT} bytes")));
+    }
     check_record_shapes(bytes)?;
     let Envelope {
         version,
@@ -60,6 +57,44 @@ pub(super) fn replay<const EXPLAIN: bool>(
     if payload.source_sha256 != document.source_sha256 {
         return Err(bad_trace("trace source digest does not match this model"));
     }
+    let trigger = payload.lasso.trigger as usize;
+    let loop_start = payload.lasso.loop_start as usize;
+    if trigger > loop_start || loop_start >= payload.witness.steps.len() {
+        return Err(bad_trace(
+            "lasso requires a trigger in the prefix and a nonempty loop",
+        ));
+    }
+    Ok(payload)
+}
+
+pub(crate) fn validate_temporal_trace_identity(
+    document: &Document,
+    bytes: &[u8],
+    selection: &crate::SelectionInfo,
+    instance: Option<&Instance>,
+) -> Result<(), Diagnostic> {
+    let payload = read_payload(document, bytes)?;
+    let bindings = instance.map_or(selection.bindings.as_slice(), |pin| pin.bindings.as_slice());
+    if payload.model != selection.model
+        || payload.scenario != selection.scenario
+        || payload.property != selection.property
+        || payload.bindings != bindings
+    {
+        return Err(bad_trace(
+            "baseline trace does not match the selected query and instance",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn replay<const EXPLAIN: bool>(
+    document: &Document,
+    bytes: &[u8],
+    limit: u64,
+    storage: core::StorageMode,
+    details: Option<&mut ReplayDetails>,
+) -> Result<ObservedReplay, Diagnostic> {
+    let payload = read_payload(document, bytes)?;
     let guard_elaboration = details
         .as_ref()
         .filter(|details| details.guards.is_some())
@@ -84,13 +119,6 @@ pub(super) fn replay<const EXPLAIN: bool>(
     let SelectedQuery::Temporal { model, query, .. } = &selected.plan else {
         return Err(bad_trace("v2 trace requires a temporal query"));
     };
-    let trigger = payload.lasso.trigger as usize;
-    let loop_start = payload.lasso.loop_start as usize;
-    if trigger > loop_start || loop_start >= payload.witness.steps.len() {
-        return Err(bad_trace(
-            "lasso requires a trigger in the prefix and a nonempty loop",
-        ));
-    }
     let meter = core::Meter::new(Some(limit));
     let decoded = DecodedLasso::read(
         &selected,

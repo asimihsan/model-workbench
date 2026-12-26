@@ -116,6 +116,11 @@ For scenarios with free constants, use `--instance PATH` with a saved
 configuration. The ordered scope and complete binding assignment must fit both
 scenarios, including their fixed bindings. Pinned checks omit declared expectations.
 
+Use `--baseline-trace PATH` to analyze a particular temporal counterexample.
+The command strictly replays the saved trace against the same source, baseline
+scenario, property, and configuration, then independently checks the alternative.
+For a configuration with free constants, also pass its saved `--instance`.
+
 Use `--work-limit N` to bound the combined analysis. A completed comparison
 exits with status 0, including when a side violates the property. An input or
 execution error exits with status 2. A cutoff exits with status 3 and keeps

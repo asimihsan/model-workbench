@@ -6,9 +6,9 @@ use std::{
 };
 
 use model_workbench::{
-    ContrastAssessment, ContrastOptions, ContrastReport, ContrastSide, ContrastStage,
-    ContrastStatus, Diagnostic, DiagnosticKind, FairnessKind, FairnessObligation, Outcome,
-    assess_fairness_contrast_with_options, decode_instance,
+    ContrastAssessment, ContrastOptions, ContrastOrigin, ContrastReport, ContrastSide,
+    ContrastStage, ContrastStatus, Diagnostic, DiagnosticKind, FairnessKind, FairnessObligation,
+    Outcome, assess_fairness_contrast_with_options, decode_instance,
 };
 
 use crate::{args, files, output_error, render};
@@ -20,6 +20,7 @@ pub(crate) struct Request {
     alternative: String,
     work_limit: Option<u64>,
     instance: Option<PathBuf>,
+    baseline_trace: Option<PathBuf>,
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
@@ -27,6 +28,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let (mut property, mut baseline, mut alternative, mut work_limit) = (None, None, None, None);
     let mut explicit_mode = false;
     let mut instance = None;
+    let mut baseline_trace = None;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--property") if property.is_none() => {
@@ -48,6 +50,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             Some("--instance") if instance.is_none() => {
                 instance = Some(args::required(&mut args, "--instance")?.into());
             }
+            Some("--baseline-trace") if baseline_trace.is_none() => {
+                baseline_trace = Some(args::required(&mut args, "--baseline-trace")?.into());
+            }
             Some("--mode") if !explicit_mode => {
                 explicit_mode = true;
                 if args::text(&mut args, "--mode")? != "fairness" {
@@ -68,6 +73,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         alternative: alternative.ok_or_else(|| args::input("missing --alternative"))?,
         work_limit,
         instance,
+        baseline_trace,
     })
 }
 
@@ -81,6 +87,11 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             decode_instance(&document, &bytes)
         })
         .transpose()?;
+    let baseline_trace = request
+        .baseline_trace
+        .as_deref()
+        .map(files::trace)
+        .transpose()?;
     let report = assess_fairness_contrast_with_options(
         &document,
         &request.property,
@@ -89,6 +100,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         &ContrastOptions {
             work_limit: request.work_limit,
             instance: instance.as_ref(),
+            baseline_trace: baseline_trace.as_deref(),
         },
     )?;
     render_report(out, &report).map_err(output_error)?;
@@ -151,6 +163,18 @@ fn render_report(out: &mut impl Write, report: &ContrastReport) -> io::Result<()
 }
 
 fn render_side(out: &mut impl Write, role: &str, side: &ContrastSide) -> io::Result<()> {
+    if side.origin == ContrastOrigin::Supplied {
+        return if let Some(trace) = &side.trace {
+            let replay = trace.replay();
+            writeln!(
+                out,
+                "{role} origin=supplied verdict=violation replay=verified"
+            )?;
+            render::path(out, &replay.witness, replay.lasso.as_ref())
+        } else {
+            writeln!(out, "{role} origin=supplied replay=unverified")
+        };
+    }
     let Some(check) = &side.check else {
         return writeln!(out, "{role} check=unstarted");
     };
@@ -353,6 +377,7 @@ mod tests {
         ] {
             let side = ContrastSide {
                 scenario: "A".into(),
+                origin: ContrastOrigin::Generated,
                 check: Some(ObservedCheck {
                     result: Err(Diagnostic {
                         kind,

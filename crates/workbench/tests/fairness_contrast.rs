@@ -394,7 +394,7 @@ fn a_shared_pin_accepts_different_fixed_masks_and_suppresses_expectations() {
         "Weak",
         &ContrastOptions {
             instance: Some(&pin),
-            work_limit: None,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -439,6 +439,7 @@ fn pinned_preflight_checks_shape_at_zero_and_leaves_facts_to_search() {
             &ContrastOptions {
                 instance: Some(instance),
                 work_limit: Some(0),
+                ..Default::default()
             },
         )
         .unwrap_err();
@@ -460,6 +461,7 @@ fn pinned_preflight_checks_shape_at_zero_and_leaves_facts_to_search() {
             &ContrastOptions {
                 instance: Some(&denied),
                 work_limit: limit,
+                ..Default::default()
             },
         )
         .unwrap()
@@ -474,4 +476,80 @@ fn pinned_preflight_checks_shape_at_zero_and_leaves_facts_to_search() {
     assert_eq!(denied.stages.len(), 1);
     assert!(denied.work > 0);
     assert!(denied.alternative.check.is_none());
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(16))]
+    #[test]
+    fn supplied_lasso_preserves_bytes_and_skips_search(
+        prefix in "[ \t\r\n]{0,32}",
+        suffix in "[ \t\r\n]{0,32}",
+    ) {
+        use model_workbench::{ContrastOptions, ContrastOrigin, assess_fairness_contrast_with_options};
+
+        let document = prepare(DELIVERY).unwrap();
+        let generated = contrast(&document, "Progress", "Base", "Weak");
+        let original = generated.baseline.trace.unwrap();
+        let mut bytes = prefix.into_bytes();
+        bytes.extend_from_slice(original.bytes());
+        bytes.extend_from_slice(suffix.as_bytes());
+        let request = |work_limit| assess_fairness_contrast_with_options(
+            &document, "Progress", "Base", "Weak",
+            &ContrastOptions { baseline_trace: Some(&bytes), work_limit, ..Default::default() },
+        ).unwrap();
+        let report = request(None);
+        assert_eq!(report.status, ContrastStatus::Complete);
+        assert_eq!(report.baseline.origin, ContrastOrigin::Supplied);
+        assert!(report.baseline.check.is_none());
+        assert_eq!(report.stages[0].stage, ContrastStage::BaselineReplay);
+        assert_eq!(report.baseline.trace.as_ref().unwrap().bytes(), bytes);
+        assert_eq!(blockers(&report), ["deliver"]);
+        assert_eq!(outcome(&report.alternative), Outcome::Holds);
+        assert_eq!(request(Some(report.work)).status, ContrastStatus::Complete);
+
+        let zero = request(Some(0));
+        assert_eq!(zero.status, ContrastStatus::Cutoff(None));
+        assert_eq!(zero.baseline.origin, ContrastOrigin::Supplied);
+        assert!(zero.baseline.trace.is_none());
+        assert!(zero.alternative.check.is_none());
+    }
+}
+
+#[test]
+fn supplied_lasso_rejects_valid_foreign_selection_at_zero_budget() {
+    use model_workbench::{
+        ContrastOptions, Value, assess_fairness_contrast_with_options, check_instance,
+    };
+
+    let document = prepare(DELIVERY).unwrap();
+    let foreign_source = prepare(&format!("\n{DELIVERY}")).unwrap();
+    let wrong_document =
+        encode_trace(&check(&foreign_source, "Base", "Progress", None).unwrap()).unwrap();
+    let wrong_scenario =
+        encode_trace(&check(&document, "Different", "Progress", None).unwrap()).unwrap();
+    let pin = delivery_pin(Value::Bool(true));
+    let wrong_pin = delivery_pin(Value::Bool(false));
+    let wrong_instance =
+        encode_trace(&check_instance(&document, "Free", "Progress", &wrong_pin, None).unwrap())
+            .unwrap();
+    for (source, baseline, instance, bytes) in [
+        (&foreign_source, "Base", None, wrong_document),
+        (&document, "Base", None, wrong_scenario),
+        (&document, "Free", Some(&pin), wrong_instance),
+    ] {
+        assert!(replay(source, &bytes, None).is_ok());
+        let error = assess_fairness_contrast_with_options(
+            &document,
+            "Progress",
+            baseline,
+            "Weak",
+            &ContrastOptions {
+                baseline_trace: Some(&bytes),
+                instance,
+                work_limit: Some(0),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, DiagnosticKind::InvalidReplay);
+    }
 }

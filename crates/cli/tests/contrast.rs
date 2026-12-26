@@ -289,3 +289,41 @@ model Delivery {
     assert!(text.contains("alternative verdict=holds"));
     assert!(!text.contains("expect="));
 }
+
+#[test]
+fn supplied_baseline_uses_the_saved_lasso_and_reports_unverified_cutoff() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = directory.path().join("input.model");
+    let trace = directory.path().join("selected.trace.json");
+    fs::write(&model, fixture::FAIR_LOCK).unwrap();
+    let document = prepare(fixture::FAIR_LOCK).unwrap();
+    let property = "NoStarvation";
+    let check = model_workbench::check(&document, "Weak", property, None).unwrap();
+    fs::write(&trace, model_workbench::encode_trace(&check).unwrap()).unwrap();
+    let path = trace.to_str().unwrap();
+
+    let complete = execute(
+        &model,
+        property,
+        "Weak",
+        "Strong",
+        &["--baseline-trace", path],
+    );
+    assert_eq!(complete.status.code(), Some(0), "{complete:?}");
+    let stdout = String::from_utf8(complete.stdout).unwrap();
+    assert!(stdout.contains("baseline origin=supplied verdict=violation replay=verified"));
+    assert!(stdout.contains("alternative verdict=holds"));
+    assert!(!stdout.contains("baseline verdict=violation states="));
+
+    let cutoff = execute(
+        &model,
+        property,
+        "Weak",
+        "Strong",
+        &["--baseline-trace", path, "--work-limit", "0"],
+    );
+    assert_eq!(cutoff.status.code(), Some(3), "{cutoff:?}");
+    let stdout = String::from_utf8(cutoff.stdout).unwrap();
+    assert!(stdout.contains("baseline origin=supplied replay=unverified"));
+    assert!(stdout.contains("alternative check=unstarted"));
+}
