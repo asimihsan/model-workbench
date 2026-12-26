@@ -1,6 +1,6 @@
 # Language and interfaces
 
-The model language supports signatures, enums (including variants with payloads, `enum Cursor { NoCursor, At(Pos) }`), records, sets, total maps, relations, bounded sequences, typed functions, facts, predicates, guarded assignments, and explicit two-state relations. `acyclic` and combined-row `allDistinct` are reusable structural constraints.
+The model language supports signatures, enums (including variants with payloads, `enum Cursor { NoCursor, At(Pos) }`), records, sets, total maps, relations, bounded sequences, typed functions, facts, predicates, guarded assignments, and explicit two-state relations. `acyclic` and combined-row `allDistinct` are reusable structural constraints. For a set, `exactlyOne` requires one element and `atMostOne` permits zero or one.
 
 The [worked examples](examples.md) supply executable syntax. The repository's `semantics.md` is the authoritative semantic specification; `crates/syntax/src/model.grammar` is the grammar. Rustdoc documents the public library API.
 

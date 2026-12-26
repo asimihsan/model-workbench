@@ -392,11 +392,14 @@ impl Expr {
                 };
                 values.into_iter().next().ok_or(Diagnostic::EmptyHead)?
             }
-            Length(seq) => {
-                let ValueKind::Seq(values) = seq.eval(cx)?.into_kind() else {
-                    return Err(mismatch);
+            Length(collection) => {
+                let value = collection.eval(cx)?;
+                let length = match value.kind() {
+                    ValueRef::Seq(values) => values.len(),
+                    ValueRef::Set(values) => values.len(),
+                    _ => return Err(mismatch),
                 };
-                Value::Nat(values.len())
+                Value::Nat(length)
             }
             Less(a, b) => {
                 let (ValueKind::Nat(a), ValueKind::Nat(b)) =

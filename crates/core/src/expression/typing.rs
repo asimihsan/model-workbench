@@ -204,14 +204,17 @@ impl Expr {
                     sort
                 }
             }
-            Head(seq) | Length(seq) | Append(seq, _, _) | RemoveFirst(seq, _) => {
+            Length(collection) => match collection.sort(cx)? {
+                Sort::Seq(_, _) | Sort::Set(_) => Sort::Nat,
+                _ => return Err(mismatch),
+            },
+            Head(seq) | Append(seq, _, _) | RemoveFirst(seq, _) => {
                 let sort = seq.sort(cx)?;
                 let Sort::Seq(item, cap) = &sort else {
                     return Err(mismatch);
                 };
                 match self {
                     Head(_) => *item.clone(),
-                    Length(_) => Sort::Nat,
                     Append(_, value, bound) if bound == cap => {
                         require(value.sort(cx)?, item)?;
                         sort
