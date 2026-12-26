@@ -5,8 +5,8 @@ use std::ops::ControlFlow;
 use super::fairness::fair_on_loop;
 use super::graph::FairLookup;
 use super::{
-    Bound, CheckedTemplate, Diagnostic, FairnessKind, GroundAction, LassoStart, Meter, Run, State,
-    TemporalQuery, TemporalStep, Value,
+    Bound, CheckedTemplate, Diagnostic, FairnessKind, GroundAction, LassoAssessment, LassoStart,
+    Meter, Run, State, TemporalQuery, TemporalStep, Value,
 };
 use crate::search::replay::{ReplayError, ReplayFailure, typed};
 
@@ -187,8 +187,10 @@ impl CheckedTemplate {
         steps: impl IntoIterator<Item = Result<T, E>>,
         meter: &Meter,
     ) -> Result<ReplayFairness, ReplayFailure<E>> {
-        self.validate_pinned_lasso_inner::<true, false, _, _>(query, constants, start, steps, meter)
-            .map(|(fairness, _)| fairness)
+        self.validate_pinned_lasso_inner::<true, false, _, _>(
+            query, constants, start, steps, meter, None,
+        )
+        .map(|(fairness, _)| fairness)
     }
 
     /// Validate normally and retain disabling edges for the shown rules.
@@ -200,7 +202,31 @@ impl CheckedTemplate {
         steps: impl IntoIterator<Item = Result<T, E>>,
         meter: &Meter,
     ) -> Result<(ReplayFairness, Vec<ReplayDisablingEdges>), ReplayFailure<E>> {
-        self.validate_pinned_lasso_inner::<true, true, _, _>(query, constants, start, steps, meter)
+        self.validate_pinned_lasso_inner::<true, true, _, _>(
+            query, constants, start, steps, meter, None,
+        )
+    }
+
+    /// Assess every fairness obligation after validating the lasso structure.
+    /// An unfair lasso can be assessed, but strict replay still rejects it.
+    pub fn assess_pinned_lasso<T: Borrow<TemporalStep>, E>(
+        &self,
+        query: &TemporalQuery,
+        constants: &[Value],
+        start: LassoStart<'_>,
+        steps: impl IntoIterator<Item = Result<T, E>>,
+        meter: &Meter,
+    ) -> Result<LassoAssessment, ReplayFailure<E>> {
+        let mut assessment = LassoAssessment::default();
+        self.validate_pinned_lasso_inner::<false, false, _, _>(
+            query,
+            constants,
+            start,
+            steps,
+            meter,
+            Some(&mut assessment),
+        )?;
+        Ok(assessment)
     }
 
     fn validate_pinned_lasso_inner<
@@ -215,6 +241,7 @@ impl CheckedTemplate {
         start: LassoStart<'_>,
         steps: impl IntoIterator<Item = Result<T, E>>,
         meter: &Meter,
+        assessment: Option<&mut LassoAssessment>,
     ) -> Result<(ReplayFairness, Vec<ReplayDisablingEdges>), ReplayFailure<E>> {
         self.static_part
             .validate_pin(constants, meter)
@@ -226,7 +253,7 @@ impl CheckedTemplate {
                 }
             })?;
         self.bind(constants)
-            .validate_lasso::<EXPLAIN, TRANSITIONS, _, _>(query, start, steps, meter)
+            .validate_lasso::<EXPLAIN, TRANSITIONS, _, _>(query, start, steps, meter, assessment)
     }
 }
 
@@ -250,6 +277,7 @@ impl Bound<'_> {
         start: LassoStart<'_>,
         steps: impl IntoIterator<Item = Result<T, E>>,
         meter: &Meter,
+        mut assessment: Option<&mut LassoAssessment>,
     ) -> Result<(ReplayFairness, Vec<ReplayDisablingEdges>), ReplayFailure<E>> {
         self.template
             .check_temporal_metered(query, Some(meter))
@@ -282,6 +310,9 @@ impl Bound<'_> {
         } else {
             ReplayFairness::default()
         };
+        if let Some(assessment) = assessment.as_deref_mut() {
+            assessment.initialize(start.loop_start, &fairness);
+        }
         let mut disabling = Vec::new();
         if TRANSITIONS {
             disabling.resize_with(explanation.rules.len(), DisablingEdges::default);
@@ -335,6 +366,11 @@ impl Bound<'_> {
             if EXPLAIN && ordinal >= start.loop_start {
                 explanation.loop_positions = ordinal - start.loop_start + 1;
             }
+            if ordinal >= start.loop_start
+                && let Some(assessment) = assessment.as_deref_mut()
+            {
+                assessment.loop_positions = ordinal - start.loop_start + 1;
+            }
             if ordinal >= start.loop_start && !observations.is_empty() {
                 if !loop_cache.contains_key(source) {
                     let successors = self
@@ -355,6 +391,11 @@ impl Bound<'_> {
                     if EXPLAIN {
                         explanation.record(rule, enabled, satisfies);
                     }
+                    if let Some(assessment) = assessment.as_deref_mut() {
+                        let sample = rule < MAX_EXPLAINED_RULES
+                            && assessment.loop_positions <= MAX_EXPLAINED_POSITIONS;
+                        assessment.rules[rule].record(ordinal, enabled, satisfies, sample);
+                    }
                     if TRANSITIONS && let Some(tracker) = disabling.get_mut(rule) {
                         if ordinal == start.loop_start {
                             tracker.first = enabled;
@@ -373,7 +414,7 @@ impl Bound<'_> {
         if loop_entry.as_ref() != Some(destination(last.borrow())) {
             return Err(ReplayError::BadLasso.into());
         }
-        for (kind, observed) in lookup.kinds.iter().zip(observations) {
+        for (rule, (kind, observed)) in lookup.kinds.iter().zip(observations).enumerate() {
             meter.charge().map_err(ReplayError::from)?;
             if !fair_on_loop!(
                 *kind == FairnessKind::Strong,
@@ -381,7 +422,11 @@ impl Bound<'_> {
                 observed.enabled_everywhere,
                 observed.occurs
             ) {
-                return Err(ReplayError::BadLasso.into());
+                if let Some(assessment) = assessment.as_deref_mut() {
+                    assessment.rules[rule].rejects = true;
+                } else {
+                    return Err(ReplayError::BadLasso.into());
+                }
             }
         }
         let disabling = if TRANSITIONS {

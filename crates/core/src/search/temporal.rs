@@ -1,3 +1,4 @@
+mod assessment;
 mod fairness;
 mod graph;
 mod ids;
@@ -10,6 +11,7 @@ mod scc;
 mod seen;
 mod witness;
 
+pub use assessment::{AssessedFairnessRule, LassoAssessment};
 pub use replay::{
     ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard,
 };
