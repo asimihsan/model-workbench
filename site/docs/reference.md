@@ -95,11 +95,19 @@ A query may end with `expect WORD`, naming the verdict it should reach. Each kin
 | `find reachable P in S` | `found`, `unreachable` | `verdict=found`, `verdict=unreachable` |
 | `find instance P in S` | `found`, `not_found` | `verdict=instance-found`, `verdict=instance-not-found` |
 
-Any other word is an input error that names the two words that fit, whichever query is checked. The clause changes only how the verdict is judged, never the search or the witness. It claims a verdict over every admissible instance, so a check of one pinned configuration (`--instance`, JSON `check_pinned`) is not judged. With a clause, `check` prints `expect=VERDICT met`, `unmet` or `unresolved`, in the verdict line's words. It exits 0 when the verdict is the declared one and 1 when it differs, and names the query on stderr. Declaring `expect holds` on the deliberately broken Print Shop scenario would report `expectation failed: check NoSkippedPage in LateBookmark expects holds, got violation`. A cutoff is unresolved and exits 3. Without a clause, exit statuses are as before: 0 for holds, found and instance-found, 1 for the other verdicts.
+Any other word is an input error that names the two words that fit, whichever query is checked. The clause changes only how the verdict is judged, never the search or the witness. It claims a verdict over every admissible instance, so a check of one pinned configuration (`--instance`, JSON `check_pinned`) is not judged.
+
+With a clause, `check` prints `expect=VERDICT met`, `unmet` or `unresolved`, in the verdict line's words. It exits 0 when the verdict is the declared one and 1 when it differs, and names the query on stderr. Declaring `expect holds` on the deliberately broken Print Shop scenario would report `expectation failed: check NoSkippedPage in LateBookmark expects holds, got violation`.
+
+A cutoff is unresolved and exits 3. Without a clause, exit statuses are as before: 0 for holds, found and instance-found, 1 for the other verdicts.
 
 The Rollback and Durable Inbox examples keep their unannotated queries, so an observed violation still exits 1. Print Shop declares expected outcomes for its teaching checks. Adding an expectation in your own model changes how the CLI judges the verdict.
 
-`check MODEL --all` runs every declared query in source order and prints one line per query, with its verdict, work and states, and a summary: `queries=7 ok=7 failed=0 cutoff=0 errors=0 with_expect=7`. A query passes as a single `check` of it would. A query that cannot be checked prints `error` and its diagnostic on stderr; this includes a temporal query whose scenario leaves a constant unbound, since `--all` pins no configuration. The run exits 2 if any query could not be checked or its witness could not be saved, otherwise 1 if any failed, otherwise 3 if any was cut off, otherwise 0. `--trace-dir DIR` writes each witness to `DIR/SCENARIO-PROPERTY.trace.json` for `replay`, replacing a file of that name and leaving other files alone. `--all` cannot be combined with flags that name or write a single query's results.
+`check MODEL --all` runs every declared query in source order and prints one line per query, with its verdict, work and states, and a summary: `queries=7 ok=7 failed=0 cutoff=0 errors=0 with_expect=7`. A query passes as a single `check` of it would. A query that cannot be checked prints `error` and its diagnostic on stderr; this includes a temporal query whose scenario leaves a constant unbound, since `--all` pins no configuration.
+
+The run exits 2 if any query could not be checked or its witness could not be saved, otherwise 1 if any failed, otherwise 3 if any was cut off, otherwise 0.
+
+`--trace-dir DIR` writes each witness to `DIR/SCENARIO-PROPERTY.trace.json` for `replay`, replacing a file of that name and leaving other files alone. `--all` cannot be combined with flags that name or write a single query's results.
 
 `describe` and the JSON `check` report carry `expectation`, the declared outcome spelled like `outcome`; `describe` omits it for a query without a clause, and `check` reports `null`.
 
