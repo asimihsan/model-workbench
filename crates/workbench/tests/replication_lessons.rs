@@ -55,3 +55,11 @@ fn tombstone_repair_declared_checks_and_replays() {
         7,
     );
 }
+
+#[test]
+fn retry_backlog_declared_checks_and_replays() {
+    verify_lesson(
+        include_str!("../../../examples/retry-backlog/retry_backlog.model"),
+        7,
+    );
+}

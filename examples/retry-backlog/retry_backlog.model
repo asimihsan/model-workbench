@@ -1,0 +1,66 @@
+// A service has a fresh request waiting at admission after an overload.
+// Retries from earlier expired requests can still fill the worker queue.
+model RetryBacklog {
+  enum Work { ExpiredRetry, Fresh }
+
+  const reserveSlot: Bool
+
+  var queue: Seq<Work, 2>
+  var cleared: Bool
+  var admitted: Bool
+  var completed: Bool
+
+  init {
+    queue == [ExpiredRetry, ExpiredRetry]
+    and not cleared and not admitted and not completed
+  }
+
+  action clearOverload() when not cleared {
+    cleared := true
+  }
+
+  action enqueueRetry() when cleared and queueHasRoom(queue)
+    and (not reserveSlot or admitted or queue == [])
+  {
+    queue := append(queue, ExpiredRetry)
+  }
+
+  action admit() when cleared and not admitted {
+    queue := if queueHasRoom(queue) then append(queue, Fresh) else queue
+    admitted := queueHasRoom(queue)
+  }
+
+  action serve() when cleared and queue != [] {
+    completed := completed or head(queue) == Fresh
+    queue := removeFirst(queue, head(queue))
+  }
+
+  predicate Waiting = cleared and not completed
+  predicate FreshCompleted = completed
+  temporal FreshCompletes = always(Waiting implies eventually(completed))
+  invariant CompletionRequiresAdmission = completed implies admitted
+
+  scenario SharedCapacity {
+    bind reserveSlot = false
+    assume weak_fair(serve())
+    assume weak_fair(admit())
+  }
+
+  scenario StrongAdmission {
+    bind reserveSlot = false
+    assume weak_fair(serve())
+    assume strong_fair(admit())
+  }
+
+  scenario ReservedCapacity extends SharedCapacity {
+    bind reserveSlot = true
+  }
+
+  check FreshCompletes in SharedCapacity expect violation
+  check FreshCompletes in StrongAdmission expect holds
+  check FreshCompletes in ReservedCapacity expect holds
+  check CompletionRequiresAdmission in SharedCapacity expect holds
+  check CompletionRequiresAdmission in ReservedCapacity expect holds
+  find reachable FreshCompleted in ReservedCapacity expect found
+  find reachable FreshCompleted in SharedCapacity expect found
+}

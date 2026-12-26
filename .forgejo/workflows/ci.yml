@@ -77,6 +77,7 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           mise exec -- python -I -B examples/tombstone-repair/check_tombstone_repair.py
+          mise exec -- python -I -B examples/retry-backlog/check_retry_backlog.py
           mise run check-rust
           mise exec -- cargo test --locked --offline -p model-workbench --example mutation_matrix
           mise exec -- cargo test --locked --offline -p model-workbench --example structural_clause_probe --test structural_clauses
