@@ -22,6 +22,7 @@ tutorial
 :maxdepth: 2
 
 how-to
+structural-evidence
 ```
 
 ```{toctree}

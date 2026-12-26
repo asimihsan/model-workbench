@@ -14,6 +14,9 @@ assumptions, and cutoffs affect the result.
 
 Leave a finite constant unbound and declare `find instance`. Save a selected result with `--instance-out PATH`, then use `--instance PATH` for another compatible property. Structural generation defaults to `auto`; `generic` forces ordinal traversal, and `structured` requires an eligible constraint-aware plan.
 
+See [Check whether publishing requires staging](structural-evidence.md)
+for a worked example with the owned structural solver.
+
 ## Compare execution strategies
 
 `--execution auto` constructs certified unique successors and initial states directly. `--execution enumerate` retains the original valuation enumerator. This choice is independent of structural generation and representative coverage. Replay always validates the original predicates.
@@ -192,6 +195,23 @@ recorded trigger holds, and the first observed response. If the loop closes,
 the checker evaluates the alternative's fairness rules on the new state
 pairs. In Museum Directory, the snapshot-position policy enables
 `applyTail()` at a point where the original policy could continue stuttering.
+
+### Draw one behavioral contrast
+
+Use `--mermaid` with one alternative to draw the verified baseline
+schedule and annotate the first difference. The diagram shows where the
+alternative blocks a call or reaches a different state. Read the
+independent verdicts in the command output to see whether the property
+holds in each scenario.
+
+```sh
+model-workbench contrast examples/rollback/rollback.model \
+  --mode behavior --property ConvergedWhenQuiescent \
+  --baseline reorderable --alternative fifo --mermaid rollback-comparison.mmd
+```
+
+Choose an unused destination. Use `--caption`, `--diagram-style`, or
+`--lane` to give the diagram the words and participants your readers use.
 
 ### Compare one counterexample with several policies
 
