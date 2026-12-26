@@ -63,6 +63,7 @@ continues to describe the semantic analysis.
 
 ## Model quality reports
 
+With a `model-workbench/quality-probes/v1` manifest,
 `quality MODEL MANIFEST [--work-limit N]` emits
 `model-workbench/quality/v1`. Probes share the work allowance and run in
 manifest order. Trigger coverage reports observed binding counts. An absent
