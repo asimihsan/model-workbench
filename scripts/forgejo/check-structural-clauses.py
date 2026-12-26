@@ -1,5 +1,6 @@
 """Check typed finite lowering with independent routing and pinned Z3 oracles."""
 
+import hashlib
 import itertools
 import json
 import subprocess
@@ -14,9 +15,9 @@ Z3_VERSION = "4.15.4"
 PAIRS = tuple(itertools.product(range(2), repeat=2))
 
 
-def invoke(probe, path, mode, witness=None):
+def invoke(probe, path, mode, witness=None, options=()):
     return subprocess.run(
-        [probe, path, "S", "AllRouted", mode],
+        [probe, path, "S", "AllRouted", mode, *options],
         input=witness,
         capture_output=True,
         text=True,
@@ -95,6 +96,23 @@ def check(probe, path, fact, allowed):
             ):
                 raise ValueError("Typed witness probe accepted a tampered or oversized assignment")
 
+    owned = invoke(probe, path, "owned", options=("1000000",))
+    if owned.returncode:
+        raise ValueError(f"Owned check failed: {owned.stderr}")
+    result = json.loads(owned.stdout)
+    expected = "match" if matching else "no_match" if admissible else "no_admissible_configuration"
+    if (
+        result["schema"] != "model-workbench/structural-solver-probe/v1"
+        or result["source_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest()
+        or result["scenario"] != "S"
+        or result["property"] != "AllRouted"
+        or result["verdict"] != expected
+        or (result["assignment"] is None) != (not matching)
+    ):
+        raise ValueError(f"Owned check disagreed with exhaustive routing for {fact}: {result}")
+    if matching and invoke(probe, path, "verify", json.dumps(result["assignment"])).returncode:
+        raise ValueError("The owned solution did not verify against the typed routing model")
+
 
 def main(probe):
     if z3.get_version_string() != Z3_VERSION:
@@ -109,7 +127,7 @@ def main(probe):
             lambda routes: not routes,
         )
         check(probe, path, "false", lambda routes: False)
-    print(f"Z3 {Z3_VERSION} agreed with exhaustive routing on all six formulas")
+    print(f"Z3 {Z3_VERSION} and the owned solver agreed with exhaustive routing")
 
 
 if __name__ == "__main__":
