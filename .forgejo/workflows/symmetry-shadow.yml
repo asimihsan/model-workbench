@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   shadow:
-    if: github.repository == 'asim/model-workbench-clean' && github.event.repository.private == true && github.event.repository.fork == false
+    if: github.event.repository.id == 50 && github.event.repository.private == true && github.event.repository.fork == false
     runs-on: [self-hosted, linux, arm64, ec2-spot, docker]
     timeout-minutes: 30
     env:
