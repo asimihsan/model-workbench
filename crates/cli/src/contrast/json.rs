@@ -364,6 +364,16 @@ fn behavior(report: &ContrastReport, assessment: &BehaviorAssessment) -> Value {
         "loop": temporal.map(|loop_| json!({
             "trigger": loop_.trigger, "start": loop_.start,
             "positions": loop_.positions, "closed": loop_.closed,
+            "closure_difference": loop_.closure_difference.as_ref().map(|difference| json!({
+                "entry_state": loop_.start,
+                "closing_state": difference.state,
+                "total_changed": difference.total_changed,
+                "omitted": difference.omitted,
+                "omitted_names": difference.omitted_names,
+                "changes": difference.changes.iter().map(|change| json!({
+                    "name": change.name, "entry": change.baseline, "end": change.alternative,
+                })).collect::<Vec<_>>(),
+            })),
         })),
         "fairness": temporal.and_then(|loop_| loop_.fairness.as_ref()).map(|assessment| fairness_report(report, assessment)),
     })

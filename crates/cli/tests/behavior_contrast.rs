@@ -166,14 +166,44 @@ fn a_blocked_call_does_not_erase_an_earlier_failure() {
 
 #[test]
 fn museum_changes_tail_enabledness_without_changing_fairness_declarations() {
-    let report = contrast(
-        MUSEUM,
-        "OpeningAppears",
-        "AdvertiseCurrentHead",
-        "AdvertiseSnapshotPosition",
-        &[],
-        0,
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("museum.model");
+    let trace = root.path().join("selected.trace.json");
+    fs::write(&model, MUSEUM).unwrap();
+    let document = model_workbench::prepare(MUSEUM).unwrap();
+    let property = "OpeningAppears";
+    let baseline = "AdvertiseCurrentHead";
+    let alternative = "AdvertiseSnapshotPosition";
+    let mut checked = model_workbench::check(&document, baseline, property, None).unwrap();
+    let steps = &checked.witness.as_ref().unwrap().steps;
+    assert_eq!(
+        steps
+            .iter()
+            .map(|step| step.action.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "capture",
+            "openGallery",
+            "install",
+            model_workbench::STUTTER_ACTION
+        ]
     );
+    let lasso = checked.lasso.as_mut().unwrap();
+    assert_eq!(lasso.loop_start, 3);
+    lasso.trigger = 2;
+    let bytes = model_workbench::encode_trace(&checked).unwrap();
+    assert!(model_workbench::replay(&document, &bytes, None).is_ok());
+    fs::write(&trace, &bytes).unwrap();
+    let trace_path = trace.to_str().unwrap();
+    let output = execute(
+        &model,
+        property,
+        baseline,
+        alternative,
+        &["--baseline-trace", trace_path],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         report["input_changes"]["fairness"],
         serde_json::json!({"added": [], "removed": []})
@@ -181,6 +211,9 @@ fn museum_changes_tail_enabledness_without_changing_fairness_declarations() {
     let assessment = &report["assessment"];
     assert_eq!(assessment["disposition"], "excluded_by_fairness");
     assert_eq!(assessment["loop"]["closed"], true);
+    assert_eq!(assessment["loop"]["trigger"], 2);
+    assert_eq!(assessment["loop"]["start"], 3);
+    assert_eq!(assessment["loop"]["positions"], 1);
     assert_eq!(assessment["property"]["trigger_truth"], true);
     assert!(assessment["property"]["first_response"].is_null());
     assert_eq!(
@@ -195,5 +228,38 @@ fn museum_changes_tail_enabledness_without_changing_fairness_declarations() {
         assessment["loop"]["positions"]
     );
     assert_eq!(rejected[0]["occurrence_count"], 0);
+    assert_eq!(rejected[0]["enabled_at"], serde_json::json!([3]));
     assert_eq!(report["alternative"]["result"]["verdict"], "holds");
+    let full = model_workbench::assess_behavior_contrast(
+        &document,
+        property,
+        baseline,
+        alternative,
+        &model_workbench::ContrastOptions {
+            baseline_trace: Some(&bytes),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let before_assessment: u64 = full
+        .stages
+        .iter()
+        .take_while(|stage| stage.stage != model_workbench::ContrastStage::Assessment)
+        .map(|stage| stage.charged.unwrap())
+        .sum();
+    let limit = (before_assessment + 1).to_string();
+    let output = execute(
+        &model,
+        property,
+        baseline,
+        alternative,
+        &["--baseline-trace", trace_path, "--work-limit", &limit],
+    );
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["assessment"]["status"], "cutoff");
+    assert!(report["assessment"]["disposition"].is_null());
+    assert_eq!(report["assessment"]["property"]["trigger"], 2);
+    assert_eq!(report["assessment"]["loop"]["start"], 3);
+    assert!(report["assessment"]["loop"]["closed"].is_null());
 }

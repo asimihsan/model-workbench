@@ -25,7 +25,7 @@ pub struct BehaviorAssessment {
     pub first_false: Option<usize>,
     pub final_baseline_truth: Option<bool>,
     pub final_alternative_truth: Option<bool>,
-    pub temporal: Option<BehaviorLoop>,
+    pub temporal: Option<Box<BehaviorLoop>>,
 }
 
 #[derive(Debug)]
@@ -34,6 +34,8 @@ pub struct BehaviorLoop {
     pub start: usize,
     pub positions: usize,
     pub closed: Option<bool>,
+    /// The alternative's loop entry and closing destination, in that order.
+    pub closure_difference: Option<BehaviorDifference>,
     pub grounding: Vec<Binding>,
     pub trigger_truth: Option<bool>,
     pub first_response: Option<usize>,
@@ -216,6 +218,19 @@ pub(super) fn assess(
     meter: &core::Meter,
     result: &mut BehaviorAssessment,
 ) -> Result<(), Diagnostic> {
+    if let Some(lasso) = &baseline.lasso {
+        result.temporal = Some(Box::new(BehaviorLoop {
+            trigger: lasso.trigger as usize,
+            start: lasso.loop_start as usize,
+            positions: baseline.witness.steps.len() - lasso.loop_start as usize,
+            closed: None,
+            closure_difference: None,
+            grounding: lasso.grounding.clone(),
+            trigger_truth: None,
+            first_response: None,
+            fairness: None,
+        }));
+    }
     let a = elaboration.select(&baseline.selection.scenario, property, Default::default())?;
     let b = elaboration.select(alternative, property, Default::default())?;
     if let Some(lasso) = &baseline.lasso {
@@ -310,6 +325,8 @@ fn assess_temporal(
         start,
         calls: witness.steps.len(),
     };
+    let mut loop_entry = None;
+    let mut closure_difference = None;
     let report = model.project_pinned_lasso(
         query,
         &fixed(b),
@@ -343,6 +360,13 @@ fn assess_temporal(
                 };
                 result.first_difference = difference(a, index, source, alternative);
             }
+            if index == start.loop_start {
+                loop_entry = Some(alternative.clone());
+            } else if index == schedule.calls
+                && let Some(entry) = loop_entry.take()
+            {
+                closure_difference = difference(b, index, &entry, alternative);
+            }
             Ok(())
         },
     );
@@ -351,16 +375,12 @@ fn assess_temporal(
     if let Some(outcome) = observed.path {
         result.path = path(outcome, witness);
     }
-    result.temporal = Some(BehaviorLoop {
-        trigger: start.trigger,
-        start: start.loop_start,
-        positions: witness.steps.len() - start.loop_start,
-        closed: observed.loop_closed,
-        grounding: lasso.grounding.clone(),
-        trigger_truth: observed.trigger,
-        first_response: observed.first_response,
-        fairness: observed.fairness,
-    });
+    let loop_ = result.temporal.as_mut().expect("verified lasso metadata");
+    loop_.closed = observed.loop_closed;
+    loop_.closure_difference = closure_difference;
+    loop_.trigger_truth = observed.trigger;
+    loop_.first_response = observed.first_response;
+    loop_.fairness = observed.fairness;
     report.result.map_err(|error| schedule_error(error, meter))
 }
 

@@ -45,6 +45,8 @@ traversal. `assessment.property` records the original grounding, the
 trigger's truth and the first response at or after the trigger. A closed
 loop can have fairness findings alongside an absent trigger or a response.
 An open loop reports `loop_open` and leaves further repetitions unresolved.
+Its closure difference compares the alternative's loop entry and closing
+destination.
 
 The alternative verdict comes from an independent check. Exit 0 means the
 analysis completed, exit 2 means an error, and exit 3 means a cutoff. A

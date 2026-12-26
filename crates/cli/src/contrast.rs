@@ -448,6 +448,23 @@ fn render_behavior(
                 .first_response
                 .map_or_else(|| "none_observed".into(), |state| state.to_string()),
         )?;
+        if let Some(difference) = &loop_.closure_difference {
+            writeln!(
+                out,
+                "closure_difference entry_state={} closing_state={} changed={} omitted={}",
+                loop_.start, difference.state, difference.total_changed, difference.omitted
+            )?;
+            for change in &difference.changes {
+                writeln!(
+                    out,
+                    "  variable {:?} entry={} end={}",
+                    change.name, change.baseline, change.alternative
+                )?;
+            }
+            for name in &difference.omitted_names {
+                writeln!(out, "  variable {name:?} values=omitted")?;
+            }
+        }
         if let Some(fairness) = &loop_.fairness {
             render_blockers(out, report, fairness)?;
         }
