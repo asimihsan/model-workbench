@@ -6,15 +6,18 @@ use crate::{
     bindings::decode,
     elaborate::{Elaboration, SelectedQuery, Selection},
     queries::no_instance,
-    report::{named, selection},
+    report::selection,
     trace::{
         bad_trace, decode_call, replay_error, validate_finite_trace_identity,
         validate_temporal_trace_identity,
     },
 };
 
-const MAX_SHOWN_CHANGES: usize = 16;
-const CHANGE_BYTE_LIMIT: usize = 64 * 1024;
+mod observations;
+pub use observations::{BehaviorObservable, BehaviorObservations};
+
+mod differences;
+use differences::difference;
 
 #[derive(Debug, Default)]
 pub struct BehaviorAssessment {
@@ -26,6 +29,7 @@ pub struct BehaviorAssessment {
     pub final_baseline_truth: Option<bool>,
     pub final_alternative_truth: Option<bool>,
     pub temporal: Option<Box<BehaviorLoop>>,
+    pub observations: Option<BehaviorObservations>,
 }
 
 #[derive(Debug)]
@@ -119,13 +123,20 @@ pub struct BehaviorTruthDifference {
     pub alternative: bool,
 }
 
+pub(super) struct BehaviorPreflight<'a> {
+    pub elaboration: Elaboration<'a>,
+    pub temporal: bool,
+    pub binding_changes: Vec<BehaviorValueDifference>,
+    pub observations: Option<BehaviorObservations>,
+}
+
 pub(super) fn preflight<'a>(
     document: &'a Document,
     property: &str,
     baseline: &str,
     alternative: &str,
     options: &ContrastOptions<'_>,
-) -> Result<(Elaboration<'a>, bool, Vec<BehaviorValueDifference>), Diagnostic> {
+) -> Result<BehaviorPreflight<'a>, Diagnostic> {
     if options.instance.is_some() {
         return Err(unsupported("behavior contrast requires fixed scenarios"));
     }
@@ -153,6 +164,7 @@ pub(super) fn preflight<'a>(
             "scenarios have incompatible scope, variable layout, or action signatures",
         ));
     }
+    let observations = BehaviorObservations::select(options.observables, &a.variables)?;
     let a = selection(&a, baseline, property);
     let b = selection(&b, alternative, property);
     if let Some(bytes) = options.baseline_trace {
@@ -174,7 +186,12 @@ pub(super) fn preflight<'a>(
             })
         })
         .collect();
-    Ok((elaboration, temporal, binding_changes))
+    Ok(BehaviorPreflight {
+        elaboration,
+        temporal,
+        binding_changes,
+        observations,
+    })
 }
 
 fn schedule_model(selected: &Selection) -> Result<(&core::CheckedTemplate, bool), Diagnostic> {
@@ -218,6 +235,9 @@ pub(super) fn assess(
     meter: &core::Meter,
     result: &mut BehaviorAssessment,
 ) -> Result<(), Diagnostic> {
+    if let Some(observations) = &mut result.observations {
+        observations.scheduled_states = baseline.witness.steps.len() + 1;
+    }
     if let Some(lasso) = &baseline.lasso {
         result.temporal = Some(Box::new(BehaviorLoop {
             trigger: lasso.trigger as usize,
@@ -272,6 +292,9 @@ pub(super) fn assess(
                 .map_err(|error| stage_error(error, meter))?;
             if result.first_difference.is_none() {
                 result.first_difference = difference(&a, index, source, alternative);
+            }
+            if let Some(observations) = &mut result.observations {
+                observations.observe(index, &a, source, alternative, meter)?;
             }
             if result.first_truth_difference.is_none() && truth_a != truth_b {
                 result.first_truth_difference = Some(BehaviorTruthDifference {
@@ -345,7 +368,7 @@ fn assess_temporal(
         },
         meter,
         |index, alternative| {
-            if result.first_difference.is_none() {
+            if result.first_difference.is_none() || result.observations.is_some() {
                 let baseline;
                 let source = if index == 0 {
                     &initial
@@ -358,7 +381,12 @@ fn assess_temporal(
                     )?;
                     &baseline
                 };
-                result.first_difference = difference(a, index, source, alternative);
+                if result.first_difference.is_none() {
+                    result.first_difference = difference(a, index, source, alternative);
+                }
+                if let Some(observations) = &mut result.observations {
+                    observations.observe(index, a, source, alternative, meter)?;
+                }
             }
             if index == start.loop_start {
                 loop_entry = Some(alternative.clone());
@@ -423,136 +451,4 @@ fn stage_error(error: core::ReplayError, meter: &core::Meter) -> Diagnostic {
 
 fn unsupported(message: impl Into<String>) -> Diagnostic {
     Diagnostic::new(DiagnosticKind::Unsupported, message)
-}
-
-fn difference(
-    selected: &Selection,
-    state: usize,
-    a: &core::State,
-    b: &core::State,
-) -> Option<BehaviorDifference> {
-    let mut changes = Vec::new();
-    let mut omitted_names = Vec::new();
-    let mut total_changed = 0;
-    let mut remaining = CHANGE_BYTE_LIMIT - 128;
-    for ((a, b), name) in a.iter().zip(b).zip(&selected.variables) {
-        if a == b {
-            continue;
-        }
-        total_changed += 1;
-        if changes.len() + omitted_names.len() == MAX_SHOWN_CHANGES {
-            continue;
-        }
-        let mut allowance = remaining;
-        if reserve(&mut allowance, 64 + 6 * name.len()).is_some()
-            && bound_value(&selected.atoms, a, &mut allowance).is_some()
-            && bound_value(&selected.atoms, b, &mut allowance).is_some()
-        {
-            let change = BehaviorValueDifference {
-                name: name.clone(),
-                baseline: named(&selected.atoms, a.clone()),
-                alternative: named(&selected.atoms, b.clone()),
-            };
-            remaining -= serde_json::to_vec(&change)
-                .expect("serializable values")
-                .len()
-                + 1;
-            changes.push(change);
-        } else if name.len() < remaining {
-            let length = serde_json::to_vec(name)
-                .expect("serializable variable name")
-                .len();
-            if reserve(&mut remaining, length + 1).is_some() {
-                omitted_names.push(name.clone());
-            }
-        }
-    }
-    (total_changed != 0).then(|| BehaviorDifference {
-        state,
-        total_changed,
-        omitted: total_changed - changes.len(),
-        changes,
-        omitted_names,
-    })
-}
-
-// Bound temporary name expansion before allocating named values. Charge the
-// exact encoded pair size for successful samples.
-fn bound_value(scope: &crate::Scope, value: &core::Value, remaining: &mut usize) -> Option<()> {
-    use core::ValueRef::*;
-    reserve(remaining, 48)?;
-    match value.kind() {
-        Bool(_) | Nat(_) => {}
-        Atom(sort, index) => {
-            reserve(
-                remaining,
-                24 + 6 * (sort.len() + scope[sort.as_ref()][index].len()),
-            )?;
-        }
-        Record(fields) | Seq(fields) => {
-            for item in fields {
-                bound_value(scope, item, remaining)?;
-            }
-        }
-        Set(items) => {
-            for item in items.iter() {
-                bound_value(scope, item, remaining)?;
-            }
-        }
-        Map(entries) => {
-            for (key, value) in entries.iter() {
-                reserve(remaining, 4)?;
-                bound_value(scope, key, remaining)?;
-                bound_value(scope, value, remaining)?;
-            }
-        }
-    }
-    Some(())
-}
-
-fn reserve(remaining: &mut usize, bytes: usize) -> Option<()> {
-    *remaining = remaining.checked_sub(bytes)?;
-    Some(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn logical_differences_survive_both_display_caps() {
-        let mut source = String::from("model Caps {");
-        for index in 0..17 {
-            source.push_str(&format!(" var v{index}: Bool"));
-        }
-        source.push_str(" init { true } invariant Safe = true scenario A {} check Safe in A }");
-        let document = crate::prepare(&source).unwrap();
-        let selected = Elaboration::read(document.tree.root())
-            .unwrap()
-            .select("A", "Safe", Default::default())
-            .unwrap();
-        let a = vec![core::Value::Bool(false); 17];
-        let mut b = vec![core::Value::Bool(true); 17];
-        let capped = difference(&selected, 1, &a, &b).unwrap();
-        assert_eq!(
-            (capped.total_changed, capped.changes.len(), capped.omitted),
-            (17, 16, 1)
-        );
-        b[0] = core::Value::Seq(vec![core::Value::Bool(true); 3_000]);
-        let capped = difference(&selected, 1, &a, &b).unwrap();
-        assert_eq!(
-            (capped.total_changed, capped.changes.len(), capped.omitted),
-            (17, 15, 2)
-        );
-        assert_eq!(capped.omitted_names, [selected.variables[0].clone()]);
-
-        let mut one_large_change = a.clone();
-        one_large_change[0] = b[0].clone();
-        let capped = difference(&selected, 1, &a, &one_large_change).unwrap();
-        assert_eq!(
-            (capped.total_changed, capped.changes.len(), capped.omitted),
-            (1, 0, 1)
-        );
-        assert_eq!(capped.omitted_names, [selected.variables[0].clone()]);
-    }
 }

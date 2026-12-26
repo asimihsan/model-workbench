@@ -2,8 +2,8 @@ mod behavior;
 mod fairness;
 
 pub use behavior::{
-    BehaviorAssessment, BehaviorBlockedCall, BehaviorDifference, BehaviorLoop, BehaviorPath,
-    BehaviorTruthDifference, BehaviorValueDifference,
+    BehaviorAssessment, BehaviorBlockedCall, BehaviorDifference, BehaviorLoop, BehaviorObservable,
+    BehaviorObservations, BehaviorPath, BehaviorTruthDifference, BehaviorValueDifference,
 };
 pub use fairness::{ContrastFairnessChanges, ContrastRuleEvidence, ContrastRuleOrigin};
 
@@ -128,6 +128,8 @@ pub struct ContrastOptions<'a> {
     pub instance: Option<&'a Instance>,
     /// Original trace bytes to replay in place of baseline search.
     pub baseline_trace: Option<&'a [u8]>,
+    /// Variables to compare over the aligned part of a selected behavior path.
+    pub observables: &'a [String],
 }
 
 /// Compare two declared temporal checks with the same fixed scope and bindings.
@@ -163,6 +165,12 @@ pub fn assess_fairness_contrast_with_options(
     alternative: &str,
     options: &ContrastOptions<'_>,
 ) -> Result<ContrastReport, Diagnostic> {
+    if !options.observables.is_empty() {
+        return Err(Diagnostic::new(
+            DiagnosticKind::Input,
+            "observables require behavior contrast",
+        ));
+    }
     let elaboration = preflight(
         document,
         property,
@@ -196,6 +204,7 @@ pub fn assess_fairness_contrast_with_options(
         (baseline, alternative),
         options,
         (ContrastMode::Fairness, true),
+        None,
     ))
 }
 
@@ -207,17 +216,17 @@ pub fn assess_behavior_contrast(
     alternative: &str,
     options: &ContrastOptions<'_>,
 ) -> Result<ContrastReport, Diagnostic> {
-    let (elaboration, temporal, changes) =
-        behavior::preflight(document, property, baseline, alternative, options)?;
+    let request = behavior::preflight(document, property, baseline, alternative, options)?;
     let mut report = run_contrast(
         document,
-        &elaboration,
+        &request.elaboration,
         property,
         (baseline, alternative),
         options,
-        (ContrastMode::Behavior, temporal),
+        (ContrastMode::Behavior, request.temporal),
+        request.observations,
     );
-    report.binding_changes = changes;
+    report.binding_changes = request.binding_changes;
     Ok(report)
 }
 
@@ -228,6 +237,7 @@ fn run_contrast(
     (baseline, alternative): (&str, &str),
     options: &ContrastOptions<'_>,
     (mode, temporal): (ContrastMode, bool),
+    observations: Option<BehaviorObservations>,
 ) -> ContrastReport {
     let side = |scenario: &str| ContrastSide {
         scenario: scenario.to_owned(),
@@ -256,7 +266,13 @@ fn run_contrast(
     if options.baseline_trace.is_some() {
         result.baseline.origin = ContrastOrigin::Supplied;
     }
-    if let Err(status) = execute(document, elaboration, options.baseline_trace, &mut result) {
+    if let Err(status) = execute(
+        document,
+        elaboration,
+        options.baseline_trace,
+        observations,
+        &mut result,
+    ) {
         result.status = status;
     }
     result
@@ -298,6 +314,7 @@ fn execute(
     document: &Document,
     elaboration: &Elaboration<'_>,
     baseline_trace: Option<&[u8]>,
+    observations: Option<BehaviorObservations>,
     report: &mut ContrastReport,
 ) -> Result<(), ContrastStatus> {
     use ContrastStage::*;
@@ -378,7 +395,10 @@ fn execute(
         }
     } else if let Some(trace) = baseline.trace.as_ref() {
         let meter = core::Meter::new(Some(budget.remaining()?));
-        let mut assessment = BehaviorAssessment::default();
+        let mut assessment = BehaviorAssessment {
+            observations,
+            ..Default::default()
+        };
         let result = (|| {
             behavior::assess(
                 elaboration,

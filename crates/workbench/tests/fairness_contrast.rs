@@ -547,6 +547,7 @@ fn supplied_lasso_rejects_valid_foreign_selection_at_zero_budget() {
                 baseline_trace: Some(&bytes),
                 instance,
                 work_limit: Some(0),
+                ..Default::default()
             },
         )
         .unwrap_err();

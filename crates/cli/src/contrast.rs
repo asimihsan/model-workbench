@@ -161,6 +161,7 @@ fn execute(
             work_limit: request.work_limit,
             instance: instance.as_ref(),
             baseline_trace: baseline_trace.as_deref(),
+            ..Default::default()
         },
     )
 }
