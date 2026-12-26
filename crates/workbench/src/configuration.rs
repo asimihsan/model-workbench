@@ -28,10 +28,24 @@ pub fn encode_instance(report: &CheckReport) -> Result<Vec<u8>, Diagnostic> {
         .instance
         .clone()
         .ok_or_else(|| bad("check produced no configuration"))?;
+    encode_configuration(
+        &report.source_sha256,
+        &report.selection.model,
+        &report.selection.scenario,
+        instance,
+    )
+}
+
+pub(crate) fn encode_configuration(
+    source_sha256: &str,
+    model: &str,
+    scenario: &str,
+    instance: Instance,
+) -> Result<Vec<u8>, Diagnostic> {
     let payload = Payload {
-        source_sha256: report.source_sha256.clone(),
-        model: report.selection.model.clone(),
-        origin_scenario: report.selection.scenario.clone(),
+        source_sha256: source_sha256.to_owned(),
+        model: model.to_owned(),
+        origin_scenario: scenario.to_owned(),
         instance,
     };
     let bytes = bounded(&payload)?;

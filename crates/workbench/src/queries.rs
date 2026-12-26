@@ -1,6 +1,6 @@
 use model_workbench_core as core;
 mod policy;
-pub(crate) use policy::configure;
+pub(crate) use policy::{axis_limit, configure};
 #[cfg(test)]
 mod flexible_paxos_tests;
 

@@ -101,7 +101,7 @@ fn policy_error(error: core::Diagnostic, unsupported: &impl Fn() -> Diagnostic) 
     }
 }
 
-pub(super) fn axis_limit(name: &str, limit: core::DomainError) -> Diagnostic {
+pub(crate) fn axis_limit(name: &str, limit: core::DomainError) -> Diagnostic {
     use model_workbench_core::DomainError;
     let (kind, detail) = match limit {
         DomainError::CardinalityOverflow => (

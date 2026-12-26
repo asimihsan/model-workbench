@@ -70,6 +70,10 @@ pub use queries::{
     ScenarioCheck, ScenarioSelection, check, check_instance, check_instance_with_options,
     check_scenario_selection, check_with_options, check_with_trigger_coverage, select_query_inputs,
 };
+mod enumeration;
+pub use enumeration::{
+    EnumerationReport, EnumerationStatus, INSTANCE_PAGE_LIMIT, enumerate_instances,
+};
 pub mod wire;
 pub use configuration::{INSTANCE_BYTE_LIMIT, decode_instance, encode_instance};
 pub use mermaid::{
