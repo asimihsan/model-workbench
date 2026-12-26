@@ -26,7 +26,7 @@ impl Lowerer<'_, '_> {
         let (element, _) = self.lower(a, Some(&item), cx).map_err(|mut diagnostic| {
             if diagnostic.kind == DiagnosticKind::Input && starts_with_not(a) {
                 diagnostic.message.push_str(
-                    "; `not` binds before `in`. To negate membership, use `not (item in collection)`",
+                    ". `not` binds before `in`. To negate membership, use `not (item in collection)`",
                 );
             }
             diagnostic
