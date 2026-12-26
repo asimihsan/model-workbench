@@ -94,6 +94,13 @@ A query may end with `expect WORD`, naming the verdict it should reach. Each kin
 | `check I in S` | `holds`, `violation` | `verdict=holds`, `verdict=violation` |
 | `find reachable P in S` | `found`, `unreachable` | `verdict=found`, `verdict=unreachable` |
 | `find instance P in S` | `found`, `not_found` | `verdict=instance-found`, `verdict=instance-not-found` |
+| `check P in S` without steps | `holds`, `violation` | `verdict=holds`, `verdict=violation` |
+
+In a model with no state variables, actions or `init` declaration, an
+`invariant` checks every arrangement admitted by the facts and selected
+scenario. A violation gives a complete configuration that can be saved
+with `--instance-out`. No execution trace is produced. Inconsistent facts
+produce a no-instance diagnostic. A cutoff leaves the claim unresolved.
 
 Any other word is an input error that names the two words that fit, whichever query is checked. The clause changes only how the verdict is judged, never the search or the witness. It claims a verdict over every admissible instance, so a check of one pinned configuration (`--instance`, JSON `check_pinned`) is not judged.
 
