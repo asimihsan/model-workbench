@@ -361,3 +361,66 @@ fn observation_requests_without_aligned_states_keep_only_the_requested_names() {
     assert!(default["request"].get("observables").is_none());
     assert!(default["assessment"].get("observations").is_none());
 }
+
+#[test]
+fn waiting_for_replication_blocks_the_tombstone_compaction_failure() {
+    const SOURCE: &str = include_str!("../../../examples/tombstone-repair/tombstone_repair.model");
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("tombstone_repair.model");
+    fs::write(&model, SOURCE).unwrap();
+    let checks = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("check")
+        .arg(&model)
+        .args(["--all", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(checks.status.code(), Some(0), "{checks:?}");
+    let checks: Value = serde_json::from_slice(&checks.stdout).unwrap();
+    let rows = checks["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 7);
+    assert!(rows.iter().all(|row| row["result"]["judgement"] == "met"));
+
+    let traces = root.path().join("traces");
+    let output = execute(
+        &model,
+        "NoResurrection",
+        "LocalCompaction",
+        "AcknowledgedCompaction",
+        &["--trace-dir", traces.to_str().unwrap()],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["baseline"]["result"]["verdict"], "violation");
+    assert_eq!(report["baseline"]["replay"]["status"], "verified");
+    assert_eq!(report["assessment"]["disposition"], "blocked");
+    let path = &report["assessment"]["path"];
+    assert_eq!(path["completed_steps"], 1);
+    assert_eq!(path["blocked_step"]["call"], 2);
+    assert_eq!(path["blocked_step"]["source_state"], 1);
+    assert_eq!(path["blocked_step"]["action"], "compact");
+    assert_eq!(report["alternative"]["result"]["verdict"], "holds");
+
+    let document = model_workbench::prepare(SOURCE).unwrap();
+    let trace = fs::read(traces.join("01-baseline.trace.json")).unwrap();
+    let replay = model_workbench::replay(&document, &trace, None).unwrap();
+    let actions: Vec<_> = replay
+        .witness
+        .steps
+        .iter()
+        .map(|step| step.action.as_str())
+        .collect();
+    assert_eq!(actions, ["deleteKey", "compact", "repair"]);
+
+    // The standalone oracle enumerates both full graphs. An invariant with
+    // a counterexample stops early, so compare the exhaustive checks instead.
+    for (scenario, states, edges) in [("LocalCompaction", 9, 13), ("AcknowledgedCompaction", 7, 9)]
+    {
+        let checked =
+            model_workbench::check(&document, scenario, "ReplacementStays", None).unwrap();
+        assert_eq!(checked.outcome, model_workbench::Outcome::Holds);
+        assert_eq!(
+            (checked.stats.states, checked.stats.named_edges),
+            (states, edges)
+        );
+    }
+}

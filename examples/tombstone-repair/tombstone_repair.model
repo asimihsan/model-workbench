@@ -1,0 +1,63 @@
+// One key is stored on two replicas. The primary may discard a deletion
+// marker before a lagging follower learns about it.
+model TombstoneRepair {
+  enum Entry { Absent, Original, Deleted, Replacement }
+
+  const waitForFollower: Bool
+
+  var primary: Entry
+  var follower: Entry
+  var committed: Entry
+
+  init { primary == Original and follower == Original and committed == Original }
+
+  fn isNewer(candidate: Entry, current: Entry): Bool =
+    candidate != Absent and (current == Absent
+      or (current == Original and (candidate == Deleted or candidate == Replacement))
+      or (current == Deleted and candidate == Replacement))
+
+  action deleteKey() when committed == Original {
+    primary := Deleted
+    committed := Deleted
+  }
+
+  action publishReplacement() when committed == Deleted {
+    primary := Replacement
+    committed := Replacement
+  }
+
+  action replicate() when isNewer(primary, follower) {
+    follower := primary
+  }
+
+  action compact() when primary == Deleted
+    and (not waitForFollower or follower == Deleted or follower == Replacement)
+  {
+    primary := Absent
+  }
+
+  action repair() when isNewer(follower, primary) {
+    primary := follower
+  }
+
+  invariant NoResurrection = committed == Deleted implies primary != Original
+  invariant ReplacementStays = committed == Replacement implies primary == Replacement
+  predicate CompactedAfterReplication = committed == Deleted and primary == Absent and follower == Deleted
+  predicate ReplacementConverged = primary == Replacement and follower == Replacement
+
+  scenario LocalCompaction {
+    bind waitForFollower = false
+  }
+
+  scenario AcknowledgedCompaction {
+    bind waitForFollower = true
+  }
+
+  check NoResurrection in LocalCompaction expect violation
+  check NoResurrection in AcknowledgedCompaction expect holds
+  check ReplacementStays in LocalCompaction expect holds
+  check ReplacementStays in AcknowledgedCompaction expect holds
+  find reachable CompactedAfterReplication in AcknowledgedCompaction expect found
+  find reachable ReplacementConverged in LocalCompaction expect found
+  find reachable ReplacementConverged in AcknowledgedCompaction expect found
+}
