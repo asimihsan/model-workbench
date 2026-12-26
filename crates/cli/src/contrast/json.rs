@@ -28,7 +28,7 @@ pub(super) fn write(
         Err(error) => ("error", Some(error)),
     };
     let report = result.as_ref().ok();
-    let document = json!({
+    let mut document = json!({
         "schema": "model-workbench/contrast/v1",
         "engine": result_json::engine(),
         "source_sha256": source_sha256,
@@ -59,6 +59,9 @@ pub(super) fn write(
         "input_changes": report.and_then(input_changes),
         "assessment": report.map(assessment),
     });
+    if !request.observables.is_empty() {
+        document["request"]["observables"] = json!(request.observables);
+    }
     serde_json::to_writer(&mut out, &document).map_err(|error| output_error(error.into()))?;
     writeln!(out).map_err(output_error)
 }
@@ -350,7 +353,7 @@ fn behavior(report: &ContrastReport, assessment: &BehaviorAssessment) -> Value {
             "final_alternative_truth": assessment.final_alternative_truth,
         })
     };
-    json!({
+    let mut result = json!({
         "status": if disposition.is_some() { "complete" } else { incomplete(&report.status) },
         "disposition": disposition,
         "path": {
@@ -376,5 +379,9 @@ fn behavior(report: &ContrastReport, assessment: &BehaviorAssessment) -> Value {
             })),
         })),
         "fairness": temporal.and_then(|loop_| loop_.fairness.as_ref()).map(|assessment| fairness_report(report, assessment)),
-    })
+    });
+    if let Some(observed) = &assessment.observations {
+        result["observations"] = json!(observed);
+    }
+    result
 }

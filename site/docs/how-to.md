@@ -163,6 +163,16 @@ also gets its own exhaustive check. Reports show the first changed state,
 the first difference in invariant truth, and any violation reached before
 the path stopped. Use `--baseline-trace` to select a saved invariant failure.
 
+Repeat `--observe VARIABLE` to compare up to 16 specific state variables.
+The report counts each variable's differences across the aligned states,
+including the initial state, and identifies its first difference. It also
+records whether the last compared state differs, so a later return to
+equal values does not erase an earlier change. Compare
+`compared_states` with `scheduled_states` to see whether the analysis
+covered the entire recorded schedule. A blocked call supplies no
+destination to compare, and equal values on this schedule do not establish
+that the policies agree on every execution.
+
 For a temporal property, behavior mode follows the prefix and one loop
 traversal. It reports whether the projected loop closes, whether the
 recorded trigger holds, and the first observed response. If the loop closes,

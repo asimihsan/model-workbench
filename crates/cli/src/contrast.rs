@@ -1,3 +1,4 @@
+mod behavior_text;
 mod json;
 mod publication;
 
@@ -27,6 +28,7 @@ pub(crate) struct Request {
     baseline_trace: Option<PathBuf>,
     trace_dir: Option<PathBuf>,
     mode: ContrastMode,
+    observables: Vec<String>,
     json: bool,
 }
 
@@ -38,6 +40,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let mut baseline_trace = None;
     let mut trace_dir = None;
     let mut json = false;
+    let mut observables = Vec::new();
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--property") if property.is_none() => {
@@ -66,6 +69,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                 trace_dir = Some(args::required(&mut args, "--trace-dir")?.into());
             }
             Some("--json") if !json => json = true,
+            Some("--observe") => observables.push(args::text(&mut args, "--observe")?),
             Some("--mode") if mode.is_none() => {
                 mode = Some(match args::text(&mut args, "--mode")?.as_str() {
                     "fairness" => ContrastMode::Fairness,
@@ -90,6 +94,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         baseline_trace,
         trace_dir,
         mode: mode.unwrap_or(ContrastMode::Fairness),
+        observables,
         json,
     })
 }
@@ -161,7 +166,7 @@ fn execute(
             work_limit: request.work_limit,
             instance: instance.as_ref(),
             baseline_trace: baseline_trace.as_deref(),
-            ..Default::default()
+            observables: &request.observables,
         },
     )
 }
@@ -291,7 +296,7 @@ fn render_assessment(out: &mut impl Write, report: &ContrastReport) -> io::Resul
         }
         Some(ContrastAssessment::Lasso(assessment)) => assessment,
         Some(ContrastAssessment::Behavior(assessment)) => {
-            return render_behavior(out, report, assessment);
+            return behavior_text::render(out, report, assessment);
         }
         None => return writeln!(out, "assessment=unknown"),
     };
@@ -369,105 +374,6 @@ fn render_blockers(
                 " bytes={}..{} occurrences={}",
                 group.span.start, group.span.end, origin.occurrences
             )?;
-        }
-    }
-    Ok(())
-}
-
-fn render_behavior(
-    out: &mut impl Write,
-    report: &ContrastReport,
-    assessment: &BehaviorAssessment,
-) -> io::Result<()> {
-    let (path, disposition) = behavior_status(assessment);
-    writeln!(
-        out,
-        "assessment={} path={path} completed_steps={}",
-        disposition.unwrap_or("unknown"),
-        assessment.completed_steps
-    )?;
-    if let BehaviorPath::Blocked(block) = &assessment.path {
-        writeln!(
-            out,
-            "blocked call={} source_state={} action={}({})",
-            block.call,
-            block.source_state,
-            block.action,
-            render::bindings(block.arguments.iter())
-        )?;
-    }
-    if let Some(difference) = &assessment.first_difference {
-        writeln!(
-            out,
-            "first_difference state={} changed={} omitted={}",
-            difference.state, difference.total_changed, difference.omitted
-        )?;
-        for change in &difference.changes {
-            writeln!(
-                out,
-                "  variable {:?} baseline={} alternative={}",
-                change.name, change.baseline, change.alternative
-            )?;
-        }
-        for name in &difference.omitted_names {
-            writeln!(out, "  variable {name:?} values=omitted")?;
-        }
-    }
-    if let Some(difference) = &assessment.first_truth_difference {
-        writeln!(
-            out,
-            "first_truth_difference state={} baseline={} alternative={}",
-            difference.state, difference.baseline, difference.alternative
-        )?;
-    }
-    if let Some(state) = assessment.first_false {
-        writeln!(out, "alternative_first_false state={state}")?;
-    }
-    if let (Some(baseline), Some(alternative)) = (
-        assessment.final_baseline_truth,
-        assessment.final_alternative_truth,
-    ) {
-        writeln!(
-            out,
-            "final_truth baseline={baseline} alternative={alternative}"
-        )?;
-    }
-    if let Some(loop_) = &assessment.temporal {
-        writeln!(
-            out,
-            "loop start={} positions={} closed={} trigger={} trigger_truth={} first_response={}",
-            loop_.start,
-            loop_.positions,
-            loop_
-                .closed
-                .map_or("unknown", |closed| if closed { "true" } else { "false" }),
-            loop_.trigger,
-            loop_
-                .trigger_truth
-                .map_or("unknown", |truth| if truth { "true" } else { "false" }),
-            loop_
-                .first_response
-                .map_or_else(|| "none_observed".into(), |state| state.to_string()),
-        )?;
-        if let Some(difference) = &loop_.closure_difference {
-            writeln!(
-                out,
-                "closure_difference entry_state={} closing_state={} changed={} omitted={}",
-                loop_.start, difference.state, difference.total_changed, difference.omitted
-            )?;
-            for change in &difference.changes {
-                writeln!(
-                    out,
-                    "  variable {:?} entry={} end={}",
-                    change.name, change.baseline, change.alternative
-                )?;
-            }
-            for name in &difference.omitted_names {
-                writeln!(out, "  variable {name:?} values=omitted")?;
-            }
-        }
-        if let Some(fairness) = &loop_.fairness {
-            render_blockers(out, report, fairness)?;
         }
     }
     Ok(())

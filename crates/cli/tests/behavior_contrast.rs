@@ -290,3 +290,33 @@ fn museum_changes_tail_enabledness_without_changing_fairness_declarations() {
     assert_eq!(report["assessment"]["loop"]["start"], 3);
     assert!(report["assessment"]["loop"]["closed"].is_null());
 }
+
+#[test]
+fn observing_the_rollback_path_reports_only_the_aligned_prefix() {
+    let report = contrast(
+        ROLLBACK,
+        "ConvergedWhenQuiescent",
+        "reorderable",
+        "fifo",
+        &["--observe", "pending", "--observe", "running"],
+        0,
+    );
+    assert_eq!(
+        report["request"]["observables"],
+        serde_json::json!(["pending", "running"])
+    );
+    let observations = &report["assessment"]["observations"];
+    assert_eq!(observations["scheduled_states"], 5);
+    assert_eq!(observations["compared_states"], 3);
+    for name in ["pending", "running"] {
+        let row = observations["variables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["name"] == name)
+            .unwrap();
+        assert_eq!(row["differing_states"], 0);
+        assert!(row["first_different_state"].is_null());
+        assert_eq!(row["last_state_differs"], false);
+    }
+}
