@@ -105,41 +105,7 @@ fn print_shop_fairness_settings_match_exact_checks_and_replay() {
     assert_eq!(comparison.work, work);
 }
 
-const DELIVERY_PROJECTIONS: &str = r"
-model DeliveryProjections {
-  enum Status { Pending, Done, Lost }
-  const allowBypass: Bool
-  const allowLoss: Bool
-  var status: Status
-
-  init { status == Pending }
-
-  action deliver() when allowBypass and status == Pending {
-    status := Done
-  }
-  action lose() when allowLoss and status == Pending {
-    status := Lost
-  }
-
-  temporal Delivered = always((status == Pending) implies eventually(status == Done))
-
-  scenario Fifo {
-    bind allowBypass = false
-    bind allowLoss = false
-    assume weak_fair(deliver())
-  }
-  scenario Bypass extends Fifo {
-    bind allowBypass = true
-  }
-  scenario BypassAndLoss extends Bypass {
-    bind allowLoss = true
-  }
-
-  check Delivered in Fifo
-  check Delivered in Bypass
-  check Delivered in BypassAndLoss
-}
-";
+const DELIVERY_PROJECTIONS: &str = include_str!("fixtures/delivery-projections.model");
 
 #[test]
 fn adding_edges_can_change_fair_liveness_from_fail_to_pass_to_fail() {

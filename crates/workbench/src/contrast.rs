@@ -2,7 +2,7 @@ mod behavior;
 mod fairness;
 
 pub use behavior::{
-    BehaviorAssessment, BehaviorBlockedCall, BehaviorDifference, BehaviorPath,
+    BehaviorAssessment, BehaviorBlockedCall, BehaviorDifference, BehaviorLoop, BehaviorPath,
     BehaviorTruthDifference, BehaviorValueDifference,
 };
 pub use fairness::{ContrastFairnessChanges, ContrastRuleEvidence, ContrastRuleOrigin};
@@ -103,6 +103,7 @@ impl ContrastMode {
 #[derive(Debug)]
 pub struct ContrastReport {
     pub mode: ContrastMode,
+    pub temporal: bool,
     pub source_sha256: String,
     pub property: String,
     pub instance: Option<Instance>,
@@ -125,7 +126,7 @@ pub struct ContrastReport {
 pub struct ContrastOptions<'a> {
     pub work_limit: Option<u64>,
     pub instance: Option<&'a Instance>,
-    /// Original version-2 trace bytes to replay in place of baseline search.
+    /// Original trace bytes to replay in place of baseline search.
     pub baseline_trace: Option<&'a [u8]>,
 }
 
@@ -194,11 +195,11 @@ pub fn assess_fairness_contrast_with_options(
         property,
         (baseline, alternative),
         options,
-        ContrastMode::Fairness,
+        (ContrastMode::Fairness, true),
     ))
 }
 
-/// Follow a verified invariant counterexample under a second fixed scenario.
+/// Follow a verified counterexample under a second fixed scenario.
 pub fn assess_behavior_contrast(
     document: &Document,
     property: &str,
@@ -206,7 +207,7 @@ pub fn assess_behavior_contrast(
     alternative: &str,
     options: &ContrastOptions<'_>,
 ) -> Result<ContrastReport, Diagnostic> {
-    let (elaboration, changes) =
+    let (elaboration, temporal, changes) =
         behavior::preflight(document, property, baseline, alternative, options)?;
     let mut report = run_contrast(
         document,
@@ -214,7 +215,7 @@ pub fn assess_behavior_contrast(
         property,
         (baseline, alternative),
         options,
-        ContrastMode::Behavior,
+        (ContrastMode::Behavior, temporal),
     );
     report.binding_changes = changes;
     Ok(report)
@@ -226,7 +227,7 @@ fn run_contrast(
     property: &str,
     (baseline, alternative): (&str, &str),
     options: &ContrastOptions<'_>,
-    mode: ContrastMode,
+    (mode, temporal): (ContrastMode, bool),
 ) -> ContrastReport {
     let side = |scenario: &str| ContrastSide {
         scenario: scenario.to_owned(),
@@ -237,6 +238,7 @@ fn run_contrast(
     };
     let mut result = ContrastReport {
         mode,
+        temporal,
         source_sha256: document.source_sha256().to_owned(),
         property: property.to_owned(),
         instance: options.instance.cloned(),
@@ -330,7 +332,7 @@ fn execute(
         report.assessment = Some(ContrastAssessment::NoBaselineViolation);
     }
 
-    if report.mode == ContrastMode::Fairness {
+    if report.temporal {
         inspect_side(
             document,
             property,
@@ -353,6 +355,12 @@ fn execute(
             .as_ref()
             .expect("inspected alternative");
         report.fairness_changes = Some(fairness::changes(inspected_a, inspected_b));
+    }
+    if report.mode == ContrastMode::Fairness {
+        let inspected_b = alternative
+            .assumptions
+            .as_ref()
+            .expect("inspected alternative");
         if let Some(trace) = baseline.trace.as_ref() {
             let limit = budget.remaining()?;
             let meter = core::Meter::new(Some(limit));
@@ -371,15 +379,36 @@ fn execute(
     } else if let Some(trace) = baseline.trace.as_ref() {
         let meter = core::Meter::new(Some(budget.remaining()?));
         let mut assessment = BehaviorAssessment::default();
-        let result = behavior::assess(
-            elaboration,
-            property,
-            trace.replay(),
-            &alternative.scenario,
-            &meter,
-            &mut assessment,
-        );
+        let result = (|| {
+            behavior::assess(
+                elaboration,
+                property,
+                trace.replay(),
+                &alternative.scenario,
+                &meter,
+                &mut assessment,
+            )?;
+            if let Some(fairness) = assessment
+                .temporal
+                .as_ref()
+                .and_then(|loop_| loop_.fairness.as_ref())
+            {
+                let selected =
+                    elaboration.select(&alternative.scenario, property, Default::default())?;
+                let inspected_b = alternative
+                    .assumptions
+                    .as_ref()
+                    .expect("inspected temporal alternative");
+                report.rule_evidence = Some(fairness::join(&selected, inspected_b, fairness)?);
+            }
+            Ok::<_, Diagnostic>(())
+        })();
         budget.record(Assessment, Some(meter.work()));
+        if result.is_err()
+            && let Some(loop_) = &mut assessment.temporal
+        {
+            loop_.fairness = None;
+        }
         report.assessment = Some(ContrastAssessment::Behavior(assessment));
         result?;
     }
@@ -408,7 +437,9 @@ fn check_consistency(
         Some(ContrastAssessment::Lasso(assessment)) => {
             assessment.rules.iter().all(|rule| !rule.rejects)
         }
-        Some(ContrastAssessment::Behavior(assessment)) => assessment.first_false.is_some(),
+        Some(ContrastAssessment::Behavior(assessment)) => {
+            assessment.disposition() == Some("survives")
+        }
         _ => false,
     };
     if outcome == Outcome::Holds && survives {

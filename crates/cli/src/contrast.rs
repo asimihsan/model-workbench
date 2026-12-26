@@ -11,8 +11,8 @@ use std::{
 use model_workbench::{
     BehaviorAssessment, BehaviorPath, ContrastAssessment, ContrastMode, ContrastOptions,
     ContrastOrigin, ContrastReport, ContrastSide, ContrastStage, ContrastStatus, Diagnostic,
-    DiagnosticKind, FairnessKind, FairnessObligation, Outcome, assess_behavior_contrast,
-    assess_fairness_contrast_with_options, decode_instance,
+    DiagnosticKind, FairnessKind, FairnessObligation, LassoAssessment, Outcome,
+    assess_behavior_contrast, assess_fairness_contrast_with_options, decode_instance,
 };
 
 use crate::{args, files, output_error, render, result_json};
@@ -289,7 +289,9 @@ fn render_assessment(out: &mut impl Write, report: &ContrastReport) -> io::Resul
             return writeln!(out, "assessment=no_baseline_violation");
         }
         Some(ContrastAssessment::Lasso(assessment)) => assessment,
-        Some(ContrastAssessment::Behavior(assessment)) => return render_behavior(out, assessment),
+        Some(ContrastAssessment::Behavior(assessment)) => {
+            return render_behavior(out, report, assessment);
+        }
         None => return writeln!(out, "assessment=unknown"),
     };
     let excluded = assessment.rules.iter().any(|rule| rule.rejects);
@@ -301,6 +303,14 @@ fn render_assessment(out: &mut impl Write, report: &ContrastReport) -> io::Resul
         assessment.loop_positions,
         assessment.rules.len(),
     )?;
+    render_blockers(out, report, assessment)
+}
+
+fn render_blockers(
+    out: &mut impl Write,
+    report: &ContrastReport,
+    assessment: &LassoAssessment,
+) -> io::Result<()> {
     let inspection = report
         .alternative
         .assumptions
@@ -363,7 +373,11 @@ fn render_assessment(out: &mut impl Write, report: &ContrastReport) -> io::Resul
     Ok(())
 }
 
-fn render_behavior(out: &mut impl Write, assessment: &BehaviorAssessment) -> io::Result<()> {
+fn render_behavior(
+    out: &mut impl Write,
+    report: &ContrastReport,
+    assessment: &BehaviorAssessment,
+) -> io::Result<()> {
     let (path, disposition) = behavior_status(assessment);
     writeln!(
         out,
@@ -417,24 +431,38 @@ fn render_behavior(out: &mut impl Write, assessment: &BehaviorAssessment) -> io:
             "final_truth baseline={baseline} alternative={alternative}"
         )?;
     }
+    if let Some(loop_) = &assessment.temporal {
+        writeln!(
+            out,
+            "loop start={} positions={} closed={} trigger={} trigger_truth={} first_response={}",
+            loop_.start,
+            loop_.positions,
+            loop_
+                .closed
+                .map_or("unknown", |closed| if closed { "true" } else { "false" }),
+            loop_.trigger,
+            loop_
+                .trigger_truth
+                .map_or("unknown", |truth| if truth { "true" } else { "false" }),
+            loop_
+                .first_response
+                .map_or_else(|| "none_observed".into(), |state| state.to_string()),
+        )?;
+        if let Some(fairness) = &loop_.fairness {
+            render_blockers(out, report, fairness)?;
+        }
+    }
     Ok(())
 }
 
 fn behavior_status(assessment: &BehaviorAssessment) -> (&'static str, Option<&'static str>) {
-    let (path, disposition) = match assessment.path {
-        BehaviorPath::Unfinished => return ("unfinished", None),
-        BehaviorPath::Completed => ("completed", "no_violation_on_path"),
-        BehaviorPath::InitialRejected => ("initial_rejected", "initial_rejected"),
-        BehaviorPath::Blocked(_) => ("blocked", "blocked"),
+    let path = match assessment.path {
+        BehaviorPath::Unfinished => "unfinished",
+        BehaviorPath::Completed => "completed",
+        BehaviorPath::InitialRejected => "initial_rejected",
+        BehaviorPath::Blocked(_) => "blocked",
     };
-    (
-        path,
-        Some(if assessment.first_false.is_some() {
-            "survives"
-        } else {
-            disposition
-        }),
-    )
+    (path, assessment.disposition())
 }
 
 fn rule_text(obligation: &FairnessObligation) -> String {

@@ -1,0 +1,34 @@
+
+model DeliveryProjections {
+  enum Status { Pending, Done, Lost }
+  const allowBypass: Bool
+  const allowLoss: Bool
+  var status: Status
+
+  init { status == Pending }
+
+  action deliver() when allowBypass and status == Pending {
+    status := Done
+  }
+  action lose() when allowLoss and status == Pending {
+    status := Lost
+  }
+
+  temporal Delivered = always((status == Pending) implies eventually(status == Done))
+
+  scenario Fifo {
+    bind allowBypass = false
+    bind allowLoss = false
+    assume weak_fair(deliver())
+  }
+  scenario Bypass extends Fifo {
+    bind allowBypass = true
+  }
+  scenario BypassAndLoss extends Bypass {
+    bind allowLoss = true
+  }
+
+  check Delivered in Fifo
+  check Delivered in Bypass
+  check Delivered in BypassAndLoss
+}

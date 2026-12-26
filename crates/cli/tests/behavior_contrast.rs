@@ -112,10 +112,10 @@ fn museum_install_changes_the_display_position_at_state_three() {
 #[test]
 fn incompatible_queries_are_rejected_before_work() {
     let report = contrast(
-        MUSEUM,
-        "OpeningAppears",
-        "AdvertiseCurrentHead",
-        "AdvertiseSnapshotPosition",
+        ROLLBACK,
+        "Quiescent",
+        "reorderable",
+        "fifo",
         &["--work-limit", "0"],
         2,
     );
@@ -162,4 +162,38 @@ fn a_blocked_call_does_not_erase_an_earlier_failure() {
         true
     );
     assert_eq!(report["alternative"]["result"]["verdict"], "violation");
+}
+
+#[test]
+fn museum_changes_tail_enabledness_without_changing_fairness_declarations() {
+    let report = contrast(
+        MUSEUM,
+        "OpeningAppears",
+        "AdvertiseCurrentHead",
+        "AdvertiseSnapshotPosition",
+        &[],
+        0,
+    );
+    assert_eq!(
+        report["input_changes"]["fairness"],
+        serde_json::json!({"added": [], "removed": []})
+    );
+    let assessment = &report["assessment"];
+    assert_eq!(assessment["disposition"], "excluded_by_fairness");
+    assert_eq!(assessment["loop"]["closed"], true);
+    assert_eq!(assessment["property"]["trigger_truth"], true);
+    assert!(assessment["property"]["first_response"].is_null());
+    assert_eq!(
+        assessment["path"]["first_difference"]["changes"][0]["name"],
+        "displayPosition"
+    );
+    let rejected = &assessment["fairness"]["rejected"];
+    assert_eq!(rejected.as_array().unwrap().len(), 1);
+    assert_eq!(rejected[0]["action"], "applyTail");
+    assert_eq!(
+        rejected[0]["enabled_count"],
+        assessment["loop"]["positions"]
+    );
+    assert_eq!(rejected[0]["occurrence_count"], 0);
+    assert_eq!(report["alternative"]["result"]["verdict"], "holds");
 }

@@ -2,12 +2,15 @@ use model_workbench_core as core;
 use serde::Serialize;
 
 use crate::{
-    Binding, ContrastOptions, Diagnostic, DiagnosticKind, Document, ReplayReport, Value,
+    Binding, ContrastOptions, Diagnostic, DiagnosticKind, Document, ReplayReport, Value, Witness,
     bindings::decode,
     elaborate::{Elaboration, SelectedQuery, Selection},
     queries::no_instance,
     report::{named, selection},
-    trace::{decode_call, replay_error, validate_finite_trace_identity},
+    trace::{
+        bad_trace, decode_call, replay_error, validate_finite_trace_identity,
+        validate_temporal_trace_identity,
+    },
 };
 
 const MAX_SHOWN_CHANGES: usize = 16;
@@ -22,6 +25,56 @@ pub struct BehaviorAssessment {
     pub first_false: Option<usize>,
     pub final_baseline_truth: Option<bool>,
     pub final_alternative_truth: Option<bool>,
+    pub temporal: Option<BehaviorLoop>,
+}
+
+#[derive(Debug)]
+pub struct BehaviorLoop {
+    pub trigger: usize,
+    pub start: usize,
+    pub positions: usize,
+    pub closed: Option<bool>,
+    pub grounding: Vec<Binding>,
+    pub trigger_truth: Option<bool>,
+    pub first_response: Option<usize>,
+    pub fairness: Option<core::LassoAssessment>,
+}
+
+impl BehaviorAssessment {
+    pub fn disposition(&self) -> Option<&'static str> {
+        match self.path {
+            BehaviorPath::Unfinished => return None,
+            BehaviorPath::InitialRejected => return Some("initial_rejected"),
+            BehaviorPath::Blocked(_) => {
+                return Some(if self.first_false.is_some() {
+                    "survives"
+                } else {
+                    "blocked"
+                });
+            }
+            BehaviorPath::Completed => {}
+        }
+        if let Some(temporal) = &self.temporal {
+            if !temporal.closed? {
+                return Some("loop_open");
+            }
+            let assessed = temporal.fairness.as_ref()?;
+            return Some(if !temporal.trigger_truth? {
+                "trigger_absent"
+            } else if temporal.first_response.is_some() {
+                "response_seen"
+            } else if assessed.rules.iter().any(|rule| rule.rejects) {
+                "excluded_by_fairness"
+            } else {
+                "survives"
+            });
+        }
+        Some(if self.first_false.is_some() {
+            "survives"
+        } else {
+            "no_violation_on_path"
+        })
+    }
 }
 
 #[derive(Debug, Default)]
@@ -70,15 +123,15 @@ pub(super) fn preflight<'a>(
     baseline: &str,
     alternative: &str,
     options: &ContrastOptions<'_>,
-) -> Result<(Elaboration<'a>, Vec<BehaviorValueDifference>), Diagnostic> {
+) -> Result<(Elaboration<'a>, bool, Vec<BehaviorValueDifference>), Diagnostic> {
     if options.instance.is_some() {
         return Err(unsupported("behavior contrast requires fixed scenarios"));
     }
     let elaboration = Elaboration::read(document.tree.root())?;
     let a = elaboration.select(baseline, property, Default::default())?;
     let b = elaboration.select(alternative, property, Default::default())?;
-    let (model_a, _) = invariant(&a)?;
-    let (model_b, _) = invariant(&b)?;
+    let (model_a, temporal) = schedule_model(&a)?;
+    let (model_b, other_temporal) = schedule_model(&b)?;
     if a.constants
         .iter()
         .chain(&b.constants)
@@ -88,7 +141,11 @@ pub(super) fn preflight<'a>(
             "behavior contrast requires all constants to be fixed",
         ));
     }
-    if a.atoms != b.atoms || a.variables != b.variables || !model_a.same_schedule_layout(model_b) {
+    if temporal != other_temporal
+        || a.atoms != b.atoms
+        || a.variables != b.variables
+        || !model_a.same_schedule_layout(model_b)
+    {
         return Err(Diagnostic::new(
             DiagnosticKind::Input,
             "scenarios have incompatible scope, variable layout, or action signatures",
@@ -97,7 +154,11 @@ pub(super) fn preflight<'a>(
     let a = selection(&a, baseline, property);
     let b = selection(&b, alternative, property);
     if let Some(bytes) = options.baseline_trace {
-        validate_finite_trace_identity(document, bytes, &a)?;
+        if temporal {
+            validate_temporal_trace_identity(document, bytes, &a, None)?;
+        } else {
+            validate_finite_trace_identity(document, bytes, &a)?;
+        }
     }
     let binding_changes = a
         .bindings
@@ -111,7 +172,20 @@ pub(super) fn preflight<'a>(
             })
         })
         .collect();
-    Ok((elaboration, binding_changes))
+    Ok((elaboration, temporal, binding_changes))
+}
+
+fn schedule_model(selected: &Selection) -> Result<(&core::CheckedTemplate, bool), Diagnostic> {
+    match &selected.plan {
+        SelectedQuery::Behavior {
+            model,
+            query: core::Query::Invariant(_),
+        } => Ok((model, false)),
+        SelectedQuery::Temporal { model, .. } => Ok((model, true)),
+        _ => Err(unsupported(
+            "behavior contrast requires a declared invariant or temporal property",
+        )),
+    }
 }
 
 fn invariant(selected: &Selection) -> Result<(&core::CheckedTemplate, &core::Query), Diagnostic> {
@@ -144,6 +218,9 @@ pub(super) fn assess(
 ) -> Result<(), Diagnostic> {
     let a = elaboration.select(&baseline.selection.scenario, property, Default::default())?;
     let b = elaboration.select(alternative, property, Default::default())?;
+    if let Some(lasso) = &baseline.lasso {
+        return assess_temporal(&a, &b, &baseline.witness, lasso, meter, result);
+    }
     let (model_a, property_a) = invariant(&a)?;
     let (model_b, property_b) = invariant(&b)?;
     let pin_a = fixed(&a);
@@ -195,10 +272,103 @@ pub(super) fn assess(
     result.completed_steps = report.completed;
     result.first_false = report.first_false;
     result.final_alternative_truth = report.final_truth;
-    result.path = match report.outcome {
-        Ok(core::ScheduleOutcome::Completed) => BehaviorPath::Completed,
-        Ok(core::ScheduleOutcome::InitialRejected) => BehaviorPath::InitialRejected,
-        Ok(core::ScheduleOutcome::Blocked { call }) => {
+    result.path = path(
+        report
+            .outcome
+            .map_err(|error| schedule_error(error, meter))?,
+        witness,
+    );
+    Ok(())
+}
+
+fn assess_temporal(
+    a: &Selection,
+    b: &Selection,
+    witness: &Witness,
+    lasso: &crate::Lasso,
+    meter: &core::Meter,
+    result: &mut BehaviorAssessment,
+) -> Result<(), Diagnostic> {
+    let SelectedQuery::Temporal {
+        model,
+        query,
+        response_binders,
+    } = &b.plan
+    else {
+        return Err(bad_trace("projected lasso requires a temporal query"));
+    };
+    let initial = decode(&a.atoms, &a.variables, &witness.initial, meter)?;
+    let grounding = decode(&b.atoms, response_binders, &lasso.grounding, meter)?;
+    let start = core::LassoStart {
+        initial: &initial,
+        trigger: lasso.trigger as usize,
+        loop_start: lasso.loop_start as usize,
+        response: 0,
+        bindings: &grounding,
+    };
+    let schedule = core::LassoSchedule {
+        start,
+        calls: witness.steps.len(),
+    };
+    let report = model.project_pinned_lasso(
+        query,
+        &fixed(b),
+        schedule,
+        |index| {
+            let step = &witness.steps[index];
+            if step.action == crate::STUTTER_ACTION {
+                crate::bindings::charge_decode(meter)?;
+                if !step.arguments.is_empty() {
+                    return Err(bad_trace("stutter cannot have arguments"));
+                }
+                Ok(core::TemporalCall::Stutter)
+            } else {
+                decode_call(b, step, meter).map(core::TemporalCall::Named)
+            }
+        },
+        meter,
+        |index, alternative| {
+            if result.first_difference.is_none() {
+                let baseline;
+                let source = if index == 0 {
+                    &initial
+                } else {
+                    baseline = decode(
+                        &a.atoms,
+                        &a.variables,
+                        &witness.steps[index - 1].destination,
+                        meter,
+                    )?;
+                    &baseline
+                };
+                result.first_difference = difference(a, index, source, alternative);
+            }
+            Ok(())
+        },
+    );
+    let observed = report.observations;
+    result.completed_steps = observed.completed;
+    if let Some(outcome) = observed.path {
+        result.path = path(outcome, witness);
+    }
+    result.temporal = Some(BehaviorLoop {
+        trigger: start.trigger,
+        start: start.loop_start,
+        positions: witness.steps.len() - start.loop_start,
+        closed: observed.loop_closed,
+        grounding: lasso.grounding.clone(),
+        trigger_truth: observed.trigger,
+        first_response: observed.first_response,
+        fairness: observed.fairness,
+    });
+    report.result.map_err(|error| schedule_error(error, meter))
+}
+
+fn path(outcome: core::ScheduleOutcome, witness: &Witness) -> BehaviorPath {
+    match outcome {
+        core::ScheduleOutcome::Completed => BehaviorPath::Completed,
+        core::ScheduleOutcome::InitialRejected => BehaviorPath::InitialRejected,
+        core::ScheduleOutcome::Blocked { call } => {
             let step = &witness.steps[call - 1];
             BehaviorPath::Blocked(BehaviorBlockedCall {
                 call,
@@ -207,18 +377,20 @@ pub(super) fn assess(
                 arguments: step.arguments.clone(),
             })
         }
-        Err(core::ScheduleFailure::Decode(error) | core::ScheduleFailure::Observation(error)) => {
-            return Err(error);
+    }
+}
+
+fn schedule_error(error: core::ScheduleFailure<Diagnostic>, meter: &core::Meter) -> Diagnostic {
+    match error {
+        core::ScheduleFailure::Decode(error) | core::ScheduleFailure::Observation(error) => error,
+        core::ScheduleFailure::Validation(error) => stage_error(error, meter),
+        core::ScheduleFailure::InvalidCall { call } => {
+            super::inconsistent(&format!("invalid call {call}"))
         }
-        Err(core::ScheduleFailure::Validation(error)) => return Err(stage_error(error, meter)),
-        Err(core::ScheduleFailure::InvalidCall { call }) => {
-            return Err(super::inconsistent(&format!("invalid call {call}")));
+        core::ScheduleFailure::UnsupportedRelation { call } => {
+            unsupported(format!("unsupported_relation at call {call}"))
         }
-        Err(core::ScheduleFailure::UnsupportedRelation { call }) => {
-            return Err(unsupported(format!("unsupported_relation at call {call}")));
-        }
-    };
-    Ok(())
+    }
 }
 
 fn stage_error(error: core::ReplayError, meter: &core::Meter) -> Diagnostic {

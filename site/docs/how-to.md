@@ -163,6 +163,13 @@ also gets its own exhaustive check. Reports show the first changed state,
 the first difference in invariant truth, and any violation reached before
 the path stopped. Use `--baseline-trace` to select a saved invariant failure.
 
+For a temporal property, behavior mode follows the prefix and one loop
+traversal. It reports whether the projected loop closes, whether the
+recorded trigger holds, and the first observed response. If the loop closes,
+the checker evaluates the alternative's fairness rules on the new state
+pairs. In Museum Directory, the snapshot-position policy enables
+`applyTail()` at a point where the original policy could continue stuttering.
+
 ### Try one fairness relaxation at a time
 
 With a labeled temporal scenario, run the baseline and try each assumption

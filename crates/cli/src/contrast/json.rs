@@ -3,7 +3,7 @@ use std::io::Write;
 use model_workbench::{
     BehaviorAssessment, BehaviorPath, ContrastAssessment, ContrastMode, ContrastOrigin,
     ContrastReport, ContrastSide, ContrastStage, ContrastStatus, DEFAULT_WORK_LIMIT, Diagnostic,
-    DiagnosticKind, FairnessAssumptions, FairnessKind, Instance, Outcome,
+    DiagnosticKind, FairnessAssumptions, FairnessKind, Instance, LassoAssessment, Outcome,
 };
 use serde_json::{Value, json};
 
@@ -64,16 +64,21 @@ pub(super) fn write(
 }
 
 fn input_changes(report: &ContrastReport) -> Option<Value> {
+    let fairness = report
+        .fairness_changes
+        .as_ref()
+        .map(|changes| json!({ "added": changes.added, "removed": changes.removed }));
     if report.mode == ContrastMode::Behavior {
         return Some(json!({
             "transition_system": if report.binding_changes.is_empty() { "identical" } else { "may_differ" },
             "bindings": report.binding_changes,
+            "fairness": fairness,
         }));
     }
-    report.fairness_changes.as_ref().map(|changes| {
+    fairness.map(|fairness| {
         json!({
             "transition_system": "identical",
-            "fairness": { "added": changes.added, "removed": changes.removed },
+            "fairness": fairness,
         })
     })
 }
@@ -115,11 +120,7 @@ fn stages(report: &ContrastReport) -> Vec<Value> {
             AlternativeCheck => checked_status(&report.alternative),
             BaselineReplay => replay_status(report, &report.baseline, stage),
             AlternativeReplay => replay_status(report, &report.alternative, stage),
-            BaselineAssumptions | AlternativeAssumptions
-                if report.mode == ContrastMode::Behavior =>
-            {
-                "not_applicable"
-            }
+            BaselineAssumptions | AlternativeAssumptions if !report.temporal => "not_applicable",
             BaselineAssumptions if report.baseline.assumptions.is_some() => "complete",
             AlternativeAssumptions if report.alternative.assumptions.is_some() => "complete",
             Assessment
@@ -132,7 +133,7 @@ fn stages(report: &ContrastReport) -> Vec<Value> {
             }
             Assessment
                 if matches!(&report.assessment, Some(ContrastAssessment::Behavior(assessment))
-                    if matches!(assessment.path, BehaviorPath::Unfinished)) =>
+                    if assessment.disposition().is_none()) =>
             {
                 incomplete(&report.status)
             }
@@ -253,6 +254,28 @@ fn assessment(report: &ContrastReport) -> Value {
         .expect("assessed trace")
         .replay();
     let lasso = replay.lasso.as_ref().expect("assessed lasso");
+    json!({
+        "status": "complete",
+        "disposition": if assessment.rules.iter().any(|row| row.rejects) { "excluded_by_fairness" } else { "survives" },
+        "path": {
+            "status": "completed",
+            "completed_steps": replay.witness.steps.len(),
+            "first_different_state": null,
+            "blocked_step": null,
+        },
+        "property": {
+            "grounding": lasso.grounding,
+            "trigger": lasso.trigger,
+            "trigger_truth": true,
+            "first_response": null,
+        },
+        "loop": {"trigger": lasso.trigger, "start": assessment.loop_start,
+                 "positions": assessment.loop_positions, "closed": true},
+        "fairness": fairness_report(report, assessment),
+    })
+}
+
+fn fairness_report(report: &ContrastReport, assessment: &LassoAssessment) -> Value {
     let evidence = report
         .rule_evidence
         .as_ref()
@@ -296,29 +319,11 @@ fn assessment(report: &ContrastReport) -> Value {
         }));
     }
     json!({
-        "status": "complete",
-        "disposition": if rejected.is_empty() { "survives" } else { "excluded_by_fairness" },
-        "path": {
-            "status": "completed",
-            "completed_steps": replay.witness.steps.len(),
-            "first_different_state": null,
-            "blocked_step": null,
-        },
-        "property": {
-            "grounding": lasso.grounding,
-            "trigger": lasso.trigger,
-            "trigger_truth": true,
-            "first_response": null,
-        },
-        "loop": {"trigger": lasso.trigger, "start": assessment.loop_start,
-                 "positions": assessment.loop_positions, "closed": true},
-        "fairness": {
-            "raw_rules": assessment.rules.len(),
-            "distinct_rules": evidence.len(),
-            "rejected_count": rejected.len(),
-            "sampled_rejected_count": sampled_rejected_count,
-            "rejected": rejected,
-        },
+        "raw_rules": assessment.rules.len(),
+        "distinct_rules": evidence.len(),
+        "rejected_count": rejected.len(),
+        "sampled_rejected_count": sampled_rejected_count,
+        "rejected": rejected,
     })
 }
 
@@ -328,6 +333,22 @@ fn behavior(report: &ContrastReport, assessment: &BehaviorAssessment) -> Value {
     let blocked = match &assessment.path {
         BehaviorPath::Blocked(call) => Some(call),
         _ => None,
+    };
+    let temporal = assessment.temporal.as_ref();
+    let property = if let Some(loop_) = temporal {
+        json!({
+            "grounding": loop_.grounding,
+            "trigger": loop_.trigger,
+            "trigger_truth": loop_.trigger_truth,
+            "first_response": loop_.first_response,
+        })
+    } else {
+        json!({
+            "first_false_state": assessment.first_false,
+            "first_truth_difference": assessment.first_truth_difference,
+            "final_baseline_truth": assessment.final_baseline_truth,
+            "final_alternative_truth": assessment.final_alternative_truth,
+        })
     };
     json!({
         "status": if disposition.is_some() { "complete" } else { incomplete(&report.status) },
@@ -339,11 +360,11 @@ fn behavior(report: &ContrastReport, assessment: &BehaviorAssessment) -> Value {
             "first_difference": differences,
             "blocked_step": blocked,
         },
-        "property": {
-            "first_false_state": assessment.first_false,
-            "first_truth_difference": assessment.first_truth_difference,
-            "final_baseline_truth": assessment.final_baseline_truth,
-            "final_alternative_truth": assessment.final_alternative_truth,
-        },
+        "property": property,
+        "loop": temporal.map(|loop_| json!({
+            "trigger": loop_.trigger, "start": loop_.start,
+            "positions": loop_.positions, "closed": loop_.closed,
+        })),
+        "fairness": temporal.and_then(|loop_| loop_.fairness.as_ref()).map(|assessment| fairness_report(report, assessment)),
     })
 }

@@ -172,7 +172,7 @@ fn invalid_requests_cannot_start_comparison() {
         &["--baseline", "Weak"][..],
         &["--alternative", "Strong"],
         &["--property", "NoStarvation"],
-        &["--mode", "behavior"],
+        &["--mode", "unknown"],
         &["--mode", "fairness", "--mode", "fairness"],
         &["--work-limit", "-1"],
     ] {
