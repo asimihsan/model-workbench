@@ -12,7 +12,7 @@ use crate::elaborate::{SelectedQuery, elaborate_with_storage};
 use crate::{DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Outcome};
 
 use self::circuit::{Circuit, Limits};
-use self::domain::{Choice, input, unsupported};
+use self::domain::{CandidateBudget, Choice, input, unsupported};
 use self::lower::Lowerer;
 
 /// A clause formula whose base constraints represent admissible configurations.
@@ -117,10 +117,11 @@ pub fn compile(
         clause_width: 256,
     })?;
     let (declarations, facts) = model.structural_inputs();
+    let mut candidate_budget = CandidateBudget::new(TUPLE_LIMIT, 262_144);
     let constants = declarations
-        .map(|(sort, fixed)| input(sort, fixed, &mut circuit, TUPLE_LIMIT).map(Rc::new))
+        .map(|(sort, fixed)| input(sort, fixed, &mut circuit, &mut candidate_budget).map(Rc::new))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut lowerer = Lowerer::new(circuit, constants.clone(), TUPLE_LIMIT, 262_144);
+    let mut lowerer = Lowerer::new(circuit, constants.clone(), candidate_budget, 262_144);
     for fact in facts {
         let required = lowerer.predicate(fact)?;
         lowerer.circuit.assert(required)?;

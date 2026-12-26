@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, rc::Rc};
 
 use model_workbench_core::{Sort, Value};
 
@@ -11,7 +11,7 @@ pub(super) enum Choice {
     Fixed(Value),
     Boolean(Literal),
     Set(BTreeMap<Value, Literal>),
-    Map(BTreeMap<Value, Choice>),
+    Map(BTreeMap<Value, Rc<Choice>>),
     /// Exactly one branch is true for each admitted assignment.
     OneOf(Vec<(Value, Literal)>),
 }
@@ -80,9 +80,10 @@ pub(super) fn input(
     sort: &Sort,
     fixed: Option<&Value>,
     circuit: &mut Circuit,
-    width_limit: usize,
+    budget: &mut CandidateBudget,
 ) -> Result<Choice, Diagnostic> {
     if let Some(value) = fixed {
+        budget.reserve(value.logical_nodes().map_err(|_| node_limit())?)?;
         return Ok(Choice::Fixed(value.clone()));
     }
     if sort.maximum_value_nodes().is_none() {
@@ -90,30 +91,30 @@ pub(super) fn input(
     }
     match sort {
         Sort::Bool => Ok(Choice::Boolean(circuit.variable()?)),
-        Sort::Atom { .. } => select(candidates(sort, width_limit)?, circuit),
+        Sort::Atom { .. } => select(budget.values(sort, 1)?, circuit),
         Sort::Set(item) => {
             let mut choices = BTreeMap::new();
-            for value in candidates(item, width_limit)? {
+            for value in budget.values(item, 1)? {
                 choices.insert(value, circuit.variable()?);
             }
             Ok(Choice::Set(choices))
         }
         Sort::Map(key, value) => {
-            let keys = candidates(key, width_limit)?;
+            let keys = budget.values(key, 1)?;
             if keys.is_empty() {
                 return Ok(Choice::Map(BTreeMap::new()));
             }
             if matches!(value.as_ref(), Sort::Bool) {
                 let entries = keys
                     .into_iter()
-                    .map(|key| Ok((key, Choice::Boolean(circuit.variable()?))))
+                    .map(|key| Ok((key, Rc::new(Choice::Boolean(circuit.variable()?)))))
                     .collect::<Result<_, Diagnostic>>()?;
                 return Ok(Choice::Map(entries));
             }
-            let values = candidates(value, width_limit)?;
+            let values = budget.values(value, keys.len() + 1)?;
             let mut entries = BTreeMap::new();
             for key in keys {
-                entries.insert(key, select(values.clone(), circuit)?);
+                entries.insert(key, Rc::new(select(values.clone(), circuit)?));
             }
             Ok(Choice::Map(entries))
         }
@@ -144,11 +145,49 @@ fn select(values: Vec<Value>, circuit: &mut Circuit) -> Result<Choice, Diagnosti
     Ok(Choice::OneOf(branches))
 }
 
-pub(super) fn candidates(sort: &Sort, limit: usize) -> Result<Vec<Value>, Diagnostic> {
-    let width = column_width(sort, limit)?;
-    (0..width)
-        .map(|index| column_value(sort, index, limit))
-        .collect()
+pub(super) struct CandidateBudget {
+    tuple_limit: usize,
+    remaining_nodes: usize,
+}
+
+impl CandidateBudget {
+    pub(super) fn new(tuple_limit: usize, remaining_nodes: usize) -> Self {
+        Self {
+            tuple_limit,
+            remaining_nodes,
+        }
+    }
+
+    fn reserve(&mut self, count: usize) -> Result<(), Diagnostic> {
+        self.remaining_nodes = self
+            .remaining_nodes
+            .checked_sub(count)
+            .ok_or_else(candidate_limit)?;
+        Ok(())
+    }
+
+    pub(super) fn values(&mut self, sort: &Sort, copies: usize) -> Result<Vec<Value>, Diagnostic> {
+        let width = column_width(sort, self.tuple_limit)?;
+        if width == 0 {
+            return Ok(Vec::new());
+        }
+        let nodes = sort.maximum_value_nodes().ok_or_else(node_limit)?;
+        let count = width
+            .checked_mul(nodes)
+            .and_then(|count| count.checked_mul(copies))
+            .ok_or_else(candidate_limit)?;
+        self.reserve(count)?;
+        (0..width)
+            .map(|index| column_value(sort, index, self.tuple_limit))
+            .collect()
+    }
+}
+
+fn candidate_limit() -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticKind::Cutoff,
+        "finite Boolean lowering exceeds its candidate node budget",
+    )
 }
 
 fn column_width(sort: &Sort, limit: usize) -> Result<usize, Diagnostic> {
@@ -213,4 +252,26 @@ fn width_limit() -> Diagnostic {
 
 pub(super) fn unsupported(message: &str) -> Diagnostic {
     Diagnostic::new(DiagnosticKind::Unsupported, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn candidate_budget_counts_nodes_and_copies_across_calls() {
+        let pair = Sort::Record(vec![Sort::Bool, Sort::Bool]);
+        let mut budget = CandidateBudget::new(4, 25);
+        assert_eq!(budget.values(&pair, 2).unwrap().len(), 4);
+        assert_eq!(
+            budget.values(&Sort::Bool, 1).unwrap_err().kind,
+            DiagnosticKind::Cutoff
+        );
+        let singleton = Sort::Record(vec![]);
+        assert_eq!(budget.values(&singleton, 1).unwrap().len(), 1);
+        assert_eq!(
+            budget.values(&singleton, 1).unwrap_err().kind,
+            DiagnosticKind::Cutoff
+        );
+    }
 }

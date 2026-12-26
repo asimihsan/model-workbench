@@ -9,7 +9,7 @@ use crate::{Diagnostic, DiagnosticKind};
 
 use super::{
     circuit::{Circuit, Literal},
-    domain::{Choice, add_nodes, candidates, node_limit, unsupported},
+    domain::{CandidateBudget, Choice, add_nodes, node_limit, unsupported},
 };
 
 #[derive(Clone)]
@@ -37,7 +37,7 @@ pub(super) struct Lowerer {
     pub(super) circuit: Circuit,
     constants: Vec<Rc<Choice>>,
     bindings: Vec<Term>,
-    tuple_limit: usize,
+    candidate_budget: CandidateBudget,
     remaining: u64,
 }
 
@@ -45,14 +45,14 @@ impl Lowerer {
     pub(super) fn new(
         circuit: Circuit,
         constants: Vec<Rc<Choice>>,
-        tuple_limit: usize,
+        candidate_budget: CandidateBudget,
         work: u64,
     ) -> Self {
         Self {
             circuit,
             constants,
             bindings: Vec::new(),
-            tuple_limit,
+            candidate_budget,
             remaining: work,
         }
     }
@@ -115,7 +115,7 @@ impl Lowerer {
                 Term::Bool(self.circuit.either(vec![left, right])?)
             }
             All(sort, body) | Any(sort, body) => {
-                let values = candidates(sort, self.tuple_limit)?;
+                let values = self.candidate_budget.values(sort, 1)?;
                 let mut branches = Vec::with_capacity(values.len());
                 for value in values {
                     self.bindings.push(Term::Known(value));
@@ -329,7 +329,7 @@ fn lookup(map: &Term, key: &Value) -> Result<Term, Diagnostic> {
         return entries
             .get(key)
             .cloned()
-            .map(|value| Term::Input(Rc::new(value)))
+            .map(Term::Input)
             .ok_or_else(|| unsupported("total map key is outside its domain"));
     }
     if let Some(fixed) = known(map)
