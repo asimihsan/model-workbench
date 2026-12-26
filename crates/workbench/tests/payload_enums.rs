@@ -930,3 +930,58 @@ fn full_domain_variant_tests_evaluate_the_operand() {
         );
     }
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 32, ..ProptestConfig::default() })]
+
+    #[test]
+    fn singleton_literals_and_partial_operands_have_strict_lowering(
+        capacity in 1usize..=2,
+        size in 0usize..=2,
+        append in any::<bool>(),
+        lazy in any::<bool>(),
+        constructor in any::<bool>(),
+    ) {
+        let size = size.min(capacity);
+        let queue = vec!["Only"; size].join(", ");
+        let operand = if append { "head(append(q, Only))" } else { "head(q)" };
+        let expression = if constructor {
+            format!("Wrap({operand}) == Wrap(Only)")
+        } else {
+            format!("match {operand} {{ Only => true }}")
+        };
+        let expected = if lazy {
+            None
+        } else if append && size == capacity {
+            Some("SequenceFull")
+        } else if !append && size == 0 {
+            Some("EmptyHead")
+        } else {
+            None
+        };
+        for expression in [expression, format!("{operand} == Only")] {
+            let predicate = if lazy {
+                format!("if true then true else ({expression})")
+            } else {
+                expression
+            };
+            let source = model(&format!(
+                "enum Unit {{ Only }}
+                 enum Wrapped {{ Wrap(Unit) }}
+                 var q: Seq<Unit, {capacity}>
+                 init {{ q == [{queue}] }}
+                 invariant Q = {predicate}
+                 scenario S {{}}
+                 check Q in S"
+            ));
+            let checked = check(&prepare(&source).unwrap(), "S", "Q", None);
+            if let Some(expected) = expected {
+                let diagnostic = checked.expect_err(&source);
+                prop_assert_eq!(diagnostic.kind, DiagnosticKind::Evaluation);
+                prop_assert!(diagnostic.message.contains(expected), "{}", diagnostic);
+            } else {
+                prop_assert_eq!(checked.unwrap().outcome, model_workbench::Outcome::Holds);
+            }
+        }
+    }
+}

@@ -159,6 +159,14 @@ impl Lowerer<'_, '_> {
         if cases.len() <= LINEAR_CASES {
             // A few cases are cheaper as equality tests than as set membership.
             let (_, last) = cases.pop().expect("at least one case");
+            if cases.is_empty() && Self::literal_digit(value).is_none() {
+                // Both arguments evaluate in the enclosing frame. The call
+                // then returns only the second argument.
+                return core::Expr::Call(
+                    vec![value.clone(), last],
+                    Box::new(core::Expr::Read(core::Read::Binding(1))),
+                );
+            }
             return cases
                 .into_iter()
                 .rev()
