@@ -633,3 +633,71 @@ fn guard_diagnostics_explain_only_validated_disabling_edges() {
         crate::replay(&document, &invalid, None).unwrap_err(),
     );
 }
+
+#[test]
+fn supplied_baseline_separates_envelope_identity_and_semantic_replay() {
+    use crate::{
+        ContrastOptions, ContrastStage, ContrastStatus, assess_fairness_contrast_with_options,
+    };
+
+    let source = LOCK.replace(
+        "check NoStarvation in Weak",
+        "temporal OtherProgress = always(true implies eventually(false))\n  check OtherProgress in Weak\n  check NoStarvation in Weak",
+    );
+    assert_ne!(source, LOCK);
+    let document = prepare(&source).unwrap();
+    let trace_for =
+        |property| encode_trace(&check(&document, "Weak", property, None).unwrap()).unwrap();
+    let bytes = trace_for("NoStarvation");
+    let malformed = rewrite_temporal(&bytes, |payload| {
+        payload["lasso"]["loop_start"] = u32::MAX.into();
+    });
+    let bad_checksum = {
+        let mut envelope: Json = serde_json::from_slice(&bytes).unwrap();
+        envelope["sha256"] = "0".repeat(64).into();
+        serde_json::to_vec(&envelope).unwrap()
+    };
+    let contrast = |bytes: &[u8], work_limit| {
+        assess_fairness_contrast_with_options(
+            &document,
+            "NoStarvation",
+            "Weak",
+            "Strong",
+            &ContrastOptions {
+                baseline_trace: Some(bytes),
+                work_limit,
+                ..Default::default()
+            },
+        )
+    };
+    for invalid in [
+        malformed,
+        bad_checksum,
+        trace_for("BothWaiting"),
+        trace_for("OtherProgress"),
+        vec![b' '; TRACE_BYTE_LIMIT + 1],
+    ] {
+        assert_eq!(
+            contrast(&invalid, Some(0)).unwrap_err().kind,
+            DiagnosticKind::InvalidReplay
+        );
+    }
+
+    let impossible = rewrite_temporal(&bytes, |payload| {
+        payload["witness"]["steps"][0]["action"] = "missingAction".into();
+    });
+    assert_eq!(
+        contrast(&impossible, Some(0)).unwrap().status,
+        ContrastStatus::Cutoff(None)
+    );
+    let report = contrast(&impossible, None).unwrap();
+    assert!(matches!(
+        report.status, ContrastStatus::Error(error) if error.kind == DiagnosticKind::InvalidReplay
+    ));
+    assert_eq!(report.stages.len(), 1);
+    assert_eq!(report.stages[0].stage, ContrastStage::BaselineReplay);
+    assert!(report.baseline.trace.is_none());
+    assert!(report.baseline.assumptions.is_none());
+    assert!(report.assessment.is_none());
+    assert!(report.alternative.check.is_none());
+}

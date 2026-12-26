@@ -57,6 +57,10 @@ fn read_payload(document: &Document, bytes: &[u8]) -> Result<TemporalTrace, Diag
     if payload.source_sha256 != document.source_sha256 {
         return Err(bad_trace("trace source digest does not match this model"));
     }
+    Ok(payload)
+}
+
+fn validate_lasso_indices(payload: &TemporalTrace) -> Result<(), Diagnostic> {
     let trigger = payload.lasso.trigger as usize;
     let loop_start = payload.lasso.loop_start as usize;
     if trigger > loop_start || loop_start >= payload.witness.steps.len() {
@@ -64,7 +68,7 @@ fn read_payload(document: &Document, bytes: &[u8]) -> Result<TemporalTrace, Diag
             "lasso requires a trigger in the prefix and a nonempty loop",
         ));
     }
-    Ok(payload)
+    Ok(())
 }
 
 pub(crate) fn validate_temporal_trace_identity(
@@ -84,7 +88,7 @@ pub(crate) fn validate_temporal_trace_identity(
             "baseline trace does not match the selected query and instance",
         ));
     }
-    Ok(())
+    validate_lasso_indices(&payload)
 }
 
 pub(super) fn replay<const EXPLAIN: bool>(
@@ -119,6 +123,7 @@ pub(super) fn replay<const EXPLAIN: bool>(
     let SelectedQuery::Temporal { model, query, .. } = &selected.plan else {
         return Err(bad_trace("v2 trace requires a temporal query"));
     };
+    validate_lasso_indices(&payload)?;
     let meter = core::Meter::new(Some(limit));
     let decoded = DecodedLasso::read(
         &selected,

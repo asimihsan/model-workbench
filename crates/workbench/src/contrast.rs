@@ -146,22 +146,24 @@ pub fn assess_fairness_contrast_with_options(
         options.instance,
         &CheckOptions::default(),
     )?;
-    let selected = elaboration.select(baseline, property, Default::default())?;
-    if let Some(instance) = options.instance {
-        // Scope, names and fixed values were checked for each side above.
-        // Sort declarations are shared by both scenarios in this document.
-        let SelectedQuery::Temporal { model, .. } = &selected.plan else {
-            unreachable!("preflight selects temporal queries")
-        };
-        let meter = core::Meter::new(None);
-        let constants = decode_constants(&selected, &instance.bindings, &meter)?;
-        model
-            .validate_pinned_constants(&constants, &meter)
-            .map_err(invalid)?;
-    }
-    let selection = crate::report::selection(&selected, baseline, property);
-    if let Some(bytes) = options.baseline_trace {
-        validate_temporal_trace_identity(document, bytes, &selection, options.instance)?;
+    if options.instance.is_some() || options.baseline_trace.is_some() {
+        let selected = elaboration.select(baseline, property, Default::default())?;
+        if let Some(instance) = options.instance {
+            // Scope, names and fixed values were checked for each side above.
+            // Sort declarations are shared by both scenarios in this document.
+            let SelectedQuery::Temporal { model, .. } = &selected.plan else {
+                unreachable!("preflight selects temporal queries")
+            };
+            let meter = core::Meter::new(None);
+            let constants = decode_constants(&selected, &instance.bindings, &meter)?;
+            model
+                .validate_pinned_constants(&constants, &meter)
+                .map_err(invalid)?;
+        }
+        if let Some(bytes) = options.baseline_trace {
+            let selection = crate::report::selection(&selected, baseline, property);
+            validate_temporal_trace_identity(document, bytes, &selection, options.instance)?;
+        }
     }
     let side = |scenario: &str| ContrastSide {
         scenario: scenario.to_owned(),

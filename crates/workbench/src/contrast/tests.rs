@@ -70,29 +70,46 @@ fn the_same_verified_warmup_loop_is_excluded_by_both_alternatives() {
         loop_start: 1,
     });
     let bytes = encode_trace(&baseline).unwrap();
-    let original = crate::replay(&document, &bytes, None).unwrap();
-    let verified = verify_identity(&baseline, bytes, original).unwrap();
-    let elaboration = Elaboration::read(document.tree.root()).unwrap();
     for (scenario, expected) in [
         ("SensitivityGround1", Outcome::Violation),
         ("SensitivityGround9", Outcome::Holds),
     ] {
-        let selected = elaboration
-            .select(scenario, property, Default::default())
-            .unwrap();
-        let meter = core::Meter::new(Some(DEFAULT_WORK_LIMIT));
-        let assessment = assess_replayed_lasso(&selected, verified.replay(), &meter).unwrap();
-        let blocked: Vec<_> = assessment.rules.iter().filter(|row| row.rejects).collect();
-        assert_eq!(blocked.len(), 1);
-        let row = blocked[0];
-        assert_eq!(selected.actions[row.action].name, "finishWarmup");
+        let report = assess_fairness_contrast_with_options(
+            &document,
+            property,
+            "SensitivityGround0",
+            scenario,
+            &ContrastOptions {
+                baseline_trace: Some(&bytes),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(report.status, ContrastStatus::Complete);
+        assert!(report.baseline.check.is_none());
+        let verified = report.baseline.trace.unwrap();
+        assert_eq!(verified.bytes(), bytes);
+        let Some(ContrastAssessment::Lasso(assessment)) = report.assessment else {
+            panic!("expected a lasso assessment");
+        };
+        let evidence = report.rule_evidence.unwrap();
+        let mut blocked = evidence
+            .iter()
+            .filter(|entry| assessment.rules[entry.first_raw].rejects);
+        let entry = blocked.next().unwrap();
+        assert!(blocked.next().is_none());
+        let row = &assessment.rules[entry.first_raw];
+        let assumptions = report.alternative.assumptions.unwrap();
+        assert_eq!(
+            assumptions.obligations[entry.obligation].action,
+            "finishWarmup"
+        );
         assert_eq!((row.enabled_count, row.satisfied_count), (1, 0));
-        let check = check(&document, scenario, property, None).unwrap();
+        let check = report.alternative.check.unwrap().result.unwrap();
         assert_eq!(check.outcome, expected);
         if expected == Outcome::Violation {
-            let bytes = encode_trace(&check).unwrap();
-            let other = crate::replay(&document, &bytes, None).unwrap();
-            assert_ne!(other.witness, verified.replay().witness);
+            let other = report.alternative.trace.unwrap();
+            assert_ne!(other.replay().witness, verified.replay().witness);
         }
     }
 }
