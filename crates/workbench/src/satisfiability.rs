@@ -9,8 +9,8 @@ pub use proof::{STRUCTURAL_PROOF_BYTE_LIMIT, StructuralProof, StructuralProofPha
 mod owned;
 #[cfg(feature = "owned-structural-solver")]
 pub use owned::{
-    OwnedCheckEvidence, OwnedLearningMode, OwnedStructuralAnswer, StructuralPhaseWork, check_owned,
-    solve_owned, solve_owned_with_mode,
+    CheckedStructuralProof, OwnedCheckEvidence, OwnedLearningMode, OwnedStructuralAnswer,
+    StructuralPhaseWork, check_owned, solve_owned, solve_owned_with_mode,
 };
 
 use std::rc::Rc;

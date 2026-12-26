@@ -49,15 +49,86 @@ struct Payload<'a> {
     property: String,
     formula_sha256: String,
     phase: StructuralProofPhase,
+    #[serde(
+        default,
+        deserialize_with = "decode::present_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    run: Option<ProofRun>,
     #[serde(deserialize_with = "decode::clauses")]
     clauses: decode::DecodedClauses<'a>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ProofRun {
+    pub(super) solver_source: String,
+    pub(super) search_work_limit: String,
+    pub(super) search_work_used: String,
+    pub(super) checker_work_limit: String,
+    pub(super) checker_work_used: String,
+}
+
+pub(super) fn solver_source() -> Result<&'static str, Diagnostic> {
+    const LOCK: &str = include_str!("../../../../Cargo.lock");
+    const PACKAGE: &str = "name = \"constraint-solver-conflict-graph-backend\"";
+    LOCK.split("[[package]]")
+        .find(|entry| entry.lines().any(|line| line == PACKAGE))
+        .and_then(|entry| {
+            entry
+                .lines()
+                .find_map(|line| line.strip_prefix("source = \"")?.strip_suffix('"'))
+        })
+        .ok_or_else(|| {
+            Diagnostic::new(
+                DiagnosticKind::Evaluation,
+                "missing locked proof solver source",
+            )
+        })
+}
+
+impl ProofRun {
+    fn validate(&self) -> Result<(), Diagnostic> {
+        if self.solver_source != solver_source()? {
+            return Err(bad(
+                "structural proof solver source does not match the locked checker",
+            ));
+        }
+        for (limit, used) in [
+            (&self.search_work_limit, &self.search_work_used),
+            (&self.checker_work_limit, &self.checker_work_used),
+        ] {
+            let parse = |value: &String| {
+                value
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|parsed| parsed.to_string() == *value)
+            };
+            if !matches!((parse(limit), parse(used)), (Some(limit), Some(used)) if used > 0 && used <= limit)
+            {
+                return Err(bad("invalid structural proof run work receipt"));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl StructuralFormula {
     /// Bind an unchecked proof transcript to this exact compiled selection.
     /// Successful encoding does not establish unsatisfiability.
     pub fn encode_proof(&self, proof: &StructuralProof) -> Result<Vec<u8>, Diagnostic> {
+        self.encode_proof_with_run(proof, None)
+    }
+
+    pub(super) fn encode_proof_with_run(
+        &self,
+        proof: &StructuralProof,
+        run: Option<ProofRun>,
+    ) -> Result<Vec<u8>, Diagnostic> {
         check_shape(proof.clauses.as_slice())?;
+        if let Some(run) = &run {
+            run.validate()?;
+        }
         let payload = Payload {
             checker: CHECKER.to_owned(),
             source_sha256: self.source_sha256.clone(),
@@ -65,6 +136,7 @@ impl StructuralFormula {
             property: self.property.clone(),
             formula_sha256: self.formula_digest(proof.phase),
             phase: proof.phase,
+            run,
             clauses: Some((&proof.clauses[..]).into()),
         };
         let sha256 = lower_hex(&Sha256::digest(bounded_json(&payload)?));
@@ -81,6 +153,15 @@ impl StructuralFormula {
         bytes: &[u8],
         phase: StructuralProofPhase,
     ) -> Result<StructuralProof, Diagnostic> {
+        self.decode_proof_with_work(bytes, phase)
+            .map(|(proof, _)| proof)
+    }
+
+    pub(super) fn decode_proof_with_work(
+        &self,
+        bytes: &[u8],
+        phase: StructuralProofPhase,
+    ) -> Result<(StructuralProof, Option<u64>), Diagnostic> {
         if bytes.len() > STRUCTURAL_PROOF_BYTE_LIMIT {
             return Err(too_large());
         }
@@ -102,15 +183,27 @@ impl StructuralFormula {
                 "structural proof does not match the source, selection, formula or phase",
             ));
         }
+        if let Some(run) = &payload.run {
+            run.validate()?;
+        }
         let clauses = payload.clauses.as_deref().ok_or_else(too_large)?;
         if envelope.sha256 != lower_hex(&Sha256::digest(bounded_json(payload)?)) {
             return Err(bad("structural proof payload digest does not match"));
         }
         check_shape(clauses)?;
-        Ok(StructuralProof {
-            phase,
-            clauses: envelope.payload.clauses.ok_or_else(too_large)?.into_owned(),
-        })
+        let work = payload
+            .run
+            .as_ref()
+            .map(|run| run.checker_work_used.parse::<u64>())
+            .transpose()
+            .map_err(|_| bad("invalid structural proof checker work"))?;
+        Ok((
+            StructuralProof {
+                phase,
+                clauses: envelope.payload.clauses.ok_or_else(too_large)?.into_owned(),
+            },
+            work,
+        ))
     }
 
     fn formula_digest(&self, phase: StructuralProofPhase) -> String {
@@ -190,4 +283,37 @@ fn too_large() -> Diagnostic {
         DiagnosticKind::Cutoff,
         "structural proof exceeds its transport limits",
     )
+}
+
+#[cfg(all(test, feature = "owned-structural-solver"))]
+mod tests {
+    use std::num::NonZeroU64;
+
+    use super::*;
+
+    #[test]
+    fn replay_rejects_a_rechecksummed_incorrect_work_receipt() {
+        let document = crate::prepare(
+            "model Publishing {
+                const allowed: Bool fact Legal = allowed
+                invariant Valid = allowed scenario S {} check Valid in S
+            }",
+        )
+        .unwrap();
+        let formula = crate::satisfiability::compile(&document, "S", "Valid").unwrap();
+        let phase = StructuralProofPhase::Target;
+        let checked = formula
+            .certify_phase(phase, NonZeroU64::new(10_000).unwrap(), 10_000)
+            .unwrap()
+            .unwrap();
+        let mut envelope: Envelope<'_> = serde_json::from_slice(&checked.artifact).unwrap();
+        envelope.payload.run.as_mut().unwrap().checker_work_used =
+            (checked.checker.used + 1).to_string();
+        envelope.sha256 = lower_hex(&Sha256::digest(bounded_json(&envelope.payload).unwrap()));
+        let forged = bounded_json(&envelope).unwrap();
+        assert!(formula.decode_proof(&forged, phase).is_ok());
+        let replay = formula.replay_proof(&forged, phase, 10_000).unwrap_err();
+        assert_eq!(replay.kind, DiagnosticKind::InvalidReplay);
+        assert!(replay.message.contains("recorded checker work"));
+    }
 }

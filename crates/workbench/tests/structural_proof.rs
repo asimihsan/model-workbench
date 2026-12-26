@@ -57,6 +57,13 @@ fn transport_rejects_tampered_payloads_and_missing_contradiction() {
     };
     let bytes = formula.encode_proof(&proof).unwrap();
     let mut envelope: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    envelope["payload"]["run"] = serde_json::Value::Null;
+    assert!(
+        formula
+            .decode_proof(&serde_json::to_vec(&envelope).unwrap(), proof.phase)
+            .is_err()
+    );
+    envelope["payload"].as_object_mut().unwrap().remove("run");
     envelope["payload"]["clauses"][0][0] = serde_json::json!(-2);
     let edited = serde_json::to_vec(&envelope).unwrap();
     let error = formula.decode_proof(&edited, proof.phase).unwrap_err();
@@ -137,5 +144,141 @@ fn proof_decoder_classifies_structural_limits_as_cutoffs() {
     assert_eq!(
         formula.decode_proof(&bytes, proof.phase).unwrap_err().kind,
         DiagnosticKind::Input
+    );
+}
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn exact_proof_replay_distinguishes_target_unsat_from_admissibility() {
+    use std::num::NonZeroU64;
+
+    let document = prepare(SOURCE).unwrap();
+    let formula = compile(&document, "S", "Valid").unwrap();
+    let limit = NonZeroU64::new(10_000).unwrap();
+    let checked = formula
+        .certify_phase(StructuralProofPhase::Target, limit, 10_000)
+        .unwrap()
+        .unwrap();
+    assert!(checked.search.used > 0);
+    assert!(checked.checker.used > 0);
+    let mut envelope: serde_json::Value = serde_json::from_slice(&checked.artifact).unwrap();
+    let run = &envelope["payload"]["run"];
+    assert!(
+        run["solver_source"]
+            .as_str()
+            .unwrap()
+            .contains("constraint-solver.git?rev=")
+    );
+    assert_eq!(run["search_work_limit"], "10000");
+    assert_eq!(run["search_work_used"], checked.search.used.to_string());
+    assert_eq!(run["checker_work_used"], checked.checker.used.to_string());
+    let original_run = run.clone();
+    envelope["payload"]["run"] = serde_json::json!([
+        run["solver_source"],
+        run["search_work_limit"],
+        run["search_work_used"],
+        run["checker_work_limit"],
+        run["checker_work_used"]
+    ]);
+    assert!(
+        formula
+            .decode_proof(
+                &serde_json::to_vec(&envelope).unwrap(),
+                StructuralProofPhase::Target
+            )
+            .is_err()
+    );
+    envelope["payload"]["run"] = original_run;
+    envelope["payload"]["run"]["solver_source"] = serde_json::json!("other-solver");
+    let modified = serde_json::to_vec(&envelope).unwrap();
+    let error = formula
+        .replay_proof(&modified, StructuralProofPhase::Target, 10_000)
+        .unwrap_err();
+    assert_eq!(error.kind, DiagnosticKind::Input);
+    assert!(error.message.contains("solver source"));
+    assert!(
+        formula
+            .certify_phase(StructuralProofPhase::Facts, limit, 10_000)
+            .unwrap()
+            .is_none()
+    );
+    let complete = formula
+        .replay_proof(
+            &checked.artifact,
+            StructuralProofPhase::Target,
+            checked.checker.used,
+        )
+        .unwrap();
+    assert_eq!(complete.used, checked.checker.used);
+    assert_eq!(
+        formula
+            .replay_proof(
+                &checked.artifact,
+                StructuralProofPhase::Target,
+                complete.used - 1,
+            )
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::Cutoff,
+    );
+    assert_eq!(
+        formula
+            .certify_phase(StructuralProofPhase::Target, limit, 0)
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::Cutoff,
+    );
+    assert_eq!(
+        formula
+            .replay_proof(&checked.artifact, StructuralProofPhase::Facts, 10_000)
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::Input,
+    );
+}
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn facts_proof_checks_a_nonroot_contradiction_and_rejects_a_forged_transcript() {
+    use std::num::NonZeroU64;
+
+    let document = prepare(
+        "model Publishing {
+            const a: Bool const b: Bool
+            fact First = a or b
+            fact Second = a or not b
+            fact Third = not a or b
+            fact Fourth = not a or not b
+            invariant Valid = true
+            scenario S {}
+            check Valid in S
+        }",
+    )
+    .unwrap();
+    let formula = compile(&document, "S", "Valid").unwrap();
+    let limit = NonZeroU64::new(10_000).unwrap();
+    let checked = formula
+        .certify_phase(StructuralProofPhase::Facts, limit, 10_000)
+        .unwrap()
+        .unwrap();
+    let proof = formula
+        .decode_proof(&checked.artifact, StructuralProofPhase::Facts)
+        .unwrap();
+    assert!(
+        proof.clauses.len() > 1,
+        "fixture should require a learned clause"
+    );
+    let forged = formula
+        .encode_proof(&StructuralProof {
+            phase: StructuralProofPhase::Facts,
+            clauses: vec![vec![]],
+        })
+        .unwrap();
+    assert_eq!(
+        formula
+            .replay_proof(&forged, StructuralProofPhase::Facts, 10_000)
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::InvalidReplay,
     );
 }

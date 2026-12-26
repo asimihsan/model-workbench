@@ -28,6 +28,14 @@ where
     decoder.deserialize_map(Object(PhantomData))
 }
 
+pub(super) fn present_object<'de, D, T>(decoder: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    object(decoder).map(Some)
+}
+
 pub(super) type DecodedClauses<'a> = Option<Cow<'a, [Vec<i32>]>>;
 
 pub(super) fn clauses<'a, 'de, D: Deserializer<'de>>(

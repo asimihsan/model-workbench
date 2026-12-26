@@ -12,6 +12,9 @@ use crate::{Diagnostic, DiagnosticKind, Document, Outcome};
 
 use super::{CLAUSE_LIMIT, LITERAL_LIMIT, StructuralFormula, StructureLimits, compile};
 
+mod proof;
+pub use proof::CheckedStructuralProof;
+
 // Keep the learned clause limit separate from the input width. The larger
 // structural workload needs wider learned clauses within the same total
 // literal and clause limits.
@@ -44,25 +47,7 @@ fn solve_formula(
     work: NonZeroU64,
     mode: OwnedLearningMode,
 ) -> Result<LearningAnswer, Diagnostic> {
-    let formula = BooleanFormula::new(
-        variables,
-        clauses,
-        ClauseLimits {
-            variables: StructureLimits::VARIABLES as usize,
-            clauses: CLAUSE_LIMIT,
-            literal_occurrences: LITERAL_LIMIT,
-            clause_width: StructureLimits::CLAUSE_WIDTH,
-        },
-    )
-    .map_err(|error| {
-        let kind = match error {
-            constraint_solver_conflict_graph_backend::boolean_clauses::ClauseError::Limit(_) => {
-                DiagnosticKind::Cutoff
-            }
-            _ => DiagnosticKind::Input,
-        };
-        Diagnostic::new(kind, error.to_string())
-    })?;
+    let formula = bounded_formula(variables, clauses)?;
     let answer = formula
         .solve_learning_with_mode(
             LearningLimits {
@@ -81,6 +66,28 @@ fn solve_formula(
         ));
     }
     Ok(answer)
+}
+
+fn bounded_formula(variables: usize, clauses: &[Vec<i32>]) -> Result<BooleanFormula, Diagnostic> {
+    BooleanFormula::new(
+        variables,
+        clauses,
+        ClauseLimits {
+            variables: StructureLimits::VARIABLES as usize,
+            clauses: CLAUSE_LIMIT,
+            literal_occurrences: LITERAL_LIMIT,
+            clause_width: StructureLimits::CLAUSE_WIDTH,
+        },
+    )
+    .map_err(|error| {
+        let kind = match error {
+            constraint_solver_conflict_graph_backend::boolean_clauses::ClauseError::Limit(_) => {
+                DiagnosticKind::Cutoff
+            }
+            _ => DiagnosticKind::Input,
+        };
+        Diagnostic::new(kind, error.to_string())
+    })
 }
 
 /// Search the target first and check the facts alone only if the target is UNSAT.
