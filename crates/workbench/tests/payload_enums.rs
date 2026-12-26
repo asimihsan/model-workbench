@@ -1023,3 +1023,19 @@ fn singleton_constructor_arguments_report_the_first_error_in_source_order() {
         assert!(message.contains(expected), "{message}");
     }
 }
+
+#[test]
+fn mixed_constructor_fields_preserve_argument_positions_and_outer_bindings() {
+    let source = model(
+        "enum Unit { Only }
+         enum Wrapped { Triple(Bool, Unit, Bool) }
+         var u: Unit
+         init { u == Only }
+         invariant Q = all b in Bool:
+           Triple(b, u, not b) == (if b then Triple(true, Only, false)
+                                      else Triple(false, Only, true))
+         scenario S {}
+         check Q in S",
+    );
+    assert_eq!(run(&source, "Q").outcome, model_workbench::Outcome::Holds);
+}
