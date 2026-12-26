@@ -18,6 +18,7 @@ pub use observations::{BehaviorObservable, BehaviorObservations};
 
 mod differences;
 use differences::difference;
+mod step;
 
 #[derive(Debug, Default)]
 pub struct BehaviorAssessment {
@@ -30,6 +31,7 @@ pub struct BehaviorAssessment {
     pub final_alternative_truth: Option<bool>,
     pub temporal: Option<Box<BehaviorLoop>>,
     pub observations: Option<Box<BehaviorObservations>>,
+    pub(crate) selected_state: Option<Box<step::SelectedState>>,
 }
 
 #[derive(Debug)]
@@ -234,6 +236,7 @@ pub(super) fn assess(
     alternative: &str,
     meter: &core::Meter,
     result: &mut BehaviorAssessment,
+    selected_state: Option<usize>,
 ) -> Result<(), Diagnostic> {
     if let Some(observations) = &mut result.observations {
         observations.scheduled_states = baseline.witness.steps.len() + 1;
@@ -254,7 +257,15 @@ pub(super) fn assess(
     let a = elaboration.select(&baseline.selection.scenario, property, Default::default())?;
     let b = elaboration.select(alternative, property, Default::default())?;
     if let Some(lasso) = &baseline.lasso {
-        return assess_temporal(&a, &b, &baseline.witness, lasso, meter, result);
+        return assess_temporal(
+            &a,
+            &b,
+            &baseline.witness,
+            lasso,
+            meter,
+            result,
+            selected_state,
+        );
     }
     let (model_a, property_a) = invariant(&a)?;
     let (model_b, property_b) = invariant(&b)?;
@@ -293,9 +304,7 @@ pub(super) fn assess(
             if let Some(observations) = &mut result.observations {
                 observations.observe(index, &a, source, alternative, meter)?;
             }
-            if result.first_difference.is_none() {
-                result.first_difference = difference(&a, index, source, alternative);
-            }
+            step::observe(result, selected_state, &a, index, source, alternative);
             if result.first_truth_difference.is_none() && truth_a != truth_b {
                 result.first_truth_difference = Some(BehaviorTruthDifference {
                     state: index,
@@ -326,6 +335,7 @@ fn assess_temporal(
     lasso: &crate::Lasso,
     meter: &core::Meter,
     result: &mut BehaviorAssessment,
+    selected_state: Option<usize>,
 ) -> Result<(), Diagnostic> {
     let SelectedQuery::Temporal {
         model,
@@ -368,7 +378,10 @@ fn assess_temporal(
         },
         meter,
         |index, alternative| {
-            if result.first_difference.is_none() || result.observations.is_some() {
+            if result.first_difference.is_none()
+                || result.observations.is_some()
+                || selected_state == Some(index)
+            {
                 let baseline;
                 let source = if index == 0 {
                     &initial
@@ -384,9 +397,7 @@ fn assess_temporal(
                 if let Some(observations) = &mut result.observations {
                     observations.observe(index, a, source, alternative, meter)?;
                 }
-                if result.first_difference.is_none() {
-                    result.first_difference = difference(a, index, source, alternative);
-                }
+                step::observe(result, selected_state, a, index, source, alternative);
             }
             if index == start.loop_start {
                 loop_entry = Some(alternative.clone());

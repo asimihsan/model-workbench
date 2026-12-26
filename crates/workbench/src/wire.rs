@@ -5,7 +5,9 @@ use serde::Deserialize;
 use serde_json::{Value as Json, json};
 use std::io::{self, Write};
 
+mod contrast;
 mod session;
+pub use contrast::{assumptions, behavior_status, contrast_assessment, incomplete_contrast_stage};
 pub use session::Session;
 
 pub const WIRE_BYTE_LIMIT: usize = 64 * 1024 * 1024;
@@ -30,6 +32,17 @@ enum Request {
         instance: String,
         #[serde(default)]
         options: Options,
+    },
+    Contrast {
+        source: String,
+        mode: contrast::Mode,
+        baseline: String,
+        alternative: String,
+        property: String,
+        instance: Option<String>,
+        baseline_trace: Option<String>,
+        state: Option<u32>,
+        work_limit: Option<String>,
     },
     Replay {
         source: String,
@@ -153,6 +166,36 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                 &options.decode(storage)?,
             )?;
             checked(report)
+        }
+        Request::Contrast {
+            source,
+            mode,
+            baseline,
+            alternative,
+            property,
+            instance,
+            baseline_trace,
+            state,
+            work_limit,
+        } => {
+            let document = session.document(&source)?;
+            let instance = instance
+                .map(|json| crate::decode_instance(document, json.as_bytes()))
+                .transpose()?;
+            let options = crate::ContrastOptions {
+                work_limit: limit(work_limit)?,
+                instance: instance.as_ref(),
+                baseline_trace: baseline_trace.as_deref().map(str::as_bytes),
+                observables: &[],
+            };
+            contrast::execute(
+                document,
+                mode,
+                &property,
+                (&baseline, &alternative),
+                &options,
+                state,
+            )
         }
         Request::Replay {
             source,

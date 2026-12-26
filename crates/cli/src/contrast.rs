@@ -2,6 +2,7 @@ mod behavior_text;
 mod json;
 mod publication;
 
+use model_workbench::wire::behavior_status;
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -10,10 +11,10 @@ use std::{
 };
 
 use model_workbench::{
-    BehaviorAssessment, BehaviorPath, ContrastAssessment, ContrastMode, ContrastOptions,
-    ContrastOrigin, ContrastReport, ContrastSide, ContrastStage, ContrastStatus, Diagnostic,
-    DiagnosticKind, FairnessKind, FairnessObligation, LassoAssessment, Outcome,
-    assess_behavior_contrast, assess_fairness_contrast_with_options, decode_instance,
+    ContrastAssessment, ContrastMode, ContrastOptions, ContrastOrigin, ContrastReport,
+    ContrastSide, ContrastStage, ContrastStatus, Diagnostic, DiagnosticKind, FairnessKind,
+    FairnessObligation, LassoAssessment, Outcome, assess_behavior_contrast,
+    assess_fairness_contrast_with_options, decode_instance,
 };
 
 use crate::{args, files, output_error, render, result_json};
@@ -377,16 +378,6 @@ fn render_blockers(
         }
     }
     Ok(())
-}
-
-fn behavior_status(assessment: &BehaviorAssessment) -> (&'static str, Option<&'static str>) {
-    let path = match assessment.path {
-        BehaviorPath::Unfinished => "unfinished",
-        BehaviorPath::Completed => "completed",
-        BehaviorPath::InitialRejected => "initial_rejected",
-        BehaviorPath::Blocked(_) => "blocked",
-    };
-    (path, assessment.disposition())
 }
 
 fn rule_text(obligation: &FairnessObligation) -> String {

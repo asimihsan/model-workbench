@@ -1,4 +1,6 @@
 //! Native oracle for the generated JavaScript export integration gate.
+#[path = "parity_fixtures/contrast.rs"]
+mod contrast;
 use serde_json::{Value, json};
 fn add(fixtures: &mut Vec<Value>, request: Value) -> Value {
     let request = serde_json::to_string(&request).unwrap();
@@ -11,6 +13,7 @@ fn main() {
     let package = include_str!("../../../examples/pip/packages.model");
     let lock = include_str!("../../../examples/fair-lock/fair_lock.model");
     let mut cases = Vec::new();
+    contrast::fixtures(&mut cases, lock);
     let generated = add(
         &mut cases,
         json!({"operation":"check","source":package,"scenario":"inferred","property":"VersionClash"}),

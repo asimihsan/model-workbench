@@ -203,7 +203,7 @@ pub fn assess_fairness_contrast_with_options(
         property,
         (baseline, alternative),
         options,
-        (ContrastMode::Fairness, true),
+        (ContrastMode::Fairness, true, None),
         None,
     ))
 }
@@ -216,6 +216,17 @@ pub fn assess_behavior_contrast(
     alternative: &str,
     options: &ContrastOptions<'_>,
 ) -> Result<ContrastReport, Diagnostic> {
+    assess_behavior_contrast_at(document, property, baseline, alternative, options, None)
+}
+
+pub(crate) fn assess_behavior_contrast_at(
+    document: &Document,
+    property: &str,
+    baseline: &str,
+    alternative: &str,
+    options: &ContrastOptions<'_>,
+    selected_state: Option<usize>,
+) -> Result<ContrastReport, Diagnostic> {
     let request = behavior::preflight(document, property, baseline, alternative, options)?;
     let mut report = run_contrast(
         document,
@@ -223,7 +234,7 @@ pub fn assess_behavior_contrast(
         property,
         (baseline, alternative),
         options,
-        (ContrastMode::Behavior, request.temporal),
+        (ContrastMode::Behavior, request.temporal, selected_state),
         request.observations,
     );
     report.binding_changes = request.binding_changes;
@@ -236,7 +247,7 @@ fn run_contrast(
     property: &str,
     (baseline, alternative): (&str, &str),
     options: &ContrastOptions<'_>,
-    (mode, temporal): (ContrastMode, bool),
+    (mode, temporal, selected_state): (ContrastMode, bool, Option<usize>),
     observations: Option<BehaviorObservations>,
 ) -> ContrastReport {
     let side = |scenario: &str| ContrastSide {
@@ -272,6 +283,7 @@ fn run_contrast(
         options.baseline_trace,
         observations,
         &mut result,
+        selected_state,
     ) {
         result.status = status;
     }
@@ -316,6 +328,7 @@ fn execute(
     baseline_trace: Option<&[u8]>,
     observations: Option<BehaviorObservations>,
     report: &mut ContrastReport,
+    selected_state: Option<usize>,
 ) -> Result<(), ContrastStatus> {
     use ContrastStage::*;
 
@@ -407,6 +420,7 @@ fn execute(
                 &alternative.scenario,
                 &meter,
                 &mut assessment,
+                selected_state,
             )?;
             if let Some(fairness) = assessment
                 .temporal
