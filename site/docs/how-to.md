@@ -176,6 +176,14 @@ pairs. In Museum Directory, the snapshot-position policy enables
 occurs, whether a declared fault target is reachable, and whether a verified
 witness contains required named calls. The manifest lists the checks to run.
 
+Use an actions probe (`"probe": {"kind": "actions"}`) on a declared
+behavioral or temporal query to inspect reachable named actions in its
+scenario. The probe counts every legal named edge, including edges that
+keep the same state. The changing count includes only edges whose
+destination differs from the source. A partial scan can establish that
+an action changes state. A disabled or enabled-without-change finding
+requires a completed scan.
+
 ```json
 {
   "schema": "model-workbench/quality-probes/v1",
