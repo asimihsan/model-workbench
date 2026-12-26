@@ -1,0 +1,223 @@
+use std::{
+    collections::BTreeSet,
+    ffi::OsString,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+use model_workbench::{
+    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, GroundedAction, QualityProbe,
+    QualityReport, SOURCE_BYTE_LIMIT, decode_instance, inspect_quality,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::{args, files, output_error, result_json};
+
+const MAX_PROBES: usize = 128;
+
+pub(crate) struct Request {
+    model: PathBuf,
+    manifest: PathBuf,
+    work_limit: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    schema: String,
+    probes: Vec<Probe>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Probe {
+    id: String,
+    scenario: String,
+    property: String,
+    instance: Option<PathBuf>,
+    probe: Operation,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Operation {
+    Trigger,
+    Fault,
+    Witness {
+        trace: PathBuf,
+        required: Vec<GroundedAction>,
+    },
+}
+
+impl Operation {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Trigger => "trigger",
+            Self::Fault => "fault",
+            Self::Witness { .. } => "witness",
+        }
+    }
+}
+
+pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
+    let model = args::required(&mut args, "MODEL")?.into();
+    let manifest = args::required(&mut args, "MANIFEST")?.into();
+    let mut work_limit = DEFAULT_WORK_LIMIT;
+    if let Some(flag) = args.next() {
+        if flag != "--work-limit" {
+            return Err(args::input(
+                "quality accepts only --work-limit after the manifest",
+            ));
+        }
+        work_limit = args::text(&mut args, "--work-limit")?
+            .parse()
+            .map_err(|_| args::input("--work-limit requires an unsigned integer"))?;
+        if args.next().is_some() {
+            return Err(args::input("unexpected additional quality arguments"));
+        }
+    }
+    Ok(Request {
+        model,
+        manifest,
+        work_limit,
+    })
+}
+
+pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnostic> {
+    let document = files::source(&request.model)?;
+    let bytes = files::read(&request.manifest, SOURCE_BYTE_LIMIT, DiagnosticKind::Input)?;
+    let manifest: Manifest = serde_json::from_slice(&bytes)
+        .map_err(|error| args::input(format!("invalid quality manifest: {error}")))?;
+    if manifest.schema != "model-workbench/quality-probes/v1" {
+        return Err(args::input("unsupported quality manifest schema"));
+    }
+    let mut ids = BTreeSet::new();
+    if manifest.probes.is_empty()
+        || manifest.probes.len() > MAX_PROBES
+        || manifest
+            .probes
+            .iter()
+            .any(|probe| probe.id.is_empty() || !ids.insert(&probe.id))
+    {
+        return Err(args::input(format!(
+            "quality manifest needs 1 to {MAX_PROBES} probes with unique, nonempty ids"
+        )));
+    }
+    let directory = request.manifest.parent().unwrap_or(Path::new("."));
+    let mut work = 0;
+    let mut lower_bound = false;
+    let mut error = false;
+    let mut cutoff = false;
+    let mut rows = Vec::with_capacity(manifest.probes.len());
+    for probe in &manifest.probes {
+        let mut row = json!({
+            "id": probe.id, "kind": probe.probe.name(),
+            "scenario": probe.scenario, "property": probe.property,
+            "status": "unstarted", "evidence": null, "diagnostic": null,
+        });
+        if lower_bound || work == request.work_limit {
+            cutoff |= !lower_bound;
+        } else {
+            let report = execute(&document, directory, probe, request.work_limit - work);
+            let diagnostic = match &report {
+                Ok(report) => report.diagnostic.as_ref(),
+                Err(error) => Some(error),
+            };
+            row["status"] = match diagnostic {
+                Some(diagnostic) if diagnostic.kind == DiagnosticKind::Cutoff => {
+                    cutoff = true;
+                    json!("cutoff")
+                }
+                Some(_) => {
+                    error = true;
+                    json!("error")
+                }
+                None => json!("complete"),
+            };
+            row["diagnostic"] = json!(diagnostic.map(result_json::diagnostic));
+            if let Ok(report) = report {
+                work += report.work;
+                lower_bound |= report.work_is_lower_bound;
+                row["evidence"] = evidence(&report);
+            }
+        }
+        rows.push(row);
+    }
+    let (status, code) = if error {
+        ("error", 2)
+    } else if cutoff {
+        ("cutoff", 3)
+    } else {
+        ("complete", 0)
+    };
+    let output = json!({
+        "schema": "model-workbench/quality/v1",
+        "engine": result_json::engine(),
+        "source_sha256": document.source_sha256(),
+        "status": status,
+        "work": work.to_string(),
+        "work_limit": request.work_limit.to_string(),
+        "work_is_lower_bound": lower_bound,
+        "probes": rows,
+    });
+    serde_json::to_writer(&mut out, &output).map_err(|error| output_error(error.into()))?;
+    writeln!(out).map_err(output_error)?;
+    Ok(code)
+}
+
+fn execute(
+    document: &Document,
+    directory: &Path,
+    probe: &Probe,
+    remaining: u64,
+) -> Result<QualityReport, Diagnostic> {
+    let instance = probe
+        .instance
+        .as_ref()
+        .map(|path| {
+            let bytes = files::instance(&directory.join(path))?;
+            decode_instance(document, &bytes)
+        })
+        .transpose()?;
+    let bytes;
+    let operation = match &probe.probe {
+        Operation::Trigger => QualityProbe::Trigger,
+        Operation::Fault => QualityProbe::Fault,
+        Operation::Witness { trace, required } => {
+            bytes = files::trace(&directory.join(trace))?;
+            QualityProbe::Witness {
+                trace: &bytes,
+                required,
+            }
+        }
+    };
+    inspect_quality(
+        document,
+        &probe.scenario,
+        &probe.property,
+        instance.as_ref(),
+        operation,
+        Some(remaining),
+    )
+}
+
+fn evidence(report: &QualityReport) -> Value {
+    let check = report.check.as_ref();
+    json!({
+        "finding": report.finding,
+        "work": report.work.to_string(),
+        "work_is_lower_bound": report.work_is_lower_bound,
+        "selection": {
+            "model": report.selection.model,
+            "scenario": report.selection.scenario,
+            "property": report.selection.property,
+            "scope": report.selection.scope,
+            "bindings": report.selection.bindings,
+        },
+        "requested_instance": report.requested_instance,
+        "result": check.and_then(|check| check.result.as_ref().ok()).map(|result| result_json::report_json(result, None)),
+        "trigger_coverage": check.map(|check| result_json::trigger_coverage(&check.trigger_coverage)),
+        "verified_witness": report.witness,
+    })
+}

@@ -13,6 +13,7 @@ mod fairness_minimality;
 mod fairness_relaxation;
 mod mermaid;
 mod options;
+mod quality;
 mod queries;
 mod report;
 mod strict_json;
@@ -54,6 +55,10 @@ pub use fairness_minimality::{
 };
 pub use fairness_relaxation::{
     DerivedFairnessModel, FairnessRelaxation, derive_fairness_relaxation,
+};
+pub use quality::{
+    QUALITY_EVENT_LIMIT, QualityEvent, QualityFinding, QualityProbe, QualityReport, QualityWitness,
+    inspect_quality,
 };
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;

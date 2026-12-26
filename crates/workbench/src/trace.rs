@@ -396,16 +396,25 @@ pub(crate) fn decode_call(
     step: &crate::Step,
     meter: &core::Meter,
 ) -> Result<core::GroundedUpdate, Diagnostic> {
+    decode_call_parts(selected, &step.action, &step.arguments, meter)
+}
+
+pub(crate) fn decode_call_parts(
+    selected: &Selection,
+    name: &str,
+    arguments: &[Binding],
+    meter: &core::Meter,
+) -> Result<core::GroundedUpdate, Diagnostic> {
     charge_decode(meter)?;
     let (index, action) = selected
         .actions
         .iter()
         .enumerate()
-        .find(|(_, action)| action.name == step.action)
-        .ok_or_else(|| bad_trace(format!("unknown action {}", step.action)))?;
+        .find(|(_, action)| action.name == name)
+        .ok_or_else(|| bad_trace(format!("unknown action {name}")))?;
     Ok(core::GroundedUpdate {
         action: index,
-        bindings: decode(&selected.atoms, &action.parameters, &step.arguments, meter)?,
+        bindings: decode(&selected.atoms, &action.parameters, arguments, meter)?,
     })
 }
 

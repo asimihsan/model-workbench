@@ -53,6 +53,22 @@ analysis completed, exit 2 means an error, and exit 3 means a cutoff. A
 publication error takes precedence over a cutoff. The envelope's status
 continues to describe the semantic analysis.
 
+## Model quality reports
+
+`quality MODEL MANIFEST [--work-limit N]` emits
+`model-workbench/quality/v1`. Probes share the work allowance and run in
+manifest order. Trigger coverage reports observed binding counts. An absent
+trigger requires an exhaustive scan with a nonempty initialized binding
+population, and an unreachable fault requires a completed reachability
+check. An event finding comes from strict replay and uses the actual
+recorded label and typed arguments. Witness call indices start at one.
+
+An incomplete probe carries a diagnostic and retains available evidence.
+If strict replay stops without a reported charge, total work is a lower
+bound and later probes stay unstarted. Exit 0 means the probes completed,
+exit 2 means an error, and exit 3 means a cutoff. Findings such as a missing
+witness event are reported in the JSON.
+
 ## Enums with payloads
 
 | Form | Meaning |

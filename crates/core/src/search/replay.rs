@@ -99,6 +99,19 @@ impl CheckedModel {
 }
 
 impl CheckedTemplate {
+    /// Validate the declaration index and argument sorts of one named call.
+    pub fn accepts_call(
+        &self,
+        call: &super::GroundedUpdate,
+        meter: &Meter,
+    ) -> Result<bool, Diagnostic> {
+        meter.charge()?;
+        match self.actions.get(call.action) {
+            Some(action) => typed(&action.parameters, &call.bindings, Some(meter)),
+            None => Ok(false),
+        }
+    }
+
     /// Validate a path against the scenario's already checked fixed constants.
     pub fn validate_fixed_path<T: Borrow<Edge>, E>(
         &self,

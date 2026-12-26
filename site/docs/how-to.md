@@ -170,6 +170,32 @@ the checker evaluates the alternative's fairness rules on the new state
 pairs. In Museum Directory, the snapshot-position policy enables
 `applyTail()` at a point where the original policy could continue stuttering.
 
+### Check model quality
+
+`model-workbench quality MODEL MANIFEST` reports whether a temporal trigger
+occurs, whether a declared fault target is reachable, and whether a verified
+witness contains required named calls. The manifest lists the checks to run.
+
+```json
+{
+  "schema": "model-workbench/quality-probes/v1",
+  "probes": [
+    {
+      "id": "crash-boundary",
+      "scenario": "Safe",
+      "property": "CrashBeforeAck",
+      "probe": { "kind": "fault" }
+    }
+  ]
+}
+```
+
+Use `"kind": "trigger"` for a declared temporal check. A witness probe uses
+`"kind": "witness"`, a `trace` path, and a `required` array of action names
+and typed `arguments`. An optional `instance` path pins a probe. These
+paths are relative to the manifest. The report identifies the scope and
+evidence behind each finding. A missing call applies only to that witness.
+
 ### Try one fairness relaxation at a time
 
 With a labeled temporal scenario, run the baseline and try each assumption

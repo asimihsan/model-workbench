@@ -3,6 +3,7 @@ mod compare_runs;
 mod contrast;
 mod fairness;
 mod files;
+mod quality;
 mod render;
 mod result_json;
 mod scenario_compare;
@@ -38,6 +39,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             Ok(0)
         }
         Command::Contrast(request) => contrast::run(&mut out, request),
+        Command::Quality(request) => quality::run(&mut out, request),
         Command::Compare(request) => scenario_compare::run(&mut out, request),
         Command::CompareRuns { before, after } => compare_runs::run(&mut out, &before, &after),
         Command::Check {
