@@ -3,6 +3,8 @@
 mod circuit;
 mod domain;
 mod lower;
+mod proof;
+pub use proof::{STRUCTURAL_PROOF_BYTE_LIMIT, StructuralProof, StructuralProofPhase};
 #[cfg(feature = "owned-structural-solver")]
 mod owned;
 #[cfg(feature = "owned-structural-solver")]
