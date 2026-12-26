@@ -10,6 +10,7 @@ use model_workbench::{
 use serde_json::{Value as Json, json};
 
 const MODEL: &str = include_str!("../../../examples/durable-inbox/durable_inbox.model");
+const SOURCE_SHA256: &str = "322435f3139a7cce92df50af0a51e64f053eff2b1575e287827f0f0550783349";
 const SCENARIO: &str = "Safe";
 const EXPECTED: [&str; 5] = ["submit", "commit", "crash", "recover", "duplicate"];
 
@@ -107,6 +108,9 @@ fn verify_case(evidence: &ActionOrderEvidence) -> Result<(), Box<dyn Error>> {
 
 fn produce(limit: u64) -> Result<Json, Box<dyn Error>> {
     let document = prepare(MODEL)?;
+    if document.source_sha256() != SOURCE_SHA256 {
+        return Err("Durable Inbox source differs from the reviewed test case".into());
+    }
     let initial = check_with_options(
         &document,
         SCENARIO,
@@ -224,9 +228,26 @@ mod tests {
         let report = produce(DEFAULT_WORK_LIMIT).unwrap();
         let work =
             |phase: &str| -> u64 { report["work"][phase].as_str().unwrap().parse().unwrap() };
+        assert_eq!(report["source_sha256"], SOURCE_SHA256);
+        assert_eq!(report["scenario"], "Safe");
+        assert_eq!(
+            report["monitor"],
+            json!({
+                "trigger": "CrashBeforeAck",
+                "signal": call("recover"),
+                "clearing_call": call("ack"),
+                "terminal_call": call("duplicate"),
+            })
+        );
         assert_eq!(report["indices"], json!({"signal": 3, "terminal": 4}));
         let correct = work("pin") + work("search") + work("replay");
-        for limit in [0, work("pin"), work("pin") + work("search"), correct - 1] {
+        for limit in [
+            0,
+            work("pin"),
+            work("pin") + work("search") - 1,
+            work("pin") + work("search"),
+            correct - 1,
+        ] {
             assert!(cutoff(produce(limit).unwrap_err().as_ref()), "{limit}");
         }
         assert_eq!(produce(correct).unwrap(), report);
