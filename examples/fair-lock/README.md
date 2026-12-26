@@ -27,5 +27,5 @@ across eight reachable states. The first result explains what happens to
 one execution. The second covers the two-client model under its strong
 fairness assumptions.
 
-See the [Fair Lock model guide](../../site/docs/models/fair-lock.md) and
-the [worked examples catalog](../../site/docs/examples.md).
+See the [Fair Lock contrast guide](../../site/docs/how-to.md#explain-what-rules-out-a-counterexample) and
+the [worked examples catalog](../catalog.json).

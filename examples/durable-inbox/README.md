@@ -40,4 +40,4 @@ traces=$(mktemp -d)
 The safety result covers two request identities and at most one crash.
 The [Durable Inbox guide](../../site/docs/durable-inbox.md) explains the
 commit boundary, recovery evidence, and modeled failure policies. The
-[worked examples catalog](../../site/docs/examples.md) lists related models.
+[worked examples catalog](../catalog.json) lists related models.
