@@ -1,0 +1,125 @@
+use std::{fs, path::Path, process::Command};
+
+use serde_json::Value;
+
+const ROLLBACK: &str = include_str!("../../../examples/rollback/rollback.model");
+const MUSEUM: &str = include_str!("../../../examples/museum-directory/museum_directory.model");
+
+fn contrast(
+    source: &str,
+    property: &str,
+    baseline: &str,
+    alternative: &str,
+    extra: &[&str],
+    exit: i32,
+) -> Value {
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("example.model");
+    fs::write(&model, source).unwrap();
+    let output = execute(&model, property, baseline, alternative, extra);
+    assert_eq!(output.status.code(), Some(exit), "{output:?}");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn execute(
+    model: &Path,
+    property: &str,
+    baseline: &str,
+    alternative: &str,
+    extra: &[&str],
+) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("contrast")
+        .arg(model)
+        .args([
+            "--mode",
+            "behavior",
+            "--property",
+            property,
+            "--baseline",
+            baseline,
+            "--alternative",
+            alternative,
+            "--json",
+        ])
+        .args(extra)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn rollback_call_three_is_blocked_at_fifo_state_two() {
+    let report = contrast(
+        ROLLBACK,
+        "ConvergedWhenQuiescent",
+        "reorderable",
+        "fifo",
+        &[],
+        0,
+    );
+    assert_eq!(report["request"]["mode"], "behavior");
+    assert_eq!(report["baseline"]["result"]["verdict"], "violation");
+    assert_eq!(report["baseline"]["replay"]["status"], "verified");
+    assert_eq!(report["input_changes"]["bindings"][0]["name"], "order");
+    assert_eq!(report["assessment"]["disposition"], "blocked");
+    let path = &report["assessment"]["path"];
+    assert_eq!(path["completed_steps"], 2);
+    assert!(path["first_different_state"].is_null());
+    assert_eq!(path["blocked_step"]["call"], 3);
+    assert_eq!(path["blocked_step"]["source_state"], 2);
+    assert_eq!(path["blocked_step"]["action"], "deliver");
+    assert_eq!(
+        path["blocked_step"]["arguments"][0]["value"]["value"]["name"],
+        "RollbackCommand"
+    );
+    assert_eq!(report["alternative"]["result"]["verdict"], "holds");
+}
+
+#[test]
+fn museum_install_changes_the_display_position_at_state_three() {
+    let report = contrast(
+        MUSEUM,
+        "ContentMatchesPosition",
+        "AdvertiseCurrentHead",
+        "AdvertiseSnapshotPosition",
+        &[],
+        0,
+    );
+    let path = &report["assessment"]["path"];
+    assert_eq!(report["assessment"]["disposition"], "no_violation_on_path");
+    assert_eq!(path["completed_steps"], 3);
+    assert_eq!(path["first_different_state"], 3);
+    assert_eq!(path["first_difference"]["total_changed"], 1);
+    assert_eq!(
+        path["first_difference"]["changes"][0]["name"],
+        "displayPosition"
+    );
+    assert_eq!(
+        path["first_difference"]["changes"][0]["baseline"]["value"]["name"],
+        "Opening"
+    );
+    assert_eq!(
+        path["first_difference"]["changes"][0]["alternative"]["value"]["name"],
+        "BeforeOpening"
+    );
+    assert_eq!(
+        report["assessment"]["property"]["first_truth_difference"],
+        serde_json::json!({"state": 3, "baseline": false, "alternative": true})
+    );
+    assert_eq!(report["alternative"]["result"]["verdict"], "holds");
+}
+
+#[test]
+fn incompatible_queries_are_rejected_before_work() {
+    let report = contrast(
+        MUSEUM,
+        "OpeningAppears",
+        "AdvertiseCurrentHead",
+        "AdvertiseSnapshotPosition",
+        &["--work-limit", "0"],
+        2,
+    );
+    assert_eq!(report["diagnostic"]["kind"], "unsupported");
+    assert_eq!(report["work"], "0");
+    assert!(report["baseline"].is_null());
+}

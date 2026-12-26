@@ -1,5 +1,10 @@
+mod behavior;
 mod fairness;
 
+pub use behavior::{
+    BehaviorAssessment, BehaviorBlockedCall, BehaviorDifference, BehaviorPath,
+    BehaviorTruthDifference, BehaviorValueDifference,
+};
 pub use fairness::{ContrastFairnessChanges, ContrastRuleEvidence, ContrastRuleOrigin};
 
 use model_workbench_core as core;
@@ -77,16 +82,34 @@ pub enum ContrastAssessment {
     /// Rows follow the alternative's raw grounding order. The same distinct
     /// obligation can appear more than once.
     Lasso(core::LassoAssessment),
+    Behavior(BehaviorAssessment),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContrastMode {
+    Fairness,
+    Behavior,
+}
+
+impl ContrastMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Fairness => "fairness",
+            Self::Behavior => "behavior",
+        }
+    }
 }
 
 #[derive(Debug)]
 pub struct ContrastReport {
+    pub mode: ContrastMode,
     pub source_sha256: String,
     pub property: String,
     pub instance: Option<Instance>,
     pub baseline: ContrastSide,
     pub alternative: ContrastSide,
     pub assessment: Option<ContrastAssessment>,
+    pub binding_changes: Vec<BehaviorValueDifference>,
     pub fairness_changes: Option<ContrastFairnessChanges>,
     /// Checked distinct-obligation evidence, available after lasso assessment.
     pub rule_evidence: Option<Vec<ContrastRuleEvidence>>,
@@ -165,6 +188,46 @@ pub fn assess_fairness_contrast_with_options(
             validate_temporal_trace_identity(document, bytes, &selection, options.instance)?;
         }
     }
+    Ok(run_contrast(
+        document,
+        &elaboration,
+        property,
+        (baseline, alternative),
+        options,
+        ContrastMode::Fairness,
+    ))
+}
+
+/// Follow a verified invariant counterexample under a second fixed scenario.
+pub fn assess_behavior_contrast(
+    document: &Document,
+    property: &str,
+    baseline: &str,
+    alternative: &str,
+    options: &ContrastOptions<'_>,
+) -> Result<ContrastReport, Diagnostic> {
+    let (elaboration, changes) =
+        behavior::preflight(document, property, baseline, alternative, options)?;
+    let mut report = run_contrast(
+        document,
+        &elaboration,
+        property,
+        (baseline, alternative),
+        options,
+        ContrastMode::Behavior,
+    );
+    report.binding_changes = changes;
+    Ok(report)
+}
+
+fn run_contrast(
+    document: &Document,
+    elaboration: &Elaboration<'_>,
+    property: &str,
+    (baseline, alternative): (&str, &str),
+    options: &ContrastOptions<'_>,
+    mode: ContrastMode,
+) -> ContrastReport {
     let side = |scenario: &str| ContrastSide {
         scenario: scenario.to_owned(),
         origin: ContrastOrigin::Generated,
@@ -173,12 +236,14 @@ pub fn assess_fairness_contrast_with_options(
         assumptions: None,
     };
     let mut result = ContrastReport {
+        mode,
         source_sha256: document.source_sha256().to_owned(),
         property: property.to_owned(),
         instance: options.instance.cloned(),
         baseline: side(baseline),
         alternative: side(alternative),
         assessment: None,
+        binding_changes: Vec::new(),
         fairness_changes: None,
         rule_evidence: None,
         status: ContrastStatus::Complete,
@@ -189,10 +254,10 @@ pub fn assess_fairness_contrast_with_options(
     if options.baseline_trace.is_some() {
         result.baseline.origin = ContrastOrigin::Supplied;
     }
-    if let Err(status) = execute(document, &elaboration, options.baseline_trace, &mut result) {
+    if let Err(status) = execute(document, elaboration, options.baseline_trace, &mut result) {
         result.status = status;
     }
-    Ok(result)
+    result
 }
 
 impl From<Diagnostic> for ContrastStatus {
@@ -265,42 +330,58 @@ fn execute(
         report.assessment = Some(ContrastAssessment::NoBaselineViolation);
     }
 
-    inspect_side(
-        document,
-        property,
-        baseline,
-        pin,
-        &mut budget,
-        BaselineAssumptions,
-    )?;
-    inspect_side(
-        document,
-        property,
-        alternative,
-        pin,
-        &mut budget,
-        AlternativeAssumptions,
-    )?;
-    let inspected_a = baseline.assumptions.as_ref().expect("inspected baseline");
-    let inspected_b = alternative
-        .assumptions
-        .as_ref()
-        .expect("inspected alternative");
-    report.fairness_changes = Some(fairness::changes(inspected_a, inspected_b));
-    if let Some(trace) = baseline.trace.as_ref() {
-        let limit = budget.remaining()?;
-        let meter = core::Meter::new(Some(limit));
-        let assessed = (|| {
-            let selected =
-                elaboration.select(&alternative.scenario, property, Default::default())?;
-            let assessment = assess_replayed_lasso(&selected, trace.replay(), &meter)?;
-            let evidence = fairness::join(&selected, inspected_b, &assessment)?;
-            Ok::<_, Diagnostic>((assessment, evidence))
-        })();
+    if report.mode == ContrastMode::Fairness {
+        inspect_side(
+            document,
+            property,
+            baseline,
+            pin,
+            &mut budget,
+            BaselineAssumptions,
+        )?;
+        inspect_side(
+            document,
+            property,
+            alternative,
+            pin,
+            &mut budget,
+            AlternativeAssumptions,
+        )?;
+        let inspected_a = baseline.assumptions.as_ref().expect("inspected baseline");
+        let inspected_b = alternative
+            .assumptions
+            .as_ref()
+            .expect("inspected alternative");
+        report.fairness_changes = Some(fairness::changes(inspected_a, inspected_b));
+        if let Some(trace) = baseline.trace.as_ref() {
+            let limit = budget.remaining()?;
+            let meter = core::Meter::new(Some(limit));
+            let assessed = (|| {
+                let selected =
+                    elaboration.select(&alternative.scenario, property, Default::default())?;
+                let assessment = assess_replayed_lasso(&selected, trace.replay(), &meter)?;
+                let evidence = fairness::join(&selected, inspected_b, &assessment)?;
+                Ok::<_, Diagnostic>((assessment, evidence))
+            })();
+            budget.record(Assessment, Some(meter.work()));
+            let (assessment, evidence) = assessed?;
+            report.assessment = Some(ContrastAssessment::Lasso(assessment));
+            report.rule_evidence = Some(evidence);
+        }
+    } else if let Some(trace) = baseline.trace.as_ref() {
+        let meter = core::Meter::new(Some(budget.remaining()?));
+        let mut assessment = BehaviorAssessment::default();
+        let result = behavior::assess(
+            elaboration,
+            property,
+            trace.replay(),
+            &alternative.scenario,
+            &meter,
+            &mut assessment,
+        );
         budget.record(Assessment, Some(meter.work()));
-        let (assessment, evidence) = assessed?;
-        report.assessment = Some(ContrastAssessment::Lasso(assessment));
-        report.rule_evidence = Some(evidence);
+        report.assessment = Some(ContrastAssessment::Behavior(assessment));
+        result?;
     }
 
     let outcome = check_side(
@@ -323,10 +404,14 @@ fn check_consistency(
     assessment: Option<&ContrastAssessment>,
     outcome: Outcome,
 ) -> Result<(), Diagnostic> {
-    if outcome == Outcome::Holds
-        && let Some(ContrastAssessment::Lasso(assessment)) = assessment
-        && assessment.rules.iter().all(|rule| !rule.rejects)
-    {
+    let survives = match assessment {
+        Some(ContrastAssessment::Lasso(assessment)) => {
+            assessment.rules.iter().all(|rule| !rule.rejects)
+        }
+        Some(ContrastAssessment::Behavior(assessment)) => assessment.first_false.is_some(),
+        _ => false,
+    };
+    if outcome == Outcome::Holds && survives {
         return Err(inconsistent(
             "validated baseline failure survives a holding alternative",
         ));
@@ -366,7 +451,7 @@ fn check_side(
     match outcome? {
         Outcome::Cutoff => Err(ContrastStatus::Cutoff(None)),
         outcome @ (Outcome::Holds | Outcome::Violation) => Ok(outcome),
-        _ => Err(inconsistent("temporal check produced an unexpected outcome").into()),
+        _ => Err(inconsistent("contrast check produced an unexpected outcome").into()),
     }
 }
 
@@ -442,7 +527,6 @@ fn verify_identity(
     if checked.selection != replay.selection
         || checked.instance.as_ref() != Some(&replay.instance)
         || checked.witness.as_ref() != Some(&replay.witness)
-        || replay.lasso.is_none()
         || checked.lasso != replay.lasso
     {
         return Err(inconsistent(

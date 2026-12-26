@@ -225,12 +225,10 @@ pub(crate) fn replay_with_transitions_inner<const EXPLAIN: bool>(
     }
 }
 
-fn replay_finite(
-    document: &Document,
-    bytes: &[u8],
-    limit: u64,
-    storage: core::StorageMode,
-) -> Result<ReplayReport, Diagnostic> {
+fn read_finite_payload(document: &Document, bytes: &[u8]) -> Result<Trace, Diagnostic> {
+    if bytes.len() > TRACE_BYTE_LIMIT {
+        return Err(bad_trace(format!("trace exceeds {TRACE_BYTE_LIMIT} bytes")));
+    }
     let Envelope {
         version,
         sha256,
@@ -246,6 +244,34 @@ fn replay_finite(
     if payload.source_sha256 != document.source_sha256 {
         return Err(bad_trace("trace source digest does not match this model"));
     }
+    Ok(payload)
+}
+
+pub(crate) fn validate_finite_trace_identity(
+    document: &Document,
+    bytes: &[u8],
+    selection: &crate::SelectionInfo,
+) -> Result<(), Diagnostic> {
+    let payload = read_finite_payload(document, bytes)?;
+    if payload.model != selection.model
+        || payload.scenario != selection.scenario
+        || payload.property != selection.property
+        || payload.bindings != selection.bindings
+    {
+        return Err(bad_trace(
+            "baseline trace does not match the selected query and instance",
+        ));
+    }
+    Ok(())
+}
+
+fn replay_finite(
+    document: &Document,
+    bytes: &[u8],
+    limit: u64,
+    storage: core::StorageMode,
+) -> Result<ReplayReport, Diagnostic> {
+    let payload = read_finite_payload(document, bytes)?;
     let selected = elaborate_with_storage(
         document.tree.root(),
         &payload.scenario,
@@ -351,6 +377,25 @@ pub(crate) fn decode_edge(
     step: &crate::Step,
     meter: &core::Meter,
 ) -> Result<core::Edge, Diagnostic> {
+    let call = decode_call(selected, step, meter)?;
+    Ok(core::Edge {
+        action: call.action,
+        name: step.action.as_str().into(),
+        bindings: call.bindings,
+        target: decode(
+            &selected.atoms,
+            &selected.variables,
+            &step.destination,
+            meter,
+        )?,
+    })
+}
+
+pub(crate) fn decode_call(
+    selected: &Selection,
+    step: &crate::Step,
+    meter: &core::Meter,
+) -> Result<core::GroundedUpdate, Diagnostic> {
     charge_decode(meter)?;
     let (index, action) = selected
         .actions
@@ -358,16 +403,9 @@ pub(crate) fn decode_edge(
         .enumerate()
         .find(|(_, action)| action.name == step.action)
         .ok_or_else(|| bad_trace(format!("unknown action {}", step.action)))?;
-    Ok(core::Edge {
+    Ok(core::GroundedUpdate {
         action: index,
-        name: step.action.as_str().into(),
         bindings: decode(&selected.atoms, &action.parameters, &step.arguments, meter)?,
-        target: decode(
-            &selected.atoms,
-            &selected.variables,
-            &step.destination,
-            meter,
-        )?,
     })
 }
 

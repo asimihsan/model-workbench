@@ -33,9 +33,11 @@ pub use comparison::{
     compare_fairness_reusing_graph,
 };
 pub use contrast::{
-    ContrastAssessment, ContrastFairnessChanges, ContrastOptions, ContrastOrigin, ContrastReport,
-    ContrastRuleEvidence, ContrastRuleOrigin, ContrastSide, ContrastStage, ContrastStatus,
-    ContrastWork, VerifiedContrastTrace, assess_fairness_contrast,
+    BehaviorAssessment, BehaviorBlockedCall, BehaviorDifference, BehaviorPath,
+    BehaviorTruthDifference, BehaviorValueDifference, ContrastAssessment, ContrastFairnessChanges,
+    ContrastMode, ContrastOptions, ContrastOrigin, ContrastReport, ContrastRuleEvidence,
+    ContrastRuleOrigin, ContrastSide, ContrastStage, ContrastStatus, ContrastWork,
+    VerifiedContrastTrace, assess_behavior_contrast, assess_fairness_contrast,
     assess_fairness_contrast_with_options,
 };
 pub use core::OrderFailureSteps;

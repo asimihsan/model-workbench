@@ -9,9 +9,10 @@ use std::{
 };
 
 use model_workbench::{
-    ContrastAssessment, ContrastOptions, ContrastOrigin, ContrastReport, ContrastSide,
-    ContrastStage, ContrastStatus, Diagnostic, DiagnosticKind, FairnessKind, FairnessObligation,
-    Outcome, assess_fairness_contrast_with_options, decode_instance,
+    BehaviorAssessment, BehaviorPath, ContrastAssessment, ContrastMode, ContrastOptions,
+    ContrastOrigin, ContrastReport, ContrastSide, ContrastStage, ContrastStatus, Diagnostic,
+    DiagnosticKind, FairnessKind, FairnessObligation, Outcome, assess_behavior_contrast,
+    assess_fairness_contrast_with_options, decode_instance,
 };
 
 use crate::{args, files, output_error, render, result_json};
@@ -25,13 +26,14 @@ pub(crate) struct Request {
     instance: Option<PathBuf>,
     baseline_trace: Option<PathBuf>,
     trace_dir: Option<PathBuf>,
+    mode: ContrastMode,
     json: bool,
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
     let model = args::required(&mut args, "MODEL")?.into();
     let (mut property, mut baseline, mut alternative, mut work_limit) = (None, None, None, None);
-    let mut explicit_mode = false;
+    let mut mode = None;
     let mut instance = None;
     let mut baseline_trace = None;
     let mut trace_dir = None;
@@ -64,11 +66,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                 trace_dir = Some(args::required(&mut args, "--trace-dir")?.into());
             }
             Some("--json") if !json => json = true,
-            Some("--mode") if !explicit_mode => {
-                explicit_mode = true;
-                if args::text(&mut args, "--mode")? != "fairness" {
-                    return Err(args::input("contrast --mode requires fairness"));
-                }
+            Some("--mode") if mode.is_none() => {
+                mode = Some(match args::text(&mut args, "--mode")?.as_str() {
+                    "fairness" => ContrastMode::Fairness,
+                    "behavior" => ContrastMode::Behavior,
+                    _ => return Err(args::input("contrast --mode requires fairness or behavior")),
+                });
             }
             _ => {
                 return Err(args::input(format!(
@@ -86,6 +89,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         instance,
         baseline_trace,
         trace_dir,
+        mode: mode.unwrap_or(ContrastMode::Fairness),
         json,
     })
 }
@@ -144,7 +148,11 @@ fn execute(
         .as_deref()
         .map(files::trace)
         .transpose()?;
-    assess_fairness_contrast_with_options(
+    let assess = match request.mode {
+        ContrastMode::Fairness => assess_fairness_contrast_with_options,
+        ContrastMode::Behavior => assess_behavior_contrast,
+    };
+    assess(
         &document,
         &request.property,
         &request.baseline,
@@ -160,8 +168,11 @@ fn execute(
 fn render_report(out: &mut impl Write, report: &ContrastReport) -> io::Result<()> {
     writeln!(
         out,
-        "contrast mode=fairness property={:?} baseline={:?} alternative={:?}",
-        report.property, report.baseline.scenario, report.alternative.scenario,
+        "contrast mode={} property={:?} baseline={:?} alternative={:?}",
+        report.mode.name(),
+        report.property,
+        report.baseline.scenario,
+        report.alternative.scenario,
     )?;
     if let Some(instance) = &report.instance {
         writeln!(
@@ -171,6 +182,13 @@ fn render_report(out: &mut impl Write, report: &ContrastReport) -> io::Result<()
         )?;
     }
     render_side(out, "baseline", &report.baseline)?;
+    for change in &report.binding_changes {
+        writeln!(
+            out,
+            "binding {:?} baseline={} alternative={}",
+            change.name, change.baseline, change.alternative
+        )?;
+    }
     render_changes(out, report)?;
     render_assessment(out, report)?;
     render_side(out, "alternative", &report.alternative)?;
@@ -271,6 +289,7 @@ fn render_assessment(out: &mut impl Write, report: &ContrastReport) -> io::Resul
             return writeln!(out, "assessment=no_baseline_violation");
         }
         Some(ContrastAssessment::Lasso(assessment)) => assessment,
+        Some(ContrastAssessment::Behavior(assessment)) => return render_behavior(out, assessment),
         None => return writeln!(out, "assessment=unknown"),
     };
     let excluded = assessment.rules.iter().any(|rule| rule.rejects);
@@ -342,6 +361,77 @@ fn render_assessment(out: &mut impl Write, report: &ContrastReport) -> io::Resul
         }
     }
     Ok(())
+}
+
+fn render_behavior(out: &mut impl Write, assessment: &BehaviorAssessment) -> io::Result<()> {
+    let (path, disposition) = behavior_status(assessment);
+    writeln!(
+        out,
+        "assessment={} path={path} completed_steps={}",
+        disposition.unwrap_or("unknown"),
+        assessment.completed_steps
+    )?;
+    if let BehaviorPath::Blocked(block) = &assessment.path {
+        writeln!(
+            out,
+            "blocked call={} source_state={} action={}({})",
+            block.call,
+            block.source_state,
+            block.action,
+            render::bindings(block.arguments.iter())
+        )?;
+    }
+    if let Some(difference) = &assessment.first_difference {
+        writeln!(
+            out,
+            "first_difference state={} changed={} omitted={}",
+            difference.state, difference.total_changed, difference.omitted
+        )?;
+        for change in &difference.changes {
+            writeln!(
+                out,
+                "  variable {:?} baseline={} alternative={}",
+                change.name, change.baseline, change.alternative
+            )?;
+        }
+    }
+    if let Some(difference) = &assessment.first_truth_difference {
+        writeln!(
+            out,
+            "first_truth_difference state={} baseline={} alternative={}",
+            difference.state, difference.baseline, difference.alternative
+        )?;
+    }
+    if let Some(state) = assessment.first_false {
+        writeln!(out, "alternative_first_false state={state}")?;
+    }
+    if let (Some(baseline), Some(alternative)) = (
+        assessment.final_baseline_truth,
+        assessment.final_alternative_truth,
+    ) {
+        writeln!(
+            out,
+            "final_truth baseline={baseline} alternative={alternative}"
+        )?;
+    }
+    Ok(())
+}
+
+fn behavior_status(assessment: &BehaviorAssessment) -> (&'static str, Option<&'static str>) {
+    let (path, disposition) = match assessment.path {
+        BehaviorPath::Unfinished => return ("unfinished", None),
+        BehaviorPath::Completed => ("completed", "no_violation_on_path"),
+        BehaviorPath::InitialRejected => ("initial_rejected", "initial_rejected"),
+        BehaviorPath::Blocked(_) => ("blocked", "blocked"),
+    };
+    (
+        path,
+        Some(if assessment.first_false.is_some() {
+            "survives"
+        } else {
+            disposition
+        }),
+    )
 }
 
 fn rule_text(obligation: &FairnessObligation) -> String {

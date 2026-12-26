@@ -1,13 +1,13 @@
 use std::io::Write;
 
 use model_workbench::{
-    ContrastAssessment, ContrastOrigin, ContrastReport, ContrastSide, ContrastStage,
-    ContrastStatus, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, FairnessAssumptions,
-    FairnessKind, Instance, Outcome,
+    BehaviorAssessment, BehaviorPath, ContrastAssessment, ContrastMode, ContrastOrigin,
+    ContrastReport, ContrastSide, ContrastStage, ContrastStatus, DEFAULT_WORK_LIMIT, Diagnostic,
+    DiagnosticKind, FairnessAssumptions, FairnessKind, Instance, Outcome,
 };
 use serde_json::{Value, json};
 
-use super::{Request, publication::Publication, stage_name};
+use super::{Request, behavior_status, publication::Publication, stage_name};
 use crate::{output_error, result_json};
 
 pub(super) fn write(
@@ -33,7 +33,7 @@ pub(super) fn write(
         "engine": result_json::engine(),
         "source_sha256": source_sha256,
         "request": {
-            "mode": "fairness",
+            "mode": request.mode.name(),
             "property": request.property,
             "baseline": request.baseline,
             "alternative": request.alternative,
@@ -56,14 +56,26 @@ pub(super) fn write(
             report, &report.alternative, ContrastStage::AlternativeReplay,
             result_json::batch_trace(publication.requested, &publication.alternative),
         )),
-        "input_changes": report.and_then(|report| report.fairness_changes.as_ref()).map(|changes| json!({
-            "transition_system": "identical",
-            "fairness": { "added": changes.added, "removed": changes.removed },
-        })),
+        "input_changes": report.and_then(input_changes),
         "assessment": report.map(assessment),
     });
     serde_json::to_writer(&mut out, &document).map_err(|error| output_error(error.into()))?;
     writeln!(out).map_err(output_error)
+}
+
+fn input_changes(report: &ContrastReport) -> Option<Value> {
+    if report.mode == ContrastMode::Behavior {
+        return Some(json!({
+            "transition_system": if report.binding_changes.is_empty() { "identical" } else { "changed" },
+            "bindings": report.binding_changes,
+        }));
+    }
+    report.fairness_changes.as_ref().map(|changes| {
+        json!({
+            "transition_system": "identical",
+            "fairness": { "added": changes.added, "removed": changes.removed },
+        })
+    })
 }
 
 fn origin(origin: ContrastOrigin) -> &'static str {
@@ -103,6 +115,11 @@ fn stages(report: &ContrastReport) -> Vec<Value> {
             AlternativeCheck => checked_status(&report.alternative),
             BaselineReplay => replay_status(report, &report.baseline, stage),
             AlternativeReplay => replay_status(report, &report.alternative, stage),
+            BaselineAssumptions | AlternativeAssumptions
+                if report.mode == ContrastMode::Behavior =>
+            {
+                "not_applicable"
+            }
             BaselineAssumptions if report.baseline.assumptions.is_some() => "complete",
             AlternativeAssumptions if report.alternative.assumptions.is_some() => "complete",
             Assessment
@@ -112,6 +129,12 @@ fn stages(report: &ContrastReport) -> Vec<Value> {
                 ) =>
             {
                 "not_applicable"
+            }
+            Assessment
+                if matches!(&report.assessment, Some(ContrastAssessment::Behavior(assessment))
+                    if matches!(assessment.path, BehaviorPath::Unfinished)) =>
+            {
+                incomplete(&report.status)
             }
             Assessment if report.assessment.is_some() => "complete",
             _ if charge.is_none() => "unstarted",
@@ -221,6 +244,7 @@ fn assessment(report: &ContrastReport) -> Value {
             return json!({"status": "not_applicable", "disposition": "no_baseline_violation"});
         }
         Some(ContrastAssessment::Lasso(assessment)) => assessment,
+        Some(ContrastAssessment::Behavior(assessment)) => return behavior(report, assessment),
     };
     let replay = report
         .baseline
@@ -294,6 +318,32 @@ fn assessment(report: &ContrastReport) -> Value {
             "rejected_count": rejected.len(),
             "sampled_rejected_count": sampled_rejected_count,
             "rejected": rejected,
+        },
+    })
+}
+
+fn behavior(report: &ContrastReport, assessment: &BehaviorAssessment) -> Value {
+    let (path, disposition) = behavior_status(assessment);
+    let differences = assessment.first_difference.as_ref();
+    let blocked = match &assessment.path {
+        BehaviorPath::Blocked(call) => Some(call),
+        _ => None,
+    };
+    json!({
+        "status": if disposition.is_some() { "complete" } else { incomplete(&report.status) },
+        "disposition": disposition,
+        "path": {
+            "status": path,
+            "completed_steps": assessment.completed_steps,
+            "first_different_state": differences.map(|difference| difference.state),
+            "first_difference": differences,
+            "blocked_step": blocked,
+        },
+        "property": {
+            "first_false": assessment.first_false,
+            "first_truth_difference": assessment.first_truth_difference,
+            "final_baseline_truth": assessment.final_baseline_truth,
+            "final_alternative_truth": assessment.final_alternative_truth,
         },
     })
 }

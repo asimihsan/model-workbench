@@ -11,7 +11,7 @@ mod safety_orbits;
 mod seeds;
 mod states;
 mod temporal;
-pub use contrast::{ScheduleFailure, ScheduleOutcome, ScheduleReport};
+pub use contrast::{PinnedInvariant, ScheduleFailure, ScheduleOutcome, ScheduleReport};
 pub use execution::{ExecutionInfo, ExecutionMode};
 
 pub use instance::{
