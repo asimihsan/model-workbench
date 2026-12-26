@@ -126,6 +126,16 @@ The run exits 2 if any query could not be checked or its witness could not be sa
 
 `describe` and the JSON `check` report carry `expectation`, the declared outcome spelled like `outcome`; `describe` omits it for a query without a clause, and `check` reports `null`.
 
+To inspect several results from a structural existence query, use
+`model-workbench enumerate MODEL --scenario S --property P --limit N`.
+The page lists labeled configurations in deterministic order. A page
+reports whether the search exhausted, found another match, reached a
+resource limit, or had no admissible configuration. Use `--out-dir DIR`
+to save the artifacts to a new directory. Pass the last saved artifact
+as `--after INSTANCE` to continue. Workbench rechecks the cursor while
+revisiting the earlier assignments, which count against the work limit.
+
+
 ## Limits and coverage
 
 The source limit is {{ source_limit }}. Configuration and trace artifacts are capped at 16 MiB each. The JSON wire limit is 64 MiB. The default semantic work limit is five million units. Parser, type-expansion, and materialization limits are separate bounded stages. One search can number 4,294,967,296 states and the same number of distinct variable values. Past either limit, it stops with `StateLimit` and gives no verdict.
