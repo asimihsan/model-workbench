@@ -334,3 +334,73 @@ fn action_activity_without_initial_states_keeps_absence_unknown() {
         model_workbench::ActionActivityFinding::Unknown
     );
 }
+
+#[test]
+fn action_activity_respects_pinned_policy_and_meters_binding_decode() {
+    use model_workbench::{ActionActivityFinding, Instance};
+
+    let document = prepare(
+        r"
+        model Switch {
+          const enabled: Bool
+          var bit: Bool
+          init { not bit }
+          action flip() when enabled { bit := not bit }
+          invariant Valid = true
+          scenario Free {}
+          scenario Fixed { bind enabled = true }
+          check Valid in Free
+          check Valid in Fixed
+        }
+        ",
+    )
+    .unwrap();
+    let pin = |enabled| Instance {
+        scope: Default::default(),
+        bindings: vec![Binding {
+            name: "enabled".into(),
+            value: Value::Bool(enabled),
+        }],
+    };
+    let run = |scenario, instance, work_limit| {
+        inspect_quality(
+            &document,
+            scenario,
+            "Valid",
+            Some(instance),
+            QualityProbe::Actions,
+            work_limit,
+        )
+        .unwrap()
+    };
+    for (enabled, finding, count) in [
+        (false, ActionActivityFinding::Disabled, 0),
+        (true, ActionActivityFinding::Changing, 2),
+    ] {
+        let report = run("Free", &pin(enabled), None);
+        assert!(report.diagnostic.is_none());
+        let activity = report.action_activity.unwrap();
+        assert!(activity.exhaustive);
+        assert_eq!(activity.initialized_instances, 1);
+        assert_eq!(activity.rows.len(), 1);
+        assert_eq!(activity.rows[0].finding, finding);
+        assert_eq!(activity.rows[0].named, count);
+        assert_eq!(activity.rows[0].changing, count);
+    }
+    for limit in 0..2 {
+        let report = run("Free", &pin(true), Some(limit));
+        assert_eq!(report.diagnostic.unwrap().kind, DiagnosticKind::Cutoff);
+        assert_eq!(report.work, limit);
+        assert!(report.action_activity.is_none());
+    }
+    let conflict = run("Fixed", &pin(false), None);
+    assert_eq!(conflict.diagnostic.unwrap().kind, DiagnosticKind::Input);
+    assert!(!conflict.action_activity.unwrap().exhaustive);
+
+    let mut wrong_scope = pin(true);
+    wrong_scope.scope.insert("Extra".into(), vec!["a".into()]);
+    let report = run("Free", &wrong_scope, Some(0));
+    assert_eq!(report.diagnostic.unwrap().kind, DiagnosticKind::Input);
+    assert_eq!(report.work, 0);
+    assert!(report.action_activity.is_none());
+}
