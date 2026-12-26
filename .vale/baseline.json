@@ -105,20 +105,6 @@
     "source": "An update action gives a guard and a set of writes. For a binding \\(p\\) in source state \\(s\\), the guard selects whether the action is enabled. Each right-hand side reads the source state and bound parameters. The assignments take effect together and the frame rule carries every other variable forward. For instance, `deliver(id)` changes `pending` and `running` in one step. `published` and `intent` are supplied by the frame rule. A finite parameter such as `id: MessageId` lets the checker consider each legal binding as a separate choice. The order of definitions has no scheduling significance."
   },
   {
-    "path": "site/docs/architecture.md",
-    "rule": "Personal.LongParagraph",
-    "severity": "suggestion",
-    "message": "This paragraph has 106 words. Put the main point first and split the supporting details.",
-    "source": "Production state-map construction receives key sorts directly, and state decoding/literals receive complete sorts; configuration axes and constant bindings retain Generic storage after their conversion path failed qualification. It does not prepare per-expression runtime type frames. The private set candidate retains bounded runtime type metadata because a set result cannot reveal its complete universe. That inference framework is compiled only in core unit tests: production's private runtime-frame abstraction is zero-sized, with a compile-time size assertion. Candidate unit tests retain boxed optional frames. Integration, release-oracle and WASM/browser checks exercise the ordinary production build separately. Existing Generic maps may stay Generic when forwarded or updated; backend choice remains invisible."
-  },
-  {
-    "path": "site/docs/architecture.md",
-    "rule": "Personal.LongParagraph",
-    "severity": "suggestion",
-    "message": "This paragraph has 112 words. Put the main point first and split the supporting details.",
-    "source": "Temporal candidates use checked graph/rule IDs, contiguous edge rows, sorted component membership and reusable touched traversal tables. Fairness rows choose sparse IDs, an inline word, or packed bits according to physical byte cost. Original edge occurrences still incur their original charges before deduplication. These unqualified storage variants and their scratch allocation are compiled only in core unit tests; production wrappers retain only their standard tree, hash or nested-vector representation and direct iterators. Dense set variants follow the same test-only boundary. Public logical collection APIs and set-valued dense-map keys remain available in production. Traversal order, local edge ordinals and witness selection remain compatibility requirements. Generic algorithms and frozen pre-migration artifacts provide independent controls."
-  },
-  {
     "path": "site/docs/contributing.md",
     "rule": "Personal.LongParagraph",
     "severity": "suggestion",
