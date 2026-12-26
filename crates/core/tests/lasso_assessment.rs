@@ -167,11 +167,11 @@ proptest! {
         let strict_work = meter.work() - first_blocker.map_or(0, |i| (rules.len() - 1 - i) as u64);
         let expected = first_blocker.map_or(Ok(()), |_| Err(ReplayError::BadLasso.into()));
         for limit in [strict_work - 1, strict_work] {
-            let want = if limit == strict_work { expected.as_ref().map(|()| ()) } else { Err(&ReplayFailure::Validation(ReplayError::Cutoff)) };
+            let want = if limit == strict_work { expected.as_ref() } else { Err(&ReplayFailure::Validation(ReplayError::Cutoff)) };
             let strict = model.validate_pinned_lasso(&query, &[], start, steps(&path), &Meter::new(Some(limit)));
             let observed = model.observe_pinned_lasso(&query, &[], start, steps(&path), &Meter::new(Some(limit))).map(drop);
             let transitions = model.observe_pinned_lasso_transitions(&query, &[], start, steps(&path), &Meter::new(Some(limit))).map(drop);
-            prop_assert_eq!(strict.as_ref().map(|()| ()), want);
+            prop_assert_eq!(strict.as_ref(), want);
             prop_assert_eq!(&strict, &observed);
             prop_assert_eq!(&strict, &transitions);
         }
