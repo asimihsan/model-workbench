@@ -225,14 +225,14 @@ fn assessment(report: &ContrastReport) -> Value {
         .assumptions
         .as_ref()
         .expect("assessed assumptions");
-    let mut sampled_rules = 0;
+    let mut sampled_rejected_count = 0;
     let mut rejected = Vec::new();
     for entry in evidence {
         let row = &assessment.rules[entry.first_raw];
-        sampled_rules += usize::from(!row.positions.is_empty());
         if !row.rejects {
             continue;
         }
+        sampled_rejected_count += usize::from(!row.positions.is_empty());
         let obligation = &inspection.obligations[entry.obligation];
         let (enabled_at, disabled_at): (Vec<_>, Vec<_>) = row
             .positions
@@ -279,7 +279,7 @@ fn assessment(report: &ContrastReport) -> Value {
             "raw_rules": assessment.rules.len(),
             "distinct_rules": evidence.len(),
             "rejected_count": rejected.len(),
-            "sampled_rules": sampled_rules,
+            "sampled_rejected_count": sampled_rejected_count,
             "rejected": rejected,
         },
     })

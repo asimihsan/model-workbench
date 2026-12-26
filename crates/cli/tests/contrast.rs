@@ -410,6 +410,10 @@ fn json_contrast_keeps_completed_evidence_at_budget_boundaries() {
     let survives = full("Weak");
     assert_eq!(survives["status"], "complete");
     assert_eq!(survives["assessment"]["disposition"], "survives");
+    assert_eq!(
+        survives["assessment"]["fairness"]["sampled_rejected_count"],
+        0
+    );
     assert_eq!(survives["alternative"]["result"]["verdict"], "violation");
     let limit = through("Weak", ContrastStage::AlternativeCheck);
     let cutoff = invoke(
@@ -502,4 +506,32 @@ model EmptyInitial {
             .unwrap()
             > 0
     );
+}
+
+#[test]
+fn json_contrast_keeps_blocker_counts_after_the_position_sample_cap() {
+    let source = r"
+model SampledRules {
+  sig Client
+  var done: Bool
+  init { not done }
+  action finish(c: Client) when not done { done := true }
+  temporal Progress = always(not done implies eventually(done))
+  scenario Base { scope Client = exactly 33 }
+  scenario Fair extends Base { assume all c in Client: weak_fair(finish(c)) }
+  check Progress in Base
+  check Progress in Fair
+}
+";
+    let out = invoke(source, "Progress", "Base", "Fair", &["--json"], 0);
+    let value: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let fairness = &value["assessment"]["fairness"];
+    assert_eq!(fairness["rejected_count"], 33);
+    assert_eq!(fairness["sampled_rejected_count"], 32);
+    let rejected = fairness["rejected"].as_array().unwrap();
+    assert_eq!(rejected.len(), 33);
+    assert_eq!(rejected[32]["enabled_count"], 1);
+    assert_eq!(rejected[32]["occurrence_count"], 0);
+    assert_eq!(rejected[32]["omitted_positions"], 1);
+    assert_eq!(rejected[32]["enabled_at"], serde_json::json!([]));
 }
