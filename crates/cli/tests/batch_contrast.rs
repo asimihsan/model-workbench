@@ -106,3 +106,63 @@ fn a_batch_replays_one_baseline_and_keeps_independent_alternative_verdicts() {
     assert_eq!(cutoff["rows"][0]["status"], "unstarted");
     assert_eq!(cutoff["rows"][1]["status"], "unstarted");
 }
+
+#[test]
+fn batch_keeps_known_work_and_reports_rejected_alternatives() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("with-checks.model");
+    let declared = SOURCE.trim_end().strip_suffix('}').unwrap();
+    fs::write(
+        &source,
+        format!("{declared}\ncheck Safe in Repaired\ncheck Safe in Unchanged\n}}"),
+    )
+    .unwrap();
+    let choices = ["--alternative", "Repaired", "--alternative", "Unchanged"];
+    let complete = contrast(&source, &choices, 0);
+    let first = &complete["rows"][0]["contrast"];
+    let limit = first["work"].as_str().unwrap();
+    let exact = contrast(
+        &source,
+        &[choices.as_slice(), &["--work-limit", limit]].concat(),
+        3,
+    );
+    assert_eq!(exact["known_work"], limit);
+    assert_eq!(exact["rows"][0]["status"], "complete");
+    assert_eq!(exact["rows"][1]["status"], "unstarted");
+
+    let mixed = contrast(
+        &source,
+        &["--alternative", "Missing", "--alternative", "Repaired"],
+        2,
+    );
+    assert_eq!(mixed["rows"][0]["status"], "error");
+    assert!(mixed["rows"][0]["diagnostic"]["message"].is_string());
+    assert_eq!(
+        mixed["rows"][1]["contrast"]["alternative"]["result"]["verdict"],
+        "holds"
+    );
+}
+
+#[test]
+fn batch_preparation_errors_preserve_source_identity() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("malformed.model");
+    fs::write(&source, [255]).unwrap();
+    let report = contrast(
+        &source,
+        &[
+            "--alternative",
+            "Repaired",
+            "--alternative",
+            "Unchanged",
+            "--ad-hoc",
+        ],
+        2,
+    );
+    assert_eq!(report["schema"], "model-workbench/contrast-batch/v1");
+    assert_eq!(report["status"], "error");
+    assert!(report["original_source_sha256"].is_string());
+    assert!(report["source_sha256"].is_null());
+    assert_eq!(report["known_work"], "0");
+    assert!(report["rows"].as_array().unwrap().is_empty());
+}

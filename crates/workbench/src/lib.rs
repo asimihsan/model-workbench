@@ -197,6 +197,12 @@ pub fn prepare_ad_hoc_contrast(
     alternatives: &[&str],
     property: &str,
 ) -> Result<(String, Document), Diagnostic> {
+    if alternatives.is_empty() || alternatives.len() > MAX_CONTRAST_ALTERNATIVES {
+        return Err(Diagnostic::new(
+            DiagnosticKind::Input,
+            format!("contrast needs 1 to {MAX_CONTRAST_ALTERNATIVES} alternatives"),
+        ));
+    }
     let original = prepare(source)?;
     let checks =
         elaborate::ad_hoc_contrast_names(original.tree.root(), baseline, alternatives, property)?;

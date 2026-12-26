@@ -11,7 +11,12 @@ use serde_json::json;
 use super::{Request, ad_hoc, json as contrast_json, publication};
 use crate::{args, files, output_error, result_json};
 
-pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnostic> {
+fn prepare(
+    request: &Request,
+    alternatives: &[&str],
+    source_sha256: &mut Option<String>,
+    original_sha256: &mut Option<String>,
+) -> Result<model_workbench::BehaviorContrastBatch, Diagnostic> {
     if request.instance.is_some() {
         return Err(Diagnostic {
             kind: DiagnosticKind::Unsupported,
@@ -19,7 +24,6 @@ pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnos
             span: None,
         });
     }
-    let alternatives: Vec<_> = request.alternatives().collect();
     let unique: std::collections::BTreeSet<_> = alternatives.iter().copied().collect();
     if unique.len() != alternatives.len() || unique.contains(request.baseline.as_str()) {
         return Err(args::input(
@@ -27,26 +31,61 @@ pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnos
         ));
     }
 
-    let mut source_sha256 = None;
-    let mut original_sha256 = None;
-    let document = ad_hoc::document(request, &mut source_sha256, &mut original_sha256)?;
+    let document = ad_hoc::document(request, source_sha256, original_sha256)?;
     let baseline_trace = request
         .baseline_trace
         .as_deref()
         .map(files::trace)
         .transpose()?;
-    let batch = assess_behavior_contrast_batch(
+    assess_behavior_contrast_batch(
         &document,
         &request.property,
         &request.baseline,
-        &alternatives,
+        alternatives,
         &ContrastOptions {
             work_limit: request.work_limit,
             baseline_trace: baseline_trace.as_deref(),
             observables: &request.observables,
             ..Default::default()
         },
-    )?;
+    )
+}
+
+pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnostic> {
+    let alternatives: Vec<_> = request.alternatives().collect();
+    let mut source_sha256 = None;
+    let mut original_sha256 = None;
+    let batch = prepare(
+        request,
+        &alternatives,
+        &mut source_sha256,
+        &mut original_sha256,
+    );
+    let batch = match batch {
+        Ok(batch) => batch,
+        Err(error) => {
+            if request.json {
+                contrast_json::write(
+                    out,
+                    &json!({
+                        "schema": "model-workbench/contrast-batch/v1",
+                        "engine": result_json::engine(),
+                        "source_sha256": source_sha256,
+                        "original_source_sha256": original_sha256,
+                        "baseline": request.baseline,
+                        "property": request.property,
+                        "work_limit": request.work_limit.unwrap_or(model_workbench::DEFAULT_WORK_LIMIT).to_string(),
+                        "known_work": "0",
+                        "work_is_lower_bound": false,
+                        "status": if error.kind == DiagnosticKind::Cutoff { "cutoff" } else { "error" },
+                        "diagnostic": result_json::diagnostic(&error),
+                        "rows": [],
+                    }),
+                )?;
+            }
+            return Err(error);
+        }
+    };
 
     let mut rows = Vec::with_capacity(alternatives.len());
     let mut failed = false;
@@ -139,6 +178,15 @@ pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnos
                 row["contrast"]["assessment"]["path"]["first_different_state"],
             )
             .map_err(output_error)?;
+            for diagnostic in [
+                &row["diagnostic"],
+                &row["contrast"]["diagnostic"],
+                &row["publication_error"],
+            ] {
+                if let Some(message) = diagnostic["message"].as_str() {
+                    writeln!(out, "  diagnostic={message:?}").map_err(output_error)?;
+                }
+            }
         }
     }
     Ok(if failed {

@@ -51,7 +51,7 @@ pub fn assess_behavior_contrast_batch(
     let work_limit = options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
     let mut remaining = work_limit;
     let mut unknown_charge = false;
-    let mut baseline_trace = options.baseline_trace.map(<[u8]>::to_vec);
+    let mut generated_trace = None;
     let mut rows = Vec::with_capacity(alternatives.len());
     for alternative in alternatives {
         if remaining == 0 || unknown_charge {
@@ -65,7 +65,7 @@ pub fn assess_behavior_contrast_batch(
             alternative,
             &ContrastOptions {
                 work_limit: Some(remaining),
-                baseline_trace: baseline_trace.as_deref(),
+                baseline_trace: options.baseline_trace.or(generated_trace.as_deref()),
                 ..*options
             },
         );
@@ -75,8 +75,8 @@ pub fn assess_behavior_contrast_batch(
                     .checked_sub(report.work)
                     .expect("contrast cannot charge more than its work limit");
                 unknown_charge = report.stages.iter().any(|stage| stage.charged.is_none());
-                if baseline_trace.is_none() {
-                    baseline_trace = report
+                if options.baseline_trace.is_none() && generated_trace.is_none() {
+                    generated_trace = report
                         .baseline
                         .trace
                         .as_ref()
