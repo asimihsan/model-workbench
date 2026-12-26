@@ -282,3 +282,44 @@ fn facts_proof_checks_a_nonroot_contradiction_and_rejects_a_forged_transcript() 
         DiagnosticKind::InvalidReplay,
     );
 }
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn proof_for_a_pinned_singleton_payload_preserves_the_legal_binding() {
+    use std::num::NonZeroU64;
+
+    use model_workbench::satisfiability::{OwnedStructuralAnswer, check_owned};
+    use model_workbench::{Outcome, check};
+
+    let document = prepare(
+        "model Publishing {
+            enum Team { News }
+            enum Operation { Stage }
+            enum Grant { Granted(Team, Operation) }
+            const grant: Grant
+            invariant Valid = all t in Team: grant == Granted(t, Stage)
+            scenario S { bind grant = Granted(News, Stage) }
+            check Valid in S
+        }",
+    )
+    .unwrap();
+
+    let ordinary = check(&document, "S", "Valid", None).unwrap();
+    assert_eq!(ordinary.outcome, Outcome::Holds);
+    let (verdict, evidence) = check_owned(&document, "S", "Valid", 5000).unwrap();
+    assert_eq!(verdict, OwnedStructuralAnswer::Holds);
+    let witness = evidence.instance.unwrap();
+    assert_eq!(witness.bindings, ordinary.selection.bindings);
+    assert_eq!(witness.bindings.len(), 1);
+
+    let formula = compile(&document, "S", "Valid").unwrap();
+    let phase = StructuralProofPhase::Target;
+    let checked = formula
+        .certify_phase(phase, NonZeroU64::new(5000).unwrap(), 5000)
+        .unwrap()
+        .unwrap();
+    let replay = formula
+        .replay_proof(&checked.artifact, phase, 5000)
+        .unwrap();
+    assert_eq!(replay.used, checked.checker.used);
+}
