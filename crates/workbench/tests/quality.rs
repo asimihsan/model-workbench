@@ -8,7 +8,7 @@ model Events {
   var done: Bool
   init { not done }
   action noop() when true { done := done }
-  action record(flag: Bool) when flag { done := true }
+  action recordFlag(flag: Bool) when flag { done := true }
   temporal Progress = always(not done implies eventually(done))
   scenario S {}
   check Progress in S
@@ -59,7 +59,7 @@ fn incorrect_argument_sort_and_failed_replay_do_not_become_missing_events() {
     let report = check(&document, "S", "Progress", None).unwrap();
     let bytes = encode_trace(&report).unwrap();
     let wrong = GroundedAction {
-        name: "record".into(),
+        name: "recordFlag".into(),
         arguments: vec![Binding {
             name: "flag".into(),
             value: Value::Nat(0),
@@ -155,4 +155,75 @@ fn a_missing_initial_state_does_not_establish_trigger_absence() {
         observed.diagnostic.unwrap().kind,
         DiagnosticKind::NoInitialState
     );
+}
+
+#[test]
+fn mixed_and_empty_binding_sets_do_not_claim_trigger_absence() {
+    let document = prepare(
+        r"
+model BindingCoverage {
+  sig Client
+  var ready: Bool
+  init { ready }
+  temporal Mixed = all c in Client: always((c == alice) implies eventually(ready))
+  temporal Empty = all c in Client: always(true implies eventually(ready))
+  scenario Two { scope Client = {alice, bob} }
+  scenario Zero { scope Client = exactly 0 }
+  check Mixed in Two
+  check Empty in Zero
+}",
+    )
+    .unwrap();
+    let run = |scenario, property| {
+        inspect_quality(
+            &document,
+            scenario,
+            property,
+            None,
+            QualityProbe::Trigger,
+            None,
+        )
+        .unwrap()
+    };
+    let mixed = run("Two", "Mixed");
+    assert_eq!(mixed.finding, QualityFinding::TriggerPresent);
+    let model_workbench::TriggerCoverage::Observed { scans, .. } =
+        mixed.check.unwrap().trigger_coverage
+    else {
+        panic!("missing trigger scan");
+    };
+    assert!(scans.exhaustive);
+    assert_eq!(scans.responses[0].immediate, 1);
+    assert_eq!(scans.responses[0].no_trigger, 1);
+    let empty = run("Zero", "Empty");
+    assert!(empty.diagnostic.is_none());
+    assert_eq!(empty.finding, QualityFinding::Unknown);
+}
+
+#[test]
+fn a_valid_foreign_scenario_trace_is_a_charged_identity_mismatch() {
+    let source = MODEL.replace(
+        "check Progress in S",
+        "check Progress in S\n  scenario T extends S {}\n  check Progress in T",
+    );
+    let document = prepare(&source).unwrap();
+    let bytes = encode_trace(&check(&document, "S", "Progress", None).unwrap()).unwrap();
+    let report = inspect_quality(
+        &document,
+        "T",
+        "Progress",
+        None,
+        QualityProbe::Witness {
+            trace: &bytes,
+            required: &[event("noop")],
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(report.finding, QualityFinding::Unknown);
+    assert_eq!(
+        report.diagnostic.unwrap().kind,
+        DiagnosticKind::InvalidReplay
+    );
+    assert!(report.work > 0 && !report.work_is_lower_bound);
 }

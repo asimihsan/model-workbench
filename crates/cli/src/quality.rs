@@ -12,7 +12,7 @@ use model_workbench::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{args, files, output_error, result_json};
+use crate::{args, files, output_error, render, result_json};
 
 const MAX_PROBES: usize = 128;
 
@@ -42,8 +42,8 @@ struct Probe {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Operation {
-    Trigger,
-    Fault,
+    Trigger {},
+    Fault {},
     Witness {
         trace: PathBuf,
         required: Vec<GroundedAction>,
@@ -53,8 +53,8 @@ enum Operation {
 impl Operation {
     fn name(&self) -> &'static str {
         match self {
-            Self::Trigger => "trigger",
-            Self::Fault => "fault",
+            Self::Trigger {} => "trigger",
+            Self::Fault {} => "fault",
             Self::Witness { .. } => "witness",
         }
     }
@@ -109,8 +109,19 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     let mut lower_bound = false;
     let mut error = false;
     let mut cutoff = false;
-    let mut rows = Vec::with_capacity(manifest.probes.len());
-    for probe in &manifest.probes {
+    write!(
+        out,
+        "{{\"schema\":\"model-workbench/quality/v1\",\"engine\":"
+    )
+    .map_err(output_error)?;
+    write_json(&mut out, &result_json::engine())?;
+    write!(out, ",\"source_sha256\":").map_err(output_error)?;
+    write_json(&mut out, document.source_sha256())?;
+    write!(out, ",\"probes\":[").map_err(output_error)?;
+    for (index, probe) in manifest.probes.iter().enumerate() {
+        if index != 0 {
+            write!(out, ",").map_err(output_error)?;
+        }
         let mut row = json!({
             "id": probe.id, "kind": probe.probe.name(),
             "scenario": probe.scenario, "property": probe.property,
@@ -142,7 +153,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                 row["evidence"] = evidence(&report);
             }
         }
-        rows.push(row);
+        write_json(&mut out, &row)?;
     }
     let (status, code) = if error {
         ("error", 2)
@@ -151,19 +162,15 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     } else {
         ("complete", 0)
     };
-    let output = json!({
-        "schema": "model-workbench/quality/v1",
-        "engine": result_json::engine(),
-        "source_sha256": document.source_sha256(),
-        "status": status,
-        "work": work.to_string(),
-        "work_limit": request.work_limit.to_string(),
-        "work_is_lower_bound": lower_bound,
-        "probes": rows,
-    });
-    serde_json::to_writer(&mut out, &output).map_err(|error| output_error(error.into()))?;
-    writeln!(out).map_err(output_error)?;
+    writeln!(out,
+        "],\"status\":\"{status}\",\"work\":\"{work}\",\"work_limit\":\"{}\",\"work_is_lower_bound\":{lower_bound}}}",
+        request.work_limit,
+    ).map_err(output_error)?;
     Ok(code)
+}
+
+fn write_json(out: impl Write, value: &(impl serde::Serialize + ?Sized)) -> Result<(), Diagnostic> {
+    serde_json::to_writer(out, value).map_err(|error| output_error(error.into()))
 }
 
 fn execute(
@@ -182,8 +189,8 @@ fn execute(
         .transpose()?;
     let bytes;
     let operation = match &probe.probe {
-        Operation::Trigger => QualityProbe::Trigger,
-        Operation::Fault => QualityProbe::Fault,
+        Operation::Trigger {} => QualityProbe::Trigger,
+        Operation::Fault {} => QualityProbe::Fault,
         Operation::Witness { trace, required } => {
             bytes = files::trace(&directory.join(trace))?;
             QualityProbe::Witness {
@@ -216,7 +223,12 @@ fn evidence(report: &QualityReport) -> Value {
             "bindings": report.selection.bindings,
         },
         "requested_instance": report.requested_instance,
-        "result": check.and_then(|check| check.result.as_ref().ok()).map(|result| result_json::report_json(result, None)),
+        "result": check.and_then(|check| check.result.as_ref().ok()).map(|result| json!({
+            "verdict": render::verdict(result.outcome),
+            "states": result.stats.states.to_string(),
+            "named_edges": result.stats.named_edges.to_string(),
+            "has_witness": result.witness.is_some(),
+        })),
         "trigger_coverage": check.map(|check| result_json::trigger_coverage(&check.trigger_coverage)),
         "verified_witness": report.witness,
     })

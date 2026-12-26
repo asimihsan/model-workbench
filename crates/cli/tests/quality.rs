@@ -74,3 +74,65 @@ fn quality_distinguishes_an_absent_trigger_unreachable_fault_and_missing_witness
             .all(|row| row["status"] == "unstarted" && row["evidence"].is_null())
     );
 }
+
+#[test]
+fn quality_rejects_options_under_the_wrong_probe_kind() {
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("print.model");
+    let manifest = root.path().join("quality.json");
+    fs::write(&model, PRINT_SHOP).unwrap();
+    fs::write(
+        &manifest,
+        serde_json::to_vec(&json!({
+            "schema": "model-workbench/quality-probes/v1",
+            "probes": [
+                {"id": "fault", "scenario": "RoutineInspection", "property": "Recovered",
+                 "probe": {"kind": "fault", "instance": "misplaced.json"}},
+            ],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("quality")
+        .arg(model)
+        .arg(manifest)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown field"));
+}
+
+#[test]
+fn a_failed_replay_with_an_unknown_charge_leaves_later_probes_unstarted() {
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("print.model");
+    let manifest = root.path().join("quality.json");
+    fs::write(&model, PRINT_SHOP).unwrap();
+    fs::write(root.path().join("invalid.json"), b"{}").unwrap();
+    fs::write(&manifest, serde_json::to_vec(&json!({
+        "schema": "model-workbench/quality-probes/v1",
+        "probes": [
+            {"id": "witness", "scenario": "RoutineInspection", "property": "Recovered",
+             "probe": {"kind": "witness", "trace": "invalid.json", "required": [
+                 {"name": "inspect", "arguments": []},
+             ]}},
+            {"id": "fault", "scenario": "RoutineInspection", "property": "Recovered", "probe": {"kind": "fault"}},
+        ],
+    })).unwrap()).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("quality")
+        .arg(model)
+        .arg(manifest)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["status"], "error");
+    assert_eq!(report["work_is_lower_bound"], true);
+    assert_eq!(report["probes"][0]["diagnostic"]["kind"], "invalid_replay");
+    assert_eq!(report["probes"][0]["evidence"]["finding"], "unknown");
+    assert_eq!(report["probes"][1]["status"], "unstarted");
+    assert!(report["probes"][1]["evidence"].is_null());
+}

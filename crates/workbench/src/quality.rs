@@ -294,7 +294,7 @@ fn typed_calls(
             )?;
             if !model
                 .accepts_call(&call, meter)
-                .map_err(|error| evaluation(error, meter.work()))?
+                .map_err(|error| probe_evaluation(error, meter))?
             {
                 return Err(input(format!(
                     "invalid argument types for action {}",
@@ -316,7 +316,7 @@ fn scan_events(
     for (index, step) in trace.steps.iter().enumerate() {
         meter
             .charge()
-            .map_err(|error| evaluation(error, meter.work()))?;
+            .map_err(|error| probe_evaluation(error, meter))?;
         if step.action == crate::STUTTER_ACTION {
             continue;
         }
@@ -324,7 +324,7 @@ fn scan_events(
         for (expected, event) in required.iter().zip(&mut *events) {
             meter
                 .charge()
-                .map_err(|error| evaluation(error, meter.work()))?;
+                .map_err(|error| probe_evaluation(error, meter))?;
             if event.first_call.is_none() && expected == &actual {
                 event.first_call = Some(index + 1);
             }
@@ -334,6 +334,14 @@ fn scan_events(
         }
     }
     Ok(())
+}
+
+fn probe_evaluation(error: core::Diagnostic, meter: &core::Meter) -> Diagnostic {
+    if error == core::Diagnostic::WorkLimit {
+        cutoff()
+    } else {
+        evaluation(error, meter.work())
+    }
 }
 
 fn input(message: impl Into<String>) -> Diagnostic {
