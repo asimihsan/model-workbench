@@ -64,7 +64,7 @@ async function journey(browser,browserName,mount,viewport){
   const shot=async(label)=>{await noOverflow(page);await page.screenshot({path:path.join(directory,`${label}.png`)});};
   try{
     await page.goto(origin+mount);
-    await expect(page.getByRole("heading",{level:1})).toContainText("Why is the device still on V2?");
+    await expect(page.getByRole("heading",{level:1})).toContainText("Why did the device end up on V2?");
     await page.getByRole("link",{name:"Read the Rollback walkthrough",exact:true}).click();
     await expect(page).toHaveURL(origin+mount+"docs/models/rollback/");
     await expect(page.locator("article")).toContainText("Both messages can arrive");
