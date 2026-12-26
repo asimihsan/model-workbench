@@ -36,6 +36,7 @@ pub enum Expr {
     AllIn(Box<Self>, Box<Self>),
     AnyIn(Box<Self>, Box<Self>),
     Filter(Box<Self>, Box<Self>),
+    FilterDomain(Sort, Box<Self>),
     MapEach(Box<Self>, Box<Self>),
     Tabulate(Sort, Box<Self>),
     Union(Box<Self>, Box<Self>),

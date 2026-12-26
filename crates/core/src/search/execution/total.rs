@@ -86,7 +86,7 @@ impl Analysis {
                     reads.join(self.prove(part, cx)?);
                 }
             }
-            All(keys, body) | Any(keys, body) | Tabulate(keys, body) => {
+            All(keys, body) | Any(keys, body) | Tabulate(keys, body) | FilterDomain(keys, body) => {
                 keys.axis_width().ok()?;
                 cx.bindings.push(keys.clone());
                 let body = self.prove(body, cx);

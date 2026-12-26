@@ -174,6 +174,18 @@ impl Expr {
                     ControlFlow::Continue(()) => !any,
                 })
             }
+            FilterDomain(sort, body) => {
+                let mut output = BTreeSet::new();
+                let mut nodes = 1;
+                for ordinal in 0..sort.axis_width()? {
+                    cx.charge()?;
+                    let item = cx.decode(sort, ordinal)?;
+                    if cx.with_typed_binding(item.clone(), Some(sort), |cx| body.predicate(cx))? {
+                        insert(&mut output, item, &mut nodes)?;
+                    }
+                }
+                Value::Set(output)
+            }
             Filter(items, body) | MapEach(items, body) => {
                 let mut output = BTreeSet::new();
                 let mut nodes = 1;

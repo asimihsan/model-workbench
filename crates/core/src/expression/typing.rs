@@ -48,6 +48,12 @@ impl Expr {
                 cx.with_binding(sort.clone(), |cx| require(body.sort(cx)?, &Sort::Bool))?;
                 Sort::Bool
             }
+            FilterDomain(sort, body) => {
+                sort.register(&mut cx.scope)?;
+                sort.axis_width()?;
+                cx.with_binding(sort.clone(), |cx| require(body.sort(cx)?, &Sort::Bool))?;
+                Sort::Set(Box::new(sort.clone()))
+            }
             AllIn(items, body)
             | AnyIn(items, body)
             | Filter(items, body)

@@ -34,3 +34,49 @@ model Eligibility {
         assert_eq!(report.stats.admissible_instances, configurations);
     }
 }
+
+#[test]
+fn sparse_named_filters_do_not_allocate_the_whole_domain() {
+    for (count, condition, expected) in [
+        (4095, "true", Ok(Outcome::InstanceFound)),
+        (4096, "false", Ok(Outcome::InstanceNotFound)),
+        (
+            4096,
+            "true",
+            Err(model_workbench::DiagnosticKind::Evaluation),
+        ),
+    ] {
+        let source = format!(
+            "model Filter {{
+                sig Item
+                predicate Selected = {{ e in Item | {condition} }} != {{}}
+                scenario S {{ scope Item = exactly {count} }}
+                find instance Selected in S
+            }}"
+        );
+        let document = prepare(&source).unwrap();
+        let result = check(&document, "S", "Selected", None)
+            .map(|report| report.outcome)
+            .map_err(|error| error.kind);
+        assert_eq!(result, expected, "size={count}, condition={condition}");
+    }
+}
+
+#[test]
+fn scenario_bindings_do_not_evaluate_named_filters() {
+    let document = prepare(
+        r"
+model Binding {
+  sig Item
+  const selected: Set<Item>
+  predicate Nonempty = selected != {}
+  scenario S { scope Item = exactly 1 bind selected = { e in Item | true } }
+  find instance Nonempty in S
+}
+",
+    )
+    .unwrap();
+    let error = check(&document, "S", "Nonempty", None).unwrap_err();
+    assert_eq!(error.kind, model_workbench::DiagnosticKind::Input);
+    assert!(error.message.contains("literal"));
+}

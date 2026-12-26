@@ -73,6 +73,7 @@ impl Walk<'_> {
             | Read(self::Read::Binding(_) | self::Read::Current(_) | self::Read::Next(_)) => {}
             Acyclic(a)
             | Not(a)
+            | FilterDomain(_, a)
             | All(_, a)
             | Any(_, a)
             | Tabulate(_, a)
