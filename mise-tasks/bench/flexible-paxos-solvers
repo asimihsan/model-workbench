@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Compare the owned solver and CaDiCaL on verified Flexible Paxos clauses"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+python -I -B scripts/forgejo/compare-paxos-clauses.py "$@"
