@@ -49,3 +49,13 @@ checks show both workers can read before either commits, and a commit
 can succeed. The model has two workers, one transaction per worker,
 and an atomic validation and update. Its guarantee is availability in
 this finite roster.
+
+## Independent check
+
+Forgejo compares the complete TLC graphs with an independent Python
+enumerator. Both report 14 named transitions. The snapshot policy has
+13 states and the validated policy has 14. The native Workbench check
+compares graph counts, strictly replays every saved witness, and checks
+its grounded edges against those graphs. The comparison rejects a trace
+from another policy even when the same sequence of calls is legal in
+both.

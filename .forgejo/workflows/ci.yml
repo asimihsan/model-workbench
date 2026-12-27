@@ -167,7 +167,7 @@ jobs:
           path: target/replay-identity-case
           if-no-files-found: error
           retention-days: 14
-      - name: Compare Two-Phase Commit with pinned TLC
+      - name: Compare bounded models with pinned TLC
         if: matrix.lane == 'checks'
         id: two_phase_tlc
         run: |
@@ -185,12 +185,27 @@ jobs:
           mise exec -- python -B "$oracle/check_negative_controls.py" "$evidence"
           printf '%s\n' "$GITHUB_SHA" > "$evidence/workbench-revision.txt"
           printf 'evidence=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
+          oracle=examples/write-skew/oracles
+          write_skew=$(mktemp -d)/write-skew
+          mise exec -- bash "$oracle/run-tlc.sh" "$tools/tla2tools.jar" "$write_skew"
+          mise exec -- python -B "$oracle/compare.py" "$write_skew" target/debug/model-workbench "$GITHUB_SHA"
+          mise exec -- python -B "$oracle/check_negative_controls.py" "$write_skew"
+          printf '%s\n' "$GITHUB_SHA" > "$write_skew/workbench-revision.txt"
+          printf 'write_skew=%s/\n' "$write_skew" >> "$GITHUB_OUTPUT"
       - name: Retain Two-Phase Commit comparison evidence
         if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success'
         uses: actions/upload-artifact@v3
         with:
           name: two-phase-tlc-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.two_phase_tlc.outputs.evidence }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain write-skew TLC evidence
+        if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success'
+        uses: actions/upload-artifact@v3
+        with:
+          name: write-skew-tlc-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.two_phase_tlc.outputs.write_skew }}
           if-no-files-found: error
           retention-days: 14
       - name: Retain checked structural proof examples
