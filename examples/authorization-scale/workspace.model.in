@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MPL-2.0
+model WorkspaceAccess {
+  enum User { @@USERS@@ }
+  enum Workspace { @@WORKSPACES@@ }
+  enum Channel { @@CHANNELS@@ }
+  enum Role { Viewer, Administrator@@EXTRA_ROLES@@ }
+  enum Phase { Pending, Revoked, Member, Removed, AcceptedRevoked }
+  enum AccessPolicy { ExactWorkspace, AnyWorkspace, StoredGrant }
+  enum Endorsement { Empty, Endorsed(User, Channel) }
+  record Invitation { who: User workspace: Workspace phase: Phase }
+  record Grant { who: User channel: Channel role: Role }
+
+  const owner: User
+  const guest: User
+  const sampledChannel: Channel
+  const home: TotalMap<Channel, Workspace>
+  const accessPolicy: AccessPolicy
+  const selfGrant: Bool
+  const trustRevoked: Bool
+  const permitOrdinaryGrant: Bool
+  const delegatePromotion: Bool
+  const reviewPromotion: Bool
+
+  // The small stores bound simultaneous protocol activity independently of
+  // the four identity domains. The sequences retain insertion order.
+  var invitations: Seq<Invitation, 2>
+  var grants: Seq<Grant, 2>
+  var delegated: Endorsement
+  var reviewed: Endorsement
+
+  init { invitations == [] and grants == [] and delegated == Empty and reviewed == Empty }
+
+  fn ticket(u: User, w: Workspace, p: Phase): Invitation =
+    Invitation { who: u, workspace: w, phase: p }
+  fn grant(u: User, c: Channel, r: Role): Grant =
+    Grant { who: u, channel: c, role: r }
+  fn atPhase(u: User, w: Workspace, p: Phase): Bool = ticket(u, w, p) in invitations
+  fn active(u: User, w: Workspace): Bool =
+    u == owner or atPhase(u, w, Member) or atPhase(u, w, AcceptedRevoked)
+  fn activeAnywhere(u: User): Bool = any w in Workspace: active(u, w)
+  fn matchesWorkspace(u: User, c: Channel): Bool =
+    if accessPolicy == AnyWorkspace then activeAnywhere(u) else active(u, home[c])
+  fn access(u: User, c: Channel): Bool =
+    (any r in Role: grant(u, c, r) in grants) and
+    (accessPolicy == StoredGrant or matchesWorkspace(u, c))
+
+  action issue(u: User, w: Workspace) when u != owner and queueHasRoom(invitations)
+    and not (any p in Phase: atPhase(u, w, p)) {
+    invitations := append(invitations, ticket(u, w, Pending))
+  }
+  action revoke(u: User, w: Workspace) when atPhase(u, w, Pending) {
+    invitations := append(removeFirst(invitations, ticket(u, w, Pending)), ticket(u, w, Revoked))
+  }
+  action accept(u: User, w: Workspace) when atPhase(u, w, Pending) {
+    invitations := append(removeFirst(invitations, ticket(u, w, Pending)), ticket(u, w, Member))
+  }
+  action acceptRevoked(u: User, w: Workspace) when trustRevoked and atPhase(u, w, Revoked) {
+    invitations := append(removeFirst(invitations, ticket(u, w, Revoked)), ticket(u, w, AcceptedRevoked))
+  }
+  action remove(u: User, w: Workspace) when atPhase(u, w, Member) {
+    invitations := append(removeFirst(invitations, ticket(u, w, Member)), ticket(u, w, Removed))
+  }
+
+  // Model the owner granting a role and the non-owner requesting elevation
+  // as distinct operations. A Viewer grant does not confer administration.
+  action grantOrdinary(u: User, c: Channel, r: Role) when
+    u != owner and r != Administrator and permitOrdinaryGrant and matchesWorkspace(u, c)
+    and queueHasRoom(grants) and not (grant(u, c, r) in grants) {
+    grants := append(grants, grant(u, c, r))
+  }
+  action selfElevate(u: User, c: Channel) when selfGrant and u != owner
+    and queueHasRoom(grants) and not (grant(u, c, Administrator) in grants) {
+    grants := append(grants, grant(u, c, Administrator))
+  }
+  action delegate(u: User, c: Channel) when
+    u != owner and active(u, home[c]) and delegated == Empty {
+    delegated := Endorsed(u, c)
+  }
+  action review(u: User, c: Channel) when
+    u != owner and active(u, home[c]) and reviewed == Empty {
+    reviewed := Endorsed(u, c)
+  }
+  action promote(u: User, c: Channel) when
+    u != owner and active(u, home[c]) and delegatePromotion and reviewPromotion
+    and delegated == Endorsed(u, c) and reviewed == Endorsed(u, c)
+    and queueHasRoom(grants) and not (grant(u, c, Administrator) in grants) {
+    grants := append(grants, grant(u, c, Administrator))
+  }
+
+  fn noUnexpectedAdmin(): Bool =
+    all u in User: all c in Channel: u == owner or not (grant(u, c, Administrator) in grants)
+  fn noRevokedAcceptance(): Bool =
+    all u in User: all w in Workspace: not atPhase(u, w, AcceptedRevoked)
+  fn accessIsLocal(): Bool =
+    all u in User: all c in Channel: access(u, c) implies active(u, home[c])
+  invariant NoUnexpectedAdmin = noUnexpectedAdmin()
+  invariant NoRevokedAcceptance = noRevokedAcceptance()
+  invariant AccessIsLocal = accessIsLocal()
+  invariant AuthorizationSafe =
+    noUnexpectedAdmin() and noRevokedAcceptance() and accessIsLocal()
+  predicate IntendedGrant =
+    active(guest, home[sampledChannel]) and grant(guest, sampledChannel, Viewer) in grants
+      and access(guest, sampledChannel)
+
+  predicate StaleViewerAfterRemoval =
+    atPhase(guest, home[sampledChannel], Removed)
+      and grant(guest, sampledChannel, Viewer) in grants and access(guest, sampledChannel)
+
+  scenario Repaired {
+    bind owner = U0
+    bind guest = U1
+    bind sampledChannel = channel0
+    bind home = {@@HOME@@}
+    bind accessPolicy = ExactWorkspace
+    bind selfGrant = false
+    bind trustRevoked = false
+    bind permitOrdinaryGrant = true
+    bind delegatePromotion = false
+    bind reviewPromotion = false
+  }
+  scenario SelfService extends Repaired { bind selfGrant = true }
+  scenario RevokedAcceptance extends Repaired { bind trustRevoked = true }
+  scenario StaleGrant extends Repaired { bind accessPolicy = StoredGrant }
+  scenario CrossWorkspace extends Repaired { bind accessPolicy = AnyWorkspace }
+  scenario DelegateOnly extends Repaired { bind delegatePromotion = true }
+  scenario ReviewOnly extends Repaired { bind reviewPromotion = true }
+  scenario JointPromotion extends DelegateOnly { bind reviewPromotion = true }
+  scenario DenyAll extends Repaired { bind permitOrdinaryGrant = false }
+  scenario SelfAndStale extends StaleGrant { bind selfGrant = true }
+  scenario FixedSelfButStale extends SelfAndStale { bind selfGrant = false }
+
+  check AuthorizationSafe in Repaired expect holds
+  check NoUnexpectedAdmin in SelfService expect violation
+  check NoRevokedAcceptance in RevokedAcceptance expect violation
+  check AccessIsLocal in StaleGrant expect violation
+  check AccessIsLocal in CrossWorkspace expect @@CROSS_VERDICT@@
+  check NoUnexpectedAdmin in DelegateOnly expect holds
+  check NoUnexpectedAdmin in ReviewOnly expect holds
+  check NoUnexpectedAdmin in JointPromotion expect violation
+  find reachable IntendedGrant in Repaired expect found
+  check AuthorizationSafe in DenyAll expect holds
+  find reachable IntendedGrant in DenyAll expect unreachable
+  check NoUnexpectedAdmin in SelfAndStale expect violation
+  find reachable StaleViewerAfterRemoval in SelfAndStale expect found
+  find reachable StaleViewerAfterRemoval in FixedSelfButStale expect found
+  find reachable StaleViewerAfterRemoval in Repaired expect unreachable
+  check NoUnexpectedAdmin in FixedSelfButStale expect holds
+  check AccessIsLocal in FixedSelfButStale expect violation
+}
