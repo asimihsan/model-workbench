@@ -1,4 +1,8 @@
 // The UI sends comparison, detail, and replay through the real Worker.
+import { readFileSync } from "node:fs";
+
+const deliveryModel = new URL("../examples/delivery-policy/delivery.model", import.meta.url);
+
 export function registerContrastCases({ test, expect, ready, example, openSource, source }) {
   async function compare(page, { scenario, property, mode, alternative }) {
     await page.locator("#scenario").selectOption(scenario);
@@ -118,6 +122,27 @@ export function registerContrastCases({ test, expect, ready, example, openSource
       }
     });
   }
+
+  test("excluding the baseline loop does not hide a different alternative failure", async ({ page }) => {
+    await ready(page);
+    await openSource(page, readFileSync(deliveryModel, "utf8"));
+    await compare(page, {
+      scenario: "Fifo", property: "Delivered", mode: "behavior", alternative: "Bypass",
+    });
+    await expect(page.locator("#contrast-disposition")).toContainText("fairness assumptions exclude");
+    await expect(page.locator("#contrast-alternative-verdict")).toContainText("Bypass · holds");
+    await expect(page.locator("#contrast-replay-alternative")).toHaveCount(0);
+
+    await page.locator("#contrast-alternative").selectOption("BypassAndLoss");
+    await page.locator("#run-contrast").click();
+    await expect(page.locator("#contrast-disposition")).toContainText("fairness assumptions exclude");
+    await expect(page.locator("#contrast-alternative-verdict")).toHaveText("BypassAndLoss · violation found");
+    await page.locator("#contrast-replay-baseline").click();
+    await expect(page.locator("#contrast-replay-result")).toHaveText("Fifo · original trace replayed");
+    await page.locator("#contrast-replay-alternative").click();
+    await expect(page.locator("#contrast-replay-result")).toHaveText("BypassAndLoss · original trace replayed");
+    await expect(page.locator("#contrast-alternative-verdict")).toHaveText("BypassAndLoss · violation found");
+  });
 
   test("a blocked projected call does not invent an alternative destination", async ({ page }) => {
     await ready(page);
