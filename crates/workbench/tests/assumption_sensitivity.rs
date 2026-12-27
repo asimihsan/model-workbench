@@ -105,7 +105,7 @@ fn print_shop_fairness_settings_match_exact_checks_and_replay() {
     assert_eq!(comparison.work, work);
 }
 
-const DELIVERY_PROJECTIONS: &str = include_str!("fixtures/delivery-projections.model");
+const DELIVERY_PROJECTIONS: &str = include_str!("../../../examples/delivery-policy/delivery.model");
 
 #[test]
 fn adding_edges_can_change_fair_liveness_from_fail_to_pass_to_fail() {

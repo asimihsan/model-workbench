@@ -16,6 +16,7 @@ machine through WebAssembly, where models and artifacts stay.
 getting-started
 tutorial
 retry-backlog-tutorial
+delivery-policy-tutorial
 ```
 
 ```{toctree}

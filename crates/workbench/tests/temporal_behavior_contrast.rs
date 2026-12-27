@@ -3,7 +3,7 @@ use model_workbench::{
     STUTTER_ACTION, assess_behavior_contrast, check, encode_trace, prepare, replay,
 };
 
-const DELIVERY: &str = include_str!("fixtures/delivery-projections.model");
+const DELIVERY: &str = include_str!("../../../examples/delivery-policy/delivery.model");
 
 fn assessed(report: &model_workbench::ContrastReport) -> &BehaviorAssessment {
     let Some(ContrastAssessment::Behavior(assessment)) = &report.assessment else {

@@ -91,6 +91,8 @@ export PATH="$PWD/target/release:$PATH"
   With the local preview running, open the [rendered tutorial](http://127.0.0.1:8097/docs/tutorial/).
 - Compare fairness, inspect a failing schedule under a changed policy,
   or measure what a property exercises in the [task guides](site/docs/how-to.md).
+- Follow the [delivery policy tutorial](site/docs/delivery-policy-tutorial.md)
+  to see two repairs that exclude the same failure and have different verdicts.
 - Explore a missed notification in [Print Shop](examples/print-shop/README.md),
   retries across a crash in [Durable Inbox](site/docs/durable-inbox.md),
   or the [full example catalog](examples/catalog.json). Run the Print Shop

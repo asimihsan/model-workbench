@@ -196,6 +196,10 @@ the checker evaluates the alternative's fairness rules on the new state
 pairs. In Museum Directory, the snapshot-position policy enables
 `applyTail()` at a point where the original policy could continue stuttering.
 
+The [delivery policy tutorial](delivery-policy-tutorial.md) shows two
+alternatives that exclude the same loop. One holds, while the other
+has a different counterexample you can replay.
+
 ### Draw one behavioral contrast
 
 Use `--mermaid` with one alternative to draw the verified baseline

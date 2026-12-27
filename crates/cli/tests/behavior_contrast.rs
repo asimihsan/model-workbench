@@ -2,6 +2,9 @@ use std::{fs, path::Path, process::Command};
 
 use serde_json::Value;
 
+#[path = "behavior_contrast/delivery_walkthrough.rs"]
+mod delivery_walkthrough;
+
 const ROLLBACK: &str = include_str!("../../../examples/rollback/rollback.model");
 const MUSEUM: &str = include_str!("../../../examples/museum-directory/museum_directory.model");
 
