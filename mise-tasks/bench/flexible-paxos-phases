@@ -9,6 +9,7 @@ if [[ "$revision" != "$head" ]]; then
   exit 2
 fi
 evidence=${2:-target/benchmark-evidence/flexible-paxos-phases}
+clauses=${3:-}
 export MODEL_WORKBENCH_REVISION="$revision"
 cargo build --release --locked --offline -p model-workbench-cli --features owned-structural-solver
 cargo test --release --locked --offline -p model-workbench \
@@ -18,6 +19,12 @@ cargo build --release --locked --offline -p model-workbench \
 mkdir -p -- "$(dirname -- "$evidence")"
 mkdir -- "$evidence"
 build=${CARGO_TARGET_DIR:-target}/release
+capture=()
+if [[ -n "$clauses" ]]; then
+  python -I -B scripts/flexible_paxos_clause_export_test.py
+  capture=(--clauses "$clauses")
+fi
 python -I -B scripts/forgejo/profile-flexible-paxos-phases.py \
   "$build/model-workbench" "$build/examples/structural_clause_probe" "$revision" \
+  "${capture[@]}" \
   | tee "$evidence/phases.jsonl"

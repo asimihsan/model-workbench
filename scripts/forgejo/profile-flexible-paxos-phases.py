@@ -95,7 +95,90 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def study(cli: Path, probe: Path, revision: str, trials: int) -> None:
+def dimacs_body(data: bytes) -> tuple[int, list[bytes]]:
+    header, *clauses = data.splitlines()
+    kind, format_name, variables, count = header.split()
+    variables, count = int(variables), int(count)
+    require(
+        kind == b"p" and format_name == b"cnf" and variables > 0 and count == len(clauses),
+        "unexpected DIMACS header or clause count",
+    )
+    for clause in clauses:
+        literals = [int(field) for field in clause.split()]
+        require(
+            bool(literals)
+            and literals[-1] == 0
+            and all(0 < abs(literal) <= variables for literal in literals[:-1]),
+            "DIMACS clause lacks a terminal zero or contains an out-of-range variable",
+        )
+    return variables, clauses
+
+
+def retain_clauses(
+    probe: Path,
+    directory: Path,
+    revision: str,
+    identities: dict[str, str],
+    references: dict[int, PaxosSample],
+) -> None:
+    directory.mkdir()
+    records = []
+    source = STUDY["SOURCE"]
+    for index, (scenario, prop) in enumerate(STUDY["QUERIES"]):
+        pair = {
+            phase: subprocess.check_output([probe, source, scenario, prop, phase], timeout=60)
+            for phase in ("facts", "target")
+        }
+        variables, facts = dimacs_body(pair["facts"])
+        target_variables, target = dimacs_body(pair["target"])
+        require(
+            variables == target_variables
+            and len(target) == len(facts) + 1
+            and facts == target[:-1],
+            "target must append one clause to the exact facts formula",
+        )
+        literal, terminator = map(int, target[-1].split())
+        require(0 < abs(literal) <= variables and terminator == 0, "target clause must be a unit")
+        for phase, data in pair.items():
+            path = directory / f"{index}-{phase}.cnf"
+            path.write_bytes(data)
+            records.append(
+                {
+                    "scenario": scenario,
+                    "property": prop,
+                    "phase": phase,
+                    "file": path.name,
+                    "variables": variables,
+                    "clauses": len(facts if phase == "facts" else target),
+                    "sha256": digest(path),
+                    "expected": "sat"
+                    if phase == "facts" or references[index]["exit_code"] == 0
+                    else "unsat",
+                }
+            )
+    require(
+        digest(source) == identities["source_sha256"]
+        and digest(probe) == identities["probe_sha256"],
+        "source or executable changed during DIMACS export",
+    )
+    manifest = {
+        "schema": "model-workbench/paxos-dimacs/v1",
+        "engine_revision": revision,
+        **identities,
+        "inputs": records,
+    }
+    (directory / "manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def study(
+    cli: Path,
+    probe: Path,
+    revision: str,
+    trials: int,
+    clauses: Path | None = None,
+) -> None:
     identities = {
         "source_sha256": digest(STUDY["SOURCE"]),
         "cli_sha256": digest(cli),
@@ -165,6 +248,8 @@ def study(cli: Path, probe: Path, revision: str, trials: int) -> None:
         ),
         flush=True,
     )
+    if clauses is not None:
+        retain_clauses(probe, clauses, revision, identities, references)
 
 
 if __name__ == "__main__":
@@ -173,7 +258,12 @@ if __name__ == "__main__":
     parser.add_argument("probe", type=Path)
     parser.add_argument("revision")
     parser.add_argument("--trials", type=int, default=30, choices=range(1, 31))
+    parser.add_argument("--clauses", type=Path)
     args = parser.parse_args()
     study(
-        args.cli.resolve(strict=True), args.probe.resolve(strict=True), args.revision, args.trials
+        args.cli.resolve(strict=True),
+        args.probe.resolve(strict=True),
+        args.revision,
+        args.trials,
+        args.clauses,
     )

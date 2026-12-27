@@ -278,6 +278,7 @@ jobs:
         if: >-
           matrix.lane == 'checks' &&
           (github.ref == 'refs/heads/validation/roadmap/s6f-flexible-paxos-phases' ||
+          github.ref == 'refs/heads/validation/roadmap/s6i-public-clause-capture' ||
           github.ref == 'refs/heads/validation/roadmap/canonical-mise-specialized')
         id: paxos_phases
         env:
@@ -285,11 +286,19 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
-          evidence_dir=$(mktemp -d)/evidence
+          evidence_root=$(mktemp -d)
+          evidence_dir="$evidence_root/evidence"
+          capture=()
+          if [[ "$GITHUB_REF" == 'refs/heads/validation/roadmap/s6i-public-clause-capture' ]]; then
+            capture=("$evidence_root/dimacs")
+          fi
           status=0
-          mise run bench:flexible-paxos-phases -- "$GITHUB_SHA" "$evidence_dir" || status=$?
+          mise run bench:flexible-paxos-phases -- "$GITHUB_SHA" "$evidence_dir" "${capture[@]}" || status=$?
           if [[ -d "$evidence_dir" ]]; then
             printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ "$status" == 0 && -f "$evidence_root/dimacs/manifest.json" ]]; then
+            printf 'clauses_dir=%s/dimacs/\n' "$evidence_root" >> "$GITHUB_OUTPUT"
           fi
           exit "$status"
       - name: Upload the Flexible Paxos phase profile
@@ -298,6 +307,14 @@ jobs:
         with:
           name: flexible-paxos-phases-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.paxos_phases.outputs.evidence_dir }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the exact Flexible Paxos clauses
+        if: steps.paxos_phases.outputs.clauses_dir != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: flexible-paxos-dimacs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.paxos_phases.outputs.clauses_dir }}
           if-no-files-found: error
           retention-days: 14
       - name: Compare SAT-order quorum batches with labeled pages
