@@ -1,0 +1,34 @@
+name: Site infrastructure
+
+on:
+  push:
+    branches: [main, 'validation/site/**']
+    paths: ['infra/site/**', '.forgejo/workflows/site-infra.yml', 'scripts/forgejo/install-mise.sh']
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: [self-hosted, linux, arm64, ec2-spot, docker]
+    timeout-minutes: 15
+    env:
+      MISE_NO_HOOKS: "1"
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install pinned Mise
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN bash scripts/forgejo/install-mise.sh
+      - name: Synthesize and validate both DNS configurations
+        working-directory: infra/site
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          mise x node@26.15.1 -- npm ci --ignore-scripts
+          mise x node@26.15.1 -- npm run synth
+          mise x opentofu@1.13.9 -- tofu init -backend=false -lockfile=readonly
+          mise x opentofu@1.13.9 -- tofu validate
+          MODELWORKBENCH_PUBLIC_DNS=true mise x node@26.15.1 -- npm run synth
+          mise x opentofu@1.13.9 -- tofu validate

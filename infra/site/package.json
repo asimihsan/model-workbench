@@ -1,0 +1,10 @@
+{
+  "name": "model-workbench-site-infra",
+  "private": true,
+  "scripts": {"synth": "node main.ts"},
+  "dependencies": {
+    "@cdktn/provider-aws": "27.0.0",
+    "cdktn": "0.25.3",
+    "constructs": "10.6.0"
+  }
+}
