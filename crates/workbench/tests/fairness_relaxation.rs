@@ -171,9 +171,12 @@ proptest! {
         ).unwrap();
         prop_assert_eq!(&dropped.source, &source.replacen(target, " ", 1));
         let original = inspect_groups(&source);
-        let mut expected_groups = inspect_groups(&source);
-        expected_groups.retain(|(name, _)| name.as_deref() != Some(label.as_str()));
-        prop_assert_eq!(inspect_groups(&dropped.source), expected_groups);
+        let expected_groups: Vec<_> = original
+            .iter()
+            .filter(|(name, _)| name.as_deref() != Some(label.as_str()))
+            .collect();
+        let dropped_groups = inspect_groups(&dropped.source);
+        prop_assert_eq!(dropped_groups.iter().collect::<Vec<_>>(), expected_groups);
 
         let weakened = derive_fairness_relaxation(
             &prepared, "Child", "Progress", &label, FairnessRelaxation::Weaken,
