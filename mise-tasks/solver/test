@@ -6,7 +6,7 @@ cargo test --locked --offline -p model-workbench --example structural_clause_pro
 cargo test --locked --offline -p model-workbench --no-default-features --test solver_check
 cargo test --locked --offline -p model-workbench --features owned-structural-solver \
   --test structural_clauses --test structural_invariants --test relational_joins \
-  --test structural_access_table --test structural_proof --test solver_check
+  --test structural_access_table --test structural_proof --test solver_check --test verified_structural_check
 cargo test --locked --offline -p model-workbench \
   --features owned-structural-solver,instrumentation --test structural_relation_bounds
 MODEL_WORKBENCH_EXPECT_OWNED=1 \

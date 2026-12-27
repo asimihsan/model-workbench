@@ -23,7 +23,9 @@ pub(crate) use owned::check_owned_selected;
 #[cfg(feature = "owned-structural-solver")]
 pub use owned::{
     CheckedStructuralProof, OwnedCheckEvidence, OwnedLearningMode, OwnedStructuralAnswer,
-    StructuralPhaseWork, check_owned, solve_owned, solve_owned_with_mode,
+    StructuralPhaseWork, VERIFIED_STRUCTURAL_WORK_VERSION, VerifiedContradiction,
+    VerifiedStructuralCheck, VerifiedStructuralCutoff, check_owned, check_owned_verified,
+    solve_owned, solve_owned_with_mode,
 };
 
 use std::rc::Rc;

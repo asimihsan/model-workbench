@@ -21,6 +21,11 @@ pub use enumeration_study::{OwnedEnumerationStudy, enumerate_owned_study};
 
 mod proof;
 pub use proof::CheckedStructuralProof;
+mod verified;
+pub use verified::{
+    VERIFIED_STRUCTURAL_WORK_VERSION, VerifiedContradiction, VerifiedStructuralCheck,
+    VerifiedStructuralCutoff, check_owned_verified,
+};
 
 // Keep the learned clause limit separate from the input width. The larger
 // structural workload needs wider learned clauses within the same total
