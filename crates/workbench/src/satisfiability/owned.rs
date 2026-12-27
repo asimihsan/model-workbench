@@ -14,6 +14,11 @@ use super::{
     CLAUSE_LIMIT, LITERAL_LIMIT, Phase, StructuralFormula, StructureLimits, Timer, compile,
 };
 
+#[cfg(all(feature = "instrumentation", not(target_family = "wasm")))]
+mod enumeration_study;
+#[cfg(all(feature = "instrumentation", not(target_family = "wasm")))]
+pub use enumeration_study::{OwnedEnumerationStudy, enumerate_owned_study};
+
 mod proof;
 pub use proof::CheckedStructuralProof;
 

@@ -14,6 +14,14 @@ use model_workbench::{Outcome, SOURCE_BYTE_LIMIT, prepare, satisfiability};
 #[path = "structural_clause_probe/profile.rs"]
 mod profile;
 
+#[cfg(all(
+    feature = "owned-structural-solver",
+    feature = "instrumentation",
+    not(target_family = "wasm")
+))]
+#[path = "structural_clause_probe/enumeration.rs"]
+mod enumeration;
+
 fn target_fits(
     clauses: usize,
     occurrences: usize,
@@ -191,7 +199,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             work,
             BufWriter::new(io::stdout().lock()),
         ),
-        _ => Err("expected facts, target, verify, owned WORK [MODE], or profile-owned WORK".into()),
+        #[cfg(all(
+            feature = "owned-structural-solver",
+            feature = "instrumentation",
+            not(target_family = "wasm")
+        ))]
+        (Some("enumerate-owned-study"), [work, limit]) => enumeration::run(
+            &source, scenario, property, work, limit, BufWriter::new(io::stdout().lock()),
+        ),
+        _ => Err("expected facts, target, verify, owned WORK [MODE], profile-owned WORK, or enumerate-owned-study WORK LIMIT".into()),
     }
 }
 

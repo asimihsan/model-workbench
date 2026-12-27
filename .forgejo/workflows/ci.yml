@@ -218,6 +218,33 @@ jobs:
           path: ${{ steps.paxos_phases.outputs.evidence_dir }}
           if-no-files-found: error
           retention-days: 14
+      - name: Compare SAT-order quorum batches with labeled pages
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/s7b-projected-owned-enumeration'
+        id: owned_enum
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo build --release --locked --offline \
+            -p model-workbench-cli
+          mise exec -- cargo test --release --locked --offline -p model-workbench \
+            --features owned-structural-solver,instrumentation --lib satisfiability::owned::enumeration_study::tests
+          MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo build --release --locked --offline \
+            -p model-workbench --features owned-structural-solver,instrumentation --example structural_clause_probe
+          evidence_dir=$(mktemp -d)
+          printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
+          mise exec -- python -I -B scripts/forgejo/measure-owned-enumeration.py \
+            target/release/model-workbench target/release/examples/structural_clause_probe "$GITHUB_SHA" \
+            | tee "$evidence_dir/enumeration.jsonl"
+      - name: Upload the owned enumeration comparison
+        if: always() && steps.owned_enum.outputs.evidence_dir != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: owned-quorum-enumeration-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.owned_enum.outputs.evidence_dir }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Run the printed Print Shop commands
         if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/w20-print-shop'
         env:

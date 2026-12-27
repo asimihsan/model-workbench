@@ -12,7 +12,10 @@ use timing::{Phase, Timer};
     feature = "instrumentation",
     not(target_family = "wasm")
 ))]
-pub use {owned::check_owned_profiled, timing::PhaseTimings};
+pub use {
+    owned::{OwnedEnumerationStudy, check_owned_profiled, enumerate_owned_study},
+    timing::PhaseTimings,
+};
 #[cfg(feature = "owned-structural-solver")]
 mod owned;
 #[cfg(feature = "owned-structural-solver")]
@@ -240,12 +243,21 @@ pub fn compile(
     scenario: &str,
     property: &str,
 ) -> Result<StructuralFormula, Diagnostic> {
-    const TUPLE_LIMIT: usize = 4096;
     let selected =
         elaborate_with_storage(document.tree.root(), scenario, property, Default::default())?;
+    compile_selected(document, scenario, property, &selected)
+}
+
+fn compile_selected(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    selected: &Selection,
+) -> Result<StructuralFormula, Diagnostic> {
+    const TUPLE_LIMIT: usize = 4096;
     let SelectedQuery::Structural {
         model, predicate, ..
-    } = selected.plan
+    } = &selected.plan
     else {
         return Err(unsupported(
             "clause compilation requires a structural query",
@@ -268,7 +280,7 @@ pub fn compile(
         lowerer.circuit.assert(required)?;
     }
     // Elaboration already negates the predicate for a universal check.
-    let target = lowerer.predicate(&predicate)?.signed();
+    let target = lowerer.predicate(predicate)?.signed();
     let formula = lowerer.circuit.finish();
     Ok(StructuralFormula {
         variables: formula.variables,

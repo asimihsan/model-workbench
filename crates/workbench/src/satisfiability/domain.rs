@@ -17,6 +17,51 @@ pub(super) enum Choice {
 }
 
 impl Choice {
+    #[cfg(all(
+        feature = "owned-structural-solver",
+        feature = "instrumentation",
+        not(target_family = "wasm")
+    ))]
+    pub(super) fn block_assignment(
+        &self,
+        bits: &[bool],
+        block: &mut Vec<i32>,
+        cap: usize,
+    ) -> Option<()> {
+        fn test(bits: &[bool], literal: Literal) -> Option<bool> {
+            let signed = literal.signed();
+            bits.get(signed.unsigned_abs() as usize - 1)
+                .map(|&bit| bit == (signed > 0))
+        }
+
+        let mut push = |literal: Literal| {
+            let value = test(bits, literal)?;
+            if block.len() == cap {
+                return None;
+            }
+            block.push(if value {
+                -literal.signed()
+            } else {
+                literal.signed()
+            });
+            Some(())
+        };
+        match self {
+            Self::Fixed(_) => Some(()),
+            Self::Boolean(literal) => push(*literal),
+            Self::Set(members) => members.values().try_for_each(|&literal| push(literal)),
+            Self::Map(entries) => entries
+                .values()
+                .try_for_each(|value| value.block_assignment(bits, block, cap)),
+            Self::OneOf(values) => {
+                let (_, selected) = values
+                    .iter()
+                    .find(|(_, literal)| test(bits, *literal) == Some(true))?;
+                push(*selected)
+            }
+        }
+    }
+
     pub(super) fn max_nodes(&self) -> Result<usize, Diagnostic> {
         let nodes = |value: &Value| value.logical_nodes().map_err(|_| node_limit());
         match self {
