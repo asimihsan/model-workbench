@@ -3,7 +3,7 @@ const external = process.env.WORKBENCH_BROWSER_BASE_URL;
 const port = process.env.WORKBENCH_WEB_PORT || "4791";
 export default defineConfig({
   testDir: "../../../scripts",
-  testMatch: "check-browser-workbench.spec.mjs",
+  testMatch: ["check-browser-workbench.spec.mjs", "check-browser-source-load.spec.mjs"],
   timeout: 60_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,

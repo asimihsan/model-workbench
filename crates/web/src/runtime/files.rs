@@ -84,31 +84,16 @@ pub fn load_example(id: &str) {
         }
         match result {
             Ok(source) if source.len() <= SOURCE_LIMIT => {
-                let mut current = false;
-                with(|runtime| current = runtime.state.get_untracked().revision == revision);
-                if !current {
-                    return;
-                }
-                change_input(
-                    |state| {
-                        state.inputs = Inputs {
-                            source: source.clone(),
-                            scenario: example.scenario,
-                            property: example.property,
-                            pin: state.inputs.pin.clone(),
-                            trace: state.inputs.trace.clone(),
-                            ..Inputs::default()
-                        };
-                        state.example_id = example.id;
-                    },
-                    true,
-                );
-                with(|runtime| {
-                    if let Some(editor) = runtime.editor
-                        && let Err(error) = bridge::set_text(editor, &source)
-                    {
-                        runtime.fail(&format!("Editor source failed: {}", js_error(error)));
-                    }
+                load_source(revision, source, |state, source| {
+                    state.inputs = Inputs {
+                        source,
+                        scenario: example.scenario,
+                        property: example.property,
+                        pin: state.inputs.pin.clone(),
+                        trace: state.inputs.trace.clone(),
+                        ..Inputs::default()
+                    };
+                    state.example_id = example.id;
                 });
             }
             Ok(_) => with(|runtime| runtime.fail("The bundled model exceeds the source limit.")),
@@ -142,50 +127,54 @@ pub fn open_file(file: Option<web_sys::File>, kind: FileKind) {
                 return;
             }
         };
-        let mut current = false;
-        with(|runtime| current = runtime.state.get_untracked().revision == revision);
-        if !current {
-            return;
-        }
         if text.len() > limit {
             reject_file("Decoded file exceeds the byte limit.");
             return;
         }
+        if matches!(kind, FileKind::Source) {
+            load_source(revision, text, |state, source| {
+                state.inputs.source = source;
+                state.example_id.clear();
+            });
+            return;
+        }
         change_input(
-            |state| match kind {
-                FileKind::Source => {
-                    state.inputs.source = text.clone();
-                    state.example_id.clear();
-                }
-                FileKind::Configuration => {
-                    state.inputs.pin = Some(Artifact {
-                        text: text.clone().into(),
-                        source_at_load: state.inputs.source.clone(),
-                    })
-                }
-                FileKind::Trace => {
-                    state.inputs.trace = Some(Artifact {
-                        text: text.clone().into(),
-                        source_at_load: state.inputs.source.clone(),
-                    })
+            |state| {
+                let artifact = Artifact {
+                    text: text.into(),
+                    source_at_load: state.inputs.source.clone(),
+                };
+                if matches!(kind, FileKind::Configuration) {
+                    state.inputs.pin = Some(artifact);
+                } else {
+                    state.inputs.trace = Some(artifact);
                 }
             },
-            matches!(kind, FileKind::Source),
+            false,
         );
         with(|runtime| {
-            if matches!(kind, FileKind::Source) {
-                if let Some(editor) = runtime.editor
-                    && let Err(error) = bridge::set_text(editor, &text)
-                {
-                    runtime.fail(&format!("Editor source failed: {}", js_error(error)));
-                }
-            } else {
-                runtime.state.update(|state| {
-                    state.status =
-                        "Local artifact loaded. The engine validates it when used.".into()
-                });
-            }
+            runtime.state.update(|state| {
+                state.status = "Local artifact loaded. The engine validates it when used.".into()
+            });
         });
+    });
+}
+
+fn load_source(revision: u64, source: String, install: impl FnOnce(&mut AppState, String)) {
+    with(|runtime| {
+        if runtime.state.get_untracked().revision != revision {
+            return;
+        }
+        runtime.apply_input(|state| install(state, source.clone()), true);
+        if let Some(editor) = runtime.editor
+            && let Err(error) = bridge::set_text(editor, &source)
+        {
+            runtime.fail(&format!("Editor source failed: {}", js_error(error)));
+            return;
+        }
+        if let Err(error) = runtime.send("describe", None) {
+            runtime.fail(&error);
+        }
     });
 }
 

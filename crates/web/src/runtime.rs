@@ -135,14 +135,7 @@ pub fn edit_source(source: String) {
 }
 pub fn change_input(change: impl FnOnce(&mut AppState), source_changed: bool) {
     with(|runtime| {
-        runtime.stop_worker();
-        runtime.state.update(|state| {
-            state.invalidate();
-            change(state);
-            if source_changed {
-                state.description = None;
-            }
-        });
+        runtime.apply_input(change, source_changed);
         if let Some(editor) = runtime.editor
             && let Err(error) = bridge::clear_diagnostics(editor)
         {
@@ -150,7 +143,6 @@ pub fn change_input(change: impl FnOnce(&mut AppState), source_changed: bool) {
             return;
         }
         if runtime.state.get_untracked().description.is_none() {
-            runtime.debounce.take();
             runtime.debounce = Timer::new(500, refresh_choices).ok();
         }
     });
@@ -295,6 +287,18 @@ pub fn select_step(step: usize) {
 }
 
 impl Runtime {
+    fn apply_input(&mut self, change: impl FnOnce(&mut AppState), source_changed: bool) {
+        self.stop_worker();
+        self.debounce.take();
+        self.state.update(|state| {
+            state.invalidate();
+            change(state);
+            if source_changed {
+                state.description = None;
+            }
+        });
+    }
+
     fn stop_worker(&mut self) {
         self.watchdog.take();
         self.pending.take();
