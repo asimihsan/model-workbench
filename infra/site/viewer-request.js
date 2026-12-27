@@ -5,9 +5,12 @@ const releases = cf.kvs();
 async function handler(event) {
     const request = event.request;
     let uri = request.uri;
+    if (uri.startsWith("//")) {
+        return { statusCode: 400 };
+    }
     if (uri.endsWith("/")) {
         uri += "index.html";
-    } else if (!uri.slice(uri.lastIndexOf("/") + 1).includes(".")) {
+    } else if (!uri.endsWith("/LICENSE") && !uri.slice(uri.lastIndexOf("/") + 1).includes(".")) {
         return { statusCode: 308, headers: { location: { value: uri + "/" } } };
     }
 

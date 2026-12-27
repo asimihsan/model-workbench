@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { URL } from "node:url";
+import { runInNewContext } from "node:vm";
+
+const revision = "a".repeat(40);
+const code = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8");
+const handler = runInNewContext(
+  code.replace('import cf from "cloudfront";', "") + "\nhandler;",
+  { cf: { kvs: () => ({ get: async () => revision }) } },
+);
+
+test("directory indexes and extensionless license route to the same release", async () => {
+  for (const [uri, suffix] of [["/", "/index.html"], ["/docs/", "/docs/index.html"], ["/LICENSE", "/LICENSE"]]) {
+    assert.equal((await handler({ request: { uri } })).uri, "/releases/" + revision + suffix);
+  }
+});
+
+test("redirect adds the slash needed by relative links", async () => {
+  const response = await handler({ request: { uri: "/docs" } });
+  assert.equal(response.statusCode, 308);
+  assert.equal(response.headers.location.value, "/docs/");
+  assert.equal((await handler({ request: { uri: "//other.example/docs" } })).statusCode, 400);
+});
+
+test("explicit release paths keep the requested revision", async () => {
+  const olderRelease = "/releases/" + "b".repeat(40) + "/docs/";
+  assert.equal((await handler({ request: { uri: olderRelease } })).uri, olderRelease + "index.html");
+});

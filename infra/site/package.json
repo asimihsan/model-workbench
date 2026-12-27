@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "synth": "tsc && node .build/main.js",
-    "check": "tsc --noEmit && eslint --max-warnings=0 ."
+    "check": "tsc --noEmit && eslint --max-warnings=0 .",
+    "test": "node --test viewer-request.test.mjs"
   },
   "dependencies": {
     "@cdktn/provider-aws": "27.0.0",
