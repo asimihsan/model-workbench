@@ -167,6 +167,32 @@ jobs:
           path: target/replay-identity-case
           if-no-files-found: error
           retention-days: 14
+      - name: Compare Two-Phase Commit with pinned TLC
+        if: matrix.lane == 'checks'
+        id: two_phase_tlc
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          tools=$(mktemp -d)
+          trap 'rm -rf -- "$tools"' EXIT
+          curl --proto '=https' --fail --silent --show-error --location --max-time 60 \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar \
+            --output "$tools/tla2tools.jar"
+          oracle=examples/two-phase-commit/tlc
+          evidence=$(mktemp -d)/two-phase-tlc
+          mise exec -- bash "$oracle/run-tlc.sh" "$tools/tla2tools.jar" "$evidence"
+          mise exec -- python -B "$oracle/compare.py" "$evidence" target/debug/model-workbench "$GITHUB_SHA"
+          mise exec -- python -B "$oracle/check_negative_controls.py" "$evidence"
+          printf '%s\n' "$GITHUB_SHA" > "$evidence/workbench-revision.txt"
+          printf 'evidence=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
+      - name: Retain Two-Phase Commit comparison evidence
+        if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success'
+        uses: actions/upload-artifact@v3
+        with:
+          name: two-phase-tlc-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.two_phase_tlc.outputs.evidence }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Retain checked structural proof examples
         if: matrix.lane == 'checks'
         id: structural_proofs
