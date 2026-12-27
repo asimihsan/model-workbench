@@ -11,6 +11,7 @@ mod automatic;
 
 /// Select an engine independently of its configuration generation policy.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SolverMode {
@@ -20,6 +21,7 @@ pub enum SolverMode {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SolverEngine {
@@ -29,6 +31,7 @@ pub enum SolverEngine {
 
 /// Why Workbench chose the engine for this request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SolverSelectionReason {
@@ -45,6 +48,7 @@ pub enum SolverSelectionReason {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct SolverSelection {
     pub requested: Option<SolverMode>,
     pub selected: SolverEngine,

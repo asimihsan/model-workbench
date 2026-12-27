@@ -11,6 +11,7 @@ use crate::{Outcome, QueryKind};
 /// The verdict a query declares. Each kind of query has two, and a cutoff is never
 /// expected: it leaves the question open rather than answering it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Expectation {
     /// `check I in S expect holds`, for an invariant or temporal property.
@@ -28,7 +29,9 @@ pub enum Expectation {
 }
 
 /// How a check's verdict compares with what its query declares.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
 pub enum Judgement {
     Met,
     Unmet,

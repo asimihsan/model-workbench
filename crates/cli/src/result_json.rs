@@ -10,7 +10,8 @@ use sha2::{Digest, Sha256};
 use crate::{files, output_error, render};
 
 mod check_result;
-pub(crate) use check_result::{WorkUnits, report_json};
+pub(crate) use check_result::report_json;
+pub(crate) use model_workbench::WorkUnits;
 
 pub(crate) struct Check<'a> {
     scenario: &'a str,

@@ -5,6 +5,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::elaborate::Selection;
 
+mod check_v2;
+mod work_units;
+
+pub use check_v2::{CheckResultV2, CheckStatistics};
+pub use work_units::WorkUnits;
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(
@@ -91,7 +97,8 @@ pub struct Instance {
     pub bindings: Vec<Binding>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct SelectionInfo {
     pub model: String,
     pub scenario: String,
@@ -123,6 +130,7 @@ pub struct Stats {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Step {
     pub action: String,
@@ -140,6 +148,7 @@ impl Step {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Witness {
     pub initial: State,
@@ -148,6 +157,7 @@ pub struct Witness {
 
 /// Indices in the witness state sequence, starting at its initial state.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Lasso {
     pub grounding: Vec<Binding>,

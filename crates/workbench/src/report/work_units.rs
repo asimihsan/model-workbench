@@ -1,0 +1,54 @@
+use serde::{Serialize, Serializer};
+
+/// Counts travel as decimal strings so JavaScript readers retain all 64 bits.
+#[derive(Clone, Copy)]
+pub struct WorkUnits(pub u64);
+
+impl Serialize for WorkUnits {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
+    }
+}
+
+#[cfg(feature = "report-schema")]
+impl schemars::JsonSchema for WorkUnits {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "WorkUnits".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "string",
+            "pattern": unsigned_work_pattern(),
+            "description": "A canonical unsigned 64-bit integer encoded as a decimal string."
+        })
+    }
+}
+
+#[cfg(feature = "report-schema")]
+fn unsigned_work_pattern() -> String {
+    use std::fmt::Write as _;
+
+    let maximum = u64::MAX.to_string();
+    // Shorter canonical numbers fit. A number of the same width fits if
+    // it equals the maximum or its first differing digit is smaller.
+    let mut pattern = format!("^(0|[1-9][0-9]{{0,{}}}|{maximum}", maximum.len() - 2);
+    for (index, digit) in maximum.bytes().enumerate() {
+        let minimum = if index == 0 { b'1' } else { b'0' };
+        if digit > minimum {
+            write!(
+                pattern,
+                "|{}[{}-{}][0-9]{{{}}}",
+                &maximum[..index],
+                char::from(minimum),
+                char::from(digit - 1),
+                maximum.len() - index - 1,
+            )
+            .expect("write to an in-memory pattern");
+        }
+    }
+    // The lookahead requires the true end even in engines where $ can
+    // also match before a final line break.
+    pattern.push_str(r")(?![\s\S])");
+    pattern
+}

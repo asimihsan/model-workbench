@@ -1,65 +1,12 @@
 //! Legacy check result shared by check, batch, contrast, and fairness.
 
 use model_workbench::{
-    Binding, CheckReport, Coverage, CutoffProgress, ExecutionInfo, GenerationEngine, Instance,
-    InvariantInstanceProgress, Outcome, Scope,
+    CheckReport, CheckStatistics, Coverage, CutoffProgress, ExecutionInfo, GenerationEngine,
+    Instance, InvariantInstanceProgress, Judgement, Outcome, SelectionInfo, WorkUnits,
 };
-use serde::{Serialize, Serializer};
+use serde::Serialize;
 
 use crate::render;
-
-/// Counts travel as decimal strings so JavaScript readers retain all 64 bits.
-#[derive(Clone, Copy)]
-pub(crate) struct WorkUnits(pub(crate) u64);
-
-impl Serialize for WorkUnits {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(&self.0)
-    }
-}
-
-#[cfg(test)]
-impl schemars::JsonSchema for WorkUnits {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "WorkUnits".into()
-    }
-
-    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({
-            "type": "string",
-            "pattern": unsigned_work_pattern(),
-            "description": "A canonical unsigned 64-bit integer encoded as a decimal string."
-        })
-    }
-}
-
-#[cfg(test)]
-fn unsigned_work_pattern() -> String {
-    use std::fmt::Write as _;
-
-    let maximum = u64::MAX.to_string();
-    // Shorter canonical numbers fit. A number of the same width fits if
-    // it equals the maximum or its first differing digit is smaller.
-    let mut pattern = format!("^(0|[1-9][0-9]{{0,{}}}|{maximum}", maximum.len() - 2);
-    for (index, digit) in maximum.bytes().enumerate() {
-        let minimum = if index == 0 { b'1' } else { b'0' };
-        if digit > minimum {
-            write!(
-                pattern,
-                "|{}[{}-{}][0-9]{{{}}}",
-                &maximum[..index],
-                char::from(minimum),
-                char::from(digit - 1),
-                maximum.len() - index - 1,
-            )
-            .expect("write to an in-memory pattern");
-        }
-    }
-    // The lookahead requires the true end even in engines where $ can
-    // also match before a final line break.
-    pattern.push_str(r")(?![\s\S])");
-    pattern
-}
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -86,28 +33,6 @@ impl From<Outcome> for Verdict {
             Outcome::Cutoff => Self::Cutoff,
         }
     }
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct Selection<'a> {
-    model: &'a str,
-    scenario: &'a str,
-    property: &'a str,
-    scope: &'a Scope,
-    bindings: &'a [Binding],
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct Statistics {
-    work: WorkUnits,
-    structural_work: WorkUnits,
-    transition_work: WorkUnits,
-    candidates_started: WorkUnits,
-    admissible_instances: WorkUnits,
-    states: WorkUnits,
-    named_edges: WorkUnits,
 }
 
 #[derive(Serialize)]
@@ -192,16 +117,16 @@ impl From<&CutoffProgress> for Progress {
 #[derive(Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 struct CheckResult<'a> {
-    selection: Selection<'a>,
+    selection: &'a SelectionInfo,
     verdict: Verdict,
     expectation: Option<Verdict>,
-    judgement: Option<&'static str>,
+    judgement: Option<Judgement>,
     generation: GenerationEngine,
     coverage: Coverage,
     execution: ExecutionInfo,
     instance: Option<&'a Instance>,
     has_witness: bool,
-    stats: Statistics,
+    stats: CheckStatistics,
     progress: Option<Progress>,
 }
 
@@ -212,33 +137,17 @@ pub(crate) fn report_json<'a>(
     report: &'a CheckReport,
     progress: Option<&CutoffProgress>,
 ) -> impl Serialize + 'a {
-    let selection = &report.selection;
-    let stats = report.stats;
     CheckResult {
-        selection: Selection {
-            model: &selection.model,
-            scenario: &selection.scenario,
-            property: &selection.property,
-            scope: &selection.scope,
-            bindings: &selection.bindings,
-        },
+        selection: &report.selection,
         verdict: report.outcome.into(),
         expectation: report.expectation.map(|item| item.outcome().into()),
-        judgement: report.judgement().map(render::judgement),
+        judgement: report.judgement(),
         generation: report.engine,
         coverage: report.coverage,
         execution: report.execution,
         instance: report.instance.as_ref(),
         has_witness: report.witness.is_some(),
-        stats: Statistics {
-            work: WorkUnits(stats.work),
-            structural_work: WorkUnits(stats.structural_work),
-            transition_work: WorkUnits(stats.transition_work),
-            candidates_started: WorkUnits(stats.candidates_started),
-            admissible_instances: WorkUnits(stats.admissible_instances),
-            states: WorkUnits(stats.states),
-            named_edges: WorkUnits(stats.named_edges),
-        },
+        stats: report.stats.into(),
         progress: progress.map(Progress::from),
     }
 }

@@ -100,8 +100,9 @@ pub use options::{
     GenerationMode, ReplayOptions, StorageMode,
 };
 pub use report::{
-    Atom, Binding, CheckReport, Instance, Lasso, ObservedCheck, Outcome, ReplayReport,
-    STUTTER_ACTION, Scope, SelectionInfo, State, Stats, Step, TriggerCoverage, Value, Witness,
+    Atom, Binding, CheckReport, CheckResultV2, CheckStatistics, Instance, Lasso, ObservedCheck,
+    Outcome, ReplayReport, STUTTER_ACTION, Scope, SelectionInfo, State, Stats, Step,
+    TriggerCoverage, Value, Witness, WorkUnits,
 };
 pub use solver_check::{
     ExhaustiveNoInstance, SolverCheckReport, SolverEngine, SolverEvidence, SolverMode,

@@ -18,6 +18,7 @@ const WIDTH_LIMIT: usize = 512;
 
 /// Formula phase to which a proof applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum StructuralProofPhase {
     Target,
