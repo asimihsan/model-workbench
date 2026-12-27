@@ -2,8 +2,8 @@
 
 use model_workbench::{
     Atom, Binding, ContinuationOutcome, DiagnosticKind, Document, Instance, Lasso, Outcome,
-    ReplayOptions, STUTTER_ACTION, Step, TemporalContinuationRequest, Value, Witness, check,
-    continue_temporal, encode_trace, prepare, replay,
+    ReplayOptions, STUTTER_ACTION, Step, TemporalContinuationRequest, TemporalContinuationSession,
+    Value, Witness, check, continue_temporal, encode_trace, prepare, replay,
 };
 
 const ORDERS: &str = include_str!("../../../examples/delivery-policy/order_delivery.model");
@@ -123,6 +123,10 @@ fn branch_guarantee_uses_the_original_order_and_remains_local_to_the_prefix() {
         let (trace, instance) = source_trace(&document, scenario, PROPERTY);
         let before = replay(&document, &trace, None).unwrap();
         let attempt = &before.witness.steps[1];
+        let options = ReplayOptions::default();
+        let mut session =
+            TemporalContinuationSession::new(&document, scenario, PROPERTY, options.storage)
+                .unwrap();
         for (target, may_fail) in [
             ("Delivered", false),
             ("RetryQueued", retry_can_wait),
@@ -138,7 +142,18 @@ fn branch_guarantee_uses_the_original_order_and_remains_local_to_the_prefix() {
                 through: 1,
                 selected: &selected,
             };
-            let report = continue_temporal(&document, &request, &ReplayOptions::default()).unwrap();
+            let report = continue_temporal(&document, &request, &options).unwrap();
+            assert_eq!(session.check(&request, None).unwrap(), report);
+            for limit in [report.work - 1, report.work] {
+                let limited = ReplayOptions {
+                    work_limit: Some(limit),
+                    ..options.clone()
+                };
+                assert_eq!(
+                    session.check(&request, Some(limit)).unwrap(),
+                    continue_temporal(&document, &request, &limited).unwrap(),
+                );
+            }
             if may_fail {
                 let ContinuationOutcome::FairFailure { trace } = report.outcome else {
                     panic!("{scenario}/{target} must allow a fair failure");
@@ -167,6 +182,27 @@ fn branch_guarantee_uses_the_original_order_and_remains_local_to_the_prefix() {
                 );
             }
         }
+        assert_eq!(session.graph_stats().builds, 1);
+        let previous = session.graph_stats();
+        assert!(previous.hits >= 3);
+        let wrong_scenario = if retry_can_wait {
+            "ScheduledRetry"
+        } else {
+            "BestEffort"
+        };
+        let invalid = TemporalContinuationRequest {
+            trace: &trace,
+            scenario: wrong_scenario,
+            property: PROPERTY,
+            instance: &instance,
+            through: 1,
+            selected: attempt,
+        };
+        assert_eq!(
+            session.check(&invalid, None).unwrap_err().kind,
+            DiagnosticKind::InvalidReplay
+        );
+        assert_eq!(session.graph_stats(), previous);
         let request = TemporalContinuationRequest {
             trace: &trace,
             scenario,

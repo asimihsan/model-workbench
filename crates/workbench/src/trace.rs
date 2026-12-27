@@ -2,7 +2,8 @@ mod guard;
 mod temporal;
 
 pub use temporal::{
-    ContinuationOutcome, TemporalContinuationReport, TemporalContinuationRequest, continue_temporal,
+    ContinuationOutcome, TemporalContinuationReport, TemporalContinuationRequest,
+    TemporalContinuationSession, continue_temporal,
 };
 pub(crate) use temporal::{assess_replayed_lasso, validate_temporal_trace_identity};
 

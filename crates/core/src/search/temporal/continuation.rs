@@ -1,8 +1,8 @@
 use std::convert::Infallible;
 
 use super::{
-    Bound, CheckedTemplate, Diagnostic, Lasso, Meter, Run, State, TemporalQuery, TemporalStep,
-    Value, graph, scc, witness,
+    Bound, CheckedTemplate, Diagnostic, GraphCache, GraphSearch, Lasso, Meter, PreparedGraph, Run,
+    State, TemporalGraphSession, TemporalQuery, TemporalStep, Value, graph, scc, witness,
 };
 use crate::search::replay::{ReplayError, ReplayFailure, typed};
 
@@ -46,7 +46,7 @@ fn strictly_replay(
 
 fn matching_branch(
     bound: &Bound<'_>,
-    run: &Run<'_>,
+    run: &GraphSearch<'_>,
     graph: &graph::Graph,
     source: &State,
     selected: &TemporalStep,
@@ -81,6 +81,38 @@ fn matching_branch(
     Ok(None)
 }
 
+#[derive(Clone, Copy)]
+struct Branch<'a> {
+    query: &'a TemporalQuery,
+    pin: &'a [Value],
+    original: &'a Lasso,
+    through: usize,
+    selected: &'a TemporalStep,
+}
+
+impl TemporalGraphSession {
+    /// Continue a strictly replayed failure, holding at most one complete graph.
+    pub fn continue_pinned_lasso(
+        &mut self,
+        query: &TemporalQuery,
+        pin: &[Value],
+        original: &Lasso,
+        through: usize,
+        selected: &TemporalStep,
+        meter: &Meter,
+    ) -> Result<TemporalContinuation, ReplayError> {
+        let branch = Branch {
+            query,
+            pin,
+            original,
+            through,
+            selected,
+        };
+        self.model
+            .continue_branch(branch, meter, Some(&mut self.cache))
+    }
+}
+
 impl CheckedTemplate {
     /// Strictly validate the original failure, then continue its selected obligation.
     /// `through` counts the original steps kept before `selected`.
@@ -93,6 +125,29 @@ impl CheckedTemplate {
         selected: &TemporalStep,
         meter: &Meter,
     ) -> Result<TemporalContinuation, ReplayError> {
+        let branch = Branch {
+            query,
+            pin,
+            original,
+            through,
+            selected,
+        };
+        self.continue_branch(branch, meter, None)
+    }
+
+    fn continue_branch(
+        &self,
+        branch: Branch<'_>,
+        meter: &Meter,
+        mut cache: Option<&mut GraphCache>,
+    ) -> Result<TemporalContinuation, ReplayError> {
+        let Branch {
+            query,
+            pin,
+            original,
+            through,
+            selected,
+        } = branch;
         strictly_replay(self, query, pin, original, meter)?;
         let prefix = original.steps.get(..through).ok_or(ReplayError::BadLasso)?;
         if !typed(&self.variables, destination(selected), Some(meter))? {
@@ -108,12 +163,63 @@ impl CheckedTemplate {
                 return Err(ReplayError::BadEdge(through));
             }
         }
-        let source = prefix.last().map_or(&original.initial, destination);
         let bound = self.bind(pin);
-        let mut run = Run::new(meter);
         self.execution.charge(meter)?;
+        let analyze = |run: &GraphSearch<'_>, graph: &graph::Graph| {
+            branch.analyze(&bound, run, graph, prefix)
+        };
+        if let Some(entry) = cache
+            .as_deref_mut()
+            .and_then(|cache| cache.reuse(pin, meter))
+        {
+            let run = GraphSearch {
+                meter,
+                states: &entry.states,
+                parents: &entry.parents,
+            };
+            return analyze(&run, &entry.graph);
+        }
+
+        let before = meter.work();
+        let mut run = Run::new(meter);
         let graph = graph::Graph::build(&bound, &mut run)?;
-        let Some(seed) = matching_branch(&bound, &run, &graph, source, selected)? else {
+        let cost = meter.work() - before;
+        let outcome = analyze(&run.graph_search(), &graph);
+        if meter.work() != u64::MAX
+            && let Some(cache) = cache
+        {
+            cache.entry = Some(PreparedGraph {
+                constants: pin.to_vec(),
+                cost,
+                graph,
+                initialized: run.initialized,
+                named_edges: run.stats.named_edges,
+                states: run.states,
+                parents: run.parents,
+            });
+        }
+        outcome
+    }
+}
+
+impl Branch<'_> {
+    fn analyze(
+        &self,
+        bound: &Bound<'_>,
+        run: &GraphSearch<'_>,
+        graph: &graph::Graph,
+        prefix: &[TemporalStep],
+    ) -> Result<TemporalContinuation, ReplayError> {
+        let Branch {
+            query,
+            pin,
+            original,
+            through,
+            selected,
+        } = *self;
+        let meter = run.meter;
+        let source = prefix.last().map_or(&original.initial, destination);
+        let Some(seed) = matching_branch(bound, run, graph, source, selected)? else {
             return Ok(TemporalContinuation::Disabled);
         };
         // Strict replay already proved that the selected obligation remains
@@ -132,11 +238,11 @@ impl CheckedTemplate {
         if !lacks_response(seed)? {
             return Ok(TemporalContinuation::Discharged);
         }
-        let suffix = witness::Suffix::from_pending(&graph, meter, seed, lacks_response)?;
+        let suffix = witness::Suffix::from_pending(graph, meter, seed, lacks_response)?;
         let fairness = bound.ground_fairness(query, meter)?;
-        let evidence = graph::FairEvidence::build(&graph, &fairness, meter)?;
+        let evidence = graph::FairEvidence::build(graph, &fairness, meter)?;
         let Some(component) = scc::fair_component_with_storage(
-            &graph,
+            graph,
             &evidence,
             &suffix.allowed,
             meter,
@@ -150,9 +256,9 @@ impl CheckedTemplate {
         // state to the seed. Replace that path with the selected original prefix
         // before validating the complete witness.
         let tail = suffix.lasso(
-            &bound,
-            &run.graph_search(),
-            &graph,
+            bound,
+            run,
+            graph,
             &component,
             original.response,
             original.bindings.clone(),
@@ -172,7 +278,7 @@ impl CheckedTemplate {
             response: original.response,
             bindings: original.bindings.clone(),
         };
-        strictly_replay(self, query, pin, &extended, meter)?;
+        strictly_replay(bound.template, query, pin, &extended, meter)?;
         Ok(TemporalContinuation::Failure(extended))
     }
 }

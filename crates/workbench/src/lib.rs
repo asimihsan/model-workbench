@@ -105,7 +105,8 @@ pub use trace::{
     ContinuationOutcome, FairnessKind, GuardEvidence, ObservedReplay, ObservedReplayGuards,
     ObservedReplayTransitions, ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition,
     ReplayFairnessReason, ReplayFairnessRule, ReplayGuardEdge, ReplayGuardReport, TRACE_BYTE_LIMIT,
-    TemporalContinuationReport, TemporalContinuationRequest, continue_temporal, encode_trace,
+    TemporalContinuationReport, TemporalContinuationRequest, TemporalContinuationSession,
+    continue_temporal, encode_trace,
 };
 
 pub const DEFAULT_WORK_LIMIT: u64 = 5_000_000;

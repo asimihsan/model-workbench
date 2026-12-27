@@ -1,7 +1,8 @@
 mod continuation;
 
 pub use continuation::{
-    ContinuationOutcome, TemporalContinuationReport, TemporalContinuationRequest, continue_temporal,
+    ContinuationOutcome, TemporalContinuationReport, TemporalContinuationRequest,
+    TemporalContinuationSession, continue_temporal,
 };
 
 use super::*;

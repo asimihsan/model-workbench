@@ -213,3 +213,139 @@ fn invalid_original_and_cutoff_have_distinct_results() {
         Ok(TemporalContinuation::NoFairFailure)
     );
 }
+
+#[test]
+fn graph_reuse_preserves_branch_evidence_fairness_and_work() {
+    use std::rc::Rc;
+
+    let (model, fair) = delivery_fixture(true, Some(FairnessKind::Weak));
+    let (_, unfair) = delivery_fixture(true, None);
+    let model = Rc::new(model);
+    let original = original_failure();
+    let selected = edge(DELIVER, REPAIRABLE);
+    let mut session = super::TemporalGraphSession::new(Rc::clone(&model));
+
+    for query in [&fair, &unfair, &fair] {
+        let fresh = Meter::new(None);
+        let warm = Meter::new(None);
+        let expected = model.continue_pinned_lasso(query, &[], &original, 2, &selected, &fresh);
+        let actual = session.continue_pinned_lasso(query, &[], &original, 2, &selected, &warm);
+        assert_eq!(actual, expected);
+        assert_eq!(warm.work(), fresh.work());
+        if std::ptr::eq(query, &fair) {
+            assert_eq!(actual, Ok(TemporalContinuation::NoFairFailure));
+        } else {
+            assert!(matches!(actual, Ok(TemporalContinuation::Failure(_))));
+        }
+
+        for limit in [fresh.work() - 1, fresh.work()] {
+            let fresh = Meter::new(Some(limit));
+            let warm = Meter::new(Some(limit));
+            assert_eq!(
+                session.continue_pinned_lasso(query, &[], &original, 2, &selected, &warm),
+                model.continue_pinned_lasso(query, &[], &original, 2, &selected, &fresh),
+            );
+            assert_eq!(fresh.work(), warm.work());
+        }
+    }
+    assert_eq!(
+        session.stats(),
+        super::GraphReuseStats { builds: 1, hits: 8 }
+    );
+
+    let (baseline, coverage) =
+        model.run_temporal_with_coverage(&fair, Some(&[]), &Meter::new(None));
+    let (actual, actual_coverage) = session.check(&fair, Some(&[]), &Meter::new(None));
+    assert_eq!(actual.verdict, baseline.verdict);
+    assert_eq!(actual.stats, baseline.stats);
+    assert_eq!(actual_coverage, coverage);
+    assert_eq!(
+        session.stats(),
+        super::GraphReuseStats { builds: 1, hits: 9 }
+    );
+
+    let mut from_global_check = super::TemporalGraphSession::new(model);
+    let _ = from_global_check.check(&fair, Some(&[]), &Meter::new(None));
+    assert_eq!(
+        from_global_check.continue_pinned_lasso(
+            &fair,
+            &[],
+            &original,
+            2,
+            &selected,
+            &Meter::new(None)
+        ),
+        Ok(TemporalContinuation::NoFairFailure)
+    );
+    assert_eq!(
+        from_global_check.stats(),
+        super::GraphReuseStats { builds: 1, hits: 1 }
+    );
+}
+
+#[test]
+fn graph_construction_cutoff_clears_cache_and_bad_replay_leaves_it_untouched() {
+    use std::rc::Rc;
+
+    let (model, query) = delivery_fixture(true, Some(FairnessKind::Weak));
+    let model = Rc::new(model);
+    let mut session = super::TemporalGraphSession::new(Rc::clone(&model));
+    let original = original_failure();
+    let selected = edge(DELIVER, REPAIRABLE);
+    let full = Meter::new(None);
+    assert_eq!(
+        session.continue_pinned_lasso(&query, &[], &original, 2, &selected, &full),
+        Ok(TemporalContinuation::NoFairFailure)
+    );
+
+    let mut malformed = original.clone();
+    malformed.steps[0] = edge(SUBMIT, LOST);
+    assert_eq!(
+        session.continue_pinned_lasso(&query, &[], &malformed, 2, &selected, &Meter::new(None)),
+        Err(ReplayError::BadEdge(0))
+    );
+    assert_eq!(
+        session.stats(),
+        super::GraphReuseStats { builds: 1, hits: 0 }
+    );
+
+    // Locate the first allowance that admits a graph build on a cold cache.
+    // It pays for validation and execution analysis, but has no graph budget.
+    let before_graph = (0..full.work())
+        .find(|limit| {
+            let mut cold = super::TemporalGraphSession::new(Rc::clone(&model));
+            let _ = cold.continue_pinned_lasso(
+                &query,
+                &[],
+                &original,
+                2,
+                &selected,
+                &Meter::new(Some(*limit)),
+            );
+            cold.stats().builds == 1
+        })
+        .unwrap();
+    let warm = Meter::new(Some(before_graph));
+    let cold = Meter::new(Some(before_graph));
+    assert_eq!(
+        session.continue_pinned_lasso(&query, &[], &original, 2, &selected, &warm),
+        Err(ReplayError::Cutoff)
+    );
+    assert_eq!(
+        model.continue_pinned_lasso(&query, &[], &original, 2, &selected, &cold),
+        Err(ReplayError::Cutoff)
+    );
+    assert_eq!(warm.work(), cold.work());
+    assert_eq!(
+        session.stats(),
+        super::GraphReuseStats { builds: 2, hits: 0 }
+    );
+    assert_eq!(
+        session.continue_pinned_lasso(&query, &[], &original, 2, &selected, &Meter::new(None)),
+        Ok(TemporalContinuation::NoFairFailure)
+    );
+    assert_eq!(
+        session.stats(),
+        super::GraphReuseStats { builds: 3, hits: 0 }
+    );
+}
