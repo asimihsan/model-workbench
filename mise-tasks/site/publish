@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Publish a verified Model Workbench site artifact"
+set -euo pipefail
+root=${MISE_PROJECT_ROOT:?}
+: "${MODELWORKBENCH_SITE_PUBLISHER:?A Forgejo publisher credential is required}"
+unset GITHUB_TOKEN GITEA_TOKEN
+mise x awscli@2.39.6 -- python3 "$root/scripts/forgejo/publish-site.py" "$@"

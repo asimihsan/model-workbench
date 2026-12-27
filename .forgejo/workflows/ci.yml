@@ -2,7 +2,7 @@ name: Workbench CI
 
 on:
   push:
-    branches: [main, 'validation/roadmap/**', validation/f3b-contrast-pin, validation/clean-main-ci, validation/w18a-landed, validation/w18b-qualified, validation/w20-print-shop, validation/w24-two-phase-profile]
+    branches: [main, 'validation/roadmap/**', validation/site/publisher, validation/f3b-contrast-pin, validation/clean-main-ci, validation/w18a-landed, validation/w18b-qualified, validation/w20-print-shop, validation/w24-two-phase-profile]
 
 permissions:
   contents: read
@@ -129,6 +129,13 @@ jobs:
             mise exec -- bunx playwright test --config playwright.config.mjs
           )
           git diff --exit-code HEAD -- Cargo.lock
+      - name: Store the browser-tested site
+        if: matrix.lane == 'checks'
+        uses: actions/upload-artifact@v3
+        with:
+          name: modelworkbench-site
+          path: target/site/
+          if-no-files-found: error
       - name: Verify recovery schedules and SQLite conformance
         if: matrix.lane == 'checks'
         env:
@@ -386,3 +393,32 @@ jobs:
             "$WORKBENCH_CI_REPOSITORY_ID" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$source_sha" "$GITHUB_SHA" "$binary_sha"
           timeout 90s "$binary" --phases
           git diff --exit-code HEAD -- Cargo.lock
+
+
+  publish-site:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/validation/site/publisher'
+    needs: verify
+    runs-on: [self-hosted, linux, arm64, ec2-spot, docker]
+    timeout-minutes: 20
+    env:
+      MISE_NO_HOOKS: "1"
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v3
+        with:
+          name: modelworkbench-site
+          path: published-site
+      - name: Verify downloaded artifact
+        run: python3 scripts/forgejo/publish-site.py published-site --verify
+      - name: Install pinned Mise
+        if: github.ref == 'refs/heads/main'
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN bash scripts/forgejo/install-mise.sh
+      - name: Publish the tested revision
+        if: github.ref == 'refs/heads/main'
+        env:
+          FORGEJO_TOKEN: ${{ github.token }}
+          MODELWORKBENCH_SITE_PUBLISHER: ${{ secrets.MODELWORKBENCH_SITE_PUBLISHER }}
+        run: mise run site:publish -- published-site
