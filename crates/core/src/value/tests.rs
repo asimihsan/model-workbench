@@ -362,64 +362,7 @@ mod hot_paths {
     }
 }
 
-mod accounting_prefixes {
-    use super::*;
-    use crate::{
-        Diagnostic, Meter,
-        domain::{DomainError, MAX_VALUE_NODES},
-    };
-    use proptest::prelude::*;
-    fn reference(value: &Value, nodes: &mut usize, meter: &Meter) -> Result<(), Diagnostic> {
-        if *nodes >= MAX_VALUE_NODES {
-            return Err(DomainError::MaterializationLimit.into());
-        }
-        meter.charge()?;
-        *nodes += 1;
-        match value.kind() {
-            ValueRef::Record(values) | ValueRef::Seq(values) => {
-                for value in values {
-                    reference(value, nodes, meter)?;
-                }
-            }
-            ValueRef::Set(values) => {
-                for value in values {
-                    reference(value, nodes, meter)?;
-                }
-            }
-            ValueRef::Map(values) => {
-                for (key, value) in values {
-                    reference(key, nodes, meter)?;
-                    reference(value, nodes, meter)?;
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-    proptest! {
-        #![proptest_config(ProptestConfig::with_cases(128))]
-        #[test]
-        fn direct_accounting_matches_logical_walk_at_every_prefix(set_keys in any::<bool>(),flag in any::<bool>(),near_limit in any::<bool>()) {
-            let keys=if set_keys {Sort::Set(Box::new(Sort::Bool))} else {Sort::Record(vec![Sort::Bool,Sort::Bool])};
-            let item=Sort::Record(vec![Sort::Set(Box::new(Sort::Bool)),Sort::Seq(Box::new(Sort::Bool),2)]);
-            let sort=Sort::Map(Box::new(keys.clone()),Box::new(item));
-            let generic=Value::Map((0..4).map(|i|(keys.decode_generic(i,None).unwrap(),Value::Record(vec![Value::Set([Value::Bool(flag)].into()),Value::Seq(vec![Value::Bool(!flag)])]))).collect());
-            let dense=pack(generic.clone(),&sort);
-            for value in [&generic,&dense] {
-                let mut completion=0;
-                reference(value,&mut completion,&Meter::new(None)).unwrap();
-                prop_assert!(completion<=1000);
-                for budget in 0..=u64::try_from(completion).unwrap()+1 {
-                let initial=if near_limit {MAX_VALUE_NODES-2} else {0};
-                let mut expected_nodes=initial;let mut actual_nodes=initial;
-                let expected_meter=Meter::new(Some(budget));let actual_meter=Meter::new(Some(budget));
-                let expected=reference(value,&mut expected_nodes,&expected_meter);
-                let actual=value.account_nodes(&mut actual_nodes,Some(&actual_meter));
-                prop_assert_eq!(actual,expected);prop_assert_eq!(actual_nodes,expected_nodes);prop_assert_eq!(actual_meter.work(),expected_meter.work());
-            }}
-        }
-    }
-}
+mod accounting_prefixes;
 
 #[test]
 fn production_set_fallback_preserves_set_key_maps_and_existing_backends() {

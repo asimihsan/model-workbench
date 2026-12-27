@@ -17,6 +17,7 @@ impl Value {
     }
 
     /// Charge and count each node, stopping before walking an oversized value.
+    #[inline]
     pub(crate) fn account_nodes(
         &self,
         nodes: &mut usize,
@@ -29,6 +30,14 @@ impl Value {
             meter.charge()?;
         }
         *nodes += 1;
+        if self.is_scalar() {
+            return Ok(());
+        }
+        self.account_children(nodes, meter)
+    }
+
+    #[inline(never)]
+    fn account_children(&self, nodes: &mut usize, meter: Option<&Meter>) -> Result<(), Diagnostic> {
         match &self.0 {
             Repr::Record(values) | Repr::Seq(values) => {
                 for value in values {
