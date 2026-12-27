@@ -2,7 +2,6 @@ use model_workbench::{
     CheckOptions, Document, Outcome, TriggerCoverage, check_with_trigger_coverage,
     compare_fairness, encode_trace, prepare, replay,
 };
-use proptest::prelude::*;
 
 const FAIR_LOCK: &str = include_str!("../../../examples/fair-lock/fair_lock.model");
 const PROPERTY: &str = "NoStarvation";
@@ -47,79 +46,94 @@ fn graph_budget(document: &Document, scenario: &str, target: u64, full_work: u64
     lo
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(16))]
-
-    #[test]
-    fn graph_construction_cutoff_preserves_the_partial_report_and_unstarted_suffix(
-        clients in 2u8..4,
-        fraction in 0u64..16,
-    ) {
+#[test]
+fn graph_construction_cutoff_preserves_the_partial_report_and_unstarted_suffix() {
+    for clients in 2..=3 {
         let document = model(clients);
         let (state_count, _) = dimensions(clients);
-        let target = 2 + fraction % (state_count - 2);
-        let full = check_with_trigger_coverage(&document, "Weak", PROPERTY, None, &options(100_000_000));
-        let weak = full.result.unwrap();
-        prop_assert_eq!(weak.stats.states, state_count);
-
-        // Find the first allowance that discovers the target state in the
-        // ordinary check's deterministic prefix.
-        let lo = graph_budget(&document, "Weak", target, full.work);
-        let expected = check_with_trigger_coverage(&document, "Weak", PROPERTY, None, &options(lo));
-        let ordinary = expected.result.unwrap();
-        prop_assert_eq!(ordinary.outcome, Outcome::Cutoff);
-        prop_assert_eq!(ordinary.stats.states, target);
-        prop_assert!(ordinary.stats.named_edges > 0);
-        prop_assert!(ordinary.witness.is_none() && ordinary.lasso.is_none());
-        prop_assert!(
-            matches!(
-                &expected.trigger_coverage,
-                TriggerCoverage::Observed { scans, .. }
-                    if !scans.exhaustive
-                        && scans.responses.len() == 1
-                        && scans.responses[0] == Default::default()
-            ),
-            "graph construction should stop before any response scan"
-        );
-
-        let compared = compare_fairness(&document, PROPERTY, &["Weak", "Strong"], None, &options(lo)).unwrap();
-        prop_assert_eq!(compared.probes.len(), 1);
-        prop_assert_eq!(compared.unstarted, ["Strong"]);
-        prop_assert_eq!(compared.work, lo);
-        let probe = &compared.probes[0];
-        let actual = probe.check.result.as_ref().unwrap();
-        prop_assert_eq!(actual.outcome, ordinary.outcome);
-        prop_assert_eq!(actual.stats, ordinary.stats);
-        prop_assert_eq!(&actual.selection, &ordinary.selection);
-        prop_assert_eq!(&actual.witness, &ordinary.witness);
-        prop_assert_eq!(&actual.lasso, &ordinary.lasso);
-        prop_assert_eq!(&probe.check.trigger_coverage, &expected.trigger_coverage);
-
-        let strong = check_with_trigger_coverage(&document, "Strong", PROPERTY, None, &options(100_000_000));
-        prop_assert_eq!(strong.result.unwrap().outcome, Outcome::Holds);
-        let cap = graph_budget(&document, "Strong", target, strong.work);
-        let expected = check_with_trigger_coverage(&document, "Strong", PROPERTY, None, &options(cap));
-        let cutoff = expected.result.unwrap();
-        prop_assert_eq!(cutoff.outcome, Outcome::Cutoff);
-        prop_assert_eq!(cutoff.stats.states, target);
-        let compared = compare_fairness(
-            &document, PROPERTY, &["Weak", "Strong", "Weak"], None, &options(full.work + cap),
-        ).unwrap();
-        prop_assert_eq!(compared.probes.len(), 2);
-        prop_assert_eq!(compared.unstarted, ["Weak"]);
-        prop_assert_eq!(compared.work, full.work + cap);
-        let passed = compared.probes[0].check.result.as_ref().unwrap();
-        prop_assert_eq!(passed.stats, weak.stats);
-        prop_assert_eq!(encode_trace(passed).unwrap(), encode_trace(&weak).unwrap());
-        let stopped = &compared.probes[1].check;
-        let actual = stopped.result.as_ref().unwrap();
-        prop_assert_eq!(actual.outcome, cutoff.outcome);
-        prop_assert_eq!(actual.stats, cutoff.stats);
-        prop_assert_eq!(&actual.selection, &cutoff.selection);
-        prop_assert_eq!(&actual.witness, &cutoff.witness);
-        prop_assert_eq!(&actual.lasso, &cutoff.lasso);
-        prop_assert_eq!(&stopped.trigger_coverage, &expected.trigger_coverage);
+        let weak =
+            check_with_trigger_coverage(&document, "Weak", PROPERTY, None, &options(100_000_000));
+        let strong =
+            check_with_trigger_coverage(&document, "Strong", PROPERTY, None, &options(100_000_000));
+        let weak_report = weak.result.unwrap();
+        assert_eq!(weak_report.stats.states, state_count);
+        assert_eq!(strong.result.unwrap().outcome, Outcome::Holds);
+        // The generated test previously sampled 22 distinct (size, target)
+        // pairs. Visit every interior state-discovery boundary at each size.
+        for target in 2..state_count {
+            assert_cutoff_at_state(&document, target, &weak_report, weak.work, strong.work);
+        }
     }
+}
+
+fn assert_cutoff_at_state(
+    document: &Document,
+    target: u64,
+    weak: &model_workbench::CheckReport,
+    weak_work: u64,
+    strong_work: u64,
+) {
+    // Find the first allowance that discovers the target state in the
+    // ordinary check's deterministic prefix.
+    let lo = graph_budget(document, "Weak", target, weak_work);
+    let expected = check_with_trigger_coverage(document, "Weak", PROPERTY, None, &options(lo));
+    let ordinary = expected.result.unwrap();
+    assert_eq!(ordinary.outcome, Outcome::Cutoff);
+    assert_eq!(ordinary.stats.states, target);
+    assert!(ordinary.stats.named_edges > 0);
+    assert!(ordinary.witness.is_none() && ordinary.lasso.is_none());
+    assert!(
+        matches!(
+            &expected.trigger_coverage,
+            TriggerCoverage::Observed { scans, .. }
+                if !scans.exhaustive
+                    && scans.responses.len() == 1
+                    && scans.responses[0] == Default::default()
+        ),
+        "graph construction should stop before any response scan"
+    );
+
+    let compared =
+        compare_fairness(document, PROPERTY, &["Weak", "Strong"], None, &options(lo)).unwrap();
+    assert_eq!(compared.probes.len(), 1);
+    assert_eq!(compared.unstarted, ["Strong"]);
+    assert_eq!(compared.work, lo);
+    let probe = &compared.probes[0];
+    let actual = probe.check.result.as_ref().unwrap();
+    assert_eq!(actual.outcome, ordinary.outcome);
+    assert_eq!(actual.stats, ordinary.stats);
+    assert_eq!(&actual.selection, &ordinary.selection);
+    assert_eq!(&actual.witness, &ordinary.witness);
+    assert_eq!(&actual.lasso, &ordinary.lasso);
+    assert_eq!(&probe.check.trigger_coverage, &expected.trigger_coverage);
+
+    let cap = graph_budget(document, "Strong", target, strong_work);
+    let expected = check_with_trigger_coverage(document, "Strong", PROPERTY, None, &options(cap));
+    let cutoff = expected.result.unwrap();
+    assert_eq!(cutoff.outcome, Outcome::Cutoff);
+    assert_eq!(cutoff.stats.states, target);
+    let compared = compare_fairness(
+        document,
+        PROPERTY,
+        &["Weak", "Strong", "Weak"],
+        None,
+        &options(weak_work + cap),
+    )
+    .unwrap();
+    assert_eq!(compared.probes.len(), 2);
+    assert_eq!(compared.unstarted, ["Weak"]);
+    assert_eq!(compared.work, weak_work + cap);
+    let passed = compared.probes[0].check.result.as_ref().unwrap();
+    assert_eq!(passed.stats, weak.stats);
+    assert_eq!(encode_trace(passed).unwrap(), encode_trace(weak).unwrap());
+    let stopped = &compared.probes[1].check;
+    let actual = stopped.result.as_ref().unwrap();
+    assert_eq!(actual.outcome, cutoff.outcome);
+    assert_eq!(actual.stats, cutoff.stats);
+    assert_eq!(&actual.selection, &cutoff.selection);
+    assert_eq!(&actual.witness, &cutoff.witness);
+    assert_eq!(&actual.lasso, &cutoff.lasso);
+    assert_eq!(&stopped.trigger_coverage, &expected.trigger_coverage);
 }
 
 #[test]
