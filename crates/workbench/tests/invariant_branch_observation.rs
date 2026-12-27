@@ -63,6 +63,28 @@ fn unvisited_partial_arm_and_exact_budget_match_ordinary_check() {
 }
 
 #[test]
+fn a_completed_check_records_both_conditional_arms() {
+    let expression = "if flag then true else true";
+    let source = format!(
+        "model Branches {{
+            var flag: Bool
+            init {{ flag == false }}
+            action flip() when true {{ flag := not flag }}
+            invariant Safe = {expression}
+            scenario S {{}}
+            check Safe in S
+        }}"
+    );
+    let document = prepare(&source).unwrap();
+    let observed =
+        observe_invariant_branches(&document, "S", "Safe", range(&source, expression), None)
+            .unwrap();
+    assert_eq!(observed.check.outcome, Outcome::Holds);
+    assert!(observed.exhaustive);
+    assert_eq!(observed.entered, 3);
+}
+
+#[test]
 fn match_groups_payload_ordinals_by_source_arm_even_when_reordered() {
     let expression = "match item { Data(b) => (b or not b), Idle => false }";
     let source = format!(

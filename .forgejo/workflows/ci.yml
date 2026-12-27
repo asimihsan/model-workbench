@@ -96,6 +96,11 @@ jobs:
         env:
           CARGO_NET_OFFLINE: "true"
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run conformance:inbox -- "$GITHUB_SHA"
+      - name: Compare observed and ordinary invariant checks
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/design-evidence-follow-up'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run study:invariant-branches
       - name: Check WASM exports
         if: matrix.lane == 'checks'
         env:
