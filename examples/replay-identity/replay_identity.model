@@ -1,0 +1,100 @@
+// Two events, one accepted reset, and one process restart.
+model ReplayIdentity {
+  enum Policy { MatchGeneration, IgnoreGeneration }
+  enum Generation { Original, Renewed }
+  enum Position { Empty, First, Second }
+  enum Process { Connected, Down, Disconnected }
+  enum Reset { Unrequested, Requested, Accepted }
+  enum Ack { None, Rejected, AcceptedStale, AcceptedFresh }
+
+  const policy: Policy
+  var generation: Generation
+  var cursor: Position
+  var reset: Reset
+  var process: Process
+  var oldAckPending: Bool
+  var sent: Position
+  var recovered: Bool
+  var earlyStale: Bool
+  var lastAck: Ack
+
+  // Before reset the client had already confirmed First.
+  init {
+    generation == Original and cursor == First and reset == Unrequested
+    and process == Connected and not oldAckPending and sent == First
+    and not recovered and not earlyStale and lastAck == None
+  }
+
+  // Sending Second can leave its original ACK in flight.
+  action sendOriginalSecond() when process == Connected and reset == Unrequested
+    and sent == First {
+    sent := Second
+    oldAckPending := true
+  }
+  action requestReset() when process == Connected and reset == Unrequested {
+    reset := Requested
+  }
+  action acceptReset() when process == Connected and reset == Requested {
+    reset := Accepted
+    cursor := Empty
+    generation := Renewed
+    sent := Empty
+  }
+
+  // Process death clears connection-local state. The accepted reset and
+  // the sender's pending ACK survive in their respective stores.
+  action crash() when process == Connected and reset == Accepted
+    and sent == Empty and not recovered {
+    process := Down
+    sent := Empty
+  }
+  action restart() when process == Down {
+    process := Disconnected
+    recovered := true
+  }
+  action reconnect() when process == Disconnected {
+    process := Connected
+  }
+
+  fn accepts(g: Generation): Bool = policy == IgnoreGeneration or g == generation
+
+  action replayFirst() when process == Connected and reset == Accepted
+    and recovered and cursor == Empty and sent == Empty {
+    sent := First
+  }
+
+  // Deliver the captured original ACK only after the new replay begins.
+  action receiveOriginalAck() when process == Connected and oldAckPending
+    and reset == Accepted and sent == First {
+    oldAckPending := false
+    earlyStale := cursor == Empty
+    cursor := if accepts(Original) then Second else cursor
+    lastAck := if accepts(Original) then AcceptedStale else Rejected
+  }
+
+  action confirmFirst() when process == Connected and sent == First
+    and cursor == Empty and accepts(Renewed) {
+    cursor := First
+    lastAck := AcceptedFresh
+  }
+  action replaySecond() when process == Connected and reset == Accepted
+    and cursor == First and sent == First {
+    sent := Second
+  }
+  action confirmSecond() when process == Connected and reset == Accepted
+    and cursor == First and sent == Second and accepts(Renewed) {
+    cursor := Second
+    lastAck := AcceptedFresh
+  }
+
+  invariant CursorWithinReplay = reset != Accepted or cursor != Second or sent == Second
+  predicate DeliveredAfterStale = earlyStale and sent == Second and cursor == Second
+    and lastAck == AcceptedFresh
+
+  scenario Bound { bind policy = MatchGeneration }
+  scenario Unbound { bind policy = IgnoreGeneration }
+
+  check CursorWithinReplay in Bound expect holds
+  check CursorWithinReplay in Unbound expect violation
+  find reachable DeliveredAfterStale in Bound expect found
+}
