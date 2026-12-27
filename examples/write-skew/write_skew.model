@@ -1,0 +1,53 @@
+model WriteSkew {
+  enum Worker { Ada, Ben }
+  enum Phase { Idle, Reading, Committed, Aborted }
+
+  const validateRead: Bool
+  var online: TotalMap<Worker, Bool>
+  var phase: TotalMap<Worker, Phase>
+  var sawOnline: TotalMap<Worker, Bool>
+
+  init {
+    all w in Worker: online[w] and phase[w] == Idle and not sawOnline[w]
+  }
+
+  fn OtherOnline(w: Worker): Bool = all other in Worker: other != w implies online[other]
+  fn MayCommit(w: Worker): Bool = sawOnline[w] and (not validateRead or OtherOnline(w))
+
+  action begin(w: Worker) when phase[w] == Idle {
+    phase := put(phase, w, Reading)
+    sawOnline := put(sawOnline, w, OtherOnline(w))
+  }
+
+  action commit(w: Worker) when phase[w] == Reading and MayCommit(w) {
+    phase := put(phase, w, Committed)
+    online := put(online, w, false)
+  }
+
+  action abort(w: Worker) when phase[w] == Reading and not MayCommit(w) {
+    phase := put(phase, w, Aborted)
+  }
+
+  invariant SomeOnline = any w in Worker: online[w]
+  invariant WholeGraph = true
+  predicate HasCommit = any w in Worker: phase[w] == Committed
+  predicate BothReading = all w in Worker: phase[w] == Reading
+  fn StaleReadAbort(w: Worker): Bool = phase[w] == Aborted and sawOnline[w] and not OtherOnline(w)
+  predicate StaleReadAbortAda = StaleReadAbort(Ada)
+  predicate StaleReadAbortBen = StaleReadAbort(Ben)
+  predicate OfflineReadAbort = any w in Worker: phase[w] == Aborted and not sawOnline[w]
+
+  scenario Snapshot { bind validateRead = false }
+  scenario ReadValidated { bind validateRead = true }
+
+  check SomeOnline in Snapshot expect violation
+  check SomeOnline in ReadValidated expect holds
+  check WholeGraph in Snapshot expect holds
+  check WholeGraph in ReadValidated expect holds
+  find reachable HasCommit in Snapshot expect found
+  find reachable HasCommit in ReadValidated expect found
+  find reachable BothReading in ReadValidated expect found
+  find reachable StaleReadAbortAda in ReadValidated expect found
+  find reachable StaleReadAbortBen in ReadValidated expect found
+  find reachable OfflineReadAbort in ReadValidated expect found
+}
