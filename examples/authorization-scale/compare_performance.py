@@ -1,0 +1,238 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Interleave fresh native Workbench and TLC processes at matched resource limits."""
+
+import argparse
+import hashlib
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from check_tlc import MODEL, QUERIES, TLC_SHA256
+from check_tlc import run as run_tlc
+from generate import LEVELS, axes, source_for
+from measure_process import run_process
+
+REFERENCE_GRAPHS = {
+    "tiny": (93, 144),
+    "users-3": (4113, 9696),
+    "workspaces-2": (515, 1100),
+    "small": (40325, 96426),
+}
+
+
+def sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def run_workbench(
+    cli: Path,
+    revision: str,
+    source: Path,
+    directory: Path,
+    work_limit: int,
+    seconds: int,
+    rss_kib: int,
+) -> dict[str, Any]:
+    directory.mkdir()
+    command: list[str | Path] = [
+        cli,
+        "check",
+        source,
+        "--scenario",
+        "Repaired",
+        "--property",
+        "AuthorizationSafe",
+        "--work-limit",
+        str(work_limit),
+        "--json",
+    ]
+    output = directory / "workbench.json"
+    process = run_process(command, directory, output, directory / "stderr", seconds, rss_kib)
+    if process.limit is not None:
+        return asdict(process) | {"outcome": process.limit, "states": None, "transitions": None}
+    if process.exit_code not in {0, 3}:
+        raise ValueError(f"Unexpected Workbench exit status {process.exit_code} in {directory}")
+    report = json.loads(output.read_text())
+    check = report["result"]
+    request = report["request"]
+    if (
+        report["schema"] != "model-workbench/check/v1"
+        or report["engine"]["revision"] != revision
+        or report["source_sha256"] != sha256(source)
+        or report["diagnostic"] is not None
+        or (request["scenario"], request["property"]) != ("Repaired", "AuthorizationSafe")
+        or request["options"]["work_limit"] != str(work_limit)
+        or (check["selection"]["scenario"], check["selection"]["property"])
+        != ("Repaired", "AuthorizationSafe")
+    ):
+        raise ValueError(f"Unexpected Workbench result identity in {directory}")
+    stats = check["stats"]
+    work = int(stats["work"])
+    verdict = check["verdict"]
+    candidates = int(stats["candidates_started"])
+    admitted = int(stats["admissible_instances"])
+    if not (0 <= work <= work_limit and 0 <= admitted <= candidates <= 1) or (
+        verdict == "holds" and admitted != 1
+    ):
+        raise ValueError(f"Unexpected Workbench work or fixed-binding counts in {directory}")
+    if (process.exit_code, verdict) not in {(0, "holds"), (3, "cutoff")}:
+        raise ValueError(f"Unexpected Workbench verdict {verdict!r} in {directory}")
+    return asdict(process) | {
+        "outcome": "holds" if verdict == "holds" else "work_cutoff",
+        "states": int(stats["states"]),
+        "transitions": int(stats["named_edges"]),
+        "work": work,
+        "structural_work": int(stats["structural_work"]),
+        "transition_work": int(stats["transition_work"]),
+        "candidate_settings": candidates,
+        "legal_settings": admitted,
+    }
+
+
+def graph(arm: str, measurement: dict[str, Any]) -> tuple[int, int] | None:
+    if arm == "tlc":
+        if measurement["outcome"] not in {
+            "holds",
+            "wall_cutoff",
+            "rss_cutoff",
+            "rss_inconclusive",
+            "memory_cutoff",
+        }:
+            raise ValueError(f"Unexpected TLC result {measurement['outcome']!r}")
+        if measurement["outcome"] == "holds":
+            return int(measurement["distinct_states"]), int(measurement["states_generated"]) - 1
+    elif measurement["outcome"] == "holds":
+        return int(measurement["states"]), int(measurement["transitions"])
+    return None
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    scopes = LEVELS | axes()
+    parser.add_argument("--scope", action="append", choices=scopes)
+    parser.add_argument("--java", type=Path, required=True)
+    parser.add_argument("--jar", type=Path, required=True)
+    parser.add_argument("--workbench", type=Path, required=True)
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--seconds", type=int, default=10)
+    parser.add_argument("--rss-mib", type=int, default=768)
+    parser.add_argument("--heap-mib", type=int, default=512)
+    parser.add_argument("--work", type=int, default=500_000_000)
+    parser.add_argument("--cpu", type=int)
+    args = parser.parse_args()
+    if sys.platform != "linux":
+        parser.error("the benchmark requires Linux resource accounting")
+    if min(args.repeat, args.seconds, args.rss_mib, args.heap_mib, args.work) < 1:
+        parser.error("trial count and limits must be positive")
+    if args.heap_mib >= args.rss_mib:
+        parser.error("Java heap must leave room for non-heap RSS")
+    if not re.fullmatch(r"[0-9a-f]{40}", args.revision):
+        parser.error("expected a full Workbench revision")
+    scope_names = args.scope or list(LEVELS)
+    if len(set(scope_names)) != len(scope_names):
+        parser.error("each scope may appear only once")
+    available = os.sched_getaffinity(0)
+    cpu = min(available) if args.cpu is None else args.cpu
+    if cpu not in available:
+        parser.error("selected CPU is outside this process's allowed set")
+    os.sched_setaffinity(0, {cpu})
+    java, jar, cli = (path.resolve(strict=True) for path in (args.java, args.jar, args.workbench))
+    if sha256(jar) != TLC_SHA256:
+        parser.error("TLC jar checksum does not match")
+    java_release = subprocess.run(
+        [java, "-version"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=15,
+    ).stderr.splitlines()[0]
+    output = args.output.resolve()
+    output.mkdir()
+    preflight_source = output / "preflight.model"
+    preflight_source.write_text(source_for(LEVELS["tiny"]), encoding="utf-8")
+    preflight = run_workbench(
+        cli, args.revision, preflight_source, output / "preflight", 5_000_000, 20, 768 * 1024
+    )
+    if graph("workbench", preflight) != REFERENCE_GRAPHS["tiny"]:
+        raise ValueError("Workbench preflight did not exhaust the Tiny reference graph")
+    receipt = {
+        "workbench_revision": args.revision,
+        "workbench_sha256": sha256(cli),
+        "tlc_sha256": TLC_SHA256,
+        "tla_source_sha256": sha256(MODEL),
+        "java": java_release,
+        "platform": platform.platform(),
+        "cpu_affinity": cpu,
+        "repeat": args.repeat,
+        "wall_limit_seconds": args.seconds,
+        "rss_limit_kib": args.rss_mib * 1024,
+        "java_heap_mib": args.heap_mib,
+        "workbench_work_limit": args.work,
+        "rss_basis": "sampled_child_high_water_and_wait4_upper_bound",
+    }
+    (output / "benchmark.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    completed = REFERENCE_GRAPHS.copy()
+    for name in scope_names:
+        source = output / f"{name}.model"
+        source.write_text(source_for(scopes[name]), encoding="utf-8")
+    with (output / "trials.jsonl").open("w") as trials:
+        for index in range(args.repeat):
+            for offset, name in enumerate(scope_names):
+                source = output / f"{name}.model"
+                scope = scopes[name]
+                run_dir = output / f"{name}-{index:02d}"
+                run_dir.mkdir()
+                arms = ("tlc", "workbench") if (index + offset) % 2 == 0 else ("workbench", "tlc")
+                for arm in arms:
+                    rss_kib = args.rss_mib * 1024
+                    if arm == "tlc":
+                        result = run_tlc(
+                            java,
+                            jar,
+                            run_dir,
+                            scope,
+                            QUERIES[0],
+                            args.seconds,
+                            args.heap_mib,
+                            rss_kib,
+                        )
+                    else:
+                        result = run_workbench(
+                            cli,
+                            args.revision,
+                            source,
+                            run_dir / arm,
+                            args.work,
+                            args.seconds,
+                            rss_kib,
+                        )
+                    print(
+                        json.dumps(
+                            {
+                                "arm": arm,
+                                "case": name,
+                                "scope": asdict(scope),
+                                "trial": index,
+                                "workbench_source_sha256": sha256(source),
+                                **result,
+                            }
+                        ),
+                        file=trials,
+                        flush=True,
+                    )
+                    counts = graph(arm, result)
+                    if counts is not None and completed.setdefault(name, counts) != counts:
+                        raise ValueError(f"Exhausted graph disagrees for {name}, {arm}: {counts}")
+
+
+if __name__ == "__main__":
+    main()

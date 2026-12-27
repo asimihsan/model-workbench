@@ -4,17 +4,15 @@
 import argparse
 import hashlib
 import json
-import os
 import re
 import shutil
 import signal
-import subprocess
 import sys
-import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from generate import LEVELS, Scope, axes
+from measure_process import run_process
 
 TLC_SHA256 = "660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8"
 MODEL = Path(__file__).with_name("tla") / "WorkspaceAccess.tla"
@@ -115,6 +113,7 @@ def run(
     query: Query,
     limit: int,
     heap: int,
+    rss_kib: int | None = None,
 ) -> dict[str, object]:
     directory = output / f"{query.policy}-{query.invariant}"
     directory.mkdir()
@@ -136,33 +135,10 @@ def run(
         "-noGenerateSpecTE",
         MODEL.name,
     ]
-    start = time.monotonic()
-    timed_out = False
-    with (
-        (directory / "tlc.log").open("w") as log,
-        subprocess.Popen(
-            command,
-            cwd=directory,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        ) as process,
-    ):
-        while True:
-            pid, status, usage = os.wait4(process.pid, os.WNOHANG)
-            if pid == process.pid:
-                break
-            remaining = start + limit - time.monotonic()
-            if remaining <= 0:
-                timed_out = True
-                os.killpg(process.pid, signal.SIGKILL)
-                _, status, usage = os.wait4(process.pid, 0)
-                break
-            time.sleep(min(remaining, 0.01))
-        process.returncode = os.waitstatus_to_exitcode(status)
-        exit_code = process.returncode
-    wall = time.monotonic() - start
-    content = (directory / "tlc.log").read_text()
+    output_log, error_log = directory / "tlc.log", directory / "tlc.stderr"
+    measured = run_process(command, directory, output_log, error_log, limit, rss_kib)
+    exit_code = measured.exit_code
+    content = output_log.read_text()
     counts = list(COUNTS.finditer(content))
     generations, states, remaining = map(int, counts[-1].groups()) if counts else (None,) * 3
     progress = list(PROGRESS.finditer(content))
@@ -177,11 +153,11 @@ def run(
             )
         )
     steps: int | None = None
-    if timed_out:
-        outcome = "wall_cutoff"
+    if measured.limit is not None:
+        outcome = measured.limit
     elif exit_code == -signal.SIGKILL:
         outcome = "killed"
-    elif exit_code and "java.lang.OutOfMemoryError" in content:
+    elif exit_code and "java.lang.OutOfMemoryError" in content + error_log.read_text():
         outcome = "memory_cutoff"
     elif exit_code == 0 and "Model checking completed. No error has been found." in content:
         if remaining != 0 or states is None or generations is None:
@@ -204,10 +180,7 @@ def run(
         "queued_states": remaining,
         "witness_steps": steps,
         "last_observed": last_observed,
-        "wall_seconds": wall,
-        "user_seconds": usage.ru_utime,
-        "system_seconds": usage.ru_stime,
-        "peak_rss_kib": usage.ru_maxrss,
+        **asdict(measured),
     }
 
 

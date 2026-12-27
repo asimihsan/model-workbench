@@ -47,3 +47,31 @@ mise exec -- apalache-mc check \
 
 The two approvals first permit an administrator grant at depth five.
 Depth four checks only the executions up to that bound.
+
+## Measure native completion
+
+Use a revision-stamped release build of the Workbench CLI on the same Linux
+runner as TLC. Choose scopes near the cutoff and alternate the order of the
+two tools over fresh processes.
+
+```sh
+mise exec -- python examples/authorization-scale/compare_performance.py \
+  --java "$JAVA_HOME/bin/java" --jar "$TLC_JAR" \
+  --workbench target/release/model-workbench --revision "$(git rev-parse HEAD)" \
+  --scope tiny --scope small --scope medium --repeat 30 \
+  --seconds 10 --rss-mib 768 --work 500000000 \
+  --output target/authorization-performance
+```
+
+An untimed Tiny check verifies the Workbench revision and source before
+measurement. Both tools run on the same logical CPU. Each trial saves elapsed
+time, user and system CPU time, and peak resident memory evidence. The Linux
+wait result can include the Python supervisor's pre-exec footprint. The
+sampled child peak and supervisor footprint appear separately. The harness
+stops a child when a sample crosses the RSS ceiling. A peak reported only by
+the wait result leaves the outcome unresolved at that memory ceiling.
+
+Workbench also has a deterministic work limit. TLC uses a separate Java heap
+limit within the shared RSS ceiling. The output distinguishes both limits
+from the common elapsed-time cutoff. On exhaustion, the harness checks that
+both tools count the same reachable states and transitions.
