@@ -10,12 +10,13 @@ function encodeQueryPart(part) {
 function redirect(request, location, statusCode) {
     const query = request.querystring || {};
     const fields = [];
-    for (const name of Object.keys(query)) {
+    Object.keys(query).forEach(function (name) {
         const entry = query[name];
-        for (const item of entry.multiValue || [entry]) {
+        const values = entry.multiValue || [entry];
+        values.forEach(function (item) {
             fields.push(encodeQueryPart(name) + "=" + encodeQueryPart(item.value));
-        }
-    }
+        });
+    });
     const suffix = fields.length ? "?" + fields.join("&") : "";
     return {
         statusCode,

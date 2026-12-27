@@ -1,4 +1,4 @@
-import { App, TerraformStack, S3Backend, TerraformOutput, Fn, Token, forExpression, propertyAccess, FOR_EXPRESSION_VALUE } from "cdktn";
+import { App, TerraformStack, S3Backend, TerraformOutput, Fn, Token, TerraformIterator } from "cdktn";
 import { AwsProvider } from "@cdktn/provider-aws/lib/provider";
 import { S3Bucket } from "@cdktn/provider-aws/lib/s3-bucket";
 import { S3BucketPublicAccessBlock } from "@cdktn/provider-aws/lib/s3-bucket-public-access-block";
@@ -63,11 +63,12 @@ const cert = new AcmCertificate(stack, "certificate", {
   subjectAlternativeNames: publicDns ? [www] : [],
   lifecycle: { createBeforeDestroy: true },
 });
+const certificateOptions = TerraformIterator.fromComplexList(cert.domainValidationOptions, "domain_name");
+
 function certificateRecord(hostname: string, field: "resource_record_name" | "resource_record_value"): string {
-  const recordsByDomain = forExpression(
-    cert.domainValidationOptions,
-    propertyAccess(FOR_EXPRESSION_VALUE, [field]),
-    propertyAccess(FOR_EXPRESSION_VALUE, ["domain_name"]),
+  const recordsByDomain = certificateOptions.forExpressionForMap(
+    certificateOptions.getString("domain_name"),
+    certificateOptions.getString(field),
   );
   return Token.asString(Fn.lookup(recordsByDomain, hostname));
 }
