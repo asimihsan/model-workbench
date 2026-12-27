@@ -20,15 +20,31 @@ def deliver(db, request):
     return "applied" if added == 1 else "deduplicated"
 
 
+def deliver_split(db, request, port):
+    if db.execute("SELECT 1 FROM inbox WHERE id = ?", (request,)).fetchone():
+        return "deduplicated"
+    # The connection is in autocommit mode. Either insert becomes visible
+    # to an independent reader before the next command is received.
+    db.execute("INSERT INTO effects(request) VALUES(?)", (request,))
+    port.send(("effect_committed", request))
+    decision = port.recv()
+    if decision == ("stop",):
+        return None
+    if decision != ("record_marker",):
+        raise RuntimeError("expected record_marker")
+    db.execute("INSERT INTO inbox(id) VALUES(?)", (request,))
+    return "applied"
+
+
 def serve(path, variant, port):
     with closing(port), closing(sqlite3.connect(path, isolation_level=None, timeout=2)) as db:
         db.execute("PRAGMA synchronous=FULL")
-        # The only difference is the marker's lifetime. The actual business
-        # operation appends one row, with no uniqueness constraint on request.
+        # The actual business operation appends one row, with no uniqueness
+        # constraint on request.
         db.execute(
             "CREATE TABLE IF NOT EXISTS effects(seq INTEGER PRIMARY KEY, request TEXT NOT NULL)"
         )
-        temp = {"durable": "", "volatile": "TEMP "}[variant]
+        temp = {"durable": "", "volatile": "TEMP ", "split": ""}[variant]
         db.execute(f"CREATE {temp}TABLE IF NOT EXISTS inbox(id TEXT PRIMARY KEY NOT NULL)")
         port.send(("ready",))
         while True:
@@ -38,7 +54,11 @@ def serve(path, variant, port):
             if len(command) != 2 or command[0] != "deliver":
                 raise RuntimeError("expected deliver")
             request = command[1]
-            result = deliver(db, request)
+            result = (
+                deliver_split(db, request, port) if variant == "split" else deliver(db, request)
+            )
+            if result is None:
+                return
             # Only test instrumentation travels on this channel. No ACK has
             # been released. Delivering the same request uses the same handler.
             port.send(("parked", request, result))

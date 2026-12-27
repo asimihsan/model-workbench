@@ -41,3 +41,22 @@ The safety result covers two request identities and at most one crash.
 The [Durable Inbox guide](../../site/docs/durable-inbox.md) explains the
 commit boundary, recovery evidence, and modeled failure policies. The
 [worked examples catalog](../catalog.json) lists related models.
+
+## Crash between the effect and the deduplication record
+
+If the receiver writes in two transactions, it can die after applying
+the request and before recording that it was applied. The lab runs
+the native replayed `Safe` and `Split` schedules against fresh SQLite
+databases and observes what a separate database connection can read.
+
+```sh
+cargo build --release -p model-workbench --example inbox_case
+python3 -B examples/durable-inbox/conformance/split_run.py \
+  --workbench target/release/examples/inbox_case --revision "$(git rev-parse HEAD)"
+```
+
+At the crash boundary, both databases have one effect. Only the atomic
+receiver has a record of the request. After the restart and retry, the
+atomic receiver still has one effect and the split receiver has two.
+The lab also lets the split receiver finish its record before the crash.
+That control skips the duplicate when the request is retried.

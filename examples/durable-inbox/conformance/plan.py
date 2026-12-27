@@ -134,12 +134,12 @@ def decode(data):
     return validate(rows)
 
 
-def load_plan(program, revision):
+def native_payload(program, revision, *args):
     require(re.fullmatch(r"[0-9a-f]{40}", revision), "a full producer revision is required")
     path = program.resolve(strict=True)
     digest_before = sha256(path)
     with tempfile.TemporaryFile() as output:
-        result = subprocess.run([path], check=False, stdout=output, timeout=30)
+        result = subprocess.run([path, *args], check=False, stdout=output, timeout=30)
         if result.returncode == 3:
             raise TimeoutError("model work cutoff")
         require(result.returncode == 0, f"native producer exit {result.returncode}")
@@ -147,7 +147,15 @@ def load_plan(program, revision):
         payload = output.read(HANDOFF_LIMIT + 1)
         require(len(payload) <= HANDOFF_LIMIT, "native handoff exceeds limit")
     require(sha256(path) == digest_before, "producer binary changed during preflight")
-    data = json.loads(payload)
+    return json.loads(payload), {
+        "producer_revision": revision,
+        "producer_sha256": digest_before,
+        "handoff_sha256": hashlib.sha256(payload).hexdigest(),
+    }
+
+
+def load_plan(program, revision):
+    data, provenance = native_payload(program, revision)
     rows = decode(data)
     return rows, {
         "origin": "workbench-action-order",
@@ -159,9 +167,7 @@ def load_plan(program, revision):
         "indices": data["indices"],
         "work": data["work"],
         "schedule": [list(step) for step in SHAPE],
-        "producer_revision": revision,
-        "producer_sha256": digest_before,
-        "handoff_sha256": hashlib.sha256(payload).hexdigest(),
+        **provenance,
     }
 
 
