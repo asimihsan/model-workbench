@@ -154,7 +154,7 @@ fn check(request: &Request, limit: u64, report: &mut Value) -> Result<u8, Diagno
         proof::publish(&document, request, path, &answer, report)?;
     }
     Ok(outcome.map_or(2, |outcome| {
-        crate::Status::from_verdict(outcome, judgement).code()
+        crate::exit::Status::from_verdict(outcome, judgement).code()
     }))
 }
 

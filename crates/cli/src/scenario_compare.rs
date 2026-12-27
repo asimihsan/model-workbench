@@ -9,7 +9,11 @@ use model_workbench::{
     CheckOptions, Diagnostic, ScenarioSelection, Value, check_scenario_selection, encode_trace,
 };
 
-use crate::{Status, Tally, args, files, note, note_failure, output_error, render};
+use crate::{
+    args,
+    exit::{Status, Tally, note_failure},
+    files, note, output_error, render,
+};
 
 const SCENARIO_LIMIT: usize = 64;
 

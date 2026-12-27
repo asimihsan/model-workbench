@@ -183,7 +183,7 @@ impl Batch {
         self,
         mut out: impl Write,
         queries: Option<usize>,
-        tally: &crate::Tally,
+        tally: &crate::exit::Tally,
     ) -> Result<(), Diagnostic> {
         let totals = json!({
             "queries": queries.map(|n| n.to_string()),

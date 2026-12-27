@@ -93,3 +93,28 @@ fn write_atomically(path: &Path, bytes: &[u8], replace: bool) -> Result<(), Diag
     write()
         .map_err(|error| crate::args::input(format!("cannot publish {}: {error}", path.display())))
 }
+
+/// Render a witness as Mermaid and publish it, warning about actions no step took.
+pub(crate) fn draw(
+    diagram: &crate::args::Diagram,
+    input: workbench::WitnessDiagramInput<'_>,
+) -> Result<(), workbench::Diagnostic> {
+    let options = workbench::MermaidOptions {
+        lanes: diagram.lanes.clone(),
+        style: diagram.style.clone(),
+        caption: diagram.caption.clone(),
+        detail: diagram.detail,
+    };
+    let drawn = workbench::witness_mermaid(input, &options);
+    for action in &drawn.unused_actions {
+        crate::note(&format!(
+            "style or lane action {action} matched no step of this witness"
+        ));
+    }
+    for variable in &drawn.unknown_variables {
+        crate::note(&format!(
+            "style variable {variable} is not a variable of the model"
+        ));
+    }
+    publish(&diagram.path, drawn.text.as_bytes())
+}

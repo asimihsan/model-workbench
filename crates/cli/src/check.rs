@@ -1,0 +1,197 @@
+//! Execution and output for one declared or ad hoc check.
+
+use std::{io::Write, path::PathBuf};
+
+use model_workbench as workbench;
+
+use crate::{
+    args::Diagram,
+    exit::{Status, note_failure},
+    files, note, output_error, render, result_json,
+};
+
+mod batch;
+pub(crate) use batch::{BatchRequest, run_batch};
+
+pub(crate) struct Request {
+    pub(crate) model: PathBuf,
+    pub(crate) scenario: String,
+    pub(crate) property: String,
+    pub(crate) options: workbench::CheckOptions,
+    pub(crate) progress: bool,
+    pub(crate) json: bool,
+    pub(crate) ad_hoc: bool,
+    pub(crate) derived_model: Option<PathBuf>,
+    pub(crate) trace: Option<PathBuf>,
+    pub(crate) instance: Option<PathBuf>,
+    pub(crate) instance_out: Option<PathBuf>,
+    pub(crate) diagram: Option<Diagram>,
+}
+
+pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench::Diagnostic> {
+    let Request {
+        model,
+        scenario,
+        property,
+        options,
+        progress,
+        json,
+        ad_hoc,
+        derived_model,
+        trace,
+        instance,
+        instance_out,
+        diagram,
+    } = request;
+    let mut record = json.then(|| {
+        result_json::Check::new(&scenario, &property, &options, progress, instance.is_some())
+    });
+    if let Some(record) = &mut record {
+        record.ad_hoc = ad_hoc;
+    }
+    let checked = (|| {
+        let document = if ad_hoc {
+            let bytes = files::source_bytes(&model)?;
+            if let Some(record) = &mut record {
+                record.baseline_source_sha256 = Some(result_json::sha256(&bytes));
+            }
+            let source = files::source_text(&model, &bytes)?;
+            let (derived, document) = workbench::prepare_ad_hoc(source, &scenario, &property)?;
+            if let Some(record) = &mut record {
+                record.source_sha256 = Some(document.source_sha256().to_owned());
+            }
+            if let Some(path) = &derived_model {
+                files::publish(path, derived.as_bytes())?;
+            }
+            document
+        } else {
+            result_json::source(
+                &model,
+                record.as_mut().map(|record| &mut record.source_sha256),
+            )?
+        };
+        let instance = instance
+            .as_ref()
+            .map(|path| {
+                let bytes = files::instance(path)?;
+                workbench::decode_instance(&document, &bytes)
+            })
+            .transpose()?;
+        if let Some(record) = &mut record {
+            record.requested_instance = instance.clone();
+        }
+        if progress {
+            let observed = workbench::check_with_cutoff_progress(
+                &document,
+                &scenario,
+                &property,
+                instance.as_ref(),
+                &options,
+            );
+            Ok((observed.result?, observed.progress))
+        } else {
+            let report = if let Some(instance) = &instance {
+                workbench::check_instance_with_options(
+                    &document, &scenario, &property, instance, &options,
+                )?
+            } else {
+                workbench::check_with_options(&document, &scenario, &property, &options)?
+            };
+            Ok((report, None))
+        }
+    })();
+    let (report, snapshot) = match checked {
+        Ok(checked) => checked,
+        Err(error) => {
+            if let Some(record) = record {
+                record.write(&mut out, None, Some(&error))?;
+            }
+            return Err(error);
+        }
+    };
+    let configuration = instance_out
+        .as_ref()
+        .filter(|_| report.instance.is_some())
+        .map(|path| {
+            workbench::encode_instance(&report).and_then(|bytes| files::publish(path, &bytes))
+        })
+        .transpose();
+    let publication = trace
+        .as_ref()
+        .filter(|_| report.witness.is_some())
+        .map(|path| {
+            let bytes = workbench::encode_trace(&report)?;
+            files::publish(path, &bytes)?;
+            Ok(json.then(|| result_json::sha256(&bytes)))
+        })
+        .transpose();
+    let drawing = diagram
+        .as_ref()
+        .map(|diagram| {
+            let witness = report.witness.as_ref();
+            let ending = workbench::WitnessEnding::for_outcome(report.outcome);
+            match (witness, ending) {
+                (Some(witness), Some(ending)) => files::draw(
+                    diagram,
+                    workbench::WitnessDiagramInput {
+                        selection: &report.selection,
+                        instance: report.instance.as_ref(),
+                        ending,
+                        witness,
+                        lasso: report.lasso.as_ref(),
+                    },
+                ),
+                _ => {
+                    note(&format!(
+                        "no witness, so {} was not written",
+                        diagram.path.display()
+                    ));
+                    Ok(())
+                }
+            }
+        })
+        .transpose();
+    if let Some(mut record) = record {
+        record.trace = result_json::evidence(trace.is_some(), &publication);
+        if let Ok(Some(Some(digest))) = &publication {
+            record.trace["sha256"] = serde_json::Value::String(digest.clone());
+        }
+        record.configuration = result_json::evidence(instance_out.is_some(), &configuration);
+        record.diagram = if report.witness.is_some()
+            && workbench::WitnessEnding::for_outcome(report.outcome).is_some()
+        {
+            result_json::evidence(diagram.is_some(), &drawing)
+        } else {
+            result_json::evidence::<()>(diagram.is_some(), &Ok(None))
+        };
+        let error = publication
+            .as_ref()
+            .err()
+            .or_else(|| configuration.as_ref().err())
+            .or_else(|| drawing.as_ref().err());
+        record.write(&mut out, Some((&report, snapshot.as_ref())), error)?;
+    } else {
+        render::check(&mut out, &report).map_err(output_error)?;
+        if progress && report.outcome == workbench::Outcome::Cutoff {
+            render::cutoff_progress(&mut out, snapshot.as_ref()).map_err(output_error)?;
+        }
+    }
+    publication?;
+    configuration?;
+    drawing?;
+    let status = Status::of(&report);
+    if !json && let (Some(expectation), Some(judgement)) = (report.expectation, report.judgement())
+    {
+        let judged = render::judgement(judgement);
+        writeln!(
+            out,
+            "expect={} {judged}",
+            render::verdict(expectation.outcome())
+        )
+        .map_err(output_error)?;
+    }
+    if status == Status::Failed && report.expectation.is_some() {
+        note_failure(&report);
+    }
+    Ok(status.code())
+}
