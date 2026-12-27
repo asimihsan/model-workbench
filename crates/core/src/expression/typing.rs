@@ -4,10 +4,16 @@ use crate::budget::StaticTypeBudget;
 impl Expr {
     pub(crate) fn sort(&self, cx: &mut Context<'_, Sort>) -> Result<Sort, Diagnostic> {
         use Expr::*;
+        #[cfg(feature = "branch-observation-study")]
+        if let ObserveBranch(_, expression) = self {
+            return expression.sort(cx);
+        }
         let _frame = cx.typing.map(StaticTypeBudget::enter).transpose()?;
         cx.charge()?;
         let mismatch = Diagnostic::TypeMismatch;
         Ok(match self {
+            #[cfg(feature = "branch-observation-study")]
+            ObserveBranch(..) => unreachable!("branch evidence is transparent to typing"),
             Literal(sort, value) => {
                 sort.register(&mut cx.scope)?;
                 if let Some(budget) = cx.typing {

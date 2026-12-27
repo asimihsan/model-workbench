@@ -9,6 +9,7 @@ publish.workspace = true
 [features]
 safety-orbit-study = []
 instrumentation = []
+branch-observation-study = []
 
 [dependencies]
 constraint-solver-finite-search.workspace = true

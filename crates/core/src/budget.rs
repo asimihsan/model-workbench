@@ -8,6 +8,8 @@ use crate::Diagnostic;
 pub struct Meter {
     limit: Option<u64>,
     work: Cell<u64>,
+    #[cfg(feature = "branch-observation-study")]
+    branches: Cell<u64>,
 }
 
 impl Meter {
@@ -15,11 +17,25 @@ impl Meter {
         Self {
             limit,
             work: Cell::new(0),
+            #[cfg(feature = "branch-observation-study")]
+            branches: Cell::new(0),
         }
     }
 
     pub fn work(&self) -> u64 {
         self.work.get()
+    }
+
+    #[cfg(feature = "branch-observation-study")]
+    pub(crate) fn enter_branch(&self, index: u8) {
+        if let Some(bit) = 1u64.checked_shl(index.into()) {
+            self.branches.set(self.branches.get() | bit);
+        }
+    }
+
+    #[cfg(feature = "branch-observation-study")]
+    pub fn observed_branches(&self) -> u64 {
+        self.branches.get()
     }
 
     /// Pay an entire recorded cost or leave the meter untouched.

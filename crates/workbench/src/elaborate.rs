@@ -1,3 +1,8 @@
+#[cfg(feature = "branch-observation-study")]
+mod branch_observation;
+#[cfg(feature = "branch-observation-study")]
+pub(crate) use branch_observation::{BranchSite, elaborate_invariant_branches};
+
 mod declarations;
 mod enums;
 mod expressions;
@@ -200,6 +205,23 @@ fn lower_selected(
     selected: SelectedScenario<'_>,
     storage: core::StorageMode,
 ) -> Result<Selection, Diagnostic> {
+    lower_selected_inner(
+        root,
+        declarations,
+        selected,
+        storage,
+        #[cfg(feature = "branch-observation-study")]
+        None,
+    )
+}
+
+fn lower_selected_inner(
+    root: Node<'_>,
+    declarations: &Declarations<'_>,
+    selected: SelectedScenario<'_>,
+    storage: core::StorageMode,
+    #[cfg(feature = "branch-observation-study")] branch: Option<&mut BranchSite>,
+) -> Result<Selection, Diagnostic> {
     let SelectedScenario {
         atoms,
         binds,
@@ -351,7 +373,21 @@ fn lower_selected(
             }
         }
         QueryKind::Reachable | QueryKind::Invariant => {
+            #[cfg(feature = "branch-observation-study")]
+            if let Some(site) = branch.as_deref() {
+                lower.branch_site = Some(site.clone());
+            }
             let property_expr = lower.in_phase(Phase::State, &[], property_body, &Ty::Bool)?;
+            #[cfg(feature = "branch-observation-study")]
+            if let Some(site) = branch {
+                site.arms = lower.branch_site.take().and_then(|marked| marked.arms);
+                if site.arms.is_none() {
+                    return Err(unsupported(
+                        property_body,
+                        "selected expression has no conditional or match arms",
+                    ));
+                }
+            }
             let query = if matches!(query_kind, QueryKind::Reachable) {
                 core::Query::Reachable(property_expr)
             } else {

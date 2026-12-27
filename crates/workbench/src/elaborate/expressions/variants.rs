@@ -454,10 +454,20 @@ impl Lowerer<'_, '_> {
         let domain = self.shape(&enum_name).atoms.len();
         self.charge(domain, node)?;
         let mut cases = Vec::new();
-        for (body, binders, fields, first, count) in &plans {
+        #[cfg(feature = "branch-observation-study")]
+        let observe = self.select_branch_arms(node, plans.len())?;
+        for (arm, (body, binders, fields, first, count)) in (0..).zip(&plans) {
+            #[cfg(not(feature = "branch-observation-study"))]
+            let _: usize = arm;
             for atom in 0..*count {
                 let nested = arm_context(self, binders, fields, atom);
                 let (lowered, _) = self.lower(*body, Some(&result_ty), &nested)?;
+                #[cfg(feature = "branch-observation-study")]
+                let lowered = if observe {
+                    core::Expr::ObserveBranch(arm as u8, Box::new(lowered))
+                } else {
+                    lowered
+                };
                 cases.push((first + atom, lowered));
             }
         }

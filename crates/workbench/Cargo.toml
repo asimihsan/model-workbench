@@ -10,6 +10,7 @@ publish.workspace = true
 owned-structural-solver = ["dep:constraint-solver-conflict-graph-backend"]
 safety-orbit-study = ["model-workbench-core/safety-orbit-study"]
 instrumentation = ["model-workbench-core/instrumentation"]
+branch-observation-study = ["model-workbench-core/branch-observation-study"]
 
 [dependencies]
 constraint-solver-conflict-graph-backend = { workspace = true, optional = true }

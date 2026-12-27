@@ -80,6 +80,8 @@ pub(super) struct Lowerer<'a, 'source> {
     depth: usize,
     frames: usize,
     work_left: usize,
+    #[cfg(feature = "branch-observation-study")]
+    pub(super) branch_site: Option<super::BranchSite>,
 }
 
 impl<'a, 'source> Lowerer<'a, 'source> {
@@ -107,7 +109,27 @@ impl<'a, 'source> Lowerer<'a, 'source> {
             depth: 0,
             frames: 0,
             work_left: EXPRESSION_WORK_LIMIT,
+            #[cfg(feature = "branch-observation-study")]
+            branch_site: None,
         })
+    }
+
+    #[cfg(feature = "branch-observation-study")]
+    fn select_branch_arms(&mut self, node: Node<'_>, arms: usize) -> Result<bool, Diagnostic> {
+        let Some(site) = self.branch_site.as_mut() else {
+            return Ok(false);
+        };
+        if node.span().as_ref() != Some(&site.span) {
+            return Ok(false);
+        }
+        if arms > u64::BITS as usize {
+            return Err(unsupported(
+                node,
+                "branch study supports at most 64 explicit arms",
+            ));
+        }
+        site.arms = Some(arms as u8);
+        Ok(true)
     }
 
     pub fn parameters(&self, node: Node<'_>) -> Result<Bindings, Diagnostic> {
@@ -193,6 +215,15 @@ impl<'a, 'source> Lowerer<'a, 'source> {
                 let [_, cond, _, yes, _, no] = p.exact().expect("matched child count");
                 let cond = self.lower(cond, Some(&Ty::Bool), cx)?.0;
                 let (yes, no, ty) = self.pair(yes, no, expected, cx)?;
+                #[cfg(feature = "branch-observation-study")]
+                let (yes, no) = if self.select_branch_arms(node, 2)? {
+                    (
+                        E::ObserveBranch(0, Box::new(yes)),
+                        E::ObserveBranch(1, Box::new(no)),
+                    )
+                } else {
+                    (yes, no)
+                };
                 Ok((E::If(Box::new(cond), Box::new(yes), Box::new(no)), ty))
             }
             ("comparison", 3) if word(p.at(1)) == "is" => {

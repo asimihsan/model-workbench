@@ -32,6 +32,9 @@ pub enum Expr {
     And(Vec<Self>),
     Or(Vec<Self>),
     If(Box<Self>, Box<Self>, Box<Self>),
+    /// Mark entry to a selected typed source arm without charging another expression.
+    #[cfg(feature = "branch-observation-study")]
+    ObserveBranch(u8, Box<Self>),
     All(Sort, Box<Self>),
     Any(Sort, Box<Self>),
     AllIn(Box<Self>, Box<Self>),

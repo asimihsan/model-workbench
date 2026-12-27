@@ -90,9 +90,18 @@ fn values<'a>(
 impl Expr {
     pub(crate) fn eval(&self, cx: &mut Context<'_, Value>) -> Result<Value, Diagnostic> {
         use Expr::*;
+        #[cfg(feature = "branch-observation-study")]
+        if let ObserveBranch(arm, expression) = self {
+            if let Some(meter) = cx.meter {
+                meter.enter_branch(*arm);
+            }
+            return expression.eval(cx);
+        }
         cx.charge()?;
         let mismatch = Diagnostic::TypeMismatch;
         let result = match self {
+            #[cfg(feature = "branch-observation-study")]
+            ObserveBranch(..) => unreachable!("branch evidence is recorded before charging"),
             Literal(sort, value) => {
                 if let Some(result) = value.cloned_scalar() {
                     result
