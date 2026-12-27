@@ -1,6 +1,7 @@
 use model_workbench::{
     CheckOptions, DiagnosticKind, GenerationMode, Outcome, SolverEngine, SolverEvidence,
-    SolverMode, SolverSelectionReason, check_with_options, check_with_solver, prepare,
+    SolverMode, SolverSelectionReason, SolverVerdict, check_with_options, check_with_solver,
+    prepare,
 };
 
 const SOURCE: &str = "model Routing {
@@ -36,6 +37,7 @@ fn exhaustive_selection_preserves_the_existing_report_and_options() {
         assert_eq!(checked.selection(), &ordinary.selection);
         assert_eq!(checked.expectation(), ordinary.expectation);
         assert_eq!(checked.instance(), ordinary.instance.as_ref());
+        assert_eq!(checked.verdict(), SolverVerdict::Query(ordinary.outcome));
         let SolverEvidence::Exhaustive(report) = checked.evidence else {
             panic!("expected exhaustive evidence")
         };
@@ -105,7 +107,43 @@ fn a_feature_disabled_build_rejects_an_explicit_owned_request() {
     )
     .unwrap_err();
     assert_eq!(error.kind, DiagnosticKind::Unsupported);
+    let automatic = check_with_solver(
+        &document,
+        "S",
+        "Safe",
+        &CheckOptions::default(),
+        Some(SolverMode::Auto),
+    )
+    .unwrap();
+    assert_eq!(automatic.solver.selected, SolverEngine::Exhaustive);
+    assert_eq!(
+        automatic.solver.reason,
+        SolverSelectionReason::SolverUnavailable
+    );
+    assert_eq!(automatic.verdict(), SolverVerdict::Query(Outcome::Holds));
+
+    let contradictory =
+        prepare(&SOURCE.replace("fact Legal = ready", "fact Legal = false")).unwrap();
+    let automatic = check_with_solver(
+        &contradictory,
+        "S",
+        "Safe",
+        &CheckOptions::default(),
+        Some(SolverMode::Auto),
+    )
+    .unwrap();
+    assert_eq!(
+        automatic.solver.reason,
+        SolverSelectionReason::SolverUnavailable
+    );
+    assert_eq!(
+        automatic.verdict(),
+        SolverVerdict::NoAdmissibleConfiguration
+    );
 }
+
+#[cfg(feature = "owned-structural-solver")]
+mod automatic;
 
 #[cfg(feature = "owned-structural-solver")]
 #[test]

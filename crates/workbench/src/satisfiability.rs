@@ -19,14 +19,14 @@ pub use {
 #[cfg(feature = "owned-structural-solver")]
 mod owned;
 #[cfg(feature = "owned-structural-solver")]
-pub(crate) use owned::check_owned_selected;
-#[cfg(feature = "owned-structural-solver")]
 pub use owned::{
     CheckedStructuralProof, OwnedCheckEvidence, OwnedLearningMode, OwnedStructuralAnswer,
     StructuralPhaseWork, VERIFIED_STRUCTURAL_WORK_VERSION, VerifiedContradiction,
     VerifiedStructuralCheck, VerifiedStructuralCutoff, check_owned, check_owned_verified,
     solve_owned, solve_owned_with_mode,
 };
+#[cfg(feature = "owned-structural-solver")]
+pub(crate) use owned::{check_owned_selected, check_verified_formula};
 
 use std::rc::Rc;
 
@@ -265,7 +265,7 @@ pub fn compile_with_relation_upper_bound(
     compile_selected_with_bounds(document, scenario, property, &selected, true)
 }
 
-fn compile_selected(
+pub(crate) fn compile_selected(
     document: &Document,
     scenario: &str,
     property: &str,

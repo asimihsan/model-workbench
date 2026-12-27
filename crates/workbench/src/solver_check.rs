@@ -1,17 +1,20 @@
-//! Common entry point for declared checks with explicit solver selection.
+//! Common entry point for declared checks with solver selection.
 
 use serde::Serialize;
 
 use crate::{
     CheckOptions, CheckReport, DEFAULT_WORK_LIMIT, Diagnostic, Document, Expectation, Instance,
-    SelectionInfo,
+    Outcome, SelectionInfo,
 };
+
+mod automatic;
 
 /// Select an engine independently of its configuration generation policy.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SolverMode {
+    Auto,
     Exhaustive,
     Owned,
 }
@@ -31,6 +34,14 @@ pub enum SolverEngine {
 pub enum SolverSelectionReason {
     Default,
     Explicit,
+    ExistingCheckOptions,
+    BehavioralQuery,
+    TemporalQuery,
+    SolverUnavailable,
+    SmallSearchSpace,
+    UnsupportedExpression,
+    CompilationBounds,
+    SupportedStructuralQuery,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -46,8 +57,19 @@ pub struct SolverSelection {
 #[non_exhaustive]
 pub enum SolverEvidence {
     Exhaustive(Box<CheckReport>),
+    ExhaustiveNoInstance(Box<ExhaustiveNoInstance>),
     #[cfg(feature = "owned-structural-solver")]
     Owned(Box<OwnedCheckReport>),
+    #[cfg(feature = "owned-structural-solver")]
+    VerifiedOwned(Box<VerifiedOwnedReport>),
+}
+
+/// A completed exhaustive check found no admissible instance. The legacy
+/// exhaustive diagnostic does not carry search statistics.
+#[derive(Debug)]
+pub struct ExhaustiveNoInstance {
+    pub selection: SelectionInfo,
+    pub expectation: Option<Expectation>,
 }
 
 #[cfg(feature = "owned-structural-solver")]
@@ -59,6 +81,24 @@ pub struct OwnedCheckReport {
     /// the solver without independent proof checking on this path.
     pub answer: crate::satisfiability::OwnedStructuralAnswer,
     pub evidence: crate::satisfiability::OwnedCheckEvidence,
+}
+
+#[cfg(feature = "owned-structural-solver")]
+#[derive(Debug)]
+pub struct VerifiedOwnedReport {
+    pub selection: SelectionInfo,
+    pub expectation: Option<Expectation>,
+    pub evidence: crate::satisfiability::VerifiedStructuralCheck,
+}
+
+/// An engine-independent result. The report's evidence identifies what
+/// established the verdict and whether it used checked proof evidence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum SolverVerdict {
+    Query(Outcome),
+    NoAdmissibleConfiguration,
+    Unsupported,
 }
 
 #[derive(Debug)]
@@ -73,31 +113,67 @@ impl SolverCheckReport {
     pub fn selection(&self) -> &SelectionInfo {
         match &self.evidence {
             SolverEvidence::Exhaustive(report) => &report.selection,
+            SolverEvidence::ExhaustiveNoInstance(report) => &report.selection,
             #[cfg(feature = "owned-structural-solver")]
             SolverEvidence::Owned(report) => &report.selection,
+            #[cfg(feature = "owned-structural-solver")]
+            SolverEvidence::VerifiedOwned(report) => &report.selection,
         }
     }
 
     pub fn expectation(&self) -> Option<Expectation> {
         match &self.evidence {
             SolverEvidence::Exhaustive(report) => report.expectation,
+            SolverEvidence::ExhaustiveNoInstance(report) => report.expectation,
             #[cfg(feature = "owned-structural-solver")]
             SolverEvidence::Owned(report) => report.expectation,
+            #[cfg(feature = "owned-structural-solver")]
+            SolverEvidence::VerifiedOwned(report) => report.expectation,
         }
     }
 
     pub fn instance(&self) -> Option<&Instance> {
         match &self.evidence {
             SolverEvidence::Exhaustive(report) => report.instance.as_ref(),
+            SolverEvidence::ExhaustiveNoInstance(_) => None,
             #[cfg(feature = "owned-structural-solver")]
             SolverEvidence::Owned(report) => report.evidence.instance.as_ref(),
+            #[cfg(feature = "owned-structural-solver")]
+            SolverEvidence::VerifiedOwned(report) => report.evidence.instance.as_ref(),
+        }
+    }
+
+    pub fn verdict(&self) -> SolverVerdict {
+        match &self.evidence {
+            SolverEvidence::Exhaustive(report) => SolverVerdict::Query(report.outcome),
+            SolverEvidence::ExhaustiveNoInstance(_) => SolverVerdict::NoAdmissibleConfiguration,
+            #[cfg(feature = "owned-structural-solver")]
+            SolverEvidence::Owned(report) => owned_verdict(&report.answer),
+            #[cfg(feature = "owned-structural-solver")]
+            SolverEvidence::VerifiedOwned(report) => owned_verdict(&report.evidence.answer),
         }
     }
 }
 
+#[cfg(feature = "owned-structural-solver")]
+fn owned_verdict(answer: &crate::satisfiability::OwnedStructuralAnswer) -> SolverVerdict {
+    use crate::satisfiability::OwnedStructuralAnswer as Answer;
+
+    SolverVerdict::Query(match answer {
+        Answer::Match { .. } => Outcome::InstanceFound,
+        Answer::NoMatch => Outcome::InstanceNotFound,
+        Answer::Holds => Outcome::Holds,
+        Answer::Violation { .. } => Outcome::Violation,
+        Answer::Cutoff | Answer::LearnedStorageCutoff => Outcome::Cutoff,
+        Answer::NoAdmissibleConfiguration => return SolverVerdict::NoAdmissibleConfiguration,
+        Answer::Unsupported => return SolverVerdict::Unsupported,
+    })
+}
+
 /// Check a declared query using the requested engine.
 /// Omitting the request selects the existing exhaustive checker. Explicit
-/// owned checks reject options they cannot honor.
+/// owned checks reject options they cannot honor. Opt-in automatic
+/// checks select the engine before search and verify owned contradictions.
 pub fn check_with_solver(
     document: &Document,
     scenario: &str,
@@ -105,27 +181,34 @@ pub fn check_with_solver(
     options: &CheckOptions,
     requested: Option<SolverMode>,
 ) -> Result<SolverCheckReport, Diagnostic> {
-    let selected = match requested {
-        None | Some(SolverMode::Exhaustive) => SolverEngine::Exhaustive,
-        Some(SolverMode::Owned) => SolverEngine::Owned,
-    };
     let work_limit = options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
-    let evidence = match selected {
-        SolverEngine::Exhaustive => SolverEvidence::Exhaustive(Box::new(
-            crate::check_with_options(document, scenario, property, options)?,
-        )),
-        SolverEngine::Owned => check_owned(document, scenario, property, options, work_limit)?,
+    let (selected, reason, evidence) = match requested {
+        None | Some(SolverMode::Exhaustive) => (
+            SolverEngine::Exhaustive,
+            if requested.is_some() {
+                SolverSelectionReason::Explicit
+            } else {
+                SolverSelectionReason::Default
+            },
+            SolverEvidence::Exhaustive(Box::new(crate::check_with_options(
+                document, scenario, property, options,
+            )?)),
+        ),
+        Some(SolverMode::Owned) => (
+            SolverEngine::Owned,
+            SolverSelectionReason::Explicit,
+            check_owned(document, scenario, property, options, work_limit)?,
+        ),
+        Some(SolverMode::Auto) => {
+            automatic::check(document, scenario, property, options, work_limit)?
+        }
     };
     Ok(SolverCheckReport {
         source_sha256: document.source_sha256().to_owned(),
         solver: SolverSelection {
             requested,
             selected,
-            reason: if requested.is_some() {
-                SolverSelectionReason::Explicit
-            } else {
-                SolverSelectionReason::Default
-            },
+            reason,
         },
         work_limit,
         evidence,
@@ -142,12 +225,7 @@ fn check_owned(
 ) -> Result<SolverEvidence, Diagnostic> {
     use crate::{DiagnosticKind, elaborate::elaborate_with_storage, report};
 
-    if *options
-        != (CheckOptions {
-            work_limit: options.work_limit,
-            ..CheckOptions::default()
-        })
-    {
+    if !owned_options(options) {
         return Err(Diagnostic::new(
             DiagnosticKind::Unsupported,
             "the owned solver accepts a work limit and default checking options",
@@ -170,6 +248,15 @@ fn check_owned(
         answer,
         evidence,
     })))
+}
+
+#[cfg(feature = "owned-structural-solver")]
+fn owned_options(options: &CheckOptions) -> bool {
+    *options
+        == (CheckOptions {
+            work_limit: options.work_limit,
+            ..CheckOptions::default()
+        })
 }
 
 #[cfg(not(feature = "owned-structural-solver"))]

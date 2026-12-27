@@ -22,6 +22,7 @@ pub use enumeration_study::{OwnedEnumerationStudy, enumerate_owned_study};
 mod proof;
 pub use proof::CheckedStructuralProof;
 mod verified;
+pub(crate) use verified::check_verified_formula;
 pub use verified::{
     VERIFIED_STRUCTURAL_WORK_VERSION, VerifiedContradiction, VerifiedStructuralCheck,
     VerifiedStructuralCutoff, check_owned_verified,

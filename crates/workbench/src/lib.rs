@@ -103,12 +103,12 @@ pub use report::{
     Atom, Binding, CheckReport, Instance, Lasso, ObservedCheck, Outcome, ReplayReport,
     STUTTER_ACTION, Scope, SelectionInfo, State, Stats, Step, TriggerCoverage, Value, Witness,
 };
-#[cfg(feature = "owned-structural-solver")]
-pub use solver_check::OwnedCheckReport;
 pub use solver_check::{
-    SolverCheckReport, SolverEngine, SolverEvidence, SolverMode, SolverSelection,
-    SolverSelectionReason, check_with_solver,
+    ExhaustiveNoInstance, SolverCheckReport, SolverEngine, SolverEvidence, SolverMode,
+    SolverSelection, SolverSelectionReason, SolverVerdict, check_with_solver,
 };
+#[cfg(feature = "owned-structural-solver")]
+pub use solver_check::{OwnedCheckReport, VerifiedOwnedReport};
 pub use syntax::SOURCE_BYTE_LIMIT;
 pub use trace::{
     CONTINUATION_CHOICE_LIMIT, ChoiceCompleteness, ContinuationOutcome, FairnessKind,

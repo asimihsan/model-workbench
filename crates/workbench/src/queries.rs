@@ -366,6 +366,16 @@ fn run(
     let selected =
         elaborate_with_storage(document.tree.root(), scenario, property, options.storage)?;
     let selection = report::selection(&selected, scenario, property);
+    run_declared(document, selected, selection, pinned, options)
+}
+
+pub(crate) fn run_declared(
+    document: &Document,
+    selected: Selection,
+    selection: crate::SelectionInfo,
+    pinned: Option<&Instance>,
+    options: &crate::CheckOptions,
+) -> Result<CheckReport, Diagnostic> {
     run_selected(
         document,
         selected,

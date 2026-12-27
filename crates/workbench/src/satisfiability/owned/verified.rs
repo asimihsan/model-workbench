@@ -264,9 +264,23 @@ pub fn check_owned_verified(
     work_limit: u64,
     retain_proof: bool,
 ) -> Result<VerifiedStructuralCheck, Diagnostic> {
+    check_verified_formula(
+        document,
+        compile(document, scenario, property)?,
+        work_limit,
+        retain_proof,
+    )
+}
+
+pub(crate) fn check_verified_formula(
+    document: &Document,
+    formula: StructuralFormula,
+    work_limit: u64,
+    retain_proof: bool,
+) -> Result<VerifiedStructuralCheck, Diagnostic> {
     let mut check = Check {
         document,
-        formula: compile(document, scenario, property)?,
+        formula,
         retain_proof,
         result: VerifiedStructuralCheck {
             answer: Answer::Cutoff,
