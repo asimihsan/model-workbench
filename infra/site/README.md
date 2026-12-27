@@ -25,4 +25,19 @@ This first configuration requests the ACM certificate and creates CloudFront
 on its distribution hostname. Seed and check the first release there. Then
 repeat the plan and apply after synthesizing with
 `MODELWORKBENCH_PUBLIC_DNS=true npm run synth`. Use that setting on subsequent
-production runs to retain the public aliases.
+production runs to retain the apex and `www` aliases. CloudFront redirects
+`www.modelworkbench.dev` to the apex.
+
+The Forgejo publisher takes the browser-tested artifact from the same run,
+checks every SHA-256 entry in `build.json`, uploads immutable S3 objects, then
+uses the release store ETag to switch `current`. The
+`MODELWORKBENCH_SITE_PUBLISHER` repository secret contains the publisher access
+key, its secret, the release store ARN, and the distribution hostname. Manage
+the access key separately from OpenTofu state.
+
+S3 accepts publisher writes through the runner gateway endpoint and requires
+conditional creation. The CloudFront KeyValueStore write permission is scoped
+to the site store and can be exercised wherever the credential is usable.
+To roll back during an incident, verify the older release at
+`/releases/<revision>/`, then use the store’s current ETag to replace its
+`current` value with that revision. Keep the older release objects in S3.

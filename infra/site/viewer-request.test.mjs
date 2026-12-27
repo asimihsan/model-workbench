@@ -28,3 +28,13 @@ test("explicit release paths keep the requested revision", async () => {
   const olderRelease = "/releases/" + "b".repeat(40) + "/docs/";
   assert.equal((await handler({ request: { uri: olderRelease } })).uri, olderRelease + "index.html");
 });
+
+test("www canonicalizes to the apex and preserves repeated query values", async () => {
+  const response = await handler({ request: {
+    uri: "/docs/",
+    headers: { host: { value: "www.modelworkbench.dev" } },
+    querystring: { q: { multiValue: [{ value: "a b" }, { value: "c" }] } },
+  } });
+  assert.equal(response.statusCode, 308);
+  assert.equal(response.headers.location.value, "https://modelworkbench.dev/docs/?q=a%20b&q=c");
+});

@@ -1,4 +1,4 @@
-import { App, TerraformStack, S3Backend, TerraformOutput, Fn, Token } from "cdktn";
+import { App, TerraformStack, S3Backend, TerraformOutput, Fn, Token, forExpression, propertyAccess, FOR_EXPRESSION_VALUE } from "cdktn";
 import { AwsProvider } from "@cdktn/provider-aws/lib/provider";
 import { S3Bucket } from "@cdktn/provider-aws/lib/s3-bucket";
 import { S3BucketPublicAccessBlock } from "@cdktn/provider-aws/lib/s3-bucket-public-access-block";
@@ -16,6 +16,7 @@ import { IamUserPolicy } from "@cdktn/provider-aws/lib/iam-user-policy";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const domain = "modelworkbench.dev";
+const www = `www.${domain}`;
 const account = "519160639284";
 const region = "us-east-2";
 const bucketName = `modelworkbench-site-${account}`;
@@ -52,24 +53,38 @@ const router = new CloudfrontFunction(stack, "router", {
 const zone = new DataAwsRoute53Zone(stack, "zone", { name: domain, privateZone: false });
 const cert = new AcmCertificate(stack, "certificate", {
   provider: virginia, domainName: domain, validationMethod: "DNS",
+  subjectAlternativeNames: publicDns ? [www] : [],
   lifecycle: { createBeforeDestroy: true },
 });
-function certificateRecord(field: "resource_record_name" | "resource_record_value"): string {
-  return Token.asString(Fn.lookupNested(Fn.tolist(cert.domainValidationOptions), [0, field]));
+function certificateRecord(hostname: string, field: "resource_record_name" | "resource_record_value"): string {
+  const recordsByDomain = forExpression(
+    cert.domainValidationOptions,
+    propertyAccess(FOR_EXPRESSION_VALUE, [field]),
+    propertyAccess(FOR_EXPRESSION_VALUE, ["domain_name"]),
+  );
+  return Token.asString(Fn.lookup(recordsByDomain, hostname));
 }
 
-const validation = new Route53Record(stack, "validation_record", {
-  zoneId: zone.zoneId,
-  name: certificateRecord("resource_record_name"),
-  type: "CNAME", ttl: 60,
-  records: [certificateRecord("resource_record_value")],
-});
+function validationRecord(id: string, hostname: string): Route53Record {
+  return new Route53Record(stack, id, {
+    zoneId: zone.zoneId,
+    name: certificateRecord(hostname, "resource_record_name"),
+    type: "CNAME", ttl: 60,
+    records: [certificateRecord(hostname, "resource_record_value")],
+  });
+}
+
+const validation = validationRecord("validation_record", domain);
+const validations = [validation.fqdn];
+if (publicDns) {
+  validations.push(validationRecord("www_validation_record", www).fqdn);
+}
 const certificate = new AcmCertificateValidation(stack, "validation", {
-  provider: virginia, certificateArn: cert.arn, validationRecordFqdns: [validation.fqdn],
+  provider: virginia, certificateArn: cert.arn, validationRecordFqdns: validations,
 });
 const distribution = new CloudfrontDistribution(stack, "distribution", {
   enabled: true, isIpv6Enabled: true, priceClass: "PriceClass_100",
-  aliases: publicDns ? [domain] : [],
+  aliases: publicDns ? [domain, www] : [],
   origin: [{
     originId: "site", domainName: bucket.bucketRegionalDomainName, originAccessControlId: oac.id,
   }],
@@ -85,11 +100,15 @@ const distribution = new CloudfrontDistribution(stack, "distribution", {
     minimumProtocolVersion: "TLSv1.2_2021",
   } : { cloudfrontDefaultCertificate: true },
 });
-for (const type of publicDns ? ["A", "AAAA"] : []) {
-  new Route53Record(stack, `alias_${type}`, {
-    zoneId: zone.zoneId, name: domain, type,
-    alias: { name: distribution.domainName, zoneId: distribution.hostedZoneId, evaluateTargetHealth: false },
-  });
+if (publicDns) {
+  for (const [id, name] of [["apex", domain], ["www", www]] as const) {
+    for (const type of ["A", "AAAA"]) {
+      new Route53Record(stack, id === "apex" ? `alias_${type}` : `www_alias_${type}`, {
+        zoneId: zone.zoneId, name, type,
+        alias: { name: distribution.domainName, zoneId: distribution.hostedZoneId, evaluateTargetHealth: false },
+      });
+    }
+  }
 }
 
 const user = new IamUser(stack, "publisher", { name: "modelworkbench-site-publisher" });
