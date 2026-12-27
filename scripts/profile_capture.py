@@ -23,7 +23,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 from cargo_binary import binary_path
-from profile_analyze import analyze, digest, tree_digest, uuid
+from profile_analyze import LINUX_PERF_WEIGHT_UNITS, analyze, digest, tree_digest, uuid
 from profile_heap_convert import convert_checkpoints
 from profile_process import OwnedProcess
 
@@ -218,6 +218,11 @@ def capture(args: argparse.Namespace, out: Path, manifest: dict) -> None:
                 *target,
             ]
         elif platform.system() == "Linux":
+            event = args.perf_event or "cpu-clock:u"
+            frequency = 99
+            manifest["cpu_backend"] = "perf"
+            manifest["perf_event"] = event
+            manifest["settings"]["perf_frequency_hz"] = frequency
             manifest["tools"] = {
                 "perf": tool_version(["perf", "version"]),
                 "rustfilt": tool_version(["rustfilt", "--version"]),
@@ -225,11 +230,12 @@ def capture(args: argparse.Namespace, out: Path, manifest: dict) -> None:
             invocation = [
                 "perf",
                 "record",
+                "--per-thread",
+                "--user-callchains",
                 "-e",
-                "cpu-clock",
-                "--all-user",
+                event,
                 "-F",
-                "997",
+                str(frequency),
                 "--call-graph",
                 "fp",
                 "-o",
@@ -361,6 +367,11 @@ def main() -> int:
     parser.add_argument("--out", type=Path)
     parser.add_argument("--cpu-backend", choices=["xctrace", "sample"], default="xctrace")
     parser.add_argument("--cpu-template", default="CPU Profiler")
+    parser.add_argument(
+        "--perf-event",
+        choices=LINUX_PERF_WEIGHT_UNITS,
+        help="Linux CPU profiling event (default: cpu-clock:u)",
+    )
     parser.add_argument("--identity-from", type=Path)
     parser.add_argument("--duration", type=int, default=30)
     parser.add_argument("--work-limit", type=int)
@@ -375,6 +386,8 @@ def main() -> int:
         args.work_limit is not None and not 0 <= args.work_limit <= 2**64 - 1
     ):
         parser.error("duration must be 1..300; work-limit must fit u64")
+    if args.perf_event is not None and (args.kind != "cpu" or platform.system() != "Linux"):
+        parser.error("--perf-event applies to Linux CPU capture")
     if args.cpu_backend == "sample" and platform.system() != "Darwin":
         parser.error("the sample backend requires macOS")
     if args.cpu_backend == "sample" and args.duration > 295:

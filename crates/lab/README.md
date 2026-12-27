@@ -30,7 +30,19 @@ The `sample` recording duration accepts 1–295 seconds, leaving a five-second w
 
 The explicit `sample` backend launches the real workload and samples its live PID with `/usr/bin/sample`. Its parser conserves inclusive tree counts while attributing only residual self weights, and validates the sampled image UUID. These weights are **periodic thread-stack observations**, not CPU nanoseconds or uninstrumented elapsed time. The raw call graph remains available for inspection. A failed Instruments capture is retained separately rather than overwritten by a fallback.
 
-Linux uses user-space `perf` sampling with frame pointers and records profiler and workload status separately. Kernel/permission failures remain partial evidence. These tasks never provision runners, dispatch CI, or upload data.
+Linux uses per-thread, user-space `perf` sampling with frame pointers at 99 Hz.
+The default event is `cpu-clock:u`. Select `task-clock:u` for task clock periods
+or `cycles:u` for hardware cycle weights.
+
+```sh
+mise run profile:cpu lock6-relational --duration 10 --perf-event cycles:u
+```
+
+The capture records the selected event and the profiler and workload statuses.
+Folded stacks and flamegraphs report sample counts. The analysis records the
+raw sample count and sum of event periods separately under `perf_periods`.
+Its unit identifies clock event periods or hardware cycles. Kernel or
+permission failures retain partial evidence.
 
 ## Heap and RSS
 

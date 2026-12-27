@@ -12,15 +12,23 @@ import sys
 import tempfile
 import time
 import unittest
+from argparse import Namespace
 from contextlib import suppress
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 sys.dont_write_bytecode = True
 
 from cargo_binary import binary_path, build_artifact
-from profile_analyze import digest, tree_digest, verify_identity, verify_recorded_inputs
-from profile_capture import retain_target_status, target_duration, validate_jemalloc
+from profile_analyze import (
+    analyze,
+    digest,
+    summarize_perf_periods,
+    tree_digest,
+    verify_identity,
+    verify_recorded_inputs,
+)
+from profile_capture import capture, retain_target_status, target_duration, validate_jemalloc
 from profile_instruments import collapse as collapse_instruments
 from profile_resolve_addresses import rewrite_folded, trace_images
 from profile_sample import collapse
@@ -279,6 +287,115 @@ Total number in stack (recursive counted multiple):
             summary.write_text(json.dumps({"stack_samples": 1}))
             with self.assertRaisesRegex(ValueError, "no Workbench symbol"):
                 validate_jemalloc(out)
+
+    def test_linux_perf_records_explicit_event_even_on_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            original = out / "lab"
+            original.write_bytes(b"test binary")
+            args = Namespace(
+                kind="cpu",
+                workload="lock6-relational",
+                binary=original,
+                identity_from=None,
+                work_limit=None,
+                execution=None,
+                duration=5,
+                cpu_backend="xctrace",
+                perf_event="cycles:u",
+            )
+            manifest: dict = {}
+            with (
+                patch("profile_capture.platform.system", return_value="Linux"),
+                patch("profile_capture.subprocess.run") as identity,
+                patch("profile_capture.tool_version", return_value="fixture"),
+                patch("profile_capture.command", return_value=255) as recorder,
+            ):
+                identity.return_value.stdout = "{}"
+                with self.assertRaisesRegex(RuntimeError, "profiler failed with status 255"):
+                    capture(args, out, manifest)
+                self.assertEqual(
+                    recorder.call_args.args[0][:10],
+                    [
+                        "perf",
+                        "record",
+                        "--per-thread",
+                        "--user-callchains",
+                        "-e",
+                        "cycles:u",
+                        "-F",
+                        "99",
+                        "--call-graph",
+                        "fp",
+                    ],
+                )
+            self.assertEqual(manifest["perf_event"], "cycles:u")
+            self.assertEqual(manifest["cpu_backend"], "perf")
+            self.assertEqual(manifest["profiler_exit"], 255)
+
+    def test_linux_perf_reports_event_units_and_preserves_legacy(self) -> None:
+        variants = (
+            ("cpu-clock:u", "cpu_clock_event_period"),
+            ("task-clock:u", "task_clock_event_period"),
+            ("cycles:u", "cycles"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            binary = out / "profiled-binary"
+            binary.write_bytes(b"test binary")
+            (out / "stacks.folded").write_text("model_workbench::sample 2\n")
+            manifest = {"platform": "Linux", "binary_sha256": digest(binary)}
+            command = ["perf", "script", "-i", str(out / "perf.data")]
+
+            for event, unit in variants:
+                with self.subTest(event=event), patch("profile_analyze.execute") as execute:
+                    periods = out / "perf-periods.txt"
+                    periods.write_text(f"     1 {event}:\n   7000000001 {event}:\n\n")
+                    result = analyze(out, manifest | {"perf_event": event})
+                    self.assertEqual(result["sample_weight"], "perf_samples")
+                    self.assertEqual(result["total_weight"], 2)
+                    self.assertEqual(
+                        result["perf_periods"],
+                        {"event": event, "sample_count": 2, "period_sum": 7000000002, "unit": unit},
+                    )
+                    self.assertEqual(
+                        execute.call_args_list[:2],
+                        [
+                            call([*command, "-F", "period,event", "-G"], output=periods),
+                            call([*command, "-F", "-period"], output=out / "perf-script.txt"),
+                        ],
+                    )
+
+            with patch("profile_analyze.execute") as execute:
+                legacy = analyze(out, manifest)
+                self.assertEqual(legacy["sample_weight"], "cpu_clock_event_period")
+                self.assertNotIn("perf_periods", legacy)
+                self.assertEqual(
+                    execute.call_args_list[0], call(command, output=out / "perf-script.txt")
+                )
+
+            with self.assertRaisesRegex(ValueError, "unknown recorded Linux perf event"):
+                analyze(out, manifest | {"perf_event": "instructions:u"})
+
+            with (
+                patch("profile_analyze.execute"),
+                self.assertRaisesRegex(ValueError, "do not account for"),
+            ):
+                periods.write_text("7 cycles:u:\n")
+                analyze(out, manifest | {"perf_event": "cycles:u"})
+
+    def test_linux_perf_period_rows_reject_incomplete_or_mixed_data(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "periods.txt"
+            cases = ("\n", "0 cycles:u:\n", "cycles:u:\n")
+            for invalid in cases:
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    path.write_text(invalid)
+                    summarize_perf_periods(path, "cycles:u")
+
+            path.write_text("1 cycles:u:\n10 cpu_core/cycles/u:\n")
+            with self.assertRaisesRegex(ValueError, "unexpected Linux perf event.*cpu_core"):
+                summarize_perf_periods(path, "cycles:u")
 
     def test_changed_raw_samples_cannot_be_reanalyzed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

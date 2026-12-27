@@ -16,6 +16,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+LINUX_PERF_WEIGHT_UNITS = {
+    "cpu-clock:u": "cpu_clock_event_period",
+    "task-clock:u": "task_clock_event_period",
+    "cycles:u": "cycles",
+}
 
 
 def digest(path: Path) -> str:
@@ -99,12 +104,40 @@ def verify_recorded_inputs(out: Path, manifest: dict) -> None:
             raise ValueError(f"recorded profiler input changed or missing: {name}")
 
 
+def summarize_perf_periods(path: Path, event: str) -> dict[str, str | int]:
+    sample_count = 0
+    period_sum = 0
+    with path.open() as source:
+        for line in source:
+            if not line.strip():
+                continue
+            match = re.fullmatch(r"\s*([0-9]+)\s+(\S+):\s*", line)
+            if not match or int(match[1]) == 0:
+                raise ValueError(f"invalid period row for Linux perf event {event!r}")
+            if match[2] != event:
+                raise ValueError(
+                    f"unexpected Linux perf event {match[2]!r}; expected {event!r}. "
+                    "Mixed or PMU-qualified event streams are unsupported."
+                )
+            sample_count += 1
+            period_sum += int(match[1])
+    if not sample_count:
+        raise ValueError("Linux perf has no raw event samples")
+    return {
+        "event": event,
+        "sample_count": sample_count,
+        "period_sum": period_sum,
+        "unit": LINUX_PERF_WEIGHT_UNITS[event],
+    }
+
+
 def analyze(out: Path, manifest: dict) -> dict:
     verify_identity(out, manifest)
     folded = out / "stacks.folded"
     weight_unit = "profiler_sample_weight"
     schema = None
     rows = None
+    perf_periods = None
     if manifest["platform"] == "Darwin" and manifest.get("cpu_backend") == "sample":
         weight_unit = "thread_stack_observations"
         sample = out / "sample.txt"
@@ -182,10 +215,21 @@ def analyze(out: Path, manifest: dict) -> dict:
             )
             execute(["rustfilt"], output=folded, input_path=resolved)
     elif manifest["platform"] == "Linux":
-        # The capture task selects cpu-clock; inferno sums event periods.
-        weight_unit = "cpu_clock_event_period"
+        script_command = ["perf", "script", "-i", str(out / "perf.data")]
+        if "perf_event" in manifest:
+            event = manifest["perf_event"]
+            if not isinstance(event, str) or event not in LINUX_PERF_WEIGHT_UNITS:
+                raise ValueError(f"unknown recorded Linux perf event: {event!r}")
+            periods_path = out / "perf-periods.txt"
+            execute([*script_command, "-F", "period,event", "-G"], output=periods_path)
+            perf_periods = summarize_perf_periods(periods_path, event)
+            weight_unit = "perf_samples"
+            script_command += ["-F", "-period"]
+        else:
+            # Captures made before event metadata used cpu-clock.
+            weight_unit = "cpu_clock_event_period"
         script = out / "perf-script.txt"
-        execute(["perf", "script", "-i", str(out / "perf.data")], output=script)
+        execute(script_command, output=script)
         raw_folded = out / "stacks.raw"
         execute(["inferno-collapse-perf", str(script)], output=raw_folded)
         execute(["rustfilt"], output=folded, input_path=raw_folded)
@@ -206,6 +250,8 @@ def analyze(out: Path, manifest: dict) -> dict:
                 attributable += int(count)
     if not samples or not attributable:
         raise ValueError("CPU capture has no attributable Workbench samples; evidence incomplete")
+    if perf_periods is not None and samples != perf_periods["sample_count"]:
+        raise ValueError("folded stacks do not account for the raw Linux perf sample count")
     execute(
         [
             "inferno-flamegraph",
@@ -233,6 +279,8 @@ def analyze(out: Path, manifest: dict) -> dict:
         "schema": schema,
         "weighted_stack_rows": rows,
     }
+    if perf_periods is not None:
+        result["perf_periods"] = perf_periods
     (out / "analysis.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
@@ -273,6 +321,7 @@ def main() -> int:
         "analysis.json",
         "perf-report.txt",
         "perf-script.txt",
+        "perf-periods.txt",
     ]:
         path = out / name
         if path.is_file():
