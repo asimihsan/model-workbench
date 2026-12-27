@@ -180,5 +180,9 @@ def main(binary, output, study):
 
 
 if __name__ == "__main__":
-    studies = {(): "shadow", ("--quotient",): "quotient", ("--lease",): "lease"}
+    studies: dict[tuple[str, ...], str] = {
+        (): "shadow",
+        ("--quotient",): "quotient",
+        ("--lease",): "lease",
+    }
     main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), studies[tuple(sys.argv[3:])])

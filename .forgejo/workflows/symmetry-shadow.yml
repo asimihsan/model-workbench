@@ -23,6 +23,12 @@ jobs:
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           bash scripts/forgejo/install-mise.sh
+      - name: Check Python formatting, lint and types
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          mise install --locked python uv ruff ty
+          mise run check-python
       - name: Install locked Rust
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise install --locked rust
       - name: Fetch locked dependencies

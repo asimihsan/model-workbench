@@ -1,4 +1,3 @@
-import copy
 import json
 import subprocess
 import sys
@@ -141,9 +140,7 @@ totals: 21
             self.assertEqual(receipt["identity"]["attempt"], "2")
             self.assertEqual(receipt["identity"]["source_sha"], source)
             self.assertEqual(receipt["identity"]["workflow_sha"], workflow)
-            self.assertEqual(
-                (output / "SHA256SUMS").read_text(), f"{sha(body)}  receipt.json\n"
-            )
+            self.assertEqual((output / "SHA256SUMS").read_text(), f"{sha(body)}  receipt.json\n")
 
     def test_receipt_rejects_wrong_identity_unreviewed_fields_and_corruption(self):
         identity = {
@@ -154,6 +151,13 @@ totals: 21
             "attempt": "1",
         }
         digest = "f" * 64
+        instructions = {
+            "source": "valgrind-3.22.0-callgrind",
+            "event": "Ir",
+            "total_self_instructions": 30,
+            "executable_self_instructions": 20,
+            "function_self_instructions": {SPEC["required_label"]: 10},
+        }
         receipt = {
             "schema": SCHEMA,
             "status": "complete",
@@ -177,13 +181,7 @@ totals: 21
                 ]
                 * 3,
             },
-            "instructions": {
-                "source": "valgrind-3.22.0-callgrind",
-                "event": "Ir",
-                "total_self_instructions": 30,
-                "executable_self_instructions": 20,
-                "function_self_instructions": {SPEC["required_label"]: 10},
-            },
+            "instructions": instructions,
             "heap": {
                 "source": "valgrind-3.22.0-dhat-heap-v2",
                 "boundary": "whole-process",
@@ -206,8 +204,12 @@ totals: 21
             for fields in ({"attempt": "2"}, {"source_sha": "c" * 40}):
                 with self.subTest(identity=fields), self.assertRaises(Rejected):
                     verify(folder, identity | fields, digest, SPEC)
-            tainted = copy.deepcopy(receipt)
-            tainted["instructions"]["function_self_instructions"]["/private/frame"] = 1
+            tainted = receipt | {
+                "instructions": instructions
+                | {
+                    "function_self_instructions": {SPEC["required_label"]: 10, "/private/frame": 1},
+                },
+            }
             store(tainted)
             with self.assertRaises(Rejected):
                 verify(folder, identity, digest, SPEC)

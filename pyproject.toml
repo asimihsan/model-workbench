@@ -23,8 +23,15 @@ extend-select = ["I", "UP", "B", "SIM", "C4", "PIE", "RUF"]
 [tool.ty.environment]
 python = ".venv"
 python-version = "3.15"
-root = ["scripts", "site/docs", "."]
+root = [
+    "scripts",
+    "scripts/forgejo",
+    "site/docs",
+    "profile-ci",
+    "examples/durable-inbox/conformance",
+    "examples/replay-identity/conformance",
+    ".",
+]
 
 [tool.ty.src]
-include = ["scripts", "crates/web/build_assets.py", "site/docs/conf.py", "site/docs/_ext"]
 exclude = ["target", "**/__pycache__"]

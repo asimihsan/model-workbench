@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock
 
-from run import Control, execute, observed_storage, verify_handoff
+from replay_conformance import Control, execute, observed_storage, verify_handoff
 from schedule import BOUND, MODEL, UNBOUND, digest, project
 from test_schedule import witness_for
 
@@ -69,8 +69,9 @@ class SqliteRecoveryTest(unittest.TestCase):
 
     def test_transport_generation_must_have_integer_type(self):
         control = object.__new__(Control)
-        control.worker = Mock()
-        control.worker.call.return_value = ("event", False, 2)
+        worker = Mock()
+        worker.call.return_value = ("event", False, 2)
+        control._worker = worker
         with self.assertRaisesRegex(ValueError, "Wrong delivery"):
             control.send(0, 2)
 

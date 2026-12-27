@@ -29,8 +29,10 @@ SOURCE_SUFFIXES = {
 
 
 def maintained(path: Path) -> bool:
-    if path.parts[0] == "licenses" or path.parts[:2] == (".mise", "locks") or any(
-        part in {"generated", "node_modules", "target", "vendor"} for part in path.parts
+    if (
+        path.parts[0] == "licenses"
+        or path.parts[:2] == (".mise", "locks")
+        or any(part in {"generated", "node_modules", "target", "vendor"} for part in path.parts)
     ):
         return False
     return (

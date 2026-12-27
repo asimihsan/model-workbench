@@ -24,7 +24,13 @@ def check(model: str, scenario: str, prop: str, *extra: str) -> tuple[str, ...]:
 
 
 def recorded(
-    model: str, scenario: str, prop: str, stem: str, *, broken: bool = False, exit_code: int | None = None
+    model: str,
+    scenario: str,
+    prop: str,
+    stem: str,
+    *,
+    broken: bool = False,
+    exit_code: int | None = None,
 ) -> tuple[Step, Step]:
     """Keep each teaching witness and its replay adjacent and independently named."""
     trace = "{artifacts}/" + stem + ".json"
@@ -58,10 +64,20 @@ CASES: dict[str, tuple[Step, ...]] = {
             "holds",
         ),
         *recorded(
-            WORKSHOP_CLAIMS, "ReusableClaim", "OneVisitPerClaim", "claim-reuse", broken=True, exit_code=0
+            WORKSHOP_CLAIMS,
+            "ReusableClaim",
+            "OneVisitPerClaim",
+            "claim-reuse",
+            broken=True,
+            exit_code=0,
         ),
         *recorded(
-            WORKSHOP_CLAIMS, "UncheckedSession", "NoOldAdmission", "claim-session", broken=True, exit_code=0
+            WORKSHOP_CLAIMS,
+            "UncheckedSession",
+            "NoOldAdmission",
+            "claim-session",
+            broken=True,
+            exit_code=0,
         ),
         *recorded(
             WORKSHOP_CLAIMS, "SafeDesk", "OldClaimsClear", "claim-stalled", broken=True, exit_code=0

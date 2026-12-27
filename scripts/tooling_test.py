@@ -71,7 +71,8 @@ class ToolingTests(unittest.TestCase):
             self.assertIn("//", annotated_source(ROOT, identifier))
             self.assertEqual(source.read_bytes(), original)
         self.assertEqual(
-            set(CASES), {"startup", "fencing", "two-phase-commit", "workshop-claims", "durable-inbox"}
+            set(CASES),
+            {"startup", "fencing", "two-phase-commit", "workshop-claims", "durable-inbox"},
         )
         for name, cases in CASES.items():
             commands = render(name)

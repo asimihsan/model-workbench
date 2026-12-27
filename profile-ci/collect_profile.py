@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 
 from callgrind_reader import Rejected, check, profile_counts
@@ -163,10 +164,8 @@ def run(argv, env, scratch, expected):
         try:
             check(child.wait(timeout=TIMEOUT) == 0, "workload-execution")
         except subprocess.TimeoutExpired as error:
-            try:
+            with suppress(ProcessLookupError):
                 os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
             raise Rejected("workload-timeout") from error
     check(sha(bounded(stdout, 1024)) == expected, "workload-result")
     return child.pid
@@ -175,9 +174,7 @@ def run(argv, env, scratch, expected):
 def exact_dump(scratch, prefix, pid):
     matches = tuple(scratch.glob(prefix + ".*"))
     path = scratch / f"{prefix}.{pid}"
-    check(
-        matches == (path,) and path.is_file() and not path.is_symlink(), "profile-files"
-    )
+    check(matches == (path,) and path.is_file() and not path.is_symlink(), "profile-files")
     return bounded(path)
 
 
@@ -201,9 +198,7 @@ def collect(binary, expected_sha, spec):
         }
         valgrind = "/usr/bin/valgrind"
         version = tool_output([valgrind, "--version"], env, scratch).strip()
-        check(
-            re.fullmatch(r"valgrind-[0-9.]+", version) is not None, "valgrind-version"
-        )
+        check(re.fullmatch(r"valgrind-[0-9.]+", version) is not None, "valgrind-version")
         ids = re.findall(
             r"Build ID:\s+([a-f0-9]{8,128})",
             tool_output(["/usr/bin/readelf", "-n", str(binary)], env, scratch),
@@ -227,9 +222,7 @@ def collect(binary, expected_sha, spec):
             )
             samples.append(time_counts(bounded(scratch / "native.tsv", 256)))
         pid = run([valgrind, *CALLGRIND, str(binary)], env, scratch, expected)
-        total, own = profile_counts(
-            exact_dump(scratch, "callgrind", pid), binary, (), pid
-        )
+        total, own = profile_counts(exact_dump(scratch, "callgrind", pid), binary, (), pid)
         names = tool_output(
             ["/usr/bin/c++filt", "--format=rust"],
             env,
@@ -277,8 +270,7 @@ def verify(directory, identity, binary_sha, spec):
     )
     body = bounded(directory / "receipt.json", 16384)
     check(
-        bounded(directory / "SHA256SUMS", 128)
-        == f"{sha(body)}  receipt.json\n".encode(),
+        bounded(directory / "SHA256SUMS", 128) == f"{sha(body)}  receipt.json\n".encode(),
         "receipt-checksum",
     )
     value = parse(body)
@@ -373,8 +365,7 @@ def load_spec(profile="rollback"):
     check(
         fields(
             spec,
-            "binary_name workload_id "
-            "work_units stdout_sha256 functions required_label",
+            "binary_name workload_id work_units stdout_sha256 functions required_label",
         ),
         "workload-spec",
     )
@@ -439,10 +430,7 @@ def main():
             re.fullmatch(r"[1-9][0-9]{0,19}", value)
             for value in (args.repo_id, args.run, args.attempt)
         )
-        and all(
-            re.fullmatch("[0-9a-f]{40}", value)
-            for value in (args.source, args.workflow)
-        ),
+        and all(re.fullmatch("[0-9a-f]{40}", value) for value in (args.source, args.workflow)),
         "receipt-identity",
     )
     check(args.repo_id == spec["repository_id"], "workload-identity")
@@ -474,16 +462,13 @@ def main():
             )
         except Rejected as error:
             receipt.update(status="failed", failure=str(error))
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except OSError, ValueError, subprocess.SubprocessError:
             receipt.update(status="failed", failure="profiling-io")
     body = (
-        json.dumps(receipt, sort_keys=True, separators=(",", ":"), allow_nan=False)
-        + "\n"
+        json.dumps(receipt, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n"
     ).encode()
     (args.out / "receipt.json").write_bytes(body)
-    (args.out / "SHA256SUMS").write_text(
-        f"{sha(body)}  receipt.json\n", encoding="ascii"
-    )
+    (args.out / "SHA256SUMS").write_text(f"{sha(body)}  receipt.json\n", encoding="ascii")
     if receipt["status"] != "complete":
         return 1
     verify(args.out, identity, args.binary_sha, spec)

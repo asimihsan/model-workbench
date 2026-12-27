@@ -6,11 +6,12 @@ from forgejo.alloy_evidence import verify_alloy_run
 class AlloyEvidenceTests(unittest.TestCase):
     def setUp(self):
         self.expected = {"Legal": True, "Claim": False}
+        self.legal_solutions = [{}]
         self.receipt = {
             "solver": "sat4j",
             "repeat": 1,
             "commands": {
-                "Legal": {"name": "Legal", "type": "run", "solution": [{}]},
+                "Legal": {"name": "Legal", "type": "run", "solution": self.legal_solutions},
                 "Claim": {"name": "Claim", "type": "check"},
             },
         }
@@ -28,7 +29,7 @@ class AlloyEvidenceTests(unittest.TestCase):
                 verify_alloy_run(self.receipt, self.progress + result, self.expected)
 
     def test_rejects_receipt_with_an_extra_solution(self):
-        self.receipt["commands"]["Legal"]["solution"].append({})
+        self.legal_solutions.append({})
         with self.assertRaisesRegex(ValueError, "structural control Legal"):
             verify_alloy_run(
                 self.receipt, self.progress + "01. check Claim 0 UNSAT\n", self.expected

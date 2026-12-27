@@ -3,7 +3,7 @@
 import multiprocessing
 import signal
 
-from receiver import serve
+from replay_receiver import serve
 
 
 class Worker:

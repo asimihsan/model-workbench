@@ -30,6 +30,13 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Install pinned Mise
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN bash scripts/forgejo/install-mise.sh
+      - name: Check Python formatting, lint and types
+        if: matrix.lane == 'checks'
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          mise install --locked python uv ruff ty
+          mise run check-python
       - name: Check documentation prose
         if: matrix.lane == 'checks'
         env:

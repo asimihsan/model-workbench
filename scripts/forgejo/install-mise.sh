@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MPL-2.0
 set -euo pipefail
 
-version=2026.12.16
-checksum=884853a17131ca2ea2de6c418d5ac1c7307ac298203d18cb2e3444226ea297fc
+version=2026.12.19
+checksum=7f2ecbb43caa10644b2ecc0f8e8b31a51005632582f93a74d1cbcce374e4c954
 
 if [[ "$(uname -sm)" != "Linux aarch64" ]]; then
   echo "The Forgejo Mise bootstrap requires Linux ARM64." >&2
