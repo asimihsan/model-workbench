@@ -59,7 +59,7 @@ trap on_exit EXIT
 
 test "${P05_PREPARATION_STATUS:-}" = success
 test "$(mise exec -- rustc -vV | sed -n 's/^host: //p')" = aarch64-unknown-linux-gnu
-test "$(mise exec -- rustc --version | cut -d ' ' -f1,2)" = 'rustc 1.100.1'
+test "$(mise exec -- rustc --version | cut -d ' ' -f1,2)" = 'rustc 1.101.0'
 
 (cd profile-ci && python3 -E -s -B -m unittest -v test_profile)
 mise exec -- cargo build --locked --offline --release -p model-workbench --example "$example"

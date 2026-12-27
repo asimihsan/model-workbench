@@ -1,6 +1,6 @@
 # Workbench syntax
 
-The workspace locks the parser revision in Cargo.toml and uses Rust 1.100.1. Earley scans outgoing token edges and uses Leo optimization for eligible strict completion chains. The syntax crate owns the grammar and produces an owned flat arena with UTF-8 spans for the portable Workbench library. The library owns type checking and evaluator integration.
+The workspace locks the parser revision in Cargo.toml and uses Rust 1.101.0. Earley scans outgoing token edges and uses Leo optimization for eligible strict completion chains. The syntax crate owns the grammar and produces an owned flat arena with UTF-8 spans for the portable Workbench library. The library owns type checking and evaluator integration.
 
 `model.grammar` supplies both Earley paths. The synchronous parser counts the forest before lowering and requires exactly one derivation. The bounded parser prepares the same grammar, recognizes a strict token lattice, and traverses the resulting forest. Its edges absorb trivia to form a continuous byte path from zero to EOF. The syntax tree uses the original lexer spans, including for primed names.
 

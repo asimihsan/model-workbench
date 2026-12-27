@@ -159,7 +159,7 @@ totals: 21
             "status": "complete",
             "identity": identity,
             "build": {
-                "compiler": "rustc 1.100.1",
+                "compiler": "rustc 1.101.0",
                 "target": "aarch64-unknown-linux-gnu",
                 "profile": "release",
             },

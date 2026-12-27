@@ -65,7 +65,7 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           mise install --locked node uv bun github:wasm-bindgen/wasm-bindgen
-          mise exec -- rustup target add --toolchain 1.100.1 wasm32-unknown-unknown
+          mise exec -- rustup target add --toolchain 1.101.0 wasm32-unknown-unknown
           mise run web:setup
           cd crates/web/bridge
           mise exec -- bunx playwright install chromium webkit
@@ -176,7 +176,7 @@ jobs:
               "schema": "p05-native-unprivileged-v1",
               "identity": identity,
               "build": {
-                  "compiler": "rustc 1.100.1",
+                  "compiler": "rustc 1.101.0",
                   "target": "aarch64-unknown-linux-gnu",
                   "profile": "release",
               },

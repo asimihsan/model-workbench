@@ -3,8 +3,8 @@ Model Workbench browser Rust dependencies
 Registry packages in the locked browser dependency graph are listed below.
 The individual attribution and license texts follow the package index.
 
-Rust 1.100.1 runtime
-  https://github.com/rust-lang/rust/tree/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library
+Rust 1.101.0 runtime
+  https://github.com/rust-lang/rust/tree/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library
   Applicable notice text 172020dbfd5b53a2, 62c7a1e35f564068, b71bd43a069ca064, f5062c9a188d81df
   The companion rust-stdlib.html contains the toolchain’s standard-library copyright inventory.
 
@@ -811,7 +811,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ========================================================================
-172020dbfd5b53a2  Rust 1.100.1 COPYRIGHT
+172020dbfd5b53a2  Rust 1.101.0 COPYRIGHT
 
 Short version for non-lawyers:
 
@@ -4250,7 +4250,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-b71bd43a069ca064  Rust 1.100.1 LICENSE-MIT
+b71bd43a069ca064  Rust 1.101.0 LICENSE-MIT
 
 Copyright (c) The Rust Project Contributors
 
@@ -5443,7 +5443,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 ========================================================================
-f5062c9a188d81df  Rust 1.100.1 Unicode core data license
+f5062c9a188d81df  Rust 1.101.0 Unicode core data license
 
 UNICODE LICENSE V3
 

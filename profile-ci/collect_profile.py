@@ -292,7 +292,7 @@ def verify(directory, identity, binary_sha, spec):
         and value["identity"] == identity
         and value["build"]
         == {
-            "compiler": "rustc 1.100.1",
+            "compiler": "rustc 1.101.0",
             "target": "aarch64-unknown-linux-gnu",
             "profile": "release",
         }
@@ -451,7 +451,7 @@ def main():
         "schema": SCHEMA,
         "identity": identity,
         "build": {
-            "compiler": "rustc 1.100.1",
+            "compiler": "rustc 1.101.0",
             "target": "aarch64-unknown-linux-gnu",
             "profile": "release",
         },

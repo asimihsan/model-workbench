@@ -78,7 +78,7 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
           mise install --locked node bun github:wasm-bindgen/wasm-bindgen
-          mise exec -- rustup target add --toolchain 1.100.1 wasm32-unknown-unknown
+          mise exec -- rustup target add --toolchain 1.101.0 wasm32-unknown-unknown
           mise run web:setup
           (cd crates/web/bridge && mise exec -- bunx playwright install chromium webkit)
       - name: Compare labeled and reduced checks in Chromium and WebKit
