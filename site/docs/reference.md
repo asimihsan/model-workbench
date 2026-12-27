@@ -111,6 +111,23 @@ the trigger is true and the response is false. The count is a positive
 decimal string. The check needs one initialized instance and one response
 clause. An explicit pin scopes the expectation to one instance.
 
+The `holds_with_entity_pending` expectation uses a `projection` object
+with `sort`, `entities`, `map`, `pending`, and `completed`. Name the
+whole population of the one outer atom binder in `entities`. Supply
+two distinct typed values using the same value encoding as an instance
+binding. The trigger and response must compare a direct lookup in the
+named state map with those values. The bound entity must supply the key
+in both comparisons. The check also requires one fixed or pinned
+initialized instance and a pending state for every binding.
+
+The `entity_projection` evidence reports `matches` or `mismatch` and
+lists the observed key, map, value, and omitted entities separately for
+the trigger and response. These are projection observations. The trigger
+scan keeps its own aggregate pending counts. A completed check whose
+counts pass but whose projection differs reports `entity_projection_mismatch`.
+An unsupported expression leaves the expectation unresolved and
+supplies a diagnostic.
+
 The `model-workbench/quality/v2` result adds `expect`, `judgement`, and
 `reason` to each row. A completed probe can have an unmet expectation.
 Descriptive rows have null values for these fields. Exit 2 still takes

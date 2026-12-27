@@ -1,20 +1,23 @@
 use std::{fmt, num::NonZeroU64};
 
 use model_workbench::{
-    Diagnostic, DiagnosticKind, Judgement, PendingCoverageReason, QualityReport,
-    judge_pending_coverage,
+    Diagnostic, DiagnosticKind, EntityCoverageProjection, EntityProjectionFinding, Judgement,
+    PendingCoverageReason, QualityReport, judge_pending_coverage,
 };
 use serde::{Deserialize, Deserializer, de};
 use serde_json::{Value, json};
 
 use crate::args;
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Expectation {
     HoldsWithAllPending {
         #[serde(deserialize_with = "count")]
         bindings: NonZeroU64,
+    },
+    HoldsWithEntityPending {
+        projection: EntityCoverageProjection,
     },
 }
 
@@ -52,32 +55,62 @@ fn count<'de, D: Deserializer<'de>>(input: D) -> Result<NonZeroU64, D::Error> {
 }
 
 impl Expectation {
-    pub(super) fn describe(self) -> Value {
+    pub(super) fn describe(&self) -> Value {
         match self {
             Self::HoldsWithAllPending { bindings } => json!({
                 "kind": "holds_with_all_pending",
                 "bindings": bindings.get().to_string(),
             }),
+            Self::HoldsWithEntityPending { projection } => json!({
+                "kind": "holds_with_entity_pending",
+                "projection": projection,
+            }),
+        }
+    }
+
+    pub(super) fn projection(&self) -> Option<&EntityCoverageProjection> {
+        match self {
+            Self::HoldsWithAllPending { .. } => None,
+            Self::HoldsWithEntityPending { projection } => Some(projection),
         }
     }
 
     pub(super) fn judge(
-        self,
+        &self,
         report: &Result<QualityReport, Diagnostic>,
     ) -> Result<(Judgement, Option<&'static str>), Diagnostic> {
         let report = match report {
-            Err(error) => return Ok(unresolved(error)),
+            Err(error) => return Ok(self.unresolved(error)),
             Ok(report) => report,
         };
         if let Some(error) = &report.diagnostic {
-            return Ok(unresolved(error));
+            return Ok(self.unresolved(error));
         }
         let check = report
             .check
             .as_ref()
             .ok_or_else(|| args::input("pending coverage did not produce a temporal check"))?;
-        let Self::HoldsWithAllPending { bindings } = self;
+        let bindings = match self {
+            Self::HoldsWithAllPending { bindings } => *bindings,
+            Self::HoldsWithEntityPending { projection } => {
+                NonZeroU64::new(projection.entities.len() as u64)
+                    .ok_or_else(|| args::input("entity coverage has no expected entities"))?
+            }
+        };
         let judged = judge_pending_coverage(check, bindings)?;
+        if self.projection().is_some() && judged.judgement == Judgement::Met {
+            match report
+                .entity_projection
+                .as_ref()
+                .map(|report| report.finding)
+            {
+                Some(EntityProjectionFinding::Matches) => {}
+                Some(EntityProjectionFinding::Mismatch) => {
+                    return Ok((Judgement::Unmet, Some("entity_projection_mismatch")));
+                }
+                None => return Err(args::input("entity coverage has no projection observation")),
+            }
+        }
         let reason = judged.reason.map(|reason| match reason {
             PendingCoverageReason::BindingCoverageMismatch => "binding_coverage_mismatch",
             PendingCoverageReason::Violation => "violation",
@@ -86,15 +119,17 @@ impl Expectation {
         });
         Ok((judged.judgement, reason))
     }
-}
 
-fn unresolved(error: &Diagnostic) -> (Judgement, Option<&'static str>) {
-    (
-        Judgement::Unresolved,
-        Some(if error.kind == DiagnosticKind::Cutoff {
-            "cutoff"
-        } else {
-            "error"
-        }),
-    )
+    fn unresolved(&self, error: &Diagnostic) -> (Judgement, Option<&'static str>) {
+        (
+            Judgement::Unresolved,
+            Some(match error.kind {
+                DiagnosticKind::Cutoff => "cutoff",
+                DiagnosticKind::Unsupported if self.projection().is_some() => {
+                    "unsupported_projection"
+                }
+                _ => "error",
+            }),
+        )
+    }
 }

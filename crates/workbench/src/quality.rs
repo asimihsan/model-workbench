@@ -15,13 +15,17 @@ use crate::{
     trace::{bad_trace, decode_call, decode_call_parts},
 };
 
+pub(crate) mod entities;
 pub(crate) mod pending;
+
+use entities::{EntityCoverageProjection, EntityProjectionReport};
 
 pub const QUALITY_EVENT_LIMIT: usize = 64;
 
 pub enum QualityProbe<'a> {
     Actions,
     Trigger,
+    EntityTrigger(&'a EntityCoverageProjection),
     Fault,
     Witness {
         trace: &'a [u8],
@@ -67,6 +71,7 @@ pub struct QualityReport {
     pub check: Option<ObservedCheck>,
     pub witness: Option<QualityWitness>,
     pub action_activity: Option<ActionActivityReport>,
+    pub entity_projection: Option<EntityProjectionReport>,
     pub diagnostic: Option<Diagnostic>,
     pub work: u64,
     pub work_is_lower_bound: bool,
@@ -117,6 +122,14 @@ pub fn inspect_quality(
         }
         _ => {}
     }
+    let entity_projection = match &probe {
+        QualityProbe::EntityTrigger(projection) => Some(entities::inspect(
+            &selected,
+            instance.is_some(),
+            projection,
+        )?),
+        _ => None,
+    };
     let mut report = QualityReport {
         selection: selection(&selected, scenario, property),
         requested_instance: instance.cloned(),
@@ -124,6 +137,7 @@ pub fn inspect_quality(
         check: None,
         witness: None,
         action_activity: None,
+        entity_projection,
         diagnostic: None,
         work: 0,
         work_is_lower_bound: false,
@@ -137,7 +151,7 @@ pub fn inspect_quality(
             report.diagnostic =
                 inspect_witness(document, &selected, trace, required, limit, &mut report).err();
         }
-        QualityProbe::Trigger | QualityProbe::Fault => {
+        QualityProbe::Trigger | QualityProbe::EntityTrigger(_) | QualityProbe::Fault => {
             let options = CheckOptions {
                 work_limit: Some(limit),
                 ..Default::default()
@@ -158,7 +172,7 @@ pub fn inspect_quality(
                 Err(error) => Some(error.clone()),
             };
             report.finding = match probe {
-                QualityProbe::Trigger => trigger_finding(&checked),
+                QualityProbe::Trigger | QualityProbe::EntityTrigger(_) => trigger_finding(&checked),
                 QualityProbe::Fault => match checked.result.as_ref().map(|result| result.outcome) {
                     Ok(Outcome::Found) => QualityFinding::FaultReachable,
                     Ok(Outcome::Unreachable) => QualityFinding::FaultUnreachable,

@@ -60,6 +60,10 @@ pub use fairness_minimality::{
 pub use fairness_relaxation::{
     DerivedFairnessModel, FairnessRelaxation, derive_fairness_relaxation,
 };
+pub use quality::entities::{
+    EntityCoverageProjection, EntityProjectionComparison, EntityProjectionFinding,
+    EntityProjectionKey, EntityProjectionReport,
+};
 pub use quality::pending::{
     PendingCoverageJudgement, PendingCoverageReason, judge_pending_coverage,
 };

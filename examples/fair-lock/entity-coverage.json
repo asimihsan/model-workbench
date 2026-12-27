@@ -1,0 +1,37 @@
+{
+  "schema": "model-workbench/quality-probes/v2",
+  "probes": [
+    {
+      "id": "all-clients",
+      "scenario": "Strong",
+      "property": "NoStarvation",
+      "probe": { "kind": "trigger" },
+      "expect": {
+        "kind": "holds_with_entity_pending",
+        "projection": {
+          "sort": "Client",
+          "entities": ["alice", "bob"],
+          "map": "phase",
+          "pending": { "kind": "atom", "value": { "sort": "Phase", "name": "Waiting" } },
+          "completed": { "kind": "atom", "value": { "sort": "Phase", "name": "Critical" } }
+        }
+      }
+    },
+    {
+      "id": "duplicate-alice",
+      "scenario": "Strong",
+      "property": "AliceTwice",
+      "probe": { "kind": "trigger" },
+      "expect": {
+        "kind": "holds_with_entity_pending",
+        "projection": {
+          "sort": "Client",
+          "entities": ["alice", "bob"],
+          "map": "phase",
+          "pending": { "kind": "atom", "value": { "sort": "Phase", "name": "Waiting" } },
+          "completed": { "kind": "atom", "value": { "sort": "Phase", "name": "Critical" } }
+        }
+      }
+    }
+  ]
+}

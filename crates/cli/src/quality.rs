@@ -157,9 +157,9 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             "status": "unstarted", "evidence": null, "diagnostic": null,
         });
         if version == 2 {
-            row["expect"] = json!(probe.expect.map(Expectation::describe));
-            row["judgement"] = json!(probe.expect.map(|_| "unresolved"));
-            row["reason"] = json!(probe.expect.map(|_| "unstarted"));
+            row["expect"] = json!(probe.expect.as_ref().map(Expectation::describe));
+            row["judgement"] = json!(probe.expect.as_ref().map(|_| "unresolved"));
+            row["reason"] = json!(probe.expect.as_ref().map(|_| "unstarted"));
         }
         if lower_bound || work == request.work_limit {
             cutoff |= !lower_bound;
@@ -181,7 +181,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                 None => json!("complete"),
             };
             row["diagnostic"] = json!(diagnostic.map(result_json::diagnostic));
-            if let Some(expectation) = probe.expect {
+            if let Some(expectation) = &probe.expect {
                 match expectation.judge(&report) {
                     Ok((judgement, reason)) => {
                         unmet |= judgement == Judgement::Unmet;
@@ -239,7 +239,11 @@ fn execute(
     let bytes;
     let operation = match &probe.probe {
         Operation::Actions {} => QualityProbe::Actions,
-        Operation::Trigger {} => QualityProbe::Trigger,
+        Operation::Trigger {} => probe
+            .expect
+            .as_ref()
+            .and_then(Expectation::projection)
+            .map_or(QualityProbe::Trigger, QualityProbe::EntityTrigger),
         Operation::Fault {} => QualityProbe::Fault,
         Operation::Witness { trace, required } => {
             bytes = files::trace(&directory.join(trace))?;
@@ -282,6 +286,9 @@ fn evidence(report: &QualityReport) -> Value {
         "trigger_coverage": check.map(|check| result_json::trigger_coverage(&check.trigger_coverage)),
         "verified_witness": report.witness,
     });
+    if let Some(projection) = &report.entity_projection {
+        evidence["entity_projection"] = json!(projection);
+    }
     if let Some(activity) = &report.action_activity {
         evidence["action_activity"] = json!({
             "exhaustive": activity.exhaustive,

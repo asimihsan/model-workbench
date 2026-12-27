@@ -270,6 +270,11 @@ fn invalid(error: Diagnostic) -> Verdict {
 }
 
 impl CheckedTemplate {
+    /// Declared sorts of state variables, in layout order.
+    pub fn variable_sorts(&self) -> &[Sort] {
+        &self.variables
+    }
+
     /// Traverse the reachable labeled graph and count every legal named edge.
     /// Counts follow declaration order. A cutoff retains the visited prefix.
     pub fn scan_action_activity(

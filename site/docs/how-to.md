@@ -271,6 +271,19 @@ reports an unmet expectation because Map never triggers the guarantee.
 This exercise catches one missing obligation. A separate fault control
 can test whether the property detects a broken inspection policy.
 
+Use a `holds_with_entity_pending` expectation when one quantified entity
+selects the entry of a state map in both the trigger and the response.
+List the complete typed population and the map's pending and completed
+values. Workbench checks that both comparisons use the bound entity to
+look up the map entry. The property must hold and every binding must
+have at least one pending state. Other temporal expression shapes
+produce an unsupported-projection diagnostic. A cutoff leaves the
+expectation unresolved.
+
+The [Fair Lock example](https://github.com/asimihsan/model-workbench/tree/main/examples/fair-lock)
+compares this expectation with a named acquisition fault. Its
+duplicate-Alice property satisfies the count but fails the map projection.
+
 Use an actions probe (`"probe": {"kind": "actions"}`) on a declared
 behavioral or temporal query to inspect reachable named actions in its
 scenario. The probe counts every legal named edge, including edges that

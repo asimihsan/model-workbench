@@ -63,3 +63,19 @@ loop because his acquisition can never become enabled. `AliceTwice`
 still holds and passes the pending binding check. Mutual exclusion also
 holds. These results apply to the two-client model and its declared
 fairness assumptions.
+
+## Require the response for each client
+
+For this direct map lookup, ask Workbench to check which client's phase
+appears in the trigger and response.
+
+```sh
+target/release/model-workbench quality examples/fair-lock/coverage-controls.model \
+  examples/fair-lock/entity-coverage.json
+```
+
+`NoStarvation` compares the selected client's phase with `Waiting` and
+`Critical`. `AliceTwice` compares Alice's phase both times. The command
+exits with status 1 because the duplicate fails the entity expectation,
+even though its pending counts still agree. The targeted acquisition
+fault above independently demonstrates the missing progress guarantee.
