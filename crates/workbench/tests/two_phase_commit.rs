@@ -322,25 +322,31 @@ fn five_participants_match_full_oracle_with_explicit_budget() {
 }
 #[test]
 fn successful_commit_is_reachable_and_replays() {
-    let doc = prepare(MODEL).unwrap();
-    let report = check(&doc, "Safe", "AllCommitted", None).unwrap();
-    assert_eq!(report.outcome, Outcome::Found);
-    let witness = report.witness.as_ref().unwrap();
-    let names = ["@RM#0", "@RM#1"];
-    let end = oracle::validate(
-        witness,
-        initial(2),
-        |s| decode(s, &names),
-        |v| oracle::ordinal(v, &names),
-        |s| successors(s, false),
-    );
-    assert!(end.rms.iter().all(|s| *s == 2));
-    assert_eq!(
-        replay(&doc, &encode_trace(&report).unwrap(), None)
-            .unwrap()
-            .witness,
-        *witness
-    );
+    // The TLC reachability checks independently measured these lengths.
+    for (n, distance) in [(2, 7), (3, 10), (4, 13)] {
+        let source = MODEL.replace("exactly 2", &format!("exactly {n}"));
+        let names: Vec<_> = (0..n).map(|r| format!("@RM#{r}")).collect();
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        let doc = prepare(&source).unwrap();
+        let report = check(&doc, "Safe", "AllCommitted", None).unwrap();
+        assert_eq!(report.outcome, Outcome::Found, "{n} managers");
+        let witness = report.witness.as_ref().unwrap();
+        assert_eq!(witness.steps.len(), distance, "{n} managers");
+        let end = oracle::validate(
+            witness,
+            initial(n),
+            |s| decode(s, &names),
+            |v| oracle::ordinal(v, &names),
+            |s| successors(s, false),
+        );
+        assert_eq!(end.rms, vec![2; n]);
+        assert_eq!(
+            replay(&doc, &encode_trace(&report).unwrap(), None)
+                .unwrap()
+                .witness,
+            *witness
+        );
+    }
 }
 
 #[test]
