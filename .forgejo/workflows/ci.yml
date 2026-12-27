@@ -161,25 +161,10 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
-          tools=$(mktemp -d)
-          trap 'rm -rf -- "$tools"' EXIT
-          curl --proto '=https' --fail --silent --show-error --location --max-time 60 \
-            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar \
-            --output "$tools/tla2tools.jar"
-          oracle=examples/two-phase-commit/tlc
           evidence=$(mktemp -d)/two-phase-tlc
-          mise exec -- bash "$oracle/run-tlc.sh" "$tools/tla2tools.jar" "$evidence"
-          mise exec -- python -B "$oracle/compare.py" "$evidence" target/debug/model-workbench "$GITHUB_SHA"
-          mise exec -- python -B "$oracle/check_negative_controls.py" "$evidence"
-          printf '%s\n' "$GITHUB_SHA" > "$evidence/workbench-revision.txt"
-          printf 'evidence=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
-          oracle=examples/write-skew/oracles
           write_skew=$(mktemp -d)/write-skew
-          mise exec -- bash "$oracle/run-tlc.sh" "$tools/tla2tools.jar" "$write_skew"
-          mise exec -- python -B "$oracle/compare.py" "$write_skew" target/debug/model-workbench "$GITHUB_SHA"
-          mise exec -- python -B "$oracle/check_negative_controls.py" "$write_skew"
-          printf '%s\n' "$GITHUB_SHA" > "$write_skew/workbench-revision.txt"
-          printf 'write_skew=%s/\n' "$write_skew" >> "$GITHUB_OUTPUT"
+          WORKBENCH_ORACLE_USE_PREBUILT=1 mise run oracle:tlc -- "$GITHUB_SHA" "$evidence" "$write_skew"
+          printf 'evidence=%s/\nwrite_skew=%s/\n' "$evidence" "$write_skew" >> "$GITHUB_OUTPUT"
       - name: Retain Two-Phase Commit comparison evidence
         if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success'
         uses: actions/upload-artifact@v3
@@ -205,7 +190,7 @@ jobs:
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
           test -n "$WRITE_SKEW_EVIDENCE"
           mise install --locked "github:apalache-mc/apalache"
-          mise exec -- bash examples/write-skew/oracles/run-apalache.sh "$WRITE_SKEW_EVIDENCE"
+          mise run oracle:apalache -- "$WRITE_SKEW_EVIDENCE"
       - name: Retain write-skew Apalache evidence
         if: matrix.lane == 'checks'
         uses: actions/upload-artifact@v3
@@ -222,17 +207,8 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
-          scratch=$(mktemp -d)
-          trap 'rm -rf -- "$scratch"' EXIT
-          for arm in timing phases heap; do
-            features=()
-            if [[ "$arm" == phases ]]; then features=(--features phase-events); fi
-            if [[ "$arm" == heap ]]; then features=(--features dhat-heap-profiler); fi
-            WORKBENCH_SOURCE_REVISION="$GITHUB_SHA" mise exec -- cargo build --release --locked --offline -p model-workbench-lab "${features[@]}"
-            cp target/release/model-workbench-lab "$scratch/$arm"
-          done
           evidence=$(mktemp -d)/roles
-          mise exec -- python -I -B scripts/forgejo/measure-role-enrollment.py "$scratch/timing" "$scratch/phases" "$scratch/heap" "$GITHUB_SHA" "$evidence"
+          mise run bench:authorization -- "$GITHUB_SHA" "$evidence"
           printf 'evidence=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
       - name: Retain authorization search evidence
         if: matrix.lane == 'checks' && steps.role_measurement.outcome == 'success'
@@ -250,12 +226,8 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
-          mise exec -- cargo build --locked --offline -p model-workbench-cli --features owned-structural-solver
-          evidence_parent=$(mktemp -d)
-          evidence_dir="$evidence_parent/structural-proofs"
-          mise exec -- python -I -B scripts/forgejo/check-structural-proofs.py \
-            target/debug/model-workbench "$evidence_dir"
-          printf '%s\n' "$GITHUB_SHA" > "$evidence_dir/workbench-revision.txt"
+          evidence_dir=$(mktemp -d)/structural-proofs
+          mise run solver:proofs -- "$GITHUB_SHA" "$evidence_dir"
           printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
       - name: Upload the checked structural proofs
         if: matrix.lane == 'checks' && steps.structural_proofs.outcome == 'success'
@@ -273,12 +245,13 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
-          MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo build --release --locked --offline \
-            -p model-workbench-cli --features owned-structural-solver
-          evidence_dir=$(mktemp -d)
-          printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
-          mise exec -- python -I -B scripts/forgejo/compare-flexible-paxos.py \
-            target/release/model-workbench "$GITHUB_SHA" | tee "$evidence_dir/comparison.jsonl"
+          evidence_dir=$(mktemp -d)/evidence
+          status=0
+          mise run bench:flexible-paxos -- "$GITHUB_SHA" "$evidence_dir" || status=$?
+          if [[ -d "$evidence_dir" ]]; then
+            printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - name: Upload the Flexible Paxos comparison
         if: always() && steps.flexible_paxos.outputs.evidence_dir != ''
         uses: actions/upload-artifact@v3
@@ -295,17 +268,13 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
-          MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo build --release --locked --offline \
-            -p model-workbench-cli --features owned-structural-solver
-          MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo test --release --locked --offline \
-            -p model-workbench --features owned-structural-solver,instrumentation --example structural_clause_probe
-          MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo build --release --locked --offline \
-            -p model-workbench --features owned-structural-solver,instrumentation --example structural_clause_probe
-          evidence_dir=$(mktemp -d)
-          printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
-          mise exec -- python -I -B scripts/forgejo/profile-flexible-paxos-phases.py \
-            target/release/model-workbench target/release/examples/structural_clause_probe "$GITHUB_SHA" \
-            | tee "$evidence_dir/phases.jsonl"
+          evidence_dir=$(mktemp -d)/evidence
+          status=0
+          mise run bench:flexible-paxos-phases -- "$GITHUB_SHA" "$evidence_dir" || status=$?
+          if [[ -d "$evidence_dir" ]]; then
+            printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - name: Upload the Flexible Paxos phase profile
         if: always() && steps.paxos_phases.outputs.evidence_dir != ''
         uses: actions/upload-artifact@v3
@@ -322,17 +291,13 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
-          MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo build --release --locked --offline \
-            -p model-workbench-cli
-          mise exec -- cargo test --release --locked --offline -p model-workbench \
-            --features owned-structural-solver,instrumentation --lib satisfiability::owned::enumeration_study::tests
-          MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo build --release --locked --offline \
-            -p model-workbench --features owned-structural-solver,instrumentation --example structural_clause_probe
-          evidence_dir=$(mktemp -d)
-          printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
-          mise exec -- python -I -B scripts/forgejo/measure-owned-enumeration.py \
-            target/release/model-workbench target/release/examples/structural_clause_probe "$GITHUB_SHA" \
-            | tee "$evidence_dir/enumeration.jsonl"
+          evidence_dir=$(mktemp -d)/evidence
+          status=0
+          mise run bench:enumeration -- "$GITHUB_SHA" "$evidence_dir" || status=$?
+          if [[ -d "$evidence_dir" ]]; then
+            printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - name: Upload the owned enumeration comparison
         if: always() && steps.owned_enum.outputs.evidence_dir != ''
         uses: actions/upload-artifact@v3

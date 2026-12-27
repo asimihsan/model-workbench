@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+#MISE description="Check write-skew witness depth using retained TLC inputs and pinned Apalache"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+evidence=${1:-target/oracle-evidence/write-skew}
+if [[ ! -f "$evidence/workbench-revision.txt" ]] ||
+  [[ $(<"$evidence/workbench-revision.txt") != "$(git rev-parse HEAD)" ]]; then
+  echo 'Run oracle:tlc on this revision before checking write skew with Apalache.' >&2
+  exit 2
+fi
+if ! cmp -s -- examples/write-skew/oracles/WriteSkew.tla "$evidence/WriteSkew.tla"; then
+  echo 'The retained TLC module differs from the write-skew module in the checkout.' >&2
+  exit 2
+fi
+for policy in Snapshot ReadValidated; do
+  validate=FALSE
+  if [[ "$policy" == ReadValidated ]]; then validate=TRUE; fi
+  if ! cmp -s -- "$evidence/$policy-Invariant.cfg" <(
+    printf 'CONSTANT ValidateRead = %s\nSPECIFICATION Spec\nCHECK_DEADLOCK FALSE\nINVARIANT SomeOnline\n' "$validate"
+  ); then
+    echo "The retained TLC invariant configuration differs for $policy." >&2
+    exit 2
+  fi
+done
+bash examples/write-skew/oracles/run-apalache.sh "$evidence"

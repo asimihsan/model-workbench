@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+#MISE description="Compare the Two-Phase Commit and write-skew examples with pinned TLC"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+head=$(git rev-parse HEAD)
+revision=${1:-$head}
+if [[ "$revision" != "$head" ]]; then
+  echo 'The requested revision must match the checkout HEAD.' >&2
+  exit 2
+fi
+two_phase=${2:-target/oracle-evidence/two-phase-tlc}
+write_skew=${3:-target/oracle-evidence/write-skew}
+cli=${CARGO_TARGET_DIR:-target}/debug/model-workbench
+if [[ ${WORKBENCH_ORACLE_USE_PREBUILT:-0} != 1 ]]; then
+  MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --offline -p model-workbench-cli
+fi
+jar=${WORKBENCH_TLC_JAR:-}
+if [[ -z "$jar" ]]; then
+  tools=$(mktemp -d)
+  trap 'rm -rf -- "$tools"' EXIT
+  jar="$tools/tla2tools.jar"
+  curl --proto '=https' --fail --silent --show-error --location --max-time 60 \
+    https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar \
+    --output "$jar"
+fi
+for oracle in examples/two-phase-commit/tlc examples/write-skew/oracles; do
+  if [[ "$oracle" == examples/two-phase-commit/tlc ]]; then
+    evidence=$two_phase
+  else
+    evidence=$write_skew
+  fi
+  mkdir -p -- "$(dirname -- "$evidence")"
+  bash "$oracle/run-tlc.sh" "$jar" "$evidence"
+  python -B "$oracle/compare.py" "$evidence" "$cli" "$revision"
+  python -B "$oracle/check_negative_controls.py" "$evidence"
+  printf '%s\n' "$revision" > "$evidence/workbench-revision.txt"
+done

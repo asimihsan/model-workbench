@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#MISE description="Compare SAT-order quorum batches with labeled pages"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+head=$(git rev-parse HEAD)
+revision=${1:-$head}
+if [[ "$revision" != "$head" ]]; then
+  echo 'The requested revision must match the checkout HEAD.' >&2
+  exit 2
+fi
+evidence=${2:-target/benchmark-evidence/enumeration}
+MODEL_WORKBENCH_REVISION="$revision" cargo build --release --locked --offline -p model-workbench-cli
+cargo test --release --locked --offline -p model-workbench \
+  --features owned-structural-solver,instrumentation --lib satisfiability::owned::enumeration_study::tests
+MODEL_WORKBENCH_REVISION="$revision" cargo build --release --locked --offline -p model-workbench \
+  --features owned-structural-solver,instrumentation --example structural_clause_probe
+mkdir -p -- "$(dirname -- "$evidence")"
+mkdir -- "$evidence"
+build=${CARGO_TARGET_DIR:-target}/release
+python -I -B scripts/forgejo/measure-owned-enumeration.py \
+  "$build/model-workbench" "$build/examples/structural_clause_probe" "$revision" \
+  | tee "$evidence/enumeration.jsonl"
