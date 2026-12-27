@@ -9,6 +9,9 @@ use model_workbench::{
 };
 use serde_json::{Value as Json, json};
 
+#[path = "inbox_case/split.rs"]
+mod split;
+
 const MODEL: &str = include_str!("../../../examples/durable-inbox/durable_inbox.model");
 const SOURCE_SHA256: &str = "322435f3139a7cce92df50af0a51e64f053eff2b1575e287827f0f0550783349";
 const SCENARIO: &str = "Safe";
@@ -106,11 +109,16 @@ fn verify_case(evidence: &ActionOrderEvidence) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn produce(limit: u64) -> Result<Json, Box<dyn Error>> {
+fn checked_document() -> Result<model_workbench::Document, Box<dyn Error>> {
     let document = prepare(MODEL)?;
     if document.source_sha256() != SOURCE_SHA256 {
         return Err("Durable Inbox source differs from the reviewed test case".into());
     }
+    Ok(document)
+}
+
+fn produce(limit: u64) -> Result<Json, Box<dyn Error>> {
+    let document = checked_document()?;
     let initial = check_with_options(
         &document,
         SCENARIO,
@@ -198,12 +206,20 @@ fn cutoff(error: &(dyn Error + 'static)) -> bool {
 fn main() {
     let result = (|| -> Result<_, Box<dyn Error>> {
         let args: Vec<String> = std::env::args().skip(1).collect();
-        let limit = match args.as_slice() {
+        let (split, rest) = match args.as_slice() {
+            [flag, rest @ ..] if flag == "--split" => (true, rest),
+            rest => (false, rest),
+        };
+        let limit = match rest {
             [] => DEFAULT_WORK_LIMIT,
             [flag, limit] if flag == "--work-limit" => limit.parse()?,
-            _ => return Err("usage: inbox_case [--work-limit N]".into()),
+            _ => return Err("usage: inbox_case [--split] [--work-limit N]".into()),
         };
-        produce(limit)
+        if split {
+            split::produce(limit)
+        } else {
+            produce(limit)
+        }
     })();
     match result {
         Ok(case) => println!("{case}"),
