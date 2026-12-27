@@ -17,3 +17,33 @@ grant stores retain insertion order. Use a case such as `users-3` to grow
 one dimension from Tiny. The independent workspace sweep keeps two
 channels, so extra workspaces can issue invitations and have no home
 channel. A cutoff leaves the expected verdict unverified.
+
+## Compare with TLC and Apalache
+
+Run the independent TLA+ model with the same TLC jar pinned by the
+Two-Phase Commit example. The Linux harness compares all Tiny verdicts,
+checks shortest witness lengths, and records one-process CPU and peak
+RSS alongside wall time.
+
+```sh
+python3 examples/authorization-scale/check_tlc.py \
+  --java "$JAVA_HOME/bin/java" --jar "$TLC_JAR" --output target/authorization-tlc
+```
+
+Use `--scope small --safety-only` to check the repaired model at the next
+combined scope. The harness limits Java heap size and elapsed time.
+Each completed run reports the total generated states and distinct
+states. The generated count includes the initial state.
+
+The same module type-checks in Apalache. Use the TLC-generated
+`JointPromotion-NoUnexpectedAdmin/WorkspaceAccess.cfg` configuration
+and run Apalache from the checkout with this command.
+
+```sh
+mise exec -- apalache-mc check \
+  --config=target/authorization-tlc/JointPromotion-NoUnexpectedAdmin/WorkspaceAccess.cfg \
+  --length=5 examples/authorization-scale/tla/WorkspaceAccess.tla
+```
+
+The two approvals first permit an administrator grant at depth five.
+Depth four checks only the executions up to that bound.
