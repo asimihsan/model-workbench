@@ -1,0 +1,47 @@
+// A queued worker can cancel its own request while another holds the lease.
+model LeaseCancellation {
+  sig Worker
+  enum Phase { Idle, Waiting, Owning }
+  const clearLeaseOnCancel: Bool
+  var phase: TotalMap<Worker, Phase>
+  var canceled: Set<Worker>
+  var available: Bool
+
+  init { (all w in Worker: phase[w] == Idle) and canceled == {} and available }
+
+  action request(w: Worker) when phase[w] == Idle {
+    phase := put(phase, w, Waiting)
+  }
+  action claim(w: Worker) when phase[w] == Waiting and available {
+    phase := put(phase, w, Owning)
+    available := false
+  }
+  action cancel(w: Worker) when phase[w] == Waiting {
+    phase := put(phase, w, Idle)
+    canceled := canceled union {w}
+    available := available or clearLeaseOnCancel
+  }
+  action release(w: Worker) when phase[w] == Owning {
+    phase := put(phase, w, Idle)
+    available := all other in Worker: other == w or phase[other] != Owning
+  }
+
+  invariant Defined = true
+  invariant Exclusive =
+    all a in Worker: all b in Worker:
+      (phase[a] == Owning and phase[b] == Owning) implies a == b
+  invariant LeadNeverCanceled = not (lead in canceled)
+
+  scenario Safe {
+    scope Worker = exactly 3
+    bind clearLeaseOnCancel = false
+  }
+  scenario Broken extends Safe { bind clearLeaseOnCancel = true }
+  scenario Named extends Safe { scope Worker = {lead, peer, reserve} }
+
+  check Defined in Safe expect holds
+  check Defined in Broken expect holds
+  check Exclusive in Safe expect holds
+  check Exclusive in Broken expect violation
+  check LeadNeverCanceled in Named expect violation
+}

@@ -72,6 +72,35 @@ jobs:
           path: ${{ steps.native.outputs.directory }}
           if-no-files-found: error
           retention-days: 14
+      - name: Check lease cancellation and profile both modes
+        if: matrix.lane == 'native'
+        id: lease
+        env:
+          CARGO_NET_OFFLINE: "true"
+          CARGO_PROFILE_RELEASE_DEBUG: "1"
+          PROPTEST_RNG_SEED: "901811"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          mise exec -- cargo test --locked --offline --release -p model-workbench \
+            --features safety-orbit-study --test lease_cancellation -- --nocapture
+          binary=$(mise exec -- cargo test --locked --offline --release -p model-workbench \
+            --features safety-orbit-study --test lease_cancellation --no-run --message-format=json |
+            jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "lease_cancellation" and .profile.test and .executable != null) | .executable] | if length == 1 then .[0] else error("ambiguous test binary") end')
+          out=$(mktemp -d "$RUNNER_TEMP/workbench-lease-native.XXXXXXXX")
+          /usr/bin/python3 -I scripts/forgejo/workbench-orbit-shadow.py "$(realpath "$binary")" "$out" --lease
+          (cd "$out" && sha256sum -- ./* > SHA256SUMS)
+          test "$(du -sk "$out" | cut -f1)" -le 65536
+          git diff --exit-code HEAD -- Cargo.lock
+          printf 'directory=%s/\n' "$out" >> "$GITHUB_OUTPUT"
+      - name: Retain lease cancellation measurements
+        if: matrix.lane == 'native'
+        uses: actions/upload-artifact@v3
+        with:
+          name: workbench-lease-native-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.lease.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Prepare actual browser runtime
         if: matrix.lane == 'browser'
         run: |

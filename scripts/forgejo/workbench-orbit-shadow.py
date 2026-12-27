@@ -1,4 +1,4 @@
-"""Profile labeled and shadow Two-Phase Commit oracles in fresh processes."""
+"""Profile labeled and reduced safety workloads in fresh processes."""
 
 import gzip
 import hashlib
@@ -25,8 +25,8 @@ CALLGRIND_OPTIONS = (
 )
 
 
-def sample(binary, command, mode, output, quotient):
-    args, prefix = workload_args(quotient)
+def sample(binary, command, mode, output, study):
+    args, prefix = workload_args(study)
     env = {"HOME": str(output), "PATH": "/usr/bin:/bin", "LC_ALL": "C", "DEBUGINFOD_URLS": ""}
     env["WORKBENCH_W18_MODE"] = mode
     with subprocess.Popen(
@@ -48,25 +48,25 @@ def sample(binary, command, mode, output, quotient):
                 f"profile workload failed in {mode}: {stdout.decode(errors='replace')}"
             )
         pid = child.pid
-    prefixes = [
-        line.split(prefix, 1)[1]
-        for line in stdout.decode().splitlines()
-        if prefix in line
-    ]
+    prefixes = [line.split(prefix, 1)[1] for line in stdout.decode().splitlines() if prefix in line]
     if len(prefixes) != 1:
         raise ValueError(f"missing or ambiguous profile record in {mode}")
     record = json.loads(prefixes[0])
-    if quotient:
-        states = {"labeled": 1568, "reduced": 166}[mode]
+    if study in {"quotient", "lease"}:
+        if study == "lease":
+            states, named_edges = {"labeled": (768, 3584), "reduced": (75, 370)}[mode]
+        else:
+            states, named_edges = {"labeled": (1568, 7393), "reduced": (166, 784)}[mode]
         if (
             record["mode"] != mode
             or record["participants"] != 4
-            or record["repeats"] != 8
+            or record["repeats"] != (16 if study == "lease" else 8)
             or record["outcome"] != "holds"
             or record["states"] != states
+            or record["named_edges"] != named_edges
             or record["structural_work"] + record["transition_work"] != record["work"]
         ):
-            raise ValueError(f"unexpected quotient workload in {mode}")
+            raise ValueError(f"unexpected {study} workload in {mode}")
         return record, pid
     if record["mode"] != mode or record["participants"] != 6:
         raise ValueError(f"unexpected workload in {mode}")
@@ -82,8 +82,13 @@ def sample(binary, command, mode, output, quotient):
     return record, pid
 
 
-def workload_args(quotient):
-    if quotient:
+def workload_args(study):
+    if study == "lease":
+        return (
+            ("--exact", "native_lease_orbit_profile", "--ignored", "--nocapture"),
+            "W18_LEASE ",
+        )
+    if study == "quotient":
         return (
             ("--exact", "safety_orbits::native_safety_orbit_profile", "--ignored", "--nocapture"),
             "W18_QUOTIENT ",
@@ -91,8 +96,8 @@ def workload_args(quotient):
     return ARGS, "W18_SHADOW "
 
 
-def measure(binary, mode, output, quotient):
-    args, _ = workload_args(quotient)
+def measure(binary, mode, output, study):
+    args, _ = workload_args(study)
     samples = []
     expected = None
     time_file = output / "time.tsv"
@@ -102,7 +107,7 @@ def measure(binary, mode, output, quotient):
             ["/usr/bin/time", "-f", "%U\t%S\t%e\t%M", "-o", str(time_file)],
             mode,
             output,
-            quotient,
+            study,
         )
         if expected is not None and expected != record:
             raise ValueError("native comparison output changed between samples")
@@ -126,7 +131,7 @@ def measure(binary, mode, output, quotient):
             f"--{tool}-out-file={path}",
             *opts,
         ]
-        record, pids[tool] = sample(binary, command, mode, output, quotient)
+        record, pids[tool] = sample(binary, command, mode, output, study)
         if record != expected:
             raise ValueError("profile comparison output differs from native")
         raw = bounded(path, 16 * 1024 * 1024)
@@ -140,7 +145,7 @@ def measure(binary, mode, output, quotient):
     return {"workload": expected, "native": samples, "pids": pids, **profiles}
 
 
-def main(binary, output, quotient):
+def main(binary, output, study):
     with binary.open("rb") as source:
         binary_sha = hashlib.file_digest(source, "sha256").hexdigest()
     receipt = {
@@ -152,15 +157,16 @@ def main(binary, output, quotient):
         "binary_sha256": binary_sha,
         "models": {},
     }
-    for mode in ("labeled", "reduced") if quotient else MODES:
-        receipt["models"][mode] = measure(binary, mode, output, quotient)
-    if quotient:
+    for mode in ("labeled", "reduced") if study != "shadow" else MODES:
+        receipt["models"][mode] = measure(binary, mode, output, study)
+    if study == "quotient":
         labeled, reduced = (receipt["models"][mode] for mode in ("labeled", "reduced"))
         receipt["qualification"] = {
             "instructions": 100 * reduced["instructions"] <= 85 * labeled["instructions"],
-            "peak_heap": 100 * reduced["heap"]["peak_live_bytes"] <= 110 * labeled["heap"]["peak_live_bytes"],
+            "peak_heap": 100 * reduced["heap"]["peak_live_bytes"]
+            <= 110 * labeled["heap"]["peak_live_bytes"],
         }
-    else:
+    elif study == "shadow":
         labeled = receipt["models"]["oracle"]["workload"]
         for mode in ("engine", "shadow"):
             actual = receipt["models"][mode]["workload"]
@@ -174,4 +180,5 @@ def main(binary, output, quotient):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3:] == ["--quotient"])
+    studies = {(): "shadow", ("--quotient",): "quotient", ("--lease",): "lease"}
+    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), studies[tuple(sys.argv[3:])])
