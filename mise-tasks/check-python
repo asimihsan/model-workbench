@@ -10,6 +10,7 @@ ruff check --extend-select ANN \
   examples/write-skew/oracles/{check_negative_controls,compare,oracle}.py \
   scripts/check_prose.py scripts/dense_storage_matrix.py \
   scripts/forgejo/{access_table_controls,alloy_evidence,check-structural-clauses,check-structural-proofs,structural_control_types,symbolic_map_controls}.py \
-  scripts/forgejo/measure-role-enrollment.py \
-  scripts/profile_analyze.py scripts/profile_capture.py scripts/profile_process.py
+  scripts/forgejo/measure-role-enrollment.py scripts/forgejo/workbench-orbit-shadow.py \
+  scripts/profile_analyze.py scripts/profile_capture.py scripts/profile_process.py \
+  profile-ci
 ty check --error-on-warning

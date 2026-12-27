@@ -2,6 +2,8 @@
 
 import re
 from collections import Counter
+from collections.abc import Sequence
+from pathlib import Path
 
 NAME_LIMIT = 10000
 
@@ -10,19 +12,21 @@ class Rejected(Exception):
     """Stable reason for rejecting profiling evidence."""
 
 
-def check(condition, code):
+def check(condition: object, code: str) -> None:
     if not condition:
         raise Rejected(code)
 
 
-def positive_number(value):
+def positive_number(value: str) -> int:
     check(re.fullmatch("[1-9][0-9]{0,19}", value) is not None, "callgrind-number")
     number = int(value)
     check(number <= (1 << 64) - 1, "callgrind-number")
     return number
 
 
-def profile_counts(data, binary, arguments, expected_pid):
+def profile_counts(
+    data: bytes, binary: Path, arguments: Sequence[str], expected_pid: int
+) -> tuple[int, Counter[str]]:
     """Read one uncompressed Callgrind event and exclude inclusive edge lines."""
     lines = data.decode("utf-8").splitlines()
     check(lines and lines[0] == "# callgrind format", "callgrind-format")
@@ -30,7 +34,7 @@ def profile_counts(data, binary, arguments, expected_pid):
     obj = function = None
     total = 0
     calls = False
-    counts = Counter()
+    counts: Counter[str] = Counter()
     for raw in lines[1:]:
         line = raw.strip()
         if not line:
@@ -41,10 +45,8 @@ def profile_counts(data, binary, arguments, expected_pid):
             continue
         cost = re.fullmatch(r"([0-9]+)(?:[ \t]+([0-9]{1,20}))?", line)
         if cost:
-            check(
-                headers.get("events") == "Ir" and function is not None,
-                "callgrind-cost-context",
-            )
+            if headers.get("events") != "Ir" or function is None:
+                raise Rejected("callgrind-cost-context")
             value = int(cost[2] or "0")
             check(value <= (1 << 64) - 1, "callgrind-number")
             if calls:

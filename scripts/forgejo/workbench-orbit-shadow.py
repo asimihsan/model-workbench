@@ -7,11 +7,14 @@ import os
 import signal
 import subprocess
 import sys
+from collections.abc import Sequence
 from contextlib import suppress
 from pathlib import Path
+from typing import TypedDict, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "profile-ci"))
 from collect_profile import bounded, heap_counts, profile_counts, time_counts
+from profile_records import NativeSample
 
 MODES = ("engine", "oracle", "shadow")
 ARGS = ("--exact", "six_participant_shadow_profile", "--ignored", "--nocapture")
@@ -25,7 +28,18 @@ CALLGRIND_OPTIONS = (
 )
 
 
-def sample(binary, command, mode, output, study):
+class OrbitMeasurement(TypedDict):
+    workload: dict[str, object]
+    native: list[NativeSample]
+    pids: dict[str, int]
+    instructions: int
+    binary_instructions: int
+    heap: dict[str, int]
+
+
+def sample(
+    binary: Path, command: Sequence[str], mode: str, output: Path, study: str
+) -> tuple[dict[str, object], int]:
     args, prefix = workload_args(study)
     env = {"HOME": str(output), "PATH": "/usr/bin:/bin", "LC_ALL": "C", "DEBUGINFOD_URLS": ""}
     env["WORKBENCH_W18_MODE"] = mode
@@ -67,7 +81,7 @@ def sample(binary, command, mode, output, study):
             or record["structural_work"] + record["transition_work"] != record["work"]
         ):
             raise ValueError(f"unexpected {study} workload in {mode}")
-        return record, pid
+        return cast("dict[str, object]", record), pid
     if record["mode"] != mode or record["participants"] != 6:
         raise ValueError(f"unexpected workload in {mode}")
     if mode == "engine":
@@ -79,10 +93,10 @@ def sample(binary, command, mode, output, study):
         raise ValueError("direct or shadow oracle count mismatch")
     if record["orbits"] != (553 if mode == "shadow" else None):
         raise ValueError("orbit count mismatch")
-    return record, pid
+    return cast("dict[str, object]", record), pid
 
 
-def workload_args(study):
+def workload_args(study: str) -> tuple[tuple[str, ...], str]:
     if study == "lease":
         return (
             ("--exact", "native_lease_orbit_profile", "--ignored", "--nocapture"),
@@ -96,10 +110,10 @@ def workload_args(study):
     return ARGS, "W18_SHADOW "
 
 
-def measure(binary, mode, output, study):
+def measure(binary: Path, mode: str, output: Path, study: str) -> OrbitMeasurement:
     args, _ = workload_args(study)
-    samples = []
-    expected = None
+    samples: list[NativeSample] = []
+    expected: dict[str, object] | None = None
     time_file = output / "time.tsv"
     for _ in range(3):
         record, _ = sample(
@@ -115,12 +129,10 @@ def measure(binary, mode, output, study):
         samples.append(time_counts(bounded(time_file, 256)))
         time_file.unlink()
 
-    pids = {}
-    profiles = {}
-    for tool, opts in (
-        ("callgrind", CALLGRIND_OPTIONS),
-        ("dhat", ("--mode=heap",)),
-    ):
+    assert expected is not None  # Three successful native samples precede profiling.
+    pids: dict[str, int] = {}
+
+    def capture(tool: str, options: tuple[str, ...]) -> tuple[Path, bytes]:
         path = output / f"{mode}.{tool}"
         command = [
             "/usr/bin/valgrind",
@@ -129,47 +141,61 @@ def measure(binary, mode, output, study):
             "--trace-children=no",
             "--error-exitcode=77",
             f"--{tool}-out-file={path}",
-            *opts,
+            *options,
         ]
         record, pids[tool] = sample(binary, command, mode, output, study)
         if record != expected:
             raise ValueError("profile comparison output differs from native")
         raw = bounded(path, 16 * 1024 * 1024)
-        if tool == "callgrind":
-            total, own = profile_counts(raw, binary, args, pids[tool])
-            profiles.update(instructions=total, binary_instructions=sum(own.values()))
-        else:
-            profiles["heap"] = heap_counts(raw, " ".join((str(binary), *args)), pids[tool])
-        path.with_suffix(path.suffix + ".gz").write_bytes(gzip.compress(raw, mtime=0))
-        path.unlink()
-    return {"workload": expected, "native": samples, "pids": pids, **profiles}
+        return path, raw
+
+    callgrind_path, callgrind = capture("callgrind", CALLGRIND_OPTIONS)
+    total, own = profile_counts(callgrind, binary, args, pids["callgrind"])
+    callgrind_path.with_suffix(callgrind_path.suffix + ".gz").write_bytes(
+        gzip.compress(callgrind, mtime=0)
+    )
+    callgrind_path.unlink()
+
+    heap_path, raw_heap = capture("dhat", ("--mode=heap",))
+    heap = heap_counts(raw_heap, " ".join((str(binary), *args)), pids["dhat"])
+    heap_path.with_suffix(heap_path.suffix + ".gz").write_bytes(gzip.compress(raw_heap, mtime=0))
+    heap_path.unlink()
+    return {
+        "workload": expected,
+        "native": samples,
+        "pids": pids,
+        "instructions": total,
+        "binary_instructions": sum(own.values()),
+        "heap": heap,
+    }
 
 
-def main(binary, output, study):
+def main(binary: Path, output: Path, study: str) -> None:
     with binary.open("rb") as source:
         binary_sha = hashlib.file_digest(source, "sha256").hexdigest()
-    receipt = {
+    models: dict[str, OrbitMeasurement] = {}
+    receipt: dict[str, object] = {
         "revision": os.environ["GITHUB_SHA"],
         "source": os.environ["GITHUB_SHA"],
         "run": os.environ["GITHUB_RUN_ID"],
         "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
         "binary": str(binary),
         "binary_sha256": binary_sha,
-        "models": {},
+        "models": models,
     }
     for mode in ("labeled", "reduced") if study != "shadow" else MODES:
-        receipt["models"][mode] = measure(binary, mode, output, study)
+        models[mode] = measure(binary, mode, output, study)
     if study == "quotient":
-        labeled, reduced = (receipt["models"][mode] for mode in ("labeled", "reduced"))
+        labeled, reduced = (models[mode] for mode in ("labeled", "reduced"))
         receipt["qualification"] = {
             "instructions": 100 * reduced["instructions"] <= 85 * labeled["instructions"],
             "peak_heap": 100 * reduced["heap"]["peak_live_bytes"]
             <= 110 * labeled["heap"]["peak_live_bytes"],
         }
     elif study == "shadow":
-        labeled = receipt["models"]["oracle"]["workload"]
+        labeled = models["oracle"]["workload"]
         for mode in ("engine", "shadow"):
-            actual = receipt["models"][mode]["workload"]
+            actual = models[mode]["workload"]
             if actual["outcome"] == "holds" and any(
                 actual[k] != labeled[k] for k in ("states", "named_edges")
             ):

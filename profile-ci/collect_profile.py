@@ -11,10 +11,13 @@ import signal
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from pathlib import Path
+from typing import Any, TypeGuard, cast
 
 from callgrind_reader import Rejected, check, profile_counts
+from profile_records import NativeSample, ReceiptIdentity, WorkloadSpec
 
 SCHEMA = "p05-native-unprivileged-v1"
 TIMEOUT = 90
@@ -45,12 +48,12 @@ PROFILE_SPECS = {
 }
 
 
-def sha(data):
+def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def parse(data):
-    def pairs(values):
+def parse(data: bytes) -> object:
+    def pairs(values: list[tuple[str, object]]) -> dict[str, object]:
         packet = dict(values)
         check(len(packet) == len(values), "duplicate-json-field")
         return packet
@@ -58,29 +61,30 @@ def parse(data):
     return json.loads(data, object_pairs_hook=pairs)
 
 
-def bounded(path, limit=FILE_LIMIT):
+def bounded(path: Path, limit: int = FILE_LIMIT) -> bytes:
     with path.open("rb") as stream:
         data = stream.read(limit + 1)
     check(len(data) <= limit, "capture-size")
     return data
 
 
-def count(value):
+def count(value: object) -> TypeGuard[int]:
     return type(value) is int and 0 <= value < 1 << 64
 
 
-def heap_counts(data, binary, pid):
+def heap_counts(data: bytes, binary: Path | str, pid: int) -> dict[str, int]:
     record = parse(data)
+    if not isinstance(record, dict):
+        raise Rejected("dhat-identity")
     check(
-        isinstance(record, dict)
-        and record.get("dhatFileVersion") == 2
+        record.get("dhatFileVersion") == 2
         and record.get("mode") == "heap"
         and record.get("cmd") == str(binary)
         and record.get("pid") == pid,
         "dhat-identity",
     )
     points, frames = record.get("pps"), record.get("ftbl")
-    check(
+    if not (
         isinstance(points, list)
         and bool(points)
         and isinstance(frames, list)
@@ -88,9 +92,9 @@ def heap_counts(data, binary, pid):
         and all(isinstance(value, str) for value in frames)
         and count(record.get("tg"))
         and count(record.get("te"))
-        and record["tg"] <= record["te"],
-        "dhat-format",
-    )
+        and record["tg"] <= record["te"]
+    ):
+        raise Rejected("dhat-format")
     keys = ("tb", "tbk", "gb", "gbk")
     for point in points:
         check(
@@ -108,7 +112,7 @@ def heap_counts(data, binary, pid):
     return dict(zip(METRICS, values, strict=True))
 
 
-def time_counts(payload):
+def time_counts(payload: bytes) -> NativeSample:
     user, system, elapsed, memory = payload.decode("ascii").strip().split("\t")
     seconds = [float(value) for value in (user, system, elapsed)]
     check(
@@ -125,12 +129,14 @@ def time_counts(payload):
     }
 
 
-def resource_limits():
+def resource_limits() -> None:
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_LIMIT, FILE_LIMIT))
 
 
-def tool_output(argv, env, scratch, data=None):
+def tool_output(
+    argv: Sequence[str], env: Mapping[str, str], scratch: Path, data: bytes | None = None
+) -> str:
     result = subprocess.run(
         argv,
         cwd=scratch,
@@ -145,7 +151,7 @@ def tool_output(argv, env, scratch, data=None):
     return result.stdout.decode("utf-8")
 
 
-def run(argv, env, scratch, expected):
+def run(argv: Sequence[str], env: Mapping[str, str], scratch: Path, expected: str) -> int:
     stdout = scratch / "workload.txt"
     with (
         stdout.open("wb") as target,
@@ -171,20 +177,20 @@ def run(argv, env, scratch, expected):
     return child.pid
 
 
-def exact_dump(scratch, prefix, pid):
+def exact_dump(scratch: Path, prefix: str, pid: int) -> bytes:
     matches = tuple(scratch.glob(prefix + ".*"))
     path = scratch / f"{prefix}.{pid}"
     check(matches == (path,) and path.is_file() and not path.is_symlink(), "profile-files")
     return bounded(path)
 
 
-def executable_hash(path):
+def executable_hash(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def collect(binary, expected_sha, spec):
-    expected = spec["stdout_sha256"]
+def collect(binary: Path, expected_sha: str, spec: WorkloadSpec) -> dict[str, object]:
+    expected = spec.stdout_sha256
     check(executable_hash(binary) == expected_sha, "binary-identity")
     with tempfile.TemporaryDirectory(prefix="evidence-p05-") as directory:
         scratch = Path(directory)
@@ -231,10 +237,10 @@ def collect(binary, expected_sha, spec):
         ).splitlines()
         functions = {}
         for name, instructions in zip(names, own.values(), strict=True):
-            label = spec["functions"].get(re.sub(r"::h[0-9a-f]{16}$", "", name))
+            label = spec.functions.get(re.sub(r"::h[0-9a-f]{16}$", "", name))
             if label is not None:
                 functions[label] = functions.get(label, 0) + instructions
-        check(functions.get(spec["required_label"], 0) > 0, "workload-symbol")
+        check(functions.get(spec.required_label, 0) > 0, "workload-symbol")
         pid = run([valgrind, *DHAT, str(binary)], env, scratch, expected)
         heap = heap_counts(exact_dump(scratch, "dhat", pid), binary, pid)
     check(executable_hash(binary) == expected_sha, "binary-identity")
@@ -257,11 +263,13 @@ def collect(binary, expected_sha, spec):
     }
 
 
-def fields(value, names):
+def fields(value: object, names: str) -> TypeGuard[dict[str, Any]]:
     return isinstance(value, dict) and value.keys() == set(names.split())
 
 
-def verify(directory, identity, binary_sha, spec):
+def verify(
+    directory: Path, identity: ReceiptIdentity, binary_sha: str, spec: WorkloadSpec
+) -> dict[str, object]:
     files = tuple(directory.iterdir())
     check(
         {path.name for path in files} == {"receipt.json", "SHA256SUMS"}
@@ -274,12 +282,10 @@ def verify(directory, identity, binary_sha, spec):
         "receipt-checksum",
     )
     value = parse(body)
+    if not fields(value, "schema identity build status workload binary native instructions heap"):
+        raise Rejected("receipt-identity")
     check(
-        fields(
-            value,
-            "schema identity build status workload binary native instructions heap",
-        )
-        and value["schema"] == SCHEMA
+        value["schema"] == SCHEMA
         and value["status"] == "complete"
         and value["identity"] == identity
         and value["build"]
@@ -337,9 +343,9 @@ def verify(directory, identity, binary_sha, spec):
     labels = cpu["function_self_instructions"]
     check(
         isinstance(labels, dict)
-        and labels.keys() <= set(spec["functions"].values())
+        and labels.keys() <= set(spec.functions.values())
         and all(count(item) and item > 0 for item in labels.values())
-        and labels.get(spec["required_label"], 0) > 0
+        and labels.get(spec.required_label, 0) > 0
         and sum(labels.values())
         <= cpu["executable_self_instructions"]
         <= cpu["total_self_instructions"],
@@ -355,20 +361,17 @@ def verify(directory, identity, binary_sha, spec):
         and heap["live_allocations_at_peak"] <= heap["allocation_count"],
         "receipt-heap",
     )
-    return value
+    return cast("dict[str, object]", value)
 
 
-def load_spec(profile="rollback"):
+def load_spec(profile: str = "rollback") -> WorkloadSpec:
     """Read only the closed configuration under the reviewed workflow tree."""
     check(profile in PROFILE_SPECS, "workload-profile")
     spec = parse(bounded(Path(__file__).with_name(PROFILE_SPECS[profile]), 4096))
-    check(
-        fields(
-            spec,
-            "binary_name workload_id work_units stdout_sha256 functions required_label",
-        ),
-        "workload-spec",
-    )
+    if not fields(
+        spec, "binary_name workload_id work_units stdout_sha256 functions required_label"
+    ):
+        raise Rejected("workload-spec")
     spec["repository_id"] = os.environ.get("WORKBENCH_CI_REPOSITORY_ID", "")
     for field, pattern in (
         ("repository_id", "[1-9][0-9]{0,19}"),
@@ -396,18 +399,26 @@ def load_spec(profile="rollback"):
         and spec["required_label"] in labels.values(),
         "workload-spec",
     )
-    return spec
+    return WorkloadSpec(
+        repository_id=spec["repository_id"],
+        binary_name=spec["binary_name"],
+        workload_id=spec["workload_id"],
+        work_units=spec["work_units"],
+        stdout_sha256=spec["stdout_sha256"],
+        functions=labels,
+        required_label=spec["required_label"],
+    )
 
 
-def workload(spec):
+def workload(spec: WorkloadSpec) -> dict[str, str | int]:
     return {
-        "id": spec["workload_id"],
-        "work_units": spec["work_units"],
-        "stdout_sha256": spec["stdout_sha256"],
+        "id": spec.workload_id,
+        "work_units": spec.work_units,
+        "stdout_sha256": spec.stdout_sha256,
     }
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=PROFILE_SPECS, default="rollback")
     for key in ("repo-id", "source", "workflow", "run", "attempt"):
@@ -418,7 +429,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     spec = load_spec(args.profile)
-    identity = {
+    identity: ReceiptIdentity = {
         "repository_id": args.repo_id,
         "source_sha": args.source,
         "workflow_sha": args.workflow,
@@ -433,9 +444,9 @@ def main():
         and all(re.fullmatch("[0-9a-f]{40}", value) for value in (args.source, args.workflow)),
         "receipt-identity",
     )
-    check(args.repo_id == spec["repository_id"], "workload-identity")
+    check(args.repo_id == spec.repository_id, "workload-identity")
     args.out.mkdir(mode=0o700)
-    receipt = {
+    receipt: dict[str, object] = {
         "schema": SCHEMA,
         "identity": identity,
         "build": {
@@ -453,7 +464,7 @@ def main():
                 args.binary is not None
                 and args.binary_sha is not None
                 and re.fullmatch("[0-9a-f]{64}", args.binary_sha)
-                and args.binary.resolve().name == spec["binary_name"],
+                and args.binary.resolve().name == spec.binary_name,
                 "binary-identity",
             )
             receipt.update(

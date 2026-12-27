@@ -3,6 +3,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 
 from callgrind_reader import Rejected, profile_counts
@@ -15,6 +16,7 @@ from collect_profile import (
     verify,
     workload,
 )
+from profile_records import ReceiptIdentity
 
 SPEC = load_spec()
 
@@ -32,21 +34,21 @@ HEAP = {
 
 
 class ProfileTest(unittest.TestCase):
-    def test_named_workload_specs_remain_distinct(self):
+    def test_named_workload_specs_remain_distinct(self) -> None:
         visited = load_spec("visited-state")
-        self.assertEqual(visited["binary_name"], "profile_visited_states")
-        self.assertEqual(visited["required_label"], "visited-state-checks")
+        self.assertEqual(visited.binary_name, "profile_visited_states")
+        self.assertEqual(visited.required_label, "visited-state-checks")
         self.assertNotEqual(workload(visited), workload(SPEC))
         fairness = load_spec("fairness-comparison")
-        self.assertEqual(fairness["binary_name"], "profile_fairness_comparison")
-        self.assertEqual(fairness["required_label"], "fairness-batch")
+        self.assertEqual(fairness.binary_name, "profile_fairness_comparison")
+        self.assertEqual(fairness.required_label, "fairness-batch")
         for other in (SPEC, visited):
             for field in workload(fairness):
                 self.assertNotEqual(workload(fairness)[field], workload(other)[field])
         with self.assertRaises(Rejected):
             load_spec("../workload")
 
-    def test_heap_scope_and_aggregation(self):
+    def test_heap_scope_and_aggregation(self) -> None:
         self.assertEqual(
             heap_counts(json.dumps(HEAP).encode(), BINARY, 31),
             {
@@ -60,7 +62,16 @@ class ProfileTest(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(Rejected):
                 heap_counts(json.dumps(HEAP | mutation).encode(), BINARY, 31)
 
-    def test_call_edges_do_not_contaminate_own_body_count(self):
+    def test_heap_command_includes_the_exact_profile_arguments(self) -> None:
+        command = f"{BINARY} --count 2"
+        report = json.dumps(HEAP | {"cmd": command}).encode()
+        self.assertEqual(heap_counts(report, command, 31)["allocation_count"], 3)
+        with self.assertRaisesRegex(Rejected, "^dhat-identity$"):
+            heap_counts(report, BINARY, 31)
+        with self.assertRaisesRegex(Rejected, "^dhat-identity$"):
+            heap_counts(b"[]", BINARY, 31)
+
+    def test_call_edges_do_not_contaminate_own_body_count(self) -> None:
         data = f"""# callgrind format
 version: 1
 pid: 31
@@ -89,7 +100,7 @@ totals: 21
         with self.assertRaises(Rejected):
             profile_counts(data.replace(b"totals: 21", b"totals: 18"), BINARY, (), 31)
 
-    def test_native_units_and_nan_rejection(self):
+    def test_native_units_and_nan_rejection(self) -> None:
         sample = time_counts(b"0.01\t0.02\t0.03\t1536\n")
         self.assertEqual(
             sample,
@@ -103,7 +114,7 @@ totals: 21
         with self.assertRaises(Rejected):
             time_counts(b"nan\t0.02\t0.03\t1536\n")
 
-    def test_failed_preparation_preserves_the_attempt_receipt(self):
+    def test_failed_preparation_preserves_the_attempt_receipt(self) -> None:
         source = "a" * 40
         workflow = "b" * 40
         collector = Path(__file__).with_name("collect_profile.py")
@@ -115,7 +126,7 @@ totals: 21
                     "-B",
                     str(collector),
                     "--repo-id",
-                    SPEC["repository_id"],
+                    SPEC.repository_id,
                     "--source",
                     source,
                     "--workflow",
@@ -142,9 +153,9 @@ totals: 21
             self.assertEqual(receipt["identity"]["workflow_sha"], workflow)
             self.assertEqual((output / "SHA256SUMS").read_text(), f"{sha(body)}  receipt.json\n")
 
-    def test_receipt_rejects_wrong_identity_unreviewed_fields_and_corruption(self):
-        identity = {
-            "repository_id": SPEC["repository_id"],
+    def test_receipt_rejects_wrong_identity_unreviewed_fields_and_corruption(self) -> None:
+        identity: ReceiptIdentity = {
+            "repository_id": SPEC.repository_id,
             "source_sha": "a" * 40,
             "workflow_sha": "b" * 40,
             "run_id": "3",
@@ -156,7 +167,7 @@ totals: 21
             "event": "Ir",
             "total_self_instructions": 30,
             "executable_self_instructions": 20,
-            "function_self_instructions": {SPEC["required_label"]: 10},
+            "function_self_instructions": {SPEC.required_label: 10},
         }
         receipt = {
             "schema": SCHEMA,
@@ -194,20 +205,22 @@ totals: 21
         with tempfile.TemporaryDirectory() as path:
             folder = Path(path)
 
-            def store(value):
+            def store(value: Mapping[str, object]) -> None:
                 body = json.dumps(value).encode()
                 (folder / "receipt.json").write_bytes(body)
                 (folder / "SHA256SUMS").write_text(f"{sha(body)}  receipt.json\n")
 
             store(receipt)
             self.assertEqual(verify(folder, identity, digest, SPEC), receipt)
-            for fields in ({"attempt": "2"}, {"source_sha": "c" * 40}):
-                with self.subTest(identity=fields), self.assertRaises(Rejected):
-                    verify(folder, identity | fields, digest, SPEC)
+            changed_attempt: ReceiptIdentity = {**identity, "attempt": "2"}
+            changed_revision: ReceiptIdentity = {**identity, "source_sha": "c" * 40}
+            for changed in (changed_attempt, changed_revision):
+                with self.subTest(identity=changed), self.assertRaises(Rejected):
+                    verify(folder, changed, digest, SPEC)
             tainted = receipt | {
                 "instructions": instructions
                 | {
-                    "function_self_instructions": {SPEC["required_label"]: 10, "/private/frame": 1},
+                    "function_self_instructions": {SPEC.required_label: 10, "/private/frame": 1},
                 },
             }
             store(tainted)
