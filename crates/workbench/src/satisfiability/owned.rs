@@ -229,6 +229,26 @@ fn check_owned_with_timer(
     mut timer: Timer,
 ) -> Result<(OwnedStructuralAnswer, OwnedCheckEvidence), Diagnostic> {
     let formula = timer.measure(Phase::Compile, || compile(document, scenario, property))?;
+    check_owned_formula(document, formula, work, timer)
+}
+
+pub(crate) fn check_owned_selected(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    selected: &crate::elaborate::Selection,
+    work: u64,
+) -> Result<(OwnedStructuralAnswer, OwnedCheckEvidence), Diagnostic> {
+    let formula = super::compile_selected(document, scenario, property, selected)?;
+    check_owned_formula(document, formula, work, Timer::default())
+}
+
+fn check_owned_formula(
+    document: &Document,
+    formula: StructuralFormula,
+    work: u64,
+    timer: Timer,
+) -> Result<(OwnedStructuralAnswer, OwnedCheckEvidence), Diagnostic> {
     let mut evidence = OwnedCheckEvidence {
         retain_instance: true,
         timer,

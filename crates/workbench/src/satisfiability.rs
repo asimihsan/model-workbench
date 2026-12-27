@@ -19,6 +19,8 @@ pub use {
 #[cfg(feature = "owned-structural-solver")]
 mod owned;
 #[cfg(feature = "owned-structural-solver")]
+pub(crate) use owned::check_owned_selected;
+#[cfg(feature = "owned-structural-solver")]
 pub use owned::{
     CheckedStructuralProof, OwnedCheckEvidence, OwnedLearningMode, OwnedStructuralAnswer,
     StructuralPhaseWork, check_owned, solve_owned, solve_owned_with_mode,

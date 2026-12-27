@@ -18,6 +18,7 @@ mod queries;
 mod report;
 #[doc(hidden)]
 pub mod satisfiability;
+mod solver_check;
 mod strict_json;
 mod trace;
 
@@ -101,6 +102,12 @@ pub use options::{
 pub use report::{
     Atom, Binding, CheckReport, Instance, Lasso, ObservedCheck, Outcome, ReplayReport,
     STUTTER_ACTION, Scope, SelectionInfo, State, Stats, Step, TriggerCoverage, Value, Witness,
+};
+#[cfg(feature = "owned-structural-solver")]
+pub use solver_check::OwnedCheckReport;
+pub use solver_check::{
+    SolverCheckReport, SolverEngine, SolverEvidence, SolverMode, SolverSelection,
+    SolverSelectionReason, check_with_solver,
 };
 pub use syntax::SOURCE_BYTE_LIMIT;
 pub use trace::{

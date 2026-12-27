@@ -2,7 +2,7 @@ use std::{ffi::OsString, path::PathBuf};
 
 use model_workbench::{
     ActionLane, CanonicalRows, CheckOptions, Diagnostic, DiagnosticKind, DiagramDetail,
-    ExecutionMode, GenerationMode,
+    ExecutionMode, GenerationMode, SolverMode,
 };
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver exhaustive|owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
@@ -31,12 +31,6 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        --diagram-detail explained|full  full dumps every variable at every step\n\
      Single-alternative behavior contrasts also accept --mermaid PATH, --diagram-style, --lane and --caption\n\
      e.g. --mermaid lock.mmd --lane acquire=Client:Lock";
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum Solver {
-    Exhaustive,
-    Owned,
-}
 
 pub(crate) enum Command {
     Help,
@@ -172,8 +166,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             }
             Some("--solver") if command == "check" && solver.is_none() => {
                 solver = Some(match text(&mut args, "--solver")?.as_str() {
-                    "exhaustive" => Solver::Exhaustive,
-                    "owned" => Solver::Owned,
+                    "exhaustive" => SolverMode::Exhaustive,
+                    "owned" => SolverMode::Owned,
                     _ => return Err(input("--solver requires exhaustive or owned")),
                 });
             }
@@ -281,13 +275,13 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             _ => return Err(input(format!("unexpected or repeated argument {:?}", flag))),
         }
     }
-    if proof_out.is_some() && solver != Some(Solver::Owned) {
+    if proof_out.is_some() && solver != Some(SolverMode::Owned) {
         return Err(input("--proof-out requires --solver owned"));
     }
     if proof_work_limit.is_some() && proof_out.is_none() {
         return Err(input("--proof-work-limit requires --proof-out"));
     }
-    if solver == Some(Solver::Owned) {
+    if solver == Some(SolverMode::Owned) {
         if all
             || progress
             || trace.is_some()
