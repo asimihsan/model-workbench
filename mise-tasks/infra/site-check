@@ -6,7 +6,10 @@ unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
 project_root=${MISE_PROJECT_ROOT:?}
 check_dir=$(mktemp -d)
 trap 'rm -r -- "$check_dir"' EXIT
-cp "$project_root"/infra/site/{main.ts,package.json,package-lock.json,tsconfig.json,viewer-request.js,viewer-request.test.mjs,eslint.config.mjs,.terraform.lock.hcl} "$check_dir/"
+source_dir="$project_root/infra/site"
+git -C "$source_dir" ls-files --cached --others --exclude-standard -z -- . |
+  tar -C "$source_dir" --null -T - -cf - |
+  tar -C "$check_dir" -xf -
 cd "$check_dir"
 
 run_node() {

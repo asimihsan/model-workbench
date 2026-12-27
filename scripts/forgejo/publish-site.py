@@ -98,6 +98,8 @@ def publish(root, revision, configuration):
         environment.pop(name, None)
     environment["AWS_ACCESS_KEY_ID"] = configuration["access_key_id"]
     environment["AWS_SECRET_ACCESS_KEY"] = configuration["secret_access_key"]
+    store = ("--kvs-arn", configuration["release_store_arn"])
+    current = json.loads(aws(environment, "cloudfront-keyvaluestore", "describe-key-value-store", *store).stdout)
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(lambda pair: upload(environment, root, revision, *pair), files.items()))
 
@@ -108,8 +110,6 @@ def publish(root, revision, configuration):
             if response.status != 200 or response.headers.get_content_type() != "text/html":
                 raise RuntimeError(f"Unexpected response from {url}")
 
-    store = ("--kvs-arn", configuration["release_store_arn"])
-    current = json.loads(aws(environment, "cloudfront-keyvaluestore", "describe-key-value-store", *store).stdout)
     if not still_main(revision):
         print(f"Skipping promotion of superseded main revision {revision}")
         return

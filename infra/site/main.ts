@@ -13,7 +13,7 @@ import { Route53Record } from "@cdktn/provider-aws/lib/route53-record";
 import { DataAwsRoute53Zone } from "@cdktn/provider-aws/lib/data-aws-route53-zone";
 import { IamUser } from "@cdktn/provider-aws/lib/iam-user";
 import { IamUserPolicy } from "@cdktn/provider-aws/lib/iam-user-policy";
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 
 const domain = "modelworkbench.dev";
 const www = `www.${domain}`;
@@ -26,7 +26,10 @@ if (dnsSetting !== "true" && dnsSetting !== "false") {
   throw new Error("Set MODELWORKBENCH_PUBLIC_DNS explicitly to true or false");
 }
 const publicDns = dnsSetting === "true";
-const app = new App();
+const app = new App({
+  outdir: ".build/terraform",
+  context: { targetVersions: { opentofu: ">=1.10.0 <2" } },
+});
 const stack = new TerraformStack(app, "site");
 new S3Backend(stack, {
   bucket: `modelworkbench-state-${account}`,
@@ -148,4 +151,5 @@ new S3BucketPolicy(stack, "origin_policy", {
 });
 new TerraformOutput(stack, "distribution_domain", { value: distribution.domainName });
 new TerraformOutput(stack, "release_store_arn", { value: store.arn });
-writeFileSync("cdk.tf.json", JSON.stringify(stack.toTerraform(), null, 2) + "\n");
+app.synth();
+copyFileSync(".build/terraform/stacks/site/cdk.tf.json", "cdk.tf.json");

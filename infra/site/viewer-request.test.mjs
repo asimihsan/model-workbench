@@ -5,10 +5,11 @@ import { URL } from "node:url";
 import { runInNewContext } from "node:vm";
 
 const revision = "a".repeat(40);
+let activeRevision = revision;
 const code = readFileSync(new URL("./viewer-request.js", import.meta.url), "utf8");
 const handler = runInNewContext(
   code.replace('import cf from "cloudfront";', "") + "\nhandler;",
-  { cf: { kvs: () => ({ get: async () => revision }) } },
+  { cf: { kvs: () => ({ get: async () => activeRevision }) } },
 );
 
 test("directory indexes and extensionless license route to the same release", async () => {
@@ -33,8 +34,22 @@ test("www canonicalizes to the apex and preserves repeated query values", async 
   const response = await handler({ request: {
     uri: "/docs/",
     headers: { host: { value: "www.modelworkbench.dev" } },
-    querystring: { q: { multiValue: [{ value: "a b" }, { value: "c" }] } },
+    querystring: { q: { multiValue: [{ value: "a%20b" }, { value: "%2F+c" }] } },
   } });
   assert.equal(response.statusCode, 308);
-  assert.equal(response.headers.location.value, "https://modelworkbench.dev/docs/?q=a%20b&q=c");
+  assert.equal(response.headers.location.value, "https://modelworkbench.dev/docs/?q=a%20b&q=%2F+c");
+});
+
+test("workbench assets stay pinned after the current release changes", async () => {
+  const response = await handler({ request: { uri: "/workbench/" } });
+  assert.equal(response.statusCode, 307);
+  const url = response.headers.location.value;
+  assert.equal(url, "/releases/" + revision + "/workbench/");
+  activeRevision = "b".repeat(40);
+  try {
+    const asset = await handler({ request: { uri: url + "engine.wasm" } });
+    assert.equal(asset.uri, "/releases/" + revision + "/workbench/engine.wasm");
+  } finally {
+    activeRevision = revision;
+  }
 });
