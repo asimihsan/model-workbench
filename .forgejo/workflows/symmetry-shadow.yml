@@ -43,19 +43,8 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
-          test "$(uname -m)" = aarch64
-          mise exec -- cargo test --locked --offline --release -p model-workbench --test two_phase_commit -- --nocapture
-          binary=$(mise exec -- cargo test --locked --offline --release -p model-workbench --test two_phase_commit --no-run --message-format=json |
-            jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "two_phase_commit" and .profile.test and .executable != null) | .executable] | if length == 1 then .[0] else error("ambiguous test binary") end')
-          binary=$(realpath "$binary")
-          digest=$(sha256sum "$binary" | cut -d ' ' -f1)
-          printf 'WORKBENCH_W18_SHADOW_BUILD sha=%s run=%s attempt=%s binary_sha256=%s\n' \
-            "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$digest"
-          out=$(mktemp -d "$RUNNER_TEMP/workbench-w18-shadow.XXXXXXXX")
-          /usr/bin/python3 -I scripts/forgejo/workbench-orbit-shadow.py "$binary" "$out"
-          (cd "$out" && sha256sum -- ./* > SHA256SUMS)
-          test "$(du -sk "$out" | cut -f1)" -le 65536
-          git diff --exit-code HEAD -- Cargo.lock
+          out=$(mktemp -d "$RUNNER_TEMP/workbench-w18-shadow.XXXXXXXX")/evidence
+          mise run study:orbit-native -- shadow "$out" "$GITHUB_SHA"
           printf 'directory=%s/\n' "$out" >> "$GITHUB_OUTPUT"
       - name: Retain shadow measurements
         uses: actions/upload-artifact@v3

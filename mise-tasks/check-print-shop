@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#MISE description="Run the fairness comparison and replay from the Print Shop guide"
+#MISE alias=["check:print-shop"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+test ! -e print-shop-settings.model
+test ! -e print-shop-traces
+script=$(mktemp "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/workbench-print-shop.XXXXXXXX")
+trap 'rm -f -- "$script"' EXIT
+python -I -B scripts/forgejo/print-shop-commands.py > "$script"
+bash -e "$script"
+sha256sum print-shop-settings.model
+test "$(find print-shop-traces -maxdepth 1 -name '*.trace.json' | wc -l)" -eq 12
+git diff --exit-code HEAD -- Cargo.lock

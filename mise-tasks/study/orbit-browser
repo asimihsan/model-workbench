@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#MISE description="Compare labeled and reduced safety checks in Chromium and WebKit"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+revision=$(git rev-parse HEAD)
+if [[ "${GITHUB_SHA:-$revision}" != "$revision" ]]; then
+  echo 'The workflow revision must match the checkout HEAD.' >&2
+  exit 2
+fi
+export GITHUB_SHA="$revision"
+output=${1:-target/study-evidence/orbit-browser}
+dist=$(mktemp -d)
+trap 'rm -rf -- "$dist"' EXIT
+cargo build --locked --offline --release --target wasm32-unknown-unknown \
+  -p model-workbench-wasm --features safety-orbit-study
+wasm-bindgen --target web --out-name orbit_engine --out-dir "$dist" \
+  "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/model_workbench_wasm.wasm"
+mkdir -p -- "$(dirname -- "$output")"
+mkdir -- "$output"
+node scripts/check-safety-orbit-study.mjs "$dist" > "$output/browser.json"
+sha256sum "$output/browser.json"
+git diff --exit-code HEAD -- Cargo.lock

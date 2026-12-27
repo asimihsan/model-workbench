@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#MISE description="Run the three native CI profiles with the supplied run identity"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+export GITHUB_SHA="${GITHUB_SHA:-$(git rev-parse HEAD)}"
+export P05_PREPARATION_STATUS="${P05_PREPARATION_STATUS:-success}"
+: "${WORKBENCH_CI_REPOSITORY_ID:?Pass the verified repository ID}"
+: "${GITHUB_RUN_ID:?Pass the workflow run ID}"
+: "${GITHUB_RUN_ATTEMPT:?Pass the workflow run attempt}"
+status=0
+for profile in rollback visited-state fairness-comparison; do
+  # Each workload has its own receipt even after a prior profile failed.
+  bash profile-ci/run.sh "$profile" || status=$?
+done
+if (( status != 0 )); then exit "$status"; fi
+mise run profile:fairness-phases

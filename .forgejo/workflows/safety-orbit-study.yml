@@ -51,25 +51,8 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
-          test "$(uname -m)" = aarch64
-          mise exec -- cargo clippy --locked --offline -p model-workbench-core -p model-workbench \
-            --all-targets --features safety-orbit-study -- -D warnings
-          mise exec -- cargo test --locked --offline --release -p model-workbench-core \
-            --features safety-orbit-study search::safety_orbits::tests:: -- --nocapture
-          mise exec -- cargo test --locked --offline --release -p model-workbench \
-            --features safety-orbit-study --test two_phase_commit -- --nocapture
-          binary=$(mise exec -- cargo test --locked --offline --release -p model-workbench \
-            --features safety-orbit-study --test two_phase_commit --no-run --message-format=json |
-            jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "two_phase_commit" and .profile.test and .executable != null) | .executable] | if length == 1 then .[0] else error("ambiguous test binary") end')
-          binary=$(realpath "$binary")
-          digest=$(sha256sum "$binary" | cut -d ' ' -f1)
-          printf 'WORKBENCH_W18_QUOTIENT_BUILD sha=%s run=%s attempt=%s binary_sha256=%s\n' \
-            "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$digest"
-          out=$(mktemp -d "$RUNNER_TEMP/workbench-w18-native.XXXXXXXX")
-          /usr/bin/python3 -I scripts/forgejo/workbench-orbit-shadow.py "$binary" "$out" --quotient
-          (cd "$out" && sha256sum -- ./* > SHA256SUMS)
-          test "$(du -sk "$out" | cut -f1)" -le 65536
-          git diff --exit-code HEAD -- Cargo.lock
+          out=$(mktemp -d "$RUNNER_TEMP/workbench-w18-native.XXXXXXXX")/evidence
+          mise run study:orbit-native -- quotient "$out" "$GITHUB_SHA"
           printf 'directory=%s/\n' "$out" >> "$GITHUB_OUTPUT"
       - name: Retain native measurements
         if: matrix.lane == 'native'
@@ -89,16 +72,8 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
-          mise exec -- cargo test --locked --offline --release -p model-workbench \
-            --features safety-orbit-study --test lease_cancellation -- --nocapture
-          binary=$(mise exec -- cargo test --locked --offline --release -p model-workbench \
-            --features safety-orbit-study --test lease_cancellation --no-run --message-format=json |
-            jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "lease_cancellation" and .profile.test and .executable != null) | .executable] | if length == 1 then .[0] else error("ambiguous test binary") end')
-          out=$(mktemp -d "$RUNNER_TEMP/workbench-lease-native.XXXXXXXX")
-          /usr/bin/python3 -I scripts/forgejo/workbench-orbit-shadow.py "$(realpath "$binary")" "$out" --lease
-          (cd "$out" && sha256sum -- ./* > SHA256SUMS)
-          test "$(du -sk "$out" | cut -f1)" -le 65536
-          git diff --exit-code HEAD -- Cargo.lock
+          out=$(mktemp -d "$RUNNER_TEMP/workbench-lease-native.XXXXXXXX")/evidence
+          mise run study:orbit-native -- lease "$out" "$GITHUB_SHA"
           printf 'directory=%s/\n' "$out" >> "$GITHUB_OUTPUT"
       - name: Retain lease cancellation measurements
         if: matrix.lane == 'native'
@@ -108,15 +83,29 @@ jobs:
           path: ${{ steps.lease.outputs.directory }}
           if-no-files-found: error
           retention-days: 14
-      - name: Prepare actual browser runtime
-        if: matrix.lane == 'browser'
+      - name: Validate the labeled shadow oracles
+        if: matrix.lane == 'native' && github.ref == 'refs/heads/validation/roadmap/canonical-mise-specialized'
+        id: shadow
+        env:
+          CARGO_NET_OFFLINE: "true"
+          CARGO_PROFILE_RELEASE_DEBUG: "1"
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
-          mise install --locked node bun github:wasm-bindgen/wasm-bindgen
-          mise exec -- rustup target add --toolchain 1.101.0 wasm32-unknown-unknown
-          mise run web:setup
-          (cd crates/web/bridge && mise exec -- bunx playwright install chromium webkit)
+          out=$(mktemp -d "$RUNNER_TEMP/workbench-w18-shadow.XXXXXXXX")/evidence
+          mise run study:orbit-native -- shadow "$out" "$GITHUB_SHA"
+          printf 'directory=%s/\n' "$out" >> "$GITHUB_OUTPUT"
+      - name: Retain shadow measurements
+        if: matrix.lane == 'native' && steps.shadow.outcome == 'success'
+        uses: actions/upload-artifact@v3
+        with:
+          name: workbench-w18-shadow-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.shadow.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Prepare actual browser runtime
+        if: matrix.lane == 'browser'
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run setup:browser
       - name: Compare labeled and reduced checks in Chromium and WebKit
         id: browser
         if: matrix.lane == 'browser'
@@ -125,15 +114,8 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
-          dist=$(mktemp -d "$RUNNER_TEMP/workbench-w18-wasm.XXXXXXXX")
-          out=$(mktemp -d "$RUNNER_TEMP/workbench-w18-browser.XXXXXXXX")
-          mise exec -- cargo build --locked --offline --release --target wasm32-unknown-unknown \
-            -p model-workbench-wasm --features safety-orbit-study
-          mise exec -- wasm-bindgen --target web --out-name orbit_engine --out-dir "$dist" \
-            "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/model_workbench_wasm.wasm"
-          mise exec -- node scripts/check-safety-orbit-study.mjs "$dist" > "$out/browser.json"
-          sha256sum "$out/browser.json"
-          git diff --exit-code HEAD -- Cargo.lock
+          out=$(mktemp -d "$RUNNER_TEMP/workbench-w18-browser.XXXXXXXX")/evidence
+          mise run study:orbit-browser -- "$out"
           printf 'directory=%s/\n' "$out" >> "$GITHUB_OUTPUT"
       - name: Retain browser measurements
         if: matrix.lane == 'browser'

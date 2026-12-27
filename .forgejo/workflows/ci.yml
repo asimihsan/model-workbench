@@ -64,16 +64,9 @@ jobs:
         env:
           CARGO_GIT_READ_TOKEN: ${{ secrets.CARGO_GIT_READ_TOKEN }}
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise exec -- bash scripts/forgejo/fetch-dependencies.sh
-      - name: Install browser and documentation tools
+      - name: Install browser tooling
         if: matrix.lane == 'checks'
-        run: |
-          set -euo pipefail
-          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
-          mise install --locked node uv bun github:wasm-bindgen/wasm-bindgen
-          mise exec -- rustup target add --toolchain 1.101.0 wasm32-unknown-unknown
-          mise run web:setup
-          cd crates/web/bridge
-          mise exec -- bunx playwright install chromium webkit
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run setup:browser
       - name: Check Rust and reference examples
         if: matrix.lane == 'checks'
         env:
@@ -97,18 +90,7 @@ jobs:
         if: matrix.lane == 'checks'
         env:
           CARGO_NET_OFFLINE: "true"
-        run: |
-          set -euo pipefail
-          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
-          diagram_dir=$(mktemp -d)
-          mise exec -- cargo run --locked --offline --quiet -p model-workbench-cli -- \
-            contrast examples/rollback/rollback.model --mode behavior --property ConvergedWhenQuiescent \
-            --baseline reorderable --alternative fifo --mermaid "$diagram_dir/rollback.mmd"
-          echo "BEGIN ROLLBACK CONTRAST MERMAID"
-          cat "$diagram_dir/rollback.mmd"
-          echo "END ROLLBACK CONTRAST MERMAID"
-          rm "$diagram_dir/rollback.mmd"
-          rmdir "$diagram_dir"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:rollback-diagram
       - name: Verify Durable Inbox and SQLite conformance
         if: matrix.lane == 'checks'
         env:
@@ -200,7 +182,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Measure public admission and behavioral work
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/worked-examples-and-authorization'
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/worked-examples-and-authorization' ||
+          github.ref == 'refs/heads/validation/roadmap/canonical-mise-specialized')
         id: role_measurement
         env:
           CARGO_NET_OFFLINE: "true"
@@ -238,7 +223,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Compare owned and ordinary Flexible Paxos search
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/s6f-flexible-paxos'
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/s6f-flexible-paxos' ||
+          github.ref == 'refs/heads/validation/roadmap/canonical-mise-specialized')
         id: flexible_paxos
         env:
           CARGO_NET_OFFLINE: "true"
@@ -261,7 +249,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Profile Flexible Paxos owned solver phases
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/s6f-flexible-paxos-phases'
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/s6f-flexible-paxos-phases' ||
+          github.ref == 'refs/heads/validation/roadmap/canonical-mise-specialized')
         id: paxos_phases
         env:
           CARGO_NET_OFFLINE: "true"
@@ -284,7 +275,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Compare SAT-order quorum batches with labeled pages
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/s7b-projected-owned-enumeration'
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/s7b-projected-owned-enumeration' ||
+          github.ref == 'refs/heads/validation/roadmap/canonical-mise-specialized')
         id: owned_enum
         env:
           CARGO_NET_OFFLINE: "true"
@@ -307,31 +301,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Run the printed Print Shop commands
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/w20-print-shop'
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/w20-print-shop' ||
+          github.ref == 'refs/heads/validation/roadmap/canonical-mise-specialized')
         env:
           CARGO_NET_OFFLINE: "true"
-        run: |
-          set -euo pipefail
-          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
-          test ! -e print-shop-settings.model
-          test ! -e print-shop-traces
-          script=$(mktemp "$RUNNER_TEMP/workbench-print-shop.XXXXXXXX")
-          /usr/bin/python3 -I - > "$script" <<'PY'
-          from pathlib import Path
-          import re
-
-          guide = Path("site/docs/models/print-shop.md").read_text()
-          section = guide.split("## Which fairness assumptions suffice?", 1)[1]
-          blocks = re.findall(r"^```sh\n(.*?)^```$", section, re.M | re.S)
-          if len(blocks) != 3:
-              raise SystemExit("expected build, comparison and replay blocks")
-          print("\n".join(blocks))
-          PY
-          mise exec -- bash -e "$script"
-          rm -- "$script"
-          sha256sum print-shop-settings.model
-          test "$(find print-shop-traces -maxdepth 1 -name '*.trace.json' | wc -l)" -eq 12
-          git diff --exit-code HEAD -- Cargo.lock
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:print-shop
       - name: Measure the Rollback check and replay
         if: always() && matrix.lane == 'profile' && steps.checkout.outcome == 'success'
         id: profile
@@ -432,18 +408,7 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
-          export CARGO_TARGET_DIR="$PWD/target/fairness-phases"
-          export CARGO_NET_OFFLINE=true
-          source_sha=$(git rev-parse HEAD)
-          test "$source_sha" = "$GITHUB_SHA"
-          mise exec -- cargo build --locked --offline --release -p model-workbench \
-            --features instrumentation --example profile_fairness_comparison
-          binary="$CARGO_TARGET_DIR/release/examples/profile_fairness_comparison"
-          binary_sha=$(sha256sum "$binary" | cut -d ' ' -f1)
-          printf 'P05_FAIRNESS_PHASE_BUILD_IDENTITY repo=%s run=%s attempt=%s source=%s workflow=%s binary_sha256=%s\n' \
-            "$WORKBENCH_CI_REPOSITORY_ID" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$source_sha" "$GITHUB_SHA" "$binary_sha"
-          timeout 90s "$binary" --phases
-          git diff --exit-code HEAD -- Cargo.lock
+          mise run profile:fairness-phases
 
 
   publish-site:

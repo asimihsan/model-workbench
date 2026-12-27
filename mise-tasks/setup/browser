@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Install the locked browser toolchain and Playwright runtimes"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+mise install --locked node bun github:wasm-bindgen/wasm-bindgen
+mise exec -- rustup target add wasm32-unknown-unknown
+mise run web:setup
+cd crates/web/bridge
+mise exec -- bunx playwright install chromium webkit

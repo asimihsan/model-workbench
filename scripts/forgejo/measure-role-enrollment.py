@@ -188,7 +188,11 @@ def main() -> None:
     }
     if any(run.values()) and (
         any(not value for value in run.values())
-        or run["GITHUB_REF"] != "refs/heads/validation/roadmap/worked-examples-and-authorization"
+        or run["GITHUB_REF"]
+        not in {
+            "refs/heads/validation/roadmap/worked-examples-and-authorization",
+            "refs/heads/validation/roadmap/canonical-mise-specialized",
+        }
         or os.environ.get("GITHUB_SHA") != args.revision
     ):
         raise ValueError("Unexpected Forgejo attempt identity")

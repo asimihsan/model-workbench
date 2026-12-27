@@ -63,7 +63,7 @@ in a mask whose warm-up, poster, map, and inspection bits have weights
 1, 2, 4, and 8. The CLI compares the coordinates component by component.
 
 ```sh
-target/release/model-workbench fairness print-shop-settings.model \
+"${CARGO_TARGET_DIR:-target}/release/model-workbench" fairness print-shop-settings.model \
   --property AllOrdersPrinted --trace-dir print-shop-traces \
   --setting SensitivityGround0=0,0,0,0 \
   --setting SensitivityGround1=1,0,0,0 \
@@ -95,9 +95,9 @@ Each trace records its original scenario and is bound to the
 generated source. Supply that source to replay.
 
 ```sh
-target/release/model-workbench replay print-shop-settings.model \
+"${CARGO_TARGET_DIR:-target}/release/model-workbench" replay print-shop-settings.model \
   print-shop-traces/09-SensitivityGround8.trace.json
-target/release/model-workbench replay print-shop-settings.model \
+"${CARGO_TARGET_DIR:-target}/release/model-workbench" replay print-shop-settings.model \
   print-shop-traces/02-SensitivityGround1.trace.json
 ```
 

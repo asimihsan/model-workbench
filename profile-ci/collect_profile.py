@@ -473,7 +473,8 @@ def main() -> int:
             )
         except Rejected as error:
             receipt.update(status="failed", failure=str(error))
-        except OSError, ValueError, subprocess.SubprocessError:
+        # Failure receipts can run on the runner Python before Mise is available.
+        except (OSError, ValueError, subprocess.SubprocessError):  # fmt: skip
             receipt.update(status="failed", failure="profiling-io")
     body = (
         json.dumps(receipt, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n"

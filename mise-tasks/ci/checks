@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#MISE description="Run the ordinary Forgejo checks in their evidence-producing order"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+export CARGO_NET_OFFLINE=true
+revision=$(git rev-parse HEAD)
+baseline=${1:-$revision}
+mkdir -p target
+evidence=$(mktemp -d "$PWD/target/ci-checks.XXXXXXXX")
+printf 'Check evidence: %s\n' "$evidence"
+mise run check:python
+mise run check:prose -- --baseline-ref "$baseline"
+mise run check:examples
+mise run solver:test
+mise run solver:differential
+mise run check:rollback-diagram
+mise run conformance:inbox -- "$revision" "$evidence/inbox"
+mise run check:wasm
+mise run check:docs
+mise run check:browser -- 148
+git diff --exit-code HEAD -- Cargo.lock
+mise run conformance:recovery -- "$revision" "$evidence/replay-identity-case"
+WORKBENCH_ORACLE_USE_PREBUILT=1 mise run oracle:tlc -- \
+  "$revision" "$evidence/two-phase-tlc" "$evidence/write-skew"
+mise run oracle:apalache -- "$evidence/write-skew"
+mise run solver:proofs -- "$revision" "$evidence/structural-proofs"

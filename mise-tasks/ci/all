@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Run the ordinary checks and the native CI profile suite"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+status=0
+mise run ci:checks -- "$@" || status=$?
+mise run ci:profile || status=$?
+exit "$status"

@@ -2,6 +2,10 @@
 
 Use the pinned Mise and Rust toolchains. Record the source revision and tool versions with performance profiles.
 
+Run the Mise task named in the failing Forgejo step from the checkout.
+Install pinned tools explicitly. After installing the locked Rust toolchain,
+`mise run setup:browser` prepares the browser tools and test runtimes.
+
 Run focused tests first, then the applicable repository gates:
 
 ```sh
@@ -17,6 +21,12 @@ mise run site:check
 mise run site:build
 mise run web:test
 ```
+
+Run `mise run ci:checks` for the ordinary checks in CI order. It requires
+the browser and oracle tools and saves its evidence in a fresh directory.
+Use `mise run ci:profile` on a prepared profiling runner with the repository
+ID, run ID, and attempt from the workflow environment. `mise run ci:all`
+runs both suites. The guarded benchmark and study tasks run separately.
 
 Native builds inherit the workstation or runner compiler cache. The isolated Verus gate owns its separate proof-toolchain environment. Do not disable Kache as a blanket workaround without diagnosing the actual failure.
 

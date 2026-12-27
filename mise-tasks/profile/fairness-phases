@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#MISE description="Measure phases of the bounded fairness comparison"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}/fairness-phases"
+export CARGO_NET_OFFLINE=true
+source_sha=$(git rev-parse HEAD)
+test "$source_sha" = "${GITHUB_SHA:?Pass the workflow source revision in GITHUB_SHA}"
+repo=${WORKBENCH_CI_REPOSITORY_ID:?Pass the repository ID used in the workflow}
+run=${GITHUB_RUN_ID:?Pass the workflow run ID}
+attempt=${GITHUB_RUN_ATTEMPT:?Pass the workflow run attempt}
+cargo build --locked --offline --release -p model-workbench \
+  --features instrumentation --example profile_fairness_comparison
+binary="$CARGO_TARGET_DIR/release/examples/profile_fairness_comparison"
+binary_sha=$(sha256sum "$binary" | cut -d ' ' -f1)
+printf 'P05_FAIRNESS_PHASE_BUILD_IDENTITY repo=%s run=%s attempt=%s source=%s workflow=%s binary_sha256=%s\n' \
+  "$repo" "$run" "$attempt" "$source_sha" "$GITHUB_SHA" "$binary_sha"
+timeout 90s "$binary" --phases
+git diff --exit-code HEAD -- Cargo.lock

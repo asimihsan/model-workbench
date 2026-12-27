@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+#MISE description="Qualify and profile a native symmetry, orbit, or lease study"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+export CARGO_NET_OFFLINE=true
+export CARGO_PROFILE_RELEASE_DEBUG="${CARGO_PROFILE_RELEASE_DEBUG:-1}"
+mode=${1:?Select quotient, lease, or shadow}
+output=${2:-target/study-evidence/$mode}
+head=$(git rev-parse HEAD)
+revision=${3:-$head}
+if [[ "$revision" != "$head" || "${GITHUB_SHA:-$revision}" != "$revision" ]]; then
+  echo 'The requested revision must match the checkout HEAD.' >&2
+  exit 2
+fi
+export GITHUB_SHA="$revision"
+: "${GITHUB_RUN_ID:?Pass the workflow run ID for the measurement receipt}"
+: "${GITHUB_RUN_ATTEMPT:?Pass the workflow run attempt for the measurement receipt}"
+features=(--features safety-orbit-study)
+arguments=()
+marker=
+test_name=two_phase_commit
+case "$mode" in
+  quotient)
+    test "$(uname -m)" = aarch64
+    export PROPTEST_RNG_SEED="${PROPTEST_RNG_SEED:-901811}"
+    cargo clippy --locked --offline -p model-workbench-core -p model-workbench \
+      --all-targets "${features[@]}" -- -D warnings
+    cargo test --locked --offline --release -p model-workbench-core \
+      "${features[@]}" search::safety_orbits::tests:: -- --nocapture
+    arguments=(--quotient)
+    marker=WORKBENCH_W18_QUOTIENT_BUILD
+    ;;
+  lease)
+    export PROPTEST_RNG_SEED="${PROPTEST_RNG_SEED:-901811}"
+    test_name=lease_cancellation
+    arguments=(--lease)
+    ;;
+  shadow)
+    test "$(uname -m)" = aarch64
+    features=()
+    marker=WORKBENCH_W18_SHADOW_BUILD
+    ;;
+  *)
+    echo 'Select quotient, lease, or shadow.' >&2
+    exit 2
+    ;;
+esac
+base=(test --locked --offline --release -p model-workbench "${features[@]}" --test "$test_name")
+cargo "${base[@]}" -- --nocapture
+binary=$(cargo "${base[@]}" --no-run --message-format=json |
+  jq -ers --arg target "$test_name" '
+    [.[] | select(.reason == "compiler-artifact" and .target.name == $target and .profile.test
+        and .executable != null) | .executable] |
+    if length == 1 then .[0] else error("ambiguous test binary") end')
+binary=$(realpath "$binary")
+if [[ -n "$marker" ]]; then
+  digest=$(sha256sum "$binary" | cut -d ' ' -f1)
+  printf '%s sha=%s run=%s attempt=%s binary_sha256=%s\n' \
+    "$marker" "$revision" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$digest"
+fi
+mkdir -p -- "$(dirname -- "$output")"
+mkdir -- "$output"
+/usr/bin/python3 -I scripts/forgejo/workbench-orbit-shadow.py "$binary" "$output" "${arguments[@]}"
+(cd "$output" && sha256sum -- ./* > SHA256SUMS)
+test "$(du -sk "$output" | cut -f1)" -le 65536
+git diff --exit-code HEAD -- Cargo.lock

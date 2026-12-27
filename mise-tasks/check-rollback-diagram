@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#MISE description="Render the Rollback behavioral contrast used in CI"
+#MISE alias=["check:rollback-diagram"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+diagram_dir=$(mktemp -d)
+trap 'rm -rf -- "$diagram_dir"' EXIT
+cargo run --locked --offline --quiet -p model-workbench-cli -- \
+  contrast examples/rollback/rollback.model --mode behavior --property ConvergedWhenQuiescent \
+  --baseline reorderable --alternative fifo --mermaid "$diagram_dir/rollback.mmd"
+echo "BEGIN ROLLBACK CONTRAST MERMAID"
+cat "$diagram_dir/rollback.mmd"
+echo "END ROLLBACK CONTRAST MERMAID"

@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -34,6 +35,79 @@ HEAP = {
 
 
 class ProfileTest(unittest.TestCase):
+    def test_failed_profile_launch_retains_one_exact_receipt(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=root, text=True
+        ).strip()
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            mise = directory / "mise"
+            mise.write_text(
+                "#!/usr/bin/env bash\n"
+                'if [[ "$STUB_LAUNCH" == yes ]]; then\n'
+                "  shift 3\n"
+                "  P05_PREPARATION_STATUS=failure exec bash "
+                '"$MISE_PROJECT_ROOT/mise-tasks/profile/ci-capture" "$@"\n'
+                "fi\n"
+                "exit 23\n",
+                encoding="utf-8",
+            )
+            mise.chmod(0o700)
+            for profile, preparation, launch, expected in (
+                ("rollback", "failure", "no", 1),
+                ("visited-state", "success", "no", 23),
+                ("fairness-comparison", "success", "yes", 1),
+            ):
+                with self.subTest(profile=profile):
+                    output = directory / "outputs"
+                    output.write_text("", encoding="ascii")
+                    evidence = directory / profile
+                    run = subprocess.run(
+                        ["bash", "profile-ci/run.sh", profile],
+                        cwd=root,
+                        env=os.environ
+                        | {
+                            "CI": "true",
+                            "PATH": f"{directory}:/usr/bin:/bin",
+                            "MISE_PROJECT_ROOT": str(root),
+                            "GITHUB_SHA": revision,
+                            "GITHUB_OUTPUT": str(output),
+                            "GITHUB_RUN_ID": "888",
+                            "GITHUB_RUN_ATTEMPT": "2",
+                            "WORKBENCH_CI_REPOSITORY_ID": SPEC.repository_id,
+                            "WORKBENCH_PROFILE_OUTPUT_ROOT": str(evidence),
+                            "P05_PREPARATION_STATUS": preparation,
+                            "STUB_LAUNCH": launch,
+                        },
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=15,
+                    )
+                    self.assertEqual(run.returncode, expected, run.stderr)
+                    (receipt,) = evidence.rglob("receipt.json")
+                    self.assertEqual(
+                        output.read_text(encoding="utf-8"), f"receipt_path={receipt.parent}/\n"
+                    )
+                    body = receipt.read_bytes()
+                    self.assertEqual(
+                        receipt.with_name("SHA256SUMS").read_text(encoding="ascii"),
+                        f"{sha(body)}  receipt.json\n",
+                    )
+                    value = json.loads(body)
+                    self.assertEqual(value["failure"], "profile-preparation")
+                    self.assertEqual(
+                        value["identity"],
+                        {
+                            "repository_id": SPEC.repository_id,
+                            "source_sha": revision,
+                            "workflow_sha": revision,
+                            "run_id": "888",
+                            "attempt": "2",
+                        },
+                    )
+
     def test_named_workload_specs_remain_distinct(self) -> None:
         visited = load_spec("visited-state")
         self.assertEqual(visited.binary_name, "profile_visited_states")
