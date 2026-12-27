@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#MISE description="Lint, test, synthesize, and validate the CDK Terrain site"
+set -euo pipefail
+unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+
+project_root=${MISE_PROJECT_ROOT:?}
+check_dir=$(mktemp -d)
+trap 'rm -r -- "$check_dir"' EXIT
+cp "$project_root"/infra/site/{main.ts,package.json,package-lock.json,tsconfig.json,viewer-request.js,viewer-request.test.mjs,eslint.config.mjs,.terraform.lock.hcl} "$check_dir/"
+cd "$check_dir"
+
+run_node() {
+  mise x node@26.15.1 -- "$@"
+}
+run_tofu() {
+  mise x opentofu@1.13.9 -- tofu "$@"
+}
+
+run_node npm ci --ignore-scripts
+run_node npm run check
+run_node npm test
+MODELWORKBENCH_PUBLIC_DNS=false run_node npm run synth
+run_tofu init -backend=false -lockfile=readonly
+run_tofu validate
+MODELWORKBENCH_PUBLIC_DNS=true run_node npm run synth
+run_tofu validate
