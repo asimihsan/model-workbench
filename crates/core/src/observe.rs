@@ -26,6 +26,8 @@ pub enum Phase {
     #[cfg(feature = "instrumentation")]
     TemporalGraph,
     #[cfg(feature = "instrumentation")]
+    TemporalContinuation,
+    #[cfg(feature = "instrumentation")]
     TemporalSuffix,
     #[cfg(feature = "instrumentation")]
     TemporalScc,

@@ -264,6 +264,8 @@ impl Branch<'_> {
             through,
             selected,
         } = *self;
+        #[cfg(feature = "instrumentation")]
+        let _phase = crate::observe::span(crate::observe::Phase::TemporalContinuation);
         let meter = run.meter;
         let source = prefix.last().map_or(&original.initial, destination);
         let Some(seed) = matching_branch(bound, run, graph, source, selected)? else {
