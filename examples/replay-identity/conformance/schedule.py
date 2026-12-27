@@ -1,10 +1,25 @@
 """Qualify the crash, stale acknowledgment, and delivery schedules with native replay."""
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from replay_records import (
+        JsonObject,
+        ModelReceipt,
+        Oracle,
+        RawBindings,
+        Schedule,
+        ScheduleReceipt,
+        ScheduleStep,
+        StateValue,
+    )
 
 MODEL = Path(__file__).resolve().parent.parent / "replay_identity.model"
 WORK_LIMIT = "200000"
@@ -19,7 +34,7 @@ STATE_SORTS = {
     "earlyStale": "bool",
     "lastAck": "Ack",
 }
-INITIAL = {
+INITIAL: dict[str, StateValue] = {
     "generation": "Original",
     "cursor": "First",
     "reset": "Unrequested",
@@ -30,7 +45,7 @@ INITIAL = {
     "earlyStale": False,
     "lastAck": "None",
 }
-PREFIX = (
+PREFIX: Oracle = (
     ("sendOriginalSecond", {"sent": "Second", "oldAckPending": True}),
     ("requestReset", {"reset": "Requested"}),
     (
@@ -42,38 +57,38 @@ PREFIX = (
     ("reconnect", {"process": "Connected"}),
     ("replayFirst", {"sent": "First"}),
 )
-STALE = {"earlyStale": True, "oldAckPending": False}
-BOUND = (
+STALE: dict[str, StateValue] = {"earlyStale": True, "oldAckPending": False}
+BOUND: Oracle = (
     *PREFIX,
     ("receiveOriginalAck", {**STALE, "lastAck": "Rejected"}),
     ("confirmFirst", {"cursor": "First", "lastAck": "AcceptedFresh"}),
     ("replaySecond", {"sent": "Second"}),
     ("confirmSecond", {"cursor": "Second"}),
 )
-UNBOUND = (
+UNBOUND: Oracle = (
     *PREFIX,
     ("receiveOriginalAck", {**STALE, "lastAck": "AcceptedStale", "cursor": "Second"}),
 )
 
 
-def digest(data):
+def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def native(cli, *arguments):
+def native(cli: Path, *arguments: str | Path) -> bytes:
     result = subprocess.run([cli, *arguments], capture_output=True, check=False, timeout=60)
     if result.returncode:
         raise ValueError(f"Native {arguments[0]} failed ({result.returncode}): {result.stderr!r}")
     return result.stdout
 
 
-def typed(name, sort, value):
+def typed(name: str, sort: str, value: StateValue) -> JsonObject:
     if sort == "bool":
         return {"name": name, "value": {"kind": "bool", "value": value}}
     return {"name": name, "value": {"kind": "atom", "value": {"sort": sort, "name": value}}}
 
 
-def verify_state(bindings, expected, position):
+def verify_state(bindings: RawBindings, expected: dict[str, StateValue], position: int) -> None:
     fields = {binding["name"]: binding for binding in bindings}
     if len(bindings) != len(fields) or fields != {
         name: typed(name, sort, expected[name]) for name, sort in STATE_SORTS.items()
@@ -87,13 +102,13 @@ def verify_state(bindings, expected, position):
         raise ValueError(f"Unexpected Boolean value at state {position}")
 
 
-def project(witness, oracle):
+def project(witness: JsonObject, oracle: Oracle) -> Schedule:
     expected = INITIAL.copy()
     verify_state(witness["initial"], expected, 0)
     steps = witness["steps"]
     if len(steps) != len(oracle):
         raise ValueError("Unexpected schedule length")
-    checkpoints = []
+    checkpoints: list[ScheduleStep] = []
     for position, (step, (action, changed)) in enumerate(zip(steps, oracle, strict=True), 1):
         if step["action"] != action or step["arguments"] != []:
             raise ValueError(f"Unexpected call at step {position}")
@@ -103,7 +118,16 @@ def project(witness, oracle):
     return {"initial": witness["initial"], "steps": checkpoints}
 
 
-def check(cli, source, revision, scenario, prop, verdict, policy, trace=None):
+def check(
+    cli: Path,
+    source: Path,
+    revision: str,
+    scenario: str,
+    prop: str,
+    verdict: str,
+    policy: str,
+    trace: Path | None = None,
+) -> JsonObject:
     arguments = [
         "check",
         source,
@@ -138,7 +162,17 @@ def check(cli, source, revision, scenario, prop, verdict, policy, trace=None):
     return report
 
 
-def replay_schedule(cli, source, revision, scenario, prop, verdict, policy, oracle, trace):
+def replay_schedule(
+    cli: Path,
+    source: Path,
+    revision: str,
+    scenario: str,
+    prop: str,
+    verdict: str,
+    policy: str,
+    oracle: Oracle,
+    trace: Path,
+) -> ScheduleReceipt:
     report = check(cli, source, revision, scenario, prop, verdict, policy, trace)
     raw = trace.read_bytes()
     trace_record = report["evidence"]["trace"]
@@ -176,7 +210,7 @@ def replay_schedule(cli, source, revision, scenario, prop, verdict, policy, orac
     }
 
 
-def qualify(cli, revision, output):
+def qualify(cli: Path, revision: str, output: Path) -> ModelReceipt:
     output.mkdir()
     source = output / MODEL.name
     source.write_bytes(MODEL.read_bytes())
@@ -209,7 +243,7 @@ def qualify(cli, revision, output):
             output / "unbound.trace.json",
         ),
     ]
-    report = {
+    report: ModelReceipt = {
         "schema": "model-workbench/replay-identity-case/v1",
         "engine": safety["engine"],
         "source_sha256": safety["source_sha256"],
@@ -220,7 +254,7 @@ def qualify(cli, revision, output):
     return report
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workbench", required=True, type=Path)
     parser.add_argument("--revision", required=True)

@@ -11,18 +11,19 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from replay_conformance import Control, execute, observed_storage, verify_handoff
+from replay_records import Execution, ModelReceipt, Oracle
 from schedule import BOUND, MODEL, UNBOUND, digest, project
 from test_schedule import witness_for
 
 
 @unittest.skipUnless(os.name == "posix", "requires SIGKILL")
 class SqliteRecoveryTest(unittest.TestCase):
-    def run_schedule(self, variant, oracle):
+    def run_schedule(self, variant: str, oracle: Oracle) -> Execution:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "delivery.sqlite"
             return execute(path, variant, project(witness_for(oracle), oracle))
 
-    def test_reset_survives_and_old_confirmation_diverges(self):
+    def test_reset_survives_and_old_confirmation_diverges(self) -> None:
         bound = self.run_schedule("bound", BOUND)
         unbound = self.run_schedule("unbound", UNBOUND)
         for result in (bound, unbound):
@@ -44,13 +45,13 @@ class SqliteRecoveryTest(unittest.TestCase):
         self.assertEqual(unbound["history"][8]["observed"]["sent"], "First")
         self.assertEqual(bound["history"][11]["observed"]["sent"], "Second")
 
-    def test_the_fault_does_not_pass_the_repaired_schedule(self):
+    def test_the_fault_does_not_pass_the_repaired_schedule(self) -> None:
         result = self.run_schedule("unbound", BOUND)
         self.assertFalse(result["matched"])
         self.assertEqual(result["history"][-1]["position"], 8)
         self.assertEqual(result["history"][-1]["observed"]["lastAck"], "AcceptedStale")
 
-    def test_invalid_durable_numbers_cannot_alias_valid_positions(self):
+    def test_invalid_durable_numbers_cannot_alias_valid_positions(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "delivery.sqlite"
             with closing(sqlite3.connect(path, isolation_level=None)) as database:
@@ -67,7 +68,7 @@ class SqliteRecoveryTest(unittest.TestCase):
                         ):
                             observed_storage(path)
 
-    def test_transport_generation_must_have_integer_type(self):
+    def test_transport_generation_must_have_integer_type(self) -> None:
         control = object.__new__(Control)
         worker = Mock()
         worker.call.return_value = ("event", False, 2)
@@ -75,11 +76,24 @@ class SqliteRecoveryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Wrong delivery"):
             control.send(0, 2)
 
-    def test_substituted_handoff_files_are_rejected(self):
+    def test_substituted_handoff_files_are_rejected(self) -> None:
         source, trace = b"model", b"trace"
-        case = {
+        case: ModelReceipt = {
+            "schema": "model-workbench/replay-identity-case/v1",
+            "engine": {},
             "source_sha256": digest(source),
-            "cases": [{"trace_file": "witness.json", "trace": {"sha256": digest(trace)}}],
+            "bound_safety": {},
+            "cases": [
+                {
+                    "scenario": "Bound",
+                    "property": "DeliveredAfterStale",
+                    "verdict": "found",
+                    "trace_file": "witness.json",
+                    "trace": {"sha256": digest(trace)},
+                    "replay_work": "1",
+                    "schedule": {"initial": [], "steps": []},
+                }
+            ],
         }
         encoded = (json.dumps(case, indent=2) + "\n").encode()
         files = {"case.json": encoded, MODEL.name: source, "witness.json": trace}

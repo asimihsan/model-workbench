@@ -2,6 +2,7 @@
 
 import multiprocessing
 import signal
+from pathlib import Path
 
 from replay_receiver import serve
 
@@ -9,7 +10,7 @@ from replay_receiver import serve
 class Worker:
     """Own one spawned process and its synchronous command channel."""
 
-    def __init__(self, path, variant, deadline=5):
+    def __init__(self, path: Path, variant: str, deadline: float = 5) -> None:
         context = multiprocessing.get_context("spawn")
         self.channel, remote = context.Pipe()
         self.process = context.Process(target=serve, args=(path, variant, remote))
@@ -27,18 +28,18 @@ class Worker:
             self.close()
             raise
 
-    def receive(self):
+    def receive(self) -> object:
         if not self.channel.poll(self.deadline):
             raise TimeoutError("SQLite receiver did not reach its barrier")
         return self.channel.recv()
 
-    def call(self, *message):
+    def call(self, *message: str | int) -> object:
         if not self.process.is_alive() or self.channel.poll(0):
             raise ValueError("SQLite receiver is not waiting for a command")
         self.channel.send(message)
         return self.receive()
 
-    def crash(self):
+    def crash(self) -> None:
         if not self.process.is_alive() or self.channel.poll(0):
             raise ValueError("SQLite receiver is not parked at the crash boundary")
         self.process.kill()
@@ -47,7 +48,7 @@ class Worker:
             raise ValueError("The operating system did not confirm SIGKILL")
         self.exitcode = self.process.exitcode
 
-    def close(self):
+    def close(self) -> None:
         try:
             if self.process.is_alive():
                 self.process.kill()
@@ -59,7 +60,7 @@ class Worker:
             if not self.process.is_alive():
                 self.process.close()
 
-    def stop(self):
+    def stop(self) -> None:
         if self.exitcode is not None:
             return
         if self.call("stop") != ("stopped",):

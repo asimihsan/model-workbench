@@ -3,9 +3,11 @@
 import os
 import sqlite3
 from contextlib import closing
+from multiprocessing.connection import Connection
+from pathlib import Path
 
 
-def serve(path, variant, channel):
+def serve(path: Path, variant: str, channel: Connection) -> None:
     if variant not in {"bound", "unbound"}:
         raise ValueError("Unknown acknowledgment policy")
     with closing(channel), closing(sqlite3.connect(path, timeout=2)) as database:

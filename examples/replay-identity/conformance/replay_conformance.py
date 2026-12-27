@@ -7,7 +7,21 @@ import sqlite3
 import tempfile
 from contextlib import closing
 from pathlib import Path
+from typing import Literal, cast
 
+from replay_records import (
+    Acknowledgment,
+    Comparison,
+    Event,
+    Execution,
+    ModelReceipt,
+    Observation,
+    ObservedState,
+    RawBindings,
+    Schedule,
+    StateValue,
+    StoredState,
+)
 from schedule import MODEL, digest, qualify
 from worker import Worker
 
@@ -15,7 +29,7 @@ POSITIONS = ("Empty", "First", "Second")
 GENERATIONS = ("Original", "Renewed")
 
 
-def observed_storage(path):
+def observed_storage(path: Path) -> StoredState:
     uri = f"{path.resolve().as_uri()}?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None, timeout=2)) as reader:
         rows = reader.execute(
@@ -37,7 +51,7 @@ def observed_storage(path):
     return {"generation": GENERATIONS[generation], "cursor": POSITIONS[cursor], "reset": reset}
 
 
-def decoded(bindings):
+def decoded(bindings: RawBindings) -> dict[str, StateValue]:
     return {
         binding["name"]: (
             binding["value"]["value"]["name"]
@@ -51,18 +65,18 @@ def decoded(bindings):
 class Control:
     """Observe transport events separately from the durable read-only connection."""
 
-    def __init__(self, path, variant):
+    def __init__(self, path: Path, variant: str) -> None:
         self.path = path
         self.variant = variant
         self._worker: Worker | None = Worker(path, variant)
         self.process = "Connected"
-        self.pending = None
-        self.current = None
+        self.pending: Event | None = None
+        self.current: Event | None = None
         self.sent = "First"
         self.recovered = False
         self.early_stale = False
         self.last_ack = "None"
-        self.acknowledgment = None
+        self.acknowledgment: Acknowledgment | None = None
 
     @property
     def worker(self) -> Worker:
@@ -70,12 +84,13 @@ class Control:
             raise ValueError("No worker is available for the transport operation")
         return self._worker
 
-    def close(self):
+    def close(self) -> None:
         if self._worker is not None:
             self._worker.close()
 
-    def observed(self):
-        return observed_storage(self.path) | {
+    def observed(self) -> ObservedState:
+        return {
+            **observed_storage(self.path),
             "process": self.process,
             "sent": self.sent,
             "oldAckPending": self.pending is not None,
@@ -84,23 +99,24 @@ class Control:
             "lastAck": self.last_ack,
         }
 
-    def command(self, expected, *arguments):
+    def command(self, expected: tuple[str, ...], *arguments: str) -> None:
         reply = self.worker.call(*arguments)
         if reply != expected:
             raise ValueError(f"Unexpected reply to {arguments[0]}: {reply!r}")
 
-    def send(self, generation, position):
+    def send(self, generation: int, position: int) -> Event:
         reply = self.worker.call("next")
         if (
-            reply != ("event", generation, position)
+            not isinstance(reply, tuple)
+            or reply != ("event", generation, position)
             or type(reply[1]) is not int
             or type(reply[2]) is not int
         ):
             raise ValueError(f"Wrong delivery: {reply!r}")
         self.sent = POSITIONS[reply[2]]
-        return reply[1:]
+        return cast("Event", reply[1:])
 
-    def acknowledge(self, message):
+    def acknowledge(self, message: Event | None) -> bool:
         if message is None:
             raise ValueError("No observed event to acknowledge")
         reply = self.worker.call("confirm", *message)
@@ -109,11 +125,11 @@ class Control:
         self.acknowledgment = {
             "generation": GENERATIONS[message[0]],
             "position": POSITIONS[message[1]],
-            "disposition": reply[1],
+            "disposition": cast('tuple[str, Literal["accepted", "rejected"]]', reply)[1],
         }
-        return reply[1] == "accepted"
+        return reply == ("ack", "accepted")
 
-    def step(self, action):
+    def step(self, action: str) -> None:
         self.acknowledgment = None
         match action:
             case "sendOriginalSecond":
@@ -158,11 +174,11 @@ class Control:
                 raise ValueError(f"Unknown model action: {action}")
 
 
-def execute(path, variant, schedule):
+def execute(path: Path, variant: str, schedule: Schedule) -> Execution:
     control = Control(path, variant)
-    history = []
+    history: list[Observation] = []
 
-    def observe(action, expected, position):
+    def observe(action: str | None, expected: dict[str, StateValue], position: int) -> bool:
         observed = control.observed()
         history.append(
             {
@@ -191,7 +207,7 @@ def execute(path, variant, schedule):
         control.close()
 
 
-def verify_handoff(case, output):
+def verify_handoff(case: ModelReceipt, output: Path) -> str:
     expected_case = (json.dumps(case, indent=2) + "\n").encode()
     if (output / "case.json").read_bytes() != expected_case:
         raise ValueError("Model case changed during the implementation run")
@@ -203,7 +219,7 @@ def verify_handoff(case, output):
     return digest(expected_case)
 
 
-def compare(cli, revision, output):
+def compare(cli: Path, revision: str, output: Path) -> Comparison:
     if os.name != "posix":
         raise ValueError("This conformance case requires POSIX process death")
     case = qualify(cli, revision, output)
@@ -221,7 +237,7 @@ def compare(cli, revision, output):
         ),
         None,
     )
-    receipt = {
+    receipt: Comparison = {
         "schema": "model-workbench/replay-identity-sqlite/v1",
         "revision": revision,
         "source_sha256": case["source_sha256"],
@@ -255,7 +271,7 @@ def compare(cli, revision, output):
     return receipt
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workbench", required=True, type=Path)
     parser.add_argument("--revision", required=True)
