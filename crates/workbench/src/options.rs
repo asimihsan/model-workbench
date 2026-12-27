@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Automatic unique-candidate plans or the original valuation enumerator.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ExecutionMode {
     #[default]
@@ -12,6 +13,7 @@ pub enum ExecutionMode {
 
 /// Describes actual certified fast paths, independently of structural coverage.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct ExecutionInfo {
     pub mode: ExecutionMode,
     pub direct_initialization: bool,
@@ -55,6 +57,7 @@ pub struct CheckOptions {
     pub execution: ExecutionMode,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum GenerationEngine {
     #[default]
@@ -63,6 +66,7 @@ pub enum GenerationEngine {
     Pinned,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Coverage {
     #[default]

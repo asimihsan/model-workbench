@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+#MISE description="Generate the legacy check-result JSON Schema at a new path"
+set -euo pipefail
+if [[ $# -ne 1 || -z $1 ]]; then
+  echo "Usage: mise run schemas:generate -- OUTPUT.json" >&2
+  exit 2
+fi
+export MODEL_WORKBENCH_SCHEMA_OUT
+case $1 in
+  /*) MODEL_WORKBENCH_SCHEMA_OUT=$1 ;;
+  *) MODEL_WORKBENCH_SCHEMA_OUT="$PWD/$1" ;;
+esac
+if [[ -e "$MODEL_WORKBENCH_SCHEMA_OUT" || -L "$MODEL_WORKBENCH_SCHEMA_OUT" ]]; then
+  echo "Schema output already exists: $MODEL_WORKBENCH_SCHEMA_OUT" >&2
+  exit 2
+fi
+cd "${MISE_PROJECT_ROOT:?}"
+cargo test --locked -p model-workbench-cli --bin model-workbench \
+  result_json::check_result::schema::write_legacy_result_schema -- --ignored --exact
+test -s "$MODEL_WORKBENCH_SCHEMA_OUT"

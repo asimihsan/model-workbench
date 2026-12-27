@@ -17,6 +17,11 @@ serde_json = "1"
 sha2.workspace = true
 tempfile = "3"
 
+[dev-dependencies]
+jsonschema = { version = "=0.68.0", default-features = false }
+model-workbench = { path = "../workbench", features = ["report-schema"] }
+schemars.workspace = true
+
 [[bin]]
 name = "model-workbench"
 path = "src/main.rs"

@@ -18,7 +18,51 @@ impl Serialize for WorkUnits {
     }
 }
 
+#[cfg(test)]
+impl schemars::JsonSchema for WorkUnits {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "WorkUnits".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "string",
+            "pattern": unsigned_work_pattern(),
+            "description": "A canonical unsigned 64-bit integer encoded as a decimal string."
+        })
+    }
+}
+
+#[cfg(test)]
+fn unsigned_work_pattern() -> String {
+    use std::fmt::Write as _;
+
+    let maximum = u64::MAX.to_string();
+    // Shorter canonical numbers fit. A number of the same width fits if
+    // it equals the maximum or its first differing digit is smaller.
+    let mut pattern = format!("^(0|[1-9][0-9]{{0,{}}}|{maximum}", maximum.len() - 2);
+    for (index, digit) in maximum.bytes().enumerate() {
+        let minimum = if index == 0 { b'1' } else { b'0' };
+        if digit > minimum {
+            write!(
+                pattern,
+                "|{}[{}-{}][0-9]{{{}}}",
+                &maximum[..index],
+                char::from(minimum),
+                char::from(digit - 1),
+                maximum.len() - index - 1,
+            )
+            .expect("write to an in-memory pattern");
+        }
+    }
+    // The lookahead requires the true end even in engines where $ can
+    // also match before a final line break.
+    pattern.push_str(r")(?![\s\S])");
+    pattern
+}
+
 #[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 enum Verdict {
     Holds,
@@ -45,6 +89,7 @@ impl From<Outcome> for Verdict {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Selection<'a> {
     model: &'a str,
     scenario: &'a str,
@@ -54,6 +99,7 @@ struct Selection<'a> {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Statistics {
     work: WorkUnits,
     structural_work: WorkUnits,
@@ -65,6 +111,7 @@ struct Statistics {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Progress {
     InvariantCutoff {
@@ -78,6 +125,7 @@ enum Progress {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct ActiveProgress {
     initial_states_complete: bool,
     discovered: WorkUnits,
@@ -89,12 +137,14 @@ struct ActiveProgress {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct PartialSource {
     ordinal: WorkUnits,
     depth: WorkUnits,
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct Layer {
     depth: WorkUnits,
     states: WorkUnits,
@@ -140,6 +190,7 @@ impl From<&CutoffProgress> for Progress {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
 struct CheckResult<'a> {
     selection: Selection<'a>,
     verdict: Verdict,
@@ -153,6 +204,9 @@ struct CheckResult<'a> {
     stats: Statistics,
     progress: Option<Progress>,
 }
+
+#[cfg(test)]
+mod schema;
 
 pub(crate) fn report_json<'a>(
     report: &'a CheckReport,

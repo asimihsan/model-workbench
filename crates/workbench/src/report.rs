@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::elaborate::Selection;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(
     tag = "kind",
     content = "value",
@@ -63,6 +64,7 @@ impl std::fmt::Display for Value {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Atom {
     pub sort: String,
@@ -70,6 +72,7 @@ pub struct Atom {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Binding {
     pub name: String,
@@ -81,6 +84,7 @@ pub type Scope = BTreeMap<String, Vec<String>>;
 
 /// A complete constant assignment in a resolved scope.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Instance {
     pub scope: Scope,
