@@ -129,12 +129,15 @@ jobs:
             mise exec -- bunx playwright test --config playwright.config.mjs
           )
           git diff --exit-code HEAD -- Cargo.lock
+      - name: Package the browser-tested site
+        if: matrix.lane == 'checks'
+        run: mise run site:package
       - name: Store the browser-tested site
         if: matrix.lane == 'checks'
         uses: actions/upload-artifact@v3
         with:
           name: modelworkbench-site
-          path: target/site/
+          path: target/site-artifact.tar.gz
           if-no-files-found: error
       - name: Verify recovery schedules and SQLite conformance
         if: matrix.lane == 'checks'
@@ -412,7 +415,7 @@ jobs:
           name: modelworkbench-site
           path: published-site
       - name: Verify downloaded artifact
-        run: python3 scripts/forgejo/publish-site.py published-site --verify
+        run: python3 scripts/forgejo/publish-site.py published-site/site-artifact.tar.gz --verify
       - name: Install pinned Mise
         if: github.ref == 'refs/heads/main'
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN bash scripts/forgejo/install-mise.sh
@@ -421,4 +424,4 @@ jobs:
         env:
           FORGEJO_TOKEN: ${{ github.token }}
           MODELWORKBENCH_SITE_PUBLISHER: ${{ secrets.MODELWORKBENCH_SITE_PUBLISHER }}
-        run: mise run site:publish -- published-site
+        run: mise run site:publish -- published-site/site-artifact.tar.gz

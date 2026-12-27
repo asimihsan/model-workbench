@@ -10,6 +10,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
 import urllib.request
 
 
@@ -117,12 +119,15 @@ def publish(root, revision, configuration):
 
 
 if __name__ == "__main__":
-    root = Path(sys.argv[1])
+    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--verify"]):
+        sys.exit("usage: publish-site.py ARCHIVE [--verify]")
     revision = os.environ["GITHUB_SHA"]
-    if sys.argv[2:] == ["--verify"]:
-        verify_artifact(root, revision)
-    elif len(sys.argv) == 2:
-        config = json.loads(os.environ.pop("MODELWORKBENCH_SITE_PUBLISHER"))
-        publish(root, revision, config)
-    else:
-        sys.exit("usage: publish-site.py ARTIFACT [--verify]")
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        with tarfile.open(sys.argv[1], "r:gz") as archive:
+            archive.extractall(root, filter="data")
+        if sys.argv[2:]:
+            verify_artifact(root, revision)
+        else:
+            config = json.loads(os.environ.pop("MODELWORKBENCH_SITE_PUBLISHER"))
+            publish(root, revision, config)

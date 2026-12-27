@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Archive the verified site for transfer through Forgejo"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+tar -C target/site -czf target/site-artifact.tar.gz .
