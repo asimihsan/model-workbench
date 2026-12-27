@@ -11,6 +11,7 @@ from importlib import import_module
 from pathlib import Path
 
 from access_table_controls import controls as check_access_tables
+from symbolic_map_controls import controls as check_symbolic_maps
 
 z3 = import_module("z3")
 
@@ -108,7 +109,7 @@ def check_model(probe, path, admissible, matching, *, universal=False, exact_cou
         result, witness = solve_dimacs(exported.stdout, len(instances) if exact_counts else None)
         if result != ("sat" if instances else "unsat"):
             raise ValueError(
-                f"Z3 disagreed with routing and access-table controls in {path.name}, {mode}: {result}"
+                f"Z3 disagreed with structural controls in {path.name}, {mode}: {result}"
             )
         if mode == "target" and witness is not None:
             verified = invoke(probe, path, "verify", json.dumps(witness))
@@ -146,7 +147,7 @@ def check_model(probe, path, admissible, matching, *, universal=False, exact_cou
             or (result["assignment"] is None) != (not matching)
         ):
             raise ValueError(
-                f"Owned check disagreed with routing and access-table controls in {path.name}: {result}"
+                f"Owned check disagreed with structural controls in {path.name}: {result}"
             )
         assignment = result["assignment"]
         if matching and invoke(probe, path, "verify", json.dumps(assignment)).returncode:
@@ -207,7 +208,7 @@ def run_alloy(directory, name, definitions, expected):
     }
     if verdicts != expected:
         raise ValueError(
-            f"Alloy disagreed with routing and access-table controls: {verdicts} != {expected}"
+            f"Alloy disagreed with structural controls: {verdicts} != {expected}"
         )
 
 
@@ -321,6 +322,12 @@ def main(probe, alloy=False):
         if alloy:
             check_alloy(directory, expected)
         check_join(probe, directory, alloy=alloy)
+        check_symbolic_maps(
+            directory,
+            probe,
+            check_model=check_model,
+            run_alloy=run_alloy if alloy else None,
+        )
         check_access_tables(
             directory,
             probe,
@@ -328,7 +335,7 @@ def main(probe, alloy=False):
             run_alloy=run_alloy if alloy else None,
         )
     tools = f"Z3 {Z3_VERSION}" + (f", Alloy {ALLOY_VERSION}," if alloy else "")
-    print(f"{tools} and the owned solver agreed with routing and access-table controls")
+    print(f"{tools} and the owned solver agreed with structural controls")
 
 
 if __name__ == "__main__":
