@@ -49,7 +49,7 @@ pub(super) fn receive(text: &str) {
             runtime.fail("Unknown Worker response kind.");
             return;
         }
-        let response: serde_json::Value = match message
+        let mut response: serde_json::Value = match message
             .response
             .as_deref()
             .and_then(|v| serde_json::from_str(v).ok())
@@ -61,6 +61,21 @@ pub(super) fn receive(text: &str) {
             }
         };
         let operation = pending.operation.clone();
+        let mut check_outcome = None;
+        if operation == "check" && response["ok"] != false {
+            if response["ok"] == true {
+                check_outcome = crate::results::CheckOutcome::read(&response["report"]);
+            }
+            if check_outcome.is_none() {
+                response = serde_json::json!({
+                    "ok": false,
+                    "error": {
+                        "kind": "unsupported_response",
+                        "message": "This browser cannot interpret the engine response as verification evidence."
+                    }
+                });
+            }
+        }
         runtime.watchdog.take();
         runtime.pending.take();
         if continuation::is_operation(&operation) {
@@ -128,6 +143,8 @@ pub(super) fn receive(text: &str) {
                 state.busy = false;
                 state.status = if operation == "contrast" {
                     contrast_status(&response, false)
+                } else if matches!(check_outcome, Some(crate::results::CheckOutcome::Cutoff)) {
+                    "Work limit reached. The check is incomplete.".into()
                 } else if response["ok"] == true {
                     "Complete. Results apply to the current inputs.".into()
                 } else {

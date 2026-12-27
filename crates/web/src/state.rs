@@ -270,25 +270,19 @@ impl AppState {
     }
 
     pub fn has_evidence(&self, field: &str) -> bool {
-        !self.stale()
-            && self
-                .response
-                .as_ref()
-                .and_then(|r| r.get("report"))
-                .and_then(|r| r.get(field))
-                .is_some_and(Value::is_string)
+        self.evidence_text(field).is_some()
     }
 
     pub fn evidence(&self, field: &str) -> Option<String> {
-        if self.stale() {
+        self.evidence_text(field).map(str::to_owned)
+    }
+
+    fn evidence_text(&self, field: &str) -> Option<&str> {
+        let response = self.response.as_ref()?;
+        if self.stale() || response["ok"] != true {
             return None;
         }
-        self.response
-            .as_ref()?
-            .get("report")?
-            .get(field)?
-            .as_str()
-            .map(str::to_owned)
+        response.get("report")?.get(field)?.as_str()
     }
 }
 
@@ -380,9 +374,10 @@ mod tests {
     #[test]
     fn snapshot_changes_cover_every_run_input_and_evidence_becomes_stale() {
         let mut state = ready();
-        state.response = Some(json!({"report":{"trace":"evidence"}}).into());
+        state.response = Some(json!({"ok":true,"report":{"trace":"evidence"}}).into());
         state.response_revision = Some(0);
         assert!(!state.stale());
+        assert_eq!(state.evidence("trace").as_deref(), Some("evidence"));
         state.inputs.work_limit = "18446744073709551615".into();
         state.invalidate();
         assert!(state.stale());
@@ -412,6 +407,24 @@ mod tests {
                 }
             }
             assert_ne!(next, snapshot);
+        }
+    }
+
+    #[test]
+    fn unsuccessful_responses_cannot_expose_evidence() {
+        let mut state = ready();
+        state.response_revision = Some(0);
+        let report = json!({"trace":"trace","instance_artifact":"configuration"});
+        for response in [
+            json!({"report":report}),
+            json!({"ok":false,"report":report}),
+        ] {
+            state.response = Some(response.into());
+            assert!(!state.stale());
+            for field in ["trace", "instance_artifact"] {
+                assert!(!state.has_evidence(field));
+                assert!(state.evidence(field).is_none());
+            }
         }
     }
 

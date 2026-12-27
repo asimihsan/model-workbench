@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { registerContinuationCases } from "./browser-continuation-cases.mjs";
 import { registerContrastCases } from "./browser-contrast-cases.mjs";
+import { registerResultCases } from "./browser-result-cases.mjs";
 import {browserBenchmarkIdentity} from "./browser_benchmark_identity.mjs";
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
 const { test, expect } = require("@playwright/test");
@@ -51,6 +52,7 @@ async function startHeavy(page) {
 
 registerContrastCases({test, expect, ready, example, openSource, source});
 registerContinuationCases({test, expect, ready, example, openSource, source, run});
+registerResultCases({test, expect, ready, example, run});
 
 test("all catalog defaults execute the real browser engine", async ({page}) => {
   const errors=[];

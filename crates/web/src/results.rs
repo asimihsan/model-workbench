@@ -1,4 +1,7 @@
 //! Semantic results remain separate from browser transport status.
+mod outcome;
+pub(crate) use outcome::CheckOutcome;
+
 use crate::{
     continuation::Continuations,
     contrast::ContrastResults,
@@ -41,17 +44,26 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
         }
         let report=Report(response.clone());
         let replay=report["kind"]=="replay";
-        let verdict=if replay{"valid_replay"}else{report["outcome"].as_str().unwrap_or("unknown")}.to_owned();
-        let readable=match verdict.as_str(){"holds"=>"Holds in this finite scope","violation"=>"Violation found","found"=>"Reachable state found","unreachable"=>"State is unreachable","instance_found"=>"Configuration found","instance_not_found"=>"No matching configuration","cutoff"=>"Cutoff — exploration incomplete","valid_replay"=>"Replay validated",_=>"Check complete"};
+        let outcome=CheckOutcome::read(&report);
+        let (verdict, readable) = if replay {
+            ("valid_replay".to_owned(), "Replay validated")
+        } else if let (Some(outcome), Some(verdict)) = (outcome, report["outcome"].as_str()) {
+            (verdict.to_owned(), outcome.label())
+        } else {
+            return view! { <div class="result-body">
+                <h2>"Unrecognized verification result"</h2>
+                <p>"This browser cannot interpret the result as verification evidence."</p>
+            </div> }.into_any();
+        };
         let interpretation = if replay {
             "Replay validates the saved configuration, initial state and named steps against this source, including the recorded witness obligation. It does not exhaust every execution, establish unbounded correctness, or validate a deployed system.".to_owned()
         } else if stale {
             "This result belongs to earlier inputs. The guide now describes your current selection; run it again before drawing a conclusion from the displayed evidence.".to_owned()
-        } else if let Some(guide) = selected_guide(&current) {
-            match verdict.as_str() {
-                "cutoff" => guide.outcomes.cutoff,
-                "violation" | "found" | "instance_found" => guide.outcomes.found,
-                _ => guide.outcomes.exhausted,
+        } else if let (Some(guide), Some(outcome)) = (selected_guide(&current), outcome) {
+            match outcome {
+                CheckOutcome::Cutoff => guide.outcomes.cutoff,
+                CheckOutcome::Violation | CheckOutcome::Found | CheckOutcome::InstanceFound => guide.outcomes.found,
+                CheckOutcome::Holds | CheckOutcome::Unreachable | CheckOutcome::InstanceNotFound => guide.outcomes.exhausted,
             }
         } else {
             "Interpret this result against the selected finite scope, model facts and scheduling assumptions. A witness establishes a bounded example; an incomplete search cannot settle the question.".to_owned()
@@ -65,14 +77,22 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
             <p id="verdict" class=format!("verdict {verdict}") data-outcome=verdict>{readable}</p>
             <p id="evidence-interpretation" class="evidence-interpretation">{interpretation}</p>
             {(!replay).then(||view!{<p class="coverage">{format!("Generation: {} · Coverage: {}",report["engine"].as_str().unwrap_or("?"),report["coverage"].as_str().unwrap_or("?"))}</p>})}
-            <dl class="stats"><dt>"Work"</dt><dd id="stat-work">{if replay{report["work"].as_str().unwrap_or("0").to_owned()}else{stats["work"].as_str().unwrap_or("0").to_owned()}}</dd>
-                {(!replay).then(||view!{<dt>"States"</dt><dd id="stat-states">{stats["states"].as_str().unwrap_or("0").to_owned()}</dd><dt>"Named edges"</dt><dd>{stats["named_edges"].as_str().unwrap_or("0").to_owned()}</dd><dt>"Admissible instances"</dt><dd>{stats["admissible_instances"].as_str().unwrap_or("0").to_owned()}</dd>})}
+            <dl class="stats"><dt>"Work"</dt><dd id="stat-work">{if replay{statistic(&report["work"])}else{statistic(&stats["work"])}}</dd>
+                {(!replay).then(||view!{<dt>"States"</dt><dd id="stat-states">{statistic(&stats["states"])}</dd><dt>"Named edges"</dt><dd>{statistic(&stats["named_edges"])}</dd><dt>"Admissible instances"</dt><dd>{statistic(&stats["admissible_instances"])}</dd>})}
             </dl>
             <details class="scope"><summary>"Finite scope"</summary><dl>{scope.into_iter().map(|(name,atoms)|view!{<dt>{name}</dt><dd>{atoms.as_array().map(|a|a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default()}</dd>}).collect_view()}</dl></details>
             {bindings.is_array().then(||view!{<details class="configuration-inspector" open><summary>"Configuration values"</summary><Bindings values=bindings /></details>})}
             <Witness report=report state=state />
         </div> }.into_any()
     }} }
+}
+
+fn statistic(value: &Value) -> String {
+    value
+        .as_str()
+        .filter(|text| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()))
+        .unwrap_or("Unavailable")
+        .to_owned()
 }
 
 #[component]
