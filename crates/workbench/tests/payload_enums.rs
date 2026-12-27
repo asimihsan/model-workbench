@@ -687,8 +687,11 @@ proptest! {
     #[test]
     fn payload_enums_check_like_their_hand_flattening(shape in shape()) {
         let (sum, flat, rename) = sources(&shape);
+        let sum = prepare(&sum).unwrap();
+        let flat = prepare(&flat).unwrap();
         for property in ["Target", "Avoids"] {
-            let (left, right) = (run(&sum, property), run(&flat, property));
+            let left = check(&sum, "S", property, None).unwrap();
+            let right = check(&flat, "S", property, None).unwrap();
             prop_assert_eq!(left.outcome, right.outcome);
             prop_assert_eq!(left.stats.states, right.stats.states);
             prop_assert_eq!(left.stats.named_edges, right.stats.named_edges);
