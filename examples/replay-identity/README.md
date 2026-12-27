@@ -37,3 +37,23 @@ mise exec -- python -I -B examples/replay-identity/conformance/schedule.py \
 The script checks safety, strictly replays both traces against the saved
 model, and compares each typed checkpoint with independently specified
 values. The output contains the model, both traces, and `case.json`.
+
+## Run the schedules against SQLite
+
+With the same CLI build, run the process-backed receiver into another
+new directory.
+
+```sh
+mise exec -- python -B examples/replay-identity/conformance/run.py \
+  --workbench target/debug/model-workbench --revision "$revision" \
+  --output target/replay-identity-sqlite
+```
+
+The script waits for the reset transaction to commit, sends SIGKILL,
+and opens SQLite from a separate read-only connection. It checks the
+stored cursor and generation before reconnect and in the replacement
+process. The first difference appears when both receivers handle the
+same original acknowledgment. One rejects it and later delivers the
+second event, while the faulty receiver accepts it and thinks it has
+finished. See `sqlite.json` for the process IDs, exit status, and
+state comparisons.

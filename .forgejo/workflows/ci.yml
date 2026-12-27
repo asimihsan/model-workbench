@@ -126,7 +126,7 @@ jobs:
             mise exec -- bunx playwright test --config playwright.config.mjs
           )
           git diff --exit-code HEAD -- Cargo.lock
-      - name: Verify recovery schedules and checkpoints
+      - name: Verify recovery schedules and SQLite conformance
         if: matrix.lane == 'checks'
         env:
           CARGO_NET_OFFLINE: "true"
@@ -135,7 +135,7 @@ jobs:
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo build --locked --offline -p model-workbench-cli
           mise exec -- python -B -m unittest discover -s examples/replay-identity/conformance
-          mise exec -- python -I -B examples/replay-identity/conformance/schedule.py \
+          mise exec -- python -B examples/replay-identity/conformance/run.py \
             --workbench target/debug/model-workbench --revision "$GITHUB_SHA" \
             --output target/replay-identity-case
       - name: Retain verified recovery schedules

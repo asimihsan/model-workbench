@@ -1,0 +1,97 @@
+"""Exercise the receiver controls with real process death and a synthetic handoff."""
+
+import json
+import os
+import signal
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import Mock
+
+from run import Control, execute, observed_storage, verify_handoff
+from schedule import BOUND, MODEL, UNBOUND, digest, project
+from test_schedule import witness_for
+
+
+@unittest.skipUnless(os.name == "posix", "requires SIGKILL")
+class SqliteRecoveryTest(unittest.TestCase):
+    def run_schedule(self, variant, oracle):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "delivery.sqlite"
+            return execute(path, variant, project(witness_for(oracle), oracle))
+
+    def test_reset_survives_and_old_confirmation_diverges(self):
+        bound = self.run_schedule("bound", BOUND)
+        unbound = self.run_schedule("unbound", UNBOUND)
+        for result in (bound, unbound):
+            self.assertTrue(result["matched"])
+            self.assertEqual(result["next_after_case"], ("end",))
+            crash, restart = result["history"][4:6]
+            self.assertEqual(crash["exitcode"], -signal.SIGKILL)
+            self.assertIsNone(restart["exitcode"])
+            self.assertNotEqual(crash["pid"], restart["pid"])
+            for step in (crash, restart):
+                actual = step["observed"]
+                self.assertEqual(actual["reset"], "Accepted")
+                self.assertEqual(actual["cursor"], "Empty")
+                self.assertEqual(actual["generation"], "Renewed")
+
+        self.assertEqual(bound["history"][8]["observed"]["lastAck"], "Rejected")
+        self.assertEqual(unbound["history"][8]["observed"]["lastAck"], "AcceptedStale")
+        self.assertEqual(unbound["history"][8]["observed"]["cursor"], "Second")
+        self.assertEqual(unbound["history"][8]["observed"]["sent"], "First")
+        self.assertEqual(bound["history"][11]["observed"]["sent"], "Second")
+
+    def test_the_fault_does_not_pass_the_repaired_schedule(self):
+        result = self.run_schedule("unbound", BOUND)
+        self.assertFalse(result["matched"])
+        self.assertEqual(result["history"][-1]["position"], 8)
+        self.assertEqual(result["history"][-1]["observed"]["lastAck"], "AcceptedStale")
+
+    def test_invalid_durable_numbers_cannot_alias_valid_positions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "delivery.sqlite"
+            with closing(sqlite3.connect(path, isolation_level=None)) as database:
+                database.execute("CREATE TABLE delivery(singleton, generation, cursor, reset)")
+                for singleton, generation, cursor in [(1, -1, 0), (1, 1, -3), (9, 1, 0)]:
+                    with self.subTest(row=(singleton, generation, cursor)):
+                        database.execute("DELETE FROM delivery")
+                        database.execute(
+                            "INSERT INTO delivery VALUES (?, ?, ?, 'Accepted')",
+                            (singleton, generation, cursor),
+                        )
+                        with self.assertRaisesRegex(
+                            ValueError, "Invalid persistent delivery record"
+                        ):
+                            observed_storage(path)
+
+    def test_transport_generation_must_have_integer_type(self):
+        control = object.__new__(Control)
+        control.worker = Mock()
+        control.worker.call.return_value = ("event", False, 2)
+        with self.assertRaisesRegex(ValueError, "Wrong delivery"):
+            control.send(0, 2)
+
+    def test_substituted_handoff_files_are_rejected(self):
+        source, trace = b"model", b"trace"
+        case = {
+            "source_sha256": digest(source),
+            "cases": [{"trace_file": "witness.json", "trace": {"sha256": digest(trace)}}],
+        }
+        encoded = (json.dumps(case, indent=2) + "\n").encode()
+        files = {"case.json": encoded, MODEL.name: source, "witness.json": trace}
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            for name, contents in files.items():
+                (output / name).write_bytes(contents)
+            self.assertEqual(verify_handoff(case, output), digest(encoded))
+            for name, contents in files.items():
+                with self.subTest(substituted=name):
+                    (output / name).write_bytes(b"substituted")
+                    with self.assertRaisesRegex(
+                        ValueError, "changed during the implementation run"
+                    ):
+                        verify_handoff(case, output)
+                    (output / name).write_bytes(contents)
