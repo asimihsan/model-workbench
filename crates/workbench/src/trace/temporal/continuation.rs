@@ -1,3 +1,10 @@
+mod choices;
+
+pub use choices::{
+    CONTINUATION_CHOICE_LIMIT, ChoiceCompleteness, TemporalBranchPoint, TemporalChoicesReport,
+    continuation_choices,
+};
+
 use std::rc::Rc;
 
 use model_workbench_core as core;
@@ -7,7 +14,7 @@ use super::{
     read_payload, replay_error, replay_input, temporal_steps, validate_lasso_indices,
 };
 use crate::elaborate::{SelectedQuery, Selection, elaborate_with_storage};
-use crate::report::{selection, temporal_witness};
+use crate::report::temporal_witness;
 use crate::{
     DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Instance, ReplayOptions, Step,
     StorageMode,
@@ -23,6 +30,18 @@ pub struct TemporalContinuationRequest<'a> {
     pub through: usize,
     /// Grounded action and its exact destination, or an implicit stutter.
     pub selected: &'a Step,
+}
+
+impl<'a> TemporalContinuationRequest<'a> {
+    fn point(&self) -> TemporalBranchPoint<'a> {
+        TemporalBranchPoint {
+            trace: self.trace,
+            scenario: self.scenario,
+            property: self.property,
+            instance: self.instance,
+            through: self.through,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -48,7 +67,7 @@ pub fn continue_temporal(
     options: &ReplayOptions,
 ) -> Result<TemporalContinuationReport, Diagnostic> {
     continuation_report(options.work_limit, |meter| {
-        let payload = read_request(document, request)?;
+        let payload = read_request(document, &request.point())?;
         let selected = elaborate_with_storage(
             document.tree.root(),
             request.scenario,
@@ -107,7 +126,7 @@ impl<'a> TemporalContinuationSession<'a> {
             ));
         }
         continuation_report(work_limit, |meter| {
-            let payload = read_request(self.document, request)?;
+            let payload = read_request(self.document, &request.point())?;
             continue_with_meter(
                 &self.selected,
                 payload,
@@ -121,7 +140,7 @@ impl<'a> TemporalContinuationSession<'a> {
 
 fn read_request(
     document: &Document,
-    request: &TemporalContinuationRequest<'_>,
+    request: &TemporalBranchPoint<'_>,
 ) -> Result<TemporalTrace, Diagnostic> {
     let payload = read_payload(document, request.trace)?;
     if payload.scenario != request.scenario
@@ -158,12 +177,7 @@ fn continue_with_meter(
     session: Option<&mut core::TemporalGraphSession>,
     meter: &core::Meter,
 ) -> Result<ContinuationOutcome, Diagnostic> {
-    let info = selection(selected, request.scenario, request.property);
-    if payload.model != info.model || selected.atoms != request.instance.scope {
-        return Err(bad_trace(
-            "continuation trace model or scope does not match",
-        ));
-    }
+    let (constants, original) = decode_original(selected, &payload, &request.point(), meter)?;
     let SelectedQuery::Temporal {
         model,
         query,
@@ -173,33 +187,12 @@ fn continue_with_meter(
     else {
         return Err(bad_trace("continuation requires a temporal query"));
     };
-    validate_lasso_indices(&payload)?;
-    let prefix = payload
-        .witness
-        .steps
-        .get(..request.through)
-        .ok_or_else(|| bad_trace("continuation prefix position is outside the trace"))?;
-    let decoded = DecodedLasso::read(
-        selected,
-        &payload.bindings,
-        &payload.witness,
-        &payload.lasso,
-        meter,
-    )?;
-    let steps = temporal_steps(selected, &payload.witness, meter).collect::<Result<_, _>>()?;
-    let original = core::Lasso {
-        initial: decoded.initial,
-        steps,
-        loop_start: payload.lasso.loop_start as usize,
-        trigger: payload.lasso.trigger as usize,
-        response: 0,
-        bindings: decoded.grounding,
-    };
+    let prefix = &payload.witness.steps[..request.through];
     let branch = decode_temporal_step(selected, request.selected, meter).map_err(replay_input)?;
     let outcome = match session {
         Some(session) => session.continue_pinned_lasso(
             query,
-            &decoded.constants,
+            &constants,
             &original,
             request.through,
             &branch,
@@ -207,7 +200,7 @@ fn continue_with_meter(
         ),
         None => model.continue_pinned_lasso(
             query,
-            &decoded.constants,
+            &constants,
             &original,
             request.through,
             &branch,
@@ -244,4 +237,40 @@ fn continue_with_meter(
             Ok(ContinuationOutcome::FairFailure { trace })
         }
     }
+}
+
+fn decode_original(
+    selected: &Selection,
+    payload: &TemporalTrace,
+    point: &TemporalBranchPoint<'_>,
+    meter: &core::Meter,
+) -> Result<(Vec<core::Value>, core::Lasso), Diagnostic> {
+    if payload.model != selected.model_name || selected.atoms != point.instance.scope {
+        return Err(bad_trace(
+            "continuation trace model or scope does not match",
+        ));
+    }
+    validate_lasso_indices(payload)?;
+    if point.through > payload.witness.steps.len() {
+        return Err(bad_trace(
+            "continuation prefix position is outside the trace",
+        ));
+    }
+    let decoded = DecodedLasso::read(
+        selected,
+        &payload.bindings,
+        &payload.witness,
+        &payload.lasso,
+        meter,
+    )?;
+    let steps = temporal_steps(selected, &payload.witness, meter).collect::<Result<_, _>>()?;
+    let original = core::Lasso {
+        initial: decoded.initial,
+        steps,
+        loop_start: payload.lasso.loop_start as usize,
+        trigger: payload.lasso.trigger as usize,
+        response: 0,
+        bindings: decoded.grounding,
+    };
+    Ok((decoded.constants, original))
 }

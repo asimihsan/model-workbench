@@ -130,7 +130,7 @@ jobs:
             import assert from "node:assert/strict";
             import { readFileSync } from "node:fs";
             const fixtures = JSON.parse(readFileSync("target/browser-native-fixtures.json"));
-            assert.equal(fixtures.length, 137);
+            assert.equal(fixtures.length, 148);
           '
           (
             cd crates/web/bridge

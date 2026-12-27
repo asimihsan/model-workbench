@@ -33,7 +33,7 @@ pub use temporal::{
     AssessedFairnessRule, Fairness, FairnessKind, GraphReuseStats, GroundedFairnessRule, Lasso,
     LassoAssessment, LassoSchedule, LassoStart, ReplayDisablingEdges, ReplayFairness,
     ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard, Response, ResponseCoverage,
-    TemporalCall, TemporalContinuation, TemporalCoverage, TemporalCutoffPhase,
+    TemporalCall, TemporalChoices, TemporalContinuation, TemporalCoverage, TemporalCutoffPhase,
     TemporalGraphSession, TemporalQuery, TemporalReport, TemporalScheduleObservations,
     TemporalScheduleReport, TemporalStep, TemporalVerdict,
 };

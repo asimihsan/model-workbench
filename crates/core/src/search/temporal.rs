@@ -13,7 +13,7 @@ mod seen;
 mod witness;
 
 pub use assessment::{AssessedFairnessRule, LassoAssessment};
-pub use continuation::TemporalContinuation;
+pub use continuation::{TemporalChoices, TemporalContinuation};
 pub use replay::{
     LassoSchedule, ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition,
     ReplayFairnessRule, ReplayGuard, TemporalCall, TemporalScheduleObservations,

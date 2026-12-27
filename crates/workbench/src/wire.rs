@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value as Json, json};
 use std::io::{self, Write};
 
+mod continuation;
 mod contrast;
 mod session;
 pub use contrast::{assumptions, behavior_status, contrast_assessment, incomplete_contrast_stage};
@@ -42,6 +43,16 @@ enum Request {
         instance: Option<String>,
         baseline_trace: Option<String>,
         state: Option<u32>,
+        work_limit: Option<String>,
+    },
+    Continuation {
+        source: String,
+        scenario: String,
+        property: String,
+        instance: String,
+        trace: String,
+        through: u32,
+        command: continuation::Command,
         work_limit: Option<String>,
     },
     Replay {
@@ -126,6 +137,11 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
     {
         return Err(bad("request records must be JSON objects"));
     }
+    if json["operation"] == "continuation" && !continuation::command_shape(&json["command"]) {
+        return Err(bad(
+            "continuation command and selected step must use JSON records",
+        ));
+    }
     let request: Request =
         serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))?;
     let storage = session.storage;
@@ -195,6 +211,35 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                 (&baseline, &alternative),
                 &options,
                 state,
+            )
+        }
+        Request::Continuation {
+            source,
+            scenario,
+            property,
+            instance,
+            trace,
+            through,
+            command,
+            work_limit,
+        } => {
+            let document = session.document(&source)?;
+            let instance = crate::decode_instance(document, instance.as_bytes())
+                .map_err(crate::trace::replay_input)?;
+            continuation::execute(
+                document,
+                &crate::TemporalBranchPoint {
+                    trace: trace.as_bytes(),
+                    scenario: &scenario,
+                    property: &property,
+                    instance: &instance,
+                    through: through as usize,
+                },
+                command,
+                &crate::ReplayOptions {
+                    work_limit: limit(work_limit)?,
+                    storage,
+                },
             )
         }
         Request::Replay {

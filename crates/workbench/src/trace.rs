@@ -2,8 +2,9 @@ mod guard;
 mod temporal;
 
 pub use temporal::{
-    ContinuationOutcome, TemporalContinuationReport, TemporalContinuationRequest,
-    TemporalContinuationSession, continue_temporal,
+    CONTINUATION_CHOICE_LIMIT, ChoiceCompleteness, ContinuationOutcome, TemporalBranchPoint,
+    TemporalChoicesReport, TemporalContinuationReport, TemporalContinuationRequest,
+    TemporalContinuationSession, continuation_choices, continue_temporal,
 };
 pub(crate) use temporal::{assess_replayed_lasso, validate_temporal_trace_identity};
 

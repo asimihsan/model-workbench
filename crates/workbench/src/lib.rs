@@ -102,11 +102,12 @@ pub use report::{
 };
 pub use syntax::SOURCE_BYTE_LIMIT;
 pub use trace::{
-    ContinuationOutcome, FairnessKind, GuardEvidence, ObservedReplay, ObservedReplayGuards,
-    ObservedReplayTransitions, ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition,
-    ReplayFairnessReason, ReplayFairnessRule, ReplayGuardEdge, ReplayGuardReport, TRACE_BYTE_LIMIT,
-    TemporalContinuationReport, TemporalContinuationRequest, TemporalContinuationSession,
-    continue_temporal, encode_trace,
+    CONTINUATION_CHOICE_LIMIT, ChoiceCompleteness, ContinuationOutcome, FairnessKind,
+    GuardEvidence, ObservedReplay, ObservedReplayGuards, ObservedReplayTransitions,
+    ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition, ReplayFairnessReason,
+    ReplayFairnessRule, ReplayGuardEdge, ReplayGuardReport, TRACE_BYTE_LIMIT, TemporalBranchPoint,
+    TemporalChoicesReport, TemporalContinuationReport, TemporalContinuationRequest,
+    TemporalContinuationSession, continuation_choices, continue_temporal, encode_trace,
 };
 
 pub const DEFAULT_WORK_LIMIT: u64 = 5_000_000;

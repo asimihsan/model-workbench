@@ -2,7 +2,7 @@ name: Verify the order delivery fixture
 
 on:
   push:
-    branches: [studies/order-delivery-evidence, studies/source-bound-continuation, studies/continuation-graph-reuse]
+    branches: [studies/order-delivery-evidence, studies/source-bound-continuation, studies/continuation-graph-reuse, studies/continuation-choices]
 
 permissions:
   contents: read
@@ -52,7 +52,7 @@ jobs:
           grep -F 'replay_distinguishes_destinations_of_one_grounded_delivery_attempt ... ok' "$evidence"
           git diff --exit-code HEAD -- Cargo.lock
       - name: Check the source-bound continuation and its core controls
-        if: github.ref == 'refs/heads/studies/source-bound-continuation' || github.ref == 'refs/heads/studies/continuation-graph-reuse'
+        if: github.ref == 'refs/heads/studies/source-bound-continuation' || github.ref == 'refs/heads/studies/continuation-graph-reuse' || github.ref == 'refs/heads/studies/continuation-choices'
         env:
           CARGO_NET_OFFLINE: "true"
           PROPTEST_CASES: "128"
@@ -71,4 +71,27 @@ jobs:
           grep -F 'delivery_of_the_other_order_keeps_this_orders_obligation_pending ... ok' "$evidence"
           grep -F 'source_selection_scope_and_prefix_are_checked_before_search ... ok' "$evidence"
           grep -F 'canonical_delivery_policy_admits_instant_delivery_but_keeps_the_loss_path ... ok' "$evidence"
+          git diff --exit-code HEAD -- Cargo.lock
+      - name: Verify bounded continuation choice listing and wire requests
+        if: github.ref == 'refs/heads/studies/continuation-choices'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          evidence=$(mktemp)
+          mise exec -- cargo test --locked --offline -p model-workbench \
+            --test temporal_choices --test wire_continuation | tee "$evidence"
+          grep -F 'choice_limits_preserve_exact_destinations_and_stutter ... ok' "$evidence"
+          grep -F 'choice_listing_replays_first_and_accepts_the_final_prefix ... ok' "$evidence"
+          grep -F 'wire_choices_bind_selection_and_replay_to_the_same_original_trace ... ok' "$evidence"
+          git diff --exit-code HEAD -- Cargo.lock
+      - name: Verify generated JavaScript export matches native continuation evidence
+        if: github.ref == 'refs/heads/studies/continuation-choices'
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          mise install --locked node github:wasm-bindgen/wasm-bindgen
+          mise exec -- rustup target add --toolchain 1.101.0 wasm32-unknown-unknown
+          mise run check-wasm
           git diff --exit-code HEAD -- Cargo.lock

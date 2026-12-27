@@ -1,11 +1,13 @@
 mod continuation;
 
 pub use continuation::{
-    ContinuationOutcome, TemporalContinuationReport, TemporalContinuationRequest,
-    TemporalContinuationSession, continue_temporal,
+    CONTINUATION_CHOICE_LIMIT, ChoiceCompleteness, ContinuationOutcome, TemporalBranchPoint,
+    TemporalChoicesReport, TemporalContinuationReport, TemporalContinuationRequest,
+    TemporalContinuationSession, continuation_choices, continue_temporal,
 };
 
 use super::*;
+use crate::strict_json::binding_shapes;
 use crate::{Lasso, STUTTER_ACTION};
 use serde_json::Value as Json;
 
@@ -364,36 +366,13 @@ fn check_record_shapes(bytes: &[u8]) -> Result<(), Diagnostic> {
         && binding_shapes(&payload["bindings"])
         && binding_shapes(&witness["initial"])
         && binding_shapes(&lasso["grounding"])
-        && steps.is_some_and(|steps| {
-            steps.iter().all(|step| {
-                step.is_object()
-                    && binding_shapes(&step["arguments"])
-                    && binding_shapes(&step["destination"])
-            })
-        })
+        && steps.is_some_and(|steps| steps.iter().all(step_shape))
     {
         return Ok(());
     }
     Err(bad_trace("temporal trace records must be JSON objects"))
 }
 
-fn binding_shapes(bindings: &Json) -> bool {
-    bindings.as_array().is_some_and(|items| {
-        items
-            .iter()
-            .all(|item| item.is_object() && value_shapes(&item["value"]))
-    })
-}
-
-fn value_shapes(value: &Json) -> bool {
-    let data = &value["value"];
-    value.is_object() && match value["kind"].as_str() {
-        Some("atom") => data.is_object(),
-        Some("record" | "set" | "seq") => data.as_array().is_some_and(|items| items.iter().all(value_shapes)),
-        Some("map") => data.as_array().is_some_and(|entries| entries.iter().all(|entry| {
-            matches!(entry.as_array().map(Vec::as_slice), Some([key, value]) if value_shapes(key) && value_shapes(value))
-        })),
-        Some("bool" | "nat") => true,
-        _ => false,
-    }
+fn step_shape(step: &Json) -> bool {
+    step.is_object() && binding_shapes(&step["arguments"]) && binding_shapes(&step["destination"])
 }

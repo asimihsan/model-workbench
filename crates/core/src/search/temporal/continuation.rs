@@ -1,4 +1,4 @@
-use std::convert::Infallible;
+use std::{convert::Infallible, ops::ControlFlow};
 
 use super::{
     Bound, CheckedTemplate, Diagnostic, GraphCache, GraphSearch, Lasso, Meter, PreparedGraph, Run,
@@ -14,6 +14,13 @@ pub enum TemporalContinuation {
     Discharged,
     NoFairFailure,
     Failure(Lasso),
+}
+
+/// Enabled edges at one verified prefix, in action order followed by stutter.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TemporalChoices {
+    pub steps: Vec<TemporalStep>,
+    pub truncated: bool,
 }
 
 fn destination(step: &TemporalStep) -> &State {
@@ -114,6 +121,46 @@ impl TemporalGraphSession {
 }
 
 impl CheckedTemplate {
+    /// Enumerate at most `limit` choices without exploring the reachable graph.
+    pub fn continuation_choices(
+        &self,
+        query: &TemporalQuery,
+        pin: &[Value],
+        original: &Lasso,
+        through: usize,
+        limit: usize,
+        meter: &Meter,
+    ) -> Result<TemporalChoices, ReplayError> {
+        strictly_replay(self, query, pin, original, meter)?;
+        let prefix = original.steps.get(..through).ok_or(ReplayError::BadLasso)?;
+        let mut steps = Vec::new();
+        if limit == 0 {
+            // The implicit stutter is enabled even at a deadlock.
+            return Ok(TemporalChoices {
+                steps,
+                truncated: true,
+            });
+        }
+        let source = prefix.last().map_or(&original.initial, destination);
+        let bound = self.bind(pin);
+        self.execution.charge(meter)?;
+        let result = bound.visit_named(source, &mut Run::new(meter), |run, edge| {
+            run.meter.charge()?;
+            steps.push(TemporalStep::Named(edge));
+            if steps.len() == limit {
+                // Even if this is the final named edge, a stutter remains.
+                return Ok(ControlFlow::Break(()));
+            }
+            Ok(ControlFlow::Continue(()))
+        })?;
+        let truncated = result.is_break();
+        if !truncated {
+            meter.charge()?;
+            steps.push(TemporalStep::Stutter(source.clone()));
+        }
+        Ok(TemporalChoices { steps, truncated })
+    }
+
     /// Strictly validate the original failure, then continue its selected obligation.
     /// `through` counts the original steps kept before `selected`.
     pub fn continue_pinned_lasso(

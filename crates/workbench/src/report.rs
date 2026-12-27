@@ -290,17 +290,21 @@ pub(crate) fn temporal_witness(
         steps: lasso
             .steps
             .into_iter()
-            .map(|step| match step {
-                core::TemporalStep::Named(edge) => named_step(selected, edge),
-                core::TemporalStep::Stutter(target) => Step {
-                    action: STUTTER_ACTION.to_owned(),
-                    arguments: Vec::new(),
-                    destination: bindings(&selected.atoms, &selected.variables, target),
-                },
-            })
+            .map(|step| temporal_step(selected, step))
             .collect(),
     };
     Ok((witness, metadata))
+}
+
+pub(crate) fn temporal_step(selected: &Selection, step: core::TemporalStep) -> Step {
+    match step {
+        core::TemporalStep::Named(edge) => named_step(selected, edge),
+        core::TemporalStep::Stutter(target) => Step {
+            action: STUTTER_ACTION.to_owned(),
+            arguments: Vec::new(),
+            destination: bindings(&selected.atoms, &selected.variables, target),
+        },
+    }
 }
 
 pub(crate) fn bindings(scope: &Scope, names: &[String], values: Vec<core::Value>) -> Vec<Binding> {
