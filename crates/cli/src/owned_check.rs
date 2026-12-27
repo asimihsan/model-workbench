@@ -151,7 +151,7 @@ fn check(request: &Request, limit: u64, report: &mut Value) -> Result<u8, Diagno
     report["verification"] = phase(evidence.verification);
     report["instance"] = json!(evidence.instance);
     if let Some(path) = &request.proof_out {
-        proof::publish(&document, request, path, word, report)?;
+        proof::publish(&document, request, path, &answer, report)?;
     }
     Ok(outcome.map_or(2, |outcome| {
         crate::Status::from_verdict(outcome, judgement).code()

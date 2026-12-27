@@ -2,7 +2,7 @@ use std::{num::NonZeroU64, path::Path};
 
 use model_workbench::{
     DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
-    satisfiability::{StructuralProofPhase, compile},
+    satisfiability::{OwnedStructuralAnswer, StructuralProofPhase, compile},
 };
 use serde_json::{Value, json};
 
@@ -13,16 +13,21 @@ pub(super) fn publish(
     document: &Document,
     request: &Request,
     path: &Path,
-    verdict: &str,
+    answer: &OwnedStructuralAnswer,
     report: &mut Value,
 ) -> Result<(), Diagnostic> {
-    let (phase, basis) = match verdict {
-        "holds" | "instance_not_found" => (
+    use OwnedStructuralAnswer as Answer;
+    let (phase, basis) = match answer {
+        Answer::Holds | Answer::NoMatch => (
             StructuralProofPhase::Target,
             "checked_target_proof_and_typed_facts_witness",
         ),
-        "no_admissible_configuration" => (StructuralProofPhase::Facts, "checked_facts_proof"),
-        _ => return Ok(()),
+        Answer::NoAdmissibleConfiguration => (StructuralProofPhase::Facts, "checked_facts_proof"),
+        Answer::Match { .. }
+        | Answer::Violation { .. }
+        | Answer::Cutoff
+        | Answer::LearnedStorageCutoff
+        | Answer::Unsupported => return Ok(()),
     };
     let limit = request.proof_work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
     let result = (|| {
