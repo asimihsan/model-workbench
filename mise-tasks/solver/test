@@ -8,6 +8,9 @@ cargo test --locked --offline -p model-workbench --features owned-structural-sol
   --test structural_access_table --test structural_proof
 cargo test --locked --offline -p model-workbench \
   --features owned-structural-solver,instrumentation --test structural_relation_bounds
-cargo test --locked --offline -p model-workbench-cli --features owned-structural-solver --test owned_check
+MODEL_WORKBENCH_EXPECT_OWNED=1 \
+  cargo test --locked --offline -p model-workbench-cli --test owned_check --test solver_build
+MODEL_WORKBENCH_EXPECT_OWNED=0 \
+  cargo test --locked --offline -p model-workbench-cli --no-default-features --test owned_check --test solver_build
 cargo test --locked --offline -p model-workbench --features owned-structural-solver \
   --lib satisfiability::proof::tests

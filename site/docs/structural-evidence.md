@@ -14,14 +14,17 @@ Save the following model as `publishing.model`.
 
 ## Use the owned solver
 
-Build the CLI with the `owned-structural-solver` feature.
+Standard native CLI builds include the owned solver. Select it with
+`--solver owned`. A plain check uses exhaustive search.
 
 ```sh
-cargo build --release --locked -p model-workbench-cli \
-  --features owned-structural-solver
+cargo build --release --locked -p model-workbench-cli
 target/release/model-workbench check publishing.model \
   --scenario S --property Valid --solver owned --json
 ```
+
+Use `--no-default-features` on the build command for a CLI with
+exhaustive checking only.
 
 With both facts in place, the expected verdict is `holds`. The solver
 searches for a legal table that breaks the rule. If it finds one,

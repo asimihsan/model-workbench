@@ -3,4 +3,7 @@
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
 cargo build --locked --release -p model-workbench-cli
-uv run --locked python scripts/check_tutorial.py
+cli=${CARGO_TARGET_DIR:-target}/release/model-workbench
+uv run --locked python scripts/check_tutorial.py --binary "$cli"
+"$cli" check examples/flexible-paxos/quorums.model \
+  --scenario Permissive --property BadCrossPhase --solver owned
