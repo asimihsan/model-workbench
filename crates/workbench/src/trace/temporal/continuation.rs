@@ -47,15 +47,17 @@ pub fn continue_temporal(
     request: &TemporalContinuationRequest<'_>,
     options: &ReplayOptions,
 ) -> Result<TemporalContinuationReport, Diagnostic> {
-    let payload = read_request(document, request)?;
-    let selected = elaborate_with_storage(
-        document.tree.root(),
-        request.scenario,
-        request.property,
-        options.storage,
-    )
-    .map_err(replay_input)?;
-    continue_selected(&selected, payload, request, options.work_limit, None)
+    continuation_report(options.work_limit, |meter| {
+        let payload = read_request(document, request)?;
+        let selected = elaborate_with_storage(
+            document.tree.root(),
+            request.scenario,
+            request.property,
+            options.storage,
+        )
+        .map_err(replay_input)?;
+        continue_with_meter(&selected, payload, request, None, meter)
+    })
 }
 
 /// Reuse a bounded temporal graph within one immutable document and selection.
@@ -104,14 +106,16 @@ impl<'a> TemporalContinuationSession<'a> {
                 "continuation request does not match this session",
             ));
         }
-        let payload = read_request(self.document, request)?;
-        continue_selected(
-            &self.selected,
-            payload,
-            request,
-            work_limit,
-            Some(&mut self.graph),
-        )
+        continuation_report(work_limit, |meter| {
+            let payload = read_request(self.document, request)?;
+            continue_with_meter(
+                &self.selected,
+                payload,
+                request,
+                Some(&mut self.graph),
+                meter,
+            )
+        })
     }
 }
 
@@ -131,15 +135,12 @@ fn read_request(
     Ok(payload)
 }
 
-fn continue_selected(
-    selected: &Selection,
-    payload: TemporalTrace,
-    request: &TemporalContinuationRequest<'_>,
+fn continuation_report(
     work_limit: Option<u64>,
-    session: Option<&mut core::TemporalGraphSession>,
+    run: impl FnOnce(&core::Meter) -> Result<ContinuationOutcome, Diagnostic>,
 ) -> Result<TemporalContinuationReport, Diagnostic> {
     let meter = core::Meter::new(Some(work_limit.unwrap_or(DEFAULT_WORK_LIMIT)));
-    let outcome = match continue_with_meter(selected, payload, request, session, &meter) {
+    let outcome = match run(&meter) {
         Ok(outcome) => outcome,
         Err(error) if error.kind == DiagnosticKind::Cutoff => ContinuationOutcome::Cutoff,
         Err(error) => return Err(error),

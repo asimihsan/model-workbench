@@ -380,3 +380,28 @@ fn canonical_delivery_policy_admits_instant_delivery_but_keeps_the_loss_path() {
         }
     }
 }
+
+#[test]
+fn elaboration_cutoff_remains_a_zero_work_continuation_report() {
+    let nested = format!("{}true{}", "(".repeat(100), ")".repeat(100));
+    let source = ORDERS.replace(
+        "  check DeliveredAfterAcceptance in BestEffort",
+        &format!("  temporal Deep = always(({nested}) implies eventually(false))\n  check Deep in BestEffort\n  check DeliveredAfterAcceptance in BestEffort"),
+    );
+    let document = prepare(&source).unwrap();
+    let scenario = "BestEffort";
+    let mut original = check(&document, scenario, PROPERTY, None).unwrap();
+    original.selection.property = "Deep".into();
+    let trace = encode_trace(&original).unwrap();
+    let request = TemporalContinuationRequest {
+        trace: &trace,
+        scenario,
+        property: "Deep",
+        instance: original.instance.as_ref().unwrap(),
+        through: 1,
+        selected: &original.witness.as_ref().unwrap().steps[1],
+    };
+    let report = continue_temporal(&document, &request, &ReplayOptions::default()).unwrap();
+    assert_eq!(report.outcome, ContinuationOutcome::Cutoff);
+    assert_eq!(report.work, 0);
+}
