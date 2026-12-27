@@ -6,9 +6,11 @@ import os
 import sqlite3
 import tempfile
 from contextlib import closing
+from dataclasses import asdict
 from pathlib import Path
 from typing import Literal, cast
 
+from recording import Identity, capture, verify
 from replay_records import (
     Acknowledgment,
     Comparison,
@@ -224,11 +226,34 @@ def compare(cli: Path, revision: str, output: Path) -> Comparison:
         raise ValueError("This conformance case requires POSIX process death")
     case = qualify(cli, revision, output)
     expected_bound, expected_unbound = case["cases"]
+    identity = Identity(
+        revision,
+        case["source_sha256"],
+        expected_bound["scenario"],
+        expected_bound["property"],
+        expected_bound["trace"]["sha256"],
+    )
     with tempfile.TemporaryDirectory(prefix="replay-identity-server-") as directory:
         bound = execute(Path(directory) / "bound.sqlite", "bound", expected_bound["schedule"])
         unbound = execute(
             Path(directory) / "unbound.sqlite", "unbound", expected_unbound["schedule"]
         )
+        recording = capture(Path(directory) / "recorded.sqlite", identity, observed_storage)
+    model_case_digest = verify_handoff(case, output)
+    finding = verify(recording, identity, expected_bound["schedule"])
+    recording_receipt = {
+        "schema": "model-workbench/replay-identity-recording/v1",
+        "model_case_sha256": model_case_digest,
+        "observation_fields": ["generation", "cursor", "reset"],
+        "recording": asdict(recording),
+        "finding": asdict(finding),
+    }
+    (output / "recording.json").write_text(
+        json.dumps(recording_receipt, indent=2) + "\n", encoding="utf-8"
+    )
+    if finding.outcome != "matched":
+        detail = f" ({recording.interruption})" if recording.interruption else ""
+        raise ValueError(f"Recorded SQLite execution: {finding}{detail}")
     first_difference = next(
         (
             lhs["position"]
@@ -241,7 +266,7 @@ def compare(cli: Path, revision: str, output: Path) -> Comparison:
         "schema": "model-workbench/replay-identity-sqlite/v1",
         "revision": revision,
         "source_sha256": case["source_sha256"],
-        "model_case_sha256": verify_handoff(case, output),
+        "model_case_sha256": model_case_digest,
         "sqlite_version": sqlite3.sqlite_version,
         "bound": bound,
         "unbound": unbound,
