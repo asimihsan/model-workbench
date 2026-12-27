@@ -248,11 +248,34 @@ pub fn compile(
     compile_selected(document, scenario, property, &selected)
 }
 
+/// Compile one direct, fixed upper bound for an otherwise free relation.
+/// The ordinary compiler remains the reference for formula identity.
+#[cfg(feature = "instrumentation")]
+pub fn compile_with_relation_upper_bound(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+) -> Result<StructuralFormula, Diagnostic> {
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, Default::default())?;
+    compile_selected_with_bounds(document, scenario, property, &selected, true)
+}
+
 fn compile_selected(
     document: &Document,
     scenario: &str,
     property: &str,
     selected: &Selection,
+) -> Result<StructuralFormula, Diagnostic> {
+    compile_selected_with_bounds(document, scenario, property, selected, false)
+}
+
+fn compile_selected_with_bounds(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    selected: &Selection,
+    infer_bound: bool,
 ) -> Result<StructuralFormula, Diagnostic> {
     const TUPLE_LIMIT: usize = 4096;
     let SelectedQuery::Structural {
@@ -270,9 +293,25 @@ fn compile_selected(
         clause_width: StructureLimits::CLAUSE_WIDTH,
     })?;
     let (declarations, facts) = model.structural_inputs();
+    let upper = if infer_bound {
+        let (declarations, _) = model.structural_inputs();
+        domain::relation_upper_bound(&declarations.collect::<Vec<_>>(), facts)
+    } else {
+        None
+    };
     let mut candidate_budget = CandidateBudget::new(TUPLE_LIMIT, 262_144);
     let constants = declarations
-        .map(|(sort, fixed)| input(sort, fixed, &mut circuit, &mut candidate_budget).map(Rc::new))
+        .enumerate()
+        .map(|(index, (sort, fixed))| {
+            if let Some((bounded, value)) = upper
+                && bounded == index
+            {
+                domain::bounded_relation(sort, value, &mut circuit, &mut candidate_budget)
+            } else {
+                input(sort, fixed, &mut circuit, &mut candidate_budget)
+            }
+            .map(Rc::new)
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let mut lowerer = Lowerer::new(circuit, constants.clone(), candidate_budget, 262_144);
     for fact in facts {

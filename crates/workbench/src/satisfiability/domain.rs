@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, rc::Rc};
 
-use model_workbench_core::{Sort, Value};
+use model_workbench_core::{Expr, Read, Sort, Value, ValueRef};
 
 use crate::{Diagnostic, DiagnosticKind};
 
@@ -169,6 +169,59 @@ pub(super) fn input(
     }
 }
 
+/// Only the first fact can supply a bound. A later fact cannot justify
+/// skipping an earlier evaluation on a configuration that it would exclude.
+pub(super) fn relation_upper_bound<'a>(
+    declarations: &[(&'a Sort, Option<&'a Value>)],
+    facts: &[Expr],
+) -> Option<(usize, &'a Value)> {
+    let Expr::Subset(left, right) = facts.first()? else {
+        return None;
+    };
+    let (Expr::Read(Read::Constant(index)), Expr::Read(Read::Constant(permitted))) =
+        (left.as_ref(), right.as_ref())
+    else {
+        return None;
+    };
+    let &(sort, None) = declarations.get(*index)? else {
+        return None;
+    };
+    let &(permitted_sort, Some(value)) = declarations.get(*permitted)? else {
+        return None;
+    };
+    let Sort::Set(item) = sort else {
+        return None;
+    };
+    // Limit the experiment to the same finite element sorts as full
+    // allocation. Both constants were checked against their sorts.
+    if sort != permitted_sort || ensure_tuple_sort(item).is_err() {
+        return None;
+    }
+    Some((*index, value))
+}
+
+pub(super) fn bounded_relation(
+    sort: &Sort,
+    permitted: &Value,
+    circuit: &mut Circuit,
+    budget: &mut CandidateBudget,
+) -> Result<Choice, Diagnostic> {
+    let (Sort::Set(_), ValueRef::Set(values)) = (sort, permitted.kind()) else {
+        return Err(unsupported("relation upper bound is not a typed set"));
+    };
+    if values.len() > budget.tuple_limit {
+        return Err(width_limit());
+    }
+    // The complete permitted set bounds the materialized size of every
+    // possible subset, including the case where all optional bits are true.
+    budget.reserve(permitted.logical_nodes().map_err(|_| node_limit())?)?;
+    let mut choices = BTreeMap::new();
+    for value in values.iter() {
+        choices.insert(value.clone(), circuit.variable()?);
+    }
+    Ok(Choice::Set(choices))
+}
+
 fn select(values: Vec<Value>, circuit: &mut Circuit) -> Result<Choice, Diagnostic> {
     if values.is_empty() {
         circuit.assert(Literal::FALSE)?;
@@ -302,6 +355,37 @@ pub(super) fn unsupported(message: &str) -> Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::satisfiability::circuit::Limits;
+
+    #[test]
+    fn bounded_relation_checks_tuple_and_node_limits_before_allocating_bits() {
+        let sort = Sort::Set(Box::new(Sort::Bool));
+        let permitted = Value::Set(
+            [Value::Bool(false), Value::Bool(true)]
+                .into_iter()
+                .collect(),
+        );
+        let mut circuit = Circuit::new(Limits {
+            variables: 3,
+            clauses: 1,
+            literal_occurrences: 1,
+            clause_width: 1,
+        })
+        .unwrap();
+        for (tuples, nodes) in [(1, 3), (2, 2)] {
+            let mut budget = CandidateBudget::new(tuples, nodes);
+            assert_eq!(
+                bounded_relation(&sort, &permitted, &mut circuit, &mut budget)
+                    .unwrap_err()
+                    .kind,
+                DiagnosticKind::Cutoff
+            );
+        }
+        let mut budget = CandidateBudget::new(2, 3);
+        let choice = bounded_relation(&sort, &permitted, &mut circuit, &mut budget).unwrap();
+        assert_eq!(choice.decode(&[true, true, true]), Some(permitted));
+        assert_eq!(circuit.finish().variables, 3);
+    }
 
     #[test]
     fn candidate_budget_counts_nodes_and_copies_across_calls() {
