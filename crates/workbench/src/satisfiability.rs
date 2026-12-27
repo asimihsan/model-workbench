@@ -4,7 +4,15 @@ mod circuit;
 mod domain;
 mod lower;
 mod proof;
+mod timing;
 pub use proof::{STRUCTURAL_PROOF_BYTE_LIMIT, StructuralProof, StructuralProofPhase};
+use timing::{Phase, Timer};
+#[cfg(all(
+    feature = "owned-structural-solver",
+    feature = "instrumentation",
+    not(target_family = "wasm")
+))]
+pub use {owned::check_owned_profiled, timing::PhaseTimings};
 #[cfg(feature = "owned-structural-solver")]
 mod owned;
 #[cfg(feature = "owned-structural-solver")]
@@ -83,18 +91,44 @@ impl StructuralFormula {
         work_limit: Option<u64>,
         require_target: bool,
     ) -> Result<StructuralVerification, Diagnostic> {
+        self.verify_configuration_with_timer(
+            document,
+            assignment,
+            work_limit,
+            require_target,
+            &mut Timer::default(),
+        )
+    }
+
+    fn verify_configuration_with_timer(
+        &self,
+        document: &Document,
+        assignment: &[bool],
+        work_limit: Option<u64>,
+        require_target: bool,
+        timer: &mut Timer,
+    ) -> Result<StructuralVerification, Diagnostic> {
         let (mut outcome, work, selected, values) =
-            self.check_assignment(document, assignment, work_limit, require_target)?;
-        if outcome != Outcome::Cutoff
-            && !crate::enumeration::name_bytes_fit(&selected, &values, crate::INSTANCE_BYTE_LIMIT)
-        {
-            outcome = Outcome::Cutoff;
-        }
+            self.check_assignment(document, assignment, work_limit, require_target, timer)?;
+        let instance = if outcome == Outcome::Cutoff {
+            None
+        } else {
+            timer.measure(Phase::MaterializeInstance, || {
+                if !crate::enumeration::name_bytes_fit(
+                    &selected,
+                    &values,
+                    crate::INSTANCE_BYTE_LIMIT,
+                ) {
+                    outcome = Outcome::Cutoff;
+                    return None;
+                }
+                Some(crate::report::instance(&selected, values))
+            })
+        };
         Ok(StructuralVerification {
             outcome,
             work,
-            instance: (outcome != Outcome::Cutoff)
-                .then(|| crate::report::instance(&selected, values)),
+            instance,
         })
     }
 
@@ -105,8 +139,14 @@ impl StructuralFormula {
         work_limit: Option<u64>,
         require_target: bool,
     ) -> Result<Outcome, Diagnostic> {
-        self.check_assignment(document, assignment, work_limit, require_target)
-            .map(|(outcome, _, _, _)| outcome)
+        self.check_assignment(
+            document,
+            assignment,
+            work_limit,
+            require_target,
+            &mut Timer::default(),
+        )
+        .map(|(outcome, _, _, _)| outcome)
     }
 
     fn check_assignment(
@@ -115,6 +155,7 @@ impl StructuralFormula {
         assignment: &[bool],
         work_limit: Option<u64>,
         require_target: bool,
+        timer: &mut Timer,
     ) -> Result<(Outcome, u64, Selection, Vec<Value>), Diagnostic> {
         if document.source_sha256() != self.source_sha256 {
             return Err(Diagnostic::new(
@@ -122,20 +163,24 @@ impl StructuralFormula {
                 "solver formula is bound to a different source document",
             ));
         }
-        let values = self
-            .decode_values(assignment, require_target)
+        let values = timer
+            .measure(Phase::DecodeAssignment, || {
+                self.decode_values(assignment, require_target)
+            })
             .ok_or_else(|| {
                 Diagnostic::new(
                     DiagnosticKind::Input,
                     "assignment does not satisfy the requested compiled clauses",
                 )
             })?;
-        let selected = elaborate_with_storage(
-            document.tree.root(),
-            &self.scenario,
-            &self.property,
-            Default::default(),
-        )?;
+        let selected = timer.measure(Phase::ElaborateTypedCheck, || {
+            elaborate_with_storage(
+                document.tree.root(),
+                &self.scenario,
+                &self.property,
+                Default::default(),
+            )
+        })?;
         let SelectedQuery::Structural {
             model,
             predicate,
@@ -147,7 +192,10 @@ impl StructuralFormula {
             ));
         };
         let meter = Meter::new(Some(work_limit.unwrap_or(DEFAULT_WORK_LIMIT)));
-        let outcome = match model.run_pinned(predicate, &values, &meter).verdict {
+        let verdict = timer.measure(Phase::EvaluateTypedCheck, || {
+            model.run_pinned(predicate, &values, &meter).verdict
+        });
+        let outcome = match verdict {
             StaticVerdict::Found(_) if require_target && *universal => Ok(Outcome::Violation),
             StaticVerdict::Found(_) if require_target => Ok(Outcome::InstanceFound),
             StaticVerdict::Unreachable if !require_target && *universal => Ok(Outcome::Holds),

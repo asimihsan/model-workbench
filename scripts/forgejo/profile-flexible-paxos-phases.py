@@ -1,0 +1,172 @@
+"""Measure owned solver phases and check the profile against the normal CLI."""
+
+import argparse
+import hashlib
+import json
+import statistics
+import subprocess
+from pathlib import Path
+from runpy import run_path
+
+STUDY = run_path(str(Path(__file__).with_name("compare-flexible-paxos.py")))
+PHASES = {
+    "compile",
+    "target_prepare",
+    "target_solve",
+    "facts_prepare",
+    "facts_solve",
+    "decode_assignment",
+    "elaborate_typed_check",
+    "evaluate_typed_check",
+    "materialize_instance",
+}
+FACTS = {"facts_prepare", "facts_solve"}
+LIMIT = STUDY["OWNED_LIMIT"]
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def measure(probe, revision, index, reference):
+    scenario, prop = STUDY["QUERIES"][index]
+    source = STUDY["SOURCE"]
+    result = json.loads(
+        subprocess.check_output(
+            [probe, source, scenario, prop, "profile-owned", str(LIMIT)],
+            timeout=150,
+        )
+    )
+    verdict = result["outcome"].replace("_", "-")
+    require(
+        result["schema"] == "model-workbench/owned-structural-phase-profile/v1"
+        and result["revision"] == revision
+        and result["source_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+        and (result["scenario"], result["property"], result["work_limit"])
+        == (scenario, prop, str(LIMIT)),
+        "profile reports a different engine, source, selection or budget",
+    )
+    require(verdict == reference["verdict"], "profile changed the outcome")
+    require(
+        all(
+            work is None or all(type(value) is int for value in work.values())
+            for work in result["work"].values()
+        )
+        and result["work"]
+        == {
+            phase: None if work is None else {key: int(value) for key, value in work.items()}
+            for phase, work in reference["work"].items()
+        },
+        "profile changed deterministic work",
+    )
+    masks = STUDY["decode_design"](result["instance"], scenario)
+    require(masks == reference["named_membership_masks"], "profile changed the typed witness")
+    phases = result["phase_ns"]
+    require(set(phases) == PHASES, "unknown or missing pipeline boundary")
+    present = PHASES if reference["work"]["facts"] is not None else PHASES - FACTS
+    require(
+        all(type(phases[phase]) is int and phases[phase] >= 0 for phase in present)
+        and all(phases[phase] is None for phase in PHASES - present),
+        "timings must cover exactly those phases reached by the check",
+    )
+    outer = [result[field] for field in ("parse_ns", "check_ns")]
+    require(
+        all(isinstance(value, str) and value.isascii() and value.isdecimal() for value in outer),
+        "invalid outer clock measurements",
+    )
+    parse, check = map(int, outer)
+    require(sum(phases[phase] for phase in present) <= check, "inconsistent clock totals")
+    return {
+        "parse": parse,
+        "owned_check": check,
+        "phases": phases,
+    }
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def study(cli, probe, revision, trials):
+    identities = {
+        "source_sha256": digest(STUDY["SOURCE"]),
+        "cli_sha256": digest(cli),
+        "probe_sha256": digest(probe),
+    }
+    references = {}
+    for index, count in enumerate(STUDY["oracle"]()):
+        reference = STUDY["measure"](cli, revision, index, "owned", LIMIT)
+        require(
+            (reference["exit_code"], reference["verdict"])
+            == ((0, "instance-found") if count else (1, "instance-not-found")),
+            "ordinary owned CLI disagrees with the bounded quorum oracle",
+        )
+        profile = measure(probe, revision, index, reference)
+        print(
+            json.dumps(
+                {
+                    "control": index,
+                    "verdict": reference["verdict"],
+                    "named_membership_masks": reference["named_membership_masks"],
+                    "work": reference["work"],
+                    "profile": profile,
+                }
+            ),
+            flush=True,
+        )
+        references[index] = reference
+
+    # Include both the one-solve availability witness and a two-solve no-match.
+    workloads = (("availability", STUDY["ROBUST"]), ("no_cross_phase_violation", 3))
+    trials_by_mode = {name: [] for name, _ in workloads}
+    for trial in range(trials):
+        for name, index in workloads if trial % 2 == 0 else reversed(workloads):
+            sample = measure(probe, revision, index, references[index])
+            trials_by_mode[name].append(
+                {**sample["phases"], "parse": sample["parse"], "owned_check": sample["owned_check"]}
+            )
+            print(json.dumps({"trial": trial, "workload": name, "profile": sample}), flush=True)
+    for name, samples in trials_by_mode.items():
+        measurements = {}
+        for phase, duration in samples[0].items():
+            if duration is None:
+                measurements[phase] = None
+                continue
+            values = sorted(row[phase] for row in samples)
+            measurements[phase] = {
+                "median": statistics.median(values),
+                "p95": values[(95 * len(values) + 99) // 100 - 1],
+            }
+        print(
+            json.dumps({"workload": name, "trials": trials, "measurements_ns": measurements}),
+            flush=True,
+        )
+    require(
+        tuple(identities.values()) == (digest(STUDY["SOURCE"]), digest(cli), digest(probe)),
+        "source or executable changed during profiling",
+    )
+    print(
+        json.dumps(
+            {
+                "engine_revision": revision,
+                **identities,
+                "solver_mode": "scan",
+                "measurement_scope": "fresh_instrumented_probe_wall_clock",
+            }
+        ),
+        flush=True,
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cli", type=Path)
+    parser.add_argument("probe", type=Path)
+    parser.add_argument("revision")
+    parser.add_argument("--trials", type=int, default=30, choices=range(1, 31))
+    args = parser.parse_args()
+    study(
+        args.cli.resolve(strict=True), args.probe.resolve(strict=True), args.revision, args.trials
+    )

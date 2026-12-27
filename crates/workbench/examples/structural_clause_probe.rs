@@ -6,6 +6,14 @@ use std::path::Path;
 
 use model_workbench::{Outcome, SOURCE_BYTE_LIMIT, prepare, satisfiability};
 
+#[cfg(all(
+    feature = "owned-structural-solver",
+    feature = "instrumentation",
+    not(target_family = "wasm")
+))]
+#[path = "structural_clause_probe/profile.rs"]
+mod profile;
+
 fn target_fits(
     clauses: usize,
     occurrences: usize,
@@ -124,7 +132,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [path, scenario, property, mode, options @ ..] = args.as_slice() else {
         return Err(
-            "usage: structural_clause_probe MODEL SCENARIO PROPERTY facts|target|verify|owned [WORK [MODE]]".into(),
+            "usage: structural_clause_probe MODEL SCENARIO PROPERTY facts|target|verify|owned|profile-owned [WORK [MODE]]".into(),
         );
     };
     let scenario = scenario.to_str().ok_or("scenario must be UTF-8")?;
@@ -171,7 +179,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             work,
             mode.to_str().ok_or("solver mode must be UTF-8")?,
         ),
-        _ => Err("expected facts, target, verify, or feature-gated owned WORK [MODE]".into()),
+        #[cfg(all(
+            feature = "owned-structural-solver",
+            feature = "instrumentation",
+            not(target_family = "wasm")
+        ))]
+        (Some("profile-owned"), [work]) => profile::run(
+            &source,
+            scenario,
+            property,
+            work,
+            BufWriter::new(io::stdout().lock()),
+        ),
+        _ => Err("expected facts, target, verify, owned WORK [MODE], or profile-owned WORK".into()),
     }
 }
 

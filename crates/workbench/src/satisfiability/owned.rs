@@ -10,7 +10,9 @@ pub use constraint_solver_conflict_graph_backend::boolean_clauses::LearningMode 
 
 use crate::{Diagnostic, DiagnosticKind, Document, Outcome};
 
-use super::{CLAUSE_LIMIT, LITERAL_LIMIT, StructuralFormula, StructureLimits, compile};
+use super::{
+    CLAUSE_LIMIT, LITERAL_LIMIT, Phase, StructuralFormula, StructureLimits, Timer, compile,
+};
 
 mod proof;
 pub use proof::CheckedStructuralProof;
@@ -46,18 +48,22 @@ fn solve_formula(
     clauses: &[Vec<i32>],
     work: NonZeroU64,
     mode: OwnedLearningMode,
+    timer: &mut Timer,
+    [prepare, solve]: [Phase; 2],
 ) -> Result<LearningAnswer, Diagnostic> {
-    let formula = bounded_formula(variables, clauses)?;
-    let answer = formula
-        .solve_learning_with_mode(
-            LearningLimits {
-                work,
-                learned_clauses: CLAUSE_LIMIT,
-                learned_literals: LITERAL_LIMIT,
-                learned_clause_width: LEARNED_CLAUSE_WIDTH,
-            },
-            mode,
-        )
+    let formula = timer.measure(prepare, || bounded_formula(variables, clauses))?;
+    let answer = timer
+        .measure(solve, || {
+            formula.solve_learning_with_mode(
+                LearningLimits {
+                    work,
+                    learned_clauses: CLAUSE_LIMIT,
+                    learned_literals: LITERAL_LIMIT,
+                    learned_clause_width: LEARNED_CLAUSE_WIDTH,
+                },
+                mode,
+            )
+        })
         .map_err(|error| Diagnostic::new(DiagnosticKind::Evaluation, error))?;
     if (answer.verdict == BooleanVerdict::Unknown) != answer.cutoff.is_some() {
         return Err(Diagnostic::new(
@@ -146,6 +152,7 @@ pub struct OwnedCheckEvidence {
     pub verification: Option<StructuralPhaseWork>,
     pub instance: Option<crate::Instance>,
     retain_instance: bool,
+    timer: Timer,
 }
 
 impl OwnedCheckEvidence {
@@ -160,7 +167,13 @@ impl OwnedCheckEvidence {
         if !self.retain_instance {
             return formula.verify_assignment(document, assignment, limit, require_target);
         }
-        let verified = formula.verify_configuration(document, assignment, limit, require_target)?;
+        let verified = formula.verify_configuration_with_timer(
+            document,
+            assignment,
+            limit,
+            require_target,
+            &mut self.timer,
+        )?;
         self.verification = Some(StructuralPhaseWork {
             limit: limit.unwrap_or(crate::DEFAULT_WORK_LIMIT),
             used: verified.work,
@@ -178,9 +191,42 @@ pub fn check_owned(
     property: &str,
     work: u64,
 ) -> Result<(OwnedStructuralAnswer, OwnedCheckEvidence), Diagnostic> {
-    let formula = compile(document, scenario, property)?;
+    check_owned_with_timer(document, scenario, property, work, Timer::default())
+}
+
+#[cfg(all(feature = "instrumentation", not(target_family = "wasm")))]
+/// Run the ordinary owned check and measure each executed phase with a native clock.
+/// The solver phase includes backend watch preparation and propagation.
+pub fn check_owned_profiled(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work: u64,
+) -> Result<
+    (
+        OwnedStructuralAnswer,
+        OwnedCheckEvidence,
+        super::PhaseTimings,
+    ),
+    Diagnostic,
+> {
+    let (answer, mut evidence) =
+        check_owned_with_timer(document, scenario, property, work, Timer::enabled())?;
+    let timings = std::mem::take(&mut evidence.timer).finish();
+    Ok((answer, evidence, timings))
+}
+
+fn check_owned_with_timer(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work: u64,
+    mut timer: Timer,
+) -> Result<(OwnedStructuralAnswer, OwnedCheckEvidence), Diagnostic> {
+    let formula = timer.measure(Phase::Compile, || compile(document, scenario, property))?;
     let mut evidence = OwnedCheckEvidence {
         retain_instance: true,
+        timer,
         ..Default::default()
     };
     let Some(search) = NonZeroU64::new(work / 2) else {
@@ -213,6 +259,8 @@ fn run_owned(
         &formula.clauses,
         target_budget,
         mode,
+        &mut evidence.timer,
+        [Phase::TargetPrepare, Phase::TargetSolve],
     )?;
     formula.clauses.pop();
     evidence.target = Some(StructuralPhaseWork {
@@ -244,6 +292,8 @@ fn run_owned(
                 &formula.clauses,
                 facts_budget,
                 mode,
+                &mut evidence.timer,
+                [Phase::FactsPrepare, Phase::FactsSolve],
             )?;
             evidence.facts = Some(StructuralPhaseWork {
                 limit: facts_budget.get(),

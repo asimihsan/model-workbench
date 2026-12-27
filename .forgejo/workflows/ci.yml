@@ -191,6 +191,33 @@ jobs:
           path: ${{ steps.flexible_paxos.outputs.evidence_dir }}
           if-no-files-found: error
           retention-days: 14
+      - name: Profile Flexible Paxos owned solver phases
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/s6f-flexible-paxos-phases'
+        id: paxos_phases
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo build --release --locked --offline \
+            -p model-workbench-cli --features owned-structural-solver
+          MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo test --release --locked --offline \
+            -p model-workbench --features owned-structural-solver,instrumentation --example structural_clause_probe
+          MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo build --release --locked --offline \
+            -p model-workbench --features owned-structural-solver,instrumentation --example structural_clause_probe
+          evidence_dir=$(mktemp -d)
+          printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
+          mise exec -- python -I -B scripts/forgejo/profile-flexible-paxos-phases.py \
+            target/release/model-workbench target/release/examples/structural_clause_probe "$GITHUB_SHA" \
+            | tee "$evidence_dir/phases.jsonl"
+      - name: Upload the Flexible Paxos phase profile
+        if: always() && steps.paxos_phases.outputs.evidence_dir != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: flexible-paxos-phases-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.paxos_phases.outputs.evidence_dir }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Run the printed Print Shop commands
         if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/w20-print-shop'
         env:
