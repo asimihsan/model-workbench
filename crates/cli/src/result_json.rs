@@ -2,12 +2,15 @@ use std::{io::Write, path::Path};
 
 use model_workbench::{
     CheckOptions, CheckReport, CutoffProgress, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind,
-    Instance, InvariantProgress,
+    Instance,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::{files, output_error, render};
+
+mod check_result;
+pub(crate) use check_result::{WorkUnits, report_json};
 
 pub(crate) struct Check<'a> {
     scenario: &'a str,
@@ -216,66 +219,6 @@ pub(crate) fn batch_trace(
     } else {
         evidence(requested, saved)
     }
-}
-
-pub(crate) fn report_json(report: &CheckReport, progress: Option<&CutoffProgress>) -> Value {
-    let stats = report.stats;
-    json!({
-        "selection": {
-            "model": report.selection.model,
-            "scenario": report.selection.scenario,
-            "property": report.selection.property,
-            "scope": report.selection.scope,
-            "bindings": report.selection.bindings,
-        },
-        "verdict": render::verdict(report.outcome),
-        "expectation": report.expectation.map(|item| render::verdict(item.outcome())),
-        "judgement": report.judgement().map(render::judgement),
-        "generation": report.engine,
-        "coverage": report.coverage,
-        "execution": report.execution,
-        "instance": report.instance,
-        "has_witness": report.witness.is_some(),
-        "stats": {
-            "work": stats.work.to_string(),
-            "structural_work": stats.structural_work.to_string(),
-            "transition_work": stats.transition_work.to_string(),
-            "candidates_started": stats.candidates_started.to_string(),
-            "admissible_instances": stats.admissible_instances.to_string(),
-            "states": stats.states.to_string(),
-            "named_edges": stats.named_edges.to_string(),
-        },
-        "progress": progress.map(|progress| match progress {
-            CutoffProgress::Invariant(snapshot) => invariant_progress(snapshot),
-            CutoffProgress::Temporal(phase) => json!({
-                "kind": "temporal_cutoff",
-                "phase": render::temporal_phase(*phase),
-                "graph_complete": phase.graph_complete(),
-            }),
-        }),
-    })
-}
-
-fn invariant_progress(progress: &InvariantProgress) -> Value {
-    json!({
-        "kind": "invariant_cutoff",
-        "completed_instances": progress.completed_instances.to_string(),
-        "active": progress.active.as_ref().map(|active| json!({
-            "initial_states_complete": active.initial_states_complete,
-            "discovered": active.discovered.to_string(),
-            "predicate_checked": active.predicate_checked.to_string(),
-            "fully_expanded": active.fully_expanded.to_string(),
-            "waiting": active.waiting.to_string(),
-            "partial_source": active.partial_source.map(|source| json!({
-                "ordinal": source.ordinal.to_string(),
-                "depth": source.depth.to_string(),
-            })),
-            "recent_checked_layers": active.recent_checked_layers.iter().map(|layer| json!({
-                "depth": layer.depth.to_string(),
-                "states": layer.states.to_string(),
-            })).collect::<Vec<_>>(),
-        })),
-    })
 }
 
 pub(crate) fn evidence<T>(requested: bool, written: &Result<Option<T>, Diagnostic>) -> Value {

@@ -7,16 +7,10 @@ use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 
 use super::Request;
-use crate::{output_error, result_json};
-
-#[derive(Clone, Copy)]
-pub(super) struct WorkUnits(pub(super) u64);
-
-impl Serialize for WorkUnits {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(&self.0)
-    }
-}
+use crate::{
+    output_error,
+    result_json::{self, WorkUnits},
+};
 
 #[derive(Serialize)]
 pub(super) struct PhaseWork {

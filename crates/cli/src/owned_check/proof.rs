@@ -2,9 +2,12 @@ use std::{num::NonZeroU64, path::Path};
 
 use super::{
     Request,
-    report::{Basis, ProofPublication, Report, WorkUnits},
+    report::{Basis, ProofPublication, Report},
 };
-use crate::{files, result_json};
+use crate::{
+    files,
+    result_json::{self, WorkUnits},
+};
 use model_workbench::{
     DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
     satisfiability::{OwnedStructuralAnswer, StructuralProofPhase, compile},
