@@ -24,6 +24,7 @@ sys.dont_write_bytecode = True
 
 from cargo_binary import binary_path
 from profile_analyze import LINUX_PERF_WEIGHT_UNITS, analyze, digest, tree_digest, uuid
+from profile_gperftools import CPU_PROFILE_FREQUENCY, capture_environment, check_elf
 from profile_heap_convert import convert_checkpoints
 from profile_process import OwnedProcess
 
@@ -217,6 +218,26 @@ def capture(args: argparse.Namespace, out: Path, manifest: dict) -> None:
                 "--",
                 *target,
             ]
+        elif args.cpu_backend == "gperftools":
+            lib = args.gperftools_lib
+            if platform.system() != "Linux" or platform.machine() != "x86_64":
+                raise UnsupportedCapture("gperftools analysis requires x86-64 Linux")
+            if not lib.is_file():
+                raise UnsupportedCapture("gperftools profiler library is missing")
+            check_elf(binary)
+            check_elf(lib)
+            manifest["cpu_backend"] = "gperftools"
+            manifest["gperftools"] = {
+                "library": str(lib),
+                "library_sha256": digest(lib),
+                "mapped_binary": str(binary),
+                "page_size": os.sysconf("SC_PAGE_SIZE"),
+                "timer": "process_cpu",
+                "frequency_hz": CPU_PROFILE_FREQUENCY,
+            }
+            env = capture_environment(env, lib, out)
+            manifest["capture_process_role"] = "profiled_target"
+            invocation = target
         elif platform.system() == "Linux":
             event = args.perf_event or "cpu-clock:u"
             frequency = 99
@@ -244,7 +265,7 @@ def capture(args: argparse.Namespace, out: Path, manifest: dict) -> None:
                 *target,
             ]
         else:
-            raise ValueError("CPU profiling requires macOS Instruments or Linux perf")
+            raise ValueError("CPU profiling requires macOS Instruments or a Linux CPU backend")
         if platform.system() == "Darwin" and args.cpu_backend == "sample":
             manifest["tools"]["sample"] = tool_version(["/usr/bin/sample", "-h"])
             with (
@@ -365,7 +386,12 @@ def main() -> int:
     parser.add_argument("workload")
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--out", type=Path)
-    parser.add_argument("--cpu-backend", choices=["xctrace", "sample"], default="xctrace")
+    parser.add_argument(
+        "--cpu-backend", choices=["xctrace", "sample", "gperftools"], default="xctrace"
+    )
+    parser.add_argument(
+        "--gperftools-lib", type=Path, help="path to a trusted Linux libprofiler.so"
+    )
     parser.add_argument("--cpu-template", default="CPU Profiler")
     parser.add_argument(
         "--perf-event",
@@ -388,6 +414,16 @@ def main() -> int:
         parser.error("duration must be 1..300; work-limit must fit u64")
     if args.perf_event is not None and (args.kind != "cpu" or platform.system() != "Linux"):
         parser.error("--perf-event applies to Linux CPU capture")
+    if args.cpu_backend == "gperftools":
+        if args.kind != "cpu" or platform.system() != "Linux":
+            parser.error("the gperftools backend requires Linux CPU capture")
+        if args.gperftools_lib is None:
+            parser.error("gperftools requires --gperftools-lib")
+        if args.perf_event is not None:
+            parser.error("--perf-event requires the Linux perf backend")
+        args.gperftools_lib = args.gperftools_lib.resolve()
+    elif args.gperftools_lib is not None:
+        parser.error("--gperftools-lib requires --cpu-backend gperftools")
     if args.cpu_backend == "sample" and platform.system() != "Darwin":
         parser.error("the sample backend requires macOS")
     if args.cpu_backend == "sample" and args.duration > 295:
@@ -436,7 +472,8 @@ def main() -> int:
     finally:
         retain_target_status(out, manifest)
         if (out / "capture.pid").exists():
-            manifest["profiler_pid"] = int((out / "capture.pid").read_text().strip())
+            process_key = "target_pid" if args.cpu_backend == "gperftools" else "profiler_pid"
+            manifest[process_key] = int((out / "capture.pid").read_text().strip())
         manifest["artifacts"] = artifacts(out)
         manifest["end_unix_ns"] = str(time.time_ns())
         (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

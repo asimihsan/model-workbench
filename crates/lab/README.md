@@ -44,6 +44,34 @@ raw sample count and sum of event periods separately under `perf_periods`.
 Its unit identifies clock event periods or hardware cycles. Kernel or
 permission failures retain partial evidence.
 
+On x86-64 Linux, use the in-process gperftools backend when kernel perf
+events are unavailable. Supply the absolute path to a trusted
+`libprofiler.so` from the distribution package or its private extraction,
+plus GNU `readelf` and `addr2line` on `PATH`. Choose a library path without
+spaces or colons because the dynamic loader treats those as separators.
+
+```sh
+mise run profile:cpu lock6-relational --duration 5 --cpu-backend gperftools \
+  --gperftools-lib /usr/lib/x86_64-linux-gnu/libprofiler.so.0
+```
+
+With a previously built profiling binary, use the same driver directly:
+
+```sh
+uv run --locked python scripts/profile_capture.py cpu lock6-relational \
+  --binary /path/to/model-workbench-lab --duration 5 --cpu-backend gperftools \
+  --gperftools-lib /usr/lib/x86_64-linux-gnu/libprofiler.so.0
+```
+
+The backend requests a 100 Hz process CPU timer and records the observed
+period from the raw profile. Flamegraph weights count timer observations.
+The same profiled process supplies the workload receipt and capture status.
+Analysis holds the frozen ELF and capture hashes, resolves executable frames
+from the recorded process mappings, and marks frames in other objects as
+external. Child captures are separate artifacts. Restarting analysis from the
+retained directory uses the recorded mapping path even if the directory moved.
+See the [profiler runtime options](https://gperftools.github.io/gperftools/cpuprofile.html).
+
 ## Heap and RSS
 
 ```sh
@@ -64,4 +92,4 @@ It never substitutes the current working directory as a different source tree. P
 
 Capture manifests preserve raw files, individual artifact hashes, workload and profiler terminal status, allocator settings, phase aggregation, and completeness. A missing profiler, attribution, phase receipt or terminal status fails capture. Normal tasks inherit the configured compiler cache; they do not clear Kache or other wrappers.
 
-Focused evidence/parser contracts run with `python3 scripts/profile_test.py`; Rust workload/RSS controls run with `cargo test -p model-workbench-lab`. Actual CPU/heap captures are separate runtime evidence, not implied by these tests.
+Focused evidence/parser contracts run with `mise run check-python-runtime`; Rust workload/RSS controls run with `cargo test -p model-workbench-lab`. Actual CPU/heap captures are separate runtime evidence, not implied by these tests.

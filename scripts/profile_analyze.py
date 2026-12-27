@@ -15,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from profile_gperftools import CPU_PROFILE, resolve
+
 ROOT = Path(__file__).resolve().parent.parent
 LINUX_PERF_WEIGHT_UNITS = {
     "cpu-clock:u": "cpu_clock_event_period",
@@ -90,6 +92,8 @@ def verify_identity(out: Path, manifest: dict) -> None:
 def verify_recorded_inputs(out: Path, manifest: dict) -> None:
     if manifest.get("cpu_backend") == "sample":
         names = ["sample.txt"]
+    elif manifest.get("cpu_backend") == "gperftools":
+        names = [CPU_PROFILE]
     elif manifest["platform"] == "Linux":
         names = ["perf.data"]
     else:
@@ -138,6 +142,8 @@ def analyze(out: Path, manifest: dict) -> dict:
     schema = None
     rows = None
     perf_periods = None
+    gperftools_period_us = None
+    gperftools_sample_count = None
     if manifest["platform"] == "Darwin" and manifest.get("cpu_backend") == "sample":
         weight_unit = "thread_stack_observations"
         sample = out / "sample.txt"
@@ -214,6 +220,23 @@ def analyze(out: Path, manifest: dict) -> dict:
                 ]
             )
             execute(["rustfilt"], output=folded, input_path=resolved)
+    elif manifest["platform"] == "Linux" and manifest.get("cpu_backend") == "gperftools":
+        identity = manifest.get("gperftools")
+        if not isinstance(identity, dict):
+            raise ValueError("gperftools capture metadata is missing")
+        mapped_binary, page_size = identity.get("mapped_binary"), identity.get("page_size")
+        if not isinstance(mapped_binary, str) or not isinstance(page_size, int):
+            raise ValueError("gperftools captured map identity is invalid")
+        stacks, gperftools_period_us = resolve(
+            out / "profiled-binary", mapped_binary, page_size, out / CPU_PROFILE
+        )
+        gperftools_sample_count = stacks.total()
+        raw_folded = out / "stacks.raw"
+        raw_folded.write_text(
+            "".join(f"{stack} {count}\n" for stack, count in sorted(stacks.items()))
+        )
+        execute(["rustfilt"], output=folded, input_path=raw_folded)
+        weight_unit = "process_cpu_timer_samples"
     elif manifest["platform"] == "Linux":
         script_command = ["perf", "script", "-i", str(out / "perf.data")]
         if "perf_event" in manifest:
@@ -250,6 +273,8 @@ def analyze(out: Path, manifest: dict) -> dict:
                 attributable += int(count)
     if not samples or not attributable:
         raise ValueError("CPU capture has no attributable Workbench samples; evidence incomplete")
+    if gperftools_sample_count is not None and samples != gperftools_sample_count:
+        raise ValueError("folded stacks do not account for the raw gperftools sample count")
     if perf_periods is not None and samples != perf_periods["sample_count"]:
         raise ValueError("folded stacks do not account for the raw Linux perf sample count")
     execute(
@@ -281,6 +306,8 @@ def analyze(out: Path, manifest: dict) -> dict:
     }
     if perf_periods is not None:
         result["perf_periods"] = perf_periods
+    if gperftools_period_us is not None:
+        result["gperftools_period_us"] = gperftools_period_us
     (out / "analysis.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
 
