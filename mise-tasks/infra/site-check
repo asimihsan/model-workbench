@@ -23,7 +23,9 @@ run_node npm ci --ignore-scripts
 run_node npm run check
 run_node npm test
 MODELWORKBENCH_PUBLIC_DNS=false run_node npm run synth
+run_node node check-synthesis.mjs bootstrap
 run_tofu init -backend=false -lockfile=readonly
 run_tofu validate
 MODELWORKBENCH_PUBLIC_DNS=true run_node npm run synth
+run_node node check-synthesis.mjs public
 run_tofu validate

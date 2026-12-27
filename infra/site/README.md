@@ -11,8 +11,8 @@ is needed to bootstrap that bucket in `us-east-2` before running `tofu init`.
 
 From this directory, install the locked Node dependencies with `npm ci`, then
 run `npm run check` to run strict TypeScript and type-aware ESLint. Forgejo
-runs `mise run infra:site-check`, which also tests routing and validates both
-DNS configurations in a temporary directory. To provision:
+runs `mise run infra:site-check`, which tests routing, asserts the synthesized
+aliases and access policies, and validates both DNS modes in a temporary directory. To provision:
 
 ```sh
 MODELWORKBENCH_PUBLIC_DNS=false npm run synth
@@ -37,7 +37,9 @@ key, its secret, the release store ARN, and the distribution hostname. Manage
 the access key separately from OpenTofu state.
 
 S3 accepts publisher writes through the runner gateway endpoint and requires
-conditional creation. The CloudFront KeyValueStore write permission is scoped
+conditional creation. OpenTofu resolves the available S3 gateway in the
+Forgejo runner VPC during planning and uses its ID in the publisher policy.
+The lookup fails if there is no unique match. The CloudFront KeyValueStore write permission is scoped
 to the site store and can be exercised wherever the credential is usable.
 To roll back during an incident, verify the older release at
 `/releases/<revision>/`, then use the store’s current ETag to replace its

@@ -11,6 +11,8 @@ import { AcmCertificate } from "@cdktn/provider-aws/lib/acm-certificate";
 import { AcmCertificateValidation } from "@cdktn/provider-aws/lib/acm-certificate-validation";
 import { Route53Record } from "@cdktn/provider-aws/lib/route53-record";
 import { DataAwsRoute53Zone } from "@cdktn/provider-aws/lib/data-aws-route53-zone";
+import { DataAwsVpcEndpoint } from "@cdktn/provider-aws/lib/data-aws-vpc-endpoint";
+import { DataAwsIamPolicyDocument } from "@cdktn/provider-aws/lib/data-aws-iam-policy-document";
 import { IamUser } from "@cdktn/provider-aws/lib/iam-user";
 import { IamUserPolicy } from "@cdktn/provider-aws/lib/iam-user-policy";
 import { copyFileSync, readFileSync } from "node:fs";
@@ -20,7 +22,8 @@ const www = `www.${domain}`;
 const account = "519160639284";
 const region = "us-east-2";
 const bucketName = `modelworkbench-site-${account}`;
-const endpoint = "vpce-069bf33a49c79c5ae";
+// The runner fleet VPC is provisioned by self-hosted-forgejo.
+const runnerVpc = "vpc-bac504d3";
 const dnsSetting = process.env.MODELWORKBENCH_PUBLIC_DNS;
 if (dnsSetting !== "true" && dnsSetting !== "false") {
   throw new Error("Set MODELWORKBENCH_PUBLIC_DNS explicitly to true or false");
@@ -119,36 +122,45 @@ if (publicDns) {
   }
 }
 
+const endpoint = new DataAwsVpcEndpoint(stack, "runner_s3", {
+  region, vpcId: runnerVpc, serviceName: `com.amazonaws.${region}.s3`,
+  vpcEndpointType: "Gateway", state: "available",
+});
 const user = new IamUser(stack, "publisher", { name: "modelworkbench-site-publisher" });
 const objects = `${bucket.arn}/releases/*`;
 const key = "cloudfront-keyvaluestore";
-new IamUserPolicy(stack, "publisher_policy", {
-  user: user.name,
-  policy: Fn.jsonencode({ Version: "2012-10-17", Statement: [
+const publisherPolicy = new DataAwsIamPolicyDocument(stack, "publisher_access", {
+  statement: [
     {
-      Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject"], Resource: objects,
-      Condition: { StringEquals: { "aws:SourceVpce": endpoint } },
+      effect: "Allow", actions: ["s3:GetObject", "s3:PutObject"], resources: [objects],
+      condition: [{ test: "StringEquals", variable: "aws:SourceVpce", values: [endpoint.id] }],
     },
     {
-      Effect: "Allow", Action: [`${key}:DescribeKeyValueStore`, `${key}:GetKey`, `${key}:PutKey`],
-      Resource: store.arn,
+      effect: "Allow", actions: [`${key}:DescribeKeyValueStore`, `${key}:GetKey`, `${key}:PutKey`],
+      resources: [store.arn],
     },
-  ] }),
+  ],
+});
+new IamUserPolicy(stack, "publisher_policy", { user: user.name, policy: publisherPolicy.json });
+
+const originPolicy = new DataAwsIamPolicyDocument(stack, "origin_access", {
+  statement: [
+    {
+      effect: "Allow", principals: [{ type: "Service", identifiers: ["cloudfront.amazonaws.com"] }],
+      actions: ["s3:GetObject"], resources: [objects],
+      condition: [{ test: "StringEquals", variable: "AWS:SourceArn", values: [distribution.arn] }],
+    },
+    {
+      effect: "Deny", principals: [{ type: "AWS", identifiers: [user.arn] }],
+      actions: ["s3:PutObject"], resources: [objects],
+      condition: [{ test: "StringNotEquals", variable: "s3:if-none-match", values: ["*"] }],
+    },
+  ],
 });
 new S3BucketPolicy(stack, "origin_policy", {
   bucket: bucket.id,
   dependsOn: [privateBucket],
-  policy: Fn.jsonencode({ Version: "2012-10-17", Statement: [
-    {
-      Effect: "Allow", Principal: { Service: "cloudfront.amazonaws.com" },
-      Action: "s3:GetObject", Resource: objects,
-      Condition: { StringEquals: { "AWS:SourceArn": distribution.arn } },
-    },
-    {
-      Effect: "Deny", Principal: { AWS: user.arn }, Action: "s3:PutObject", Resource: objects,
-      Condition: { StringNotEquals: { "s3:if-none-match": "*" } },
-    },
-  ] }),
+  policy: originPolicy.json,
 });
 new TerraformOutput(stack, "distribution_domain", { value: distribution.domainName });
 new TerraformOutput(stack, "release_store_arn", { value: store.arn });
