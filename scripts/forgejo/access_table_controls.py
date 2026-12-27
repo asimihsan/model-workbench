@@ -1,9 +1,18 @@
 """Cross-check a quantified grant table with a row oracle and exact-scope Alloy."""
 
 from itertools import pairwise, product
+from pathlib import Path
+
+from structural_control_types import AlloyRunner, ModelChecker
 
 
-def controls(directory, probe, *, check_model, run_alloy=None):
+def controls(
+    directory: Path,
+    probe: Path | None,
+    *,
+    check_model: ModelChecker,
+    run_alloy: AlloyRunner | None = None,
+) -> None:
     definitions = [
         "sig Team {}",
         "abstract sig Op {}",
@@ -56,7 +65,7 @@ def controls(directory, probe, *, check_model, run_alloy=None):
         run_alloy(directory, "access-tables", definitions, expected)
 
 
-def workbench_source(teams, width, removed):
+def workbench_source(teams: int, width: int, removed: int | None) -> str:
     operations = ["Publish", "Review", "Stage", "Archive", "Read", "Edit"][:width]
     rules = [
         f"  fact Rule{index} = all t in Team: "

@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 
@@ -19,10 +21,23 @@ z3 = import_module("z3")
 
 Z3_VERSION = "4.15.4"
 ALLOY_VERSION = "6.2.0"
-PAIRS = tuple(itertools.product(range(2), repeat=2))
+PAIRS = tuple((request, worker) for request in range(2) for worker in range(2))
+type Routes = set[tuple[int, int]]
+type JoinFilter = Callable[[set[int], set[int]], bool]
 
 
-def invoke(probe, path, mode, witness=None, options=()):
+@dataclass(frozen=True)
+class RoutingVerdicts:
+    name: str
+    expression: str
+    admissible: bool
+    matching: bool
+    violating: bool
+
+
+def invoke(
+    probe: Path, path: Path, mode: str, witness: str | None = None, options: Sequence[str] = ()
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [probe, path, "S", "AllRouted", mode, *options],
         input=witness,
@@ -33,7 +48,7 @@ def invoke(probe, path, mode, witness=None, options=()):
     )
 
 
-def solve_dimacs(dimacs, expected_count=None):
+def solve_dimacs(dimacs: str, expected_count: int | None = None) -> tuple[str, list[bool] | None]:
     header, *lines = dimacs.splitlines()
     marker, format_, variables, count = header.split()
     if (marker, format_) != ("p", "cnf") or len(lines) != int(count):
@@ -59,7 +74,7 @@ def solve_dimacs(dimacs, expected_count=None):
     conclusion = str(result)
     while result == z3.sat:
         model = solver.model()
-        bits = [z3.is_true(model.eval(atom, model_completion=True)) for atom in atoms]
+        bits = [bool(z3.is_true(model.eval(atom, model_completion=True))) for atom in atoms]
         if assignment is None:
             assignment = bits
         if expected_count is None:
@@ -76,7 +91,14 @@ def solve_dimacs(dimacs, expected_count=None):
     return conclusion, assignment
 
 
-def check(probe, path, fact, allowed, *, universal=False):
+def check(
+    probe: Path,
+    path: Path,
+    fact: str,
+    allowed: Callable[[Routes], bool],
+    *,
+    universal: bool = False,
+) -> tuple[bool, bool]:
     property_kind = "invariant" if universal else "predicate"
     query = "check AllRouted in S" if universal else "find instance AllRouted in S"
     path.write_text(
@@ -103,7 +125,15 @@ def check(probe, path, fact, allowed, *, universal=False):
     return check_model(probe, path, admissible, matching, universal=universal)
 
 
-def check_model(probe, path, admissible, matching, *, universal=False, exact_counts=False):
+def check_model(
+    probe: Path,
+    path: Path,
+    admissible: Collection[object],
+    matching: Collection[object],
+    *,
+    universal: bool = False,
+    exact_counts: bool = False,
+) -> tuple[bool, bool]:
     for mode, instances in (("facts", admissible), ("target", matching)):
         exported = invoke(probe, path, mode)
         if exported.returncode:
@@ -163,7 +193,7 @@ def check_model(probe, path, admissible, matching, *, universal=False, exact_cou
     return bool(admissible), bool(matching)
 
 
-def check_alloy(directory, cases):
+def check_alloy(directory: Path, cases: Sequence[RoutingVerdicts]) -> None:
     definitions = [
         "sig Request {}",
         "sig Worker {}",
@@ -171,24 +201,26 @@ def check_alloy(directory, cases):
         "pred allRouted { all r: Request | some r.(Network.routes) }",
     ]
     expected = {}
-    for name, expression, admissible, matching, violating in cases:
+    for case in cases:
         for suffix, predicate, satisfiable in (
-            ("Facts", expression, admissible),
-            ("Target", f"({expression}) and allRouted", matching),
+            ("Facts", case.expression, case.admissible),
+            ("Target", f"({case.expression}) and allRouted", case.matching),
         ):
-            label = name + suffix
+            label = case.name + suffix
             definitions.append(
                 f"{label}: run {{ {predicate} }} for exactly 2 Request, exactly 2 Worker"
             )
             expected[label] = satisfiable
-        label = name + "Claim"
-        definitions.append(f"assert {label} {{ ({expression}) implies allRouted }}")
+        label = case.name + "Claim"
+        definitions.append(f"assert {label} {{ ({case.expression}) implies allRouted }}")
         definitions.append(f"check {label} for exactly 2 Request, exactly 2 Worker")
-        expected[label] = violating
+        expected[label] = case.violating
     run_alloy(directory, "routing", definitions, expected)
 
 
-def run_alloy(directory, name, definitions, expected):
+def run_alloy(
+    directory: Path, name: str, definitions: Sequence[str], expected: Mapping[str, bool]
+) -> None:
     jar = shutil.which("alloy.jar")
     if jar is None:
         raise ValueError("The pinned Alloy JAR is required")
@@ -212,7 +244,7 @@ def run_alloy(directory, name, definitions, expected):
     verify_alloy_run(receipt, run.stderr, expected)
 
 
-def join_case_definitions():
+def join_case_definitions() -> list[tuple[str, str, str, JoinFilter]]:
     return [
         ("Any", "some Caller", "true", lambda l, r: True),
         (
@@ -231,7 +263,7 @@ def join_case_definitions():
     ]
 
 
-def check_join(probe, directory, *, alloy):
+def check_join(probe: Path | None, directory: Path, *, alloy: bool) -> None:
     definitions = [
         "sig Caller {}",
         "abstract sig Hub {}",
@@ -290,13 +322,13 @@ def check_join(probe, directory, *, alloy):
         run_alloy(directory, "joins", definitions, expected)
 
 
-def main(probe, alloy=False):
+def main(probe: Path, alloy: bool = False) -> None:
     if z3.get_version_string() != Z3_VERSION:
         raise ValueError(f"Expected pinned Z3 {Z3_VERSION}, got {z3.get_version_string()}")
     with tempfile.TemporaryDirectory() as directory:
         directory = Path(directory)
         path = directory / "routing.model"
-        cases = [
+        cases: list[tuple[str, str, str, Callable[[Routes], bool]]] = [
             ("Any", "some Request", "true", lambda routes: True),
             (
                 "Empty",
@@ -318,7 +350,7 @@ def main(probe, alloy=False):
             universal_admissible, violating = check(probe, path, fact, allowed, universal=True)
             if universal_admissible != admissible:
                 raise ValueError(f"Admissibility changed with query polarity for {name}")
-            expected.append((name, expression, admissible, matching, violating))
+            expected.append(RoutingVerdicts(name, expression, admissible, matching, violating))
         if alloy:
             check_alloy(directory, expected)
         check_join(probe, directory, alloy=alloy)

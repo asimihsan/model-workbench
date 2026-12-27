@@ -3,14 +3,38 @@
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 FIXTURES = Path(__file__).resolve().parents[2] / "examples" / "structural-proof"
 
 
-def run_json(cli, root, destination, expected_exit, *args):
+@dataclass(frozen=True)
+class ProofCase:
+    name: str
+    phase: Literal["facts", "target"]
+    expected_exit: int
+    evidence_basis: str
+
+
+def json_object(value: object) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise TypeError("Expected an evidence object")
+    fields: dict[str, object] = {}
+    for key, item in value.items():
+        if not isinstance(key, str):
+            raise TypeError("Evidence field names must be strings")
+        fields[key] = item
+    return fields
+
+
+def run_json(
+    cli: Path, root: Path, destination: Path, expected_exit: int, *args: str
+) -> dict[str, object]:
     output = subprocess.run(
         [cli, *args, "--json"],
         cwd=root,
@@ -24,10 +48,11 @@ def run_json(cli, root, destination, expected_exit, *args):
             f"{output.stderr.decode(errors='replace')}"
         )
     destination.write_bytes(output.stdout)
-    return json.loads(output.stdout)
+    return json_object(json.loads(output.stdout))
 
 
-def qualify(cli, root, name, phase, expected_exit, evidence_basis):
+def qualify(cli: Path, root: Path, case: ProofCase) -> None:
+    name, phase = case.name, case.phase
     source = f"{name}.model"
     proof = f"{name}.proof.json"
     shutil.copyfile(FIXTURES / source, root / source)
@@ -36,7 +61,7 @@ def qualify(cli, root, name, phase, expected_exit, evidence_basis):
         cli,
         root,
         root / f"{name}.check.json",
-        expected_exit,
+        case.expected_exit,
         "check",
         source,
         *selection,
@@ -57,16 +82,33 @@ def qualify(cli, root, name, phase, expected_exit, evidence_basis):
         "--phase",
         phase,
     )
-    payload = checked["proof"]
     proof_digest = hashlib.sha256((root / proof).read_bytes()).hexdigest()
     source_digest = hashlib.sha256((root / source).read_bytes()).hexdigest()
+    verify_evidence(case, checked, replay, proof_digest, source_digest)
+    print(f"Verified {phase} phase for {source}: {proof_digest}")
+
+
+def verify_evidence(
+    case: ProofCase,
+    checked: dict[str, object],
+    replay: dict[str, object],
+    proof_digest: str,
+    source_digest: str,
+) -> None:
+    name, phase = case.name, case.phase
+    payload = json_object(checked["proof"])
+    checker = json_object(payload["checker"])
+    work = checker["used"]
     if (
-        checked["evidence_basis"] != evidence_basis
+        checked["evidence_basis"] != case.evidence_basis
         or payload["status"] != "saved"
         or payload["phase"] != phase
         or replay["status"] != "verified"
         or replay["phase"] != phase
-        or replay["work"] != payload["checker"]["used"]
+        or not isinstance(work, str)
+        or re.fullmatch(r"0|[1-9][0-9]{0,19}", work) is None
+        or int(work) >= 2**64
+        or replay["work"] != work
         or payload["sha256"] != proof_digest
         or replay["proof_sha256"] != proof_digest
         or checked["source_sha256"] != source_digest
@@ -74,20 +116,24 @@ def qualify(cli, root, name, phase, expected_exit, evidence_basis):
     ):
         raise SystemExit(f"{name}: evidence failed phase, identity, or work verification")
     if phase == "target":
-        bindings = checked["instance"]["bindings"]
+        instance = json_object(checked["instance"])
+        bindings = instance["bindings"]
+        if checked["outcome"] != "holds" or not isinstance(bindings, list) or len(bindings) != 1:
+            raise SystemExit(f"{name}: expected a hold with a legal typed configuration")
+        binding = json_object(bindings[0])
+        value = json_object(binding["value"])
         if (
-            checked["outcome"] != "holds"
-            or len(bindings) != 1
-            or bindings[0]["name"] != "grants"
-            or bindings[0]["value"]["kind"] != "set"
+            not isinstance(instance.get("scope"), dict)
+            or binding["name"] != "grants"
+            or value["kind"] != "set"
+            or not isinstance(value.get("value"), list)
         ):
             raise SystemExit(f"{name}: expected a hold with a legal typed configuration")
     elif checked["outcome"] != "no_admissible_configuration" or checked["instance"] is not None:
         raise SystemExit(f"{name}: expected inconsistent facts without a configuration")
-    print(f"Verified {phase} phase for {source}: {proof_digest}")
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
     parser.add_argument("output", type=Path)
@@ -97,12 +143,9 @@ def main():
     qualify(
         cli,
         options.output,
-        "publishing",
-        "target",
-        0,
-        "checked_target_proof_and_typed_facts_witness",
+        ProofCase("publishing", "target", 0, "checked_target_proof_and_typed_facts_witness"),
     )
-    qualify(cli, options.output, "inconsistent", "facts", 2, "checked_facts_proof")
+    qualify(cli, options.output, ProofCase("inconsistent", "facts", 2, "checked_facts_proof"))
 
 
 if __name__ == "__main__":

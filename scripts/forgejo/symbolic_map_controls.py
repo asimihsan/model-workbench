@@ -1,10 +1,16 @@
 """Cross-check Boolean total-map indexing against labeled finite assignments."""
 
-from itertools import product
+from collections.abc import Iterator
+from pathlib import Path
+
+from structural_control_types import AlloyRunner, ModelChecker
+
+type MapAssignment = tuple[bool, bool, bool]
 
 
-def cases():
-    assignments = tuple(product((False, True), repeat=3))
+def cases() -> Iterator[tuple[str, str, str, tuple[MapAssignment, ...]]]:
+    switches = (False, True)
+    assignments = tuple((key, off, on) for key in switches for off in switches for on in switches)
     yield "Unrestricted", "true", "some Key", assignments
     yield "Impossible", "false", "no Key", ()
     for index, values in enumerate(assignments):
@@ -20,7 +26,13 @@ def cases():
         yield f"Pin{index}", fact, alloy, (values,)
 
 
-def controls(directory, probe, *, check_model, run_alloy):
+def controls(
+    directory: Path,
+    probe: Path,
+    *,
+    check_model: ModelChecker,
+    run_alloy: AlloyRunner | None,
+) -> None:
     alloy_definitions = [
         "abstract sig Key {}",
         "one sig Off, On extends Key {}",
