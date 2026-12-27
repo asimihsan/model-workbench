@@ -6,11 +6,13 @@ import itertools
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 from importlib import import_module
 from pathlib import Path
 
 from access_table_controls import controls as check_access_tables
+from alloy_evidence import verify_alloy_run
 from symbolic_map_controls import controls as check_symbolic_maps
 
 z3 = import_module("z3")
@@ -197,19 +199,17 @@ def run_alloy(directory, name, definitions, expected):
     source = directory / f"{name}.als"
     source.write_text("\n".join(definitions) + "\n", encoding="ascii")
     output = directory / f"alloy-{name}"
-    subprocess.run(
-        [*command, "exec", "-c", "*", "-t", "json", "-o", output, source],
-        check=True,
+    run = subprocess.run(
+        [*command, "exec", "-s", "sat4j", "-c", "*", "-t", "json", "-o", output, source],
+        check=False,
+        stderr=subprocess.PIPE,
+        text=True,
         timeout=60,
     )
+    sys.stderr.write(run.stderr)
+    run.check_returncode()
     receipt = json.loads((output / "receipt.json").read_text(encoding="utf-8"))
-    verdicts = {
-        name: bool(command.get("solution")) for name, command in receipt["commands"].items()
-    }
-    if verdicts != expected:
-        raise ValueError(
-            f"Alloy disagreed with structural controls: {verdicts} != {expected}"
-        )
+    verify_alloy_run(receipt, run.stderr, expected)
 
 
 def join_case_definitions():
