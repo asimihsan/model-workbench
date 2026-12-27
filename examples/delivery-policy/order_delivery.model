@@ -1,0 +1,50 @@
+model OrderDelivery {
+  sig Order
+  enum Status { Placed, Accepted, Delivered, RetryQueued, Forgotten }
+  const mayForget: Bool
+  var status: TotalMap<Order, Status>
+
+  init { all o in Order: status[o] == Placed }
+
+  action accept(o: Order) when status[o] == Placed {
+    status := put(status, o, Accepted)
+  }
+
+  action attempt(o: Order) where {
+    status[o] == Accepted and
+    (status' == put(status, o, Delivered) or
+     status' == put(status, o, RetryQueued) or
+     (mayForget and status' == put(status, o, Forgotten)))
+  }
+
+  action retry(o: Order) when status[o] == RetryQueued {
+    status := put(status, o, Delivered)
+  }
+
+  temporal DeliveredAfterAcceptance = all o in Order:
+    always((status[o] == Accepted) implies eventually(status[o] == Delivered))
+
+  scenario BestEffort {
+    scope Order = {parcel}
+    bind mayForget = true
+    assume all o in Order: weak_fair(attempt(o))
+  }
+
+  scenario ScheduledRetry {
+    scope Order = {parcel}
+    bind mayForget = true
+    assume all o in Order: weak_fair(attempt(o))
+    assume all o in Order: weak_fair(retry(o))
+  }
+
+  scenario NeverForget {
+    scope Order = {parcel}
+    bind mayForget = false
+    assume all o in Order: weak_fair(attempt(o))
+    assume all o in Order: weak_fair(retry(o))
+  }
+
+  check DeliveredAfterAcceptance in BestEffort expect violation
+  check DeliveredAfterAcceptance in ScheduledRetry expect violation
+  check DeliveredAfterAcceptance in NeverForget expect holds
+}

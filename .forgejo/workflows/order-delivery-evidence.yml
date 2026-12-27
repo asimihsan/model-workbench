@@ -1,0 +1,53 @@
+name: Verify the order delivery fixture
+
+on:
+  push:
+    branches: [studies/order-delivery-evidence]
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    if: github.event.repository.id == 50 && github.event.repository.private == true && github.event.repository.fork == false
+    runs-on: [self-hosted, linux, arm64, ec2-spot, docker]
+    timeout-minutes: 25
+    env:
+      MISE_NO_HOOKS: "1"
+      MISE_AUTO_INSTALL: "false"
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact source and install pinned Mise
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash scripts/forgejo/install-mise.sh
+      - name: Check Python formatting, lint and types
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          mise install --locked python uv ruff ty
+          mise run check-python
+      - name: Install locked Rust
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise install --locked rust
+      - name: Fetch locked dependencies
+        env:
+          CARGO_GIT_READ_TOKEN: ${{ secrets.CARGO_GIT_READ_TOKEN }}
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise exec -- bash scripts/forgejo/fetch-dependencies.sh
+      - name: Check order delivery and existing policy contrast
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          mise exec -- cargo fmt --all -- --check
+          evidence=$(mktemp)
+          mise exec -- cargo test --locked --offline -p model-workbench \
+            --test order_delivery --test temporal_behavior_contrast | tee "$evidence"
+          grep -F 'independent_order_graphs_match_the_product_of_local_graphs ... ok' "$evidence"
+          grep -F 'replay_distinguishes_destinations_of_one_grounded_delivery_attempt ... ok' "$evidence"
+          git diff --exit-code HEAD -- Cargo.lock
