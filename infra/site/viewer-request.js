@@ -3,14 +3,18 @@ import cf from "cloudfront";
 const releases = cf.kvs();
 
 function redirect(request, location) {
-    const query = Object.entries(request.querystring ?? {}).flatMap(([name, entry]) =>
-        (entry.multiValue ?? [entry]).map(({ value }) =>
-            encodeURIComponent(name) + "=" + encodeURIComponent(value)
-        )
-    ).join("&");
+    const query = request.querystring || {};
+    const fields = [];
+    for (const name of Object.keys(query)) {
+        const entry = query[name];
+        for (const item of entry.multiValue || [entry]) {
+            fields.push(encodeURIComponent(name) + "=" + encodeURIComponent(item.value));
+        }
+    }
+    const suffix = fields.length ? "?" + fields.join("&") : "";
     return {
         statusCode: 308,
-        headers: { location: { value: location + (query ? "?" + query : "") } },
+        headers: { location: { value: location + suffix } },
     };
 }
 
@@ -20,7 +24,8 @@ async function handler(event) {
     if (uri.startsWith("//")) {
         return { statusCode: 400 };
     }
-    if (request.headers?.host?.value === "www.modelworkbench.dev") {
+    const host = request.headers && request.headers.host;
+    if (host && host.value === "www.modelworkbench.dev") {
         return redirect(request, "https://modelworkbench.dev" + uri);
     }
     if (uri.endsWith("/")) {

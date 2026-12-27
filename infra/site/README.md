@@ -15,7 +15,7 @@ runs `mise run infra:site-check`, which also tests routing and validates both
 DNS configurations in a temporary directory. To provision:
 
 ```sh
-npm run synth
+MODELWORKBENCH_PUBLIC_DNS=false npm run synth
 AWS_PROFILE=retail tofu init
 AWS_PROFILE=retail tofu plan -out=site.tfplan
 AWS_PROFILE=retail tofu apply site.tfplan
@@ -25,7 +25,8 @@ This first configuration requests the ACM certificate and creates CloudFront
 on its distribution hostname. Seed and check the first release there. Then
 repeat the plan and apply after synthesizing with
 `MODELWORKBENCH_PUBLIC_DNS=true npm run synth`. Use that setting on subsequent
-production runs to retain the apex and `www` aliases. CloudFront redirects
+production runs to retain the apex and `www` aliases. Synthesis requires an
+explicit DNS setting. CloudFront redirects
 `www.modelworkbench.dev` to the apex.
 
 The Forgejo publisher takes the browser-tested artifact from the same run,

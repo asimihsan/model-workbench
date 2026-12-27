@@ -21,7 +21,11 @@ const account = "519160639284";
 const region = "us-east-2";
 const bucketName = `modelworkbench-site-${account}`;
 const endpoint = "vpce-069bf33a49c79c5ae";
-const publicDns = process.env.MODELWORKBENCH_PUBLIC_DNS === "true";
+const dnsSetting = process.env.MODELWORKBENCH_PUBLIC_DNS;
+if (dnsSetting !== "true" && dnsSetting !== "false") {
+  throw new Error("Set MODELWORKBENCH_PUBLIC_DNS explicitly to true or false");
+}
+const publicDns = dnsSetting === "true";
 const app = new App();
 const stack = new TerraformStack(app, "site");
 new S3Backend(stack, {
