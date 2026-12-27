@@ -3,3 +3,4 @@
 /.terraform/
 *.tfplan
 *.tfstate*
+/.build/

@@ -10,7 +10,8 @@ The backend uses the versioned, encrypted, private S3 bucket
 is needed to bootstrap that bucket in `us-east-2` before running `tofu init`.
 
 From this directory, install the locked Node dependencies with `npm ci`, then
-run:
+run `npm run check` to run strict TypeScript and type-aware ESLint. Forgejo
+runs both checks before synthesis and OpenTofu validation. To provision:
 
 ```sh
 npm run synth

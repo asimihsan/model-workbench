@@ -27,6 +27,7 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           mise x node@26.15.1 -- npm ci --ignore-scripts
+          mise x node@26.15.1 -- npm run check
           mise x node@26.15.1 -- npm run synth
           mise x opentofu@1.13.9 -- tofu init -backend=false -lockfile=readonly
           mise x opentofu@1.13.9 -- tofu validate

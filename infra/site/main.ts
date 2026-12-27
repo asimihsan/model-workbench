@@ -1,20 +1,19 @@
-const { App, TerraformStack, S3Backend, TerraformOutput } = require("cdktn");
-const { AwsProvider } = require("@cdktn/provider-aws/lib/provider");
-const { S3Bucket } = require("@cdktn/provider-aws/lib/s3-bucket");
-const { S3BucketPublicAccessBlock } = require("@cdktn/provider-aws/lib/s3-bucket-public-access-block");
-const { S3BucketPolicy } = require("@cdktn/provider-aws/lib/s3-bucket-policy");
-const { CloudfrontOriginAccessControl } = require("@cdktn/provider-aws/lib/cloudfront-origin-access-control");
-const { CloudfrontDistribution } = require("@cdktn/provider-aws/lib/cloudfront-distribution");
-const { CloudfrontFunction } = require("@cdktn/provider-aws/lib/cloudfront-function");
-const { CloudfrontKeyValueStore } = require("@cdktn/provider-aws/lib/cloudfront-key-value-store");
-const { AcmCertificate } = require("@cdktn/provider-aws/lib/acm-certificate");
-const { AcmCertificateValidation } = require("@cdktn/provider-aws/lib/acm-certificate-validation");
-const { Route53Record } = require("@cdktn/provider-aws/lib/route53-record");
-const { DataAwsRoute53Zone } = require("@cdktn/provider-aws/lib/data-aws-route53-zone");
-const { IamUser } = require("@cdktn/provider-aws/lib/iam-user");
-const { IamUserPolicy } = require("@cdktn/provider-aws/lib/iam-user-policy");
-const { Fn } = require("cdktn");
-const { readFileSync, writeFileSync } = require("node:fs");
+import { App, TerraformStack, S3Backend, TerraformOutput, Fn, Token } from "cdktn";
+import { AwsProvider } from "@cdktn/provider-aws/lib/provider";
+import { S3Bucket } from "@cdktn/provider-aws/lib/s3-bucket";
+import { S3BucketPublicAccessBlock } from "@cdktn/provider-aws/lib/s3-bucket-public-access-block";
+import { S3BucketPolicy } from "@cdktn/provider-aws/lib/s3-bucket-policy";
+import { CloudfrontOriginAccessControl } from "@cdktn/provider-aws/lib/cloudfront-origin-access-control";
+import { CloudfrontDistribution } from "@cdktn/provider-aws/lib/cloudfront-distribution";
+import { CloudfrontFunction } from "@cdktn/provider-aws/lib/cloudfront-function";
+import { CloudfrontKeyValueStore } from "@cdktn/provider-aws/lib/cloudfront-key-value-store";
+import { AcmCertificate } from "@cdktn/provider-aws/lib/acm-certificate";
+import { AcmCertificateValidation } from "@cdktn/provider-aws/lib/acm-certificate-validation";
+import { Route53Record } from "@cdktn/provider-aws/lib/route53-record";
+import { DataAwsRoute53Zone } from "@cdktn/provider-aws/lib/data-aws-route53-zone";
+import { IamUser } from "@cdktn/provider-aws/lib/iam-user";
+import { IamUserPolicy } from "@cdktn/provider-aws/lib/iam-user-policy";
+import { readFileSync, writeFileSync } from "node:fs";
 
 const domain = "modelworkbench.dev";
 const account = "519160639284";
@@ -55,11 +54,15 @@ const cert = new AcmCertificate(stack, "certificate", {
   provider: virginia, domainName: domain, validationMethod: "DNS",
   lifecycle: { createBeforeDestroy: true },
 });
+function certificateRecord(field: "resource_record_name" | "resource_record_value"): string {
+  return Token.asString(Fn.lookupNested(Fn.tolist(cert.domainValidationOptions), [0, field]));
+}
+
 const validation = new Route53Record(stack, "validation_record", {
   zoneId: zone.zoneId,
-  name: Fn.lookupNested(Fn.tolist(cert.domainValidationOptions), [0, "resource_record_name"]),
+  name: certificateRecord("resource_record_name"),
   type: "CNAME", ttl: 60,
-  records: [Fn.lookupNested(Fn.tolist(cert.domainValidationOptions), [0, "resource_record_value"])],
+  records: [certificateRecord("resource_record_value")],
 });
 const certificate = new AcmCertificateValidation(stack, "validation", {
   provider: virginia, certificateArn: cert.arn, validationRecordFqdns: [validation.fqdn],
