@@ -19,3 +19,12 @@ The scan includes tracked and unignored new source, scripts, tests,
 models, and build and workflow configuration. It skips deleted files,
 symlinks, prose, vendored and generated material, and dependency locks.
 Blank lines, comments, and a final line without a newline all count.
+
+## CI tasks
+
+Give reusable checks, measurements, and evidence verification an executable
+task in `mise-tasks/` with `#MISE` metadata. Invoke that task from a named
+Forgejo step so contributors can run the same command locally. Keep runner
+selection, credentials, checkout verification, and artifact retention in the
+workflow. Pass revisions, budgets, and evidence paths explicitly when the
+task needs them. Keep existing task names and behavior during migrations.

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Compare the structural clause probe with Z3 and Alloy"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+cargo build --locked --offline -p model-workbench --features owned-structural-solver --example structural_clause_probe
+python -B -m unittest discover -s scripts -p alloy_evidence_test.py
+python -B -m unittest discover -s scripts -p structural_proof_evidence_test.py
+uv run --no-project --python "${WORKBENCH_Z3_PYTHON:-/usr/bin/python3}" --with z3-solver==4.15.4.0 \
+  scripts/forgejo/check-structural-clauses.py "${CARGO_TARGET_DIR:-target}/debug/examples/structural_clause_probe" --alloy

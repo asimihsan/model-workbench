@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 #MISE description="Build and exercise the entire static site in Chromium and WebKit"
+#MISE alias=["check:docs"]
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
 mise run site:build

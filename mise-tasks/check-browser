@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#MISE description="Compare native results with Chromium and WebKit using a built browser distribution"
+#MISE alias=["check:browser"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+if (( $# > 1 )) || [[ -n ${1:-} && ! $1 =~ ^[1-9][0-9]*$ ]]; then
+  echo 'Pass one positive expected fixture count, or omit it.' >&2
+  exit 2
+fi
+if [[ -z ${WORKBENCH_BROWSER_BASE_URL:-} && -z ${WORKBENCH_WEB_DIST:-} && ! -f target/web/index.html ]]; then
+  echo 'Run mise run web:build first, or run mise run web:test for the full browser workflow.' >&2
+  exit 2
+fi
+mkdir -p target
+cargo run --locked --quiet -p model-workbench-wasm \
+  --example parity_fixtures > target/browser-native-fixtures.json
+if [[ -n ${1:-} ]]; then
+  node --input-type=module -e '
+    import assert from "node:assert/strict";
+    import { readFileSync } from "node:fs";
+    const fixtures = JSON.parse(readFileSync("target/browser-native-fixtures.json"));
+    assert.equal(fixtures.length, Number(process.argv[1]));
+  ' "$1"
+fi
+cd crates/web/bridge
+bunx playwright test --config playwright.config.mjs

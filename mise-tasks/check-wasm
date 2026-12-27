@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 #MISE description="Exercise generated WASM JavaScript exports against native results in Node"
+#MISE alias=["check:wasm"]
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
 test "$(wasm-bindgen --version)" = "wasm-bindgen 0.2.130"

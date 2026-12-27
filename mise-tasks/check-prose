@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Check the Vale gate and maintained documentation prose"
+#MISE alias=["check:prose"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+python -m unittest discover -s scripts -p check_prose_test.py
+python scripts/check_prose_vale_probe.py
+mise run site:lint -- "$@"

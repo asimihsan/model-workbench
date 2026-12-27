@@ -36,7 +36,7 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           mise install --locked python uv ruff ty
-          mise run check-python
+          mise run check:python
       - name: Check documentation prose
         if: matrix.lane == 'checks'
         env:
@@ -56,9 +56,7 @@ jobs:
             exit 1
           fi
           mise install --locked python vale
-          mise exec -- python -m unittest discover -s scripts -p check_prose_test.py
-          mise exec -- python scripts/check_prose_vale_probe.py
-          mise run site:lint -- --baseline-ref "$baseline_ref"
+          mise run check:prose -- --baseline-ref "$baseline_ref"
       - name: Install locked Rust tools
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise install --locked rust
       - name: Fetch locked dependencies from Forgejo
@@ -76,30 +74,32 @@ jobs:
           mise run web:setup
           cd crates/web/bridge
           mise exec -- bunx playwright install chromium webkit
-      - name: Check Rust, WASM and browser site
+      - name: Check Rust and reference examples
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:examples
+      - name: Check the structural solver
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run solver:test
+      - name: Compare structural queries with Z3 and Alloy
         if: matrix.lane == 'checks'
         env:
           CARGO_NET_OFFLINE: "true"
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
-          mise exec -- python -I -B examples/tombstone-repair/check_tombstone_repair.py
-          mise exec -- python -I -B examples/retry-backlog/check_retry_backlog.py
-          mise run check-rust
-          mise exec -- cargo test --locked --offline -p model-workbench --example mutation_matrix
-          mise exec -- cargo test --locked --offline -p model-workbench --example policy_sweep
-          mise exec -- cargo test --locked --offline -p model-workbench --example structural_clause_probe --test structural_clauses
-          mise exec -- cargo test --locked --offline -p model-workbench --features owned-structural-solver --test structural_clauses --test structural_invariants --test relational_joins --test structural_access_table --test structural_proof
-          mise exec -- cargo test --locked --offline -p model-workbench \
-            --features owned-structural-solver,instrumentation --test structural_relation_bounds
-          mise exec -- cargo test --locked --offline -p model-workbench-cli --features owned-structural-solver --test owned_check
-          mise exec -- cargo test --locked --offline -p model-workbench --features owned-structural-solver --lib satisfiability::proof::tests
-          mise exec -- cargo build --locked --offline -p model-workbench --features owned-structural-solver --example structural_clause_probe
           mise install --locked java "github:AlloyTools/org.alloytools.alloy"
-          mise exec -- python -B -m unittest discover -s scripts -p alloy_evidence_test.py
-          mise exec -- python -B -m unittest discover -s scripts -p structural_proof_evidence_test.py
-          mise exec -- uv run --no-project --python /usr/bin/python3 --with z3-solver==4.15.4.0 \
-            scripts/forgejo/check-structural-clauses.py target/debug/examples/structural_clause_probe --alloy
+          mise run solver:differential
+      - name: Render the Rollback contrast
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           diagram_dir=$(mktemp -d)
           mise exec -- cargo run --locked --offline --quiet -p model-workbench-cli -- \
             contrast examples/rollback/rollback.model --mode behavior --property ConvergedWhenQuiescent \
@@ -109,34 +109,29 @@ jobs:
           echo "END ROLLBACK CONTRAST MERMAID"
           rm "$diagram_dir/rollback.mmd"
           rmdir "$diagram_dir"
-          mise exec -- cargo test --locked --offline -p model-workbench --example inbox_case
-          mise exec -- cargo run --locked --offline --quiet -p model-workbench --example inbox_case > target/inbox-case.json
-          mise exec -- cargo run --locked --offline --quiet -p model-workbench --example inbox_case -- --split > target/inbox-split-case.json
-          mise exec -- python -B -m unittest discover -s examples/durable-inbox/conformance
-          mise exec -- cargo build --locked --offline -p model-workbench --example inbox_case
-          for repetition in 1 2; do
-            mise exec -- python -B examples/durable-inbox/conformance/run.py \
-              --workbench target/debug/examples/inbox_case --revision "$GITHUB_SHA" \
-              | tee "target/inbox-sqlite-case-$repetition.json"
-            mise exec -- python -B examples/durable-inbox/conformance/split_run.py \
-              --workbench target/debug/examples/inbox_case --revision "$GITHUB_SHA" \
-              | tee "target/inbox-sqlite-split-case-$repetition.json"
-          done
-          mise run check-wasm
-          mise run site:test
-          mise exec -- cargo run --locked --quiet -p model-workbench-wasm \
-            --example parity_fixtures > target/browser-native-fixtures.json
-          mise exec -- node --input-type=module -e '
-            import assert from "node:assert/strict";
-            import { readFileSync } from "node:fs";
-            const fixtures = JSON.parse(readFileSync("target/browser-native-fixtures.json"));
-            assert.equal(fixtures.length, 148);
-          '
-          (
-            cd crates/web/bridge
-            mise exec -- bunx playwright test --config playwright.config.mjs
-          )
-          git diff --exit-code HEAD -- Cargo.lock
+      - name: Verify Durable Inbox and SQLite conformance
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run conformance:inbox -- "$GITHUB_SHA"
+      - name: Check WASM exports
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:wasm
+      - name: Check the documentation site
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:docs
+      - name: Compare native, Chromium, and WebKit results
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:browser -- 148
+      - name: Verify the Cargo lockfile
+        if: matrix.lane == 'checks'
+        run: git diff --exit-code HEAD -- Cargo.lock
       - name: Package the browser-tested site
         if: matrix.lane == 'checks'
         run: mise run site:package
@@ -151,14 +146,7 @@ jobs:
         if: matrix.lane == 'checks'
         env:
           CARGO_NET_OFFLINE: "true"
-        run: |
-          set -euo pipefail
-          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
-          MODEL_WORKBENCH_REVISION="$GITHUB_SHA" mise exec -- cargo build --locked --offline -p model-workbench-cli
-          mise exec -- python -B -m unittest discover -s examples/replay-identity/conformance
-          mise exec -- python -B examples/replay-identity/conformance/run.py \
-            --workbench target/debug/model-workbench --revision "$GITHUB_SHA" \
-            --output target/replay-identity-case
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run conformance:recovery -- "$GITHUB_SHA"
       - name: Retain verified recovery schedules
         if: matrix.lane == 'checks'
         uses: actions/upload-artifact@v3

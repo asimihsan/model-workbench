@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Verify model oracles and the mutation and policy examples"
+#MISE alias=["check:examples"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+python -I -B examples/tombstone-repair/check_tombstone_repair.py
+python -I -B examples/retry-backlog/check_retry_backlog.py
+mise run check:rust
+cargo test --locked --offline -p model-workbench --example mutation_matrix
+cargo test --locked --offline -p model-workbench --example policy_sweep

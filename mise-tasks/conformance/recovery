@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#MISE description="Verify recovery schedules and SQLite replay identity"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+head=$(git rev-parse HEAD)
+revision=${1:-$head}
+if [[ "$revision" != "$head" ]]; then
+  echo 'The requested revision must match the checkout HEAD.' >&2
+  exit 2
+fi
+output=${2:-target/replay-identity-case}
+mkdir -p -- "$(dirname -- "$output")"
+MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --offline -p model-workbench-cli
+python -B -m unittest discover -s examples/replay-identity/conformance
+python -B examples/replay-identity/conformance/run.py \
+  --workbench "${CARGO_TARGET_DIR:-target}/debug/model-workbench" --revision "$revision" --output "$output"
