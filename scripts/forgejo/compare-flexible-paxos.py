@@ -1,5 +1,7 @@
 """Verify and measure owned and ordinary search on the public quorum model."""
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -8,9 +10,14 @@ import statistics
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from structural_benchmark_records import JsonObject, MetricName, PaxosSample
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "examples/flexible-paxos/quorums.model"
@@ -30,12 +37,12 @@ OWNED_LIMIT = 5_000_000
 ORDINARY_LIMIT = 500_000_000
 
 
-def require(ok, message):
+def require(ok: object, message: str) -> None:
     if not ok:
         raise ValueError(message)
 
 
-def classification(rows):
+def classification(rows: Sequence[int]) -> tuple[bool, bool, bool]:
     a, b, c, d = rows
     legal = all(rows) and a != b and c != d
     cross = all((a & c, a & d, b & c, b & d))
@@ -45,7 +52,7 @@ def classification(rows):
     return legal, cross, available
 
 
-def matches(rows, prop):
+def matches(rows: Sequence[int], prop: str) -> bool:
     a, b, c, d = rows
     _, cross, available = classification(rows)
     return {
@@ -56,7 +63,7 @@ def matches(rows, prop):
     }[prop]
 
 
-def oracle():
+def oracle() -> list[int]:
     expectations = [0] * len(QUERIES)
     permissive = safe = 0
     for rows in product(range(16), repeat=4):
@@ -74,7 +81,7 @@ def oracle():
     return expectations
 
 
-def decode_design(instance, scenario):
+def decode_design(instance: JsonObject, scenario: str) -> list[int]:
     require(
         instance["scope"] == {"Acceptor": list(ACCEPTORS), "Quorum": list(QUORUMS)},
         "instance scope differs from the quorum model",
@@ -106,7 +113,7 @@ def decode_design(instance, scenario):
     return rows
 
 
-def measure(cli, revision, index, mode, limit):
+def measure(cli: Path, revision: str, index: int, mode: str, limit: int) -> PaxosSample:
     scenario, prop = QUERIES[index]
     args = [
         cli,
@@ -200,8 +207,8 @@ def measure(cli, revision, index, mode, limit):
     }
 
 
-def check_extra_controls(cli, revision):
-    def check(source, scenario, prop, code, *flags):
+def check_extra_controls(cli: Path, revision: str) -> None:
+    def check(source: Path, scenario: str, prop: str, code: int, *flags: str | Path) -> JsonObject:
         process = subprocess.run(
             [cli, "check", source, "--scenario", scenario, "--property", prop, "--json", *flags],
             capture_output=True,
@@ -266,12 +273,12 @@ def check_extra_controls(cli, revision):
     )
 
 
-def paired_comparison(cli, revision, trial_count):
+def paired_comparison(cli: Path, revision: str, trial_count: int) -> None:
     expected = oracle()
     source_digest = hashlib.sha256(SOURCE.read_bytes()).hexdigest()
     cli_digest = hashlib.sha256(cli.read_bytes()).hexdigest()
 
-    def sample(index, mode, limit):
+    def sample(index: int, mode: str, limit: int) -> PaxosSample:
         # A fresh interpreter has one child and never accumulates the peak
         # of another solve. The launch can retain a pre-exec memory floor.
         command = [
@@ -302,7 +309,7 @@ def paired_comparison(cli, revision, trial_count):
             require(
                 (row["exit_code"], row["verdict"]) == wanted, "query did not complete as expected"
             )
-    results = {"ordinary": [], "owned": []}
+    results: dict[str, list[PaxosSample]] = {"ordinary": [], "owned": []}
     for trial in range(trial_count):
         order = ("ordinary", "owned") if trial % 2 == 0 else ("owned", "ordinary")
         for mode in order:
@@ -313,9 +320,9 @@ def paired_comparison(cli, revision, trial_count):
                 "trial did not complete",
             )
             results[mode].append(row)
-    quantities = ("wall_seconds", "cpu_seconds", "child_high_water_rss_kib")
+    quantities: tuple[MetricName, ...] = ("wall_seconds", "cpu_seconds", "child_high_water_rss_kib")
 
-    def summarize(rows):
+    def summarize(rows: Sequence[PaxosSample]) -> dict[str, dict[str, int | float]]:
         measures = {}
         for quantity in quantities:
             readings = sorted(row[quantity] for row in rows)
@@ -348,7 +355,7 @@ def paired_comparison(cli, revision, trial_count):
     )
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
     parser.add_argument("revision")

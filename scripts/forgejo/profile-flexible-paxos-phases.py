@@ -1,5 +1,7 @@
 """Measure owned solver phases and check the profile against the normal CLI."""
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -7,6 +9,10 @@ import statistics
 import subprocess
 from pathlib import Path
 from runpy import run_path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from structural_benchmark_records import PaxosSample, PhaseSample
 
 STUDY = run_path(str(Path(__file__).with_name("compare-flexible-paxos.py")))
 PHASES = {
@@ -24,12 +30,12 @@ FACTS = {"facts_prepare", "facts_solve"}
 LIMIT = STUDY["OWNED_LIMIT"]
 
 
-def require(condition, message):
+def require(condition: object, message: str) -> None:
     if not condition:
         raise ValueError(message)
 
 
-def measure(probe, revision, index, reference):
+def measure(probe: Path, revision: str, index: int, reference: PaxosSample) -> PhaseSample:
     scenario, prop = STUDY["QUERIES"][index]
     source = STUDY["SOURCE"]
     result = json.loads(
@@ -84,18 +90,18 @@ def measure(probe, revision, index, reference):
     }
 
 
-def digest(path):
+def digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def study(cli, probe, revision, trials):
+def study(cli: Path, probe: Path, revision: str, trials: int) -> None:
     identities = {
         "source_sha256": digest(STUDY["SOURCE"]),
         "cli_sha256": digest(cli),
         "probe_sha256": digest(probe),
     }
-    references = {}
+    references: dict[int, PaxosSample] = {}
     for index, count in enumerate(STUDY["oracle"]()):
         reference = STUDY["measure"](cli, revision, index, "owned", LIMIT)
         require(
@@ -120,7 +126,7 @@ def study(cli, probe, revision, trials):
 
     # Include both the one-solve availability witness and a two-solve no-match.
     workloads = (("availability", STUDY["ROBUST"]), ("no_cross_phase_violation", 3))
-    trials_by_mode = {name: [] for name, _ in workloads}
+    trials_by_mode: dict[str, list[dict[str, int | None]]] = {name: [] for name, _ in workloads}
     for trial in range(trials):
         for name, index in workloads if trial % 2 == 0 else reversed(workloads):
             sample = measure(probe, revision, index, references[index])
@@ -129,12 +135,13 @@ def study(cli, probe, revision, trials):
             )
             print(json.dumps({"trial": trial, "workload": name, "profile": sample}), flush=True)
     for name, samples in trials_by_mode.items():
-        measurements = {}
+        measurements: dict[str, dict[str, int | float] | None] = {}
         for phase, duration in samples[0].items():
             if duration is None:
                 measurements[phase] = None
                 continue
-            values = sorted(row[phase] for row in samples)
+            # Each sample validated phase presence against the same reference.
+            values = sorted(cast("int", row[phase]) for row in samples)
             measurements[phase] = {
                 "median": statistics.median(values),
                 "p95": values[(95 * len(values) + 99) // 100 - 1],

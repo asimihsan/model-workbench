@@ -1,5 +1,7 @@
 """Compare bounded SAT-order batches with labeled Flexible Paxos pages."""
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -12,6 +14,10 @@ import time
 from itertools import product
 from pathlib import Path
 from runpy import run_path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from structural_benchmark_records import EnumerationEffort, EnumerationSample, MetricName
 
 PAXOS = run_path(str(Path(__file__).with_name("compare-flexible-paxos.py")))
 SOURCE = PAXOS["SOURCE"]
@@ -20,17 +26,19 @@ SCENARIO = "Safe"
 QUERY = "SingleFailureAvailable"
 
 
-def require(condition, message):
+def require(condition: object, message: str) -> None:
     if not condition:
         raise ValueError(message)
 
 
-def digest(path):
+def digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def sample(binary, revision, mode, limit, work, after=None):
+def sample(
+    binary: Path, revision: str, mode: str, limit: int, work: int, after: Path | None = None
+) -> EnumerationSample:
     if mode == "ordinary":
         args = [
             binary,
@@ -60,7 +68,7 @@ def sample(binary, revision, mode, limit, work, after=None):
         and result.returncode == (3 if mode == "ordinary" and report["status"] == "cutoff" else 0),
         "result identifies an unexpected query or termination",
     )
-    effort = {}
+    effort: EnumerationEffort = {}
     if mode == "ordinary":
         require(
             report["schema"] == "model-workbench/enumeration/v1"
@@ -130,7 +138,7 @@ def sample(binary, revision, mode, limit, work, after=None):
     }
 
 
-def compare(cli, probe, revision, trials):
+def compare(cli: Path, probe: Path, revision: str, trials: int) -> None:
     source_sha = digest(SOURCE)
     binaries = {"ordinary": cli, "owned": probe}
     signatures = {name: digest(binary) for name, binary in binaries.items()}
@@ -145,7 +153,9 @@ def compare(cli, probe, revision, trials):
         "ordinary CLI baseline changed",
     )
 
-    def invoke(mode, limit, work=None, after=None):
+    def invoke(
+        mode: str, limit: int, work: int | None = None, after: Path | None = None
+    ) -> EnumerationSample:
         command = [
             sys.executable,
             "-I",
@@ -191,7 +201,7 @@ def compare(cli, probe, revision, trials):
     require(cutoff["status"] == "cutoff" and not cutoff["masks"], "owned cutoff certified a result")
     print(json.dumps({"owned_prefix": partial, "cutoff": cutoff}), flush=True)
 
-    rows = {mode: [] for mode in binaries}
+    rows: dict[str, list[EnumerationSample]] = {mode: [] for mode in binaries}
     for trial in range(trials):
         for mode in binaries if trial % 2 == 0 else reversed(binaries):
             row = invoke(mode, 24)
@@ -206,7 +216,7 @@ def compare(cli, probe, revision, trials):
         and signatures == {name: digest(binary) for name, binary in binaries.items()},
         "source or executable changed during the experiment",
     )
-    metrics = ("wall_seconds", "cpu_seconds", "child_high_water_rss_kib")
+    metrics: tuple[MetricName, ...] = ("wall_seconds", "cpu_seconds", "child_high_water_rss_kib")
     print(
         json.dumps(
             {
