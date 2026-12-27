@@ -91,3 +91,51 @@ fn legacy_check_reports_keep_their_required_fields_and_exact_integers() {
         }
     }
 }
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn legacy_owned_text_and_json_share_the_verdict_and_evidence_spelling() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("flags.model");
+    fs::write(&path, SOURCE).unwrap();
+    let check = |json: bool| {
+        Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("check")
+            .arg(&path)
+            .args([
+                "--scenario",
+                "S",
+                "--property",
+                "Valid",
+                "--solver",
+                "owned",
+            ])
+            .args(["--work-limit", "18446744073709551615"])
+            .args(json.then_some("--json"))
+            .output()
+            .unwrap()
+    };
+    let json = check(true);
+    let text = check(false);
+    assert_eq!(json.status.code(), Some(0));
+    assert_eq!(text.status, json.status);
+    let report: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(
+        report["schema"],
+        "model-workbench/owned-structural-check/v1"
+    );
+    assert_eq!(report["outcome"], "holds");
+    assert_eq!(
+        report["evidence_basis"],
+        "solver_unsat_and_typed_facts_witness"
+    );
+    assert_eq!(report["work_limit"], "18446744073709551615");
+    assert!(report.get("proof").is_none());
+    for phase in ["target", "facts", "verification"] {
+        check_decimal_fields(&report[phase], &["limit", "used"]);
+    }
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        text.starts_with("holds (solver_unsat_and_typed_facts_witness)\nexpected holds (met)\n")
+    );
+}

@@ -1,28 +1,31 @@
 use std::{num::NonZeroU64, path::Path};
 
+use super::{
+    Request,
+    report::{Basis, ProofPublication, Report, WorkUnits},
+};
+use crate::{files, result_json};
 use model_workbench::{
     DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
     satisfiability::{OwnedStructuralAnswer, StructuralProofPhase, compile},
 };
-use serde_json::{Value, json};
-
-use super::Request;
-use crate::{files, result_json};
 
 pub(super) fn publish(
     document: &Document,
     request: &Request,
     path: &Path,
     answer: &OwnedStructuralAnswer,
-    report: &mut Value,
+    report: &mut Report<'_>,
 ) -> Result<(), Diagnostic> {
     use OwnedStructuralAnswer as Answer;
     let (phase, basis) = match answer {
         Answer::Holds | Answer::NoMatch => (
             StructuralProofPhase::Target,
-            "checked_target_proof_and_typed_facts_witness",
+            Basis::CheckedTargetProofAndTypedFactsWitness,
         ),
-        Answer::NoAdmissibleConfiguration => (StructuralProofPhase::Facts, "checked_facts_proof"),
+        Answer::NoAdmissibleConfiguration => {
+            (StructuralProofPhase::Facts, Basis::CheckedFactsProof)
+        }
         Answer::Match { .. }
         | Answer::Violation { .. }
         | Answer::Cutoff
@@ -45,27 +48,25 @@ pub(super) fn publish(
                 span: None,
             })?;
         files::publish(path, &checked.artifact)?;
-        Ok::<_, Diagnostic>(json!({
-            "status": "saved",
-            "phase": phase,
-            "sha256": result_json::sha256(&checked.artifact),
-            "work_limit": limit.to_string(),
-            "search": { "limit": checked.search.limit.to_string(), "used": checked.search.used.to_string() },
-            "checker": { "limit": checked.checker.limit.to_string(), "used": checked.checker.used.to_string() },
-        }))
+        Ok::<_, Diagnostic>(ProofPublication::Saved {
+            phase,
+            sha256: result_json::sha256(&checked.artifact),
+            work_limit: WorkUnits(limit),
+            search: checked.search.into(),
+            checker: checked.checker.into(),
+        })
     })();
     match result {
         Ok(receipt) => {
-            report["proof"] = receipt;
-            report["evidence_basis"] = json!(basis);
+            report.proof = Some(receipt);
+            report.evidence_basis = Some(basis);
             Ok(())
         }
         Err(error) => {
-            report["proof"] = json!({
-                "status": "failed",
-                "phase": phase,
-                "work_limit": limit.to_string(),
-                "diagnostic": result_json::diagnostic(&error),
+            report.proof = Some(ProofPublication::Failed {
+                phase,
+                work_limit: WorkUnits(limit),
+                diagnostic: result_json::diagnostic(&error),
             });
             Err(error)
         }
