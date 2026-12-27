@@ -10,6 +10,7 @@ Choose a problem to read its modeling purpose, assumptions, declared questions, 
 
 models/packages
 models/rollback
+models/order-delivery
 models/fair-lock
 models/retry-ack
 models/rack-failover

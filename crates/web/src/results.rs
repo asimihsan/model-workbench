@@ -1,5 +1,6 @@
 //! Semantic results remain separate from browser transport status.
 use crate::{
+    continuation::Continuations,
     contrast::ContrastResults,
     guide::selected_guide,
     runtime,
@@ -123,9 +124,10 @@ fn Witness(report: Report, state: RwSignal<AppState>) -> impl IntoView {
         <h4 id="selected-step">{caption}</h4>
         {(selected>0).then(||view!{<p class="muted">"Changed values"</p><Bindings values=Value::Array(changed) />})}
         <details open=selected==0><summary>"Full state"</summary><Bindings values=current /></details>
+        <Continuations state=state />
     </section> }.into_any()
 }
-fn action_label(step: &Value) -> String {
+pub(crate) fn action_label(step: &Value) -> String {
     let args = step["arguments"]
         .as_array()
         .map(|values| {

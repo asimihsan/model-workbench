@@ -1,6 +1,8 @@
 //! Browser coordinator: one real engine Worker and immutable request snapshots.
+mod continuation;
 mod files;
 mod messages;
+pub use continuation::{check_continuation, list_continuations, replay_continuation};
 pub use files::{FileKind, load_example, open_file};
 use messages::receive;
 
@@ -214,10 +216,11 @@ pub fn replay_contrast_side(side: &str) {
 pub fn cancel() {
     with(|runtime| {
         let detail = runtime.pending.as_ref().is_some_and(|pending| {
-            matches!(
-                pending.operation.as_str(),
-                "contrast_detail" | "replay_baseline" | "replay_alternative"
-            )
+            continuation::is_operation(&pending.operation)
+                || matches!(
+                    pending.operation.as_str(),
+                    "contrast_detail" | "replay_baseline" | "replay_alternative"
+                )
         });
         runtime.stop_worker();
         runtime.debounce.take();
@@ -283,7 +286,12 @@ pub fn download(kind: &str) {
     });
 }
 pub fn select_step(step: usize) {
-    with(|runtime| runtime.state.update(|state| state.selected_step = step));
+    with(|runtime| {
+        if runtime.state.get_untracked().selected_step != step {
+            continuation::leave_step(runtime);
+            runtime.state.update(|state| state.selected_step = step);
+        }
+    });
 }
 
 impl Runtime {
@@ -347,6 +355,42 @@ impl Runtime {
             (_, Some(side)) => snapshot.contrast_replay_request(side)?,
             _ => snapshot.inputs.request(operation, trace.as_deref())?,
         };
+        self.dispatch(operation, request, snapshot, |state| {
+            if operation != "describe" && detail.is_none() && replay_side.is_none() {
+                state.response = None;
+                state.response_revision = None;
+                state.contrast_detail = None;
+                state.contrast_replay = None;
+                state.continuation = Default::default();
+            }
+            if let Some(index) = detail {
+                state.selected_step = index as usize;
+                state.contrast_detail = None;
+            }
+            if replay_side.is_some() {
+                state.contrast_replay = None;
+            }
+            state.status = match operation {
+                "describe" => "Reading model declarations…",
+                "replay" | "replay_baseline" | "replay_alternative" => "Replaying trace…",
+                "contrast" => "Checking both scenarios and comparing evidence…",
+                "contrast_detail" => "Reading the selected contrast state…",
+                _ => "Running check…",
+            }
+            .into();
+        })
+    }
+
+    fn dispatch(
+        &mut self,
+        operation: &str,
+        request: serde_json::Value,
+        snapshot: AppState,
+        prepare: impl FnOnce(&mut AppState),
+    ) -> Result<(), String> {
+        if self.pending.is_some() {
+            self.stop_worker();
+        }
         self.start_worker()?;
         self.next_id = self
             .next_id
@@ -366,27 +410,7 @@ impl Runtime {
         });
         self.state.update(|state| {
             state.busy = true;
-            if operation != "describe" && detail.is_none() && replay_side.is_none() {
-                state.response = None;
-                state.response_revision = None;
-                state.contrast_detail = None;
-                state.contrast_replay = None;
-            }
-            if let Some(index) = detail {
-                state.selected_step = index as usize;
-                state.contrast_detail = None;
-            }
-            if replay_side.is_some() {
-                state.contrast_replay = None;
-            }
-            state.status = match operation {
-                "describe" => "Reading model declarations…",
-                "replay" | "replay_baseline" | "replay_alternative" => "Replaying trace…",
-                "contrast" => "Checking both scenarios and comparing evidence…",
-                "contrast_detail" => "Reading the selected contrast state…",
-                _ => "Running check…",
-            }
-            .into();
+            prepare(state);
         });
         self.worker
             .as_ref()

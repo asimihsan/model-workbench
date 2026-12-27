@@ -63,6 +63,10 @@ pub(super) fn receive(text: &str) {
         let operation = pending.operation.clone();
         runtime.watchdog.take();
         runtime.pending.take();
+        if continuation::is_operation(&operation) {
+            continuation::accept(runtime, &operation, response);
+            return;
+        }
         if matches!(operation.as_str(), "replay_baseline" | "replay_alternative") {
             runtime.state.update(|state| {
                 state.busy = false;

@@ -133,6 +133,62 @@
       }
     },
     {
+      "id": "order-delivery",
+      "title": "Order delivery and retries",
+      "source": "examples/delivery-policy/order_delivery.model",
+      "scenario": "ScheduledRetry",
+      "property": "DeliveredAfterAcceptance",
+      "description": "Follow a lost order, then check what would happen if the same delivery attempt queued a retry.",
+      "guide": {
+        "purpose": "A store accepts an order and owes the customer a delivery. Start with an execution where the store forgets the order. Visit the state just after acceptance to explore a different outcome.",
+        "state": [
+          "Each order has one status. Accepted means the store owes a delivery. RetryQueued means a worker can try again."
+        ],
+        "actions": [
+          "One delivery attempt can deliver an order, queue it for retry, or forget it. The retry worker can deliver an order that is queued."
+        ],
+        "assumptions": [
+          "Every scenario assumes weak fairness of attempt(o). A delivery attempt that stays enabled for order o must eventually happen.",
+          "ScheduledRetry and NeverForget also assume weak fairness of retry(o). A worker that can continuously retry order o must eventually act."
+        ],
+        "scenarios": [
+          {
+            "name": "BestEffort",
+            "explanation": "A delivery attempt can forget an order. The scheduler may leave a queued retry waiting indefinitely."
+          },
+          {
+            "name": "ScheduledRetry",
+            "explanation": "Weak fairness of retry(o) requires a worker that remains able to retry order o to act. The store can still forget an order before it reaches the retry queue."
+          },
+          {
+            "name": "NeverForget",
+            "explanation": "An attempt either delivers or queues the order. Weak fairness requires the enabled retry worker to make progress."
+          }
+        ],
+        "properties": [
+          {
+            "name": "DeliveredAfterAcceptance",
+            "explanation": "Every accepted order must eventually be delivered."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "Every accepted order is eventually delivered within this model and its scheduling assumptions.",
+          "found": "The repeating execution keeps one accepted order undelivered. From the state after acceptance, check the alternative outcomes of the delivery attempt.",
+          "cutoff": "The search stopped before deciding the verification question."
+        },
+        "nonclaims": [
+          "The model covers the orders and scheduling guarantees declared in the selected scenario."
+        ],
+        "references": [
+          {
+            "title": "Specifying Systems — Leslie Lamport",
+            "url": "https://lamport.azurewebsites.net/tla/book.html",
+            "context": "Background on weak fairness and reasoning about progress over executions."
+          }
+        ]
+      }
+    },
+    {
       "id": "fair-lock",
       "title": "Lock fairness",
       "source": "examples/fair-lock/fair_lock.model",

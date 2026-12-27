@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod continuation;
 mod contrast;
+use continuation::ContinuationState;
 
 pub const SOURCE_LIMIT: usize = include!("../../../source-limit.bytes");
 pub const ARTIFACT_LIMIT: usize = 16 * 1024 * 1024;
@@ -176,6 +178,7 @@ pub struct AppState {
     pub selected_step: usize,
     pub contrast_detail: Option<Arc<Value>>,
     pub contrast_replay: Option<Arc<Value>>,
+    pub continuation: ContinuationState,
 }
 
 impl Default for AppState {
@@ -193,6 +196,7 @@ impl Default for AppState {
             selected_step: 0,
             contrast_detail: None,
             contrast_replay: None,
+            continuation: ContinuationState::default(),
         }
     }
 }
@@ -204,6 +208,7 @@ impl AppState {
             .checked_add(1)
             .expect("UI input revision exhausted");
         self.busy = false;
+        self.continuation = ContinuationState::default();
         self.status = "Inputs changed. Run again to check this selection.".into();
     }
 
