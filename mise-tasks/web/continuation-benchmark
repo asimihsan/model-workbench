@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Measure continuation choices and branch checks on a published browser build"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+node crates/web/bridge/continuation-benchmark.mjs "$@"
