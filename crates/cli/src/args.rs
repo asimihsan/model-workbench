@@ -5,8 +5,8 @@ use model_workbench::{
     ExecutionMode, GenerationMode,
 };
 
-pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver owned [--proof-out PATH] [--proof-work-limit N]] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
-     model-workbench check MODEL --all [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
+pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver exhaustive|owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
+     model-workbench check MODEL --all [--solver exhaustive] [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE] [--out-dir DIR] [--work-limit N]\n\
      model-workbench quality MODEL MANIFEST [--work-limit N]\n\
@@ -22,6 +22,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
      model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
      Check also accepts --execution auto|enumerate\n\
+     A check with --solver owned also accepts [--proof-out PATH [--proof-work-limit N]]\n\
      --all runs every declared query in source order and judges each against its `expect` clause\n\
      Check and replay also accept --mermaid PATH to write the witness as a Mermaid sequence diagram, with\n\
        --diagram-style STYLE.json  participants, labels and words for the model's terms\n\
@@ -30,6 +31,12 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        --diagram-detail explained|full  full dumps every variable at every step\n\
      Single-alternative behavior contrasts also accept --mermaid PATH, --diagram-style, --lane and --caption\n\
      e.g. --mermaid lock.mmd --lane acquire=Client:Lock";
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Solver {
+    Exhaustive,
+    Owned,
+}
 
 pub(crate) enum Command {
     Help,
@@ -132,7 +139,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut scenario = None;
     let mut property = None;
     let mut work_limit = None;
-    let mut owned_solver = false;
+    let mut solver = None;
     let mut proof_out = None;
     let mut proof_work_limit = None;
     let mut trace = None;
@@ -163,11 +170,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             Some("--property") if command == "check" && property.is_none() => {
                 property = Some(text(&mut args, "--property")?);
             }
-            Some("--solver") if command == "check" && !owned_solver => {
-                if text(&mut args, "--solver")? != "owned" {
-                    return Err(input("--solver requires owned"));
-                }
-                owned_solver = true;
+            Some("--solver") if command == "check" && solver.is_none() => {
+                solver = Some(match text(&mut args, "--solver")?.as_str() {
+                    "exhaustive" => Solver::Exhaustive,
+                    "owned" => Solver::Owned,
+                    _ => return Err(input("--solver requires exhaustive or owned")),
+                });
             }
             Some("--proof-out") if command == "check" && proof_out.is_none() => {
                 proof_out = Some(required(&mut args, "--proof-out")?.into());
@@ -273,13 +281,13 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             _ => return Err(input(format!("unexpected or repeated argument {:?}", flag))),
         }
     }
-    if proof_out.is_some() && !owned_solver {
+    if proof_out.is_some() && solver != Some(Solver::Owned) {
         return Err(input("--proof-out requires --solver owned"));
     }
     if proof_work_limit.is_some() && proof_out.is_none() {
         return Err(input("--proof-work-limit requires --proof-out"));
     }
-    if owned_solver {
+    if solver == Some(Solver::Owned) {
         if all
             || progress
             || trace.is_some()

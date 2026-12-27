@@ -15,7 +15,9 @@ Save the following model as `publishing.model`.
 ## Use the owned solver
 
 Standard native CLI builds include the owned solver. Select it with
-`--solver owned`. A plain check uses exhaustive search.
+`--solver owned`. Use `--solver exhaustive` to request the ordinary
+search explicitly, including for `check --all`. A plain check also
+uses exhaustive search.
 
 ```sh
 cargo build --release --locked -p model-workbench-cli
