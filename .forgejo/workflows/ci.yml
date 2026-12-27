@@ -148,11 +148,20 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          export WORKBENCH_AUTHORIZATION_BENCHMARK=false
+          if [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-scale ]; then
+            WORKBENCH_AUTHORIZATION_BENCHMARK=true
+          fi
           evidence=$(mktemp -d)/two-phase-tlc
           write_skew=$(mktemp -d)/write-skew
           authorization=$(mktemp -d)/authorization-tlc
-          WORKBENCH_ORACLE_USE_PREBUILT=1 mise run oracle:tlc -- "$GITHUB_SHA" "$evidence" "$write_skew" "$authorization"
-          printf 'evidence=%s/\nwrite_skew=%s/\nauthorization=%s/\n' "$evidence" "$write_skew" "$authorization" >> "$GITHUB_OUTPUT"
+          status=0
+          WORKBENCH_ORACLE_USE_PREBUILT=1 mise run oracle:tlc -- "$GITHUB_SHA" "$evidence" "$write_skew" "$authorization" || status=$?
+          printf 'evidence=%s/\nwrite_skew=%s/\n' "$evidence" "$write_skew" >> "$GITHUB_OUTPUT"
+          if [[ -d "$authorization" ]]; then
+            printf 'authorization=%s/\n' "$authorization" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - name: Retain Two-Phase Commit comparison evidence
         if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success'
         uses: actions/upload-artifact@v3
@@ -170,7 +179,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Retain authorization TLC comparison evidence
-        if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success'
+        if: always() && matrix.lane == 'checks' && steps.two_phase_tlc.outputs.authorization != ''
         uses: actions/upload-artifact@v3
         with:
           name: authorization-tlc-${{ github.run_id }}-${{ github.run_attempt }}

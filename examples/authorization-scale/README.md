@@ -55,13 +55,14 @@ runner as TLC. Choose scopes near the cutoff and alternate the order of the
 two tools over fresh processes.
 
 ```sh
-mise exec -- python examples/authorization-scale/compare_performance.py \
-  --java "$JAVA_HOME/bin/java" --jar "$TLC_JAR" \
-  --workbench target/release/model-workbench --revision "$(git rev-parse HEAD)" \
+WORKBENCH_TLC_JAR="$TLC_JAR" mise run bench:authorization-scale -- \
+  "$(git rev-parse HEAD)" target/authorization-performance \
   --scope tiny --scope small --scope medium --repeat 30 \
-  --seconds 10 --rss-mib 768 --work 500000000 \
-  --output target/authorization-performance
+  --seconds 10 --rss-mib 768 --work 500000000
 ```
+
+Set `WORKBENCH_AUTHORIZATION_BENCHMARK_CLI` to use a prebuilt CLI.
+On utility-host, supply the revision-stamped executable from a managed build.
 
 An untimed Tiny check verifies the Workbench revision and source before
 measurement. Both tools run on the same logical CPU. Each trial saves elapsed

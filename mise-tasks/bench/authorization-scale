@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#MISE description="Measure native Workbench and TLC on the public authorization scope ladder"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+revision=${1:?expected Workbench revision}
+evidence=${2:?expected new evidence directory}
+shift 2
+if [[ "$(git rev-parse HEAD)" != "$revision" ]]; then
+  echo 'The requested revision must match the checkout HEAD.' >&2
+  exit 2
+fi
+jar=${WORKBENCH_TLC_JAR:?set WORKBENCH_TLC_JAR to the pinned TLC jar}
+cli=${WORKBENCH_AUTHORIZATION_BENCHMARK_CLI:-}
+if [[ -z "$cli" ]]; then
+  if [[ -r /etc/utility-codex/environment.json ]]; then
+    echo 'Set WORKBENCH_AUTHORIZATION_BENCHMARK_CLI to a revision-stamped release build on utility-host.' >&2
+    exit 2
+  fi
+  MODEL_WORKBENCH_REVISION="$revision" cargo build --release --locked --offline -p model-workbench-cli
+  cli=${CARGO_TARGET_DIR:-target}/release/model-workbench
+fi
+mkdir -p -- "$(dirname -- "$evidence")"
+python -B examples/authorization-scale/compare_performance.py "$@" \
+  --java "$(command -v java)" --jar "$jar" --workbench "$cli" \
+  --revision "$revision" --output "$evidence"

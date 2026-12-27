@@ -10,6 +10,7 @@ import signal
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from generate import LEVELS, Scope, axes
 from measure_process import run_process
@@ -133,10 +134,17 @@ def run(
         "-seed",
         "1",
         "-noGenerateSpecTE",
-        MODEL.name,
     ]
     output_log, error_log = directory / "tlc.log", directory / "tlc.stderr"
-    measured = run_process(command, directory, output_log, error_log, limit, rss_kib)
+    with TemporaryDirectory(dir=directory, prefix="tlc-state-") as state_dir:
+        measured = run_process(
+            [*command, "-metadir", str(Path(state_dir).resolve()), MODEL.name],
+            directory,
+            output_log,
+            error_log,
+            limit,
+            rss_kib,
+        )
     exit_code = measured.exit_code
     content = output_log.read_text()
     counts = list(COUNTS.finditer(content))
