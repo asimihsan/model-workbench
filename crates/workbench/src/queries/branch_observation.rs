@@ -20,7 +20,8 @@ pub struct InvariantBranchReport {
     pub exhaustive: bool,
 }
 
-/// Inspect the invariant's outer conditional or match without changing its work.
+/// Inspect a conditional or match in the invariant without changing its work.
+/// A folded operand cannot be observed because it has no runtime arm entry.
 /// A normal evaluation error is returned as an error, independently of coverage.
 pub fn observe_invariant_branches(
     document: &Document,

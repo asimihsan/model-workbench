@@ -91,11 +91,8 @@ impl Expr {
     pub(crate) fn eval(&self, cx: &mut Context<'_, Value>) -> Result<Value, Diagnostic> {
         use Expr::*;
         #[cfg(feature = "branch-observation-study")]
-        if let ObserveBranch(arm, expression) = self {
-            if let Some(meter) = cx.meter {
-                meter.enter_branch(*arm);
-            }
-            return expression.eval(cx);
+        if let ObserveBranch(..) = self {
+            return self.enter_observed_branches(cx).eval(cx);
         }
         cx.charge()?;
         let mismatch = Diagnostic::TypeMismatch;
@@ -331,7 +328,10 @@ impl Expr {
             }
             Record(fields) => Value::Record(values(fields, cx)?),
             Field(record, index) => {
-                if let Read(read) = record.as_ref() {
+                let record = record.as_ref();
+                #[cfg(feature = "branch-observation-study")]
+                let record = record.enter_observed_branches(cx);
+                if let Read(read) = record {
                     cx.charge()?;
                     let value = cx.read(*read)?;
                     value.account_nodes(&mut 0, cx.meter)?;
@@ -350,7 +350,10 @@ impl Expr {
                 // Borrow a map read rather than cloning every key/value before lookup.
                 // Retain the Read's charge, full materialization accounting and error
                 // order even though no intermediate owned map is now constructed.
-                if let Read(read) = map.as_ref() {
+                let map = map.as_ref();
+                #[cfg(feature = "branch-observation-study")]
+                let map = map.enter_observed_branches(cx);
+                if let Read(read) = map {
                     cx.charge()?;
                     let value = cx.read(*read)?;
                     value.account_nodes(&mut 0, cx.meter)?;
@@ -378,13 +381,16 @@ impl Expr {
             }
             Contains(collection, value) => {
                 let value = value.eval(cx)?;
+                let collection = collection.as_ref();
+                #[cfg(feature = "branch-observation-study")]
+                let collection = collection.enter_observed_branches(cx);
                 // Peek only at immutable set slots. Failed peeks retain the eager
                 // path; member evaluation still precedes every collection error.
                 if let Read(
                     read @ (crate::Read::Constant(_)
                     | crate::Read::Current(_)
                     | crate::Read::Next(_)),
-                ) = collection.as_ref()
+                ) = collection
                     && let Ok(slot) = cx.read(*read)
                     && let ValueRef::Set(items) = slot.kind()
                 {

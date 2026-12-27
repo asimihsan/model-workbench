@@ -2,5 +2,7 @@
 #MISE description="Qualify the opt-in invariant branch observation study"
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
+cargo test --locked --offline -p model-workbench-core \
+  --features branch-observation-study expression::branch_observation
 cargo test --locked --offline -p model-workbench \
   --features branch-observation-study --test invariant_branch_observation

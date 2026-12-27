@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+#[cfg(feature = "branch-observation-study")]
+mod branch_observation;
 pub(crate) mod dependencies;
 mod evaluation;
 mod join;

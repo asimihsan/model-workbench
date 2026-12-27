@@ -228,6 +228,8 @@ impl Lowerer<'_, '_> {
                     .map(|(expr, _)| expr)
             })
             .collect::<Result<Vec<_>, _>>()?;
+        #[cfg(feature = "branch-observation-study")]
+        super::super::branch_observation::reject_observed_literal_fold(&arguments, target)?;
         let ty = Ty::Atom(enum_name.clone());
         let literal_digits: Option<Vec<usize>> =
             arguments.iter().map(Self::literal_digit).collect();
@@ -472,6 +474,13 @@ impl Lowerer<'_, '_> {
             }
         }
         cases.sort_by_key(|(atom, _)| *atom);
+        #[cfg(feature = "branch-observation-study")]
+        if domain == 1 {
+            super::super::branch_observation::reject_observed_literal_fold(
+                std::slice::from_ref(&value),
+                scrutinee,
+            )?;
+        }
         Ok((
             self.split(&value, &Field::Enum(enum_name), cases),
             result_ty,

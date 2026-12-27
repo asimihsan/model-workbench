@@ -160,6 +160,177 @@ fn singleton_match_preserves_partial_scrutinee_error() {
 }
 
 #[test]
+fn nested_match_observes_only_the_entered_source_arm() {
+    let expression = "match item { Data(b) => (b or not b), Idle => false }";
+    let source = format!(
+        "model Branches {{
+            enum Message {{ Idle, Data(Bool) }}
+            var item: Message
+            init {{ item == Data(false) }}
+            action change() when item == Data(false) {{ item := Data(true) }}
+            invariant Safe = true and ({expression})
+            scenario S {{}}
+            check Safe in S
+        }}"
+    );
+    let document = prepare(&source).unwrap();
+    let ordinary = check_with_options(&document, "S", "Safe", &ordinary(None)).unwrap();
+    let observed =
+        observe_invariant_branches(&document, "S", "Safe", range(&source, expression), None)
+            .unwrap();
+    assert_eq!(observed.check.stats, ordinary.stats);
+    assert_eq!(observed.entered, 1);
+    assert!(observed.exhaustive);
+}
+
+#[test]
+fn a_nested_partial_operation_stays_unevaluated_when_short_circuited() {
+    let source = BRANCHES
+        .replace("flag == true", "flag == false")
+        .replace(CONDITIONAL, &format!("true or ({CONDITIONAL})"));
+    let document = prepare(&source).unwrap();
+    let observed =
+        observe_invariant_branches(&document, "S", "Safe", range(&source, CONDITIONAL), None)
+            .unwrap();
+    let baseline = check_with_options(&document, "S", "Safe", &ordinary(None)).unwrap();
+    assert_eq!(observed.check.stats, baseline.stats);
+    assert_eq!(observed.entered, 0);
+    assert!(observed.exhaustive);
+
+    let active = source.replace("true or", "false or");
+    let document = prepare(&active).unwrap();
+    let baseline = check_with_options(&document, "S", "Safe", &ordinary(None)).unwrap_err();
+    let error =
+        observe_invariant_branches(&document, "S", "Safe", range(&active, CONDITIONAL), None)
+            .unwrap_err();
+    assert_eq!(error.kind, baseline.kind);
+    assert_eq!(error.message, baseline.message);
+    assert_eq!(error.span, baseline.span);
+}
+
+#[test]
+fn folded_literal_operands_cannot_create_observed_runtime_work() {
+    for (inner, invariant) in [
+        (
+            "match Tag { Tag => true }",
+            "Wrapped((match Tag { Tag => true })) == Wrapped(true)",
+        ),
+        (
+            "match Tag { Tag => Tag }",
+            "match (match Tag { Tag => Tag }) { Tag => true }",
+        ),
+    ] {
+        let source = format!(
+            "model Branches {{
+                enum Marker {{ Tag }}
+                enum Container {{ Wrapped(Bool) }}
+                init {{ true }}
+                invariant Safe = {invariant}
+                scenario S {{}}
+                check Safe in S
+            }}"
+        );
+        let document = prepare(&source).unwrap();
+        let ordinary = check_with_options(&document, "S", "Safe", &ordinary(None)).unwrap();
+        assert_eq!(ordinary.outcome, Outcome::Holds);
+        let error = observe_invariant_branches(&document, "S", "Safe", range(&source, inner), None)
+            .unwrap_err();
+        assert_eq!(error.kind, DiagnosticKind::Unsupported);
+        assert_eq!(
+            error.message,
+            "branch study cannot observe a folded operand"
+        );
+    }
+}
+
+#[test]
+fn marked_singleton_matches_keep_borrowed_record_map_and_set_reads() {
+    let source = r"
+model Borrowed {
+    enum Marker { Tag }
+    record Payload { ready: Bool }
+    var item: Payload
+    var flags: TotalMap<Bool, Bool>
+    var seen: Set<Bool>
+    init { item == Payload { ready: true } and flags == (map key in Bool: key) and seen == {true} }
+    invariant FieldSafe = (match Tag { Tag => item }).ready
+    invariant MapSafe = (match Tag { Tag => flags })[true]
+    invariant SetSafe = true in (match Tag { Tag => seen })
+    scenario S {}
+    check FieldSafe in S
+    check MapSafe in S
+    check SetSafe in S
+}";
+    let document = prepare(source).unwrap();
+    for (property, operand) in [
+        ("FieldSafe", "item"),
+        ("MapSafe", "flags"),
+        ("SetSafe", "seen"),
+    ] {
+        let span = range(source, &format!("match Tag {{ Tag => {operand} }}"));
+        let complete = check_with_options(&document, "S", property, &ordinary(None)).unwrap();
+        assert_eq!(complete.outcome, Outcome::Holds);
+        for limit in [complete.stats.work - 1, complete.stats.work] {
+            let options = ordinary(Some(limit));
+            let baseline = check_with_options(&document, "S", property, &options).unwrap();
+            let report =
+                observe_invariant_branches(&document, "S", property, span.clone(), Some(limit))
+                    .unwrap();
+            assert_eq!(report.check.outcome, baseline.outcome);
+            assert_eq!(report.check.stats, baseline.stats);
+            assert_eq!(report.exhaustive, limit == complete.stats.work);
+            if report.exhaustive {
+                assert_eq!(report.entered, 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_constructor_with_a_dynamic_field_does_not_fold_a_marked_literal() {
+    let source = r"
+model Branches {
+    enum Marker { Tag }
+    enum Container { Pair(Bool, Bool) }
+    var flag: Bool
+    init { flag == false }
+    action flip() when true { flag := not flag }
+    invariant Safe = Pair((match Tag { Tag => true }), flag) == Pair(true, flag)
+    scenario S {}
+    check Safe in S
+}";
+    let document = prepare(source).unwrap();
+    let baseline = check_with_options(&document, "S", "Safe", &ordinary(None)).unwrap();
+    let report = observe_invariant_branches(
+        &document,
+        "S",
+        "Safe",
+        range(source, "match Tag { Tag => true }"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(report.check.stats, baseline.stats);
+    assert_eq!(report.entered, 1);
+    assert!(report.exhaustive);
+}
+
+#[test]
+fn identical_nested_sites_are_selected_by_byte_range() {
+    let condition = "if flag then true else true";
+    let source = BRANCHES.replace(CONDITIONAL, &format!("({condition}) or ({condition})"));
+    let document = prepare(&source).unwrap();
+    let last = source.rfind(condition).unwrap();
+    for (site, entered) in [
+        (range(&source, condition), 1),
+        (last..last + condition.len(), 0),
+    ] {
+        let report = observe_invariant_branches(&document, "S", "Safe", site, None).unwrap();
+        assert_eq!(report.entered, entered);
+        assert!(report.exhaustive);
+    }
+}
+
+#[test]
 fn the_highest_arm_bit_is_reported_and_more_arms_are_rejected() {
     for width in [64, 65] {
         let variants = (0..width)
@@ -200,15 +371,20 @@ proptest! {
     #[test]
     fn branch_entry_and_cutoff_follow_the_unmarked_finite_check(
         initial in any::<bool>(), can_flip in any::<bool>(), early in any::<bool>(),
-        limited in any::<bool>(), budget in 0u64..90,
+        limited in any::<bool>(), budget in 0u64..90, wrapper in 0u8..3,
     ) {
         let expression = if early { "if flag then true else false" } else { "if flag then true else true" };
+        let predicate = match wrapper {
+            1 => format!("false or ({expression})"),
+            2 => format!("true or ({expression})"),
+            _ => expression.to_owned(),
+        };
         let source = format!(
             "model Branches {{
                 var flag: Bool
                 init {{ flag == {initial} }}
                 action flip() when {can_flip} {{ flag := not flag }}
-                invariant Safe = {expression}
+                invariant Safe = {predicate}
                 scenario S {{}}
                 check Safe in S
             }}"
@@ -224,7 +400,7 @@ proptest! {
         prop_assert_eq!(report.check.witness.as_ref(), baseline.witness.as_ref());
         prop_assert_eq!(report.exhaustive, baseline.outcome == Outcome::Holds);
         if report.exhaustive {
-            prop_assert_eq!(report.entered, if can_flip { 3 } else if initial { 1 } else { 2 });
+            prop_assert_eq!(report.entered, if wrapper == 2 { 0 } else if can_flip { 3 } else if initial { 1 } else { 2 });
         }
     }
 }

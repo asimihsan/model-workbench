@@ -1,6 +1,5 @@
 use super::{
     Declarations, Diagnostic, Node, QueryKind, Selection, core, lower_selected_inner, unsupported,
-    unwrap_expression,
 };
 
 #[derive(Clone)]
@@ -24,15 +23,41 @@ pub(crate) fn elaborate_invariant_branches(
             "branch study requires a declared invariant",
         ));
     }
-    let mut expression = selected.property_body;
-    while let Some(child) = unwrap_expression(expression) {
-        expression = child;
-    }
-    if expression.span().as_ref() != Some(&site.span) {
+    let expression = selected.property_body;
+    if site.span.is_empty()
+        || !expression
+            .span()
+            .is_some_and(|body| body.start <= site.span.start && site.span.end <= body.end)
+    {
         return Err(unsupported(
             expression,
-            "select the entire outer conditional or match",
+            "select an entire conditional or match within the invariant body",
         ));
     }
     lower_selected_inner(root, &declarations, selected, storage, Some(site))
+}
+
+/// A folded operand has no runtime arm to observe. Reject the selection before
+/// a marker can instead make the surrounding expression evaluate that operand.
+pub(super) fn reject_observed_literal_fold(
+    expressions: &[core::Expr],
+    enclosing: Node<'_>,
+) -> Result<(), Diagnostic> {
+    let mut marked = false;
+    for mut expression in expressions {
+        while let core::Expr::ObserveBranch(_, inner) = expression {
+            marked = true;
+            expression = inner;
+        }
+        if !matches!(expression, core::Expr::Literal(..)) {
+            return Ok(());
+        }
+    }
+    if marked {
+        return Err(unsupported(
+            enclosing,
+            "branch study cannot observe a folded operand",
+        ));
+    }
+    Ok(())
 }
