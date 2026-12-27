@@ -59,3 +59,8 @@ compares graph counts, strictly replays every saved witness, and checks
 its grounded edges against those graphs. The comparison rejects a trace
 from another policy even when the same sequence of calls is legal in
 both.
+
+Apalache also checks the TLA+ model at specified depths. It finds the
+snapshot violation at depth four after finding none through depth
+three. The validated policy has no failure through depth four in
+Apalache. TLC and Workbench separately exhaust its finite graph.

@@ -208,6 +208,24 @@ jobs:
           path: ${{ steps.two_phase_tlc.outputs.write_skew }}
           if-no-files-found: error
           retention-days: 14
+      - name: Check write-skew witness depth with pinned Apalache
+        if: matrix.lane == 'checks'
+        env:
+          WRITE_SKEW_EVIDENCE: ${{ steps.two_phase_tlc.outputs.write_skew }}
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          test -n "$WRITE_SKEW_EVIDENCE"
+          mise install --locked "github:apalache-mc/apalache"
+          mise exec -- bash examples/write-skew/oracles/run-apalache.sh "$WRITE_SKEW_EVIDENCE"
+      - name: Retain write-skew Apalache evidence
+        if: matrix.lane == 'checks'
+        uses: actions/upload-artifact@v3
+        with:
+          name: write-skew-apalache-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.two_phase_tlc.outputs.write_skew }}apalache/
+          if-no-files-found: error
+          retention-days: 14
       - name: Retain checked structural proof examples
         if: matrix.lane == 'checks'
         id: structural_proofs
