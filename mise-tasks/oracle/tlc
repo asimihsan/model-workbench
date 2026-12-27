@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Compare the Two-Phase Commit and write-skew examples with pinned TLC"
+#MISE description="Compare bounded Workbench examples with pinned TLC"
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
 head=$(git rev-parse HEAD)
@@ -10,6 +10,7 @@ if [[ "$revision" != "$head" ]]; then
 fi
 two_phase=${2:-target/oracle-evidence/two-phase-tlc}
 write_skew=${3:-target/oracle-evidence/write-skew}
+authorization=${4:-}
 cli=${CARGO_TARGET_DIR:-target}/debug/model-workbench
 if [[ ${WORKBENCH_ORACLE_USE_PREBUILT:-0} != 1 ]]; then
   MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --offline -p model-workbench-cli
@@ -35,3 +36,11 @@ for oracle in examples/two-phase-commit/tlc examples/write-skew/oracles; do
   python -B "$oracle/check_negative_controls.py" "$evidence"
   printf '%s\n' "$revision" > "$evidence/workbench-revision.txt"
 done
+
+if [[ -n "$authorization" ]]; then
+  mkdir -p -- "$(dirname -- "$authorization")"
+  python -B examples/authorization-scale/check_tlc.py \
+    --java "$(command -v java)" --jar "$jar" --output "$authorization"
+  python -B examples/authorization-scale/compare_tlc.py "$authorization" "$cli" "$revision"
+  printf '%s\n' "$revision" > "$authorization/workbench-revision.txt"
+fi

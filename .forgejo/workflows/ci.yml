@@ -150,8 +150,9 @@ jobs:
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
           evidence=$(mktemp -d)/two-phase-tlc
           write_skew=$(mktemp -d)/write-skew
-          WORKBENCH_ORACLE_USE_PREBUILT=1 mise run oracle:tlc -- "$GITHUB_SHA" "$evidence" "$write_skew"
-          printf 'evidence=%s/\nwrite_skew=%s/\n' "$evidence" "$write_skew" >> "$GITHUB_OUTPUT"
+          authorization=$(mktemp -d)/authorization-tlc
+          WORKBENCH_ORACLE_USE_PREBUILT=1 mise run oracle:tlc -- "$GITHUB_SHA" "$evidence" "$write_skew" "$authorization"
+          printf 'evidence=%s/\nwrite_skew=%s/\nauthorization=%s/\n' "$evidence" "$write_skew" "$authorization" >> "$GITHUB_OUTPUT"
       - name: Retain Two-Phase Commit comparison evidence
         if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success'
         uses: actions/upload-artifact@v3
@@ -166,6 +167,14 @@ jobs:
         with:
           name: write-skew-tlc-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.two_phase_tlc.outputs.write_skew }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain authorization TLC comparison evidence
+        if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success'
+        uses: actions/upload-artifact@v3
+        with:
+          name: authorization-tlc-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.two_phase_tlc.outputs.authorization }}
           if-no-files-found: error
           retention-days: 14
       - name: Check write-skew witness depth with pinned Apalache

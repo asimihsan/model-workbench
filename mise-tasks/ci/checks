@@ -21,6 +21,6 @@ mise run check:browser -- 148
 git diff --exit-code HEAD -- Cargo.lock
 mise run conformance:recovery -- "$revision" "$evidence/replay-identity-case"
 WORKBENCH_ORACLE_USE_PREBUILT=1 mise run oracle:tlc -- \
-  "$revision" "$evidence/two-phase-tlc" "$evidence/write-skew"
+  "$revision" "$evidence/two-phase-tlc" "$evidence/write-skew" "$evidence/authorization-tlc"
 mise run oracle:apalache -- "$evidence/write-skew"
 mise run solver:proofs -- "$revision" "$evidence/structural-proofs"

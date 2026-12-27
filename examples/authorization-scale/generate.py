@@ -43,7 +43,9 @@ def source_for(scope: Scope) -> str:
         "USERS": ", ".join(f"U{i}" for i in range(scope.users)),
         "WORKSPACES": ", ".join(f"space{i}" for i in range(scope.workspaces)),
         "CHANNELS": ", ".join(f"channel{i}" for i in range(scope.channels)),
-        "HOME": ", ".join(f"channel{i}: space{i % scope.workspaces}" for i in range(scope.channels)),
+        "HOME": ", ".join(
+            f"channel{i}: space{i % scope.workspaces}" for i in range(scope.channels)
+        ),
         "EXTRA_ROLES": "".join(f", Role{i}" for i in range(2, scope.roles)),
         "CROSS_VERDICT": "violation" if scope.workspaces >= 2 else "holds",
     }
