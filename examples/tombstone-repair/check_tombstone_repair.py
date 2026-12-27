@@ -1,12 +1,14 @@
 """Independent finite graph for compaction, repair and replacement."""
 
 from collections import deque
+from collections.abc import Iterator
 
 ABSENT, ORIGINAL, DELETED, REPLACEMENT = range(4)
-INITIAL = (ORIGINAL, ORIGINAL, ORIGINAL)
+State = tuple[int, int, int]
+INITIAL: State = (ORIGINAL, ORIGINAL, ORIGINAL)
 
 
-def moves(state, wait):
+def moves(state: State, wait: bool) -> Iterator[tuple[str, State]]:
     primary, follower, committed = state
     if committed == ORIGINAL:
         yield "deleteKey", (DELETED, follower, DELETED)
@@ -20,8 +22,8 @@ def moves(state, wait):
         yield "repair", (follower, follower, committed)
 
 
-def shortest_paths(wait):
-    paths = {INITIAL: ()}
+def shortest_paths(wait: bool) -> dict[State, tuple[str, ...]]:
+    paths: dict[State, tuple[str, ...]] = {INITIAL: ()}
     pending = deque([INITIAL])
     while pending:
         source = pending.popleft()
@@ -32,11 +34,11 @@ def shortest_paths(wait):
     return paths
 
 
-def verify():
+def verify() -> None:
     unsafe, safe = (shortest_paths(wait) for wait in (False, True))
     failure = (ORIGINAL, ORIGINAL, DELETED)
 
-    def violates(state):
+    def violates(state: State) -> bool:
         return state[2] == DELETED and state[0] == ORIGINAL
 
     assert [state for state in unsafe if violates(state)] == [failure]

@@ -4,7 +4,7 @@ from forgejo.alloy_evidence import AlloyReceipt, verify_alloy_run
 
 
 class AlloyEvidenceTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.expected = {"Legal": True, "Claim": False}
         self.legal_solutions: list[object] = [{}]
         self.receipt: AlloyReceipt = {
@@ -17,10 +17,10 @@ class AlloyEvidenceTests(unittest.TestCase):
         }
         self.progress = "00. run Legal     0" + "\b" * 5 + "    1/1     SAT\n"
 
-    def test_accepts_completed_commands(self):
+    def test_accepts_completed_commands(self) -> None:
         verify_alloy_run(self.receipt, self.progress + "01. check Claim 0 UNSAT\n", self.expected)
 
-    def test_empty_receipt_is_not_a_negative_verdict(self):
+    def test_empty_receipt_is_not_a_negative_verdict(self) -> None:
         for result in ("", "01. check Claim !failed to solve\n", "01. check Claim !not UNSAT\n"):
             with (
                 self.subTest(result=result),
@@ -28,7 +28,7 @@ class AlloyEvidenceTests(unittest.TestCase):
             ):
                 verify_alloy_run(self.receipt, self.progress + result, self.expected)
 
-    def test_rejects_receipt_with_an_extra_solution(self):
+    def test_rejects_receipt_with_an_extra_solution(self) -> None:
         self.legal_solutions.append({})
         with self.assertRaisesRegex(ValueError, "structural control Legal"):
             verify_alloy_run(

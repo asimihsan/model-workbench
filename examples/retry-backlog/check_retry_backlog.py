@@ -1,12 +1,15 @@
 """Exhaustive independent oracle for the two-slot retry queue."""
 
 from collections import deque
+from collections.abc import Iterable, Iterator
 from itertools import combinations
 
-INITIAL = ("rr", False, False, False)
+State = tuple[str, bool, bool, bool]
+Graph = dict[State, dict[str, State]]
+INITIAL: State = ("rr", False, False, False)
 
 
-def moves(state, reservation):
+def moves(state: State, reservation: bool) -> Iterator[tuple[str, State]]:
     queue, cleared, admitted, completed = state
     if not cleared:
         yield "clearOverload", (queue, True, admitted, completed)
@@ -19,8 +22,8 @@ def moves(state, reservation):
         yield "serve", (queue[1:], cleared, admitted, completed or queue[0] == "f")
 
 
-def graph(reservation):
-    outgoing = {}
+def graph(reservation: bool) -> Graph:
+    outgoing: Graph = {}
     pending = deque([INITIAL])
     while pending:
         source = pending.popleft()
@@ -31,7 +34,7 @@ def graph(reservation):
     return outgoing
 
 
-def starvation_support(outgoing, strong_admission):
+def starvation_support(outgoing: Graph, strong_admission: bool) -> set[State] | None:
     waiting = [state for state in outgoing if state[1] and not state[3]]
     for size in range(1, len(waiting) + 1):
         for vertices in combinations(waiting, size):
@@ -65,7 +68,9 @@ def starvation_support(outgoing, strong_admission):
     return None
 
 
-def loop_evidence(outgoing, cycle, action):
+def loop_evidence(
+    outgoing: Graph, cycle: Iterable[tuple[State, str, State]], action: str
+) -> tuple[int, int, int]:
     enabled = 0
     named_changes = 0
     satisfying_pairs = 0
@@ -78,7 +83,7 @@ def loop_evidence(outgoing, cycle, action):
     return enabled, named_changes, satisfying_pairs
 
 
-def verify():
+def verify() -> None:
     original, reserved = graph(False), graph(True)
     for outgoing in (original, reserved):
         assert all(not state[3] or state[2] for state in outgoing)
