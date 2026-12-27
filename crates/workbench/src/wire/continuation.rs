@@ -65,7 +65,7 @@ pub(super) fn execute(
                 ContinuationOutcome::Cutoff => ("cutoff", None),
             };
             Ok(json!({
-                "kind": "continuation_check", "trace_sha256": format!("{:x}", Sha256::digest(point.trace)),
+                "kind": "continuation_check", "trace_sha256": crate::lower_hex(&Sha256::digest(point.trace)),
                 "through": point.through, "selected": selected, "outcome": outcome,
                 "failure_trace": failure, "work": report.work.to_string(),
             }))

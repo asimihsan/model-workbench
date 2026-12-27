@@ -89,7 +89,7 @@ pub fn continuation_choices(
         Err(error) => return Err(error),
     };
     Ok(TemporalChoicesReport {
-        trace_sha256: format!("{:x}", Sha256::digest(point.trace)),
+        trace_sha256: crate::lower_hex(&Sha256::digest(point.trace)),
         through: point.through,
         choices,
         completeness,

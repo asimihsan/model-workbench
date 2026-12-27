@@ -3,6 +3,7 @@
 use model_workbench::wire::{Session, execute_json};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::fmt::Write;
 
 const SOURCE: &str = include_str!("../../../examples/delivery-policy/order_delivery.model");
 
@@ -35,10 +36,11 @@ fn wire_choices_bind_selection_and_replay_to_the_same_original_trace() {
     assert_eq!(listed["ok"], true, "{listed}");
     let choices = &listed["report"];
     assert_eq!(choices["kind"], "continuation_choices");
-    assert_eq!(
-        choices["trace_sha256"],
-        format!("{:x}", Sha256::digest(original["trace"].as_str().unwrap())),
-    );
+    let mut expected_identity = String::new();
+    for byte in Sha256::digest(original["trace"].as_str().unwrap().as_bytes()) {
+        write!(expected_identity, "{byte:02x}").unwrap();
+    }
+    assert_eq!(choices["trace_sha256"], expected_identity);
     assert_eq!(choices["through"], 1);
     assert_eq!(choices["completeness"], "complete");
     assert_eq!(choices["choices"].as_array().unwrap().len(), 4);
