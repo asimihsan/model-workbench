@@ -3,15 +3,18 @@
 import hashlib
 import json
 import re
+from collections.abc import Sequence
+from pathlib import Path
 
-from plan import IDS, SAFE_SCOPE, SOURCE, atom, fields, native_payload, project, require
+from inbox_records import JsonObject
+from plan import IDS, SAFE_SCOPE, SOURCE, Row, atom, fields, native_payload, project, require
 
 ACTIONS = ("initial", "submit", "apply", "crash", "recover", "apply")
 PHASES = ("Running", "Running", "Running", "Down", "Restarted", "Restarted")
 COUNTS = (0, 0, 1, 1, 1, 2)
 
 
-def validate(rows):
+def validate(rows: Sequence[Row]) -> tuple[Row, ...]:
     require(tuple(row.action for row in rows) == ACTIONS, "wrong split action schedule")
     request = rows[1].identity
     require(request in IDS, "wrong split request identity")
@@ -26,7 +29,7 @@ def validate(rows):
     return tuple(rows)
 
 
-def decode(data):
+def decode(data: JsonObject) -> tuple[Row, ...]:
     require(
         (data["source_sha256"], data["scenario"], data["property"])
         == (SOURCE, "Split", "AtMostOnce"),
@@ -67,8 +70,8 @@ def decode(data):
         request = atom(args["r"], "Request") if args else None
         states.append(step["destination"])
         rows.append(project(step["action"], request, states[-1]))
-    rows = validate(rows)
-    request = rows[1].identity
+    validated = validate(rows)
+    request = validated[1].identity
     require(request == data["request"], "split request differs from the witness")
     for i, state in enumerate(states):
         fields_at_step = fields(state)
@@ -77,10 +80,10 @@ def decode(data):
         require(
             atom(fields_at_step["pending"], "Write") == expected_pending, "wrong marker boundary"
         )
-    return rows
+    return validated
 
 
-def load_plan(program, revision):
+def load_plan(program: Path, revision: str) -> tuple[tuple[Row, ...], dict[str, object]]:
     data, provenance = native_payload(program, revision, "--split")
     rows = decode(data)
     return rows, {

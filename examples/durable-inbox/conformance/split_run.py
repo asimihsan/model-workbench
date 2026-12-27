@@ -8,17 +8,34 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
+from typing import Literal, cast
 
 import plan
 import receiver
 import split_plan
-from plan import IDS, require, sha256
+from inbox_records import (
+    ReceiverTarget,
+    ScheduledResult,
+    SplitCheckpoint,
+    SplitDisposition,
+    SplitObservation,
+    SplitResult,
+    Storage,
+)
+from plan import IDS, Row, require, sha256
 from run import DEADLINE, Worker
 
+EXPECTED_DISPOSITION: dict[str, SplitDisposition] = {
+    "apply": "effect_committed",
+    "commit": "applied",
+    "duplicate": "deduplicated",
+}
 
-def observed_storage(path):
+
+def observed_storage(path: Path) -> Storage:
     uri = path.resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None, timeout=2)) as db:
         db.execute("BEGIN")
@@ -30,7 +47,7 @@ def observed_storage(path):
         }
 
 
-def park_after_effect(worker, path, request, count):
+def park_after_effect(worker: Worker, path: Path, request: str, count: int) -> Storage:
     worker.pipe.send(("deliver", request))
     require(worker.message() == ("effect_committed", request), "wrong split effect barrier")
     worker.check_quiet()
@@ -42,20 +59,26 @@ def park_after_effect(worker, path, request, count):
     return storage
 
 
-def persist_marker(worker, request):
+def persist_marker(worker: Worker, request: str) -> None:
     worker.pipe.send(("record_marker",))
     require(worker.message() == ("parked", request, "applied"), "wrong marker commit barrier")
     worker.check_quiet()
 
 
-def execute(rows, variant, *, target=receiver.serve, deadline=DEADLINE):
+def execute(
+    rows: Sequence[Row],
+    variant: str,
+    *,
+    target: ReceiverTarget = receiver.serve,
+    deadline: float = DEADLINE,
+) -> SplitResult:
     require(os.name == "posix", "requires Linux or macOS for the SIGKILL contract")
     require(variant in {"atomic", "split", "marker_committed"}, "unknown split comparison variant")
     if variant == "split":
         split_plan.validate(rows)
     else:
         plan.validate(rows)
-    history = []
+    history: list[SplitCheckpoint] = []
     with tempfile.TemporaryDirectory(prefix="inbox-effect-before-marker-") as directory:
         path = Path(directory) / "inbox.sqlite"
         target_variant = "durable" if variant == "atomic" else "split"
@@ -66,17 +89,17 @@ def execute(rows, variant, *, target=receiver.serve, deadline=DEADLINE):
                 disposition = None
                 before_marker = None
                 counts = {name: count for name, count in zip(IDS, row.counts, strict=True) if count}
+                # Both preflight validators require a request on each delivery action.
+                request = cast("str", row.identity)
                 if row.action == "apply":
-                    before_marker = park_after_effect(
-                        worker, path, row.identity, counts[row.identity]
-                    )
+                    before_marker = park_after_effect(worker, path, request, counts[request])
                     disposition = "effect_committed"
                 elif row.action == "commit" and variant == "marker_committed":
-                    before_marker = park_after_effect(worker, path, row.identity, 1)
-                    persist_marker(worker, row.identity)
+                    before_marker = park_after_effect(worker, path, request, 1)
+                    persist_marker(worker, request)
                     disposition = "applied"
                 elif row.action in {"commit", "duplicate"}:
-                    disposition = worker.deliver(row.identity)
+                    disposition = worker.deliver(request)
                 elif row.action == "crash":
                     worker.crash()
                 elif row.action == "recover":
@@ -99,17 +122,17 @@ def execute(rows, variant, *, target=receiver.serve, deadline=DEADLINE):
                     phase = "Running" if generation == 1 else "Restarted"
 
                 markers = list(counts) if variant != "split" else []
-                expected = {
+                expected: SplitObservation = {
                     "phase": row.phase,
                     "application_rows": counts,
                     "markers": markers,
-                    "disposition": {
-                        "apply": "effect_committed",
-                        "commit": "applied",
-                        "duplicate": "deduplicated",
-                    }.get(row.action),
+                    "disposition": EXPECTED_DISPOSITION.get(row.action),
                 }
-                observed = {"phase": phase, **observed_storage(path), "disposition": disposition}
+                observed: SplitObservation = {
+                    "phase": phase,
+                    **observed_storage(path),
+                    "disposition": disposition,
+                }
                 history.append(
                     {
                         "step": i,
@@ -134,7 +157,9 @@ def execute(rows, variant, *, target=receiver.serve, deadline=DEADLINE):
                     worker.abort()
 
 
-def first_storage_difference(atomic, split, measure):
+def first_storage_difference(
+    atomic: SplitResult, split: SplitResult, measure: Literal["markers", "application_rows"]
+) -> int | None:
     return next(
         (
             left["step"]
@@ -145,19 +170,20 @@ def first_storage_difference(atomic, split, measure):
     )
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workbench", required=True, type=Path)
     parser.add_argument("--revision", required=True)
     args = parser.parse_args()
-    report = {
+    results: list[ScheduledResult] = []
+    report: dict[str, object] = {
         "sqlite": sqlite3.sqlite_version,
         "python": sys.version.split()[0],
         "runner_sha256": sha256(Path(__file__)),
         "receiver_sha256": sha256(Path(receiver.__file__)),
         "atomic_plan_sha256": sha256(Path(plan.__file__)),
         "split_plan_sha256": sha256(Path(split_plan.__file__)),
-        "results": [],
+        "results": results,
     }
     try:
         atomic_rows, atomic_source = plan.load_plan(args.workbench, args.revision)
@@ -176,12 +202,12 @@ def main():
             (split_rows, "split", "native_replay"),
             (atomic_rows, "marker_committed", "implementation_control"),
         ):
-            report["results"].append(execute(rows, variant) | {"schedule_origin": schedule_origin})
-        atomic, split, _ = report["results"]
+            results.append({**execute(rows, variant), "schedule_origin": schedule_origin})
+        atomic, split, _ = results
         marker = first_storage_difference(atomic, split, "markers")
         effect = first_storage_difference(atomic, split, "application_rows")
         report["first_policy_difference"] = {"markers": marker, "application_rows": effect}
-        matched = all(result["status"] == "matched" for result in report["results"])
+        matched = all(result["status"] == "matched" for result in results)
         ok = matched and (marker, effect) == (2, 5)
         report["status"] = "controls_confirmed" if ok else "unexpected_result"
         code = 0 if ok else 1

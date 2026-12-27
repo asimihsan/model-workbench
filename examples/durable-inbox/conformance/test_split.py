@@ -1,6 +1,8 @@
 import json
 import signal
+import sqlite3
 import unittest
+from multiprocessing.connection import Connection
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,14 +10,15 @@ import plan
 import receiver
 import split_plan
 import split_run
+from inbox_records import JsonObject
 from test_conformance import rows as atomic_rows
 
 
-def atom(sort, name):
+def atom(sort: str, name: str) -> JsonObject:
     return {"kind": "atom", "value": {"sort": sort, "name": name}}
 
 
-def split_handoff(request="First"):
+def split_handoff(request: str = "First") -> JsonObject:
     empty = {"kind": "set", "value": []}
     req = atom("Request", request)
     bindings = [{"name": "policy", "value": atom("Policy", "EffectFirst")}]
@@ -74,9 +77,9 @@ def split_handoff(request="First"):
     }
 
 
-def fake_early_effect_barrier(path, _variant, port):
+def fake_early_effect_barrier(path: Path, _variant: str, port: Connection) -> None:
     # Reuse the real worker's setup, but announce the barrier without writing.
-    def no_effect(_db, request, channel):
+    def no_effect(_db: sqlite3.Connection, request: str, channel: Connection) -> None:
         channel.send(("effect_committed", request))
         channel.recv()
 
@@ -85,7 +88,7 @@ def fake_early_effect_barrier(path, _variant, port):
 
 
 class SplitConformanceTests(unittest.TestCase):
-    def test_real_sqlite_observes_the_split_window_and_restart(self):
+    def test_real_sqlite_observes_the_split_window_and_restart(self) -> None:
         expected_counts = {
             "atomic": [0, 0, 1, 1, 1, 1],
             "split": [0, 0, 1, 1, 1, 2],
@@ -115,7 +118,7 @@ class SplitConformanceTests(unittest.TestCase):
         self.assertEqual(marker[2]["observed"]["markers"], ["First"])
         self.assertEqual(marker[-1]["observed"]["disposition"], "deduplicated")
 
-    def test_a_fake_effect_barrier_cannot_start_the_crash(self):
+    def test_a_fake_effect_barrier_cannot_start_the_crash(self) -> None:
         with (
             patch.object(split_run.Worker, "crash", side_effect=AssertionError("unexpected crash")),
             self.assertRaisesRegex(ValueError, "effect barrier lacks"),
@@ -126,7 +129,7 @@ class SplitConformanceTests(unittest.TestCase):
                 target=fake_early_effect_barrier,
             )
 
-    def test_wrong_schedule_is_rejected_before_launch(self):
+    def test_wrong_schedule_is_rejected_before_launch(self) -> None:
         for key, value in (("source_sha256", "wrong"), ("request", "Second")):
             with self.subTest(key=key):
                 forged = split_handoff() | {key: value}
@@ -139,7 +142,7 @@ class SplitConformanceTests(unittest.TestCase):
         ):
             split_run.execute((*rows[:-1], rows[-1]._replace(identity="Second")), "split")
 
-    def test_cutoff_at_either_producer_does_not_start_a_worker(self):
+    def test_cutoff_at_either_producer_does_not_start_a_worker(self) -> None:
         with (
             patch.object(
                 split_run.sys,
@@ -153,7 +156,7 @@ class SplitConformanceTests(unittest.TestCase):
         ):
             self.assertEqual(split_run.main(), 3)
 
-    def test_valid_split_witness_for_a_different_request_starts_no_worker(self):
+    def test_valid_split_witness_for_a_different_request_starts_no_worker(self) -> None:
         source = {"producer_sha256": "same-producer"}
         split_rows = split_plan.decode(split_handoff("Second"))
         with (

@@ -7,14 +7,18 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from collections.abc import Sequence
+from multiprocessing.connection import Connection
 from pathlib import Path
+from typing import BinaryIO
 from unittest.mock import Mock, patch
 
 import plan
 import run
+from inbox_records import JsonObject
 
 
-def rows():
+def rows() -> list[plan.Row]:
     return [
         plan.Row(action, identity, phase, (int(index >= 2), 0), ())
         for index, ((action, identity), phase) in enumerate(
@@ -27,7 +31,7 @@ def rows():
     ]
 
 
-def malformed_barrier(_path, _variant, port):
+def malformed_barrier(_path: Path, _variant: str, port: Connection) -> None:
     with contextlib.closing(port):
         port.send(("ready",))
         port.recv()
@@ -35,7 +39,7 @@ def malformed_barrier(_path, _variant, port):
         port.recv()
 
 
-def extra_ack(_path, _variant, port):
+def extra_ack(_path: Path, _variant: str, port: Connection) -> None:
     with contextlib.closing(port):
         port.send(("ready",))
         port.recv()
@@ -44,20 +48,20 @@ def extra_ack(_path, _variant, port):
         port.recv()
 
 
-def stalled_barrier(_path, _variant, port):
+def stalled_barrier(_path: Path, _variant: str, port: Connection) -> None:
     with contextlib.closing(port):
         port.send(("ready",))
         port.recv()
         port.recv()
 
 
-def exits_after_ready(_path, _variant, port):
+def exits_after_ready(_path: Path, _variant: str, port: Connection) -> None:
     with contextlib.closing(port):
         port.send(("ready",))
 
 
 class ReceiverTests(unittest.TestCase):
-    def test_same_connection_deduplicates_both_policies(self):
+    def test_same_connection_deduplicates_both_policies(self) -> None:
         for variant in ("durable", "volatile"):
             with self.subTest(variant=variant):
                 result = run.same_connection(variant)
@@ -65,7 +69,7 @@ class ReceiverTests(unittest.TestCase):
                 self.assertEqual(result["first_rows"], {"First": 1})
                 self.assertEqual(result["retry_rows"], {"First": 1})
 
-    def test_exact_restart_difference_preserves_all_six_checkpoints(self):
+    def test_exact_restart_difference_preserves_all_six_checkpoints(self) -> None:
         for variant in ("durable", "volatile", "durable"):
             with self.subTest(variant=variant):
                 result = run.execute(rows(), variant)
@@ -85,7 +89,7 @@ class ReceiverTests(unittest.TestCase):
                     self.assertEqual(result["last_matching_step"], 5)
                     self.assertEqual(result["status"], "matched")
 
-    def test_duplicate_effect_is_detected_even_if_the_receiver_reports_deduplication(self):
+    def test_duplicate_effect_is_detected_even_if_the_receiver_reports_deduplication(self) -> None:
         counts_at = run.counts_at
         for request, expected in (
             ("First", {"First": 2}),
@@ -93,7 +97,7 @@ class ReceiverTests(unittest.TestCase):
         ):
             checkpoint = 0
 
-            def inject_effect(path, request=request):
+            def inject_effect(path: Path, request: str = request) -> dict[str, int]:
                 nonlocal checkpoint
                 checkpoint += 1
                 if checkpoint == 6:
@@ -113,19 +117,19 @@ class ReceiverTests(unittest.TestCase):
                 self.assertEqual(observed["disposition"], "deduplicated")
                 self.assertFalse(run.correct_control(result))
 
-    def test_wrong_identity_and_early_ack_start_no_worker(self):
-        for replacement in (
-            {"identity": "Second"},
-            {"acknowledged": ("First",)},
-            {"action": "ack"},
+    def test_wrong_identity_and_early_ack_start_no_worker(self) -> None:
+        valid = rows()
+        for last in (
+            valid[-1]._replace(identity="Second"),
+            valid[-1]._replace(acknowledged=("First",)),
+            valid[-1]._replace(action="ack"),
         ):
-            modified = rows()
-            modified[-1] = modified[-1]._replace(**replacement)
+            modified = [*valid[:-1], last]
             with patch.object(run, "Worker") as worker, self.assertRaises(ValueError):
                 run.execute(modified, "durable")
             worker.assert_not_called()
 
-    def test_worker_protocol_failure_timeout_and_early_exit(self):
+    def test_worker_protocol_failure_timeout_and_early_exit(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory, "test.sqlite")
             for target, error in ((malformed_barrier, ValueError), (stalled_barrier, TimeoutError)):
@@ -144,7 +148,7 @@ class ReceiverTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "before teardown"):
                 worker.close()
 
-    def test_unexpected_ack_is_detected_before_crashing_the_worker(self):
+    def test_unexpected_ack_is_detected_before_crashing_the_worker(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             worker = run.Worker(Path(directory, "test.sqlite"), "durable", target=extra_ack)
             try:
@@ -156,7 +160,7 @@ class ReceiverTests(unittest.TestCase):
             finally:
                 worker.abort()
 
-    def test_cli_preflight_error_and_cutoff_never_start_a_worker(self):
+    def test_cli_preflight_error_and_cutoff_never_start_a_worker(self) -> None:
         for error, code, status in (
             (ValueError("invalid native evidence"), 2, "error"),
             (TimeoutError("native work cutoff"), 3, "inconclusive"),
@@ -175,22 +179,24 @@ class ReceiverTests(unittest.TestCase):
             self.assertEqual(decoded["status"], status)
             self.assertEqual(decoded["results"], [])
 
-    def test_ack_buffered_during_death_is_detected_before_discarding_the_channel(self):
+    def test_ack_buffered_during_death_is_detected_before_discarding_the_channel(self) -> None:
         worker = run.Worker.__new__(run.Worker)
         worker.deadline = 1.0
         worker.killed = False
-        worker.process = Mock()
-        worker.process.is_alive.side_effect = [True, False]
-        worker.process.exitcode = -signal.SIGKILL
-        worker.pipe = Mock()
-        worker.pipe.poll.side_effect = [False, True]
-        worker.pipe.recv.return_value = ("ack", "First")
+        process = Mock()
+        process.is_alive.side_effect = [True, False]
+        process.exitcode = -signal.SIGKILL
+        worker.process = process
+        pipe = Mock()
+        pipe.poll.side_effect = [False, True]
+        pipe.recv.return_value = ("ack", "First")
+        worker.pipe = pipe
         with self.assertRaisesRegex(ValueError, "unexpected output"):
             worker.crash()
-        worker.process.kill.assert_called_once_with()
-        worker.pipe.close.assert_not_called()
+        process.kill.assert_called_once_with()
+        pipe.close.assert_not_called()
 
-    def test_failed_independent_read_reports_an_error_and_allows_a_fresh_run(self):
+    def test_failed_independent_read_reports_an_error_and_allows_a_fresh_run(self) -> None:
         output = io.StringIO()
         argv = ["run.py", "--workbench", "trusted", "--revision", "a" * 40]
         with (
@@ -203,7 +209,7 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(json.loads(output.getvalue())["status"], "error")
         self.assertEqual(run.execute(rows(), "durable")["status"], "matched")
 
-    def test_single_target_exit_and_json_agree(self):
+    def test_single_target_exit_and_json_agree(self) -> None:
         argv = ["run.py", "--workbench", "trusted", "--revision", "a" * 40, "--target", "durable"]
         for control_matches, execution_status, expected_status, code in (
             (True, "matched", "matched", 0),
@@ -224,14 +230,14 @@ class ReceiverTests(unittest.TestCase):
                 self.assertEqual(report["status"], expected_status)
                 self.assertEqual(report["results"][0]["status"], execution_status)
 
-    def test_strict_handoff_preserves_identity_work_and_case_shape(self):
-        def atom(sort, name):
+    def test_strict_handoff_preserves_identity_work_and_case_shape(self) -> None:
+        def atom(sort: str, name: str) -> JsonObject:
             return {"kind": "atom", "value": {"sort": sort, "name": name}}
 
-        def bindings(**values):
+        def bindings(**values: JsonObject) -> list[JsonObject]:
             return [{"name": name, "value": value} for name, value in values.items()]
 
-        def snapshot(row):
+        def snapshot(row: plan.Row) -> list[JsonObject]:
             names = ("Never", "Once", "Repeated")
             return bindings(
                 phase=atom("Phase", row.phase),
@@ -246,7 +252,7 @@ class ReceiverTests(unittest.TestCase):
             )
 
         expected = rows()
-        handoff = {
+        handoff: JsonObject = {
             "source_sha256": plan.SOURCE,
             "scenario": "Safe",
             "instance": {
@@ -276,12 +282,18 @@ class ReceiverTests(unittest.TestCase):
             "work": {"pin": "1", "search": "1", "replay": "1"},
         }
         self.assertEqual(plan.decode(handoff), tuple(expected))
+        malformed = json.loads(json.dumps(handoff))
+        malformed["witness"]["steps"][0]["arguments"][0]["value"]["value"]["name"] = 1
+        with self.assertRaisesRegex(TypeError, "invalid atom name"):
+            plan.decode(malformed)
         payload = json.dumps(handoff).encode()
         with tempfile.TemporaryDirectory() as directory:
             producer = Path(directory) / "inbox_case"
             producer.write_bytes(b"compiled producer")
 
-            def emit(_args, *, check, stdout, timeout):
+            def emit(
+                _args: Sequence[Path | str], *, check: bool, stdout: BinaryIO, timeout: int
+            ) -> Mock:
                 stdout.write(payload)
                 return Mock(returncode=0)
 

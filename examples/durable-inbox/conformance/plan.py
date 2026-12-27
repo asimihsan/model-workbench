@@ -5,7 +5,11 @@ import json
 import re
 import subprocess
 import tempfile
+from collections.abc import Sequence
+from pathlib import Path
 from typing import NamedTuple
+
+from inbox_records import JsonObject, Provenance
 
 SOURCE = "322435f3139a7cce92df50af0a51e64f053eff2b1575e287827f0f0550783349"
 IDS = ("First", "Second")
@@ -35,12 +39,12 @@ class Row(NamedTuple):
     acknowledged: tuple[str, ...]
 
 
-def require(ok, reason):
+def require(ok: object, reason: str) -> None:
     if not ok:
         raise ValueError(reason)
 
 
-def validate(rows):
+def validate(rows: Sequence[Row]) -> tuple[Row, ...]:
     require(tuple(r[:2] for r in rows) == SHAPE, "unsupported or incomplete schedule")
     require(
         tuple(r.phase for r in rows)
@@ -54,18 +58,21 @@ def validate(rows):
     return tuple(rows)
 
 
-def atom(value, sort):
+def atom(value: JsonObject, sort: str) -> str:
     require(value["kind"] == "atom" and value["value"]["sort"] == sort, "wrong sort")
-    return value["value"]["name"]
+    name = value["value"]["name"]
+    if not isinstance(name, str):
+        raise TypeError("invalid atom name")
+    return name
 
 
-def fields(bindings):
+def fields(bindings: Sequence[JsonObject]) -> dict[str, JsonObject]:
     result = {item["name"]: item["value"] for item in bindings}
     require(len(result) == len(bindings), "duplicate binding")
     return result
 
 
-def project(action, identity, state):
+def project(action: str, identity: str | None, state: Sequence[JsonObject]) -> Row:
     f = fields(state)
     require(f["applications"]["kind"] == "map", "expected a map")
     pairs = f["applications"]["value"]
@@ -83,7 +90,7 @@ def project(action, identity, state):
     )
 
 
-def grounded_call(name, for_request=False):
+def grounded_call(name: str, for_request: bool = False) -> JsonObject:
     arguments = []
     if for_request:
         arguments.append(
@@ -95,7 +102,7 @@ def grounded_call(name, for_request=False):
     return {"name": name, "arguments": arguments}
 
 
-def decode(data):
+def decode(data: JsonObject) -> tuple[Row, ...]:
     # The producer has already replayed the artifact. Validate that its
     # schedule exercises this test before starting a receiver.
     require(data["source_sha256"] == SOURCE and data["scenario"] == "Safe", "model drift")
@@ -134,7 +141,7 @@ def decode(data):
     return validate(rows)
 
 
-def native_payload(program, revision, *args):
+def native_payload(program: Path, revision: str, *args: str) -> tuple[JsonObject, Provenance]:
     require(re.fullmatch(r"[0-9a-f]{40}", revision), "a full producer revision is required")
     path = program.resolve(strict=True)
     digest_before = sha256(path)
@@ -154,7 +161,7 @@ def native_payload(program, revision, *args):
     }
 
 
-def load_plan(program, revision):
+def load_plan(program: Path, revision: str) -> tuple[tuple[Row, ...], dict[str, object]]:
     data, provenance = native_payload(program, revision)
     rows = decode(data)
     return rows, {
@@ -171,6 +178,6 @@ def load_plan(program, revision):
     }
 
 
-def sha256(path):
+def sha256(path: Path) -> str:
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()

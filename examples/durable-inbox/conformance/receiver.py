@@ -2,9 +2,13 @@
 
 import sqlite3
 from contextlib import closing
+from multiprocessing.connection import Connection
+from pathlib import Path
+
+from inbox_records import Disposition
 
 
-def deliver(db, request):
+def deliver(db: sqlite3.Connection, request: str) -> Disposition:
     db.execute("BEGIN IMMEDIATE")
     try:
         added = db.execute(
@@ -20,7 +24,7 @@ def deliver(db, request):
     return "applied" if added == 1 else "deduplicated"
 
 
-def deliver_split(db, request, port):
+def deliver_split(db: sqlite3.Connection, request: str, port: Connection) -> Disposition | None:
     if db.execute("SELECT 1 FROM inbox WHERE id = ?", (request,)).fetchone():
         return "deduplicated"
     # The connection is in autocommit mode. Either insert becomes visible
@@ -36,7 +40,7 @@ def deliver_split(db, request, port):
     return "applied"
 
 
-def serve(path, variant, port):
+def serve(path: Path, variant: str, port: Connection) -> None:
     with closing(port), closing(sqlite3.connect(path, isolation_level=None, timeout=2)) as db:
         db.execute("PRAGMA synchronous=FULL")
         # The actual business operation appends one row, with no uniqueness
