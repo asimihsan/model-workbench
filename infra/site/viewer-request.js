@@ -51,7 +51,7 @@ async function handler(event) {
                 return redirect(request, prefix + request.uri, 307);
             }
             uri = prefix + uri;
-        } catch {
+        } catch (_error) {
             return { statusCode: 503, statusDescription: "Site release unavailable" };
         }
     }

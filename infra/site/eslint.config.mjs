@@ -12,7 +12,7 @@ export default defineConfig(
   },
   {
     files: ["viewer-request.js"],
-    languageOptions: { sourceType: "module", globals: { handler: "readonly" } },
-    rules: { "no-unused-vars": ["error", { varsIgnorePattern: "^handler$" }] },
+    languageOptions: { ecmaVersion: 2017, sourceType: "module", globals: { handler: "readonly" } },
+    rules: { "no-unused-vars": ["error", { varsIgnorePattern: "^handler$", caughtErrorsIgnorePattern: "^_" }] },
   },
 );
