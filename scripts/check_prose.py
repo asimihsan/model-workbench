@@ -7,19 +7,20 @@ import sys
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TypedDict
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ".vale/baseline.json"
 THIRD_PARTY = ("licenses/", "examples/two-phase-commit/notices/")
 
 
-class Alert(TypedDict):
-    Check: str
-    Line: int
-    Message: str
-    Severity: str
-    Span: list[int]
+@dataclass(frozen=True)
+class Alert:
+    rule: str
+    line: int
+    message: str
+    severity: str
+    start: int
+    end: int
 
 
 @dataclass(frozen=True, order=True)
@@ -78,24 +79,51 @@ def lint(paths: list[str]) -> dict[str, list[Alert]]:
         ],
         cwd=ROOT,
     )
-    return json.loads(result)
+    decoded: object = json.loads(result)
+    if not isinstance(decoded, dict):
+        raise TypeError("Vale returned a non-object report")
+    findings: dict[str, list[Alert]] = {}
+    for path, values in decoded.items():
+        if not isinstance(path, str) or not isinstance(values, list):
+            raise TypeError("Vale returned an invalid report entry")
+        alerts: list[Alert] = []
+        for value in values:
+            if not isinstance(value, dict):
+                raise TypeError("Vale returned a non-object alert")
+            check, line, message, severity, span = (
+                value.get(field) for field in ("Check", "Line", "Message", "Severity", "Span")
+            )
+            if (
+                not isinstance(check, str)
+                or type(line) is not int
+                or not isinstance(message, str)
+                or not isinstance(severity, str)
+                or not isinstance(span, list)
+                or len(span) != 2
+            ):
+                raise ValueError("Vale returned an invalid alert")
+            start, end = span
+            if type(start) is not int or type(end) is not int:
+                raise ValueError("Vale returned an invalid span")
+            alerts.append(Alert(check, line, message, severity, start, end))
+        findings[path] = alerts
+    return findings
 
 
 def locate(path: str, lines: list[str], alerts: list[Alert]) -> list[Finding]:
     findings = []
-    for alert in sorted(alerts, key=lambda item: (item["Line"], item["Span"], item["Check"])):
-        line = alert["Line"]
+    for alert in sorted(alerts, key=lambda item: (item.line, item.start, item.end, item.rule)):
+        line = alert.line
         if not 1 <= line <= len(lines):
             raise ValueError(f"{path}: Vale reported an invalid line {line}")
-        start, end = alert["Span"]
         key = Fingerprint(
             path,
-            alert["Check"],
-            alert["Severity"],
-            alert["Message"],
+            alert.rule,
+            alert.severity,
+            alert.message,
             " ".join(lines[line - 1].split()),
         )
-        findings.append(Finding(key, line, start, end))
+        findings.append(Finding(key, line, alert.start, alert.end))
     return findings
 
 

@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, NotRequired, TypedDict
 
 from profile_gperftools import CPU_PROFILE, resolve
 
@@ -23,6 +24,20 @@ LINUX_PERF_WEIGHT_UNITS = {
     "task-clock:u": "task_clock_event_period",
     "cycles:u": "cycles",
 }
+type ProfileManifest = dict[str, Any]
+
+
+class CpuAnalysis(TypedDict):
+    total_weight: int
+    workbench_stack_weight: int
+    attribution: str
+    timing_authority: bool
+    protocol: str
+    sample_weight: str
+    schema: str | None
+    weighted_stack_rows: int | None
+    perf_periods: NotRequired[dict[str, str | int]]
+    gperftools_period_us: NotRequired[int]
 
 
 def digest(path: Path) -> str:
@@ -64,7 +79,7 @@ def execute(
 
 
 def uuid(path: Path) -> str:
-    result = subprocess.run(
+    result: subprocess.CompletedProcess[str] = subprocess.run(
         ["xcrun", "dwarfdump", "--uuid", str(path)],
         capture_output=True,
         text=True,
@@ -74,10 +89,13 @@ def uuid(path: Path) -> str:
     match = re.search(r"UUID:\s+(\S+)", result.stdout)
     if not match:
         raise ValueError(f"no UUID for {path}")
-    return match[1].lower()
+    value = match.group(1)
+    if not isinstance(value, str):
+        raise TypeError(f"invalid UUID for {path}")
+    return value.lower()
 
 
-def verify_identity(out: Path, manifest: dict) -> None:
+def verify_identity(out: Path, manifest: ProfileManifest) -> None:
     binary = out / "profiled-binary"
     if digest(binary) != manifest["binary_sha256"]:
         raise ValueError("captured binary hash changed; refusing analysis")
@@ -89,7 +107,7 @@ def verify_identity(out: Path, manifest: dict) -> None:
             raise ValueError("binary/dSYM/capture UUID mismatch")
 
 
-def verify_recorded_inputs(out: Path, manifest: dict) -> None:
+def verify_recorded_inputs(out: Path, manifest: ProfileManifest) -> None:
     if manifest.get("cpu_backend") == "sample":
         names = ["sample.txt"]
     elif manifest.get("cpu_backend") == "gperftools":
@@ -135,7 +153,7 @@ def summarize_perf_periods(path: Path, event: str) -> dict[str, str | int]:
     }
 
 
-def analyze(out: Path, manifest: dict) -> dict:
+def analyze(out: Path, manifest: ProfileManifest) -> CpuAnalysis:
     verify_identity(out, manifest)
     folded = out / "stacks.folded"
     weight_unit = "profiler_sample_weight"
@@ -292,7 +310,7 @@ def analyze(out: Path, manifest: dict) -> dict:
         [sys.executable, str(ROOT / "scripts/profile_collapse_top.py"), str(folded)],
         output=out / "top-functions.txt",
     )
-    result = {
+    result: CpuAnalysis = {
         "total_weight": samples,
         "workbench_stack_weight": attributable,
         "attribution": "symbolized_sample_stacks",

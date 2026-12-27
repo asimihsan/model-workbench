@@ -17,10 +17,11 @@ import statistics
 import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, NotRequired, TypedDict
 
 ROOT = Path(__file__).resolve().parent.parent
 HEAVY = {"packages4-structural", "packages4-representatives"}
+type LabReport = dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -74,7 +75,7 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def command_json(command: list[str], timeout: int = 60) -> dict:
+def command_json(command: list[str], timeout: int = 60) -> LabReport:
     completed = subprocess.run(
         command, cwd=ROOT, capture_output=True, text=True, check=True, timeout=timeout
     )
@@ -84,7 +85,7 @@ def command_json(command: list[str], timeout: int = 60) -> dict:
     return value
 
 
-def semantics(report: dict) -> tuple:
+def semantics(report: LabReport) -> tuple[object, object, object]:
     sample = report["prepared_document_sample"]
     return sample["verdict"], sample["semantic"], sample.get("replay")
 
@@ -97,8 +98,24 @@ class Metrics(TypedDict):
     max_fresh_rss_bytes: int
 
 
-def summarize(reports: dict[Case, dict]) -> dict:
-    rows = []
+class MatrixRow(TypedDict):
+    workload: str
+    modes: dict[str, Metrics]
+    latency_improvement_fraction: float
+    max_fresh_rss_ratio: float
+    generic_to_baseline_latency_ratio: NotRequired[float]
+    auto_to_baseline_latency_ratio: NotRequired[float]
+
+
+class MatrixSummary(TypedDict):
+    measurement: str
+    individual_class_promotion_established: bool
+    limitations: str
+    rows: list[MatrixRow]
+
+
+def summarize(reports: dict[Case, LabReport]) -> MatrixSummary:
+    rows: list[MatrixRow] = []
     for workload in dict.fromkeys(case.workload for case in reports):
         modes: dict[str, Metrics] = {}
         reference = None
@@ -131,23 +148,17 @@ def summarize(reports: dict[Case, dict]) -> dict:
                 "max_fresh_rss_bytes": max(rss),
             }
         generic, auto = modes["generic"], modes["auto"]
-        comparisons = {}
+        row: MatrixRow = {
+            "workload": workload,
+            "modes": modes,
+            "latency_improvement_fraction": 1 - auto["median_ms"] / generic["median_ms"],
+            "max_fresh_rss_ratio": auto["max_fresh_rss_bytes"] / generic["max_fresh_rss_bytes"],
+        }
         if "baseline" in modes:
-            comparisons = {
-                "generic_to_baseline_latency_ratio": generic["median_ms"]
-                / modes["baseline"]["median_ms"],
-                "auto_to_baseline_latency_ratio": auto["median_ms"]
-                / modes["baseline"]["median_ms"],
-            }
-        rows.append(
-            {
-                **comparisons,
-                "workload": workload,
-                "modes": modes,
-                "latency_improvement_fraction": 1 - auto["median_ms"] / generic["median_ms"],
-                "max_fresh_rss_ratio": auto["max_fresh_rss_bytes"] / generic["max_fresh_rss_bytes"],
-            }
-        )
+            reference_median = modes["baseline"]["median_ms"]
+            row["generic_to_baseline_latency_ratio"] = generic["median_ms"] / reference_median
+            row["auto_to_baseline_latency_ratio"] = auto["median_ms"] / reference_median
+        rows.append(row)
     return {
         "measurement": "combined_auto_generic_matrix",
         "individual_class_promotion_established": False,
@@ -207,7 +218,7 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=False)
     manifest_path = args.out / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
-    reports: dict[Case, dict] = {}
+    reports: dict[Case, LabReport] = {}
     try:
         for index, case in enumerate(cases):
             executable = baseline if case.storage == "baseline" else binary

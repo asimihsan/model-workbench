@@ -4,7 +4,7 @@
 import argparse
 import unittest
 
-from dense_storage_matrix import Case, plan, repeat_count, summarize
+from dense_storage_matrix import Case, LabReport, plan, repeat_count, summarize
 
 
 class MatrixTests(unittest.TestCase):
@@ -66,7 +66,7 @@ class MatrixTests(unittest.TestCase):
             repeat_count("1.5")
 
     @staticmethod
-    def report(latency: float, work: str = "100") -> dict:
+    def report(latency: float, work: str = "100") -> LabReport:
         return {
             "prepared_document_sample": {
                 "median_ms": latency,

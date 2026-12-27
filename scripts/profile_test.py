@@ -21,6 +21,7 @@ sys.dont_write_bytecode = True
 
 from cargo_binary import binary_path, build_artifact
 from profile_analyze import (
+    ProfileManifest,
     analyze,
     digest,
     summarize_perf_periods,
@@ -304,7 +305,7 @@ Total number in stack (recursive counted multiple):
                 cpu_backend="xctrace",
                 perf_event="cycles:u",
             )
-            manifest: dict = {}
+            manifest: ProfileManifest = {}
             with (
                 patch("profile_capture.platform.system", return_value="Linux"),
                 patch("profile_capture.subprocess.run") as identity,
@@ -346,10 +347,10 @@ Total number in stack (recursive counted multiple):
             (out / "stacks.folded").write_text("model_workbench::sample 2\n")
             manifest = {"platform": "Linux", "binary_sha256": digest(binary)}
             command = ["perf", "script", "-i", str(out / "perf.data")]
+            periods = out / "perf-periods.txt"
 
             for event, unit in variants:
                 with self.subTest(event=event), patch("profile_analyze.execute") as execute:
-                    periods = out / "perf-periods.txt"
                     periods.write_text(f"     1 {event}:\n   7000000001 {event}:\n\n")
                     result = analyze(out, manifest | {"perf_event": event})
                     self.assertEqual(result["sample_weight"], "perf_samples")

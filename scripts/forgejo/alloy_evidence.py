@@ -1,9 +1,24 @@
 """Validate completed Alloy 6.2.0 commands against their receipts."""
 
 import re
+from collections.abc import Mapping
+from typing import NotRequired, TypedDict
 
 
-def verify_alloy_run(receipt, transcript, expected):
+class CommandReceipt(TypedDict):
+    name: str
+    type: str
+    solution: NotRequired[list[object]]
+    transformPath: NotRequired[str]
+
+
+class AlloyReceipt(TypedDict):
+    solver: str
+    repeat: int
+    commands: dict[str, CommandReceipt]
+
+
+def verify_alloy_run(receipt: AlloyReceipt, transcript: str, expected: Mapping[str, bool]) -> None:
     if receipt["solver"] != "sat4j" or receipt["repeat"] != 1:
         raise ValueError("Expected one result per command with SAT4J")
     commands = receipt["commands"]

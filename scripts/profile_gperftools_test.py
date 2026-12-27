@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 
-from profile_analyze import analyze, digest, verify_recorded_inputs
+from profile_analyze import ProfileManifest, analyze, digest, verify_recorded_inputs
 from profile_capture import capture
 from profile_gperftools import CPU_PROFILE, capture_environment, read_profile, resolve
 
@@ -108,7 +108,7 @@ class GperftoolsTests(unittest.TestCase):
                 cpu_backend="gperftools",
                 gperftools_lib=library,
             )
-            manifest: dict = {"platform": "Linux"}
+            manifest: ProfileManifest = {"platform": "Linux"}
             with (
                 patch("profile_capture.platform.system", return_value="Linux"),
                 patch("profile_capture.platform.machine", return_value="x86_64"),

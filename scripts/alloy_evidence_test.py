@@ -1,13 +1,13 @@
 import unittest
 
-from forgejo.alloy_evidence import verify_alloy_run
+from forgejo.alloy_evidence import AlloyReceipt, verify_alloy_run
 
 
 class AlloyEvidenceTests(unittest.TestCase):
     def setUp(self):
         self.expected = {"Legal": True, "Claim": False}
-        self.legal_solutions = [{}]
-        self.receipt = {
+        self.legal_solutions: list[object] = [{}]
+        self.receipt: AlloyReceipt = {
             "solver": "sat4j",
             "repeat": 1,
             "commands": {

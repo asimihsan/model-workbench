@@ -51,7 +51,7 @@ def executable_matches(process: Process, binary: Path) -> bool:
 class OwnedProcess:
     """Track PID birth identities; never sweep by basename or old PID alone."""
 
-    def __init__(self, process: subprocess.Popen, binary: Path | None = None):
+    def __init__(self, process: subprocess.Popen[bytes], binary: Path | None = None) -> None:
         self.process = process
         self.binary = binary.resolve() if binary else None
         self.known: dict[int, Process] = {}

@@ -46,7 +46,7 @@ class ValeProbe(unittest.TestCase):
                             encoding="utf-8",
                         )
                         alerts = prose.lint([str(path)]).get(str(path), [])
-                        found = [(alert["Check"], alert["Severity"]) for alert in alerts]
+                        found = [(alert.rule, alert.severity) for alert in alerts]
                         self.assertCountEqual(found, expected)
 
 

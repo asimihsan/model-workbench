@@ -5,4 +5,7 @@ cd "${MISE_PROJECT_ROOT:?}"
 uv sync --locked --python "$(command -v python)"
 ruff format --check .
 ruff check .
+ruff check --extend-select ANN \
+  scripts/check_prose.py scripts/dense_storage_matrix.py scripts/forgejo/alloy_evidence.py \
+  scripts/profile_analyze.py scripts/profile_capture.py scripts/profile_process.py
 ty check --error-on-warning

@@ -23,7 +23,14 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 from cargo_binary import binary_path
-from profile_analyze import LINUX_PERF_WEIGHT_UNITS, analyze, digest, tree_digest, uuid
+from profile_analyze import (
+    LINUX_PERF_WEIGHT_UNITS,
+    ProfileManifest,
+    analyze,
+    digest,
+    tree_digest,
+    uuid,
+)
 from profile_gperftools import CPU_PROFILE_FREQUENCY, capture_environment, check_elf
 from profile_heap_convert import convert_checkpoints
 from profile_process import OwnedProcess
@@ -75,7 +82,7 @@ def tool_version(args: list[str]) -> str:
         return f"unavailable: {error}"
 
 
-def retain_target_status(out: Path, manifest: dict) -> None:
+def retain_target_status(out: Path, manifest: ProfileManifest) -> None:
     """Keep target evidence even when the recorder failed before analysis."""
     path = out / "target.status"
     if not path.is_file():
@@ -91,7 +98,7 @@ def retain_target_status(out: Path, manifest: dict) -> None:
     manifest["target_status_source"] = "driver_terminal_marker"
 
 
-def macos_preflight() -> dict:
+def macos_preflight() -> dict[str, str | bool]:
     """Read authorization/tool state without changing it or assuming a cause."""
     return {
         "developer_tools_security_status": tool_version(["/usr/sbin/DevToolsSecurity", "-status"]),
@@ -102,7 +109,7 @@ def macos_preflight() -> dict:
     }
 
 
-def artifacts(out: Path) -> dict:
+def artifacts(out: Path) -> dict[str, dict[str, int | str]]:
     return {
         str(path.relative_to(out)): {"bytes": path.stat().st_size, "sha256": digest(path)}
         for path in sorted(out.rglob("*"))
@@ -110,7 +117,7 @@ def artifacts(out: Path) -> dict:
     }
 
 
-def validate_jemalloc(out: Path) -> dict:
+def validate_jemalloc(out: Path) -> dict[str, object]:
     profiles = sorted((out / "heap").glob("*.pb.gz"))
     summaries = sorted((out / "heap").glob("*.json"))
     if not profiles or not summaries or len(profiles) > 10:
@@ -132,7 +139,7 @@ def validate_jemalloc(out: Path) -> dict:
     }
 
 
-def capture(args: argparse.Namespace, out: Path, manifest: dict) -> None:
+def capture(args: argparse.Namespace, out: Path, manifest: ProfileManifest) -> None:
     control_only = args.workload == "heap-control"
     if control_only and (
         args.kind != "jemalloc" or args.work_limit is not None or args.execution is not None

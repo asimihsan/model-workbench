@@ -15,13 +15,9 @@ SOURCE = "Start here in order to configure the checker."
 
 
 def suggestion(line: int) -> prose.Alert:
-    return {
-        "Check": "Personal.Wordiness",
-        "Line": line,
-        "Message": "Consider 'to' instead of 'in order to'.",
-        "Severity": "suggestion",
-        "Span": [12, 22],
-    }
+    return prose.Alert(
+        "Personal.Wordiness", line, "Consider 'to' instead of 'in order to'.", "suggestion", 12, 22
+    )
 
 
 class BaselineTests(unittest.TestCase):
