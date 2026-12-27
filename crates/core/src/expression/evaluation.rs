@@ -94,11 +94,17 @@ impl Expr {
         if let ObserveBranch(..) = self {
             return self.enter_observed_branches(cx).eval(cx);
         }
+        #[cfg(feature = "branch-observation-study")]
+        if let ObserveCondition(condition) = self {
+            return condition.observe_condition(cx);
+        }
         cx.charge()?;
         let mismatch = Diagnostic::TypeMismatch;
         let result = match self {
             #[cfg(feature = "branch-observation-study")]
-            ObserveBranch(..) => unreachable!("branch evidence is recorded before charging"),
+            ObserveBranch(..) | ObserveCondition(..) => {
+                unreachable!("observation does not add an expression charge")
+            }
             Literal(sort, value) => {
                 if let Some(result) = value.cloned_scalar() {
                     result

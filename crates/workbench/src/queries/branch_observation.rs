@@ -10,6 +10,7 @@ use crate::{
 };
 
 /// Evidence of arm entry, indexed by source order at the selected site.
+/// An implication reports antecedent false at index zero and true at index one.
 #[derive(Debug)]
 pub struct InvariantBranchReport {
     pub check: CheckReport,
@@ -20,7 +21,7 @@ pub struct InvariantBranchReport {
     pub exhaustive: bool,
 }
 
-/// Inspect a conditional or match in the invariant without changing its work.
+/// Inspect a conditional, match, or implication in the invariant without changing its work.
 /// A folded operand cannot be observed because it has no runtime arm entry.
 /// A normal evaluation error is returned as an error, independently of coverage.
 pub fn observe_invariant_branches(

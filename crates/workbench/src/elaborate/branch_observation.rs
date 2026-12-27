@@ -31,7 +31,7 @@ pub(crate) fn elaborate_invariant_branches(
     {
         return Err(unsupported(
             expression,
-            "select an entire conditional or match within the invariant body",
+            "select an entire conditional, match, or implication within the invariant body",
         ));
     }
     lower_selected_inner(root, &declarations, selected, storage, Some(site))

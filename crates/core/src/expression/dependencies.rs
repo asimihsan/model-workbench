@@ -63,13 +63,15 @@ impl Walk<'_> {
     fn expr(&mut self, expression: &Expr) -> Option<()> {
         use Expr::*;
         #[cfg(feature = "branch-observation-study")]
-        if let ObserveBranch(_, expression) = expression {
+        if let ObserveBranch(_, expression) | ObserveCondition(expression) = expression {
             return self.expr(expression);
         }
         self.remaining = self.remaining.checked_sub(1)?;
         match expression {
             #[cfg(feature = "branch-observation-study")]
-            ObserveBranch(..) => unreachable!("branch evidence is transparent to dependencies"),
+            ObserveBranch(..) | ObserveCondition(..) => {
+                unreachable!("observation is transparent to dependencies")
+            }
             Read(self::Read::Constant(index)) => {
                 if let Some(axis) = *self.axes.get(*index)? {
                     self.reads.insert(axis);

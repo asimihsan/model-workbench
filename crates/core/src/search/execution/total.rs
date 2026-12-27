@@ -34,7 +34,7 @@ impl Analysis {
 
     pub fn prove(&mut self, expr: &Expr, cx: &mut Context<'_, Sort>) -> Option<Reads> {
         #[cfg(feature = "branch-observation-study")]
-        if let Expr::ObserveBranch(_, expression) = expr {
+        if let Expr::ObserveBranch(_, expression) | Expr::ObserveCondition(expression) = expr {
             return self.prove(expression, cx);
         }
         if self.depth >= 32 {
@@ -56,7 +56,9 @@ impl Analysis {
         let mut reads = Reads::default();
         match expr {
             #[cfg(feature = "branch-observation-study")]
-            ObserveBranch(..) => unreachable!("branch evidence is transparent to totality"),
+            ObserveBranch(..) | ObserveCondition(..) => {
+                unreachable!("observation is transparent to totality")
+            }
             Literal(..) | Read(crate::Read::Constant(_) | crate::Read::Binding(_)) => {}
             Read(crate::Read::Current(_)) => reads.current = true,
             Read(crate::Read::Next(_)) => reads.next = true,

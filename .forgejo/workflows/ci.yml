@@ -99,7 +99,9 @@ jobs:
       - name: Compare observed and ordinary invariant checks
         if: >-
           matrix.lane == 'checks' &&
-          (github.ref == 'refs/heads/validation/roadmap/design-evidence-follow-up' ||
+          (github.ref == 'refs/heads/main' ||
+          github.ref == 'refs/heads/validation/roadmap/implication-coverage' ||
+          github.ref == 'refs/heads/validation/roadmap/design-evidence-follow-up' ||
           github.ref == 'refs/heads/validation/roadmap/nested-invariant-branches')
         env:
           CARGO_NET_OFFLINE: "true"

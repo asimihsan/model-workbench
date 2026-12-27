@@ -8,6 +8,8 @@ use model_workbench::{
 };
 use proptest::prelude::*;
 
+mod implication;
+
 fn range(source: &str, expression: &str) -> Range<usize> {
     let start = source.find(expression).unwrap();
     start..start + expression.len()

@@ -384,7 +384,7 @@ fn lower_selected_inner(
                 if site.arms.is_none() {
                     return Err(unsupported(
                         property_body,
-                        "selected expression has no conditional or match arms",
+                        "select an entire conditional, match, or implication",
                     ));
                 }
             }

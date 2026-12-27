@@ -8,12 +8,19 @@ impl Expr {
         if let ObserveBranch(_, expression) = self {
             return expression.sort(cx);
         }
+        #[cfg(feature = "branch-observation-study")]
+        if let ObserveCondition(expression) = self {
+            require(expression.sort(cx)?, &Sort::Bool)?;
+            return Ok(Sort::Bool);
+        }
         let _frame = cx.typing.map(StaticTypeBudget::enter).transpose()?;
         cx.charge()?;
         let mismatch = Diagnostic::TypeMismatch;
         Ok(match self {
             #[cfg(feature = "branch-observation-study")]
-            ObserveBranch(..) => unreachable!("branch evidence is transparent to typing"),
+            ObserveBranch(..) | ObserveCondition(..) => {
+                unreachable!("observation is transparent to typing")
+            }
             Literal(sort, value) => {
                 sort.register(&mut cx.scope)?;
                 if let Some(budget) = cx.typing {

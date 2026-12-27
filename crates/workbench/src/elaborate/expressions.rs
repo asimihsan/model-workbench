@@ -230,7 +230,22 @@ impl<'a, 'source> Lowerer<'a, 'source> {
                 let [value, _, variant] = p.exact().expect("matched child count");
                 self.is_variant(value, variant, cx)
             }
-            ("implies" | "disjunction" | "conjunction" | "comparison" | "union", 3) => {
+            ("implies", 3) => {
+                let [antecedent, _, consequence] = p.exact().expect("matched child count");
+                let (antecedent, consequence, _) =
+                    self.pair(antecedent, consequence, Some(&Ty::Bool), cx)?;
+                #[cfg(feature = "branch-observation-study")]
+                let antecedent = if self.select_branch_arms(node, 2)? {
+                    E::ObserveCondition(Box::new(antecedent))
+                } else {
+                    antecedent
+                };
+                Ok((
+                    E::Or(vec![E::Not(Box::new(antecedent)), consequence]),
+                    Ty::Bool,
+                ))
+            }
+            ("disjunction" | "conjunction" | "comparison" | "union", 3) => {
                 let [a, op, b] = p.exact().expect("matched child count");
                 self.binary(word(op), a, b, expected, cx)
             }
@@ -303,12 +318,12 @@ impl<'a, 'source> Lowerer<'a, 'source> {
     ) -> Result<Typed, Diagnostic> {
         use core::Expr as E;
         match op {
-            "and" | "or" | "implies" => {
+            "and" | "or" => {
                 let (a, b, _) = self.pair(a, b, Some(&Ty::Bool), cx)?;
-                let expr = match op {
-                    "and" => E::And(vec![a, b]),
-                    "or" => E::Or(vec![a, b]),
-                    _ => E::Or(vec![E::Not(Box::new(a)), b]),
+                let expr = if op == "and" {
+                    E::And(vec![a, b])
+                } else {
+                    E::Or(vec![a, b])
                 };
                 Ok((expr, Ty::Bool))
             }
