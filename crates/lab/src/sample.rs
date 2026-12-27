@@ -19,8 +19,28 @@ pub fn run(args: &Args) -> Result<Value, String> {
     let mut value = result?;
     value["total_process_body_ms"] = json!(start.elapsed().as_secs_f64() * 1000.0);
     value["phase_events"] = phases;
+    #[cfg(target_os = "linux")]
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status")
+        && let Some(peak) = vm_hwm_bytes(&status)
+    {
+        value["linux_vm_hwm_bytes"] = json!(peak.to_string());
+    }
     Ok(value)
 }
+
+#[cfg(target_os = "linux")]
+fn vm_hwm_bytes(status: &str) -> Option<u64> {
+    let row = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))?;
+    let mut fields = row.split_whitespace();
+    let kib: u64 = fields.next()?.parse().ok()?;
+    if fields.next()? != "kB" || fields.next().is_some() || kib == 0 {
+        return None;
+    }
+    kib.checked_mul(1024)
+}
+
 fn check(
     workload: &Workload,
     doc: &Document,
@@ -127,4 +147,17 @@ fn sample(workload: &Workload, args: &Args) -> Result<Value, String> {
             "named_edges":report.stats.named_edges.to_string(),"candidates":report.stats.candidates_started.to_string(),
             "instances":report.stats.admissible_instances.to_string()},"replay":replay
     }))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::vm_hwm_bytes;
+
+    #[test]
+    fn high_water_mark_is_read_from_the_current_linux_process() {
+        assert_eq!(vm_hwm_bytes("VmRSS: 5 kB\nVmHWM: 9 kB\n"), Some(9 * 1024));
+        assert_eq!(vm_hwm_bytes("VmRSS: 5 kB\n"), None);
+        assert_eq!(vm_hwm_bytes("VmHWM: 9 MB\n"), None);
+        assert_eq!(vm_hwm_bytes("VmHWM: 18446744073709551615 kB\n"), None);
+    }
 }

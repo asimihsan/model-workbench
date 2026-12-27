@@ -1,6 +1,8 @@
 //! Deterministic source workloads run through the production facade.
 use model_workbench::{CanonicalRows, CheckOptions, Outcome};
 
+mod authorization;
+
 pub const IDS: &[&str] = &[
     "map-record-toggle4",
     "map-set-toggle4",
@@ -39,6 +41,15 @@ pub const IDS: &[&str] = &[
     "two-phase-commit4",
     "workshop-claims-safe",
     "durable-inbox-safe",
+    "roles-baseline",
+    "roles-sparse-admission",
+    "roles-dense-admission",
+    "roles-pinned",
+    "roles-admission-only",
+    "roles-dense-admission-only",
+    "roles-joinable",
+    "roles-early",
+    "roles-late",
 ];
 
 pub struct Workload {
@@ -260,6 +271,7 @@ impl Workload {
                     _ => None,
                 };
             }
+            _ if id.starts_with("roles-") => authorization::configure(&mut item, id)?,
             _ if id.starts_with("lock") => {
                 let (count, kind) = id
                     .strip_prefix("lock")
@@ -323,6 +335,11 @@ impl Workload {
             && report.stats.admissible_instances != instances
         {
             return Err(format!("{}: instance count changed", self.id));
+        }
+        if let Some(expected) = authorization::shortest(&self.id)
+            && report.witness.as_ref().map(|witness| witness.steps.len()) != Some(expected)
+        {
+            return Err(format!("{}: shortest witness length changed", self.id));
         }
         Ok(())
     }

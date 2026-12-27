@@ -93,3 +93,26 @@ It never substitutes the current working directory as a different source tree. P
 Capture manifests preserve raw files, individual artifact hashes, workload and profiler terminal status, allocator settings, phase aggregation, and completeness. A missing profiler, attribution, phase receipt or terminal status fails capture. Normal tasks inherit the configured compiler cache; they do not clear Kache or other wrappers.
 
 Focused evidence/parser contracts run with `mise run check-python-runtime`; Rust workload/RSS controls run with `cargo test -p model-workbench-lab`. Actual CPU/heap captures are separate runtime evidence, not implied by these tests.
+
+## Role enrollment workloads
+
+The `roles-` workloads vary admitted settings, joinable roles, and shortest
+failure length independently. The sparse fact admits four settings.
+Removing it admits 1,024 settings without adding actions. Adding four
+joinable roles changes the reachable graphs. The dense admission-only
+comparison can project the unread flag set and check four representatives
+of the 1,024 settings. The fixed early and late failure scenarios share
+one source and have shortest witnesses of two and seven actions.
+
+The dedicated Forgejo validation ref runs
+`scripts/forgejo/measure-role-enrollment.py` with three release binaries.
+Its uninstrumented arm keeps full-process wall time, CPU and process RSS
+separate from prepared-document check time. A Linux lab sample reads its
+own RSS high-water mark at the end of the workload. The phase arm uses
+exclusive generation time to keep nested initialization and behavioral
+execution out of the admission timer.
+
+Phase and allocation captures include
+preparation and any required pin setup, and witness runs include replay.
+The DHAT arm retains raw allocations and summarizes allocation counts and
+peak live bytes separately from timing.

@@ -226,6 +226,34 @@ jobs:
           path: ${{ steps.two_phase_tlc.outputs.write_skew }}apalache/
           if-no-files-found: error
           retention-days: 14
+      - name: Measure public admission and behavioral work
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/worked-examples-and-authorization'
+        id: role_measurement
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          scratch=$(mktemp -d)
+          trap 'rm -rf -- "$scratch"' EXIT
+          for arm in timing phases heap; do
+            features=()
+            if [[ "$arm" == phases ]]; then features=(--features phase-events); fi
+            if [[ "$arm" == heap ]]; then features=(--features dhat-heap-profiler); fi
+            WORKBENCH_SOURCE_REVISION="$GITHUB_SHA" mise exec -- cargo build --release --locked --offline -p model-workbench-lab "${features[@]}"
+            cp target/release/model-workbench-lab "$scratch/$arm"
+          done
+          evidence=$(mktemp -d)/roles
+          mise exec -- python -I -B scripts/forgejo/measure-role-enrollment.py "$scratch/timing" "$scratch/phases" "$scratch/heap" "$GITHUB_SHA" "$evidence"
+          printf 'evidence=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
+      - name: Retain authorization search evidence
+        if: matrix.lane == 'checks' && steps.role_measurement.outcome == 'success'
+        uses: actions/upload-artifact@v3
+        with:
+          name: authorization-search-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.role_measurement.outputs.evidence }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Retain checked structural proof examples
         if: matrix.lane == 'checks'
         id: structural_proofs
