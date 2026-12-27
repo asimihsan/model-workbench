@@ -75,3 +75,5 @@ The display below adds teaching comments to the canonical source. These comments
 ```
 
 The independent release oracle checks all **543** four-service DAGs. Guarded safety, reachability and fair completion hold across them; the unsafe policy fails on all **542** nonempty DAGs. This is strong bounded evidence about the intended graph model. It does not verify a production orchestrator with failures, retries or dynamically changing dependencies. A useful next model would add one such behavior and state the new obligation before increasing scope blindly.
+
+The [role enrollment walkthrough](https://github.com/asimihsan/model-workbench/blob/main/examples/role-enrollment/README.md) uses the same distinction between a fixed setting and changing state. It checks that guests stay out of Admin while approved employees can still promote.

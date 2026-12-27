@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MPL-2.0
+
+model RoleEnrollment {
+  enum Role { Guest, Editor, Reviewer, Admin }
+  enum Rule { EditorOnly, ApprovedOnly, NoPromotion }
+
+  const trusted: Bool
+  const openRoles: Set<Role>
+  const rule: Rule
+  fact LegalOpenRoles = not (Guest in openRoles) and not (Admin in openRoles)
+
+  var members: Set<Role>
+  init { members == (if trusted then {Editor} else {Guest}) }
+
+  action join(r: Role) when r in openRoles and not (r in members) {
+    members := members union {r}
+  }
+
+  action promote() when Editor in members and not (Admin in members)
+    and (rule == EditorOnly or (rule == ApprovedOnly and trusted)) {
+    members := members union {Admin}
+  }
+
+  invariant VisitorSafe = not (Admin in members)
+  predicate AdminReached = Admin in members
+
+  scenario WeakVisitor { bind trusted = false bind rule = EditorOnly }
+  scenario ApprovedVisitor { bind trusted = false bind rule = ApprovedOnly }
+  scenario DisabledVisitor { bind trusted = false bind rule = NoPromotion }
+
+  scenario WeakStaff { bind trusted = true bind rule = EditorOnly }
+  scenario ApprovedStaff { bind trusted = true bind rule = ApprovedOnly }
+  scenario DisabledStaff { bind trusted = true bind rule = NoPromotion }
+
+  scenario WeakEditorOpen extends WeakVisitor { bind openRoles = {Editor} }
+  scenario ApprovedEditorOpen extends ApprovedVisitor { bind openRoles = {Editor} }
+
+  check VisitorSafe in WeakVisitor expect violation
+  check VisitorSafe in ApprovedVisitor expect holds
+  check VisitorSafe in DisabledVisitor expect holds
+  find reachable AdminReached in WeakStaff expect found
+  find reachable AdminReached in ApprovedStaff expect found
+  find reachable AdminReached in DisabledStaff expect unreachable
+
+  check VisitorSafe in WeakEditorOpen expect violation
+  check VisitorSafe in ApprovedEditorOpen expect holds
+}
