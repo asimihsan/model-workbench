@@ -1,0 +1,33 @@
+{
+  "schema": "model-workbench/quality-probes/v2",
+  "probes": [
+    {
+      "id": "Strong-NoStarvation",
+      "scenario": "Strong",
+      "property": "NoStarvation",
+      "probe": { "kind": "trigger" },
+      "expect": { "kind": "holds_with_all_pending", "bindings": "2" }
+    },
+    {
+      "id": "Strong-AliceOnly",
+      "scenario": "Strong",
+      "property": "AliceOnly",
+      "probe": { "kind": "trigger" },
+      "expect": { "kind": "holds_with_all_pending", "bindings": "2" }
+    },
+    {
+      "id": "Strong-AliceTwice",
+      "scenario": "Strong",
+      "property": "AliceTwice",
+      "probe": { "kind": "trigger" },
+      "expect": { "kind": "holds_with_all_pending", "bindings": "2" }
+    },
+    {
+      "id": "BobBlocked-AliceTwice",
+      "scenario": "BobBlocked",
+      "property": "AliceTwice",
+      "probe": { "kind": "trigger" },
+      "expect": { "kind": "holds_with_all_pending", "bindings": "2" }
+    }
+  ]
+}

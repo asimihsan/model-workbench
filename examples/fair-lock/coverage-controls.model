@@ -1,0 +1,66 @@
+model FairLockCoverageControls {
+  sig Client
+  enum Phase { Idle, Waiting, Critical }
+  const blockBob: Bool
+  var phase: TotalMap<Client, Phase>
+
+  init { all c in Client: phase[c] == Idle }
+
+  predicate LockFree = all c in Client: phase[c] != Critical
+  predicate BlockedBobWaiting = blockBob and phase[bob] == Waiting and LockFree
+  predicate BobCritical = phase[bob] == Critical
+
+  action request(c: Client) when phase[c] == Idle {
+    phase := put(phase, c, Waiting)
+  }
+  action acquire(c: Client) where {
+    phase[c] == Waiting and LockFree and not (blockBob and c == bob)
+    and phase' == put(phase, c, Critical)
+  }
+  action release(c: Client) when phase[c] == Critical {
+    phase := put(phase, c, Idle)
+  }
+
+  invariant MutualExclusion =
+    all a in Client: all b in Client:
+      (phase[a] == Critical and phase[b] == Critical) implies a == b
+
+  temporal NoStarvation =
+    all c in Client:
+      always((phase[c] == Waiting) implies eventually(phase[c] == Critical))
+  temporal AliceOnly =
+    all c in Client:
+      always((c == alice and phase[c] == Waiting) implies eventually(phase[c] == Critical))
+  temporal AliceTwice =
+    all c in Client:
+      always((phase[alice] == Waiting) implies eventually(phase[alice] == Critical))
+
+  scenario Weak {
+    scope Client = {alice, bob}
+    bind blockBob = false
+    assume all c in Client: weak_fair(release(c))
+    assume all c in Client: weak_fair(acquire(c))
+  }
+  scenario Strong {
+    scope Client = {alice, bob}
+    bind blockBob = false
+    assume all c in Client: weak_fair(release(c))
+    assume all c in Client: strong_fair(acquire(c))
+  }
+  scenario BobBlocked extends Strong { bind blockBob = true }
+
+  check NoStarvation in Weak expect violation
+  check AliceOnly in Weak expect violation
+  check AliceTwice in Weak expect violation
+  check NoStarvation in Strong expect holds
+  check AliceOnly in Strong expect holds
+  check AliceTwice in Strong expect holds
+  check NoStarvation in BobBlocked expect violation
+  check AliceTwice in BobBlocked expect holds
+  check MutualExclusion in Strong expect holds
+  check MutualExclusion in BobBlocked expect holds
+  find reachable BlockedBobWaiting in Strong expect unreachable
+  find reachable BlockedBobWaiting in BobBlocked expect found
+  find reachable BobCritical in Strong expect found
+  find reachable BobCritical in BobBlocked expect unreachable
+}

@@ -267,3 +267,51 @@ fn fair_lock_coverage_detects_excluding_bob_without_changing_the_verdicts() {
         );
     }
 }
+
+#[test]
+fn fair_lock_coverage_can_pass_while_a_bob_fault_survives() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("coverage-controls.model");
+    let manifest = dir.path().join("quality.json");
+    fs::write(
+        &model,
+        include_str!("../../../examples/fair-lock/coverage-controls.model"),
+    )
+    .unwrap();
+    let expectations = [
+        ("Strong", "NoStarvation", "met", "2", "6"),
+        ("Strong", "AliceOnly", "unmet", "1", "3"),
+        ("Strong", "AliceTwice", "met", "2", "6"),
+        ("BobBlocked", "AliceTwice", "met", "2", "4"),
+    ];
+    fs::write(
+        &manifest,
+        include_str!("../../../examples/fair-lock/coverage-probes.json"),
+    )
+    .unwrap();
+    run("check", &model, &["--all"], 0);
+    let output = run("quality", &model, &[manifest.to_str().unwrap()], 1);
+    let report: Value = serde_json::from_slice(&output).unwrap();
+    let rows = report["probes"].as_array().unwrap();
+    assert_eq!(rows.len(), expectations.len());
+    for (row, (scenario, property, judgement, pending, seeds)) in rows.iter().zip(expectations) {
+        assert_eq!(row["id"], format!("{scenario}-{property}"));
+        assert_eq!(row["status"], "complete");
+        assert_eq!(row["judgement"], judgement);
+        let evidence = &row["evidence"];
+        assert_eq!(evidence["selection"]["scenario"], scenario);
+        assert_eq!(evidence["selection"]["property"], property);
+        assert_eq!(evidence["result"]["verdict"], "holds");
+        let (states, edges) = if scenario == "Strong" {
+            ("8", "14")
+        } else {
+            ("6", "9")
+        };
+        assert_eq!(evidence["result"]["states"], states);
+        assert_eq!(evidence["result"]["named_edges"], edges);
+        let coverage = &evidence["trigger_coverage"];
+        assert_eq!(coverage["exhaustive"], true);
+        assert_eq!(coverage["responses"][0]["pending"], pending);
+        assert_eq!(coverage["responses"][0]["pending_seeds"], seeds);
+    }
+}

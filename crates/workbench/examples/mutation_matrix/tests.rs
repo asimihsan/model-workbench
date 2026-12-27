@@ -37,6 +37,62 @@ fn inbox_matrix(output: &Path, limit: u64) -> Matrix {
 }
 
 #[test]
+fn fair_lock_mutation_exposes_the_duplicate_alice_guarantee() {
+    use model_workbench::{Atom, Outcome, Value, check, replay};
+
+    let document = prepare(include_str!(
+        "../../../../examples/fair-lock/coverage-controls.model"
+    ))
+    .unwrap();
+    let directory = TestDirectory::new();
+    let manifest = serde_json::from_str(include_str!(
+        "../../../../examples/fair-lock/coverage-mutations.json"
+    ))
+    .unwrap();
+    let matrix = measure(&document, manifest, &directory.0, DEFAULT_WORK_LIMIT).unwrap();
+    assert!(matrix.complete());
+    let [mutation] = matrix.mutations.as_slice() else {
+        panic!("expected exactly one Fair Lock mutation");
+    };
+    assert_eq!(mutation.reference_activation.outcome, "unreachable");
+    assert_eq!(mutation.mutant_activation.outcome, "found");
+    let [full, duplicate, safety] = mutation.properties.as_slice() else {
+        panic!("expected progress and safety controls");
+    };
+    assert_eq!(full.property, "NoStarvation");
+    assert_eq!(full.score, Score::Detected);
+    assert_eq!(duplicate.property, "AliceTwice");
+    assert_eq!(duplicate.score, Score::Survived);
+    assert_eq!(safety.property, "MutualExclusion");
+    assert_eq!(safety.score, Score::Survived);
+
+    let bytes = full.mutant.trace.as_deref().unwrap();
+    replay(&document, bytes, None).unwrap();
+    let artifact: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    let bob = Value::Atom(Atom {
+        sort: "Client".into(),
+        name: "bob".into(),
+    });
+    let grounding = &artifact["payload"]["lasso"]["grounding"];
+    assert_eq!(
+        grounding,
+        &serde_json::json!([{ "name": "c", "value": bob }])
+    );
+
+    // Reaching Bob's critical phase requires the removed grounded edge.
+    let reference = check(&document, "Strong", "BobCritical", None).unwrap();
+    assert_eq!(reference.outcome, Outcome::Found);
+    let witness = reference.witness.unwrap();
+    assert_eq!(witness.steps[0].action, "request");
+    let acquire = &witness.steps[1];
+    assert_eq!(acquire.action, "acquire");
+    assert_eq!(acquire.arguments[0].value, bob);
+    let mutant = check(&document, "BobBlocked", "BobCritical", None).unwrap();
+    assert_eq!(mutant.outcome, Outcome::Unreachable);
+    assert_eq!((mutant.stats.states, mutant.stats.named_edges), (6, 9));
+}
+
+#[test]
 fn durable_inbox_controls_score_and_retain_the_original_traces() {
     let directory = TestDirectory::new();
     let matrix = inbox_matrix(&directory.0, DEFAULT_WORK_LIMIT);

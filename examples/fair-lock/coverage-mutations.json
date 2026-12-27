@@ -1,0 +1,12 @@
+{
+  "reference": "Strong",
+  "changed_binding": "blockBob",
+  "properties": ["NoStarvation", "AliceTwice", "MutualExclusion"],
+  "mutations": [
+    {
+      "id": "bob_cannot_acquire",
+      "scenario": "BobBlocked",
+      "activation": "BlockedBobWaiting"
+    }
+  ]
+}

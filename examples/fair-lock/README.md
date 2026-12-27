@@ -29,3 +29,37 @@ fairness assumptions.
 
 See the [Fair Lock contrast guide](../../site/docs/how-to.md#explain-what-rules-out-a-counterexample) and
 the [worked examples catalog](../catalog.json).
+
+## Check whether the guarantee covers both clients
+
+The [coverage controls](coverage-controls.model) ask three versions of
+the starvation question. One covers both clients, one covers only Alice,
+and one checks Alice once for each client binding. Under strong fairness,
+all three hold. Can coverage tell them apart?
+
+```sh
+target/release/model-workbench quality examples/fair-lock/coverage-controls.model \
+  examples/fair-lock/coverage-probes.json
+```
+
+The command exits with status 1 because `AliceOnly` has only one
+pending binding. The full guarantee and `AliceTwice` each have two
+pending bindings and six reachable waiting cases, so both pass.
+
+Now disable Bob's acquisition while still letting him request the lock.
+Run the named fault and compare which properties detect it.
+
+```sh
+evidence=$(mktemp -d)
+cargo run --release -p model-workbench --example mutation_matrix -- \
+  examples/fair-lock/coverage-controls.model \
+  examples/fair-lock/coverage-mutations.json "$evidence/results"
+target/release/model-workbench replay "$evidence/results/model.model" \
+  "$evidence/results/bob_cannot_acquire/NoStarvation-mutant.json"
+```
+
+`NoStarvation` detects the fault. The replay shows Bob waiting in a fair
+loop because his acquisition can never become enabled. `AliceTwice`
+still holds and passes the pending binding check. Mutual exclusion also
+holds. These results apply to the two-client model and its declared
+fairness assumptions.
