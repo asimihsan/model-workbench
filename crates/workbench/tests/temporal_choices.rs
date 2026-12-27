@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use model_workbench::{
-    CONTINUATION_CHOICE_LIMIT, ChoiceCompleteness, ContinuationOutcome, DiagnosticKind,
-    ReplayOptions, STUTTER_ACTION, TemporalBranchPoint, TemporalContinuationRequest, Value, check,
-    continuation_choices, continue_temporal, encode_trace, prepare, replay,
+    CONTINUATION_CHOICE_LIMIT, ChoiceCompleteness, ContinuationOutcome, ContrastAssessment,
+    ContrastOptions, ContrastStatus, DiagnosticKind, Outcome, ReplayOptions, STUTTER_ACTION,
+    TemporalBranchPoint, TemporalContinuationRequest, Value, assess_fairness_contrast_with_options,
+    check, continuation_choices, continue_temporal, encode_trace, prepare, replay,
 };
 
 const SOURCE: &str = include_str!("../../../examples/delivery-policy/order_delivery.model");
@@ -159,5 +160,135 @@ fn choice_listing_replays_first_and_accepts_the_final_prefix() {
             .unwrap_err()
             .kind,
         DiagnosticKind::Input,
+    );
+}
+
+#[test]
+fn granting_the_starved_lock_client_discharges_the_selected_obligation() {
+    let document = prepare(include_str!("../../../examples/fair-lock/fair_lock.model")).unwrap();
+    let scenario = "Weak";
+    let property = "NoStarvation";
+    let original = check(&document, scenario, property, None).unwrap();
+    assert_eq!(original.outcome, Outcome::Violation);
+    let trace = encode_trace(&original).unwrap();
+    let original = replay(&document, &trace, None).unwrap();
+    let witness = &original.witness;
+    let lasso = original.lasso.as_ref().unwrap();
+    assert_eq!(lasso.grounding.len(), 1);
+    let through = (lasso.loop_start as usize..witness.steps.len())
+        .find(|&position| {
+            let state = if position == 0 {
+                &witness.initial
+            } else {
+                &witness.steps[position - 1].destination
+            };
+            let Value::Map(phases) = &state[0].value else {
+                panic!("expected a client phase map");
+            };
+            witness.steps[position].action == "acquire"
+                && phases
+                    .iter()
+                    .all(|(_, phase)| matches!(phase, Value::Atom(atom) if atom.name == "Waiting"))
+        })
+        .expect("a weakly fair starvation loop lets the other client acquire while both wait");
+    let point = TemporalBranchPoint {
+        trace: &trace,
+        scenario,
+        property,
+        instance: &original.instance,
+        through,
+    };
+    let options = ReplayOptions::default();
+    let choices =
+        continuation_choices(&document, &point, CONTINUATION_CHOICE_LIMIT, &options).unwrap();
+    assert_eq!(choices.completeness, ChoiceCompleteness::Complete);
+    let grant_starved = choices
+        .choices
+        .iter()
+        .find(|step| step.action == "acquire" && step.arguments == lasso.grounding)
+        .expect("the starved client can also acquire at this point");
+    let original_edge = &witness.steps[through];
+    assert!(choices.choices.contains(original_edge));
+    assert_ne!(original_edge.arguments, grant_starved.arguments);
+
+    let request = TemporalContinuationRequest {
+        trace: &trace,
+        scenario,
+        property,
+        instance: &original.instance,
+        through,
+        selected: grant_starved,
+    };
+    let repaired = continue_temporal(&document, &request, &options).unwrap();
+    assert_eq!(repaired.outcome, ContinuationOutcome::Discharged);
+
+    let continued = continue_temporal(
+        &document,
+        &TemporalContinuationRequest {
+            selected: original_edge,
+            ..request
+        },
+        &options,
+    )
+    .unwrap();
+    let ContinuationOutcome::FairFailure {
+        trace: branch_trace,
+    } = continued.outcome
+    else {
+        panic!("following the original edge still admits a fair failure");
+    };
+    let branch = replay(&document, &branch_trace, None).unwrap();
+    assert_eq!(branch.selection, original.selection);
+    assert_eq!(branch.instance, original.instance);
+    assert_eq!(branch.witness.initial, witness.initial);
+    assert_eq!(
+        &branch.witness.steps[..=through],
+        &witness.steps[..=through]
+    );
+    let branch_lasso = branch.lasso.unwrap();
+    assert_eq!(branch_lasso.trigger, lasso.trigger);
+    assert_eq!(branch_lasso.grounding, lasso.grounding);
+
+    let contrast = assess_fairness_contrast_with_options(
+        &document,
+        property,
+        scenario,
+        "Strong",
+        &ContrastOptions {
+            baseline_trace: Some(&branch_trace),
+            instance: Some(&original.instance),
+            ..ContrastOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(contrast.status, ContrastStatus::Complete);
+    assert_eq!(
+        contrast.baseline.trace.as_ref().unwrap().bytes(),
+        branch_trace
+    );
+    let Some(ContrastAssessment::Lasso(assessment)) = contrast.assessment else {
+        panic!("expected a fairness assessment of the continued lasso");
+    };
+    let mut blockers = contrast
+        .rule_evidence
+        .as_ref()
+        .unwrap()
+        .iter()
+        .filter(|evidence| assessment.rules[evidence.first_raw].rejects);
+    let blocker = blockers
+        .next()
+        .expect("the stronger assumption excludes the branch");
+    assert!(blockers.next().is_none());
+    let rejecting = &assessment.rules[blocker.first_raw];
+    assert!(rejecting.enabled_count > 0);
+    assert!(rejecting.enabled_count < assessment.loop_positions);
+    assert_eq!(rejecting.satisfied_count, 0);
+    let assumptions = contrast.alternative.assumptions.as_ref().unwrap();
+    let rejecting_grounding = &assumptions.obligations[blocker.obligation];
+    assert_eq!(rejecting_grounding.action, "acquire");
+    assert_eq!(rejecting_grounding.arguments, lasso.grounding);
+    assert_eq!(
+        contrast.alternative.check.unwrap().result.unwrap().outcome,
+        Outcome::Holds
     );
 }
