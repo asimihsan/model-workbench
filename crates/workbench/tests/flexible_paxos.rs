@@ -116,6 +116,7 @@ fn catalog_defaults_load_real_source_and_have_expected_outcomes() {
         ("library-enrollment", Outcome::Found),
         ("museum-directory", Outcome::Violation),
         ("numbered-tickets", Outcome::Violation),
+        ("order-delivery", Outcome::Violation),
         ("packages", Outcome::Holds),
         ("photo-submission", Outcome::Violation),
         ("print-shop", Outcome::Found),
