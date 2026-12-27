@@ -107,6 +107,17 @@ impl<S: BuildHasher + Default> States<S> {
         self.rows.insert(row.0.into()).map(|number| number as usize)
     }
 
+    /// Look up a state without adding its values or row to the table.
+    pub fn index_of(&self, state: &[Value]) -> Option<usize> {
+        let row: Vec<_> = state
+            .iter()
+            .map(|value| self.values.get(value))
+            .collect::<Option<_>>()?;
+        self.rows
+            .get(row.as_slice())
+            .map(|ordinal| ordinal as usize)
+    }
+
     /// Rebuild a discovered state.
     pub fn get(&self, index: usize) -> State {
         let row = &self.rows.items[index];

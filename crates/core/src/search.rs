@@ -33,9 +33,9 @@ pub use temporal::{
     AssessedFairnessRule, Fairness, FairnessKind, GraphReuseStats, GroundedFairnessRule, Lasso,
     LassoAssessment, LassoSchedule, LassoStart, ReplayDisablingEdges, ReplayFairness,
     ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard, Response, ResponseCoverage,
-    TemporalCall, TemporalCoverage, TemporalCutoffPhase, TemporalGraphSession, TemporalQuery,
-    TemporalReport, TemporalScheduleObservations, TemporalScheduleReport, TemporalStep,
-    TemporalVerdict,
+    TemporalCall, TemporalContinuation, TemporalCoverage, TemporalCutoffPhase,
+    TemporalGraphSession, TemporalQuery, TemporalReport, TemporalScheduleObservations,
+    TemporalScheduleReport, TemporalStep, TemporalVerdict,
 };
 
 use std::borrow::Cow;

@@ -1,4 +1,5 @@
 mod assessment;
+mod continuation;
 mod fairness;
 mod graph;
 mod ids;
@@ -12,6 +13,7 @@ mod seen;
 mod witness;
 
 pub use assessment::{AssessedFairnessRule, LassoAssessment};
+pub use continuation::TemporalContinuation;
 pub use replay::{
     LassoSchedule, ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition,
     ReplayFairnessRule, ReplayGuard, TemporalCall, TemporalScheduleObservations,
@@ -780,3 +782,6 @@ mod progress_tests;
 mod reuse_tests;
 #[cfg(test)]
 mod storage_tests;
+
+#[cfg(test)]
+mod continuation_tests;

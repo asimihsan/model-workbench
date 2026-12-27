@@ -136,6 +136,7 @@ fn agrees_with_plain_maps<S: BuildHasher + Default>(
             .zip(visit)
             .map(|(sort, &(ordinal, storage))| decode(sort, ordinal, storage))
             .collect();
+        prop_assert_eq!(states.index_of(&state), reference.get(&ordinals).copied());
         let row = states.row(&state).unwrap();
         prop_assert_eq!(states.contains(&row), reference.contains_key(&ordinals));
         let next = reference.len();
@@ -144,6 +145,7 @@ fn agrees_with_plain_maps<S: BuildHasher + Default>(
             next
         });
         prop_assert_eq!(states.insert(row).unwrap(), expected);
+        prop_assert_eq!(states.index_of(&state), Some(expected));
         visited.push(expected);
         prop_assert_eq!(states.len(), reference.len());
         prop_assert_eq!(states.is_empty(), false);

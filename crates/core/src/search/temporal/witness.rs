@@ -67,33 +67,55 @@ impl Suffix {
             }
         }
         observe(triggered, queue.len());
+        let mut suffix = Self { allowed, parents };
+        suffix.follow(graph, meter, queue, |target| {
+            if let Some(cached) = q_free[target] {
+                return Ok(cached);
+            }
+            let mut context = bound
+                .context_with_current(view(target), &[], bindings, Some(meter))
+                .with_binding_sorts(&response.binders);
+            let lacks_response = !response.response.predicate(&mut context)?;
+            q_free[target] = Some(lacks_response);
+            Ok(lacks_response)
+        })?;
+        Ok(suffix)
+    }
+
+    fn follow(
+        &mut self,
+        graph: &Graph,
+        meter: &Meter,
+        mut queue: VecDeque<usize>,
+        mut lacks_response: impl FnMut(usize) -> Result<bool, Diagnostic>,
+    ) -> Result<(), Diagnostic> {
         while let Some(source) = queue.pop_front() {
             meter.charge()?;
             for (ordinal, edge) in graph.outgoing[source].iter().enumerate() {
                 meter.charge()?;
-                let lacks_response = match q_free[edge.target.index()] {
-                    Some(cached) => cached,
-                    None => {
-                        let mut context = bound
-                            .context_with_current(
-                                view(edge.target.index()),
-                                &[],
-                                bindings,
-                                Some(meter),
-                            )
-                            .with_binding_sorts(&response.binders);
-                        let value = !response.response.predicate(&mut context)?;
-                        q_free[edge.target.index()] = Some(value);
-                        value
-                    }
-                };
-                if lacks_response && allowed.insert(edge.target.index()) {
-                    parents[edge.target.index()] = Some((source, ordinal));
+                let lacks_response = lacks_response(edge.target.index())?;
+                if lacks_response && self.allowed.insert(edge.target.index()) {
+                    self.parents[edge.target.index()] = Some((source, ordinal));
                     queue.push_back(edge.target.index());
                 }
             }
         }
-        Ok(Self { allowed, parents })
+        Ok(())
+    }
+
+    /// Explore response-free continuations of one already pending obligation.
+    pub(super) fn from_pending(
+        graph: &Graph,
+        meter: &Meter,
+        seed: usize,
+        lacks_response: impl FnMut(usize) -> Result<bool, Diagnostic>,
+    ) -> Result<Self, Diagnostic> {
+        let mut suffix = Self {
+            allowed: BTreeSet::from([seed]),
+            parents: vec![None; graph.outgoing.len()],
+        };
+        suffix.follow(graph, meter, VecDeque::from([seed]), lacks_response)?;
+        Ok(suffix)
     }
 
     pub fn lasso(

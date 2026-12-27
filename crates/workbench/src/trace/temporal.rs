@@ -1,3 +1,9 @@
+mod continuation;
+
+pub use continuation::{
+    ContinuationOutcome, TemporalContinuationReport, TemporalContinuationRequest, continue_temporal,
+};
+
 use super::*;
 use crate::{Lasso, STUTTER_ACTION};
 use serde_json::Value as Json;

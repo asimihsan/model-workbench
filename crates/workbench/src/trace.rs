@@ -1,5 +1,9 @@
 mod guard;
 mod temporal;
+
+pub use temporal::{
+    ContinuationOutcome, TemporalContinuationReport, TemporalContinuationRequest, continue_temporal,
+};
 pub(crate) use temporal::{assess_replayed_lasso, validate_temporal_trace_identity};
 
 pub(crate) use guard::guard_excerpt;
