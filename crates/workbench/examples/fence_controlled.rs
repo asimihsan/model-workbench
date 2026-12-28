@@ -14,6 +14,9 @@ use serde::Serialize;
 mod clock_reduction;
 #[path = "fence_controlled/device.rs"]
 mod device;
+#[cfg(test)]
+#[path = "fence_controlled/schedule_substitution.rs"]
+mod schedule_substitution;
 #[path = "fence_controlled/schedules.rs"]
 mod schedules;
 
