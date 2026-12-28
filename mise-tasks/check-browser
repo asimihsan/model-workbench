@@ -22,5 +22,19 @@ if [[ -n ${1:-} ]]; then
     assert.equal(fixtures.length, Number(process.argv[1]));
   ' "$1"
 fi
+# Keep the source and actual native report together through the browser tests.
+quality_fixture_dir=$(mktemp -d "$PWD/target/browser-coverage.XXXXXXXX")
+trap 'rm -rf -- "$quality_fixture_dir"' EXIT
+export WORKBENCH_BROWSER_QUALITY_FIXTURE="$quality_fixture_dir/blocked"
+python -I -B examples/rollback/coverage_control.py "$WORKBENCH_BROWSER_QUALITY_FIXTURE"
+quality_status=0
+cargo run --locked --quiet -p model-workbench-cli -- quality \
+  "$WORKBENCH_BROWSER_QUALITY_FIXTURE/blocked.model" \
+  "$WORKBENCH_BROWSER_QUALITY_FIXTURE/branch-coverage.json" \
+  > "$WORKBENCH_BROWSER_QUALITY_FIXTURE/quality.json" || quality_status=$?
+if (( quality_status != 1 )); then
+  echo "Expected the native blocked Rollback coverage assertion to fail with code 1, got $quality_status." >&2
+  exit 1
+fi
 cd crates/web/bridge
 bunx playwright test --config playwright.config.mjs

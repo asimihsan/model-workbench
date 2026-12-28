@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { join } from "node:path";
 import { createRequire } from "node:module";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
@@ -158,4 +159,24 @@ test("quality report selects its exact source range and becomes stale after edit
   expect(await page.evaluate(() => window.choiceRefresh.held())).toBe(1);
   await page.evaluate(() => window.choiceRefresh.release());
   await expect(page.locator("#run")).toBeEnabled();
+});
+
+test("open a native quality report for the blocked Rollback example", async ({ page }) => {
+  const fixture = process.env.WORKBENCH_BROWSER_QUALITY_FIXTURE;
+  expect(fixture, "Run mise run check:browser to generate the native quality fixture").toBeTruthy();
+  await page.goto("?example=rollback");
+  await expect(page.locator("#run")).toBeEnabled();
+  await page.locator("#source-file").setInputFiles(join(fixture, "blocked.model"));
+  await expect(page.locator("#property")).toHaveValue("ConvergedWhenQuiescent");
+  await expect(page.locator("#run")).toBeEnabled();
+  await page.locator("#coverage-report-file").setInputFiles(join(fixture, "quality.json"));
+  const coverage = page.getByRole("region", { name: "Branch coverage" });
+  await expect(coverage).toContainText("ConvergedWhenQuiescent in fifo");
+  await expect(coverage).toContainText("Saved verdict · holds");
+  await expect(coverage).toContainText("Observed arms 0. Reported unreachable arms 1.");
+  await coverage.getByRole("button", { name: "Show condition in source" }).click();
+  await expect(page.locator(".cm-content")).toBeFocused();
+  await page.keyboard.insertText("true");
+  await expect(page.locator(".cm-content")).toContainText("invariant ConvergedWhenQuiescent = true");
+  await expect(coverage).toContainText("earlier editor source");
 });
