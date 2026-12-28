@@ -460,6 +460,29 @@ jobs:
           path: ${{ steps.fairness_profile.outputs.receipt_path }}
           if-no-files-found: error
           retention-days: 14
+      - name: Profile the bounded public authorization check
+        if: matrix.lane == 'profile' && github.ref == 'refs/heads/validation/roadmap/authorization-profile-bounded-prefix'
+        id: authorization_profile
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          mise install --locked python
+          evidence=$(mktemp -d)/authorization-profile
+          status=0
+          mise run profile:authorization -- "$GITHUB_SHA" "$evidence" || status=$?
+          if [[ -d "$evidence" ]]; then
+            printf 'evidence=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+      - name: Retain authorization profile evidence
+        if: always() && steps.authorization_profile.outputs.evidence != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: authorization-profile-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.authorization_profile.outputs.evidence }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Attribute fairness comparison phases
         if: matrix.lane == 'profile' && steps.fairness_profile.outcome == 'success'
         timeout-minutes: 8

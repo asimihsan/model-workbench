@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+#MISE description="Compare native and Callgrind checks on two public authorization scopes"
+# SPDX-License-Identifier: MPL-2.0
+set -euo pipefail
+umask 077
+cd "${MISE_PROJECT_ROOT:?}"
+unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+
+revision=${1:?expected Workbench revision}
+evidence=${2:?expected new evidence directory}
+[[ $# -eq 2 && "$revision" == "$(git rev-parse HEAD)" ]]
+cli=${WORKBENCH_AUTHORIZATION_PROFILE_CLI:-}
+if [[ -z "$cli" ]]; then
+  if [[ -r /etc/utility-codex/environment.json ]]; then
+    echo 'Set WORKBENCH_AUTHORIZATION_PROFILE_CLI to a revision-stamped optimized build on utility-host.' >&2
+    exit 2
+  fi
+  MODEL_WORKBENCH_REVISION="$revision" CARGO_PROFILE_RELEASE_DEBUG=1 \
+    cargo build --locked --offline --release -p model-workbench-cli
+  cli=${CARGO_TARGET_DIR:-target}/release/model-workbench
+fi
+cli=$(realpath -- "$cli")
+test -x "$cli"
+profiler=$(command -v valgrind)
+annotate=$(command -v callgrind_annotate)
+TIMEFORMAT=$'real %3R\nuser %3U\nsys %3S'
+
+mkdir -- "$evidence"
+{
+  "$profiler" --version
+  uname -sm
+  sha256sum "$cli"
+} > "$evidence/tools.txt"
+
+# Keep the Medium prefix small enough to complete under Callgrind. The
+# larger authorization checks use their own native verification budget.
+work_limit=25000000
+for scope in tiny medium; do
+  directory="$evidence/$scope"
+  mkdir -- "$directory"
+  source="$directory/authorization.model"
+  python -B examples/authorization-scale/generate.py "$scope" > "$source"
+  read -r source_sha _ < <(sha256sum "$source")
+  args=(check "$source" --scenario Repaired --property AuthorizationSafe
+        --solver exhaustive --work-limit "$work_limit" --json)
+
+  baseline=0
+  { time timeout --kill-after=5s 120s "$cli" "${args[@]}" > "$directory/baseline.json"; } \
+    2> "$directory/baseline.time" || baseline=$?
+  verdict=holds
+  if [[ "$scope" == medium && "$baseline" -eq 3 ]]; then
+    verdict=cutoff
+  else
+    test "$baseline" -eq 0
+  fi
+  jq -e --arg rev "$revision" --arg source "$source_sha" --arg work "$work_limit" \
+    --arg verdict "$verdict" --arg scope "$scope" '
+      .schema == "model-workbench/check/v1" and .engine.revision == $rev and
+      .source_sha256 == $source and .request.scenario == "Repaired" and
+      .request.property == "AuthorizationSafe" and .request.options.work_limit == $work and
+      .diagnostic == null and .result.verdict == $verdict and
+      .result.selection.model == "WorkspaceAccess" and .result.selection.scenario == "Repaired" and
+      .result.selection.property == "AuthorizationSafe" and
+      (.result.stats |
+        .candidates_started == "1" and .admissible_instances == "1" and
+        (.work | tonumber) > 0 and (.work | tonumber) <= ($work | tonumber) and
+        (.states | tonumber) > 0 and (.named_edges | tonumber) > 0) and
+      (if $scope == "tiny" then
+         .result.stats.states == "93" and .result.stats.named_edges == "144"
+       elif $verdict == "cutoff" then .result.stats.work == $work
+       else true end)
+    ' "$directory/baseline.json" > /dev/null
+
+  instrumented=0
+  timeout --kill-after=5s 360s "$profiler" --tool=callgrind --vgdb=no \
+    --trace-children=no --cache-sim=no --branch-sim=no \
+    --log-file="$directory/callgrind.log" --callgrind-out-file="$directory/callgrind.out" \
+    "$cli" "${args[@]}" > "$directory/profiled.json" || instrumented=$?
+  if [[ "$instrumented" -ne "$baseline" ]]; then
+    printf 'Authorization profile for %s exited %s, native check exited %s (work limit %s).\n' \
+      "$scope" "$instrumented" "$baseline" "$work_limit" >&2
+    exit 1
+  fi
+  cmp "$directory/baseline.json" "$directory/profiled.json"
+  printf -v arguments ' %s' "${args[@]}"
+  test "$(sed -n 's/^cmd:[[:blank:]]*//p' "$directory/callgrind.out")" = "$cli$arguments"
+  grep -Eq '^events:[[:blank:]]+Ir[[:blank:]]*$' "$directory/callgrind.out"
+  grep -Eq '^totals:[[:blank:]]+[1-9][0-9]*[[:blank:]]*$' "$directory/callgrind.out"
+  "$annotate" --auto=no --inclusive=no --threshold=95 "$directory/callgrind.out" \
+    > "$directory/instructions.txt"
+  grep -Eq '^[[:blank:]]*[0-9][0-9,]*[[:blank:]].*model_workbench' "$directory/instructions.txt"
+done
