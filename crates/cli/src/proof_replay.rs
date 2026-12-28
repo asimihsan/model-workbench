@@ -1,11 +1,13 @@
 use std::{ffi::OsString, io::Write, path::PathBuf};
 
 use model_workbench::{
-    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, satisfiability::StructuralProofPhase,
+    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, WorkUnits, satisfiability::StructuralProofPhase,
 };
-use serde_json::{Value, json};
+use model_workbench_protocol::proof_replay::{Report, Schema, Status};
 
-use crate::{args, output_error, result_json};
+#[cfg(feature = "owned-structural-solver")]
+use crate::result_json;
+use crate::{args, check::versioned, output_error};
 
 pub(crate) struct Request {
     model: PathBuf,
@@ -64,59 +66,60 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
-    let mut report = json!({
-        "schema": "model-workbench/structural-proof-replay/v1",
-        "engine": result_json::engine(),
-        "source_sha256": null,
-        "proof_sha256": null,
-        "scenario": request.scenario,
-        "property": request.property,
-        "phase": request.phase,
-        "work_limit": request.work_limit.to_string(),
-        "work": null,
-        "status": "unverified",
-        "diagnostic": null,
-    });
+    let mut report = Report {
+        schema: Schema::V1,
+        engine: versioned::engine(),
+        source_sha256: None,
+        proof_sha256: None,
+        scenario: request.scenario.as_str().into(),
+        property: request.property.as_str().into(),
+        phase: request.phase,
+        work_limit: WorkUnits(request.work_limit),
+        work: None,
+        status: Status::Unverified,
+        diagnostic: None,
+    };
     let result = replay(&request, &mut report);
     if request.json {
-        if let Err(error) = &result {
-            report["diagnostic"] = result_json::diagnostic(error);
-        }
+        report.diagnostic = result.as_ref().err().map(versioned::diagnostic);
+        // Preserve the legacy object's ordering and compact JSON layout.
+        let report = serde_json::to_value(report)
+            .map_err(|error| output_error(std::io::Error::other(error)))?;
         writeln!(out, "{report}").map_err(output_error)?;
     } else if result.is_ok() {
-        writeln!(
-            out,
-            "verified Boolean contradiction for {} phase",
-            report["phase"]
-        )
-        .map_err(output_error)?;
+        let phase = match request.phase {
+            StructuralProofPhase::Target => "target",
+            StructuralProofPhase::Facts => "facts",
+        };
+        writeln!(out, "verified Boolean contradiction for {phase:?} phase")
+            .map_err(output_error)?;
     }
     result.map(|()| 0)
 }
 
 #[cfg(feature = "owned-structural-solver")]
-fn replay(request: &Request, report: &mut Value) -> Result<(), Diagnostic> {
+fn replay(request: &Request, report: &mut Report<'_>) -> Result<(), Diagnostic> {
     use model_workbench::satisfiability::{STRUCTURAL_PROOF_BYTE_LIMIT, compile};
 
     let mut digest = None;
     let document = result_json::source(&request.model, Some(&mut digest));
-    report["source_sha256"] = json!(digest);
+    report.source_sha256 = digest.map(Into::into);
     let document = document?;
     let proof = crate::files::read(
         &request.proof,
         STRUCTURAL_PROOF_BYTE_LIMIT,
         DiagnosticKind::Cutoff,
     )?;
-    report["proof_sha256"] = json!(result_json::sha256(&proof));
+    report.proof_sha256 = Some(result_json::sha256(&proof).into());
     let formula = compile(&document, &request.scenario, &request.property)?;
     let checked = formula.replay_proof(&proof, request.phase, request.work_limit)?;
-    report["work"] = json!(checked.used.to_string());
-    report["status"] = json!("verified");
+    report.work = Some(WorkUnits(checked.used));
+    report.status = Status::Verified;
     Ok(())
 }
 
 #[cfg(not(feature = "owned-structural-solver"))]
-fn replay(request: &Request, _report: &mut Value) -> Result<(), Diagnostic> {
+fn replay(request: &Request, _report: &mut Report<'_>) -> Result<(), Diagnostic> {
     let _ = (&request.model, &request.proof);
     Err(Diagnostic {
         kind: DiagnosticKind::Unsupported,

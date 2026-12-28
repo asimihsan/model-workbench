@@ -7,6 +7,7 @@ pub mod contrast;
 pub mod enumeration;
 pub mod fairness;
 pub mod owned_enumeration;
+pub mod proof_replay;
 pub mod quality;
 pub mod recording;
 #[doc(hidden)]

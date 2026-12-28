@@ -200,3 +200,9 @@ fn write_contrast_batch_schema() {
 fn write_exhaustive_enumeration_schema() {
     export(model_workbench_protocol::enumeration::schema(), false);
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_proof_replay_schema() {
+    export(model_workbench_protocol::proof_replay::schema(), false);
+}

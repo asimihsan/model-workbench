@@ -72,6 +72,14 @@ output writer as they arrive. Use Workbench to verify the model evidence.
 | `check-recording --json` | `recording-check/v1` | `result.status` and its matching path, mismatch or unresolved step |
 | `replay-proof --json` | `structural-proof-replay/v1` | `status`, checked phase, work and any diagnostic |
 
+Use `model_workbench_protocol::proof_replay::Report::decode` to read a
+proof replay receipt and check that its fields agree. A verified
+receipt includes the model and proof digests and work within the
+requested allowance. An unverified receipt includes a diagnostic.
+To verify the reported contradiction, run `replay-proof` with the
+original model, proof, query and phase. Export the receipt schema
+with `mise run schemas:generate -- proof-replay.json proof-replay-v1`.
+
 The quality manifest selects its report version. Read both the report
 status and each probe's judgment before treating a quality run as a
 pass. Enumeration can return configurations with status `more` or

@@ -1,1 +1,2 @@
 schemas/*.json text eol=lf
+crates/protocol/tests/fixtures/proof-replay-v1.json text eol=lf
