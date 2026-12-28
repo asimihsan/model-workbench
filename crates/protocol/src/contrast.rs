@@ -1,6 +1,9 @@
 //! Portable types for contrast stage outcomes.
 
 pub mod v1 {
+    mod report;
+    pub use report::*;
+
     use serde::{Deserialize, Serialize};
 
     use crate::WorkUnits;

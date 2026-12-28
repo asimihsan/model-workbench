@@ -122,6 +122,7 @@ pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnos
                     None,
                     Ok(report),
                     &published,
+                    None,
                 );
                 let publication_error = published.error();
                 failed |= rendered["status"] == "error" || publication_error.is_some();

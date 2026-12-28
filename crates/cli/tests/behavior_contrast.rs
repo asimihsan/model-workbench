@@ -465,6 +465,8 @@ fn contrast_diagram_is_saved_without_clobbering_existing_output() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["diagram"]["status"], "saved");
+    let decoded = model_workbench_protocol::contrast::v1::Report::decode(&output.stdout).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), report);
     let initial = fs::read_to_string(&drawing).unwrap();
     assert!(initial.contains("One rollback schedule"));
     assert!(initial.contains("as Courier"));
@@ -477,5 +479,7 @@ fn contrast_diagram_is_saved_without_clobbering_existing_output() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["diagram"]["status"], "failed");
+    let decoded = model_workbench_protocol::contrast::v1::Report::decode(&output.stdout).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), report);
     assert_eq!(fs::read_to_string(&drawing).unwrap(), initial);
 }

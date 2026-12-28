@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::{borrow::Cow, io::Write};
 
 use model_workbench::{
     ContrastAssessment, ContrastMode, ContrastOrigin, ContrastReport, ContrastSide, ContrastStage,
@@ -6,12 +6,12 @@ use model_workbench::{
 };
 use model_workbench_protocol::{
     WorkUnits,
-    contrast::v1::{Stage, StageStatus},
+    contrast::v1::{self as wire, Stage, StageStatus},
 };
 use serde_json::{Value, json};
 
 use super::{Request, publication::Publication, stage_name};
-use crate::{output_error, result_json};
+use crate::{check::versioned, output_error, result_json};
 use model_workbench::wire::{assumptions, contrast_assessment};
 
 pub(super) fn document(
@@ -21,59 +21,81 @@ pub(super) fn document(
     instance: Option<&Instance>,
     result: Result<&ContrastReport, &Diagnostic>,
     publication: &Publication,
+    diagram: Option<wire::DiagramPublication<'_>>,
 ) -> Value {
     let (status, diagnostic) = match result {
         Ok(report) => match &report.status {
-            ContrastStatus::Complete => ("complete", None),
-            ContrastStatus::Cutoff(error) => ("cutoff", error.as_ref()),
-            ContrastStatus::Error(error) => ("error", Some(error)),
+            ContrastStatus::Complete => (wire::ReportStatus::Complete, None),
+            ContrastStatus::Cutoff(error) => (wire::ReportStatus::Cutoff, error.as_ref()),
+            ContrastStatus::Error(error) => (wire::ReportStatus::Error, Some(error)),
         },
-        Err(error) if error.kind == DiagnosticKind::Cutoff => ("cutoff", Some(error)),
-        Err(error) => ("error", Some(error)),
+        Err(error) if error.kind == DiagnosticKind::Cutoff => {
+            (wire::ReportStatus::Cutoff, Some(error))
+        }
+        Err(error) => (wire::ReportStatus::Error, Some(error)),
     };
     let report = result.ok();
-    let mut document = json!({
-        "schema": "model-workbench/contrast/v1",
-        "engine": result_json::engine(),
-        "source_sha256": source_sha256,
-        "request": {
-            "mode": request.mode.name(),
-            "property": request.property,
-            "baseline": request.baseline,
-            "alternative": request.alternative,
-            "instance": instance,
-            "instance_requested": request.instance.is_some(),
-            "baseline_origin": origin(report.map_or_else(
-                || if request.baseline_trace.is_some() { ContrastOrigin::Supplied } else { ContrastOrigin::Generated },
-                |report| report.baseline.origin,
-            )),
-            "work_limit": request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT).to_string(),
-            "trace_publication_requested": publication.requested,
+    let mode = match request.mode {
+        ContrastMode::Fairness => wire::Mode::Fairness,
+        ContrastMode::Behavior => wire::Mode::Behavior,
+    };
+    let baseline_origin = report.map_or_else(
+        || {
+            if request.baseline_trace.is_some() {
+                ContrastOrigin::Supplied
+            } else {
+                ContrastOrigin::Generated
+            }
         },
-        "status": status,
-        "diagnostic": diagnostic.map(result_json::diagnostic),
-        "work": report.map_or_else(|| "0".into(), |report| report.work.to_string()),
-        "work_is_lower_bound": report.is_some_and(|report| report.stages.iter().any(|stage| stage.charged.is_none())),
-        "stages": report.map(stages).unwrap_or_default(),
-        "baseline": report.map(|report| side(
-            report, &report.baseline, ContrastStage::BaselineReplay,
-            result_json::batch_trace(publication.requested, &publication.baseline),
-        )),
-        "alternative": report.map(|report| side(
-            report, &report.alternative, ContrastStage::AlternativeReplay,
-            result_json::batch_trace(publication.requested, &publication.alternative),
-        )),
-        "input_changes": report.and_then(input_changes),
-        "assessment": report.map(contrast_assessment),
-    });
-    if request.ad_hoc {
-        document["request"]["ad_hoc"] = json!(true);
-        document["request"]["baseline_source_sha256"] = json!(original_sha256);
-    }
-    if !request.observables.is_empty() {
-        document["request"]["observables"] = json!(request.observables);
-    }
-    document
+        |report| report.baseline.origin,
+    );
+    let document = wire::Report {
+        schema: wire::Schema::ContrastV1,
+        engine: versioned::engine(),
+        source_sha256: source_sha256.map(Cow::Owned),
+        request: wire::Request {
+            mode,
+            property: request.property.as_str().into(),
+            baseline: request.baseline.as_str().into(),
+            alternative: request.alternative.as_str().into(),
+            instance: instance.map(Cow::Borrowed),
+            instance_requested: request.instance.is_some(),
+            baseline_origin: origin(baseline_origin),
+            work_limit: WorkUnits(request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT)),
+            trace_publication_requested: publication.requested,
+            derived_source: request.ad_hoc.then_some(wire::AdHoc {
+                ad_hoc: true,
+                baseline_source_sha256: original_sha256.map(Cow::Owned),
+            }),
+            observables: Cow::Borrowed(&request.observables),
+        },
+        status,
+        diagnostic: diagnostic.map(versioned::diagnostic),
+        work: WorkUnits(report.map_or(0, |report| report.work)),
+        work_is_lower_bound: report
+            .is_some_and(|report| report.stages.iter().any(|stage| stage.charged.is_none())),
+        stages: report.map(stages).unwrap_or_default(),
+        baseline: report.map(|report| {
+            side(
+                report,
+                &report.baseline,
+                ContrastStage::BaselineReplay,
+                trace_publication(publication.requested, &publication.baseline),
+            )
+        }),
+        alternative: report.map(|report| {
+            side(
+                report,
+                &report.alternative,
+                ContrastStage::AlternativeReplay,
+                trace_publication(publication.requested, &publication.alternative),
+            )
+        }),
+        input_changes: report.and_then(input_changes),
+        assessment: report.map(contrast_assessment),
+        diagram,
+    };
+    serde_json::to_value(document).expect("serialize the contrast wire report")
 }
 
 pub(super) fn write(mut out: impl Write, document: &Value) -> Result<(), Diagnostic> {
@@ -101,10 +123,10 @@ fn input_changes(report: &ContrastReport) -> Option<Value> {
     })
 }
 
-fn origin(origin: ContrastOrigin) -> &'static str {
+fn origin(origin: ContrastOrigin) -> wire::Origin {
     match origin {
-        ContrastOrigin::Generated => "search",
-        ContrastOrigin::Supplied => "supplied",
+        ContrastOrigin::Generated => wire::Origin::Search,
+        ContrastOrigin::Supplied => wire::Origin::Supplied,
     }
 }
 
@@ -201,34 +223,66 @@ fn replay_status(
     }
 }
 
-fn side(
-    report: &ContrastReport,
-    side: &ContrastSide,
-    replay_stage: ContrastStage,
-    publication: Value,
-) -> Value {
-    let check = side.check.as_ref();
-    let mut replay = json!({
-        "status": replay_status(report, side, replay_stage),
-        "publication": publication,
-    });
-    if let Some(trace) = &side.trace {
-        let evidence = trace.replay();
-        replay["sha256"] = json!(result_json::sha256(trace.bytes()));
-        replay["work"] = json!(evidence.work.to_string());
-        replay["lasso"] = json!(evidence.lasso);
-        replay["calls"] = json!(evidence.witness.steps.len());
+fn trace_publication(
+    requested: bool,
+    saved: &Result<Option<result_json::SavedTrace>, Diagnostic>,
+) -> wire::TracePublication<'_> {
+    match saved {
+        Ok(Some(trace)) => wire::TracePublication::Saved {
+            name: trace.name.as_str().into(),
+            sha256: trace
+                .sha256
+                .as_deref()
+                .expect("verified contrast trace digest")
+                .into(),
+        },
+        Ok(None) if requested => wire::TracePublication::Unavailable {},
+        Ok(None) => wire::TracePublication::NotRequested {},
+        Err(error) => wire::TracePublication::Failed {
+            diagnostic: versioned::diagnostic(error),
+        },
     }
-    json!({
-        "scenario": side.scenario,
-        "origin": origin(side.origin),
-        "search_status": checked_status(side),
-        "result": check.and_then(|check| check.result.as_ref().ok())
+}
+
+fn side<'a>(
+    report: &ContrastReport,
+    side: &'a ContrastSide,
+    replay_stage: ContrastStage,
+    publication: wire::TracePublication<'a>,
+) -> wire::Side<'a> {
+    let check = side.check.as_ref();
+    let state = if let Some(trace) = &side.trace {
+        let evidence = trace.replay();
+        wire::ReplayState::Verified {
+            sha256: result_json::sha256(trace.bytes()).into(),
+            work: WorkUnits(evidence.work),
+            lasso: evidence.lasso.as_ref().map(Cow::Borrowed),
+            calls: evidence.witness.steps.len(),
+        }
+    } else {
+        match replay_status(report, side, replay_stage) {
+            StageStatus::Cutoff => wire::ReplayState::Cutoff {},
+            StageStatus::Error => wire::ReplayState::Error {},
+            StageStatus::NotApplicable => wire::ReplayState::NotApplicable {},
+            StageStatus::Unstarted => wire::ReplayState::Unstarted {},
+            StageStatus::Complete | StageStatus::Verified => {
+                unreachable!("a verified replay requires a trace")
+            }
+        }
+    };
+    wire::Side {
+        scenario: side.scenario.as_str().into(),
+        origin: origin(side.origin),
+        search_status: checked_status(side),
+        result: check
+            .and_then(|check| check.result.as_ref().ok())
             .map(|result| result_json::report_json(result, None)),
-        "diagnostic": check.and_then(|check| check.result.as_ref().err())
-            .map(result_json::diagnostic),
-        "trigger_coverage": check.map(|check| result_json::trigger_coverage(&check.trigger_coverage)),
-        "replay": replay,
-        "assumptions": side.assumptions.as_ref().map(assumptions),
-    })
+        diagnostic: check
+            .and_then(|check| check.result.as_ref().err())
+            .map(versioned::diagnostic),
+        trigger_coverage: check
+            .map(|check| crate::quality::trigger_coverage(&check.trigger_coverage)),
+        replay: wire::Replay { state, publication },
+        assumptions: side.assumptions.as_ref().map(assumptions),
+    }
 }

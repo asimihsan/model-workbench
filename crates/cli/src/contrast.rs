@@ -65,17 +65,23 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     let publication = publication::save(request.trace_dir.as_deref(), report.as_ref().ok());
     let drawing = diagram::save(request.diagram.as_ref(), report.as_ref().ok());
     if request.json {
-        let mut document = json::document(
+        use model_workbench_protocol::contrast::v1::DiagramPublication;
+        let diagram = request.diagram.as_ref().map(|_| match &drawing {
+            Ok(Some(_)) => DiagramPublication::Saved {},
+            Ok(None) => DiagramPublication::Unavailable {},
+            Err(error) => DiagramPublication::Failed {
+                diagnostic: crate::check::versioned::diagnostic(error),
+            },
+        });
+        let document = json::document(
             &request,
             source_sha256,
             original_sha256,
             resolved_instance.as_ref(),
             report.as_ref(),
             &publication,
+            diagram,
         );
-        if request.diagram.is_some() {
-            document["diagram"] = crate::result_json::evidence(true, &drawing);
-        }
         json::write(out, &document)?;
     } else if let Ok(report) = &report {
         render_report(out, report).map_err(output_error)?;

@@ -4,7 +4,7 @@ use std::{io::Write, path::Path};
 
 use model_workbench_protocol::{
     check::v2::{batch_schema, single_schema},
-    fairness, owned_enumeration,
+    contrast, fairness, owned_enumeration,
     quality::{
         manifest::Manifest,
         v3::{ActionActivity, QualityReport},
@@ -161,4 +161,10 @@ fn write_owned_enumeration_schema() {
 #[ignore = "schema export via Mise"]
 fn write_fairness_schema() {
     export(fairness::v1::schema(), false);
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_contrast_schema() {
+    export(contrast::v1::schema(), false);
 }

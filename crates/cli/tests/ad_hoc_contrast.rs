@@ -31,10 +31,10 @@ fn contrast(model: &Path, extra: &[&str]) -> (i32, Value) {
         .args(extra)
         .output()
         .unwrap();
-    (
-        output.status.code().unwrap(),
-        serde_json::from_slice(&output.stdout).unwrap(),
-    )
+    let raw: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let decoded = model_workbench_protocol::contrast::v1::Report::decode(&output.stdout).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), raw);
+    (output.status.code().unwrap(), raw)
 }
 
 #[test]
