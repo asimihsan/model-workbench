@@ -11,4 +11,9 @@ cargo fmt --all -- --check
 # The compiler wrapper remains inherited, so Kache serves both independently.
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+# Qualify the audit-only feature without enabling it in normal CLI builds.
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
+  -p model-workbench-core --features behavioral-reduction-study --lib --test execution -- -D warnings
+cargo test --locked -p model-workbench-core --features behavioral-reduction-study --test execution read_audit
+cargo test --locked -p model-workbench-core --features behavioral-reduction-study,branch-observation-study --test execution read_audit
 cargo check --locked --offline --target wasm32-unknown-unknown -p model-workbench --lib

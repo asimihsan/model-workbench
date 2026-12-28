@@ -1,4 +1,4 @@
-//! Conservative dependencies for checked static facts.
+//! Conservative syntactic dependencies for checked expressions.
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
@@ -36,30 +36,42 @@ pub(crate) fn projections(facts: &[Expr], fixed: &[Option<Value>]) -> Option<Vec
     let mut remaining = NODE_LIMIT;
     let mut projections = Vec::new();
     for fact in facts {
-        let mut walk = Walk {
-            axes: &axes,
-            remaining,
-            reads: BTreeSet::new(),
-            bodies: HashSet::new(),
-        };
+        let mut reads = BTreeSet::new();
+        let mut walk = Walk::new(remaining, |read| {
+            if let Read::Constant(index) = read
+                && let Some(axis) = *axes.get(index)?
+            {
+                reads.insert(axis);
+            }
+            Some(())
+        });
         walk.expr(fact)?;
         remaining = walk.remaining;
-        projections.push(walk.reads.into_iter().collect());
+        projections.push(reads.into_iter().collect());
     }
     Some(projections)
 }
 
-struct Walk<'a> {
-    axes: &'a [Option<usize>],
+struct Walk<F> {
+    read: F,
     remaining: usize,
-    reads: BTreeSet<usize>,
-    // A body's constant reads are independent of the call site's binding
-    // frame. Visit each shared Arc at most once per fact without retaining a
-    // transitive read set for every helper.
+    // Constant and state reads do not depend on the helper's binding frame.
+    // Every call still visits its eager arguments.
     bodies: HashSet<*const Expr>,
 }
 
-impl Walk<'_> {
+#[cfg(feature = "behavioral-reduction-study")]
+use crate::Diagnostic;
+
+impl<F: FnMut(Read) -> Option<()>> Walk<F> {
+    fn new(remaining: usize, read: F) -> Self {
+        Self {
+            read,
+            remaining,
+            bodies: HashSet::new(),
+        }
+    }
+
     fn expr(&mut self, expression: &Expr) -> Option<()> {
         use Expr::*;
         #[cfg(feature = "branch-observation-study")]
@@ -72,13 +84,8 @@ impl Walk<'_> {
             ObserveBranch(..) | ObserveCondition(..) => {
                 unreachable!("observation is transparent to dependencies")
             }
-            Read(self::Read::Constant(index)) => {
-                if let Some(axis) = *self.axes.get(*index)? {
-                    self.reads.insert(axis);
-                }
-            }
-            Literal(..)
-            | Read(self::Read::Binding(_) | self::Read::Current(_) | self::Read::Next(_)) => {}
+            Read(read) => (self.read)(*read)?,
+            Literal(..) => {}
             Acyclic(a)
             | Not(a)
             | FilterDomain(_, a)
@@ -157,15 +164,37 @@ pub(crate) fn excludes_axes<'a>(
         .enumerate()
         .map(|(index, selected)| selected.then_some(index))
         .collect();
-    let mut walk = Walk {
-        axes: &axes,
-        remaining: NODE_LIMIT,
-        reads: BTreeSet::new(),
-        bodies: HashSet::new(),
-    };
+    let mut walk = Walk::new(NODE_LIMIT, |read| {
+        if let Read::Constant(index) = read
+            && axes.get(index)?.is_some()
+        {
+            return None;
+        }
+        Some(())
+    });
     expressions
         .into_iter()
-        .all(|expression| walk.expr(expression).is_some() && walk.reads.is_empty())
+        .all(|expression| walk.expr(expression).is_some())
+}
+
+/// Collect current-state slots only. This common walk never substitutes
+/// helper bindings and does not certify that evaluation is total.
+#[cfg(feature = "behavioral-reduction-study")]
+pub(crate) fn current_slots(
+    expression: &Expr,
+    remaining: &mut usize,
+) -> Result<BTreeSet<usize>, Diagnostic> {
+    let mut reads = BTreeSet::new();
+    let mut walk = Walk::new(*remaining, |read| {
+        if let Read::Current(index) = read {
+            reads.insert(index);
+        }
+        Some(())
+    });
+    let result = walk.expr(expression);
+    *remaining = walk.remaining;
+    result.ok_or(Diagnostic::WorkLimit)?;
+    Ok(reads)
 }
 
 #[cfg(test)]

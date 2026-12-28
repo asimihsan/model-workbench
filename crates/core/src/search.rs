@@ -5,6 +5,10 @@ mod instance;
 mod model;
 mod order;
 mod progress;
+#[cfg(feature = "behavioral-reduction-study")]
+mod reduction;
+#[cfg(feature = "behavioral-reduction-study")]
+pub use reduction::SafetyReadAudit;
 mod replay;
 #[cfg(feature = "safety-orbit-study")]
 mod safety_orbits;

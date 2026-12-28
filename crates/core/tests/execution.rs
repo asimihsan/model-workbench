@@ -402,3 +402,29 @@ fn oversized_intermediate_inside_a_map_value_prevents_direct_initialization() {
         Verdict::EvaluationError(Diagnostic::Domain(DomainError::MaterializationLimit))
     );
 }
+
+#[cfg(all(
+    feature = "behavioral-reduction-study",
+    not(feature = "branch-observation-study")
+))]
+#[path = "execution/read_audit.rs"]
+mod read_audit;
+
+#[cfg(all(
+    feature = "behavioral-reduction-study",
+    feature = "branch-observation-study"
+))]
+#[test]
+fn read_audit_declines_observation_builds_before_typing() {
+    let checked = model(vec![Sort::Bool], boolean(true), boolean(true), vec![])
+        .check()
+        .unwrap();
+    let mut property = current(0);
+    for _ in 0..64 {
+        property = Expr::ObserveCondition(0, Box::new(property));
+    }
+    assert_eq!(
+        checked.audit_safety_reads(&Query::Invariant(property), 0),
+        Ok((None, 0))
+    );
+}
