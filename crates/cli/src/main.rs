@@ -13,6 +13,7 @@ mod recording;
 mod render;
 mod result_json;
 mod scenario_compare;
+mod sensitivity;
 
 use std::{
     io::{self, Write},
@@ -48,6 +49,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
         Command::OwnedCheck(request) => owned_check::run(&mut out, request),
         Command::Contrast(request) => contrast::run(&mut out, request),
         Command::Enumerate(request) => enumeration::run(&mut out, request),
+        Command::Sensitivity(request) => sensitivity::run(&mut out, request),
         Command::Quality(request) => quality::run(&mut out, request),
         Command::CheckRecording(request) => recording::run(&mut out, request),
         Command::Compare(request) => scenario_compare::run(&mut out, request),

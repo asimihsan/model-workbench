@@ -344,6 +344,35 @@ byte range and source digest in the manifest. The
 [probe reference](reference.md#branch-coverage-probes) defines the arm
 indices for conditionals, matches, and implications.
 
+## Compare removing safeguards
+
+Suppose a device copies a numbered log. Notifications can be lost, so the
+device also asks for missing entries on a timer. To see what the timer
+contributes, check the same properties with and without that safeguard.
+
+```sh
+mkdir -p sensitivity-evidence
+model-workbench sensitivity crates/workbench/tests/fixtures/device_log.model \
+  --scenario Proposed --rules asksOnTimer \
+  --property Arrives --property NothingSkipped \
+  --work-limit 10000000 --trace-dir sensitivity-evidence --json
+```
+
+The baseline holds for both properties. Removing the timer can leave the
+device waiting even after the log fills. The model still forbids advancing
+past an entry that was never stored. Replay the progress counterexample
+against the derived setting.
+
+```sh
+model-workbench replay sensitivity-evidence/001.model \
+  sensitivity-evidence/001-000.trace.json
+```
+
+Select multiple Boolean safeguards with a comma-separated `--rules`
+argument. The command checks the baseline and removes each named safeguard
+individually. It preserves the other bindings and scheduling assumptions.
+Each result applies to the selected properties and finite environment.
+
 ## Try one fairness relaxation at a time
 
 With a labeled temporal scenario, run the baseline and try each assumption

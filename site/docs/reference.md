@@ -159,6 +159,28 @@ provide visits and fails a holding expectation. Only a completed,
 initialized check establishes that a required arm was never entered.
 A work cutoff can report visits and leaves the expectation unresolved.
 
+## Safeguard sensitivity
+
+`sensitivity MODEL --scenario S --rules RULE,... --property P` checks the
+baseline and each single rule removal. Repeat `--property` to select more
+checks. The scenario must bind every constant, and selected rules must be
+enabled Boolean constants. A temporal comparison requires the grounded
+fairness calls to be independent of the removed rules.
+
+The total `--work-limit` and the per-result `--cell-work-limit` cover search
+and replay. Each defaults to five million work units. The command orders
+rules and properties by name. Exit 0 means every check completed and held.
+Exit 1 means a violation, exit 2 means a diagnostic, and exit 3 means a
+cutoff or incomplete evidence. A diagnostic takes precedence over a
+violation, and a violation takes precedence over a cutoff. An unchecked
+cell is reported as unstarted.
+
+`--json` and `--json-v1` emit `model-workbench/rule-sensitivity/v1`. Each row
+identifies the original and derived sources and the selected overrides.
+When `--trace-dir` names an existing directory, verified witnesses are
+saved with their exact derived model. Use that model for ordinary replay.
+A violation stays visible when its replay allowance runs out.
+
 ## Enums with payloads
 
 | Form | Meaning |
