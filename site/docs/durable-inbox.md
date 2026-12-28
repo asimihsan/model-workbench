@@ -127,6 +127,32 @@ This test covers one controlled receiver-process death after commit.
 A different database, machine failure, or concurrent transaction
 would require a separate test.
 
+## Compare a recording with two policies
+
+Run the independent SQLite schedules from the repository root.
+
+```sh
+python3 -B examples/durable-inbox/conformance/recording_cases.py \
+  --revision "$(git rev-parse HEAD)"
+```
+
+The runner sends delivery requests, waits at the write boundaries, and
+queries the effect rows and markers from a separate database connection.
+It compares the saved observations with a reference for the model's
+pre-acknowledgement actions. The reference is bound to the model's source
+digest. The earlier native example runs separately.
+
+At the first delivery in the split-write recording, the effect exists
+and its marker is missing. The split policy permits that intermediate
+state. The atomic policy expects the marker at the same boundary and
+reports its first mismatch there. After restart, the retry applies the
+effect a second time. Matching the split policy explains the execution
+and leaves the model's at-most-once violation visible.
+
+The controls also complete the marker before crashing and deliver a
+second identity after restarting. The new row confirms that the
+restarted process wrote to the database under observation.
+
 ## Read the executable source
 
 ```{workbench-examples} durable-inbox

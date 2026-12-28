@@ -24,3 +24,5 @@ for repetition in 1 2; do
     --workbench "$producer" --revision "$revision" \
     | tee "$output/inbox-sqlite-split-case-$repetition.json"
 done
+python -B examples/durable-inbox/conformance/recording_cases.py --revision "$revision" \
+  | tee "$output/inbox-sqlite-recordings.json"

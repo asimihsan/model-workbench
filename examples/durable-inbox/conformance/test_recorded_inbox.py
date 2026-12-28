@@ -1,0 +1,124 @@
+import sqlite3
+from dataclasses import replace
+from multiprocessing.connection import Connection
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+import receiver
+from inbox_records import Disposition, Storage
+from record_inbox import Command, record
+from recorded_policy import compare
+from recording_cases import CRASH_AND_RETRY, SOURCE, evidence
+from split_run import observed_storage
+
+
+def wrong_marker_disposition(path: Path, variant: str, port: Connection) -> None:
+    deliver_split = receiver.deliver_split
+
+    def wrong_reply(
+        db: sqlite3.Connection, request: str, channel: Connection
+    ) -> Disposition | None:
+        result = deliver_split(db, request, channel)
+        return "deduplicated" if result == "applied" else result
+
+    with patch.object(receiver, "deliver_split", new=wrong_reply):
+        receiver.serve(path, variant, port)
+
+
+class InboxRecordingTests(TestCase):
+    def test_independent_schedules_exercise_both_policies_and_restart(self) -> None:
+        report, code = evidence("test")
+        self.assertEqual((report["status"], code), ("controls_confirmed", 0))
+
+    def test_short_budget_leaves_atomic_disagreement_unresolved(self) -> None:
+        recording = record(CRASH_AND_RETRY, "split")
+        before = compare(recording, "Safe", SOURCE, max_steps=1)
+        self.assertEqual((before.status, before.reason), ("unresolved", "step_limit"))
+        exact = compare(recording, "Safe", SOURCE, max_steps=2)
+        self.assertEqual((exact.status, exact.step, exact.action), ("mismatch", 2, "commit"))
+        self.assertEqual(exact.differences[0], "markers")
+        self.assertIsNotNone(exact.observed)
+        self.assertEqual(recording.checkpoints[-1].observed.application_rows, {"First": 2})
+
+    def test_interrupted_prefix_retains_earlier_comparison(self) -> None:
+        recording = record(CRASH_AND_RETRY, "split")
+        prefix = replace(recording, checkpoints=recording.checkpoints[:2], interruption="timeout")
+        self.assertEqual(compare(prefix, "Safe", SOURCE).status, "mismatch")
+        unresolved = compare(prefix, "Split", SOURCE)
+        self.assertEqual(
+            (unresolved.status, unresolved.reason), ("unresolved", "incomplete_recording")
+        )
+
+    def test_sqlite_observation_timeout_retains_the_actual_delivery_reply(self) -> None:
+        reads = 0
+
+        def delayed_storage(path: Path) -> Storage:
+            nonlocal reads
+            reads += 1
+            if reads == 3:
+                raise TimeoutError("observation timed out after delivery")
+            return observed_storage(path)
+
+        with patch("record_inbox.observed_storage", side_effect=delayed_storage):
+            recording = record(CRASH_AND_RETRY, "split")
+        self.assertEqual(len(recording.checkpoints), 1)
+        self.assertEqual(recording.interrupted_reply, "effect_committed")
+        result = compare(recording, "Safe", SOURCE)
+        self.assertEqual((result.status, result.reason), ("unresolved", "incomplete_recording"))
+
+    def test_changed_identity_and_wrong_source_are_distinct_from_disagreement(self) -> None:
+        recording = record(CRASH_AND_RETRY, "split")
+        renamed = replace(
+            recording, schedule=(Command("submit", "Second"), *recording.schedule[1:])
+        )
+        with self.assertRaisesRegex(ValueError, "supplied schedule"):
+            compare(renamed, "Safe", SOURCE)
+        with TemporaryDirectory() as scratch:
+            wrong = Path(scratch) / SOURCE.name
+            wrong.write_bytes(SOURCE.read_bytes() + b"\n")
+            with self.assertRaisesRegex(ValueError, "pinned model source"):
+                compare(recording, "Split", wrong)
+
+    def test_aggregate_timeout_is_unresolved_and_keeps_partial_cases(self) -> None:
+        reads = 0
+
+        def delayed_storage(path: Path) -> Storage:
+            nonlocal reads
+            reads += 1
+            if reads == 3:
+                raise TimeoutError("observation timed out after delivery")
+            return observed_storage(path)
+
+        with patch("record_inbox.observed_storage", side_effect=delayed_storage):
+            report, code = evidence("test")
+        self.assertEqual((report["status"], code), ("unresolved", 3))
+        self.assertIsInstance(report["cases"], list)
+
+    def test_fabricated_crash_or_restart_process_is_invalid(self) -> None:
+        recording = record(CRASH_AND_RETRY, "split")
+        checkpoints = recording.checkpoints
+        no_death = replace(checkpoints[2], exit_code=None)
+        with self.assertRaisesRegex(ValueError, "process evidence"):
+            compare(
+                replace(recording, checkpoints=(*checkpoints[:2], no_death, *checkpoints[3:])),
+                "Split",
+                SOURCE,
+            )
+        old_process = replace(checkpoints[3], pid=recording.initial_pid)
+        with self.assertRaisesRegex(ValueError, "new receiver PID"):
+            compare(
+                replace(recording, checkpoints=(*checkpoints[:3], old_process, *checkpoints[4:])),
+                "Split",
+                SOURCE,
+            )
+
+    def test_valid_but_wrong_marker_reply_is_recorded_as_a_disagreement(self) -> None:
+        schedule = (*CRASH_AND_RETRY[:2], Command("record_marker", "First"))
+        recording = record(schedule, "split", target=wrong_marker_disposition)
+        result = compare(recording, "Split", SOURCE)
+        self.assertEqual(
+            (result.status, result.step, result.differences), ("mismatch", 3, ("reply",))
+        )
+        self.assertEqual(recording.checkpoints[-1].observed.reply, "deduplicated")
