@@ -428,6 +428,7 @@ verification and trace publication separate. Verified replay work
 counts successful replays. An interrupted replay leaves its own work
 unreported.
 
+(compare-two-saved-check-results)=
 ## Compare two saved check results
 
 Run `model-workbench compare-runs before.json after.json` to compare

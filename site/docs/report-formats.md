@@ -1,0 +1,72 @@
+# Machine-readable report formats
+
+Read the top-level `schema` field before interpreting a CLI report. Pin
+the check format with `--json-v1` or `--json-v2` when a program needs a
+specific representation. Bare `check --json` selects the latest format.
+Other commands use their own version rules.
+
+## Check reports
+
+The following schema names all start with `model-workbench/`.
+
+| Command | Schema suffix | Main fields |
+| --- | --- | --- |
+| `check --json-v1` | `check/v1` | `result.verdict`, `diagnostic` and separate artifact publication |
+| `check --all --json-v1` | `check-all/v1` | Per-query `rows`, request options and `totals` |
+| `check --solver owned --json-v1` | `owned-structural-check/v1` | Top-level `outcome`, solver work and optional proof publication |
+| `check --json-v2` | `check/v2` | `status`, `result.verdict`, selected solver and engine-specific `evidence` |
+| `check --all --json-v2` | `check-all/v2` | Per-query `rows` carrying a v2 result or diagnostic, and batch `totals` |
+
+Ordinary v1 spells arrangement outcomes `instance-found` and
+`instance-not-found`. V2 and the legacy owned report use underscores.
+Every batch row has its own work allowance. The batch can fail before
+it discovers the query inventory.
+
+A check's verdict and its exit code answer different questions. A
+violation can satisfy an explicit `expect violation` and exit 0. A
+publication error can exit 2 after a checker already produced a result.
+A cutoff leaves the property unresolved even if the output contains
+states, transitions or partial evidence.
+
+[Check migration and exit details](check-report-migration.md).
+
+## Investigation reports
+
+| Command | Schema suffix | Where to read the result |
+| --- | --- | --- |
+| `contrast --json`, one alternative | `contrast/v1` | Baseline replay, its assessment under the alternative and the independent alternative check |
+| `contrast --mode behavior --json`, repeated alternatives | `contrast-batch/v1` | Per-alternative rows, status and publication errors |
+| `fairness --scenario … --json` or `--setting … --json` | `fairness/v1` | Ordered rows, comparison status and replay evidence status |
+| `quality` | `quality/v1`, `quality/v2` or `quality/v3` | Per-probe evidence and any declared expectation judgment |
+| `enumerate` | `enumeration/v1` | `status` and ordered `configurations` |
+| `check-recording --json` | `recording-check/v1` | `result.status` and its matching path, mismatch or unresolved step |
+| `replay-proof --json` | `structural-proof-replay/v1` | `status`, checked phase, work and any diagnostic |
+
+The quality manifest selects its report version. Read both the report
+status and each probe's judgment before treating a quality run as a
+pass. Enumeration can return configurations with status `more` or
+`cutoff`. A page of configurations alone does not establish exhaustion.
+
+[Contrast details](reference.md#fairness-contrast-json) ·
+[Quality report details](reference.md#model-quality-reports) ·
+[Recording report details](reference.md#recording-checks).
+
+## Evidence and readers
+
+Stored traces, configurations and contradiction proofs carry their own
+version and identity. Use `replay` to validate a trace, `--instance` to
+check a stored configuration and `replay-proof` to verify a proof.
+Report comparison describes recorded outcomes and selections across
+runs. It does not replay traces or verify proofs.
+
+The browser engine returns JSON with an `ok` flag and a report `kind`
+on success. The worker posts that JSON as the `response` string in a
+message with a request `id` and `revision`. Check outcomes use snake
+case.
+
+Use the CLI's versioned schema for files consumed by automation.
+Decode decimal-string work limits and counters without rounding them
+through a JavaScript `Number`.
+
+[Compare saved check results](how-to.md#compare-two-saved-check-results) ·
+[Structural proof checks](structural-evidence.md).

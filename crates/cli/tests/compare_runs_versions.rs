@@ -192,3 +192,23 @@ fn proof_publication_failure_does_not_erase_the_checked_outcome() {
             .contains("comparison=changed_verdict before=holds after=no-admissible-configuration")
     );
 }
+
+#[test]
+fn the_current_check_compares_with_a_report_from_a_published_binary() {
+    // Public Forgejo run 750, two-phase-tlc artifact, two-phase-2-Broken-Consistent.check.json.
+    let archived: Value =
+        serde_json::from_str(include_str!("fixtures/two-phase-check-v1.json")).unwrap();
+    let model =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/two-phase-check-v1.model");
+    let current = check(
+        &model,
+        &["--scenario", "Broken", "--property", "Consistent"],
+        &["--json-v2", "--work-limit", "5000000"],
+        1,
+    );
+    assert_eq!(archived["source_sha256"], current["source_sha256"]);
+    let comparison = compare(&archived, &current, 0);
+    assert!(comparison.contains("comparison=matching_completed before=violation after=violation"));
+    assert!(!comparison.contains("changed=source_sha256"));
+    assert!(!comparison.contains("changed=options"));
+}

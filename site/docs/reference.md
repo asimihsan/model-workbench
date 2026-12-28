@@ -22,10 +22,11 @@ The [worked examples](examples.md) supply executable syntax. The repository's `s
 
 `describe` returns source-ordered **scenario/property/kind associations**, not independent name lists, each with the outcome its `expect` clause declares, when it has one. It validates declarations without searching or claiming full expression type validation. A selected check performs semantic elaboration.
 
-For a runnable workflow, see the [task guides](how-to.md).
+For runnable workflows, see the [task guides](how-to.md). The [report format index](report-formats.md) lists the CLI schemas and their result fields.
 
 Every wire work limit and 64-bit statistic is a decimal string. JavaScript callers can use `BigInt` without losing precision. Requests reject unknown fields and malformed artifacts.
 
+(fairness-contrast-json)=
 ## Fairness contrast JSON
 
 See the how-to guides for [fairness contrast](how-to.md#explain-what-rules-out-a-counterexample)

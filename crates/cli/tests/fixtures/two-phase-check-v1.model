@@ -1,0 +1,62 @@
+// Finite translation of Quint/Lamport two-phase commit; one transaction.
+// Messages persist in sets: they may be delivered repeatedly, in any order.
+model TwoPhaseCommit {
+  sig RM
+  enum RMState { Working, Prepared, Committed, Aborted }
+  enum TMState { Init, TMCommitted, TMAborted }
+  const unsafeTimeout: Bool
+  var state: TotalMap<RM, RMState>
+  var tm: TMState
+  var preparedMessages: Set<RM>
+  var receivedPrepared: Set<RM>
+  var commitMessage: Bool
+  var abortMessage: Bool
+  init {
+    (all r in RM: state[r] == Working) and tm == Init
+    and preparedMessages == {} and receivedPrepared == {}
+    and not commitMessage and not abortMessage
+  }
+  action prepare(r: RM) when state[r] == Working {
+    state := put(state, r, Prepared)
+    preparedMessages := preparedMessages union {r}
+  }
+  action receivePrepared(r: RM) when tm == Init and r in preparedMessages {
+    receivedPrepared := receivedPrepared union {r}
+  }
+  action decideCommit() when tm == Init and
+    (all r in RM: r in receivedPrepared) {
+    tm := TMCommitted
+    commitMessage := true
+  }
+  action decideAbort() when tm == Init {
+    tm := TMAborted
+    abortMessage := true
+  }
+  action abort(r: RM) when state[r] == Working or abortMessage {
+    state := put(state, r, Aborted)
+  }
+  action commit(r: RM) when commitMessage {
+    state := put(state, r, Committed)
+  }
+  // Broken control: preparing promises not to decide abort independently.
+  action timeout(r: RM) when unsafeTimeout and state[r] == Prepared {
+    state := put(state, r, Aborted)
+  }
+  invariant Consistent = all a in RM: all b in RM:
+    not (state[a] == Committed and state[b] == Aborted)
+  // Forces complete graph traversal for an independently countable control.
+  invariant Defined = true
+  // Same obligation, factored to avoid the nested participant scan.
+  invariant Factored = (all a in RM: state[a] != Committed)
+    or (all b in RM: state[b] != Aborted)
+  predicate AllCommitted = all r in RM: state[r] == Committed
+  scenario Safe { scope RM = exactly 2 bind unsafeTimeout = false }
+  scenario Broken { scope RM = exactly 2 bind unsafeTimeout = true }
+  check Consistent in Safe
+  check Consistent in Broken
+  check Factored in Safe
+  check Factored in Broken
+  check Defined in Safe
+  check Defined in Broken
+  find reachable AllCommitted in Safe
+}
