@@ -166,7 +166,7 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           export WORKBENCH_BROWSER_RECORDING_FIXTURE="${INBOX_EVIDENCE:?}/inbox-recording-exports"
-          mise run check:browser -- 154
+          mise run check:browser -- 162
       - name: Check opt-in structural solving in Chromium and WebKit
         if: matrix.lane == 'checks'
         env:
