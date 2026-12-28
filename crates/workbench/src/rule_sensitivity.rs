@@ -10,6 +10,7 @@ pub use matrix::{
 
 use std::{collections::BTreeSet, fmt::Write as _};
 
+use model_workbench_core as core;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -148,10 +149,13 @@ fn select_setting(
         let selected = elaboration.select(scenario, property, StorageMode::Auto)?;
         if !matches!(
             selected.plan,
-            SelectedQuery::Behavior { .. } | SelectedQuery::Temporal { .. }
+            SelectedQuery::Behavior {
+                query: core::Query::Invariant(_) | core::Query::TransitionInvariant(_),
+                ..
+            } | SelectedQuery::Temporal { .. }
         ) {
             return Err(invalid(
-                "sensitivity requires a behavioral invariant or temporal property",
+                "sensitivity requires a state invariant, action invariant, or temporal property",
             ));
         }
         if selected.constants.iter().any(|(_, value)| value.is_none()) {

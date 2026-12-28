@@ -122,7 +122,7 @@ fn selection_inputs(selected: &Selection, scenario: &str, property: &str) -> Sce
     }
 }
 
-/// Check one declared invariant or temporal property independently.
+/// Check a declared state invariant, action invariant, or temporal property independently.
 ///
 /// The selected scope and constant bindings remain available when checking
 /// those inputs returns a diagnostic. A witness instance is separate evidence.
@@ -141,13 +141,13 @@ pub fn check_scenario_selection(
                     universal: true,
                     ..
                 } | SelectedQuery::Behavior {
-                    query: core::Query::Invariant(_),
+                    query: core::Query::Invariant(_) | core::Query::TransitionInvariant(_),
                     ..
                 } | SelectedQuery::Temporal { .. }
             ) {
                 return Err(Diagnostic::new(
                     DiagnosticKind::Unsupported,
-                    "scenario comparison requires an invariant or temporal check",
+                    "scenario comparison requires a state invariant, action invariant, or temporal check",
                 ));
             }
             let scenario_inputs = selection_inputs(&selected, scenario, property);

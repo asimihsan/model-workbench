@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MPL-2.0
+model OrderedNotices {
+  enum Version { Blank, Earlier, Later }
+
+  const secondCarrier: Bool
+  const rejectStale: Bool
+
+  var pending: Set<Version>
+  var displayed: Version
+  var settled: Bool
+  var sawReversal: Bool
+
+  init { pending == {Earlier, Later} and displayed == Blank and not settled and not sawReversal }
+
+  action deliver(version: Version) when version in pending
+    and (secondCarrier or version == Earlier or not (Earlier in pending)) {
+    pending := {p in pending | p != version}
+    sawReversal := sawReversal or (not rejectStale and displayed == Later and version == Earlier)
+    displayed := if rejectStale and displayed == Later then Later else version
+  }
+
+  action settle() when pending == {} {
+    displayed := Later
+    settled := true
+  }
+
+  action invariant NeverShowOlder = displayed == Later implies displayed' == Later
+  invariant FinalNoticeIsLatest = settled implies displayed == Later
+
+  predicate SettledAfterReversal = sawReversal and settled and displayed == Later
+
+  scenario TwoCarriers {
+    bind secondCarrier = true
+    bind rejectStale = true
+  }
+  scenario Unguarded extends TwoCarriers { bind rejectStale = false }
+
+  check NeverShowOlder in TwoCarriers expect holds
+  check NeverShowOlder in Unguarded expect violation
+  check FinalNoticeIsLatest in TwoCarriers expect holds
+  check FinalNoticeIsLatest in Unguarded expect holds
+  find reachable SettledAfterReversal in Unguarded expect found
+}

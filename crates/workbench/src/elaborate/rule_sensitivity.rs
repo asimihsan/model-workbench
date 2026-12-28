@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use crate::{Diagnostic, DiagnosticKind, Document};
 
-use super::{Declarations, QueryKind, kids, list, word};
+use super::{Declarations, kids, list, word};
 
 pub(crate) struct RuleQueryNames<'a> {
     pub missing: Vec<(&'a str, &'a str)>,
@@ -18,15 +18,7 @@ pub(crate) fn rule_query_names<'a>(
     let declarations = Declarations::read(root)?;
     let mut missing = Vec::new();
     for &property in properties {
-        if declarations.declared_query(scenario, property).is_some() {
-            let query = declarations.select(scenario, property, None)?;
-            if !matches!(query.query_kind, QueryKind::Invariant | QueryKind::Temporal) {
-                return Err(Diagnostic::new(
-                    DiagnosticKind::Input,
-                    "select invariants or temporal properties",
-                ));
-            }
-        } else {
+        if declarations.declared_query(scenario, property).is_none() {
             missing.push(declarations.ad_hoc_names(scenario, property)?);
         }
     }

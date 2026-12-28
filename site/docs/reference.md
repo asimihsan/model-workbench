@@ -189,8 +189,9 @@ this value for the new declaration.
 ## Safeguard sensitivity
 
 `sensitivity MODEL --scenario S --rules RULE,... --property P` checks the
-baseline and each single rule removal. Repeat `--property` to select more
-checks. Add `--pairs` for every unordered pair and repeat `--scenario` to
+baseline and each single rule removal. Select a state invariant, an
+action invariant, or a temporal property. Repeat `--property` to select
+more checks. Add `--pairs` for every unordered pair and repeat `--scenario` to
 compare operating conditions. Reports support up to 512 cells. Each scenario
 must bind every constant, and selected rules must be
 enabled Boolean constants. A temporal comparison requires the grounded
@@ -229,6 +230,34 @@ Repeat the flag to check additional activation invariants. Each probe
 uses the same total and per-cell work limits as the guarantees. The combined property count and matrix limits apply.
 An exercised fault does not change the command's exit status to a
 guarantee failure. Evidence and work cutoffs still affect exit status.
+
+### Check what a display showed along the way
+
+With two carriers, a later notice can arrive before an earlier notice.
+The [Ordered Notices model](https://github.com/asimihsan/model-workbench/blob/main/examples/ordered-notices/ordered_notices.model)
+checks both monotonic display and the version shown after settlement.
+Try removing stale-notice rejection and the second carrier separately
+and together.
+
+```sh
+model-workbench sensitivity examples/ordered-notices/ordered_notices.model \
+  --scenario TwoCarriers --rules rejectStale,secondCarrier --pairs \
+  --property NeverShowOlder --property FinalNoticeIsLatest
+```
+
+Removing stale-notice rejection lets the display show the later notice
+and then the earlier one. Removing the second carrier prevents that
+order, so it masks the failure when both rules are removed. The final
+version remains correct after settlement. The `SettledAfterReversal`
+reachability check demonstrates that settlement can restore the latest
+notice in the very execution that showed an older notice.
+
+Use `compare` to check the authored scenarios independently.
+
+```sh
+model-workbench compare examples/ordered-notices/ordered_notices.model \
+  --property NeverShowOlder --scenario TwoCarriers --scenario Unguarded
+```
 
 ## Shared source bundles
 
