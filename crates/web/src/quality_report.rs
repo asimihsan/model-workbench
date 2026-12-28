@@ -1,9 +1,10 @@
 //! Read source-bound branch observations from the native quality report.
 
-use std::{collections::HashSet, fmt::Write as _, ops::Range};
+use std::{collections::HashSet, ops::Range};
 
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
+
+use crate::artifact_digest::sha256;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -94,14 +95,6 @@ pub(crate) struct Coverage {
     pub(crate) absence_established: bool,
 }
 
-fn source_digest(source: &str) -> String {
-    let mut encoded = String::with_capacity(64);
-    for byte in Sha256::digest(source.as_bytes()) {
-        write!(encoded, "{byte:02x}").expect("formatting into a String is infallible");
-    }
-    encoded
-}
-
 impl CoverageReport {
     pub(crate) fn read(text: &str, source: &str) -> Result<Self, String> {
         let report: Report = serde_json::from_str(text)
@@ -109,7 +102,7 @@ impl CoverageReport {
         if report.schema != "model-workbench/quality/v3" {
             return Err("Expected a version 3 Workbench quality report.".into());
         }
-        if report.source_sha256 != source_digest(source) {
+        if report.source_sha256 != sha256(source.as_bytes()) {
             return Err("This quality report was produced from a different model source.".into());
         }
 
@@ -225,7 +218,7 @@ mod tests {
     fn report(source: &str) -> Value {
         json!({
             "schema": "model-workbench/quality/v3",
-            "source_sha256": source_digest(source),
+            "source_sha256": sha256(source.as_bytes()),
             "probes": [{
                 "id": "site",
                 "kind": "branch",

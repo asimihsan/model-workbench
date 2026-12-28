@@ -64,6 +64,14 @@ acknowledgment. It also uses `checkpoint` to mark submit, crash, and
 restart observations. The comparison detects the split before the
 restart exposes its consequence.
 
+To inspect the saved comparison in the browser, first open
+`durable_inbox.model`. Under **Implementation recording**, open
+`same_split_recording_against_atomic.recording.json` with **Open
+recording** and `same_split_recording_against_atomic.check.json` with
+**Open recording check report**. The view opens at command 2 and shows
+the observed reply and an expected example. Choose **Previous
+observation** to see the submit command that led to it.
+
 ## Check the repair and explain the old run
 
 The durable receiver commits the effect and marker together. Check

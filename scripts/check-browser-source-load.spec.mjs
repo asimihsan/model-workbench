@@ -180,3 +180,61 @@ test("open a native quality report for the blocked Rollback example", async ({ p
   await expect(page.locator(".cm-content")).toContainText("invariant ConvergedWhenQuiescent = true");
   await expect(coverage).toContainText("earlier editor source");
 });
+
+test("inspect a saved mismatch, reject another recording, and show a capture interruption", async ({ page }) => {
+  await page.goto("?example=rollback");
+  await expect(page.locator("#run")).toBeEnabled();
+  const source = "// independently recorded\r\nmodel Imported {\r\n init { true }\r\n invariant Safe = true\r\n scenario S {}\r\n check Safe in S\r\n}\r\n";
+  await page.locator("#source-file").setInputFiles({
+    name: "recorded.model", mimeType: "text/plain", buffer: Buffer.from(source),
+  });
+  await expect(page.locator("#property")).toHaveValue("Safe");
+
+  const identify = (completion) => ({
+    source_sha256: createHash("sha256").update(source).digest("hex"),
+    scenario: "S", property: "Safe", instance: { scope: {}, bindings: [] },
+    implementation_revision: "demo1", mapping_revision: "mapping1",
+    mapping_sha256: "b".repeat(64), completion,
+  });
+  const command = { command: "deliver", arguments: [], reply: "applied", destination: [] };
+  const serialize = (identity, result) => {
+    const recording = JSON.stringify({ schema: "model-workbench/recording/v1", ...identity, initial: [], steps: [command] });
+    const check = JSON.stringify({
+      schema: "model-workbench/recording-check/v1", ...identity,
+      recording_sha256: createHash("sha256").update(recording).digest("hex"),
+      work: "7", work_limit: "10", result,
+    });
+    return { recording, check };
+  };
+  const upload = (id, value) => page.locator(id).setInputFiles({
+    name: "evidence.json", mimeType: "application/json", buffer: Buffer.from(value),
+  });
+  const mismatch = serialize(identify("complete"), {
+    status: "mismatch", step: 1,
+    observed: { command: "deliver", arguments: [], reply: "applied", fields: [] },
+    expected_examples: [{ action: "deliver", reply: "duplicate", fields: [] }],
+  });
+  await upload("#conformance-recording-file", mismatch.recording);
+  await upload("#recording-check-file", mismatch.check);
+  const panel = page.getByRole("region", { name: "Implementation recording" });
+  await expect(panel).toContainText("Saved check found a mismatch at command 1");
+  await expect(panel).toContainText("Observed reply · applied");
+  await expect(panel).toContainText("Expected reply · duplicate");
+  await panel.getByRole("button", { name: "Previous observation" }).click();
+  await expect(panel).toContainText("Initial observation");
+  await expect(panel).not.toContainText("Expected reply · duplicate");
+
+  await upload("#conformance-recording-file", `\uFEFF${mismatch.recording}`);
+  await expect(panel).toContainText("Invalid normalized recording");
+
+
+  const interrupted = serialize(identify("interrupted"), {
+    status: "unresolved", step: 2, reason: "interrupted",
+  });
+  await upload("#conformance-recording-file", interrupted.recording);
+  await expect(panel).toContainText("does not match the selected recording");
+  await upload("#recording-check-file", interrupted.check);
+  await expect(panel).toContainText("Saved check unresolved at position 2");
+  await expect(panel).toContainText("Capture ended before the next command");
+  await expect(panel.getByRole("button", { name: "Next observation" })).toBeDisabled();
+});

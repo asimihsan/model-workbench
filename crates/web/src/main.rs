@@ -1,7 +1,11 @@
 //! Browser-only Leptos shell; model execution belongs to the engine Worker.
+#[cfg(any(test, target_arch = "wasm32"))]
+mod artifact_digest;
 mod guide;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod quality_report;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod recording_report;
 mod state;
 
 #[cfg(target_arch = "wasm32")]
@@ -14,6 +18,8 @@ mod continuation;
 mod contrast;
 #[cfg(target_arch = "wasm32")]
 mod quality;
+#[cfg(target_arch = "wasm32")]
+mod recording;
 #[cfg(target_arch = "wasm32")]
 mod results;
 #[cfg(target_arch = "wasm32")]

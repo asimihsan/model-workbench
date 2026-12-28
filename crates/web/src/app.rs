@@ -3,6 +3,7 @@ use crate::{
     contrast::ContrastControls,
     guide::ModelGuide,
     quality::CoveragePanel,
+    recording::RecordingPanel,
     results::Results,
     runtime::{self, FileKind},
     state::{AppState, SOURCE_LIMIT},
@@ -83,6 +84,7 @@ pub(crate) fn App() -> impl IntoView {
                 </div></div>
             </section>
             <CoveragePanel state=state />
+            <RecordingPanel state=state />
             <footer class="workbench-footer"><span>"Exhaustive results apply to the chosen finite scope and stated assumptions."</span><a href="../docs/reference/">"Understand verdicts and limits"</a><a href="notices/rust.txt">"Rust dependency notices"</a><a href="notices/rust-stdlib.html">"Rust standard-library notices"</a></footer>
         </main>
     }
