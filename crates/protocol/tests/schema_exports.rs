@@ -132,3 +132,15 @@ fn published_schemas_match_the_checked_in_artifacts() {
         );
     }
 }
+
+#[test]
+fn check_schemas_match_the_checked_in_artifacts() {
+    assert!(
+        schema_bytes(&single_schema(), true) == include_bytes!("../../../schemas/check-v2.json"),
+        "checked-in check/v2 schema differs from the current protocol export",
+    );
+    assert!(
+        schema_bytes(&batch_schema(), true) == include_bytes!("../../../schemas/check-all-v2.json"),
+        "checked-in check-all/v2 schema differs from the current protocol export",
+    );
+}

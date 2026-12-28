@@ -1,0 +1,1526 @@
+{
+  "$defs": {
+    "Atom": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sort": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sort",
+        "name"
+      ],
+      "type": "object"
+    },
+    "Basis": {
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "typed_target_witness",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "reported_contradiction",
+              "type": "string"
+            },
+            "phase": {
+              "$ref": "#/$defs/StructuralProofPhase"
+            }
+          },
+          "required": [
+            "kind",
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "checked_contradiction",
+              "type": "string"
+            },
+            "phase": {
+              "$ref": "#/$defs/StructuralProofPhase"
+            }
+          },
+          "required": [
+            "kind",
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "incomplete",
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/$defs/Stop"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "unsupported",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BatchRequest": {
+      "properties": {
+        "execution": {
+          "$ref": "#/$defs/ExecutionMode"
+        },
+        "generation": {
+          "$ref": "#/$defs/GenerationMode"
+        },
+        "save_traces": {
+          "type": "boolean"
+        },
+        "solver": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SolverMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "symmetry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CanonicalRows"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "work_limit": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "work_limit_scope": {
+          "$ref": "#/$defs/WorkLimitScope"
+        }
+      },
+      "required": [
+        "work_limit_scope",
+        "solver",
+        "work_limit",
+        "generation",
+        "execution",
+        "symmetry"
+      ],
+      "type": "object"
+    },
+    "Binding": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/Value"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "Budget": {
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "legacy_split",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "verified",
+              "type": "string"
+            },
+            "used": {
+              "$ref": "#/$defs/WorkUnits"
+            },
+            "version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "version",
+            "used"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CanonicalRows": {
+      "additionalProperties": false,
+      "properties": {
+        "keys": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "keys"
+      ],
+      "type": "object"
+    },
+    "CheckResultV2": {
+      "description": "Portable result of a completed or interrupted check. This type serializes a\nreport and does not verify evidence received from another process.",
+      "properties": {
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "expectation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expectation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "instance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Instance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "judgement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Judgement"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selection": {
+          "$ref": "#/$defs/SelectionInfo"
+        },
+        "solver": {
+          "$ref": "#/$defs/SolverSelection"
+        },
+        "source_sha256": {
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        },
+        "work_limit": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "required": [
+        "source_sha256",
+        "selection",
+        "solver",
+        "verdict",
+        "expectation",
+        "judgement",
+        "instance",
+        "work_limit",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "CheckStatistics": {
+      "properties": {
+        "admissible_instances": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "candidates_started": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "named_edges": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "states": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "structural_work": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "transition_work": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "work": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "required": [
+        "work",
+        "structural_work",
+        "transition_work",
+        "candidates_started",
+        "admissible_instances",
+        "states",
+        "named_edges"
+      ],
+      "type": "object"
+    },
+    "Coverage": {
+      "oneOf": [
+        {
+          "enum": [
+            "labeled",
+            "representatives"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "projected",
+          "description": "Enumerated assignments are representatives for unread axes.",
+          "type": "string"
+        }
+      ]
+    },
+    "DiagnosticKind": {
+      "enum": [
+        "input",
+        "unsupported",
+        "evaluation",
+        "cutoff",
+        "no_instance",
+        "no_initial_state",
+        "invalid_replay"
+      ],
+      "type": "string"
+    },
+    "DiagnosticReport": {
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/DiagnosticKind"
+        },
+        "message": {
+          "type": "string"
+        },
+        "span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "message",
+        "span"
+      ],
+      "type": "object"
+    },
+    "Engine": {
+      "properties": {
+        "revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "Evidence": {
+      "oneOf": [
+        {
+          "properties": {
+            "coverage": {
+              "$ref": "#/$defs/Coverage"
+            },
+            "execution": {
+              "$ref": "#/$defs/ExecutionInfo"
+            },
+            "generation": {
+              "$ref": "#/$defs/GenerationEngine"
+            },
+            "kind": {
+              "const": "exhaustive",
+              "type": "string"
+            },
+            "lasso": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Lasso"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stats": {
+              "$ref": "#/$defs/CheckStatistics"
+            },
+            "witness": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Witness"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "generation",
+            "coverage",
+            "execution",
+            "stats",
+            "witness",
+            "lasso"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "exhaustive_no_instance",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/StructuralSat",
+          "properties": {
+            "kind": {
+              "const": "structural_sat",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ExecutionInfo": {
+      "properties": {
+        "direct_actions": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "direct_initialization": {
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/ExecutionMode"
+        }
+      },
+      "required": [
+        "mode",
+        "direct_initialization",
+        "direct_actions"
+      ],
+      "type": "object"
+    },
+    "ExecutionMode": {
+      "enum": [
+        "auto",
+        "enumerate"
+      ],
+      "type": "string"
+    },
+    "Expectation": {
+      "oneOf": [
+        {
+          "const": "holds",
+          "description": "`check I in S expect holds`, for an invariant or temporal property.",
+          "type": "string"
+        },
+        {
+          "const": "violation",
+          "description": "`check I in S expect violation`.",
+          "type": "string"
+        },
+        {
+          "const": "found",
+          "description": "`find reachable P in S expect found`.",
+          "type": "string"
+        },
+        {
+          "const": "unreachable",
+          "description": "`find reachable P in S expect unreachable`.",
+          "type": "string"
+        },
+        {
+          "const": "instance_found",
+          "description": "`find instance P in S expect found`.",
+          "type": "string"
+        },
+        {
+          "const": "instance_not_found",
+          "description": "`find instance P in S expect not_found`.",
+          "type": "string"
+        }
+      ]
+    },
+    "GenerationEngine": {
+      "enum": [
+        "generic",
+        "structured",
+        "pinned"
+      ],
+      "type": "string"
+    },
+    "GenerationMode": {
+      "oneOf": [
+        {
+          "enum": [
+            "auto",
+            "generic",
+            "structured"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "projected",
+          "description": "Search structural queries using one value for each unread constant.",
+          "type": "string"
+        }
+      ]
+    },
+    "Instance": {
+      "additionalProperties": false,
+      "description": "A complete constant assignment in a resolved scope.",
+      "properties": {
+        "bindings": {
+          "items": {
+            "$ref": "#/$defs/Binding"
+          },
+          "type": "array"
+        },
+        "scope": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "scope",
+        "bindings"
+      ],
+      "type": "object"
+    },
+    "Judgement": {
+      "enum": [
+        "met",
+        "unmet",
+        "unresolved"
+      ],
+      "type": "string"
+    },
+    "Lasso": {
+      "additionalProperties": false,
+      "description": "Indices in the witness state sequence, starting at its initial state.",
+      "properties": {
+        "grounding": {
+          "items": {
+            "$ref": "#/$defs/Binding"
+          },
+          "type": "array"
+        },
+        "loop_start": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trigger": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "grounding",
+        "trigger",
+        "loop_start"
+      ],
+      "type": "object"
+    },
+    "PhaseWork": {
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "used": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "required": [
+        "limit",
+        "used"
+      ],
+      "type": "object"
+    },
+    "Publication": {
+      "oneOf": [
+        {
+          "properties": {
+            "sha256": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "status": {
+              "const": "saved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "sha256"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "diagnostic": {
+              "$ref": "#/$defs/DiagnosticReport"
+            },
+            "status": {
+              "const": "failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "diagnostic"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "QueryDescription": {
+      "additionalProperties": false,
+      "description": "One valid scenario/property selection, not a Cartesian product of names.",
+      "properties": {
+        "expectation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expectation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The outcome the query declares with `expect`, if any."
+        },
+        "kind": {
+          "$ref": "#/$defs/QueryKind"
+        },
+        "property": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scenario",
+        "property",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "QueryKind": {
+      "description": "The operation declared by this particular scenario/property association.",
+      "enum": [
+        "structural",
+        "structural_invariant",
+        "reachable",
+        "invariant",
+        "transition_invariant",
+        "temporal"
+      ],
+      "type": "string"
+    },
+    "Row": {
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "trace"
+            ]
+          },
+          "then": {
+            "else": {
+              "properties": {
+                "trace": {
+                  "properties": {
+                    "status": {
+                      "const": "unavailable"
+                    }
+                  }
+                }
+              }
+            },
+            "if": {
+              "properties": {
+                "result": {
+                  "properties": {
+                    "evidence": {
+                      "properties": {
+                        "kind": {
+                          "const": "exhaustive"
+                        },
+                        "witness": {
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "witness"
+                      ]
+                    },
+                    "verdict": {
+                      "enum": [
+                        "found",
+                        "violation"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "verdict",
+                    "evidence"
+                  ]
+                },
+                "status": {
+                  "const": "checked"
+                }
+              },
+              "required": [
+                "result"
+              ]
+            },
+            "then": {
+              "properties": {
+                "trace": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "saved",
+                        "failed"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "not": {
+        "required": [
+          "result",
+          "diagnostic"
+        ]
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "result": {
+              "$ref": "#/$defs/CheckResultV2"
+            },
+            "status": {
+              "const": "checked",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "result"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "diagnostic": {
+              "$ref": "#/$defs/DiagnosticReport"
+            },
+            "status": {
+              "const": "error",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "diagnostic"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "query": {
+          "$ref": "#/$defs/QueryDescription"
+        },
+        "trace": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Publication"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "Schema": {
+      "enum": [
+        "model-workbench/check-all/v2"
+      ],
+      "type": "string"
+    },
+    "SelectionInfo": {
+      "properties": {
+        "bindings": {
+          "items": {
+            "$ref": "#/$defs/Binding"
+          },
+          "type": "array"
+        },
+        "model": {
+          "type": "string"
+        },
+        "property": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "scope": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "model",
+        "scenario",
+        "property",
+        "scope",
+        "bindings"
+      ],
+      "type": "object"
+    },
+    "SolverEngine": {
+      "enum": [
+        "exhaustive",
+        "owned"
+      ],
+      "type": "string"
+    },
+    "SolverMode": {
+      "enum": [
+        "auto",
+        "exhaustive",
+        "owned"
+      ],
+      "type": "string"
+    },
+    "SolverSelection": {
+      "properties": {
+        "reason": {
+          "$ref": "#/$defs/SolverSelectionReason"
+        },
+        "requested": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SolverMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selected": {
+          "$ref": "#/$defs/SolverEngine"
+        }
+      },
+      "required": [
+        "requested",
+        "selected",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "SolverSelectionReason": {
+      "enum": [
+        "default",
+        "explicit",
+        "existing_check_options",
+        "pinned_configuration",
+        "behavioral_query",
+        "temporal_query",
+        "solver_unavailable",
+        "small_search_space",
+        "unsupported_expression",
+        "compilation_bounds",
+        "supported_structural_query"
+      ],
+      "type": "string"
+    },
+    "Span": {
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "start": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "arguments": {
+          "items": {
+            "$ref": "#/$defs/Binding"
+          },
+          "type": "array"
+        },
+        "destination": {
+          "items": {
+            "$ref": "#/$defs/Binding"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "action",
+        "arguments",
+        "destination"
+      ],
+      "type": "object"
+    },
+    "Stop": {
+      "oneOf": [
+        {
+          "properties": {
+            "phase": {
+              "$ref": "#/$defs/StructuralProofPhase"
+            },
+            "stage": {
+              "const": "search",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage",
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "stage": {
+              "const": "typed_verification",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "phase": {
+              "$ref": "#/$defs/StructuralProofPhase"
+            },
+            "stage": {
+              "const": "proof_recording",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage",
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "phase": {
+              "$ref": "#/$defs/StructuralProofPhase"
+            },
+            "stage": {
+              "const": "proof_checking",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage",
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "phase": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StructuralProofPhase"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stage": {
+              "const": "learned_storage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage",
+            "phase"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "stage": {
+              "const": "unspecified_limit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "stage"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "StructuralProofPhase": {
+      "description": "Formula phase to which the proof applies.",
+      "enum": [
+        "target",
+        "facts"
+      ],
+      "type": "string"
+    },
+    "StructuralSat": {
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/Basis"
+        },
+        "work": {
+          "$ref": "#/$defs/Work"
+        }
+      },
+      "required": [
+        "basis",
+        "work"
+      ],
+      "type": "object"
+    },
+    "Totals": {
+      "properties": {
+        "completed": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "cutoffs": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "diagnostics": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "failed": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "no_admissible_configuration": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "passed": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "queries": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkUnits"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "queries",
+        "completed",
+        "passed",
+        "failed",
+        "cutoffs",
+        "diagnostics",
+        "no_admissible_configuration"
+      ],
+      "type": "object"
+    },
+    "Value": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "bool",
+              "type": "string"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "atom",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/Atom"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "record",
+              "type": "string"
+            },
+            "value": {
+              "items": {
+                "$ref": "#/$defs/Value"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "set",
+              "type": "string"
+            },
+            "value": {
+              "items": {
+                "$ref": "#/$defs/Value"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "map",
+              "type": "string"
+            },
+            "value": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/Value"
+                  },
+                  {
+                    "$ref": "#/$defs/Value"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "seq",
+              "type": "string"
+            },
+            "value": {
+              "items": {
+                "$ref": "#/$defs/Value"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "nat",
+              "type": "string"
+            },
+            "value": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Verdict": {
+      "enum": [
+        "holds",
+        "found",
+        "violation",
+        "unreachable",
+        "instance_found",
+        "instance_not_found",
+        "no_admissible_configuration",
+        "cutoff",
+        "unsupported"
+      ],
+      "type": "string"
+    },
+    "Witness": {
+      "additionalProperties": false,
+      "properties": {
+        "initial": {
+          "items": {
+            "$ref": "#/$defs/Binding"
+          },
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "initial",
+        "steps"
+      ],
+      "type": "object"
+    },
+    "Work": {
+      "properties": {
+        "budget": {
+          "$ref": "#/$defs/Budget"
+        },
+        "facts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseWork"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proof_verification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseWork"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseWork"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "typed_verification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseWork"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "budget",
+        "target",
+        "facts",
+        "typed_verification",
+        "proof_verification"
+      ],
+      "type": "object"
+    },
+    "WorkLimitScope": {
+      "enum": [
+        "per_query"
+      ],
+      "type": "string"
+    },
+    "WorkUnits": {
+      "description": "A canonical unsigned 64-bit integer encoded as a decimal string.",
+      "pattern": "^(0|[1-9][0-9]{0,18}|18446744073709551615|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0-0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0-0][0-9]{1}|1844674407370955161[0-4][0-9]{0})(?![\\s\\S])",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "else": {
+        "properties": {
+          "rows": {
+            "items": {
+              "not": {
+                "required": [
+                  "trace"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "request": {
+            "properties": {
+              "save_traces": {
+                "const": true
+              }
+            },
+            "required": [
+              "save_traces"
+            ]
+          }
+        },
+        "required": [
+          "request"
+        ]
+      },
+      "then": {
+        "properties": {
+          "rows": {
+            "items": {
+              "required": [
+                "trace"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "if": {
+    "properties": {
+      "diagnostic": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "diagnostic"
+    ]
+  },
+  "properties": {
+    "diagnostic": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DiagnosticReport"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "engine": {
+      "$ref": "#/$defs/Engine"
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "request": {
+      "$ref": "#/$defs/BatchRequest"
+    },
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/Row"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "$ref": "#/$defs/Schema"
+    },
+    "source_sha256": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "totals": {
+      "$ref": "#/$defs/Totals"
+    }
+  },
+  "required": [
+    "schema",
+    "engine",
+    "source_sha256",
+    "model",
+    "request",
+    "diagnostic",
+    "rows",
+    "totals"
+  ],
+  "then": {
+    "properties": {
+      "rows": {
+        "maxItems": 0
+      }
+    }
+  },
+  "title": "Envelope",
+  "type": "object"
+}
