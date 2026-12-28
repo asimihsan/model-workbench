@@ -14,6 +14,8 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE] [--out-dir DIR] [--work-limit N]\n\
      model-workbench check-recording MODEL --scenario S --mapping FILE --recording FILE [--work-limit N] [--json]\n\
      model-workbench sensitivity MODEL --scenario S [--scenario T] --rules RULE,... --property P [--property Q] [--pairs] [--work-limit N] [--cell-work-limit N] [--trace-dir DIR] [--json | --json-v1]\n\
+     model-workbench refine CONCRETE ABSTRACT MAPPING --scenario S --property P --abstract-scenario T --abstract-property Q [--work-limit N] [--evidence-dir DIR] [--json | --json-v1]\n\
+     model-workbench replay-refinement CONCRETE ABSTRACT EVIDENCE [--work-limit N]\n\
      model-workbench quality MODEL MANIFEST [--work-limit N]\n\
      model-workbench compare-runs BEFORE AFTER\n\
      model-workbench compare MODEL --property P --scenario S --scenario T [--trace-dir DIR] [--work-limit N]\n\
@@ -58,6 +60,8 @@ pub(crate) enum Command {
     Compare(crate::scenario_compare::Request),
     Contrast(crate::contrast::Request),
     Quality(crate::quality::Request),
+    Refine(crate::refinement::Request),
+    ReplayRefinement(crate::refinement::ReplayRequest),
     Sensitivity(crate::sensitivity::Request),
     CheckRecording(crate::recording::Request),
     Enumerate(crate::enumeration::Request),
@@ -102,6 +106,10 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         Some("enumerate") => return crate::enumeration::parse(args).map(Command::Enumerate),
         Some("replay-proof") => return crate::proof_replay::parse(args).map(Command::ReplayProof),
         Some("sensitivity") => return crate::sensitivity::parse(args).map(Command::Sensitivity),
+        Some("refine") => return crate::refinement::parse(args).map(Command::Refine),
+        Some("replay-refinement") => {
+            return crate::refinement::parse_replay(args).map(Command::ReplayRefinement);
+        }
         Some("quality") => return crate::quality::parse(args).map(Command::Quality),
         Some("check-recording") => {
             return crate::recording::parse(args).map(Command::CheckRecording);

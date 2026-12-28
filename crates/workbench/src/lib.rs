@@ -113,8 +113,9 @@ pub use options::{
     GenerationMode, ReplayOptions, StorageMode,
 };
 pub use refinement::{
-    RefinementAction, RefinementArgument, RefinementFailures, RefinementField, RefinementMapping,
-    RefinementReport, RefinementSelection, RefinementSide, RefinementTarget, check_refinement,
+    RefinementAction, RefinementArgument, RefinementEvidence, RefinementEvidenceSide,
+    RefinementFailures, RefinementField, RefinementMapping, RefinementObligation, RefinementReport,
+    RefinementSelection, RefinementSide, RefinementTarget, check_refinement, replay_refinement,
 };
 pub use report::{
     Atom, Binding, CheckReport, CheckResultV2, CheckStatistics, Instance, Lasso, ObservedCheck,

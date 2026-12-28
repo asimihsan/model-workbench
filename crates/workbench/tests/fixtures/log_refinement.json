@@ -1,0 +1,102 @@
+{
+  "schema": "model-workbench/refinement-mapping/v1",
+  "mapping": {
+    "fields": [
+      {
+        "concrete": "head",
+        "abstract_field": "head"
+      },
+      {
+        "concrete": "position",
+        "abstract_field": "have"
+      }
+    ],
+    "actions": [
+      {
+        "concrete": "append",
+        "target": {
+          "kind": "named",
+          "action": "append",
+          "arguments": [],
+          "allow_stutter": false
+        }
+      },
+      {
+        "concrete": "firstWrite",
+        "target": {
+          "kind": "named",
+          "action": "catchesUp",
+          "arguments": [
+            {
+              "kind": "target_field",
+              "name": "position"
+            }
+          ],
+          "allow_stutter": true
+        }
+      },
+      {
+        "concrete": "secondWrite",
+        "target": {
+          "kind": "named",
+          "action": "catchesUp",
+          "arguments": [
+            {
+              "kind": "target_field",
+              "name": "position"
+            }
+          ],
+          "allow_stutter": true
+        }
+      },
+      {
+        "concrete": "losesNotice",
+        "target": {
+          "kind": "stutter"
+        }
+      },
+      {
+        "concrete": "hears",
+        "target": {
+          "kind": "stutter"
+        }
+      },
+      {
+        "concrete": "timerFires",
+        "target": {
+          "kind": "stutter"
+        }
+      },
+      {
+        "concrete": "answers",
+        "target": {
+          "kind": "stutter"
+        }
+      },
+      {
+        "concrete": "overtaken",
+        "target": {
+          "kind": "stutter"
+        }
+      },
+      {
+        "concrete": "drops",
+        "target": {
+          "kind": "stutter"
+        }
+      },
+      {
+        "concrete": "restarts",
+        "target": {
+          "kind": "stutter"
+        }
+      },
+      {
+        "concrete": "starts",
+        "target": {
+          "kind": "stutter"
+        }
+      }
+    ]
+  }
+}

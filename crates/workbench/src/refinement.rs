@@ -1,5 +1,11 @@
 //! Source-bound refinement reports for two fully configured finite models.
 
+mod evidence;
+
+pub use evidence::{
+    RefinementEvidence, RefinementEvidenceSide, RefinementObligation, replay_refinement,
+};
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -113,27 +119,8 @@ pub fn check_refinement<'a>(
     let right = prepare(abstraction)?;
     let meter = core::Meter::new(Some(work_limit));
     let resolved = resolve(&left, &right, mapping, &meter)?;
-    let result = core::check_refinement(left.input(), right.input(), &resolved, &meter).map_err(
-        |error| match error {
-            core::RefinementError::InvalidMapping => {
-                input("refinement mapping has incompatible field or argument types")
-            }
-            core::RefinementError::Model(core::ReplayError::Cutoff) => Diagnostic::new(
-                DiagnosticKind::Cutoff,
-                format!("refinement work cutoff after {}", meter.work()),
-            ),
-            core::RefinementError::Model(core::ReplayError::NoInstance) => {
-                crate::queries::no_instance()
-            }
-            core::RefinementError::Model(core::ReplayError::BadInstance) => {
-                input("invalid refinement configuration")
-            }
-            core::RefinementError::Model(core::ReplayError::Evaluation(error)) => {
-                crate::queries::evaluation(error, meter.work())
-            }
-            core::RefinementError::Model(error) => replay_error(error, meter.work()),
-        },
-    )?;
+    let result = core::check_refinement(left.input(), right.input(), &resolved, &meter)
+        .map_err(|error| refinement_error(error, meter.work()))?;
 
     let failures = |failures: core::RefinementFailures| RefinementFailures {
         count: WorkUnits(failures.count),
@@ -385,6 +372,28 @@ fn charge(meter: &core::Meter) -> Result<(), Diagnostic> {
             format!("refinement work cutoff after {}", meter.work()),
         )
     })
+}
+
+fn refinement_error(error: core::RefinementError, work: u64) -> Diagnostic {
+    match error {
+        core::RefinementError::InvalidMapping => {
+            input("refinement mapping has incompatible field or argument types")
+        }
+        core::RefinementError::Model(core::ReplayError::Cutoff) => Diagnostic::new(
+            DiagnosticKind::Cutoff,
+            format!("refinement work cutoff after {work}"),
+        ),
+        core::RefinementError::Model(core::ReplayError::NoInstance) => {
+            crate::queries::no_instance()
+        }
+        core::RefinementError::Model(core::ReplayError::BadInstance) => {
+            input("invalid refinement configuration")
+        }
+        core::RefinementError::Model(core::ReplayError::Evaluation(error)) => {
+            crate::queries::evaluation(error, work)
+        }
+        core::RefinementError::Model(error) => replay_error(error, work),
+    }
 }
 
 fn input(message: impl Into<String>) -> Diagnostic {

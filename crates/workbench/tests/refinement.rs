@@ -1,59 +1,15 @@
 use model_workbench::{
-    DiagnosticKind, RefinementAction, RefinementArgument, RefinementField, RefinementMapping,
-    RefinementSelection, RefinementTarget, check_refinement, prepare, prepare_ad_hoc,
+    DiagnosticKind, RefinementMapping, RefinementObligation, RefinementSelection, check_refinement,
+    prepare, prepare_ad_hoc, replay_refinement,
 };
 
 const DEVICE: &str = include_str!("fixtures/device_log.model");
 const ABSTRACT: &str = include_str!("fixtures/log_in_short.model");
 
 fn mapping() -> RefinementMapping {
-    let relocate = RefinementTarget::Named {
-        action: "catchesUp".to_owned(),
-        arguments: vec![RefinementArgument::TargetField("position".to_owned())],
-        allow_stutter: true,
-    };
-    let action = |name: &str, target| RefinementAction {
-        concrete: name.to_owned(),
-        target,
-    };
-    let mut actions = vec![
-        action(
-            "append",
-            RefinementTarget::Named {
-                action: "append".to_owned(),
-                arguments: vec![],
-                allow_stutter: false,
-            },
-        ),
-        action("firstWrite", relocate.clone()),
-        action("secondWrite", relocate),
-    ];
-    actions.extend(
-        [
-            "losesNotice",
-            "hears",
-            "timerFires",
-            "answers",
-            "overtaken",
-            "drops",
-            "restarts",
-            "starts",
-        ]
-        .map(|name| action(name, RefinementTarget::Stutter)),
-    );
-    RefinementMapping {
-        fields: vec![
-            RefinementField {
-                concrete: "head".to_owned(),
-                abstract_field: "head".to_owned(),
-            },
-            RefinementField {
-                concrete: "position".to_owned(),
-                abstract_field: "have".to_owned(),
-            },
-        ],
-        actions,
-    }
+    let source: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/log_refinement.json")).unwrap();
+    serde_json::from_value(source["mapping"].clone()).unwrap()
 }
 
 #[test]
@@ -66,10 +22,10 @@ fn device_log_distinguishes_projection_failure_from_lost_safety_information() {
         property: "NeverAhead",
     };
     let mapping = mapping();
-    for (scenario, unmatched_edges, lost_bad_states) in [
-        ("Proposed", 0, 0),
-        ("NoBaseNotOnlyForward", 150, 0),
-        ("PositionFirst", 0, 37),
+    for (scenario, graph, unmatched_edges, lost_bad_states) in [
+        ("Proposed", (1_006, 3_126), 0, 0),
+        ("NoBaseNotOnlyForward", (1_647, 4_960), 150, 0),
+        ("PositionFirst", (955, 2_876), 0, 37),
     ] {
         let ad_hoc = (scenario == "NoBaseNotOnlyForward")
             .then(|| prepare_ad_hoc(DEVICE, scenario, "NothingSkipped").unwrap());
@@ -86,9 +42,27 @@ fn device_log_distinguishes_projection_failure_from_lost_safety_information() {
         assert_eq!(report.transitions.first.is_some(), unmatched_edges != 0);
         assert_eq!(report.safety.first.is_some(), lost_bad_states != 0);
         assert_eq!(report.rejects(), scenario != "Proposed");
-        if scenario == "Proposed" {
-            assert_eq!((report.states.0, report.named_edges.0), (1_006, 3_126));
+        assert_eq!((report.states.0, report.named_edges.0), graph);
+        for (obligation, depth) in [
+            (RefinementObligation::Transition, 10),
+            (RefinementObligation::Safety, 5),
+        ] {
+            if let Some(mut evidence) = report.evidence(obligation) {
+                assert_eq!(evidence.prefix.steps.len(), depth);
+                replay_refinement(document, &abstract_document, &evidence, 100_000_000).unwrap();
+                evidence.prefix.steps.pop();
+                assert_eq!(
+                    replay_refinement(document, &abstract_document, &evidence, 100_000_000)
+                        .unwrap_err()
+                        .kind,
+                    DiagnosticKind::InvalidReplay
+                );
+            }
         }
+        let cutoff = check_refinement(concrete, abstraction, &mapping, 0)
+            .err()
+            .unwrap();
+        assert_eq!(cutoff.kind, DiagnosticKind::Cutoff);
         assert_eq!(report.concrete.source_sha256, document.source_sha256());
         assert_eq!(
             report.abstraction.source_sha256,
