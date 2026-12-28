@@ -39,6 +39,7 @@ pub(crate) struct GeneratedCase {
     work_limit: u64,
     work: u64,
     stop: Stop,
+    commands: Vec<Command>,
     recording: Recording,
 }
 
@@ -71,6 +72,7 @@ fn generate(
         work_limit,
         work: 0,
         stop: Stop::CommandLimit,
+        commands: Vec::new(),
         recording: Recording {
             version: VERSION,
             identity,
@@ -118,6 +120,7 @@ fn generate(
             }
             let index = (random_word(&mut rng) % eligible.len() as u64) as usize;
             let (command, candidates) = &eligible[index];
+            result.commands.push(*command);
             let reply = receiver.execute(*command)?;
             let checkpoint = Checkpoint {
                 command: *command,
@@ -138,8 +141,30 @@ fn generate(
     Ok(result)
 }
 
-fn commands(recording: &Recording) -> Vec<Command> {
-    recording.steps.iter().map(|step| step.command).collect()
+fn verify_generated_case(
+    instance: &SessionInstance<'_>,
+    case: &GeneratedCase,
+) -> Result<(), Box<dyn Error>> {
+    let checked = recheck(
+        instance,
+        Projection::EffectsAndReplies,
+        &case.recording,
+        &case.commands,
+        crate::LIMIT,
+    )?;
+    match (case.recording.receiver, case.stop, checked) {
+        (_, Stop::CommandLimit, Assessment::Matched)
+            if case.commands.len() == case.max_commands =>
+        {
+            Ok(())
+        }
+        (Variant::Volatile, Stop::Mismatch, Assessment::Mismatch { step, .. })
+            if step == case.commands.len() && step == case.recording.steps.len() =>
+        {
+            Ok(())
+        }
+        _ => Err("generated execution disagrees with the offline checker".into()),
+    }
 }
 
 /// Exercise reproducible legal schedules against fresh receivers and recheck
@@ -153,23 +178,8 @@ pub(crate) fn run_generated_controls() -> Result<Vec<GeneratedCase>, Box<dyn Err
     for seed in 0..32 {
         for variant in [Variant::Atomic, Variant::Volatile] {
             let case = generate(&bound, variant, seed, 16, crate::LIMIT)?;
-            let commands = commands(&case.recording);
-            let checked = recheck(
-                &bound,
-                Projection::EffectsAndReplies,
-                &case.recording,
-                &commands,
-                crate::LIMIT,
-            )?;
-            match (variant, case.stop, checked) {
-                (_, Stop::CommandLimit | Stop::NoEnabledCommand, Assessment::Matched) => {}
-                (Variant::Volatile, Stop::Mismatch, Assessment::Mismatch { step, .. })
-                    if step == commands.len() =>
-                {
-                    caught = true;
-                }
-                _ => return Err("generated execution disagrees with the offline checker".into()),
-            }
+            verify_generated_case(&bound, &case)?;
+            caught |= variant == Variant::Volatile && case.stop == Stop::Mismatch;
             cases.push(case);
         }
     }
@@ -189,6 +199,29 @@ mod tests {
         let second = run_generated_controls().unwrap();
         assert_eq!(first, second);
         assert_eq!(first.len(), 64);
+        let mismatches = first
+            .iter()
+            .filter(|case| case.stop == Stop::Mismatch)
+            .map(|case| (case.seed, case.commands.len()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            mismatches,
+            [
+                (0, 9),
+                (3, 7),
+                (4, 10),
+                (7, 11),
+                (9, 7),
+                (11, 6),
+                (13, 8),
+                (17, 6),
+                (18, 6),
+                (23, 7),
+                (24, 6),
+                (27, 9),
+                (31, 5),
+            ]
+        );
         let paired = first
             .chunks_exact(2)
             .find(|pair| pair[1].stop == Stop::Mismatch)
@@ -196,11 +229,11 @@ mod tests {
         let [repaired, mismatch] = paired else {
             unreachable!("each seed has a pair of receivers");
         };
-        let failure = commands(&mismatch.recording);
+        let failure = &mismatch.commands;
         assert_eq!(mismatch.seed, 0);
         assert_eq!(
-            failure,
-            [
+            failure.as_slice(),
+            &[
                 Command::Submit(Request::Second),
                 Command::Submit(Request::First),
                 Command::Deliver(Request::Second),
@@ -212,7 +245,7 @@ mod tests {
                 Command::Deliver(Request::Second),
             ]
         );
-        assert_eq!(commands(&repaired.recording)[..failure.len()], failure);
+        assert_eq!(&repaired.commands[..failure.len()], failure.as_slice());
         assert!(
             repaired.recording.steps[failure.len() - 1]
                 .observed
@@ -231,6 +264,17 @@ mod tests {
                 .contains(&2),
             "the campaign must rediscover duplicate effects after restart"
         );
+    }
+
+    #[test]
+    fn offline_recheck_rejects_a_truncated_matched_control() {
+        let document = prepare(crate::SOURCE).unwrap();
+        let model = SessionModel::prepare(&document, "Safe", crate::PROPERTY).unwrap();
+        let bound = model.bind(None, crate::LIMIT).unwrap();
+        let mut case = generate(&bound, Variant::Atomic, 0, 4, crate::LIMIT).unwrap();
+        verify_generated_case(&bound, &case).unwrap();
+        case.recording.steps.pop().unwrap();
+        assert!(verify_generated_case(&bound, &case).is_err());
     }
 
     #[test]
