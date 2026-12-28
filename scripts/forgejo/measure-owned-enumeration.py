@@ -82,9 +82,9 @@ def sample(
         work_used = {"ordinary_work": int(report["work"])}
     else:
         schema = (
-            "model-workbench/owned-enumeration-page-study/v1"
+            "model-workbench/owned-enumeration-page-study/v2"
             if mode == "owned-page"
-            else "model-workbench/owned-enumeration-study/v1"
+            else "model-workbench/owned-enumeration-study/v2"
         )
         require(
             report["schema"] == schema
@@ -94,7 +94,9 @@ def sample(
             "unexpected probe or source identity",
         )
         artifacts = report["configurations"]
-        work_used = {field: report[field] for field in ("search_work", "verification_work")}
+        work_used = {
+            field: report[field] for field in ("search_work", "verification_work", "proof_work")
+        }
         resume = 0
         if mode == "owned-page" and after is not None:
             resume = json.loads(after.read_bytes())["position"]
@@ -111,6 +113,11 @@ def sample(
                 solves == resume + len(artifacts) + 1
                 and blockers == (resume + len(artifacts)) * 16,
                 "completed owned batch did not block all projected memberships and look ahead",
+            )
+        if report["status"] in {"more", "exhausted"}:
+            require(
+                (work_used["proof_work"] > 0) == (report["status"] == "exhausted"),
+                "completed batch has inconsistent contradiction-checking work",
             )
         effort = {"solves": solves, "blocking_literals": blockers}
         if mode == "owned-page":

@@ -1,4 +1,31 @@
 use super::*;
+
+#[test]
+fn final_residual_proof_cutoff_retains_the_last_result_for_retry() {
+    let document = prepare(SOURCE).unwrap();
+    let complete = enumerate_owned_page(&document, "Fixed", "P", None, cap(1), WORK).unwrap();
+    assert_eq!(complete.report.status, EnumerationStatus::Exhausted);
+    assert_eq!(complete.report.artifacts.len(), 1);
+    assert!(complete.report.proof_work > 0);
+    let exact = complete.report.work_used();
+
+    let incomplete =
+        enumerate_owned_page(&document, "Fixed", "P", None, cap(1), exact - 1).unwrap();
+    assert_eq!(incomplete.report.status, EnumerationStatus::Cutoff);
+    assert_eq!(
+        incomplete.report.cutoff,
+        Some(OwnedEnumerationCutoff::ProofChecking)
+    );
+    assert_eq!(incomplete.report.artifacts, complete.report.artifacts);
+    assert!(incomplete.report.work_used() < exact);
+    let cursor = incomplete.next_cursor.unwrap();
+    let final_page =
+        enumerate_owned_page(&document, "Fixed", "P", Some(&cursor), cap(1), exact).unwrap();
+    assert_eq!(final_page.report.status, EnumerationStatus::Exhausted);
+    assert_eq!(final_page.report.work_used(), exact);
+    assert!(final_page.report.artifacts.is_empty());
+    assert!(final_page.next_cursor.is_none());
+}
 use serde_json::json;
 
 const WORK: u64 = 2_000_000;
@@ -14,7 +41,7 @@ fn paged_sat_order_matches_the_uninterrupted_search() {
             let page =
                 enumerate_owned_page(&doc, "S", "P", after.as_ref(), cap(size), WORK).unwrap();
             assert_eq!(page.prefix_work == 0, after.is_none());
-            assert!(page.prefix_work <= page.report.search_work + page.report.verification_work);
+            assert!(page.prefix_work <= page.report.work_used());
             combined.extend(page.report.artifacts);
             after = page.next_cursor;
             if combined.len() == all.artifacts.len() {
@@ -38,22 +65,16 @@ fn prefix_and_first_new_result_cutoffs_preserve_the_previous_cursor() {
     let prefix = enumerate_owned_study(&doc, "S", "P", cap(2), WORK).unwrap();
     assert_eq!(prefix.status, EnumerationStatus::More);
     // The uninterrupted lookahead verifies the third value without emitting it.
-    assert_eq!(
-        expected.prefix_work,
-        prefix.search_work + prefix.verification_work
-    );
+    assert_eq!(expected.prefix_work, prefix.work_used());
     for work in [0, expected.prefix_work - 1, expected.prefix_work] {
         let cutoff = enumerate_owned_page(&doc, "S", "P", Some(&cursor), cap(1), work).unwrap();
         assert_eq!(cutoff.report.status, EnumerationStatus::Cutoff);
         assert_eq!(cutoff.report.cutoff, Some(OwnedEnumerationCutoff::Work));
         assert!(cutoff.report.artifacts.is_empty());
         assert_eq!(cutoff.next_cursor.as_ref(), Some(&cursor));
-        assert_eq!(
-            cutoff.prefix_work,
-            cutoff.report.search_work + cutoff.report.verification_work
-        );
+        assert_eq!(cutoff.prefix_work, cutoff.report.work_used());
     }
-    let exact = expected.report.search_work + expected.report.verification_work;
+    let exact = expected.report.work_used();
     let retried = enumerate_owned_page(&doc, "S", "P", Some(&cursor), cap(1), exact).unwrap();
     assert_eq!(retried.report.status, expected.report.status);
     assert_eq!(retried.report.artifacts, expected.report.artifacts);
@@ -150,13 +171,13 @@ fn flexible_paxos_pages_finish_in_the_uninterrupted_order_and_charge_reconstruct
     for index in 0..4 {
         let page =
             enumerate_owned_page(&doc, "Safe", property, after.as_ref(), cap(7), limit).unwrap();
-        let work = page.report.search_work + page.report.verification_work;
+        let work = page.report.work_used();
         total_work += work;
         assert_eq!(page.prefix_work == 0, index == 0);
         if index == 3 {
             assert_eq!(page.report.status, EnumerationStatus::Exhausted);
             assert_eq!(page.report.artifacts.len(), 3);
-            assert_eq!(work, one_shot.search_work + one_shot.verification_work);
+            assert_eq!(work, one_shot.work_used());
             assert!(page.next_cursor.is_none());
         } else {
             assert_eq!(page.report.status, EnumerationStatus::More);
@@ -166,5 +187,5 @@ fn flexible_paxos_pages_finish_in_the_uninterrupted_order_and_charge_reconstruct
         after = page.next_cursor;
     }
     assert_eq!(observed, one_shot.artifacts);
-    assert!(total_work > one_shot.search_work + one_shot.verification_work);
+    assert!(total_work > one_shot.work_used());
 }

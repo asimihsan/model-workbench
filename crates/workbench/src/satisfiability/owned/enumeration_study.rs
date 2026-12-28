@@ -3,7 +3,7 @@
 use std::num::{NonZeroU64, NonZeroUsize};
 
 use constraint_solver_conflict_graph_backend::boolean_clauses::{
-    BooleanVerdict, LearningLimits, LearningMode, LearningStop,
+    BooleanFormula, BooleanVerdict, LearningStop, ProofError,
 };
 
 use crate::{
@@ -13,7 +13,10 @@ use crate::{
     enumeration::INSTANCE_PAGE_LIMIT,
 };
 
-use super::{CLAUSE_LIMIT, LEARNED_CLAUSE_WIDTH, LITERAL_LIMIT, bounded_formula};
+use super::{
+    CLAUSE_LIMIT, LITERAL_LIMIT, bounded_formula,
+    proof::{checker_limits, record_search},
+};
 use crate::satisfiability::{StructuralFormula, StructureLimits, compile_selected};
 
 mod cursor;
@@ -22,10 +25,14 @@ pub use cursor::OwnedEnumerationCursor;
 use cursor::{POSITION_LIMIT, artifact_digest};
 
 /// The resource that stopped an experimental enumeration.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OwnedEnumerationCutoff {
     Work,
     LearnedStorage,
+    ProofRecording,
+    ProofChecking,
+    ProofCheckingStorage,
     Formula,
     Position,
     Artifact,
@@ -50,8 +57,16 @@ pub struct OwnedEnumerationStudy {
     pub artifacts: Vec<Vec<u8>>,
     pub search_work: u64,
     pub verification_work: u64,
+    pub proof_work: u64,
     pub solves: usize,
     pub blocking_literals: usize,
+}
+
+impl OwnedEnumerationStudy {
+    /// Work charged to search, typed verification, and contradiction checking.
+    pub fn work_used(&self) -> u64 {
+        self.search_work + self.verification_work + self.proof_work
+    }
 }
 
 struct Study<'a> {
@@ -66,7 +81,7 @@ struct Study<'a> {
 
 impl Study<'_> {
     fn remaining(&self) -> u64 {
-        self.work_limit - self.report.search_work - self.report.verification_work
+        self.work_limit - self.report.work_used()
     }
 
     fn cutoff(&mut self, reason: OwnedEnumerationCutoff) -> EnumerationStatus {
@@ -88,17 +103,8 @@ impl Study<'_> {
             Err(error) => return Err(error),
         };
         self.report.solves += 1;
-        let answer = formula
-            .solve_learning_with_mode(
-                LearningLimits {
-                    work,
-                    learned_clauses: CLAUSE_LIMIT,
-                    learned_literals: LITERAL_LIMIT,
-                    learned_clause_width: LEARNED_CLAUSE_WIDTH,
-                },
-                LearningMode::Scan,
-            )
-            .map_err(evaluation)?;
+        let recorded = record_search(&formula, work)?;
+        let answer = recorded.answer;
         if answer.work.work > work.get()
             || (answer.verdict == BooleanVerdict::Unknown) != answer.cutoff.is_some()
         {
@@ -117,12 +123,49 @@ impl Study<'_> {
             BooleanVerdict::Sat(bits) if !formula.satisfies(bits) => Err(evaluation(
                 "solver assignment violates a blocking clause or input",
             )),
+            BooleanVerdict::Unsat => self.check_proof(&formula, recorded.proof),
             BooleanVerdict::Unsupported => Err(Diagnostic::new(
                 DiagnosticKind::Unsupported,
                 "solver cannot enumerate this structural formula",
             )),
             _ => Ok(answer.verdict),
         }
+    }
+
+    fn check_proof(
+        &mut self,
+        formula: &BooleanFormula,
+        proof: Result<Option<Vec<Vec<i32>>>, ProofError>,
+    ) -> Result<BooleanVerdict, Diagnostic> {
+        let clauses = match proof {
+            Ok(Some(clauses)) => clauses,
+            Err(ProofError::Limit(_)) => {
+                self.cutoff(OwnedEnumerationCutoff::ProofRecording);
+                return Ok(BooleanVerdict::Unknown);
+            }
+            Ok(None) => return Err(evaluation("UNSAT enumeration search yielded no proof")),
+            Err(error) => return Err(evaluation(error.to_string())),
+        };
+        let limit = self.remaining();
+        let (work, verdict) = match formula.check_rup(&clauses, checker_limits(limit)) {
+            Ok(checked) => (checked.work, BooleanVerdict::Unsat),
+            Err(ProofError::Cutoff { work }) => {
+                self.cutoff(OwnedEnumerationCutoff::ProofChecking);
+                (work, BooleanVerdict::Unknown)
+            }
+            Err(ProofError::Limit(_)) => {
+                self.cutoff(OwnedEnumerationCutoff::ProofCheckingStorage);
+                return Ok(BooleanVerdict::Unknown);
+            }
+            Err(error) => return Err(evaluation(error.to_string())),
+        };
+        if work > limit {
+            return Err(evaluation(
+                "proof verification exceeded the enumeration budget",
+            ));
+        }
+        self.report.proof_work += work;
+        Ok(verdict)
     }
 
     fn verify(
@@ -291,7 +334,8 @@ fn evaluation(message: impl Into<String>) -> Diagnostic {
 }
 
 /// Study one batch by fresh solves, blocking complete labeled source choices.
-/// Each returned artifact is replayed with the ordinary typed evaluator.
+/// Each artifact is replayed with the ordinary typed evaluator. Definitive
+/// exhaustion requires independently checked contradictions.
 pub fn enumerate_owned_study(
     document: &Document,
     scenario: &str,
@@ -336,7 +380,11 @@ pub fn enumerate_owned_page(
     let resumable = report.status == EnumerationStatus::More
         || matches!(
             report.cutoff,
-            Some(OwnedEnumerationCutoff::Work | OwnedEnumerationCutoff::PageBytes)
+            Some(
+                OwnedEnumerationCutoff::Work
+                    | OwnedEnumerationCutoff::ProofChecking
+                    | OwnedEnumerationCutoff::PageBytes
+            )
         );
     let next_cursor = if resumable {
         report.artifacts.last().map_or_else(
@@ -422,6 +470,7 @@ fn run_formula(
             artifacts: Vec::new(),
             search_work: 0,
             verification_work: 0,
+            proof_work: 0,
             solves: 0,
             blocking_literals: 0,
         },

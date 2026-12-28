@@ -75,24 +75,10 @@ fn distinguishes_another_match_exhaustion_and_cutoff() {
     assert_eq!(first.status, EnumerationStatus::More);
     assert_eq!(first.artifacts.len(), 2);
     assert_eq!(first.solves, 3);
-    let exact = enumerate_owned_study(
-        &doc,
-        "S",
-        "P",
-        cap(2),
-        first.search_work + first.verification_work,
-    )
-    .unwrap();
+    let exact = enumerate_owned_study(&doc, "S", "P", cap(2), first.work_used()).unwrap();
     assert_eq!(exact.status, EnumerationStatus::More);
     assert_eq!(exact.artifacts, first.artifacts);
-    let cutoff = enumerate_owned_study(
-        &doc,
-        "S",
-        "P",
-        cap(2),
-        first.search_work + first.verification_work - 1,
-    )
-    .unwrap();
+    let cutoff = enumerate_owned_study(&doc, "S", "P", cap(2), first.work_used() - 1).unwrap();
     assert_eq!(cutoff.status, EnumerationStatus::Cutoff);
     assert!(!cutoff.artifacts.is_empty());
     assert!(first.artifacts.starts_with(&cutoff.artifacts));
@@ -141,6 +127,32 @@ fn exact_width_can_advance_while_a_wider_block_reports_cutoff() {
 }
 
 #[test]
+fn empty_pages_require_certified_absence_or_inconsistent_facts() {
+    let legal = prepare(SOURCE).unwrap();
+    let impossible =
+        prepare(&SOURCE.replace("  predicate P", "  fact Impossible = false\n  predicate P"))
+            .unwrap();
+    for (document, property, terminal) in [
+        (&legal, "Absent", EnumerationStatus::Exhausted),
+        (&impossible, "P", EnumerationStatus::NoInstance),
+    ] {
+        let report = enumerate_owned_study(document, "S", property, cap(1), 100_000).unwrap();
+        assert_eq!(report.status, terminal);
+        assert!(report.proof_work > 0);
+        assert!(report.artifacts.is_empty());
+        let exact = report.work_used();
+        let incomplete = enumerate_owned_study(document, "S", property, cap(1), exact - 1).unwrap();
+        assert_eq!(incomplete.status, EnumerationStatus::Cutoff);
+        assert!(incomplete.artifacts.is_empty());
+        for budget in [exact, exact + 1] {
+            let report = enumerate_owned_study(document, "S", property, cap(1), budget).unwrap();
+            assert_eq!(report.status, terminal);
+            assert_eq!(report.work_used(), exact);
+        }
+    }
+}
+
+#[test]
 fn blocks_source_values_even_with_a_free_auxiliary_solver_variable() {
     let doc = prepare(
         "model Flags {
@@ -169,6 +181,34 @@ fn blocks_source_values_even_with_a_free_auxiliary_solver_variable() {
     assert_eq!(flags.len(), 2);
     assert!(flags.contains(&Value::Bool(false)));
     assert!(flags.contains(&Value::Bool(true)));
+}
+
+#[test]
+fn residual_proof_fails_when_the_last_blocker_is_removed() {
+    let doc = prepare(SOURCE).unwrap();
+    let formula = crate::satisfiability::compile(&doc, "Fixed", "P").unwrap();
+    let mut clauses = formula.clauses.clone();
+    clauses.push(vec![formula.target]);
+    let unblocked = bounded_formula(formula.variables as usize, &clauses).unwrap();
+    // The one fully pinned assignment has an empty blocker.
+    clauses.push(Vec::new());
+    let blocked = bounded_formula(formula.variables as usize, &clauses).unwrap();
+    let (report, _) = run_formula(&formula, &doc, "Plans", "Fixed", 1, 0, None).unwrap();
+    let mut study = Study {
+        formula: &formula,
+        document: &doc,
+        model: "Plans",
+        scenario: "Fixed",
+        work_limit: 100_000,
+        report,
+        artifact_bytes: 0,
+    };
+    let proof = record_search(&blocked, NonZeroU64::new(100_000).unwrap()).unwrap();
+    assert_eq!(proof.answer.verdict, BooleanVerdict::Unsat);
+    let invalid = study.check_proof(&unblocked, proof.proof).unwrap_err();
+    assert_eq!(invalid.kind, DiagnosticKind::Evaluation);
+    let missing = study.check_proof(&blocked, Ok(None)).unwrap_err();
+    assert_eq!(missing.kind, DiagnosticKind::Evaluation);
 }
 
 proptest! {

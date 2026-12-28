@@ -56,21 +56,23 @@ pub(super) fn run(
         .map(|artifact| serde_json::from_slice::<Value>(artifact))
         .collect::<Result<Vec<_>, _>>()?;
     let mut record = json!({
-        "schema": "model-workbench/owned-enumeration-study/v1",
+        "schema": "model-workbench/owned-enumeration-study/v2",
         "revision": option_env!("MODEL_WORKBENCH_REVISION"),
         "source_sha256": document.source_sha256(),
         "scenario": scenario,
         "property": property,
         "work_limit": work.to_string(),
         "status": report.status,
+        "cutoff": report.cutoff,
         "search_work": report.search_work,
         "verification_work": report.verification_work,
+        "proof_work": report.proof_work,
         "solves": report.solves,
         "blocking_literals": report.blocking_literals,
         "configurations": configurations,
     });
     if let Some((prefix_work, next_cursor)) = paging {
-        record["schema"] = json!("model-workbench/owned-enumeration-page-study/v1");
+        record["schema"] = json!("model-workbench/owned-enumeration-page-study/v2");
         record["prefix_work"] = json!(prefix_work);
         record["next_cursor"] = serde_json::to_value(next_cursor)?;
     }
