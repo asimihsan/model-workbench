@@ -189,6 +189,16 @@ fn unmet_evidence_cutoffs_and_errors_have_distinct_exit_precedence() {
 }
 
 #[test]
+fn current_manifest_accepts_pending_expectations_at_zero_budget() {
+    let root = tempfile::tempdir().unwrap();
+    let valid = asserted("probe", "Fair", "Progress", json!("1"));
+    let result = report(root.path(), 3, &[valid], Some(0), 3);
+    assert_eq!(result["schema"], "model-workbench/quality/v3");
+    assert_eq!(result["probes"][0]["judgement"], "unresolved");
+    assert_eq!(result["probes"][0]["reason"], "unstarted");
+}
+
+#[test]
 fn invalid_expectations_fail_before_even_a_zero_budget_run() {
     let root = tempfile::tempdir().unwrap();
     let valid = asserted("probe", "Fair", "Progress", json!("1"));
@@ -206,7 +216,7 @@ fn invalid_expectations_fail_before_even_a_zero_budget_run() {
         (1, valid.clone()),
         (1, null.clone()),
         (2, null),
-        (3, valid),
+        (4, valid),
         (2, fault),
         (2, witness),
         (2, kind),

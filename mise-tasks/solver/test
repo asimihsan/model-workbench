@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Check the structural solver, typed lowering, CLI, and proofs"
+#MISE description="Check structural solving and CLI feature configurations"
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
 cargo test --locked --offline -p model-workbench --example structural_clause_probe --test structural_clauses
@@ -13,6 +13,6 @@ MODEL_WORKBENCH_EXPECT_OWNED=1 \
   cargo test --locked --offline -p model-workbench-cli --test owned_check --test report_contract --test solver_build
 MODEL_WORKBENCH_EXPECT_OWNED=0 \
   cargo test --locked --offline -p model-workbench-cli --no-default-features \
-    --test owned_check --test report_contract --test solver_build
+    --test owned_check --test quality_branches --test report_contract --test solver_build
 cargo test --locked --offline -p model-workbench --features owned-structural-solver \
   --lib satisfiability::proof::tests

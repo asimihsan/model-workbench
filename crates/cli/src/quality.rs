@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::{args, files, output_error, render, result_json};
 
+mod branch;
 mod expectation;
 use expectation::Expectation;
 
@@ -50,6 +51,11 @@ enum Operation {
     Actions {},
     Trigger {},
     Fault {},
+    Branch {
+        source_sha256: String,
+        start: usize,
+        end: usize,
+    },
     Witness {
         trace: PathBuf,
         required: Vec<GroundedAction>,
@@ -62,6 +68,7 @@ impl Operation {
             Self::Actions {} => "actions",
             Self::Trigger {} => "trigger",
             Self::Fault {} => "fault",
+            Self::Branch { .. } => "branch",
             Self::Witness { .. } => "witness",
         }
     }
@@ -99,6 +106,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     let version = match manifest.schema.as_str() {
         "model-workbench/quality-probes/v1" => 1,
         "model-workbench/quality-probes/v2" => 2,
+        "model-workbench/quality-probes/v3" => 3,
         _ => return Err(args::input("unsupported quality manifest schema")),
     };
     let mut ids = BTreeSet::new();
@@ -122,15 +130,34 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             "quality probes v1 does not accept expectations",
         ));
     }
-    if version == 2 && asserted.clone().next().is_none() {
-        return Err(args::input(
-            "quality probes v2 requires at least one expectation",
-        ));
+    if version >= 2 && asserted.clone().next().is_none() {
+        return Err(args::input(format!(
+            "quality probes v{version} requires at least one expectation"
+        )));
     }
-    if asserted.any(|probe| !matches!(probe.probe, Operation::Trigger {})) {
-        return Err(args::input(
-            "only trigger probes accept pending coverage expectations",
-        ));
+    for probe in &manifest.probes {
+        if version < 3
+            && (matches!(probe.probe, Operation::Branch { .. })
+                || probe.expect.as_ref().is_some_and(Expectation::is_branch))
+        {
+            return Err(args::input("branch coverage requires quality probes v3"));
+        }
+    }
+    for probe in &mut asserted {
+        let expectation = probe.expect.as_ref().expect("filtered to assertions");
+        match (&probe.probe, expectation.is_branch()) {
+            (Operation::Trigger {}, false) | (Operation::Branch { .. }, true) => {}
+            (_, true) => {
+                return Err(args::input(
+                    "only branch probes accept arm coverage expectations",
+                ));
+            }
+            _ => {
+                return Err(args::input(
+                    "only trigger probes accept pending coverage expectations",
+                ));
+            }
+        }
     }
     let directory = request.manifest.parent().unwrap_or(Path::new("."));
     let mut work = 0;
@@ -156,7 +183,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             "scenario": probe.scenario, "property": probe.property,
             "status": "unstarted", "evidence": null, "diagnostic": null,
         });
-        if version == 2 {
+        if version >= 2 {
             row["expect"] = json!(probe.expect.as_ref().map(Expectation::describe));
             row["judgement"] = json!(probe.expect.as_ref().map(|_| "unresolved"));
             row["reason"] = json!(probe.expect.as_ref().map(|_| "unstarted"));
@@ -166,7 +193,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         } else {
             let report = execute(&document, directory, probe, request.work_limit - work);
             let diagnostic = match &report {
-                Ok(report) => report.diagnostic.as_ref(),
+                Ok(report) => report.diagnostic(),
                 Err(error) => Some(error),
             };
             row["status"] = match diagnostic {
@@ -197,9 +224,9 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                 }
             }
             if let Ok(report) = report {
-                work += report.work;
-                lower_bound |= report.work_is_lower_bound;
-                row["evidence"] = evidence(&report);
+                work += report.work();
+                lower_bound |= report.work_is_lower_bound();
+                row["evidence"] = report.evidence();
             }
         }
         write_json(&mut out, &row)?;
@@ -227,7 +254,38 @@ fn execute(
     directory: &Path,
     probe: &Probe,
     remaining: u64,
-) -> Result<QualityReport, Diagnostic> {
+) -> Result<ProbeReport, Diagnostic> {
+    if let Operation::Branch {
+        source_sha256,
+        start,
+        end,
+    } = &probe.probe
+    {
+        if probe.instance.is_some() {
+            return Err(args::input(
+                "a branch probe requires labeled exploration without a pinned instance",
+            ));
+        }
+        if source_sha256 != document.source_sha256() {
+            return Err(args::input(
+                "the branch selection identifies a different model source",
+            ));
+        }
+        if start >= end || *end > SOURCE_BYTE_LIMIT {
+            return Err(args::input(
+                "a branch selection needs an increasing source byte range",
+            ));
+        }
+        return branch::inspect(
+            document,
+            &probe.scenario,
+            &probe.property,
+            *start..*end,
+            remaining,
+        )
+        .map(Box::new)
+        .map(ProbeReport::Branch);
+    }
     let instance = probe
         .instance
         .as_ref()
@@ -245,6 +303,7 @@ fn execute(
             .and_then(Expectation::projection)
             .map_or(QualityProbe::Trigger, QualityProbe::EntityTrigger),
         Operation::Fault {} => QualityProbe::Fault,
+        Operation::Branch { .. } => unreachable!("branch inspection is dispatched above"),
         Operation::Witness { trace, required } => {
             bytes = files::trace(&directory.join(trace))?;
             QualityProbe::Witness {
@@ -261,6 +320,40 @@ fn execute(
         operation,
         Some(remaining),
     )
+    .map(Box::new)
+    .map(ProbeReport::Standard)
+}
+
+enum ProbeReport {
+    Standard(Box<QualityReport>),
+    Branch(Box<branch::Report>),
+}
+
+impl ProbeReport {
+    fn diagnostic(&self) -> Option<&Diagnostic> {
+        match self {
+            Self::Standard(report) => report.diagnostic.as_ref(),
+            Self::Branch(report) => report.diagnostic.as_ref(),
+        }
+    }
+
+    fn work(&self) -> u64 {
+        match self {
+            Self::Standard(report) => report.work,
+            Self::Branch(report) => report.work,
+        }
+    }
+
+    fn work_is_lower_bound(&self) -> bool {
+        matches!(self, Self::Standard(report) if report.work_is_lower_bound)
+    }
+
+    fn evidence(&self) -> Value {
+        match self {
+            Self::Standard(report) => evidence(report),
+            Self::Branch(report) => report.evidence(),
+        }
+    }
 }
 
 fn evidence(report: &QualityReport) -> Value {

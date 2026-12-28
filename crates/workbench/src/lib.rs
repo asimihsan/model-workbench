@@ -79,7 +79,10 @@ pub use queries::{
     check_with_progress,
 };
 #[cfg(feature = "branch-observation-study")]
-pub use queries::{InvariantBranchReport, observe_invariant_branches};
+pub use queries::{
+    InvariantBranchReport, ObservedInvariantBranches, observe_invariant_branch_attempt,
+    observe_invariant_branches,
+};
 pub use queries::{
     ScenarioCheck, ScenarioSelection, check, check_instance, check_instance_with_options,
     check_scenario_selection, check_with_options, check_with_trigger_coverage, select_query_inputs,

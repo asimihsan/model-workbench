@@ -1,23 +1,31 @@
-use std::{fmt, num::NonZeroU64};
+use std::{collections::BTreeSet, fmt, num::NonZeroU64};
 
 use model_workbench::{
     Diagnostic, DiagnosticKind, EntityCoverageProjection, EntityProjectionFinding, Judgement,
-    PendingCoverageReason, QualityReport, judge_pending_coverage,
+    PendingCoverageReason, judge_pending_coverage,
 };
 use serde::{Deserialize, Deserializer, de};
 use serde_json::{Value, json};
 
+use super::{ProbeReport, branch};
 use crate::args;
 
 #[derive(Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Expectation {
-    HoldsWithAllPending {
+    #[serde(rename = "holds_with_all_pending")]
+    AllPending {
         #[serde(deserialize_with = "count")]
         bindings: NonZeroU64,
     },
-    HoldsWithEntityPending {
+    #[serde(rename = "holds_with_entity_pending")]
+    EntityPending {
         projection: EntityCoverageProjection,
+    },
+    #[serde(rename = "holds_with_visited_arms")]
+    VisitedArms {
+        #[serde(deserialize_with = "arm_indices")]
+        arms: Vec<u8>,
     },
 }
 
@@ -54,34 +62,65 @@ fn count<'de, D: Deserializer<'de>>(input: D) -> Result<NonZeroU64, D::Error> {
     ))
 }
 
+fn arm_indices<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<u8>, D::Error> {
+    let arms = Vec::<u8>::deserialize(input)?;
+    let distinct = arms.iter().copied().collect::<BTreeSet<_>>();
+    if arms.is_empty() || distinct.len() != arms.len() || arms.iter().any(|arm| *arm >= 64) {
+        return Err(de::Error::custom(
+            "arms must contain unique zero-based indices from 0 to 63",
+        ));
+    }
+    Ok(arms)
+}
+
 impl Expectation {
+    pub(super) fn is_branch(&self) -> bool {
+        matches!(self, Self::VisitedArms { .. })
+    }
+
     pub(super) fn describe(&self) -> Value {
         match self {
-            Self::HoldsWithAllPending { bindings } => json!({
+            Self::AllPending { bindings } => json!({
                 "kind": "holds_with_all_pending",
                 "bindings": bindings.get().to_string(),
             }),
-            Self::HoldsWithEntityPending { projection } => json!({
+            Self::EntityPending { projection } => json!({
                 "kind": "holds_with_entity_pending",
                 "projection": projection,
+            }),
+            Self::VisitedArms { arms } => json!({
+                "kind": "holds_with_visited_arms",
+                "arms": arms,
             }),
         }
     }
 
     pub(super) fn projection(&self) -> Option<&EntityCoverageProjection> {
         match self {
-            Self::HoldsWithAllPending { .. } => None,
-            Self::HoldsWithEntityPending { projection } => Some(projection),
+            Self::AllPending { .. } | Self::VisitedArms { .. } => None,
+            Self::EntityPending { projection } => Some(projection),
         }
     }
 
     pub(super) fn judge(
         &self,
-        report: &Result<QualityReport, Diagnostic>,
+        report: &Result<ProbeReport, Diagnostic>,
     ) -> Result<(Judgement, Option<&'static str>), Diagnostic> {
+        if let Self::VisitedArms { arms } = self {
+            return match report {
+                Ok(ProbeReport::Branch(report)) => report.judge(arms),
+                Ok(ProbeReport::Standard(_)) => {
+                    Err(args::input("no branch observation for the expectation"))
+                }
+                Err(error) => Ok(branch::unresolved(error)),
+            };
+        }
         let report = match report {
             Err(error) => return Ok(self.unresolved(error)),
-            Ok(report) => report,
+            Ok(ProbeReport::Standard(report)) => report,
+            Ok(ProbeReport::Branch(_)) => {
+                return Err(args::input("no temporal observation for the expectation"));
+            }
         };
         if let Some(error) = &report.diagnostic {
             return Ok(self.unresolved(error));
@@ -91,10 +130,11 @@ impl Expectation {
             .as_ref()
             .ok_or_else(|| args::input("pending coverage did not produce a temporal check"))?;
         let bindings = match self {
-            Self::HoldsWithAllPending { bindings } => *bindings,
-            Self::HoldsWithEntityPending { projection } => {
-                NonZeroU64::new(projection.entities.len() as u64)
-                    .ok_or_else(|| args::input("entity coverage has no expected entities"))?
+            Self::AllPending { bindings } => *bindings,
+            Self::EntityPending { projection } => NonZeroU64::new(projection.entities.len() as u64)
+                .ok_or_else(|| args::input("entity coverage has no expected entities"))?,
+            Self::VisitedArms { .. } => {
+                unreachable!("branch expectations are handled separately")
             }
         };
         let judged = judge_pending_coverage(check, bindings)?;

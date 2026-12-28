@@ -3,7 +3,10 @@ use model_workbench_core as core;
 mod branch_observation;
 mod policy;
 #[cfg(feature = "branch-observation-study")]
-pub use branch_observation::{InvariantBranchReport, observe_invariant_branches};
+pub use branch_observation::{
+    InvariantBranchReport, ObservedInvariantBranches, observe_invariant_branch_attempt,
+    observe_invariant_branches,
+};
 pub(crate) use policy::{axis_limit, configure};
 #[cfg(test)]
 mod flexible_paxos_tests;

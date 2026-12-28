@@ -1,0 +1,23 @@
+{
+  "schema": "model-workbench/quality-probes/v3",
+  "probes": [
+    {
+      "id": "fifo",
+      "scenario": "fifo",
+      "property": "ConvergedWhenQuiescent",
+      "probe": {
+        "kind": "branch",
+        "source_sha256": "5615429cd6f60a1a3226c05e5052ec9dc08a7016933639aa8e6a08bb1bb98339",
+        "start": 1479,
+        "end": 1514
+      },
+      "expect": {
+        "kind": "holds_with_visited_arms",
+        "arms": [
+          0,
+          1
+        ]
+      }
+    }
+  ]
+}

@@ -24,5 +24,25 @@ device ends up on V1.
 Both messages can arrive, and the model also permits waiting forever.
 The guarantee applies once both instructions arrive on this device.
 
+## Check that delivery actually happens
+
+The model calls the device quiescent after the operator sends both
+instructions and the queue empties. Its invariant then requires the
+running release to match the operator's intent. If a bug prevents delivery,
+the invariant still holds because the queue never empties after publication.
+
+Run the branch probe from the repository root with the native CLI.
+
+```sh
+model-workbench quality examples/rollback/rollback.model \
+  examples/rollback/branch-coverage.json
+```
+
+The probe selects the implication in `ConvergedWhenQuiescent` under
+`fifo`. It requires the invariant to hold and the condition
+`Quiescent` to evaluate both false and true. Read the
+[branch probe reference](../reference.md#branch-coverage-probes) to
+interpret a missing arm or an incomplete search.
+
 ```{workbench-examples} rollback
 ```

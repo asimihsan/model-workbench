@@ -135,6 +135,29 @@ precedence for errors, then exit 1 for an unmet expectation, then exit 3
 for incomplete work. The original findings and counts remain in the
 evidence.
 
+(branch-coverage-probes)=
+### Branch coverage probes
+
+A `model-workbench/quality-probes/v3` manifest can select one conditional,
+match, or implication in a declared invariant. Use `branch` as the probe
+kind and provide the model's `source_sha256` and the expression's `start`
+and `end` byte offsets. The range includes the start and excludes the end.
+The digest binds the selection to the exact source. A stale digest or a
+range that does not select an entire supported expression produces a
+diagnostic.
+
+Use `holds_with_visited_arms` with an `arms` array of distinct, zero-based
+indices. A conditional numbers the then arm as 0 and else as 1. A match
+numbers arms in source order. An implication numbers a false condition as
+0 and a true condition as 1. The expectation requires a holding invariant
+and at least one runtime entry into each named arm in the chosen scope.
+
+The result uses `model-workbench/quality/v3`. Its branch evidence includes
+`arm_count`, `entered_arms`, and `exhaustive`. An early violation can
+provide visits and fails a holding expectation. Only a completed,
+initialized check establishes that a required arm was never entered.
+A work cutoff can report visits and leaves the expectation unresolved.
+
 ## Enums with payloads
 
 | Form | Meaning |

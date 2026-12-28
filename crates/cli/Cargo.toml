@@ -7,8 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["owned-structural-solver"]
+default = ["owned-structural-solver", "branch-coverage"]
 owned-structural-solver = ["model-workbench/owned-structural-solver"]
+branch-coverage = ["model-workbench/branch-observation-study"]
 
 [dependencies]
 model-workbench = { path = "../workbench" }
