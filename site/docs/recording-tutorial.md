@@ -72,6 +72,11 @@ recording** and `same_split_recording_against_atomic.check.json` with
 the observed reply and an expected example. Choose **Previous
 observation** to see the submit command that led to it.
 
+The CLI and browser use the same recording format. The browser checks that
+the report belongs to the recording and model source you opened. It displays
+the saved result. To verify the recording again, run `check-recording` with
+the model and observation mapping.
+
 ## Check the repair and explain the old run
 
 The durable receiver commits the effect and marker together. Check

@@ -1,124 +1,15 @@
 //! Bind native conformance evidence to the exact source and recorded commands.
 
-use serde::Deserialize;
-use serde_json::Value;
+pub(crate) use model_workbench_protocol::Binding as Field;
+use model_workbench_protocol::recording::{
+    ExternalRecording, RecordedCommand, RecordingCheck, RecordingCompletion, decode_recording,
+    decode_recording_check,
+};
+pub(crate) use model_workbench_protocol::recording::{
+    RecordingOutcome as Outcome, RecordingStop as Stop,
+};
 
 use crate::artifact_digest::sha256;
-
-pub(crate) const RECORDING_LIMIT: usize = 256 * 1024;
-const MAX_STEPS: usize = 256;
-const MAX_EXPECTED_EXAMPLES: usize = 8;
-
-#[derive(Debug, PartialEq, Eq, Deserialize)]
-struct Identity {
-    source_sha256: String,
-    scenario: String,
-    property: String,
-    instance: Value,
-    implementation_revision: String,
-    mapping_revision: String,
-    mapping_sha256: String,
-    completion: Completion,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Completion {
-    Complete,
-    Interrupted,
-}
-
-#[derive(Debug, Deserialize)]
-struct Recording {
-    schema: String,
-    #[serde(flatten)]
-    identity: Identity,
-    initial: Option<Vec<Field>>,
-    steps: Vec<Command>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Report {
-    schema: String,
-    #[serde(flatten)]
-    identity: Identity,
-    recording_sha256: String,
-    work: String,
-    work_limit: String,
-    result: Outcome,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-pub(crate) struct Field {
-    pub(crate) name: String,
-    pub(crate) value: Value,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub(crate) struct Command {
-    pub(crate) command: String,
-    pub(crate) arguments: Vec<Field>,
-    pub(crate) reply: Option<String>,
-    pub(crate) destination: Option<Vec<Field>>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct Observed {
-    command: Option<String>,
-    arguments: Vec<Field>,
-    reply: Option<String>,
-    fields: Vec<Field>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct Expected {
-    pub(crate) action: Option<String>,
-    pub(crate) reply: Option<String>,
-    pub(crate) fields: Vec<Field>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct ModelPath {
-    #[serde(rename = "initial")]
-    _initial: Vec<Field>,
-    steps: Vec<ModelStep>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ModelStep {
-    #[serde(rename = "action")]
-    _action: String,
-    #[serde(rename = "arguments")]
-    _arguments: Vec<Field>,
-    #[serde(rename = "destination")]
-    _destination: Vec<Field>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub(crate) enum Outcome {
-    Matched {
-        steps: usize,
-        path: ModelPath,
-    },
-    Mismatch {
-        step: usize,
-        observed: Observed,
-        expected_examples: Vec<Expected>,
-    },
-    Unresolved {
-        step: usize,
-        reason: Stop,
-    },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Stop {
-    Budget,
-    MissingObservation,
-    Interrupted,
-}
 
 #[derive(Debug)]
 pub(crate) struct RecordingInvestigation {
@@ -129,67 +20,43 @@ pub(crate) struct RecordingInvestigation {
     pub(crate) mapping_revision: String,
     pub(crate) mapping_sha256: String,
     pub(crate) initial: Option<Vec<Field>>,
-    pub(crate) steps: Vec<Command>,
+    pub(crate) steps: Vec<RecordedCommand>,
     pub(crate) outcome: Outcome,
 }
 
 impl RecordingInvestigation {
     pub(crate) fn read(source: &str, recording: &str, report: &str) -> Result<Self, String> {
-        if recording.len() > RECORDING_LIMIT {
-            return Err("The normalized recording exceeds its byte limit.".into());
-        }
-        let normalized: Recording = serde_json::from_str(recording)
+        let normalized = decode_recording(recording.as_bytes())
             .map_err(|error| format!("Invalid normalized recording: {error}"))?;
-        let native: Report = serde_json::from_str(report)
+        let native = decode_recording_check(report.as_bytes())
             .map_err(|error| format!("Invalid recording check report: {error}"))?;
 
-        if normalized.schema != "model-workbench/recording/v1"
-            || native.schema != "model-workbench/recording-check/v1"
-        {
-            return Err("Expected a version 1 recording and check report.".into());
-        }
-        if native.identity.source_sha256 != sha256(source.as_bytes()) {
+        if native.source_sha256 != sha256(source.as_bytes()) {
             return Err("The recording check belongs to a different model source.".into());
         }
         if native.recording_sha256 != sha256(recording.as_bytes())
-            || native.identity != normalized.identity
+            || !same_identity(&native, &normalized)
         {
             return Err("The recording check does not match the selected recording.".into());
         }
-        if normalized.steps.len() > MAX_STEPS
-            || normalized.identity.implementation_revision.is_empty()
-            || normalized.identity.scenario.is_empty()
-            || normalized.identity.property.is_empty()
-            || normalized.identity.mapping_revision.is_empty()
-            || !valid_digest(&normalized.identity.mapping_sha256)
+        if normalized.scenario.is_empty()
+            || normalized.property.is_empty()
+            || normalized.mapping_revision.is_empty()
+            || !valid_digest(&normalized.mapping_sha256)
         {
-            return Err("The normalized recording has an invalid identity or step count.".into());
+            return Err("The normalized recording has an invalid identity.".into());
         }
-        if !matches!(
-            (decimal(&native.work), decimal(&native.work_limit)),
-            (Some(work), Some(limit)) if work <= limit
-        ) {
-            return Err("The recording check has invalid work counts.".into());
-        }
-        if !native.result.matches_recording(&normalized) {
+        if !matches_recording(&native.result, &normalized) {
             return Err("The check outcome is inconsistent with the recorded steps.".into());
         }
 
-        let Identity {
-            scenario,
-            property,
-            implementation_revision,
-            mapping_revision,
-            mapping_sha256,
-            ..
-        } = normalized.identity;
         Ok(Self {
             source: source.into(),
-            scenario,
-            property,
-            implementation_revision,
-            mapping_revision,
-            mapping_sha256,
+            scenario: normalized.scenario,
+            property: normalized.property,
+            implementation_revision: normalized.implementation_revision,
+            mapping_revision: normalized.mapping_revision,
+            mapping_sha256: normalized.mapping_sha256,
             initial: normalized.initial,
             steps: normalized.steps,
             outcome: native.result,
@@ -201,61 +68,67 @@ impl RecordingInvestigation {
     }
 }
 
-impl Outcome {
-    fn matches_recording(&self, recording: &Recording) -> bool {
-        let len = recording.steps.len();
-        let prefix_observed = |steps: usize| {
-            recording.initial.is_some()
-                && recording.steps.get(..steps).is_some_and(|prefix| {
-                    prefix
-                        .iter()
-                        .all(|step| step.reply.is_some() && step.destination.is_some())
-                })
-        };
-        match self {
-            Self::Matched { steps, path } => {
-                recording.identity.completion == Completion::Complete
-                    && *steps == len
-                    && path.steps.len() == len
-                    && prefix_observed(len)
-            }
-            Self::Mismatch {
-                step,
-                observed,
-                expected_examples,
-            } => {
-                expected_examples.len() <= MAX_EXPECTED_EXAMPLES
-                    && expected_examples.iter().all(|example| {
-                        example.action.is_some() == (*step > 0)
-                            && example.reply.is_some() == (*step > 0)
+fn same_identity(report: &RecordingCheck, recording: &ExternalRecording) -> bool {
+    report.source_sha256 == recording.source_sha256
+        && report.scenario == recording.scenario
+        && report.property == recording.property
+        && report.instance == recording.instance
+        && report.implementation_revision == recording.implementation_revision
+        && report.mapping_revision == recording.mapping_revision
+        && report.mapping_sha256 == recording.mapping_sha256
+        && report.completion == recording.completion
+}
+
+fn matches_recording(outcome: &Outcome, recording: &ExternalRecording) -> bool {
+    let len = recording.steps.len();
+    let prefix_observed = |steps: usize| {
+        recording.initial.is_some()
+            && recording.steps.get(..steps).is_some_and(|prefix| {
+                prefix
+                    .iter()
+                    .all(|step| step.reply.is_some() && step.destination.is_some())
+            })
+    };
+    match outcome {
+        Outcome::Matched { steps, path } => {
+            recording.completion == RecordingCompletion::Complete
+                && *steps == len
+                && path.steps.len() == len
+                && prefix_observed(len)
+        }
+        Outcome::Mismatch {
+            step,
+            observed,
+            expected_examples,
+        } => {
+            expected_examples.iter().all(|example| {
+                example.action.is_some() == (*step > 0) && example.reply.is_some() == (*step > 0)
+            }) && if let Some(index) = step.checked_sub(1) {
+                prefix_observed(index)
+                    && recording.steps.get(index).is_some_and(|entry| {
+                        observed.command.as_ref() == Some(&entry.command)
+                            && observed.arguments == entry.arguments
+                            && observed.reply.is_some()
+                            && observed.reply == entry.reply
+                            && Some(&observed.fields) == entry.destination.as_ref()
                     })
-                    && if let Some(index) = step.checked_sub(1) {
-                        prefix_observed(index)
-                            && recording.steps.get(index).is_some_and(|entry| {
-                                observed.command.as_ref() == Some(&entry.command)
-                                    && observed.arguments == entry.arguments
-                                    && observed.reply.is_some()
-                                    && observed.reply == entry.reply
-                                    && Some(&observed.fields) == entry.destination.as_ref()
-                            })
-                    } else {
-                        observed.command.is_none()
-                            && observed.arguments.is_empty()
-                            && observed.reply.is_none()
-                            && Some(&observed.fields) == recording.initial.as_ref()
-                    }
+            } else {
+                observed.command.is_none()
+                    && observed.arguments.is_empty()
+                    && observed.reply.is_none()
+                    && Some(&observed.fields) == recording.initial.as_ref()
             }
-            Self::Unresolved {
-                step,
-                reason: Stop::Interrupted,
-            } => {
-                recording.identity.completion == Completion::Interrupted
-                    && *step == len + 1
-                    && prefix_observed(len)
-            }
-            Self::Unresolved { step, .. } => {
-                *step <= len && step.checked_sub(1).is_none_or(prefix_observed)
-            }
+        }
+        Outcome::Unresolved {
+            step,
+            reason: Stop::Interrupted,
+        } => {
+            recording.completion == RecordingCompletion::Interrupted
+                && *step == len + 1
+                && prefix_observed(len)
+        }
+        Outcome::Unresolved { step, .. } => {
+            *step <= len && step.checked_sub(1).is_none_or(prefix_observed)
         }
     }
 }
@@ -267,16 +140,10 @@ fn valid_digest(hex: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-fn decimal(text: &str) -> Option<u64> {
-    text.parse::<u64>()
-        .ok()
-        .filter(|value| value.to_string() == text)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     fn pair(source: &str, completion: &str, outcome: Value) -> (String, Value) {
         let mut identity = json!({

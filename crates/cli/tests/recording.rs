@@ -130,6 +130,8 @@ fn report(out: Output, code: i32) -> Value {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    model_workbench::decode_recording_check(&out.stdout)
+        .expect("generated evidence must load in the shared reader");
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     let generator: SchemaGenerator = SchemaSettings::draft2020_12().into_generator();
     let schema = serde_json::to_value(generator.into_root_schema_for::<RecordingCheck>()).unwrap();

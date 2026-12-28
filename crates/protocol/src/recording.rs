@@ -1,7 +1,16 @@
 //! Typed, versioned recording contracts used by the library and CLI.
+mod decode;
+
+pub use decode::{DecodeError, decode_mapping, decode_recording, decode_recording_check};
 use serde::{Deserialize, Serialize};
 
 use crate::{Binding, Instance, Value, Witness, WorkUnits};
+
+pub const RECORDING_BYTE_LIMIT: usize = 256 * 1024;
+pub const OBSERVATION_MAPPING_BYTE_LIMIT: usize = 64 * 1024;
+pub const RECORDING_CHECK_BYTE_LIMIT: usize = 16 * 1024 * 1024;
+pub const RECORDING_STEP_LIMIT: usize = 256;
+pub const EXPECTED_OBSERVATION_LIMIT: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
@@ -17,7 +26,7 @@ pub enum RecordingSchema {
     V1,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub enum RecordingReportSchema {
     #[serde(rename = "model-workbench/recording-check/v1")]
@@ -125,7 +134,7 @@ pub struct RecordedCommand {
     pub destination: Option<Vec<Binding>>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct RecordingCheck {
     pub schema: RecordingReportSchema,
@@ -143,7 +152,7 @@ pub struct RecordingCheck {
     pub result: RecordingOutcome,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum RecordingOutcome {
@@ -162,7 +171,7 @@ pub enum RecordingOutcome {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RecordingStop {
@@ -171,7 +180,7 @@ pub enum RecordingStop {
     Interrupted,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct ComparedObservation {
     pub command: Option<String>,
@@ -180,7 +189,7 @@ pub struct ComparedObservation {
     pub fields: Vec<Binding>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct ObservationCandidate {
     pub action: Option<String>,

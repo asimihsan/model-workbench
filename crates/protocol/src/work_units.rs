@@ -1,12 +1,23 @@
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 /// Counts travel as decimal strings so JavaScript readers retain all 64 bits.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct WorkUnits(pub u64);
 
 impl Serialize for WorkUnits {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for WorkUnits {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse::<u64>()
+            .ok()
+            .filter(|value| value.to_string() == text)
+            .map(Self)
+            .ok_or_else(|| de::Error::custom("expected a canonical unsigned 64-bit work count"))
     }
 }
 

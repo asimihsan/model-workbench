@@ -34,7 +34,7 @@ def validate(metadata: Metadata) -> None:
         cli: {facade},
         wasm: {facade},
         lab: {facade},
-        web: set(),
+        web: {protocol},
     }
     packages = {package["name"]: package for package in metadata["packages"]}
     if packages.keys() != edges.keys():

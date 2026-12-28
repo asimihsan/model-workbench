@@ -3,11 +3,14 @@
 use std::sync::Arc;
 
 use leptos::prelude::*;
+use model_workbench_protocol::recording::{
+    RECORDING_BYTE_LIMIT as RECORDING_LIMIT, RECORDING_CHECK_BYTE_LIMIT as REPORT_LIMIT,
+};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 use crate::{
-    recording_report::{Field, Outcome, RECORDING_LIMIT, RecordingInvestigation, Stop},
-    state::{ARTIFACT_LIMIT, AppState, format_value},
+    recording_report::{Field, Outcome, RecordingInvestigation, Stop},
+    state::AppState,
 };
 
 #[derive(Clone, Default)]
@@ -103,7 +106,7 @@ pub(crate) fn RecordingPanel(state: RwSignal<AppState>) -> impl IntoView {
                         on:change=move |ev| {
                             let input=event_target::<web_sys::HtmlInputElement>(&ev);
                             if let Some(file) = input.files().and_then(|files| files.get(0)) {
-                                load(file, ARTIFACT_LIMIT, report);
+                                load(file, REPORT_LIMIT, report);
                             }
                             input.set_value("");
                         } />
@@ -132,7 +135,7 @@ fn display_fields(fields: &[Field]) -> impl IntoView + use<> {
         .iter()
         .map(|field| {
             let name = field.name.clone();
-            let value = format_value(&field.value);
+            let value = field.value.to_string();
             view! { <dt>{name}</dt><dd>{value}</dd> }
         })
         .collect_view();

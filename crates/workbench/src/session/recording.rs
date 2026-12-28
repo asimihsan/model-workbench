@@ -2,8 +2,6 @@
 mod mapping;
 
 use model_workbench_core as core;
-use serde::de::DeserializeOwned;
-use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
 
 use super::{FrontierCall, FrontierStatus, SessionError, SessionInstance, SessionModel};
@@ -14,12 +12,7 @@ use mapping::{
 };
 pub use model_workbench_protocol::recording::*;
 
-pub const RECORDING_BYTE_LIMIT: usize = 256 * 1024;
-pub const OBSERVATION_MAPPING_BYTE_LIMIT: usize = 64 * 1024;
-
 const FRONTIER_WIDTH: usize = 256;
-const MAX_STEPS: usize = 256;
-const EXPECTED_EXAMPLES: usize = 8;
 
 /// Verify one normalized recording under a shared work allowance.
 /// The scenario is selected explicitly by the caller. The recording selects
@@ -31,13 +24,8 @@ pub fn check_recording(
     recording_bytes: &[u8],
     work_limit: u64,
 ) -> Result<RecordingCheck, Diagnostic> {
-    let mapping_doc = read(mapping_bytes, OBSERVATION_MAPPING_BYTE_LIMIT)?;
-    let recording_doc = read(recording_bytes, RECORDING_BYTE_LIMIT)?;
-    if !mapping_shape(&mapping_doc) || !recording_shape(&recording_doc) {
-        return Err(input("invalid recording or mapping object shape"));
-    }
-    let mapping: ObservationMapping = typed(mapping_doc)?;
-    let recording: ExternalRecording = typed(recording_doc)?;
+    let mapping = decode_mapping(mapping_bytes).map_err(|error| input(error.to_string()))?;
+    let recording = decode_recording(recording_bytes).map_err(|error| input(error.to_string()))?;
     let mapping_sha256 = digest(mapping_bytes);
     if mapping_sha256 != recording.mapping_sha256 || recording.mapping_revision != mapping.revision
     {
@@ -45,9 +33,6 @@ pub fn check_recording(
     }
     if recording.source_sha256 != document.source_sha256() || recording.scenario != scenario {
         return Err(input("recording source or scenario differs"));
-    }
-    if recording.implementation_revision.is_empty() || recording.steps.len() > MAX_STEPS {
-        return Err(input("recording revision or step inventory is invalid"));
     }
     let model = SessionModel::prepare(document, scenario, &recording.property)?;
     let (result, work) = assess(&model, &mapping, &recording, work_limit)?;
@@ -247,7 +232,7 @@ fn remember(
     examples: &mut Vec<ObservationCandidate>,
     candidate: impl FnOnce() -> ObservationCandidate,
 ) {
-    if examples.len() < EXPECTED_EXAMPLES {
+    if examples.len() < EXPECTED_OBSERVATION_LIMIT {
         let candidate = candidate();
         if !examples.contains(&candidate) {
             examples.push(candidate);
@@ -296,51 +281,4 @@ fn evaluation_error(error: core::Diagnostic, meter: &core::Meter) -> Diagnostic 
 
 fn digest(bytes: &[u8]) -> String {
     crate::lower_hex(&Sha256::digest(bytes))
-}
-
-fn read(bytes: &[u8], limit: usize) -> Result<Json, Diagnostic> {
-    if bytes.len() > limit {
-        return Err(input("recording or mapping exceeds its byte limit"));
-    }
-    Ok(serde_json::from_slice::<crate::strict_json::Strict>(bytes)
-        .map_err(|error| input(format!("invalid recording JSON: {error}")))?
-        .0)
-}
-
-fn typed<T: DeserializeOwned>(doc: Json) -> Result<T, Diagnostic> {
-    serde_json::from_value(doc).map_err(|error| input(format!("invalid recording data: {error}")))
-}
-
-fn objects(value: &Json, mut valid: impl FnMut(&Json) -> bool) -> bool {
-    value
-        .as_array()
-        .is_some_and(|array| array.iter().all(|doc| doc.is_object() && valid(doc)))
-}
-
-fn recording_shape(doc: &Json) -> bool {
-    use crate::strict_json::binding_shapes;
-    let optional = |field: &Json| field.is_null() || binding_shapes(field);
-    doc.is_object()
-        && doc["instance"].is_object()
-        && binding_shapes(&doc["instance"]["bindings"])
-        && optional(&doc["initial"])
-        && objects(&doc["steps"], |step| {
-            binding_shapes(&step["arguments"]) && optional(&step["destination"])
-        })
-}
-
-fn mapping_shape(doc: &Json) -> bool {
-    doc.is_object()
-        && objects(&doc["fields"], |_| true)
-        && objects(&doc["commands"], |command| {
-            objects(&command["alternatives"], |alternative| {
-                crate::strict_json::binding_shapes(&alternative["when"])
-                    && objects(&alternative["arguments"], |_| true)
-                    && alternative["reply"].is_object()
-                    && (alternative["reply"]["kind"] != "destination"
-                        || objects(&alternative["reply"]["cases"], |case| {
-                            crate::strict_json::value_shapes(&case["value"])
-                        }))
-            })
-        })
 }

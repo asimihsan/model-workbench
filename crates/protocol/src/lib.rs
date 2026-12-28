@@ -2,6 +2,8 @@
 //! an evidence claim. The model checker establishes whether the claim holds.
 
 pub mod recording;
+#[doc(hidden)]
+pub mod strict_json;
 mod values;
 mod work_units;
 
