@@ -20,6 +20,10 @@ pub(crate) use exhaustive::run_exhaustive_controls;
 mod generated;
 pub(crate) use generated::run_generated_controls;
 
+#[path = "frontier/minimize.rs"]
+mod minimize;
+pub(crate) use minimize::run_minimization_control;
+
 const ALPHABET: [Command; 8] = [
     Command::Submit(Request::First),
     Command::Submit(Request::Second),

@@ -158,6 +158,17 @@ fn verify_generated_case(
     }
 }
 
+pub(super) fn seeded_duplicate(
+    instance: &SessionInstance<'_>,
+) -> Result<(Vec<Command>, Recording), Box<dyn Error>> {
+    let generated = generate(instance, Variant::Volatile, 0, 16, crate::LIMIT)?;
+    verify_generated_case(instance, &generated)?;
+    if generated.stop != Stop::Mismatch {
+        return Err("seed zero did not reproduce the volatile-marker failure".into());
+    }
+    Ok((generated.commands, generated.recording))
+}
+
 /// Exercise reproducible legal schedules against fresh receivers and recheck
 /// the resulting observations with the independent deterministic adapter.
 pub(crate) fn run_generated_controls() -> Result<Vec<GeneratedCase>, Box<dyn Error>> {

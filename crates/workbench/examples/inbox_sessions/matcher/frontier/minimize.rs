@@ -1,0 +1,265 @@
+//! Reduce a reproducible caller schedule while preserving the selected defect.
+use std::error::Error;
+
+use model_workbench::{FrontierStatus, SessionInstance, SessionModel, prepare};
+use serde::Serialize;
+
+use super::super::{Assessment, Field, Policy, Projection, Recording, execute, recheck};
+use super::{candidate_calls, generated::seeded_duplicate, is_cutoff, start_frontier};
+use crate::receiver::{Command, Phase, Receiver, Request, Variant};
+
+const ATTEMPT_LIMIT: usize = 256;
+const PROJECTION: Projection = Projection::EffectsAndReplies;
+const RECEIVER: Variant = Variant::Volatile;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Stop {
+    NoFurtherDeletion,
+    AttemptLimit,
+    WorkLimit,
+    NotReproducible,
+}
+
+#[derive(Serialize)]
+struct Trace {
+    commands: Vec<Command>,
+    recording: Recording,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Minimization {
+    target: Request,
+    stop: Stop,
+    attempt_limit: usize,
+    attempts: usize,
+    work_limit_per_pass: u64,
+    original: Trace,
+    reduced: Option<Trace>,
+}
+
+enum Trial {
+    Rejected,
+    SameFailure(Recording),
+    Unresolved(Stop),
+}
+
+fn matches_failure(assessment: &Assessment, len: usize, target: Request) -> bool {
+    matches!(
+        assessment,
+        Assessment::Mismatch {
+            step,
+            command: Some(Command::Deliver(request)),
+            field: Field::Applications,
+            observed,
+            ..
+        } if *step == len && *request == target && observed.phase == Phase::Restarted
+            && observed.applications[target.index()] == 2
+    )
+}
+
+fn trial(
+    instance: &SessionInstance<'_>,
+    commands: &[Command],
+    target: Request,
+    limit: u64,
+) -> Result<Trial, Box<dyn Error>> {
+    let initial = Receiver::new(RECEIVER).observe();
+    let mut frontier = match start_frontier(instance, PROJECTION, initial, limit) {
+        Ok(frontier) => frontier,
+        Err(failure) if is_cutoff(&failure.error) => {
+            return Ok(Trial::Unresolved(Stop::WorkLimit));
+        }
+        Err(failure) => return Err(failure.error.into()),
+    };
+    for command in commands {
+        let calls = candidate_calls(*command)
+            .into_iter()
+            .map(|(call, _)| call)
+            .collect::<Vec<_>>();
+        match frontier.command_enabled(&calls) {
+            Ok(true) => {}
+            Ok(false) => return Ok(Trial::Rejected),
+            Err(error) if is_cutoff(&error) => return Ok(Trial::Unresolved(Stop::WorkLimit)),
+            Err(error) => return Err(error.into()),
+        }
+        match frontier.advance(&calls, |_, _, _, _| Ok(Some(())))? {
+            FrontierStatus::Compatible { .. } => {}
+            FrontierStatus::Unresolved { .. } => return Ok(Trial::Unresolved(Stop::WorkLimit)),
+            FrontierStatus::Mismatch { .. } => return Ok(Trial::Rejected),
+        }
+    }
+    let (recording, assessment) = execute(instance, PROJECTION, RECEIVER, commands, limit)?;
+    if matches!(assessment, Assessment::Unresolved { .. }) {
+        return Ok(Trial::Unresolved(Stop::WorkLimit));
+    }
+    if !matches_failure(&assessment, commands.len(), target) {
+        return Ok(Trial::Rejected);
+    }
+    let (repeat, repeated_assessment) = execute(instance, PROJECTION, RECEIVER, commands, limit)?;
+    if repeat != recording || repeated_assessment != assessment {
+        return Ok(Trial::Unresolved(Stop::NotReproducible));
+    }
+    let offline = recheck(instance, PROJECTION, &recording, commands, limit)?;
+    if matches!(offline, Assessment::Unresolved { .. }) {
+        return Ok(Trial::Unresolved(Stop::WorkLimit));
+    }
+    if offline != assessment {
+        return Ok(Trial::Unresolved(Stop::NotReproducible));
+    }
+    Ok(Trial::SameFailure(recording))
+}
+
+fn minimize(
+    instance: &SessionInstance<'_>,
+    original: Trace,
+    target: Request,
+    attempt_limit: usize,
+    work_limit: u64,
+) -> Result<Minimization, Box<dyn Error>> {
+    let mut report = Minimization {
+        target,
+        stop: Stop::NoFurtherDeletion,
+        attempt_limit,
+        attempts: 0,
+        work_limit_per_pass: work_limit,
+        original,
+        reduced: None,
+    };
+    match trial(instance, &report.original.commands, target, work_limit)? {
+        Trial::SameFailure(recording) if recording == report.original.recording => {}
+        Trial::Unresolved(reason) => {
+            report.stop = reason;
+            return Ok(report);
+        }
+        _ => {
+            report.stop = Stop::NotReproducible;
+            return Ok(report);
+        }
+    }
+
+    let mut current = report.original.commands.clone();
+    'reduce: loop {
+        for width in (1..=current.len()).rev() {
+            for start in 0..=current.len() - width {
+                if report.attempts == attempt_limit {
+                    report.stop = Stop::AttemptLimit;
+                    return Ok(report);
+                }
+                report.attempts += 1;
+                let mut candidate = current.clone();
+                drop(candidate.drain(start..start + width));
+                match trial(instance, &candidate, target, work_limit)? {
+                    Trial::Rejected => {}
+                    Trial::SameFailure(recording) => {
+                        current = candidate;
+                        report.reduced = Some(Trace {
+                            commands: current.clone(),
+                            recording,
+                        });
+                        continue 'reduce;
+                    }
+                    Trial::Unresolved(reason) => {
+                        report.stop = reason;
+                        return Ok(report);
+                    }
+                }
+            }
+        }
+        return Ok(report);
+    }
+}
+
+pub(crate) fn run_minimization_control() -> Result<Minimization, Box<dyn Error>> {
+    let document = prepare(crate::SOURCE)?;
+    let model = SessionModel::prepare(&document, Policy::Safe.scenario(), crate::PROPERTY)?;
+    let bound = model.bind(None, crate::LIMIT)?;
+    let (commands, recording) = seeded_duplicate(&bound)?;
+    let original = Trace {
+        commands,
+        recording,
+    };
+    let result = minimize(
+        &bound,
+        original,
+        Request::Second,
+        ATTEMPT_LIMIT,
+        crate::LIMIT,
+    )?;
+    let expected = [
+        Command::Submit(Request::Second),
+        Command::Deliver(Request::Second),
+        Command::Crash,
+        Command::Recover,
+        Command::Deliver(Request::Second),
+    ];
+    if result.stop != Stop::NoFurtherDeletion
+        || !result
+            .reduced
+            .as_ref()
+            .is_some_and(|trace| trace.commands == expected)
+    {
+        return Err("the minimization control did not preserve the expected defect".into());
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seed_zero_reduces_to_a_legal_duplicate_after_restart() {
+        let result = run_minimization_control().unwrap();
+        assert_eq!(result.original.commands.len(), 9);
+        assert_eq!(result.stop, Stop::NoFurtherDeletion);
+        let reduced = result.reduced.unwrap();
+        assert_eq!(reduced.recording.steps.len(), 5);
+        assert_eq!(reduced.recording.steps[4].observed.applications, [0, 2]);
+    }
+
+    #[test]
+    fn inadmissible_trials_and_incomplete_minimization_preserve_the_original() {
+        let document = prepare(crate::SOURCE).unwrap();
+        let model = SessionModel::prepare(&document, "Safe", crate::PROPERTY).unwrap();
+        let bound = model.bind(None, crate::LIMIT).unwrap();
+        assert!(matches!(
+            trial(&bound, &[Command::Recover], Request::Second, crate::LIMIT).unwrap(),
+            Trial::Rejected
+        ));
+        let original = || {
+            let (commands, recording) = seeded_duplicate(&bound).unwrap();
+            Trace {
+                commands,
+                recording,
+            }
+        };
+        for (attempts, work, request, expected) in [
+            (0, crate::LIMIT, Request::Second, Stop::AttemptLimit),
+            (ATTEMPT_LIMIT, 0, Request::Second, Stop::WorkLimit),
+            (
+                ATTEMPT_LIMIT,
+                crate::LIMIT,
+                Request::First,
+                Stop::NotReproducible,
+            ),
+        ] {
+            let result = minimize(&bound, original(), request, attempts, work).unwrap();
+            assert_eq!(result.stop, expected);
+            assert_eq!(result.original.commands.len(), 9);
+            assert!(result.reduced.is_none());
+        }
+        let mut altered = original();
+        altered.recording.steps.pop().unwrap();
+        let result = minimize(
+            &bound,
+            altered,
+            Request::Second,
+            ATTEMPT_LIMIT,
+            crate::LIMIT,
+        )
+        .unwrap();
+        assert_eq!(result.stop, Stop::NotReproducible);
+        assert!(result.reduced.is_none());
+    }
+}
