@@ -46,15 +46,6 @@ struct Walk {
     recording: Recording,
 }
 
-fn random_word(state: &mut u64) -> u64 {
-    // SplitMix64 with explicit wrapping and a fixed command order.
-    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    let mut word = *state;
-    word = (word ^ (word >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    word = (word ^ (word >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    word ^ (word >> 31)
-}
-
 fn generate(
     instance: &SessionInstance<'_>,
     variant: Variant,
@@ -64,7 +55,7 @@ fn generate(
 ) -> Result<GeneratedCase, Box<dyn Error>> {
     let mut rng = seed;
     let walk = walk(instance, variant, max_commands, work_limit, |_, menu| {
-        (random_word(&mut rng) % menu.len() as u64) as usize
+        crate::choices::position(&mut rng, menu.len())
     })?;
     Ok(GeneratedCase {
         generator: "inbox-command-walk/v1",

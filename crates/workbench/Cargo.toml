@@ -37,6 +37,7 @@ test = true
 [[example]]
 name = "replay_identity_frontier"
 required-features = ["model-session-study"]
+test = true
 
 [[example]]
 name = "process_conformance"

@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use super::super::{Assessment, Field, Policy, Projection, Recording, execute, recheck};
 use super::{candidate_calls, generated::seeded_duplicate, is_cutoff, start_frontier};
+use crate::deletions;
 use crate::receiver::{Command, Phase, Receiver, Request, Variant};
 
 const ATTEMPT_LIMIT: usize = 256;
@@ -36,13 +37,13 @@ pub(crate) struct Minimization {
     work_limit_per_pass: u64,
     original: Trace,
     reduced: Option<Trace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repaired_original: Option<Trace>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repaired_reduced: Option<Trace>,
 }
 
-enum Trial {
-    Rejected,
-    SameFailure(Recording),
-    Unresolved(Stop),
-}
+type Trial = deletions::Trial<Recording, Stop>;
 
 fn matches_failure(assessment: &Assessment, len: usize, target: Request) -> bool {
     matches!(
@@ -125,6 +126,8 @@ fn minimize(
         work_limit_per_pass: work_limit,
         original,
         reduced: None,
+        repaired_original: None,
+        repaired_reduced: None,
     };
     match trial(instance, &report.original.commands, target, work_limit)? {
         Trial::SameFailure(recording) if recording == report.original.recording => {}
@@ -138,36 +141,44 @@ fn minimize(
         }
     }
 
-    let mut current = report.original.commands.clone();
-    'reduce: loop {
-        for width in (1..=current.len()).rev() {
-            for start in 0..=current.len() - width {
-                if report.attempts == attempt_limit {
-                    report.stop = Stop::AttemptLimit;
-                    return Ok(report);
-                }
-                report.attempts += 1;
-                let mut candidate = current.clone();
-                drop(candidate.drain(start..start + width));
-                match trial(instance, &candidate, target, work_limit)? {
-                    Trial::Rejected => {}
-                    Trial::SameFailure(recording) => {
-                        current = candidate;
-                        report.reduced = Some(Trace {
-                            commands: current.clone(),
-                            recording,
-                        });
-                        continue 'reduce;
-                    }
-                    Trial::Unresolved(reason) => {
-                        report.stop = reason;
-                        return Ok(report);
-                    }
-                }
-            }
-        }
-        return Ok(report);
+    let result = deletions::reduce(&report.original.commands, attempt_limit, |candidate| {
+        trial(instance, candidate, target, work_limit)
+    })?;
+    report.stop = match result.stop {
+        deletions::Stop::NoFurtherDeletion => Stop::NoFurtherDeletion,
+        deletions::Stop::AttemptLimit => Stop::AttemptLimit,
+        deletions::Stop::Unresolved(reason) => reason,
+    };
+    report.attempts = result.attempts;
+    report.reduced = result.reduced.map(|(commands, recording)| Trace {
+        commands,
+        recording,
+    });
+    Ok(report)
+}
+
+fn verify_repair(
+    instance: &SessionInstance<'_>,
+    commands: &[Command],
+) -> Result<Trace, Box<dyn Error>> {
+    let (recording, assessed) = execute(
+        instance,
+        PROJECTION,
+        Variant::Atomic,
+        commands,
+        crate::LIMIT,
+    )?;
+    if assessed != Assessment::Matched
+        || recheck(instance, PROJECTION, &recording, commands, crate::LIMIT)? != Assessment::Matched
+    {
+        return Err(
+            "the atomic receiver did not match the same schedule online and offline".into(),
+        );
     }
+    Ok(Trace {
+        commands: commands.to_vec(),
+        recording,
+    })
 }
 
 pub(crate) fn run_minimization_control() -> Result<Minimization, Box<dyn Error>> {
@@ -179,7 +190,7 @@ pub(crate) fn run_minimization_control() -> Result<Minimization, Box<dyn Error>>
         commands,
         recording,
     };
-    let result = minimize(
+    let mut result = minimize(
         &bound,
         original,
         Request::Second,
@@ -193,14 +204,15 @@ pub(crate) fn run_minimization_control() -> Result<Minimization, Box<dyn Error>>
         Command::Recover,
         Command::Deliver(Request::Second),
     ];
-    if result.stop != Stop::NoFurtherDeletion
-        || !result
-            .reduced
-            .as_ref()
-            .is_some_and(|trace| trace.commands == expected)
-    {
+    let reduced = result
+        .reduced
+        .as_ref()
+        .ok_or("missing reduced inbox recording")?;
+    if result.stop != Stop::NoFurtherDeletion || reduced.commands != expected {
         return Err("the minimization control did not preserve the expected defect".into());
     }
+    result.repaired_original = Some(verify_repair(&bound, &result.original.commands)?);
+    result.repaired_reduced = Some(verify_repair(&bound, &reduced.commands)?);
     Ok(result)
 }
 

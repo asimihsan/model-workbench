@@ -121,3 +121,19 @@ Unbound model because its cursor has already advanced to the second event.
 An interrupted recording never supplies that next observation. These
 controls change the compared evidence. The original SQLite capture stays
 available to audit the mapping.
+
+## Reduce a generated failure
+
+The recovery task also writes `replay-identity-campaign.json`. The Rust
+campaign chooses commands from the enabled model actions using a fixed
+seed. It can add read-only observations between commands. Every
+candidate schedule is checked against the model before a fresh SQLite
+receiver executes it.
+
+The faulty receiver accepts a late acknowledgment from the original
+generation and advances the cursor from empty to the second event.
+The reducer removes contiguous sections only when a fresh receiver
+repeats that same failure. The saved evidence includes the generated
+schedule, the reduced schedule, and both runs against the repaired
+receiver. Its generation check rejects the acknowledgment and leaves
+the cursor empty.

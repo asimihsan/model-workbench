@@ -1,0 +1,407 @@
+//! Generate caller schedules and minimize a reproducible stale acknowledgment.
+use std::error::Error;
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+use model_workbench::{
+    CompatiblePath, DiagnosticKind, FrontierCall, FrontierStatus, SessionError, SessionInstance,
+    SessionModel, State, Value, prepare, state_field,
+};
+use serde::Serialize;
+use serde_json::Value as Json;
+
+use crate::{LIMIT, SOURCE, choices, deletions};
+
+const MAX_STEPS: usize = 16;
+const SEED_LIMIT: u64 = 64;
+const ATTEMPT_LIMIT: usize = 256;
+const STALE: &str = "receiveOriginalAck";
+const READ: &str = "@stutter";
+const MENU: &[&str] = &[
+    "sendOriginalSecond",
+    "requestReset",
+    "acceptReset",
+    "crash",
+    "restart",
+    "reconnect",
+    "replayFirst",
+    STALE,
+    "confirmFirst",
+    "replaySecond",
+    "confirmSecond",
+    READ,
+];
+
+#[derive(Serialize)]
+struct Schedule<'a> {
+    initial: &'a State,
+    steps: Vec<Checkpoint<'a>>,
+}
+
+#[derive(Serialize)]
+struct Checkpoint<'a> {
+    action: &'a str,
+    state: &'a State,
+}
+
+#[derive(Serialize)]
+struct TrialReceipt {
+    schedule: Json,
+    model_source_sha256: String,
+    scenario: String,
+    property: String,
+    instance: model_workbench::Instance,
+    faulty: Json,
+}
+
+fn call(command: &str) -> FrontierCall {
+    if command == READ {
+        FrontierCall::Stutter
+    } else {
+        FrontierCall::named(command, [])
+    }
+}
+
+fn atom(state: &State, field: &str, name: &str) -> bool {
+    matches!(state_field(state, field), Some(Value::Atom(atom)) if atom.name == name)
+}
+
+fn target(path: &CompatiblePath) -> bool {
+    path.steps.last().is_some_and(|step| {
+        step.action == STALE
+            && atom(&step.destination, "cursor", "Empty")
+            && atom(&step.destination, "lastAck", "Rejected")
+            && state_field(&step.destination, "recovered") == Some(&Value::Bool(true))
+            && state_field(&step.destination, "earlyStale") == Some(&Value::Bool(true))
+    })
+}
+
+fn generate(instance: &SessionInstance<'_>, seed: u64) -> Result<Vec<&'static str>, SessionError> {
+    let mut random = seed;
+    let mut commands = Vec::new();
+    let mut frontier = instance
+        .observation_frontier(LIMIT, 8, |_| Ok(Some(())))
+        .map_err(|failure| failure.error)?;
+    for _ in 0..MAX_STEPS {
+        let mut enabled = Vec::new();
+        for command in MENU {
+            if frontier.command_enabled(&[call(command)])? {
+                enabled.push(*command);
+            }
+        }
+        if enabled.is_empty() {
+            break;
+        }
+        let selected = enabled[choices::position(&mut random, enabled.len())];
+        commands.push(selected);
+        let status = frontier.advance(&[call(selected)], |_, _, _, _| Ok(Some(())))?;
+        match status {
+            FrontierStatus::Compatible { .. } => {}
+            FrontierStatus::Mismatch { .. } => {
+                return Err(SessionError::Diagnostic(model_workbench::Diagnostic {
+                    kind: DiagnosticKind::InvalidReplay,
+                    message: "An enabled Replay Identity command had no compatible transition"
+                        .into(),
+                    span: None,
+                }));
+            }
+            FrontierStatus::Unresolved { .. } => return Err(work_limit()),
+        }
+        if frontier.example_path().as_ref().is_some_and(target) {
+            return Ok(commands);
+        }
+    }
+    Ok(Vec::new())
+}
+
+fn work_limit() -> SessionError {
+    SessionError::Diagnostic(model_workbench::Diagnostic {
+        kind: DiagnosticKind::Cutoff,
+        message: "Replay Identity campaign exhausted its work allowance".into(),
+        span: None,
+    })
+}
+
+fn rebuild(
+    instance: &SessionInstance<'_>,
+    commands: &[&str],
+) -> Result<Option<CompatiblePath>, SessionError> {
+    let mut frontier = instance
+        .observation_frontier(LIMIT, 8, |_| Ok(Some(())))
+        .map_err(|failure| failure.error)?;
+    for command in commands {
+        let calls = [call(command)];
+        if !frontier.command_enabled(&calls)? {
+            return Ok(None);
+        }
+        match frontier.advance(&calls, |_, _, _, _| Ok(Some(())))? {
+            FrontierStatus::Compatible { .. } => {}
+            FrontierStatus::Mismatch { .. } => return Ok(None),
+            FrontierStatus::Unresolved { .. } => return Err(work_limit()),
+        }
+    }
+    let path = frontier.example_path().filter(target);
+    if let Some(path) = &path {
+        instance.verify_compatible_path(path, LIMIT)?;
+    }
+    Ok(path)
+}
+
+fn schedule(path: &CompatiblePath) -> Result<Json, serde_json::Error> {
+    serde_json::to_value(Schedule {
+        initial: &path.initial,
+        steps: path
+            .steps
+            .iter()
+            .map(|step| Checkpoint {
+                action: &step.action,
+                state: &step.destination,
+            })
+            .collect(),
+    })
+}
+
+fn capture(schedule: &Json, variant: &str) -> Result<Json, Box<dyn Error>> {
+    let input = serde_json::to_vec(schedule)?;
+    let driver = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/replay-identity/conformance/campaign.py",
+    );
+    let mut process = Command::new("python")
+        .args(["-B", driver, variant])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let sent = process
+        .stdin
+        .take()
+        .ok_or("missing campaign input pipe")?
+        .write_all(&input);
+    if let Err(error) = sent {
+        let _ = process.kill();
+        let _ = process.wait();
+        return Err(error.into());
+    }
+    let output = process.wait_with_output()?;
+    if !output.status.success() {
+        return Err(format!("Replay Identity receiver exited with {}", output.status).into());
+    }
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+fn expected_state(bindings: &Json) -> Option<Json> {
+    let mut fields = serde_json::Map::new();
+    for binding in bindings.as_array()? {
+        let name = binding["name"].as_str()?;
+        let data = &binding["value"];
+        let value = match data["kind"].as_str()? {
+            "bool" => Json::Bool(data["value"].as_bool()?),
+            "atom" => Json::String(data["value"]["name"].as_str()?.to_owned()),
+            _ => return None,
+        };
+        if fields.insert(name.to_owned(), value).is_some() {
+            return None;
+        }
+    }
+    Some(Json::Object(fields))
+}
+
+fn matches_capture(recording: &Json, schedule: &Json, faulty: bool) -> bool {
+    let (Some(rows), Some(steps)) = (
+        recording["history"].as_array(),
+        schedule["steps"].as_array(),
+    ) else {
+        return false;
+    };
+    let (variant, disposition) = if faulty {
+        ("unbound", "accepted")
+    } else {
+        ("bound", "rejected")
+    };
+    if recording["variant"] != variant
+        || recording["matched"].as_bool() != Some(!faulty)
+        || rows.len() != steps.len() + 1
+        || steps.is_empty()
+    {
+        return false;
+    }
+    for (index, row) in rows.iter().enumerate() {
+        let step = index.checked_sub(1).and_then(|step| steps.get(step));
+        let bindings = step.map_or(&schedule["initial"], |step| &step["state"]);
+        let action = step.map_or(&Json::Null, |step| &step["action"]);
+        let Some(mut observed) = expected_state(bindings) else {
+            return false;
+        };
+        if row["position"].as_u64() != Some(index as u64)
+            || row.get("action") != Some(action)
+            || row["expected"] != observed
+        {
+            return false;
+        }
+        if index == steps.len() {
+            let ack = &row["acknowledgment"];
+            if action != STALE
+                || observed["cursor"] != "Empty"
+                || observed["lastAck"] != "Rejected"
+                || ack["generation"] != "Original"
+                || ack["position"] != "Second"
+                || ack["disposition"] != disposition
+            {
+                return false;
+            }
+            if faulty {
+                observed["cursor"] = Json::from("Second");
+                observed["lastAck"] = Json::from("AcceptedStale");
+            }
+        }
+        if row["observed"] != observed {
+            return false;
+        }
+    }
+    true
+}
+
+fn without_pids(mut recording: Json) -> Json {
+    if let Some(rows) = recording["history"].as_array_mut() {
+        for row in rows {
+            if let Some(row) = row.as_object_mut() {
+                row.remove("pid");
+            }
+        }
+    }
+    recording
+}
+
+fn trial(
+    instance: &SessionInstance<'_>,
+    commands: &[&str],
+) -> Result<deletions::Trial<TrialReceipt, &'static str>, Box<dyn Error>> {
+    use deletions::Trial;
+    let path = match rebuild(instance, commands) {
+        Ok(Some(path)) => path,
+        Ok(None) => return Ok(Trial::Rejected),
+        Err(SessionError::Diagnostic(error)) if error.kind == DiagnosticKind::Cutoff => {
+            return Ok(Trial::Unresolved("work_limit"));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let schedule = schedule(&path)?;
+    let faulty = capture(&schedule, "unbound")?;
+    if !matches_capture(&faulty, &schedule, true) {
+        return Err(
+            "faulty receiver evidence differs from the stale acknowledgment schedule".into(),
+        );
+    }
+    let repeated = capture(&schedule, "unbound")?;
+    if without_pids(repeated) != without_pids(faulty.clone()) {
+        return Ok(Trial::Unresolved("not_reproducible"));
+    }
+    Ok(Trial::SameFailure(TrialReceipt {
+        schedule,
+        model_source_sha256: path.source_sha256,
+        scenario: path.scenario,
+        property: path.property,
+        instance: path.instance,
+        faulty,
+    }))
+}
+
+pub(crate) fn run(revision: &str) -> Result<(), Box<dyn Error>> {
+    let document = prepare(SOURCE)?;
+    let model = SessionModel::prepare(&document, "Bound", "CursorWithinReplay")?;
+    let instance = model.bind(None, LIMIT)?;
+    for seed in 0..SEED_LIMIT {
+        let commands = generate(&instance, seed)?;
+        if !commands.contains(&READ) {
+            continue;
+        }
+        let original = match trial(&instance, &commands)? {
+            deletions::Trial::SameFailure(original) => original,
+            deletions::Trial::Rejected => {
+                return Err("generated stale acknowledgment did not reproduce".into());
+            }
+            deletions::Trial::Unresolved(reason) => {
+                return Err(format!("original campaign unresolved: {reason}").into());
+            }
+        };
+        let reduced = deletions::reduce(&commands, ATTEMPT_LIMIT, |candidate| {
+            trial(&instance, candidate)
+        })?;
+        if reduced.stop != deletions::Stop::NoFurtherDeletion {
+            return Err(format!(
+                "Replay Identity reduction stopped early: {:?}",
+                reduced.stop
+            )
+            .into());
+        }
+        let (minimal, reduced_receipt) = reduced.reduced.ok_or("no stale failure reduction")?;
+        if minimal.len() != 8 || minimal.contains(&READ) {
+            return Err("unexpected reduced stale-acknowledgment schedule".into());
+        }
+        let original_repair = capture(&original.schedule, "bound")?;
+        let reduced_repair = capture(&reduced_receipt.schedule, "bound")?;
+        if !matches_capture(&original_repair, &original.schedule, false)
+            || !matches_capture(&reduced_repair, &reduced_receipt.schedule, false)
+        {
+            return Err("the repaired receiver evidence differs from the model schedule".into());
+        }
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "schema": "model-workbench/replay-identity-campaign/v1",
+                "revision": revision,
+                "seed": seed,
+                "attempts": reduced.attempts,
+                "original_commands": commands,
+                "minimized_commands": minimal,
+                "original": original,
+                "minimized": reduced_receipt,
+                "original_repair": original_repair,
+                "minimized_repair": reduced_repair,
+            }))?
+        );
+        return Ok(());
+    }
+    Err("no seeded campaign reproduced a reducible stale acknowledgment".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn rejects_incomplete_or_reordered_repair_evidence() {
+        let state = json!({"cursor": "Empty", "lastAck": "Rejected"});
+        let bindings = json!([
+            {"name":"cursor","value":{"kind":"atom","value":{"sort":"Position","name":"Empty"}}},
+            {"name":"lastAck","value":{"kind":"atom","value":{"sort":"Ack","name":"Rejected"}}},
+        ]);
+        let schedule = json!({
+            "initial": bindings,
+            "steps": [{"action": STALE, "state": bindings}],
+        });
+        let repaired = json!({
+            "variant": "bound", "matched": true,
+            "history": [
+                {"position":0,"action":null,"expected":state,"observed":state},
+                {"position":1,"action":STALE,"expected":state,"observed":state,
+                "acknowledgment":{"generation":"Original","position":"Second","disposition":"rejected"}},
+            ],
+        });
+        assert!(matches_capture(&repaired, &schedule, false));
+        assert!(!matches_capture(
+            &json!({"matched": true}),
+            &schedule,
+            false
+        ));
+        let mut reordered = repaired.clone();
+        reordered["history"].as_array_mut().unwrap().swap(0, 1);
+        assert!(!matches_capture(&reordered, &schedule, false));
+        let mut changed = repaired;
+        changed["history"][0]["expected"]["cursor"] = json!("First");
+        changed["history"][0]["observed"]["cursor"] = json!("First");
+        assert!(!matches_capture(&changed, &schedule, false));
+    }
+}

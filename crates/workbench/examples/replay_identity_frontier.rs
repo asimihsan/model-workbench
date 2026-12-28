@@ -7,6 +7,12 @@ use serde::Serialize;
 
 #[path = "replay_identity_frontier/adapter.rs"]
 mod adapter;
+#[path = "replay_identity_frontier/campaign.rs"]
+mod campaign;
+#[path = "conformance/choices.rs"]
+mod choices;
+#[path = "conformance/deletions.rs"]
+mod deletions;
 #[path = "replay_identity_frontier/evidence.rs"]
 mod evidence;
 
@@ -117,6 +123,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (Some(directory), Some(revision), None) = (args.next(), args.next(), args.next()) else {
         return Err("usage: replay_identity_frontier EVIDENCE_DIRECTORY REVISION".into());
     };
+    if directory == "--campaign" {
+        return campaign::run(&revision);
+    }
     let (envelope, recording_sha256) = evidence::load(Path::new(&directory), &revision, SOURCE)?;
     let document = prepare(SOURCE)?;
     let property = "CursorWithinReplay";

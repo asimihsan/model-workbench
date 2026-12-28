@@ -5,7 +5,7 @@ use model_workbench::{SessionInstance, SessionModel, prepare};
 use serde::Serialize;
 
 use super::super::super::{Policy, Recording};
-use super::{ALPHABET, Checkpoint, Command, Stop, Walk, random_word, verify_walk, walk};
+use super::{ALPHABET, Checkpoint, Command, Stop, Walk, verify_walk, walk};
 use crate::receiver::{Phase, Reply, Variant};
 
 const SEEDS: u64 = 32;
@@ -155,7 +155,7 @@ fn compare(
             COMMAND_LIMIT,
             crate::LIMIT,
             |history, menu| {
-                let random = random_word(&mut rng);
+                let random = crate::choices::word(&mut rng);
                 match selection {
                     Selection::Seeded => (random % menu.len() as u64) as usize,
                     Selection::RecoveryWindow => guided_index(history, menu, random),

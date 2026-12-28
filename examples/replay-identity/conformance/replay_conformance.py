@@ -174,11 +174,14 @@ class Control:
                 self.current = None
             case "replaySecond":
                 self.current = self.send(1, 2)
+            case "@stutter":
+                # The harness independently reads the same committed receiver state.
+                pass
             case _:
                 raise ValueError(f"Unknown model action: {action}")
 
 
-def execute(path: Path, variant: str, schedule: Schedule) -> Execution:
+def execute(path: Path, variant: str, schedule: Schedule, *, probe_end: bool = True) -> Execution:
     control = Control(path, variant)
     history: list[Observation] = []
 
@@ -204,7 +207,7 @@ def execute(path: Path, variant: str, schedule: Schedule) -> Execution:
                 break
             control.step(step["action"])
             matched = observe(step["action"], decoded(step["state"]), position)
-        end = control.worker.call("next") if matched else None
+        end = control.worker.call("next") if matched and probe_end else None
         control.worker.stop()
         return {"variant": variant, "matched": matched, "history": history, "next_after_case": end}
     finally:

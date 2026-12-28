@@ -18,3 +18,5 @@ bin_root=${CARGO_TARGET_DIR:-target}/debug
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
   --example process_conformance -- replay-identity "$revision" "$bin_root/model-workbench" \
   "$output" "$bin_root/examples/replay_identity_frontier"
+"$bin_root/examples/replay_identity_frontier" --campaign "$revision" \
+  > "$output/replay-identity-campaign.json"
