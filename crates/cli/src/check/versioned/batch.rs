@@ -119,6 +119,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
 
     let mut tally = Tally::default();
     let mut no_admissible = 0;
+    let mut trace_errors = 0;
     let query_count = match &prepared {
         Ok((_, info)) => Some(WorkUnits(info.queries.len() as u64)),
         Err(_) => None,
@@ -159,9 +160,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             }
             let trace = trace_dir
                 .map(|directory| artifact::batch_trace(directory, query, result.as_ref().ok()));
-            if matches!(trace, Some(Err(_))) {
-                tally.errors += 1;
-            }
+            trace_errors += usize::from(matches!(trace, Some(Err(_))));
             if request.json {
                 if index != 0 {
                     out.write_all(b",").map_err(output_error)?;
@@ -202,7 +201,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     } else {
         writeln!(
             out,
-            "queries={} ok={} failed={} cutoff={} errors={} with_expect={}",
+            "queries={} ok={} failed={} cutoff={} errors={} with_expect={} trace_errors={trace_errors}",
             query_count.map_or(0, |count| count.0),
             tally.passed,
             tally.failed,
@@ -212,7 +211,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         )
         .map_err(output_error)?;
     }
-    prepared.map(|_| tally.code())
+    prepared.map(|_| if trace_errors == 0 { tally.code() } else { 2 })
 }
 
 fn render_text_row(

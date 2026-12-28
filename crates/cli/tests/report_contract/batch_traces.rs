@@ -95,6 +95,33 @@ fn batch_retains_completed_checks_after_an_individual_trace_cannot_be_written() 
     fs::create_dir(&obstructed).unwrap();
     let collision = batch("--json", &target, &[], 2);
 
+    let terminal = cli()
+        .args(["check", MODEL, "--all", "--solver", "auto", "--trace-dir"])
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert_eq!(terminal.status.code(), Some(2), "{terminal:?}");
+    let text = String::from_utf8(terminal.stdout).unwrap();
+    assert!(text.contains("verdict=violation"), "{text}");
+    assert_eq!(
+        text.lines()
+            .filter(|line| line.starts_with("trace=failed "))
+            .count(),
+        1
+    );
+    let totals = &saved["totals"];
+    let footer = format!(
+        "queries={} ok={} failed={} cutoff={} errors=0",
+        totals["queries"].as_str().unwrap(),
+        totals["passed"].as_str().unwrap(),
+        totals["failed"].as_str().unwrap(),
+        totals["cutoffs"].as_str().unwrap(),
+    );
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with(&footer) && line.ends_with("trace_errors=1"))
+    );
+
     assert_eq!(saved["totals"], collision["totals"]);
     let rows = collision["rows"].as_array().unwrap();
     assert_eq!(
