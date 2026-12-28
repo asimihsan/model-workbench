@@ -2,6 +2,8 @@
 
 #[path = "model_sessions/history.rs"]
 mod history;
+#[path = "model_sessions/response.rs"]
+mod response;
 #[path = "model_sessions/safety.rs"]
 mod safety;
 

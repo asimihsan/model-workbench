@@ -4,6 +4,7 @@ mod fairness;
 mod graph;
 mod ids;
 mod members;
+mod observe_prefix;
 mod path_table;
 mod replay;
 mod rows;
@@ -14,6 +15,7 @@ mod witness;
 
 pub use assessment::{AssessedFairnessRule, LassoAssessment};
 pub use continuation::{TemporalChoices, TemporalContinuation};
+pub use observe_prefix::PinnedResponse;
 pub use replay::{
     LassoSchedule, ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition,
     ReplayFairnessRule, ReplayGuard, TemporalCall, TemporalScheduleObservations,

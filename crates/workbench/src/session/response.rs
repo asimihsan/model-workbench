@@ -1,0 +1,143 @@
+//! Observe a temporal response on a replayed finite prefix.
+
+use model_workbench_core as core;
+
+use crate::{
+    Binding, Diagnostic, DiagnosticKind, Document,
+    bindings::decode,
+    elaborate::{SelectedQuery, elaborate_with_storage},
+};
+
+use super::{SessionError, SessionInstance, SessionPrefix, execution_error};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResponseObservationLimits {
+    pub replay_work: u64,
+    pub observation_work: u64,
+}
+
+/// Indices count states, with the initial valuation at zero. Equal indices
+/// record an immediate response. An outstanding obligation has no response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObservedObligation {
+    pub triggered_at: usize,
+    pub responded_at: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResponseObservation {
+    pub source_sha256: String,
+    pub scenario: String,
+    pub property: String,
+    /// Present after the grounding's names and types have been checked.
+    pub grounding: Option<Vec<Binding>>,
+    pub obligations: Vec<ObservedObligation>,
+    pub observed_states: usize,
+    pub cutoff: bool,
+    pub replay_work: u64,
+    pub observation_work: u64,
+}
+
+impl SessionInstance<'_> {
+    /// Observe a single grounding of a declared temporal response. Rechecking
+    /// this finite prefix does not assess the fairness of any continuation.
+    pub fn observe_response(
+        &self,
+        document: &Document,
+        prefix: &SessionPrefix,
+        property: &str,
+        grounding: &[Binding],
+        limits: ResponseObservationLimits,
+    ) -> Result<ResponseObservation, SessionError> {
+        if document.source_sha256() != self.model.source_sha256() {
+            return Err(Diagnostic::new(
+                DiagnosticKind::InvalidReplay,
+                "response property must come from the session's exact model source",
+            )
+            .into());
+        }
+        let replay_work = self.verify_prefix(prefix, limits.replay_work)?;
+        let selected = elaborate_with_storage(
+            document.tree.root(),
+            self.model.scenario(),
+            property,
+            core::StorageMode::Auto,
+        )?;
+        let SelectedQuery::Temporal {
+            model,
+            query,
+            response_binders,
+        } = &selected.plan
+        else {
+            return Err(Diagnostic::new(
+                DiagnosticKind::Unsupported,
+                "expected a temporal response property",
+            )
+            .into());
+        };
+        if selected.atoms != self.model.selected.atoms
+            || selected.variables != self.model.selected.variables
+        {
+            return Err(Diagnostic::new(
+                DiagnosticKind::InvalidReplay,
+                "response scope differs from the session",
+            )
+            .into());
+        }
+
+        let meter = core::Meter::new(Some(limits.observation_work));
+        let mut report = ResponseObservation {
+            source_sha256: self.model.source_sha256().to_owned(),
+            scenario: self.model.scenario().to_owned(),
+            property: property.to_owned(),
+            grounding: None,
+            obligations: Vec::new(),
+            observed_states: 0,
+            cutoff: false,
+            replay_work,
+            observation_work: 0,
+        };
+        let evaluated = (|| {
+            let values = decode(&selected.atoms, response_binders, grounding, &meter)?;
+            let response = model
+                .pinned_response(query, &self.constants, &values, &meter)
+                .map_err(|error| execution_error(error, &meter))?;
+            report.grounding = Some(grounding.to_vec());
+            let states = std::iter::once(&prefix.initial).chain(
+                prefix
+                    .steps
+                    .iter()
+                    .map(|checkpoint| &checkpoint.transition.destination),
+            );
+            let mut first_pending = 0;
+            for (index, named) in states.enumerate() {
+                let state = decode(&selected.atoms, &selected.variables, named, &meter)?;
+                let (trigger, discharged) = response
+                    .observe(&state, first_pending < report.obligations.len(), &meter)
+                    .map_err(|error| execution_error(error, &meter))?;
+                if trigger {
+                    report.obligations.push(ObservedObligation {
+                        triggered_at: index,
+                        responded_at: None,
+                    });
+                }
+                if discharged {
+                    for obligation in &mut report.obligations[first_pending..] {
+                        obligation.responded_at = Some(index);
+                    }
+                    first_pending = report.obligations.len();
+                }
+                report.observed_states += 1;
+            }
+            Ok::<_, Diagnostic>(())
+        })();
+        if let Err(error) = evaluated {
+            if error.kind != DiagnosticKind::Cutoff {
+                return Err(error.into());
+            }
+            report.cutoff = true;
+        }
+        report.observation_work = meter.work();
+        Ok(report)
+    }
+}
