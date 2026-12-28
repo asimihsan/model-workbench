@@ -504,7 +504,7 @@ impl<'a, 'source> Lowerer<'a, 'source> {
                         return Err(input(
                             node,
                             format!(
-                                "next-state variable {label}' is only available in a relational action"
+                                "next-state variable {label}' is available in relational actions and action invariants"
                             ),
                         ));
                     }

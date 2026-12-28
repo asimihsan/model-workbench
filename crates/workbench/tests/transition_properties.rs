@@ -48,6 +48,11 @@ fn one_step_and_history_properties_agree_and_the_regression_revisits_a_position(
     let error = check(&prepare(&state_only).unwrap(), "Safe", "NeverBack", None).unwrap_err();
     assert_eq!(error.kind, DiagnosticKind::Input);
     assert!(error.span.is_some());
+    assert!(
+        error
+            .message
+            .contains("relational actions and action invariants")
+    );
 }
 
 #[test]
