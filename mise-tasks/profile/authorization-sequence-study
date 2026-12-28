@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+#MISE description="Build and compare the reviewed authorization membership experiment"
+# SPDX-License-Identifier: MPL-2.0
+set -euo pipefail
+umask 077
+cd "${MISE_PROJECT_ROOT:?}"
+
+revision=${1:?expected Workbench revision}
+evidence=${2:?expected new evidence directory}
+[[ $# -ge 2 && $# -le 3 && "$revision" == "$(git rev-parse HEAD)" ]]
+git diff --quiet HEAD --
+if [[ -r /etc/utility-codex/environment.json ]]; then
+  echo 'Use bench:authorization-engine-variants with two stamped builds on utility-host.' >&2
+  exit 2
+fi
+
+baseline=${3:-6ef5496d517a808e7945e801793f604f4051c0d6}
+[[ "$baseline" =~ ^[a-f0-9]{40}$ ]]
+git merge-base --is-ancestor "$baseline" "$revision"
+git diff --exit-code "$baseline" "$revision" -- Cargo.lock Cargo.toml
+mkdir -- "$evidence"
+evidence=$(realpath -- "$evidence")
+mkdir -p -- target
+build_dir=$(mktemp -d "$PWD/target/authorization-builds.XXXXXXXX")
+trap 'rm -rf -- "$build_dir"' EXIT
+source_dir="$build_dir/baseline-source"
+target_dir=$(realpath -m -- "${CARGO_TARGET_DIR:-target}")
+mkdir -- "$source_dir"
+git archive "$baseline" | tar -xf - -C "$source_dir"
+{
+  rustc --version --verbose
+  cargo --version
+} > "$evidence/build-tools.txt"
+MODEL_WORKBENCH_REVISION="$baseline" cargo build --locked --offline --release \
+  --manifest-path "$source_dir/Cargo.toml" --target-dir "$build_dir/baseline-target" -p model-workbench-cli
+baseline_binary="$build_dir/baseline-target/release/model-workbench"
+MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --offline --release \
+  --target-dir "$target_dir" -p model-workbench-cli
+mise run bench:authorization-engine-variants -- \
+  --baseline "$baseline_binary" --baseline-revision "$baseline" \
+  --candidate "$target_dir/release/model-workbench" --candidate-revision "$revision" \
+  --output "$evidence/comparison"

@@ -160,6 +160,37 @@ jobs:
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           export WORKBENCH_BROWSER_RECORDING_FIXTURE="${INBOX_EVIDENCE:?}/inbox-recording-exports"
           mise run check:browser -- 148
+      - name: Compare authorization sequence membership on one runner
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/authorization-sequence-membership' ||
+          github.ref == 'refs/heads/validation/roadmap/recording-and-authorization-release')
+        id: authorization_sequence
+        timeout-minutes: 20
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          evidence=$(mktemp -d)/authorization-sequence
+          status=0
+          baseline=6ef5496d517a808e7945e801793f604f4051c0d6
+          if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/recording-and-authorization-release ]]; then
+            baseline=8e8cff711c8c658423bde87f4e8bb59517a74cdd
+          fi
+          mise run profile:authorization-sequence-study -- "$GITHUB_SHA" "$evidence" "$baseline" || status=$?
+          if [[ -d "$evidence" ]]; then
+            printf 'evidence=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+      - name: Retain the paired authorization measurements
+        if: always() && steps.authorization_sequence.outputs.evidence != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: authorization-sequence-membership-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.authorization_sequence.outputs.evidence }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify the Cargo lockfile
         if: matrix.lane == 'checks'
         run: git diff --exit-code HEAD -- Cargo.lock

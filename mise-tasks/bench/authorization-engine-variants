@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Compare exact native Workbench builds on bounded authorization cases"
+# SPDX-License-Identifier: MPL-2.0
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+exec python -B examples/authorization-scale/compare_engine_variants.py "$@"

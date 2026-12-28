@@ -33,6 +33,8 @@ def run_workbench(
     work_limit: int,
     seconds: int,
     rss_kib: int,
+    *,
+    solver: str | None = None,
 ) -> dict[str, Any]:
     directory.mkdir()
     command: list[str | Path] = [
@@ -47,6 +49,8 @@ def run_workbench(
         str(work_limit),
         "--json-v1",
     ]
+    if solver is not None:
+        command.extend(["--solver", solver])
     output = directory / "workbench.json"
     process = run_process(command, directory, output, directory / "stderr", seconds, rss_kib)
     if process.limit is not None:
