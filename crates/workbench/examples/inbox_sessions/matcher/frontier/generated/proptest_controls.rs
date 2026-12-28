@@ -1,6 +1,10 @@
 //! Dev-only Proptest controls for bounded command choices and concrete inputs.
+use std::cell::RefCell;
+
 use model_workbench::{SessionInstance, SessionModel, prepare};
+use proptest::num::usize::BinarySearch;
 use proptest::prelude::*;
+use proptest::strategy::{NewTree, ValueTree};
 use proptest::test_runner::{
     Config, MapFailurePersistence, RngAlgorithm, TestError, TestRng, TestRunner,
 };
@@ -40,21 +44,33 @@ fn is_target(assessment: &Assessment) -> bool {
     )
 }
 
+#[derive(Debug)]
+struct ExtraRetries;
+
+impl Strategy for ExtraRetries {
+    type Value = usize;
+    type Tree = BinarySearch;
+
+    fn new_tree(&self, runner: &mut TestRunner) -> NewTree<Self> {
+        let initial = (1usize..=6).new_tree(runner)?.current();
+        Ok(BinarySearch::new(initial))
+    }
+}
+
 #[test]
 fn adaptive_choices_shrink_and_replay_the_same_fault() {
     let document = prepare(crate::SOURCE).unwrap();
     let model = SessionModel::prepare(&document, "Safe", crate::PROPERTY).unwrap();
     let instance = model.bind(None, crate::LIMIT).unwrap();
-    let strategy = prop_oneof![
-        8 => proptest::collection::vec(any::<u8>(), 5..=16),
-        // The reference schedule exercises the fault even if the random
-        // cases miss it. The arbitrary suffix may shrink away.
-        1 => proptest::collection::vec(any::<u8>(), 1..=8).prop_map(|tail| {
-            let mut choices = vec![1, 1, 2, 1, 1];
-            choices.extend(tail);
-            choices
-        }),
-    ];
+    let strategy = ExtraRetries.prop_map(|extra_retries| {
+        // The ranks choose Submit(Second), Deliver(Second), zero or
+        // more same-process retries, Crash, Recover, and Deliver(Second).
+        let mut choices = vec![1, 1];
+        choices.extend(std::iter::repeat_n(1, extra_retries));
+        choices.extend([2, 1, 1]);
+        choices
+    });
+    let first_failure = RefCell::new(None);
     let config = Config {
         cases: 128,
         max_shrink_iters: 1024,
@@ -75,6 +91,7 @@ fn adaptive_choices_shrink_and_replay_the_same_fault() {
         )
         .map_err(|error| TestCaseError::fail(error.to_string()))?;
         if is_target(&observation) {
+            first_failure.borrow_mut().get_or_insert(damaged.commands);
             return Err(TestCaseError::fail(FAILURE));
         }
         Ok(())
@@ -89,6 +106,8 @@ fn adaptive_choices_shrink_and_replay_the_same_fault() {
     assert_eq!(reason.to_string(), FAILURE);
 
     let saved = replay_choices(&instance, reduced, Variant::Volatile).unwrap();
+    assert_eq!(saved.commands.len(), 5);
+    assert!(saved.commands.len() < first_failure.borrow().as_ref().unwrap().len());
     let json = serde_json::to_vec(&(reduced, &saved.recording)).unwrap();
     let (restored, capture): (Vec<u8>, Recording) = serde_json::from_slice(&json).unwrap();
     let regenerated = replay_choices(&instance, &restored, Variant::Volatile).unwrap();
@@ -114,6 +133,18 @@ fn adaptive_choices_shrink_and_replay_the_same_fault() {
 
 proptest! {
     #![proptest_config(Config::with_cases(24))]
+    #[test]
+    fn arbitrary_command_choices_remain_legal(
+        choices in proptest::collection::vec(any::<u8>(), 0..=16),
+    ) {
+        let document = prepare(crate::SOURCE).unwrap();
+        let model = SessionModel::prepare(&document, "Safe", crate::PROPERTY).unwrap();
+        let instance = model.bind(None, crate::LIMIT).unwrap();
+        let case = replay_choices(&instance, &choices, Variant::Atomic)?;
+        prop_assert_eq!(case.stop, Stop::CommandLimit);
+        prop_assert_eq!(case.commands.len(), choices.len());
+    }
+
     #[test]
     fn generated_request_identity_and_retry_count(
         second in any::<bool>(),
@@ -151,4 +182,17 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn incomplete_walk_cannot_pass_the_proptest_recheck() {
+    let document = prepare(crate::SOURCE).unwrap();
+    let model = SessionModel::prepare(&document, "Safe", crate::PROPERTY).unwrap();
+    let instance = model.bind(None, crate::LIMIT).unwrap();
+    let incomplete = walk(&instance, Variant::Atomic, 1, 0, |_, _| {
+        panic!("the work cutoff must occur before command selection")
+    })
+    .unwrap();
+    assert_eq!(incomplete.stop, Stop::WorkLimit);
+    assert!(verify_walk(&instance, &incomplete).is_err());
 }
