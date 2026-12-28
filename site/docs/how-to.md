@@ -419,16 +419,37 @@ model-workbench replay sensitivity-evidence/001.model \
   sensitivity-evidence/001-000.trace.json
 ```
 
-Select multiple Boolean safeguards with a comma-separated `--rules`
-argument. The command checks the baseline and removes each named safeguard
-individually. Add `--pairs` to check joint removals. For example, the log
-can go backward when both `answerNamesBase` and `onlyForward` are removed.
-Each safeguard alone suffices for `NeverBack` in `Proposed`.
+Check whether a safeguard matters only in combination with another.
 
-Repeat `--scenario` to see how a result depends on its environment. Compare
-`Rival` and `RivalGreeted` with `--rules asksOnStart --property Arrives`.
+```sh
+mkdir pair-evidence
+model-workbench sensitivity crates/workbench/tests/fixtures/device_log.model \
+  --scenario Proposed --rules onlyForward,answerNamesBase --pairs \
+  --property NeverBack --work-limit 100000000 --cell-work-limit 10000000 \
+  --trace-dir pair-evidence
+```
+
+The baseline and both single removals hold. Removing both safeguards
+lets the device move its log position backward. The command labels this
+a joint violation. Replay that pair against its saved model.
+
+```sh
+model-workbench replay pair-evidence/003.model pair-evidence/003-000.trace.json
+```
+
+Repeat `--scenario` to compare environments under the same removal.
+
+```sh
+model-workbench sensitivity crates/workbench/tests/fixtures/device_log.model \
+  --scenario Rival --scenario RivalGreeted --rules asksOnStart \
+  --property Arrives --work-limit 100000000 --cell-work-limit 10000000
+```
+
 Removing the start-time request breaks progress in `Rival`. The start-time
-notification in `RivalGreeted` covers that case.
+notification in `RivalGreeted` covers that case within the declared scope.
+Use the two rows for each environment to distinguish a baseline defect
+from a failure introduced by the removal. Each sensitivity command in this example
+returns exit 1 because it finds a violation.
 
 ## Share release names between models
 

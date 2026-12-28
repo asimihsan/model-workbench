@@ -136,3 +136,125 @@ model TriggerCoverage {
     assert_eq!(baseline[1]["status"], "holds");
     assert_eq!(baseline[1]["trigger"], "unknown");
 }
+
+#[test]
+fn compares_joint_removals_and_operating_conditions_through_the_cli() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = directory.path().join("device.model");
+    fs::write(&model, DEVICE_LOG).unwrap();
+    let invoke = |options: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("sensitivity")
+            .arg(&model)
+            .args(options)
+            .args(["--work-limit", "100000000", "--cell-work-limit", "10000000"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{:?}", output);
+        output
+    };
+    let pair_options = [
+        "--scenario",
+        "Proposed",
+        "--rules",
+        "onlyForward,answerNamesBase",
+        "--pairs",
+        "--property",
+        "NeverBack",
+    ];
+    let text = invoke(&pair_options);
+    assert!(
+        String::from_utf8_lossy(&text.stdout)
+            .contains("Proposed\tanswerNamesBase, onlyForward\tViolation (joint violation)")
+    );
+    let pair = invoke(
+        &[
+            pair_options.as_slice(),
+            &["--trace-dir", directory.path().to_str().unwrap(), "--json"],
+        ]
+        .concat(),
+    );
+    let pair: Value = serde_json::from_slice(&pair.stdout).unwrap();
+    assert_eq!(pair["schema"], "model-workbench/rule-sensitivity/v1");
+    let rows = pair["rows"].as_array().unwrap();
+    for (row, (removed, verdict, interaction)) in rows.iter().zip([
+        (serde_json::json!([]), "holds", Value::Null),
+        (serde_json::json!(["answerNamesBase"]), "holds", Value::Null),
+        (serde_json::json!(["onlyForward"]), "holds", Value::Null),
+        (
+            serde_json::json!(["answerNamesBase", "onlyForward"]),
+            "violation",
+            serde_json::json!("joint_violation"),
+        ),
+    ]) {
+        assert_eq!(row["identity"]["removed"], removed);
+        assert_eq!(row["cells"][0]["status"], verdict);
+        assert_eq!(row["cells"][0]["interaction"], interaction);
+    }
+    assert_eq!(rows.len(), 4);
+    let evidence = &rows[3]["cells"][0]["evidence"];
+    assert_eq!(evidence["status"], "verified");
+    assert_eq!(evidence["model_file"], "003.model");
+    assert_eq!(evidence["trace_file"], "003-000.trace.json");
+    let variant = directory
+        .path()
+        .join(evidence["model_file"].as_str().unwrap());
+    let trace = directory
+        .path()
+        .join(evidence["trace_file"].as_str().unwrap());
+    for (source, expected_exit) in [(&variant, 0), (&model, 2)] {
+        let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("replay")
+            .arg(source)
+            .arg(&trace)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected_exit), "{:?}", output);
+        if expected_exit == 0 {
+            assert!(String::from_utf8_lossy(&output.stdout).contains("verdict=valid-replay"));
+        } else {
+            assert!(
+                String::from_utf8_lossy(&output.stderr)
+                    .contains("trace source digest does not match this model")
+            );
+        }
+    }
+
+    let environments = invoke(&[
+        "--scenario",
+        "RivalGreeted",
+        "--scenario",
+        "Rival",
+        "--rules",
+        "asksOnStart",
+        "--property",
+        "Arrives",
+        "--json",
+    ]);
+    let environments: Value = serde_json::from_slice(&environments.stdout).unwrap();
+    let actual: Vec<_> = environments["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["identity"]["scenario"].as_str().unwrap(),
+                row["identity"]["removed"].as_array().unwrap().len(),
+                row["cells"][0]["status"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("Rival", 0, "holds"),
+            ("Rival", 1, "violation"),
+            ("RivalGreeted", 0, "holds"),
+            ("RivalGreeted", 1, "holds"),
+        ]
+    );
+    assert_eq!(
+        environments["rows"][1]["cells"][0]["evidence"]["status"],
+        "verified"
+    );
+}
