@@ -26,3 +26,9 @@ sha2.workspace = true
 [dev-dependencies]
 constraint-solver-finite-search.workspace = true
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+
+
+[[example]]
+name = "inbox_sessions"
+required-features = ["model-session-study"]
+test = true

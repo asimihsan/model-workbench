@@ -101,7 +101,9 @@ jobs:
         uses: actions/upload-artifact@v3
         with:
           name: inbox-recordings-${{ github.run_id }}-${{ github.run_attempt }}
-          path: target/inbox-sqlite-recordings.json
+          path: |
+            target/inbox-sqlite-recordings.json
+            target/inbox-rust-recordings.json
           if-no-files-found: error
           retention-days: 14
       - name: Compare observed and ordinary invariant checks

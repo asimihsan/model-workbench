@@ -11,7 +11,7 @@ fi
 output=${2:-target}
 mkdir -p -- "$output"
 cargo test --locked --offline -p model-workbench --features model-session-study \
-  --example inbox_case --test durable_inbox --test model_sessions
+  --example inbox_case --example inbox_sessions --test durable_inbox --test model_sessions
 cargo run --locked --offline --quiet -p model-workbench --example inbox_case > "$output/inbox-case.json"
 cargo run --locked --offline --quiet -p model-workbench --example inbox_case -- --split > "$output/inbox-split-case.json"
 python -B -m unittest discover -s examples/durable-inbox/conformance
@@ -27,3 +27,5 @@ for repetition in 1 2; do
 done
 python -B examples/durable-inbox/conformance/recording_cases.py --revision "$revision" \
   | tee "$output/inbox-sqlite-recordings.json"
+cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
+  --example inbox_sessions > "$output/inbox-rust-recordings.json"

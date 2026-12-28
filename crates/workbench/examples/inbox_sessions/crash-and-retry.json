@@ -1,0 +1,9 @@
+[
+  {"action":"submit","request":"first"},
+  {"action":"deliver","request":"first"},
+  {"action":"crash"},
+  {"action":"recover"},
+  {"action":"deliver","request":"first"},
+  {"action":"submit","request":"second"},
+  {"action":"deliver","request":"second"}
+]

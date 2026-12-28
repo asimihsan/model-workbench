@@ -165,6 +165,16 @@ impl SessionModel {
 }
 
 impl SessionInstance<'_> {
+    /// The elaborated source and query used by this instance.
+    pub fn model(&self) -> &SessionModel {
+        self.model
+    }
+
+    /// The selected configuration supplied when opening a session.
+    pub fn configuration(&self) -> &Instance {
+        &self.instance
+    }
+
     /// Work spent decoding an explicitly supplied configuration.
     pub fn setup_work(&self) -> u64 {
         self.setup_work

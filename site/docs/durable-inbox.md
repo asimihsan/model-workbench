@@ -172,6 +172,28 @@ Typed values use qualified atom identities and positional record fields.
 Records with the same field types share a representation. Collections
 and values follow the model's existing finite domain rules.
 
+### Reproduce the same caller inputs before and after a repair
+
+Run the Rust receiver controls from the repository root.
+
+```sh
+cargo test --locked -p model-workbench --features model-session-study \
+  --example inbox_sessions
+cargo run --locked -p model-workbench --features model-session-study \
+  --example inbox_sessions
+```
+
+The calls come from a saved retry sequence. They tell the receiver to
+deliver a request and let it choose whether to apply or deduplicate it.
+The test checks the same sequence with and without durable markers.
+It saves the actual replies and observed application counts, then
+rechecks each recording against the model.
+
+The effects-and-replies comparison first detects the volatile marker
+defect at retry, when the application count reaches two. Checking the
+durable marker also exposes the earlier discrepancy at the first commit.
+A same-process retry with the volatile implementation still deduplicates.
+
 ## Read the executable source
 
 ```{workbench-examples} durable-inbox
