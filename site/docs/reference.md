@@ -349,6 +349,41 @@ to save the artifacts to a new directory. Pass the last saved artifact
 as `--after INSTANCE` to continue. Workbench rechecks the cursor while
 revisiting the earlier assignments, which count against the work limit.
 
+### SAT-order enumeration
+
+For a supported `find instance` query, add `--solver owned` to enumerate
+labeled configurations with the native owned solver. It returns a
+`model-workbench/owned-enumeration/v1` JSON report. Each configuration
+is checked against the original model. A completed page distinguishes
+a checked end to the result set from a checked contradiction in the
+facts. The solver may reach a work or storage limit before it can
+establish either conclusion.
+
+```sh
+model-workbench enumerate examples/flexible-paxos/quorums.model \
+  --scenario Safe --property SingleFailureAvailable --solver owned \
+  --limit 12 --out-dir page-1
+
+model-workbench enumerate examples/flexible-paxos/quorums.model \
+  --scenario Safe --property SingleFailureAvailable --solver owned \
+  --limit 12 --after page-1/cursor.json --out-dir page-2
+```
+
+The next cursor appears as `next_cursor` in the report. When requested,
+Workbench saves it as `cursor.json` after the configuration files.
+Use this cursor only with the same source, scenario, property, and
+solver order. Ordinary enumeration resumes from a configuration
+artifact and uses its own discovery order.
+
+Each request charges work for rebuilding the prior prefix, solving,
+typed validation, and checking contradictions. The `work.prefix`
+amount is included in `work.used`. Larger pages can reduce repeated
+prefix work. A work cutoff returns exit code 3 and keeps any verified
+configurations already returned. If the report includes a cursor, use
+it with a larger work allowance. A terminal retry can finish without
+returning another configuration. Fixed bounds can stop paging without
+a cursor.
+
 
 ## Limits and coverage
 

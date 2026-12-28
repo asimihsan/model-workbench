@@ -17,11 +17,7 @@ pub(super) enum Choice {
 }
 
 impl Choice {
-    #[cfg(all(
-        feature = "owned-structural-solver",
-        feature = "instrumentation",
-        not(target_family = "wasm")
-    ))]
+    #[cfg(all(feature = "owned-structural-solver", not(target_family = "wasm")))]
     pub(super) fn block_assignment(
         &self,
         bits: &[bool],

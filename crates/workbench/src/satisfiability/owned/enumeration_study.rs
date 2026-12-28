@@ -21,24 +21,10 @@ use crate::satisfiability::{StructuralFormula, StructureLimits, compile_selected
 
 mod cursor;
 
-pub use cursor::OwnedEnumerationCursor;
 use cursor::{POSITION_LIMIT, artifact_digest};
-
-/// The resource that stopped an experimental enumeration.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OwnedEnumerationCutoff {
-    Work,
-    LearnedStorage,
-    ProofRecording,
-    ProofChecking,
-    ProofCheckingStorage,
-    Formula,
-    Position,
-    Artifact,
-    PageBytes,
-    Blocking,
-}
+pub use model_workbench_protocol::owned_enumeration::{
+    Cursor as OwnedEnumerationCursor, Cutoff as OwnedEnumerationCutoff,
+};
 
 /// One experimental page. A work cutoff before a new result retains the
 /// supplied cursor. Fixed limits return no cursor.
@@ -366,7 +352,7 @@ pub fn enumerate_owned_page(
 ) -> Result<OwnedEnumerationPage, Diagnostic> {
     let (formula, model) = prepare_query(document, scenario, property, limit)?;
     if let Some(cursor) = after {
-        cursor.validate(&formula)?;
+        cursor::validate(cursor, &formula)?;
     }
     let (report, prefix_work) = run_formula(
         &formula,
@@ -390,7 +376,7 @@ pub fn enumerate_owned_page(
         report.artifacts.last().map_or_else(
             || after.cloned(),
             |artifact| {
-                Some(OwnedEnumerationCursor::new(
+                Some(cursor::new(
                     &formula,
                     after.map_or(0, |cursor| cursor.position) + report.artifacts.len(),
                     artifact,

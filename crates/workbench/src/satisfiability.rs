@@ -5,6 +5,11 @@ mod domain;
 mod lower;
 mod proof;
 mod timing;
+#[cfg(all(feature = "owned-structural-solver", not(target_family = "wasm")))]
+pub use owned::{
+    OwnedEnumerationCursor, OwnedEnumerationCutoff, OwnedEnumerationPage, OwnedEnumerationStudy,
+    enumerate_owned_page, enumerate_owned_study,
+};
 pub use proof::{STRUCTURAL_PROOF_BYTE_LIMIT, StructuralProof, StructuralProofPhase};
 use timing::{Phase, Timer};
 #[cfg(all(
@@ -13,11 +18,7 @@ use timing::{Phase, Timer};
     not(target_family = "wasm")
 ))]
 pub use {
-    owned::{
-        OwnedEnumerationCursor, OwnedEnumerationCutoff, OwnedEnumerationPage,
-        OwnedEnumerationStudy, check_owned_profiled, check_owned_verified_profiled,
-        enumerate_owned_page, enumerate_owned_study,
-    },
+    owned::{check_owned_profiled, check_owned_verified_profiled},
     timing::PhaseTimings,
 };
 #[cfg(feature = "owned-structural-solver")]

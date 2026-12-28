@@ -1,4 +1,9 @@
-use std::{ffi::OsString, io::Write, num::NonZeroUsize, path::PathBuf};
+use std::{
+    ffi::OsString,
+    io::Write,
+    num::NonZeroUsize,
+    path::{Path, PathBuf},
+};
 
 use model_workbench::{Diagnostic, EnumerationStatus, enumerate_instances};
 use serde_json::{Value, json};
@@ -8,6 +13,14 @@ use crate::{
     files, output_error,
 };
 
+#[cfg(feature = "owned-structural-solver")]
+mod owned;
+
+enum Solver {
+    Exhaustive,
+    Owned,
+}
+
 pub(crate) struct Request {
     model: PathBuf,
     scenario: String,
@@ -16,6 +29,7 @@ pub(crate) struct Request {
     after: Option<PathBuf>,
     out_dir: Option<PathBuf>,
     work_limit: Option<u64>,
+    solver: Solver,
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
@@ -26,6 +40,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let mut after = None;
     let mut out_dir = None;
     let mut work_limit = None;
+    let mut solver = None;
     while let Some(argument) = args.next() {
         match argument.to_str() {
             Some("--scenario") if scenario.is_none() => {
@@ -54,6 +69,13 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                         .map_err(|_| input("invalid --work-limit"))?,
                 );
             }
+            Some("--solver") if solver.is_none() => {
+                solver = Some(match text(&mut args, "--solver")?.as_str() {
+                    "exhaustive" => Solver::Exhaustive,
+                    "owned" => Solver::Owned,
+                    _ => return Err(input("enumeration solver must be exhaustive or owned")),
+                });
+            }
             _ => {
                 return Err(input(format!(
                     "unknown or repeated enumerate option {argument:?}"
@@ -69,10 +91,21 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         after,
         out_dir,
         work_limit,
+        solver: solver.unwrap_or(Solver::Exhaustive),
     })
 }
 
 pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnostic> {
+    if matches!(request.solver, Solver::Owned) {
+        #[cfg(feature = "owned-structural-solver")]
+        return owned::run(out, request);
+        #[cfg(not(feature = "owned-structural-solver"))]
+        return Err(Diagnostic {
+            kind: model_workbench::DiagnosticKind::Unsupported,
+            message: "this build does not include the owned solver".into(),
+            span: None,
+        });
+    }
     let document = files::source(&request.model)?;
     let after = request
         .after
@@ -94,15 +127,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     for (index, bytes) in report.artifacts.iter().enumerate() {
         let artifact: Value =
             serde_json::from_slice(bytes).map_err(|error| output_error(error.into()))?;
-        let file = request
-            .out_dir
-            .as_ref()
-            .map(|directory| {
-                let name = format!("instance-{:03}.json", index + 1);
-                files::publish(&directory.join(&name), bytes)?;
-                Ok::<_, Diagnostic>(name)
-            })
-            .transpose()?;
+        let file = publish_configuration(request.out_dir.as_deref(), index, bytes)?;
         artifacts.push(json!({"artifact": artifact, "file": file}));
     }
     let document = json!({
@@ -123,4 +148,18 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     } else {
         0
     })
+}
+
+fn publish_configuration(
+    directory: Option<&Path>,
+    index: usize,
+    bytes: &[u8],
+) -> Result<Option<String>, Diagnostic> {
+    directory
+        .map(|directory| {
+            let name = format!("instance-{:03}.json", index + 1);
+            files::publish(&directory.join(&name), bytes)?;
+            Ok(name)
+        })
+        .transpose()
 }

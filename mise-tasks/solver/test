@@ -13,9 +13,9 @@ cargo test --locked --offline -p model-workbench \
 cargo test --locked --offline -p model-workbench \
   --features owned-structural-solver,instrumentation --lib satisfiability::owned::enumeration_study::tests
 MODEL_WORKBENCH_EXPECT_OWNED=1 \
-  cargo test --locked --offline -p model-workbench-cli --test owned_check --test report_contract --test solver_build
+  cargo test --locked --offline -p model-workbench-cli --test owned_check --test report_contract --test solver_build --test owned_enumeration
 MODEL_WORKBENCH_EXPECT_OWNED=0 \
   cargo test --locked --offline -p model-workbench-cli --no-default-features \
-    --test owned_check --test check_quality --test quality_branches --test report_contract --test solver_build
+    --test owned_check --test check_quality --test quality_branches --test report_contract --test solver_build --test owned_enumeration
 cargo test --locked --offline -p model-workbench --features owned-structural-solver \
   --lib satisfiability::proof::tests

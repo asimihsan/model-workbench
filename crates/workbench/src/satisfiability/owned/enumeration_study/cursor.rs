@@ -1,6 +1,6 @@
 //! Identity for bounded reconstruction of an owned enumeration prefix.
 
-use serde::{Deserialize, Serialize};
+use model_workbench_protocol::owned_enumeration::Cursor;
 use sha2::{Digest, Sha256};
 
 use crate::{Diagnostic, DiagnosticKind, satisfiability::StructuralFormula};
@@ -10,51 +10,36 @@ pub(super) const POSITION_LIMIT: usize = 4096;
 // changes the order of decoded configurations for the same formula.
 const ORDER_VERSION: u32 = 1;
 
-/// Resume an owned enumeration in deterministic SAT discovery order.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OwnedEnumerationCursor {
-    order_version: u32,
-    source_sha256: String,
-    scenario: String,
-    property: String,
-    formula_sha256: String,
-    pub(super) position: usize,
-    pub(super) anchor_sha256: String,
+pub(super) fn new(formula: &StructuralFormula, position: usize, artifact: &[u8]) -> Cursor {
+    Cursor {
+        order_version: ORDER_VERSION,
+        source_sha256: formula.source_sha256.clone(),
+        scenario: formula.scenario.clone(),
+        property: formula.property.clone(),
+        formula_sha256: formula_digest(formula),
+        position,
+        anchor_sha256: artifact_digest(artifact),
+    }
 }
 
-impl OwnedEnumerationCursor {
-    pub(super) fn new(formula: &StructuralFormula, position: usize, artifact: &[u8]) -> Self {
-        Self {
-            order_version: ORDER_VERSION,
-            source_sha256: formula.source_sha256.clone(),
-            scenario: formula.scenario.clone(),
-            property: formula.property.clone(),
-            formula_sha256: formula_digest(formula),
-            position,
-            anchor_sha256: artifact_digest(artifact),
-        }
+pub(super) fn validate(cursor: &Cursor, formula: &StructuralFormula) -> Result<(), Diagnostic> {
+    if cursor.order_version != ORDER_VERSION
+        || cursor.source_sha256 != formula.source_sha256
+        || cursor.scenario != formula.scenario
+        || cursor.property != formula.property
+        || !(1..=POSITION_LIMIT).contains(&cursor.position)
+        || cursor.anchor_sha256.len() != 64
+        || !cursor
+            .anchor_sha256
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        || cursor.formula_sha256 != formula_digest(formula)
+    {
+        return Err(invalid(
+            "owned enumeration cursor does not match this query",
+        ));
     }
-
-    pub(super) fn validate(&self, formula: &StructuralFormula) -> Result<(), Diagnostic> {
-        if self.order_version != ORDER_VERSION
-            || self.source_sha256 != formula.source_sha256
-            || self.scenario != formula.scenario
-            || self.property != formula.property
-            || !(1..=POSITION_LIMIT).contains(&self.position)
-            || self.anchor_sha256.len() != 64
-            || !self
-                .anchor_sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-            || self.formula_sha256 != formula_digest(formula)
-        {
-            return Err(invalid(
-                "owned enumeration cursor does not match this query",
-            ));
-        }
-        Ok(())
-    }
+    Ok(())
 }
 
 pub(super) fn invalid(message: &str) -> Diagnostic {

@@ -10,6 +10,7 @@ pub const INSTANCE_BYTE_LIMIT: usize = 16 * 1024 * 1024;
 /// A versioned configuration payload with its integrity digest.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct ConfigurationArtifact {
     pub version: u32,
     pub sha256: String,
@@ -19,6 +20,7 @@ pub struct ConfigurationArtifact {
 /// Complete assignment and its provenance. Semantic admission is a separate check.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct ConfigurationPayload {
     pub source_sha256: String,
     pub model: String,
