@@ -17,7 +17,10 @@ use super::{
 #[cfg(all(feature = "instrumentation", not(target_family = "wasm")))]
 mod enumeration_study;
 #[cfg(all(feature = "instrumentation", not(target_family = "wasm")))]
-pub use enumeration_study::{OwnedEnumerationStudy, enumerate_owned_study};
+pub use enumeration_study::{
+    OwnedEnumerationCursor, OwnedEnumerationCutoff, OwnedEnumerationPage, OwnedEnumerationStudy,
+    enumerate_owned_page, enumerate_owned_study,
+};
 
 mod proof;
 pub use proof::CheckedStructuralProof;
@@ -178,7 +181,7 @@ impl OwnedCheckEvidence {
         if !self.retain_instance {
             return formula.verify_assignment(document, assignment, limit, require_target);
         }
-        let verified = formula.verify_configuration_with_timer(
+        let (verified, _) = formula.verify_configuration_with_timer(
             document,
             assignment,
             limit,

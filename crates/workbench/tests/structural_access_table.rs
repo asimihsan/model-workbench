@@ -231,6 +231,28 @@ fn receipt_checks_repeated_names_before_materializing_bindings() {
         formula.verify_match(&document, &[true], None).unwrap(),
         Outcome::InstanceFound
     );
+    #[cfg(all(
+        feature = "owned-structural-solver",
+        feature = "instrumentation",
+        not(target_family = "wasm")
+    ))]
+    {
+        let page = satisfiability::enumerate_owned_page(
+            &document,
+            "S",
+            "Choose",
+            None,
+            std::num::NonZeroUsize::MIN,
+            u64::MAX,
+        )
+        .unwrap();
+        assert_eq!(
+            page.report.cutoff,
+            Some(satisfiability::OwnedEnumerationCutoff::Artifact)
+        );
+        assert!(page.report.artifacts.is_empty());
+        assert!(page.next_cursor.is_none());
+    }
 }
 
 #[cfg(feature = "owned-structural-solver")]

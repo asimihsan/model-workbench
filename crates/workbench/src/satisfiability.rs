@@ -13,7 +13,10 @@ use timing::{Phase, Timer};
     not(target_family = "wasm")
 ))]
 pub use {
-    owned::{OwnedEnumerationStudy, check_owned_profiled, enumerate_owned_study},
+    owned::{
+        OwnedEnumerationCursor, OwnedEnumerationCutoff, OwnedEnumerationPage,
+        OwnedEnumerationStudy, check_owned_profiled, enumerate_owned_page, enumerate_owned_study,
+    },
     timing::PhaseTimings,
 };
 #[cfg(feature = "owned-structural-solver")]
@@ -105,8 +108,10 @@ impl StructuralFormula {
             require_target,
             &mut Timer::default(),
         )
+        .map(|(verified, _)| verified)
     }
 
+    // The second result identifies a cutoff while materializing the instance.
     fn verify_configuration_with_timer(
         &self,
         document: &Document,
@@ -114,9 +119,10 @@ impl StructuralFormula {
         work_limit: Option<u64>,
         require_target: bool,
         timer: &mut Timer,
-    ) -> Result<StructuralVerification, Diagnostic> {
+    ) -> Result<(StructuralVerification, bool), Diagnostic> {
         let (mut outcome, work, selected, values) =
             self.check_assignment(document, assignment, work_limit, require_target, timer)?;
+        let mut materialization_limited = false;
         let instance = if outcome == Outcome::Cutoff {
             None
         } else {
@@ -127,16 +133,20 @@ impl StructuralFormula {
                     crate::INSTANCE_BYTE_LIMIT,
                 ) {
                     outcome = Outcome::Cutoff;
+                    materialization_limited = true;
                     return None;
                 }
                 Some(crate::report::instance(&selected, values))
             })
         };
-        Ok(StructuralVerification {
-            outcome,
-            work,
-            instance,
-        })
+        Ok((
+            StructuralVerification {
+                outcome,
+                work,
+                instance,
+            },
+            materialization_limited,
+        ))
     }
 
     fn verify_assignment(

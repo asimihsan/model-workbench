@@ -8,7 +8,8 @@ cargo test --locked --offline -p model-workbench --features owned-structural-sol
   --test structural_clauses --test structural_invariants --test relational_joins \
   --test structural_access_table --test structural_proof --test solver_check --test report_v2 --test verified_structural_check
 cargo test --locked --offline -p model-workbench \
-  --features owned-structural-solver,instrumentation --test structural_relation_bounds
+  --features owned-structural-solver,instrumentation \
+  --test structural_relation_bounds --test structural_access_table
 cargo test --locked --offline -p model-workbench \
   --features owned-structural-solver,instrumentation --lib satisfiability::owned::enumeration_study::tests
 MODEL_WORKBENCH_EXPECT_OWNED=1 \

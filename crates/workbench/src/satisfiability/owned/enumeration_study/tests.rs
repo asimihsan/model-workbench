@@ -1,3 +1,4 @@
+mod paging;
 mod solution_sets;
 
 use super::*;
@@ -128,6 +129,12 @@ fn exact_width_can_advance_while_a_wider_block_reports_cutoff() {
     assert_eq!(result.artifacts.len(), 1);
     assert_eq!(result.blocking_literals, 0);
     assert_eq!(result.status, EnumerationStatus::Cutoff);
+
+    let page = enumerate_owned_page(&wide, "S", "All", None, cap(1), u64::MAX).unwrap();
+    assert_eq!(page.report.artifacts, result.artifacts);
+    assert_eq!(page.report.status, EnumerationStatus::Cutoff);
+    assert_eq!(page.report.cutoff, Some(OwnedEnumerationCutoff::Blocking));
+    assert!(page.next_cursor.is_none());
 
     let error = enumerate_owned_study(&exact, "S", "All", cap(129), 500_000).unwrap_err();
     assert_eq!(error.kind, DiagnosticKind::Input);
