@@ -64,7 +64,7 @@ pub(crate) fn binding_shapes(bindings: &Value) -> bool {
             .all(|item| item.is_object() && value_shapes(&item["value"]))
     })
 }
-fn value_shapes(value: &Value) -> bool {
+pub(crate) fn value_shapes(value: &Value) -> bool {
     let data = &value["value"];
     value.is_object() && match value["kind"].as_str() {
         Some("atom") => data.is_object(),

@@ -105,9 +105,11 @@ impl SessionInstance<'_> {
                 })?;
         let compatible = (|| {
             let mut compatible = Vec::new();
+            let mut had_initial = false;
             session
                 .execution
                 .scan_initial(&session.meter, |current| {
+                    had_initial = true;
                     crate::bindings::charge_decode(&session.meter)?;
                     let state = session.named(current.clone());
                     if let Some(history) = initial(&state)? {
@@ -126,6 +128,11 @@ impl SessionInstance<'_> {
                     Ok(())
                 })
                 .map_err(|error| scan_error(error, None, &session.meter))?;
+            if !had_initial {
+                return Err(
+                    Diagnostic::new(DiagnosticKind::NoInitialState, "no initial state").into(),
+                );
+            }
             Ok(compatible)
         })()
         .map_err(|error| SessionStartFailure {

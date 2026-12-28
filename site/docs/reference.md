@@ -265,3 +265,42 @@ Guarded assignments update simultaneously and frame unwritten variables. Explici
 Configurations and traces bind to exact source bytes. Checksums detect accidental changes; they do not certify semantic validity. Loading and replay revalidate the assignment, initial state, named actions, endpoint, and, for lassos, the response grounding, loop, and fairness obligations.
 
 A Mermaid diagram from `--mermaid` or `witness_mermaid` is a view of a witness, not an artifact: it carries no source digest and cannot be replayed. The JSON/WASM interface does not yet return diagrams; the browser can call the same Rust renderer once the wire carries one.
+
+(recording-checks)=
+## Check an external recording
+
+```sh
+model-workbench check-recording model.model --scenario Safe \
+  --mapping mapping.json --recording execution.json --json
+```
+
+An application adapter records caller inputs, replies, and observations.
+Each step's observations describe the state after its command. The
+mapping lists permitted model calls for each input and says which
+observations the recording must contain. A reply can be a fixed label or
+a label selected by a typed field of the candidate destination state.
+Use `@stutter` to explicitly permit an unchanged state without a named
+action. Command selectors and action arguments use the model's canonical
+typed values. Atom selectors use identities in the selected scope.
+
+The recording binds the exact model source, scenario, declared behavioral
+invariant, typed configuration, implementation revision, and the mapping's
+revision and SHA-256 digest. Reformatting the mapping changes its digest.
+An omitted optional observation field places no constraint on the
+modeled state. An absent required field or reply leaves the comparison
+unresolved.
+
+| Exit code | Result |
+| --- | --- |
+| 0 | A permitted execution explains the complete recording. |
+| 1 | Every compatible history was eliminated at the reported step. |
+| 2 | The model selection, mapping, recording, or input file is invalid. |
+| 3 | The observation was incomplete or a verification limit was reached. |
+
+The JSON report states the work spent and, on disagreement, gives up to
+eight examples of the expected observations. A matched report includes
+one verified model path. Its observations cover this execution.
+
+Use `mise run schemas:generate` with a new output path and one of
+`recording`, `recording-mapping`, or `recording-report` to write the
+Draft 2020-12 schema for each format.

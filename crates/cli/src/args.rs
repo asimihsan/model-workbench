@@ -12,6 +12,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
      model-workbench check MODEL --all [--solver exhaustive] [--trace-dir DIR] [--work-limit N] [--json | --json-v2 | --verdict-words]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE] [--out-dir DIR] [--work-limit N]\n\
+     model-workbench check-recording MODEL --scenario S --mapping FILE --recording FILE [--work-limit N] [--json]\n\
      model-workbench quality MODEL MANIFEST [--work-limit N]\n\
      model-workbench compare-runs BEFORE AFTER\n\
      model-workbench compare MODEL --property P --scenario S --scenario T [--trace-dir DIR] [--work-limit N]\n\
@@ -53,6 +54,7 @@ pub(crate) enum Command {
     Compare(crate::scenario_compare::Request),
     Contrast(crate::contrast::Request),
     Quality(crate::quality::Request),
+    CheckRecording(crate::recording::Request),
     Enumerate(crate::enumeration::Request),
     Replay {
         model: PathBuf,
@@ -89,22 +91,15 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         }
         return Ok(Command::CompareRuns { before, after });
     }
-    if command.as_deref().and_then(|command| command.to_str()) == Some("compare") {
-        return crate::scenario_compare::parse(args).map(Command::Compare);
-    }
-    if command.as_deref().and_then(|command| command.to_str()) == Some("contrast") {
-        return crate::contrast::parse(args).map(Command::Contrast);
-    }
-    if command.as_deref().and_then(|command| command.to_str()) == Some("enumerate") {
-        return crate::enumeration::parse(args).map(Command::Enumerate);
-    }
-    if command.as_deref().and_then(|command| command.to_str()) == Some("replay-proof") {
-        return crate::proof_replay::parse(args).map(Command::ReplayProof);
-    }
-    if command.as_deref().and_then(|command| command.to_str()) == Some("quality") {
-        return crate::quality::parse(args).map(Command::Quality);
-    }
     let command = match command.as_deref().and_then(|command| command.to_str()) {
+        Some("compare") => return crate::scenario_compare::parse(args).map(Command::Compare),
+        Some("contrast") => return crate::contrast::parse(args).map(Command::Contrast),
+        Some("enumerate") => return crate::enumeration::parse(args).map(Command::Enumerate),
+        Some("replay-proof") => return crate::proof_replay::parse(args).map(Command::ReplayProof),
+        Some("quality") => return crate::quality::parse(args).map(Command::Quality),
+        Some("check-recording") => {
+            return crate::recording::parse(args).map(Command::CheckRecording);
+        }
         Some(command @ ("check" | "replay" | "fairness")) => command,
         _ => return Err(input(USAGE)),
     };

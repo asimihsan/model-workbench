@@ -39,6 +39,24 @@ pub struct PinnedExecution<'a> {
 }
 
 impl CheckedTemplate {
+    /// Check a decoded value against the selected state field's declared domain.
+    pub fn accepts_state_field(
+        &self,
+        index: usize,
+        value: &Value,
+        meter: &Meter,
+    ) -> Result<bool, Diagnostic> {
+        meter.charge()?;
+        let Some(sort) = self.variables.get(index) else {
+            return Ok(false);
+        };
+        super::replay::typed(
+            std::slice::from_ref(sort),
+            std::slice::from_ref(value),
+            Some(meter),
+        )
+    }
+
     /// Validate the pin, static facts and selected invariant once for a group of operations.
     pub fn pinned_execution<'a>(
         &'a self,

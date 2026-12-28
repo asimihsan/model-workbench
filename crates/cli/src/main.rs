@@ -9,6 +9,7 @@ mod files;
 mod owned_check;
 mod proof_replay;
 mod quality;
+mod recording;
 mod render;
 mod result_json;
 mod scenario_compare;
@@ -48,6 +49,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
         Command::Contrast(request) => contrast::run(&mut out, request),
         Command::Enumerate(request) => enumeration::run(&mut out, request),
         Command::Quality(request) => quality::run(&mut out, request),
+        Command::CheckRecording(request) => recording::run(&mut out, request),
         Command::Compare(request) => scenario_compare::run(&mut out, request),
         Command::CompareRuns { before, after } => compare_runs::run(&mut out, &before, &after),
         Command::Check(request) => check::run(&mut out, request),

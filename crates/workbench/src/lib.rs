@@ -110,11 +110,7 @@ pub use report::{
     TriggerCoverage, Value, Witness, WorkUnits,
 };
 #[cfg(feature = "model-session-study")]
-pub use session::{
-    CompatiblePath, FrontierCall, FrontierStatus, ModelSession, ObservationFrontier, SessionCall,
-    SessionCheckpoint, SessionError, SessionInstance, SessionModel, SessionPrefix, SessionRun,
-    SessionRunFailure, SessionStartFailure, state_field,
-};
+pub use session::*;
 pub use solver_check::{
     ExhaustiveNoInstance, SolverCheckReport, SolverEngine, SolverEvidence, SolverMode,
     SolverSelection, SolverSelectionReason, SolverVerdict, check_with_retained_proof,
