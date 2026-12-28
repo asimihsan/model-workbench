@@ -1,77 +1,29 @@
 use std::{
-    collections::BTreeSet,
     ffi::OsString,
     io::Write,
     path::{Path, PathBuf},
 };
 
 use model_workbench::{
-    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, GroundedAction, Judgement,
-    QualityProbe, QualityReport, SOURCE_BYTE_LIMIT, decode_instance, inspect_quality,
+    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, Judgement, QualityProbe,
+    QualityReport, SOURCE_BYTE_LIMIT, decode_instance, inspect_quality,
 };
-use serde::Deserialize;
+use model_workbench_protocol::{
+    WorkUnits,
+    quality::manifest::{MANIFEST_BYTE_LIMIT, Manifest, Operation, Probe},
+    quality::v3::{ActionActivity, ActionActivityRow},
+};
 use serde_json::{Value, json};
 
 use crate::{args, files, output_error, render, result_json};
 
 mod branch;
 mod expectation;
-use expectation::Expectation;
-
-const MAX_PROBES: usize = 128;
 
 pub(crate) struct Request {
     model: PathBuf,
     manifest: PathBuf,
     work_limit: u64,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Manifest {
-    schema: String,
-    probes: Vec<Probe>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Probe {
-    id: String,
-    scenario: String,
-    property: String,
-    instance: Option<PathBuf>,
-    probe: Operation,
-    #[serde(default, deserialize_with = "expectation::present")]
-    expect: Option<Expectation>,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum Operation {
-    Actions {},
-    Trigger {},
-    Fault {},
-    Branch {
-        source_sha256: String,
-        start: usize,
-        end: usize,
-    },
-    Witness {
-        trace: PathBuf,
-        required: Vec<GroundedAction>,
-    },
-}
-
-impl Operation {
-    fn name(&self) -> &'static str {
-        match self {
-            Self::Actions {} => "actions",
-            Self::Trigger {} => "trigger",
-            Self::Fault {} => "fault",
-            Self::Branch { .. } => "branch",
-            Self::Witness { .. } => "witness",
-        }
-    }
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
@@ -100,65 +52,14 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
 
 pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnostic> {
     let document = files::source(&request.model)?;
-    let bytes = files::read(&request.manifest, SOURCE_BYTE_LIMIT, DiagnosticKind::Input)?;
-    let manifest: Manifest = serde_json::from_slice(&bytes)
+    let bytes = files::read(
+        &request.manifest,
+        MANIFEST_BYTE_LIMIT,
+        DiagnosticKind::Input,
+    )?;
+    let manifest = Manifest::decode(&bytes)
         .map_err(|error| args::input(format!("invalid quality manifest: {error}")))?;
-    let version = match manifest.schema.as_str() {
-        "model-workbench/quality-probes/v1" => 1,
-        "model-workbench/quality-probes/v2" => 2,
-        "model-workbench/quality-probes/v3" => 3,
-        _ => return Err(args::input("unsupported quality manifest schema")),
-    };
-    let mut ids = BTreeSet::new();
-    if manifest.probes.is_empty()
-        || manifest.probes.len() > MAX_PROBES
-        || manifest
-            .probes
-            .iter()
-            .any(|probe| probe.id.is_empty() || !ids.insert(&probe.id))
-    {
-        return Err(args::input(format!(
-            "quality manifest needs 1 to {MAX_PROBES} probes with unique, nonempty ids"
-        )));
-    }
-    let mut asserted = manifest
-        .probes
-        .iter()
-        .filter(|probe| probe.expect.is_some());
-    if version == 1 && asserted.clone().next().is_some() {
-        return Err(args::input(
-            "quality probes v1 does not accept expectations",
-        ));
-    }
-    if version >= 2 && asserted.clone().next().is_none() {
-        return Err(args::input(format!(
-            "quality probes v{version} requires at least one expectation"
-        )));
-    }
-    for probe in &manifest.probes {
-        if version < 3
-            && (matches!(probe.probe, Operation::Branch { .. })
-                || probe.expect.as_ref().is_some_and(Expectation::is_branch))
-        {
-            return Err(args::input("branch coverage requires quality probes v3"));
-        }
-    }
-    for probe in &mut asserted {
-        let expectation = probe.expect.as_ref().expect("filtered to assertions");
-        match (&probe.probe, expectation.is_branch()) {
-            (Operation::Trigger {}, false) | (Operation::Branch { .. }, true) => {}
-            (_, true) => {
-                return Err(args::input(
-                    "only branch probes accept arm coverage expectations",
-                ));
-            }
-            _ => {
-                return Err(args::input(
-                    "only trigger probes accept pending coverage expectations",
-                ));
-            }
-        }
-    }
+    let version = manifest.schema.number();
     let directory = request.manifest.parent().unwrap_or(Path::new("."));
     let mut work = 0;
     let mut lower_bound = false;
@@ -184,7 +85,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             "status": "unstarted", "evidence": null, "diagnostic": null,
         });
         if version >= 2 {
-            row["expect"] = json!(probe.expect.as_ref().map(Expectation::describe));
+            row["expect"] = json!(probe.expect);
             row["judgement"] = json!(probe.expect.as_ref().map(|_| "unresolved"));
             row["reason"] = json!(probe.expect.as_ref().map(|_| "unstarted"));
         }
@@ -209,7 +110,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             };
             row["diagnostic"] = json!(diagnostic.map(result_json::diagnostic));
             if let Some(expectation) = &probe.expect {
-                match expectation.judge(&report) {
+                match expectation::judge(expectation, &report) {
                     Ok((judgement, reason)) => {
                         unmet |= judgement == Judgement::Unmet;
                         row["judgement"] = json!(render::judgement(judgement));
@@ -226,7 +127,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             if let Ok(report) = report {
                 work += report.work();
                 lower_bound |= report.work_is_lower_bound();
-                row["evidence"] = report.evidence();
+                row["evidence"] = report.evidence()?;
             }
         }
         write_json(&mut out, &row)?;
@@ -300,7 +201,7 @@ fn execute(
         Operation::Trigger {} => probe
             .expect
             .as_ref()
-            .and_then(Expectation::projection)
+            .and_then(|expectation| expectation.projection())
             .map_or(QualityProbe::Trigger, QualityProbe::EntityTrigger),
         Operation::Fault {} => QualityProbe::Fault,
         Operation::Branch { .. } => unreachable!("branch inspection is dispatched above"),
@@ -348,15 +249,15 @@ impl ProbeReport {
         matches!(self, Self::Standard(report) if report.work_is_lower_bound)
     }
 
-    fn evidence(&self) -> Value {
+    fn evidence(&self) -> Result<Value, Diagnostic> {
         match self {
             Self::Standard(report) => evidence(report),
-            Self::Branch(report) => report.evidence(),
+            Self::Branch(report) => Ok(report.evidence()),
         }
     }
 }
 
-fn evidence(report: &QualityReport) -> Value {
+fn evidence(report: &QualityReport) -> Result<Value, Diagnostic> {
     let check = report.check.as_ref();
     let mut evidence = json!({
         "finding": report.finding,
@@ -383,16 +284,23 @@ fn evidence(report: &QualityReport) -> Value {
         evidence["entity_projection"] = json!(projection);
     }
     if let Some(activity) = &report.action_activity {
-        evidence["action_activity"] = json!({
-            "exhaustive": activity.exhaustive,
-            "initialized_instances": activity.initialized_instances.to_string(),
-            "rows": activity.rows.iter().map(|row| json!({
-                "action": row.action,
-                "named": row.named.to_string(),
-                "changing": row.changing.to_string(),
-                "finding": row.finding,
-            })).collect::<Vec<_>>(),
-        });
+        let rows = activity
+            .rows
+            .iter()
+            .map(|row| ActionActivityRow {
+                action: row.action.clone(),
+                named: WorkUnits(row.named),
+                changing: WorkUnits(row.changing),
+                finding: row.finding,
+            })
+            .collect();
+        let activity = ActionActivity::new(
+            activity.exhaustive,
+            WorkUnits(activity.initialized_instances),
+            rows,
+        )
+        .map_err(|error| output_error(std::io::Error::other(error)))?;
+        evidence["action_activity"] = json!(activity);
     }
-    evidence
+    Ok(evidence)
 }

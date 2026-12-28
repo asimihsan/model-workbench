@@ -2,6 +2,7 @@
 
 use std::{collections::HashSet, ops::Range};
 
+use model_workbench_protocol::quality::v3::ActionActivity;
 use serde::Deserialize;
 
 use crate::artifact_digest::sha256;
@@ -48,6 +49,8 @@ struct Evidence {
     selection: Option<Selection>,
     result: Option<CheckResult>,
     branches: Option<Branches>,
+    #[serde(rename = "action_activity")]
+    _action_activity: Option<ActionActivity>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -232,6 +235,20 @@ mod tests {
                 },
             }],
         })
+    }
+
+    #[test]
+    fn rejects_an_absence_claim_from_incomplete_action_activity() {
+        let source = "é\r\ntrue";
+        let mut report = report(source);
+        let activity = &mut report["probes"][0]["evidence"]["action_activity"];
+        *activity = json!({
+            "exhaustive": false, "initialized_instances": "1",
+            "rows": [{"action":"deliver","named":"0","changing":"0","finding":"disabled"}]
+        });
+        assert!(CoverageReport::read(&report.to_string(), source).is_err());
+        report["probes"][0]["evidence"]["action_activity"]["rows"][0]["finding"] = json!("unknown");
+        assert!(CoverageReport::read(&report.to_string(), source).is_ok());
     }
 
     #[test]

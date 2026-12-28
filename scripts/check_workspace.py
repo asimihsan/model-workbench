@@ -31,7 +31,7 @@ def validate(metadata: Metadata) -> None:
         syntax: set(),
         protocol: set(),
         facade: {core, syntax, protocol},
-        cli: {facade},
+        cli: {facade, protocol},
         wasm: {facade},
         lab: {facade},
         web: {protocol},

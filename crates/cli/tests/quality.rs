@@ -177,6 +177,17 @@ model Activity {
         .unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    {
+        use model_workbench_protocol::quality::v3::ActionActivity;
+        use schemars::generate::{SchemaGenerator, SchemaSettings};
+        let value = &report["probes"][0]["evidence"]["action_activity"];
+        let schema: SchemaGenerator = SchemaSettings::draft2020_12().into_generator();
+        let schema = serde_json::to_value(schema.into_root_schema_for::<ActionActivity>()).unwrap();
+        assert!(jsonschema::validator_for(&schema).unwrap().is_valid(value));
+        let parsed = ActionActivity::decode(value.to_string().as_bytes()).unwrap();
+        assert!(parsed.exhaustive());
+        assert_eq!(parsed.initialized_instances().0, 1);
+    }
     assert_eq!(
         report["probes"][0]["evidence"]["action_activity"],
         json!({
@@ -189,4 +200,27 @@ model Activity {
             ],
         })
     );
+}
+
+#[test]
+fn manifest_schema_keeps_legacy_omission_and_rejects_null_expectations() {
+    use model_workbench_protocol::quality::manifest::Manifest;
+    use schemars::generate::SchemaSettings;
+
+    let mut request = json!({
+        "schema": "model-workbench/quality-probes/v1",
+        "probes": [{"id": "calls", "scenario": "S", "property": "Valid", "probe": {"kind": "actions"}}],
+    });
+    let schema = serde_json::to_value(
+        SchemaSettings::draft2020_12()
+            .into_generator()
+            .into_root_schema_for::<Manifest>(),
+    )
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    assert!(validator.is_valid(&request));
+    assert!(Manifest::decode(request.to_string().as_bytes()).is_ok());
+    request["probes"][0]["expect"] = Value::Null;
+    assert!(!validator.is_valid(&request));
+    assert!(Manifest::decode(request.to_string().as_bytes()).is_err());
 }

@@ -161,3 +161,12 @@ fn unique<T>(mut values: impl Iterator<Item = T>) -> Option<T> {
     let value = values.next()?;
     values.next().is_none().then_some(value)
 }
+
+/// A named update with values in declaration parameter order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct GroundedAction {
+    pub name: String,
+    pub arguments: Vec<Binding>,
+}

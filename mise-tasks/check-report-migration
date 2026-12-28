@@ -142,6 +142,13 @@ PY
 
 python -B -m unittest discover -s scripts -p test_render_report_schema.py
 mise run schemas:reference -- "$output/schema-evidence/reference"
+for schema in quality-manifest quality-action-activity; do
+  mise run schemas:generate -- "$output/schema-evidence/$schema.json" "$schema"
+  if [[ $# -eq 2 ]]; then
+    mise run schemas:generate -- "$temporary/$schema.json" "$schema"
+    cmp "$output/schema-evidence/$schema.json" "$temporary/$schema.json"
+  fi
+done
 if [[ $# -eq 2 ]]; then
   mise run schemas:reference -- "$temporary/fresh-reference"
   diff -r -- "$output/schema-evidence/reference" "$temporary/fresh-reference"
@@ -164,6 +171,7 @@ if [[ $# -eq 2 ]]; then
       pinned-legacy-summary.json pinned-typed-summary.json \
       batch-json-v1.json batch-json-v2.json \
       schema-evidence/reference/check-v2.{json,md} \
-      schema-evidence/reference/check-all-v2.{json,md}
+      schema-evidence/reference/check-all-v2.{json,md} \
+      schema-evidence/quality-{manifest,action-activity}.json
   ) > "$output/SHA256SUMS"
 fi

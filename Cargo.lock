@@ -1582,6 +1582,7 @@ version = "0.1.0"
 dependencies = [
  "jsonschema",
  "model-workbench",
+ "model-workbench-protocol",
  "schemars",
  "serde",
  "serde_json",

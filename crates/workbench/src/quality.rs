@@ -380,14 +380,7 @@ fn cutoff() -> Diagnostic {
     )
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ActionActivityFinding {
-    Disabled,
-    EnabledNoChange,
-    Changing,
-    Unknown,
-}
+pub use model_workbench_protocol::quality::v3::ActionActivityFinding;
 
 #[derive(Debug, Serialize)]
 pub struct ActionActivityRow {
@@ -466,15 +459,8 @@ pub(crate) fn action_activity_report(
             .into_iter()
             .zip(counts)
             .map(|(name, count)| {
-                let finding = if count.changing != 0 {
-                    ActionActivityFinding::Changing
-                } else if !exhaustive {
-                    ActionActivityFinding::Unknown
-                } else if count.named != 0 {
-                    ActionActivityFinding::EnabledNoChange
-                } else {
-                    ActionActivityFinding::Disabled
-                };
+                let finding =
+                    ActionActivityFinding::from_counts(exhaustive, count.named, count.changing);
                 ActionActivityRow {
                     action: name,
                     named: count.named,

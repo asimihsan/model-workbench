@@ -25,7 +25,7 @@ class ToolingTests(unittest.TestCase):
                 "model-workbench-syntax",
                 "model-workbench-protocol",
             ],
-            "model-workbench-cli": ["model-workbench"],
+            "model-workbench-cli": ["model-workbench", "model-workbench-protocol"],
             "model-workbench-wasm": ["model-workbench"],
             "model-workbench-lab": ["model-workbench"],
             "model-workbench-web": ["leptos", "model-workbench-protocol"],

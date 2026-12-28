@@ -6,17 +6,11 @@ use crate::elaborate::{SelectedQuery, Selection, elaborate_action_order};
 use crate::queries::{check_meter, configure, decode_constants, evaluation, invalid, no_instance};
 use crate::trace::{bad_trace, decode_edge, replay_error, replay_input};
 use crate::{
-    Binding, CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, ExecutionMode,
+    CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document, ExecutionMode,
     Instance, OrderFailureSteps, ReplayOptions, Witness, report,
 };
 
-/// A named update with values in declaration parameter order.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GroundedAction {
-    pub name: String,
-    pub arguments: Vec<Binding>,
-}
+pub use model_workbench_protocol::GroundedAction;
 
 /// When a signal occurs and its source state satisfies the named predicate,
 /// forbid the selected timer until the selected restart occurs.

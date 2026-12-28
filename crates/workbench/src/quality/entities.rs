@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use model_workbench_core::{Expr, Read, Sort};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::{
     Atom, Diagnostic, DiagnosticKind, Value,
@@ -13,17 +13,7 @@ use crate::{
 
 use super::input;
 
-/// Expected interpretation of one quantified progress obligation. The entity
-/// list must name the complete selected population of the one outer binder.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EntityCoverageProjection {
-    pub sort: String,
-    pub entities: Vec<String>,
-    pub map: String,
-    pub pending: Value,
-    pub completed: Value,
-}
+pub use model_workbench_protocol::quality::manifest::EntityCoverageProjection;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

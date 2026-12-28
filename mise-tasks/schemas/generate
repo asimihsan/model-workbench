@@ -2,9 +2,10 @@
 #MISE description="Generate a check report JSON Schema at a new path"
 set -euo pipefail
 if [[ $# -lt 1 || $# -gt 2 || -z $1 ]]; then
-  echo "Usage: mise run schemas:generate -- OUTPUT.json [legacy-result|check-v2|check-all-v2|recording|recording-mapping|recording-report]" >&2
+  echo "Usage: mise run schemas:generate -- OUTPUT.json [legacy-result|check-v2|check-all-v2|recording|recording-mapping|recording-report|quality-manifest|quality-action-activity]" >&2
   exit 2
 fi
+target=(-p model-workbench-cli --bin model-workbench)
 case ${2:-legacy-result} in
   legacy-result) export_test=result_json::check_result::schema::write_legacy_result_schema ;;
   check-v2) export_test=check::versioned::schema::write_single_check_schema ;;
@@ -12,6 +13,14 @@ case ${2:-legacy-result} in
   recording) export_test=recording::schema::write_recording_schema ;;
   recording-mapping) export_test=recording::schema::write_mapping_schema ;;
   recording-report) export_test=recording::schema::write_recording_report_schema ;;
+  quality-manifest|quality-action-activity)
+    target=(-p model-workbench-protocol --features report-schema --test quality_schemas)
+    if [[ $2 == quality-manifest ]]; then
+      export_test=write_manifest_schema
+    else
+      export_test=write_action_activity_schema
+    fi
+    ;;
   *) echo "Unknown schema: $2" >&2; exit 2 ;;
 esac
 export MODEL_WORKBENCH_SCHEMA_OUT
@@ -24,6 +33,6 @@ if [[ -e "$MODEL_WORKBENCH_SCHEMA_OUT" || -L "$MODEL_WORKBENCH_SCHEMA_OUT" ]]; t
   exit 2
 fi
 cd "${MISE_PROJECT_ROOT:?}"
-cargo test --locked -p model-workbench-cli --bin model-workbench \
+cargo test --locked "${target[@]}" \
   "$export_test" -- --ignored --exact
 test -s "$MODEL_WORKBENCH_SCHEMA_OUT"
