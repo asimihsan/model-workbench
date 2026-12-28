@@ -92,6 +92,9 @@ with `mise run schemas:generate -- OUTPUT.json FORMAT`.
 | Batch contrast | `contrast::v1::BatchReport::decode` | `contrast-batch-v1` |
 | Exhaustive enumeration | `enumeration::Report::decode` | `enumeration-v1` |
 
+The repository keeps all four schemas in `schemas/`. CI compares each
+file with a fresh export.
+
 The contrast reader checks that the assessment agrees with the reported
 replay and stage status. For batch contrast it also checks the shared
 budget and baseline trace digests across alternatives. Use Workbench with the

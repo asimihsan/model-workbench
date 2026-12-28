@@ -94,7 +94,7 @@ fn write_quality_report_schema() {
 
 #[test]
 fn published_schemas_match_the_checked_in_artifacts() {
-    let schemas: [(&str, Schema, &[u8]); 9] = [
+    let schemas: [(&str, Schema, &[u8]); 11] = [
         (
             "recording",
             reference_schema::<ExternalRecording>(),
@@ -124,6 +124,16 @@ fn published_schemas_match_the_checked_in_artifacts() {
             "quality-report",
             reference_schema::<QualityReport>(),
             include_bytes!("../../../schemas/quality-report.json"),
+        ),
+        (
+            "contrast-v1",
+            contrast::v1::schema(),
+            include_bytes!("../../../schemas/contrast-v1.json"),
+        ),
+        (
+            "contrast-batch-v1",
+            contrast::v1::batch_schema(),
+            include_bytes!("../../../schemas/contrast-batch-v1.json"),
         ),
         (
             "fairness-v1",
