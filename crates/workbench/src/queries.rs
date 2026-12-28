@@ -3,12 +3,16 @@ use model_workbench_core as core;
 mod branch_observation;
 mod policy;
 #[cfg(feature = "branch-observation-study")]
+mod quality_observation;
+#[cfg(feature = "branch-observation-study")]
 pub use branch_observation::{
     BranchKind, DiscoveredBranch, InvariantBranchCoverage, InvariantBranchReport,
     ObservedInvariantBranches, check_with_branch_coverage, observe_invariant_branch_attempt,
     observe_invariant_branches,
 };
 pub(crate) use policy::{axis_limit, configure};
+#[cfg(feature = "branch-observation-study")]
+pub use quality_observation::{QualityCheck, check_with_quality_coverage};
 #[cfg(test)]
 mod flexible_paxos_tests;
 
@@ -392,6 +396,11 @@ pub(crate) fn run_declared(
 }
 
 enum Observation<'a> {
+    #[cfg(feature = "branch-observation-study")]
+    Quality {
+        triggers: &'a mut TriggerCoverage,
+        initialized: &'a mut u64,
+    },
     Temporal(TemporalObservation<'a>),
     CutoffProgress {
         progress: &'a mut Option<CutoffProgress>,
@@ -413,8 +422,24 @@ fn run_selected(
     pinned: Option<&Instance>,
     options: &crate::CheckOptions,
     meter: &core::Meter,
-    mut observation: Option<Observation<'_>>,
+    observation: Option<Observation<'_>>,
 ) -> Result<CheckReport, Diagnostic> {
+    #[cfg(feature = "branch-observation-study")]
+    let (initialized, mut observation) = match observation {
+        Some(Observation::Quality {
+            triggers,
+            initialized,
+        }) => (
+            Some(initialized),
+            Some(Observation::Temporal(TemporalObservation {
+                trigger_coverage: triggers,
+                graph_reuse: None,
+            })),
+        ),
+        other => (None, other),
+    };
+    #[cfg(not(feature = "branch-observation-study"))]
+    let mut observation = observation;
     if !matches!(&selected.plan, SelectedQuery::Temporal { .. })
         && let Some(Observation::Temporal(observation)) = observation.as_mut()
     {
@@ -549,6 +574,10 @@ fn run_selected(
                 (_, Some(values)) => model.run_pinned(query, values, meter),
                 _ => model.run(query, meter),
             };
+            #[cfg(feature = "branch-observation-study")]
+            if let Some(initialized) = initialized {
+                *initialized = checked.instances.initialized;
+            }
             let (outcome, witness) = match checked.verdict {
                 core::Verdict::Found(witness) => (Outcome::Found, Some(witness)),
                 core::Verdict::Violation(witness) => (Outcome::Violation, Some(witness)),
@@ -612,6 +641,10 @@ fn run_selected(
                 (_, Some(values)) => model.run_temporal_pinned(query, values, meter),
                 _ => model.run_temporal(query, meter),
             };
+            #[cfg(feature = "branch-observation-study")]
+            if let Some(initialized) = initialized {
+                *initialized = checked.instances.initialized;
+            }
             report.outcome = match checked.verdict {
                 core::TemporalVerdict::Holds => Outcome::Holds,
                 core::TemporalVerdict::Violation(lasso) => {

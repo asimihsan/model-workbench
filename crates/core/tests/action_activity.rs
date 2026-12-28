@@ -58,6 +58,15 @@ fn counts_labeled_transitions_before_target_deduplication() {
         let (report, observed) = model.scan_action_activity(None, &meter);
         let ordinary = model.run(&Query::Invariant(literal(true)), &Meter::new(Some(limit)));
         assert_eq!(report.verdict, ordinary.verdict);
+        #[cfg(feature = "branch-observation-study")]
+        {
+            let meter = Meter::new(Some(limit)).with_action_activity(actions.len());
+            let checked = model.run(&Query::Invariant(literal(true)), &meter);
+            assert_eq!(checked.verdict, ordinary.verdict);
+            assert_eq!(checked.stats, ordinary.stats);
+            assert_eq!(checked.instances, ordinary.instances);
+            assert!(meter.action_activity().eq(observed.iter().copied()));
+        }
         assert_eq!(report.stats, ordinary.stats);
         assert_eq!(report.instances, ordinary.instances);
         assert_eq!(

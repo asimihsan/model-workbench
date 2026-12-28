@@ -433,32 +433,12 @@ fn inspect_actions(
     report.work = meter.work();
     let exhaustive =
         matches!(scan.verdict, core::Verdict::Holds) && scan.instances.initialized != 0;
-    report.action_activity = Some(ActionActivityReport {
+    report.action_activity = Some(action_activity_report(
+        selected.actions.iter().map(|action| action.name.clone()),
+        activity,
+        scan.instances.initialized,
         exhaustive,
-        initialized_instances: scan.instances.initialized,
-        rows: selected
-            .actions
-            .iter()
-            .zip(activity)
-            .map(|(action, count)| {
-                let finding = if count.changing != 0 {
-                    ActionActivityFinding::Changing
-                } else if !exhaustive {
-                    ActionActivityFinding::Unknown
-                } else if count.named != 0 {
-                    ActionActivityFinding::EnabledNoChange
-                } else {
-                    ActionActivityFinding::Disabled
-                };
-                ActionActivityRow {
-                    action: action.name.clone(),
-                    named: count.named,
-                    changing: count.changing,
-                    finding,
-                }
-            })
-            .collect(),
-    });
+    ));
     match scan.verdict {
         core::Verdict::Holds if exhaustive => Ok(()),
         core::Verdict::Cutoff => Err(cutoff()),
@@ -470,5 +450,38 @@ fn inspect_actions(
         core::Verdict::Invalid(error) => Err(crate::queries::invalid(error)),
         core::Verdict::EvaluationError(error) => Err(evaluation(error, report.work)),
         _ => Err(input("action scan returned an inconsistent verdict")),
+    }
+}
+
+pub(crate) fn action_activity_report(
+    actions: impl IntoIterator<Item = String>,
+    counts: impl IntoIterator<Item = core::ActionActivity>,
+    initialized_instances: u64,
+    exhaustive: bool,
+) -> ActionActivityReport {
+    ActionActivityReport {
+        exhaustive,
+        initialized_instances,
+        rows: actions
+            .into_iter()
+            .zip(counts)
+            .map(|(name, count)| {
+                let finding = if count.changing != 0 {
+                    ActionActivityFinding::Changing
+                } else if !exhaustive {
+                    ActionActivityFinding::Unknown
+                } else if count.named != 0 {
+                    ActionActivityFinding::EnabledNoChange
+                } else {
+                    ActionActivityFinding::Disabled
+                };
+                ActionActivityRow {
+                    action: name,
+                    named: count.named,
+                    changing: count.changing,
+                    finding,
+                }
+            })
+            .collect(),
     }
 }

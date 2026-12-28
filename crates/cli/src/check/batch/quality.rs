@@ -5,12 +5,17 @@ use model_workbench::{
     QueryDescription, QueryKind, TriggerCoverage,
 };
 
-pub(super) enum Observation {
-    Temporal(QualityFinding, TriggerCoverage),
+#[derive(Default)]
+pub(super) struct Observation {
+    triggers: Option<(QualityFinding, TriggerCoverage)>,
     #[cfg(feature = "branch-coverage")]
-    Invariant(workbench::InvariantBranchCoverage),
+    branches: Option<workbench::InvariantBranchCoverage>,
+    #[cfg(feature = "branch-coverage")]
+    actions: Option<workbench::ActionActivityReport>,
     #[cfg(not(feature = "branch-coverage"))]
-    BranchesUnavailable,
+    branches_unavailable: bool,
+    #[cfg(not(feature = "branch-coverage"))]
+    actions_unavailable: bool,
 }
 
 pub(super) fn check(
@@ -18,47 +23,113 @@ pub(super) fn check(
     query: &QueryDescription,
     options: &CheckOptions,
 ) -> (Result<CheckReport, Diagnostic>, Option<Observation>) {
-    let scenario = &query.scenario;
-    let property = &query.property;
-    match query.kind {
-        QueryKind::Temporal => {
+    #[cfg(feature = "branch-coverage")]
+    {
+        let observed = workbench::check_with_quality_coverage(document, query, options);
+        let finding = observed.check.trigger_finding();
+        let triggers = (query.kind == QueryKind::Temporal)
+            .then_some((finding, observed.check.trigger_coverage));
+        (
+            observed.check.result,
+            Some(Observation {
+                triggers,
+                branches: observed.branches,
+                actions: observed.actions,
+            }),
+        )
+    }
+    #[cfg(not(feature = "branch-coverage"))]
+    {
+        let scenario = &query.scenario;
+        let property = &query.property;
+        let mut observation = Observation {
+            branches_unavailable: query.kind == QueryKind::Invariant,
+            actions_unavailable: matches!(
+                query.kind,
+                QueryKind::Temporal
+                    | QueryKind::Invariant
+                    | QueryKind::TransitionInvariant
+                    | QueryKind::Reachable
+            ),
+            ..Observation::default()
+        };
+        let result = if query.kind == QueryKind::Temporal {
             let observed =
                 workbench::check_with_trigger_coverage(document, scenario, property, None, options);
             let finding = observed.trigger_finding();
-            (
-                observed.result,
-                Some(Observation::Temporal(finding, observed.trigger_coverage)),
-            )
-        }
-        #[cfg(feature = "branch-coverage")]
-        QueryKind::Invariant => {
-            let (result, coverage) =
-                workbench::check_with_branch_coverage(document, scenario, property, options);
-            (result, Some(Observation::Invariant(coverage)))
-        }
-        _ => (
-            workbench::check_with_options(document, scenario, property, options),
-            #[cfg(feature = "branch-coverage")]
-            None,
-            #[cfg(not(feature = "branch-coverage"))]
-            (query.kind == QueryKind::Invariant).then_some(Observation::BranchesUnavailable),
-        ),
+            observation.triggers = Some((finding, observed.trigger_coverage));
+            observed.result
+        } else {
+            workbench::check_with_options(document, scenario, property, options)
+        };
+        (result, Some(observation))
     }
 }
 
 impl Observation {
     pub(super) fn render(&self, out: &mut impl Write, label: &str) -> io::Result<()> {
-        match self {
-            Self::Temporal(finding, coverage) => render_trigger(out, label, finding, coverage),
-            #[cfg(feature = "branch-coverage")]
-            Self::Invariant(coverage) => render_branches(out, label, coverage),
-            #[cfg(not(feature = "branch-coverage"))]
-            Self::BranchesUnavailable => writeln!(
-                out,
-                "quality    {label} branches=unsupported (branch coverage unavailable in this build)"
-            ),
+        if let Some((finding, coverage)) = &self.triggers {
+            render_trigger(out, label, finding, coverage)?;
         }
+        #[cfg(feature = "branch-coverage")]
+        {
+            if let Some(coverage) = &self.branches {
+                render_branches(out, label, coverage)?;
+            }
+            if let Some(activity) = &self.actions {
+                render_actions(out, label, activity)?;
+            }
+        }
+        #[cfg(not(feature = "branch-coverage"))]
+        {
+            if self.branches_unavailable {
+                writeln!(
+                    out,
+                    "quality    {label} branches=unsupported (branch coverage unavailable in this build)"
+                )?;
+            }
+            if self.actions_unavailable {
+                writeln!(
+                    out,
+                    "quality    {label} actions=unsupported (action coverage unavailable in this build)"
+                )?;
+            }
+        }
+        Ok(())
     }
+}
+
+#[cfg(feature = "branch-coverage")]
+fn render_actions(
+    out: &mut impl Write,
+    label: &str,
+    activity: &workbench::ActionActivityReport,
+) -> io::Result<()> {
+    use workbench::ActionActivityFinding;
+
+    if activity.rows.is_empty() {
+        return writeln!(out, "quality    {label} actions=inapplicable");
+    }
+    writeln!(
+        out,
+        "quality    {label} actions={} exhaustive={}",
+        activity.rows.len(),
+        activity.exhaustive
+    )?;
+    for row in &activity.rows {
+        let finding = match row.finding {
+            ActionActivityFinding::Changing => "changing",
+            ActionActivityFinding::EnabledNoChange => "enabled_no_change",
+            ActionActivityFinding::Disabled => "disabled",
+            ActionActivityFinding::Unknown => "unknown",
+        };
+        writeln!(
+            out,
+            "  action {} status={finding} named={} changing={}",
+            row.action, row.named, row.changing
+        )?;
+    }
+    Ok(())
 }
 
 fn render_trigger(

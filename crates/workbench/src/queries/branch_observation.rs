@@ -129,6 +129,15 @@ pub fn check_with_branch_coverage(
     let meter = check_meter(options).with_branch_sites(sites.sites.len());
     let selection = report::selection(&selected, scenario, property);
     let result = run_selected(document, selected, selection, None, options, &meter, None);
+    let branches = branch_coverage(sites, &meter, &result);
+    (result, branches)
+}
+
+pub(super) fn branch_coverage(
+    sites: BranchSites,
+    meter: &model_workbench_core::Meter,
+    result: &Result<CheckReport, Diagnostic>,
+) -> InvariantBranchCoverage {
     let exhaustive = result.as_ref().is_ok_and(establishes_absence);
     let mut branches: Vec<_> = sites
         .sites
@@ -142,13 +151,10 @@ pub fn check_with_branch_coverage(
         })
         .collect();
     branches.sort_by_key(|branch| (branch.span.start, branch.span.end));
-    (
-        result,
-        InvariantBranchCoverage::Observed {
-            branches,
-            exhaustive,
-        },
-    )
+    InvariantBranchCoverage::Observed {
+        branches,
+        exhaustive,
+    }
 }
 
 fn establishes_absence(check: &CheckReport) -> bool {

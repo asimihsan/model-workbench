@@ -404,3 +404,73 @@ fn action_activity_respects_pinned_policy_and_meters_binding_decode() {
     assert_eq!(report.work, 0);
     assert!(report.action_activity.is_none());
 }
+
+#[cfg(feature = "branch-observation-study")]
+#[test]
+fn ordinary_temporal_quality_distinguishes_noop_disabled_and_cutoff() {
+    use model_workbench::ActionActivityFinding::{Changing, Disabled, EnabledNoChange, Unknown};
+    use model_workbench::{
+        CheckOptions, Outcome, check_with_options, check_with_quality_coverage, describe,
+    };
+
+    let document = prepare(
+        r"
+        model Buttons {
+            var bit: Bool
+            init { not bit }
+            action noop() when true { bit := bit }
+            action disabled() when false { bit := bit }
+            action flip() when true { bit := not bit }
+            temporal Immediate = always(bit implies eventually(bit))
+            temporal Unmet = always(bit implies eventually(false))
+            scenario S {}
+            check Immediate in S
+            check Unmet in S
+        }
+        ",
+    )
+    .unwrap();
+    let inventory = describe(&document).unwrap();
+    for query in inventory.queries {
+        let options = CheckOptions::default();
+        let baseline =
+            check_with_options(&document, &query.scenario, &query.property, &options).unwrap();
+        let full = check_with_quality_coverage(&document, &query, &options);
+        let activity = full.actions.unwrap();
+        let verdict = if query.property == "Immediate" {
+            Outcome::Holds
+        } else {
+            Outcome::Violation
+        };
+        assert_eq!(full.check.result.as_ref().unwrap().outcome, verdict);
+        assert_eq!(full.check.result.as_ref().unwrap().stats, baseline.stats);
+        assert_eq!(full.check.work, baseline.stats.work);
+        assert_eq!(activity.exhaustive, verdict == Outcome::Holds);
+        let findings: Vec<_> = activity.rows.iter().map(|row| row.finding).collect();
+        assert_eq!(
+            findings,
+            if activity.exhaustive {
+                [EnabledNoChange, Disabled, Changing]
+            } else {
+                [Unknown, Unknown, Changing]
+            }
+        );
+        let partial = check_with_quality_coverage(
+            &document,
+            &query,
+            &CheckOptions {
+                work_limit: Some(baseline.stats.work - 1),
+                ..options
+            },
+        );
+        assert_eq!(partial.check.result.unwrap().outcome, Outcome::Cutoff);
+        assert!(
+            partial
+                .actions
+                .unwrap()
+                .rows
+                .iter()
+                .all(|row| { matches!(row.finding, Unknown | Changing) })
+        );
+    }
+}

@@ -359,6 +359,15 @@ exploration. If checking stops early, an arm the checker did not enter is
 unknown. A folded operand can make observation unsupported. Use a manifest
 to turn an important observation into a CI requirement.
 
+The action rows count named transitions from the same search. In the
+blocked-delivery model, `deliver` has no observed transition. A complete
+labeled check reports it as disabled. A cutoff leaves its activity unknown.
+An explicit action that returns to the same state counts as a named transition.
+The implicit step that waits in place has no action name and does not count.
+The counts use transitions the exhaustive check already pays to explore.
+Compared with `--solver exhaustive`, the quality view keeps the same work
+limit and stopping point.
+
 ### Require an invariant branch in CI
 
 Use a source-bound branch manifest when a safety property depends on a

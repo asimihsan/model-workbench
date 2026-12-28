@@ -17,6 +17,8 @@ impl Bound<'_> {
                     let bindings = tuple(&action.parameters, ordinals, meter, &self.storage)?;
                     self.visit_targets(id, source, &bindings, meter, |target| {
                         run.stats.named_edges = run.stats.named_edges.saturating_add(1);
+                        #[cfg(feature = "branch-observation-study")]
+                        meter.observe_action(id, source, &target);
                         visit(
                             run,
                             Edge {

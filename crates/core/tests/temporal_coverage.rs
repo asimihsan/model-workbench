@@ -265,3 +265,55 @@ fn coverage_preserves_lazy_responses_and_the_error_boundary() {
         }
     }
 }
+
+#[cfg(feature = "branch-observation-study")]
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    #[test]
+    fn action_counts_match_the_independent_reachable_edges(
+        initial in 1u8..4,
+        edges in 0u8..16,
+        pinned in any::<bool>(),
+    ) {
+        let model = graph(initial, edges, true);
+        let query = TemporalQuery {
+            responses: vec![response(1, 0)],
+            fairness: vec![],
+        };
+        let pins: &[Value] = &[];
+        let pin = pinned.then_some(pins);
+        let baseline_meter = Meter::new(None);
+        let (baseline, _) = model.run_temporal_with_coverage(&query, pin, &baseline_meter);
+        let mut reachable = initial;
+        if initial & 1 != 0 && edges & 0b0010 != 0 {
+            reachable |= 2;
+        }
+        if initial & 2 != 0 && edges & 0b0100 != 0 {
+            reachable |= 1;
+        }
+        let low = if reachable & 1 != 0 { 0b0011 } else { 0 };
+        let high = if reachable & 2 != 0 { 0b1100 } else { 0 };
+        let expected = edges & (low | high);
+        let named = u64::from(expected.count_ones());
+        let changing = u64::from((expected & 0b0110).count_ones());
+        let full = baseline.stats.work;
+        prop_assert_eq!(full, baseline_meter.work());
+        for cap in [0, full - 1, full] {
+            let meter = Meter::new(Some(cap)).with_action_activity(1);
+            let (report, _) = model.run_temporal_with_coverage(&query, pin, &meter);
+            let ordinary_meter = Meter::new(Some(cap));
+            let (ordinary, _) = model.run_temporal_with_coverage(&query, pin, &ordinary_meter);
+            prop_assert_eq!(&report.verdict, &ordinary.verdict);
+            prop_assert_eq!(&report.stats, &ordinary.stats);
+            prop_assert_eq!(meter.work(), ordinary_meter.work());
+            let counts = meter.action_activity().next().unwrap();
+            prop_assert_eq!(counts.named, report.stats.named_edges);
+            if cap == full {
+                prop_assert_eq!((counts.named, counts.changing), (named, changing));
+            } else {
+                prop_assert!(counts.named <= named && counts.changing <= changing);
+            }
+        }
+    }
+}

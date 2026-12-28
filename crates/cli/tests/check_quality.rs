@@ -30,7 +30,11 @@ fn ordinary_batch_can_explain_a_holding_property_with_an_absent_trigger() {
     let observed = String::from_utf8(observed.stdout).unwrap();
     let verdicts: Vec<_> = observed
         .lines()
-        .filter(|line| !line.starts_with("quality") && !line.starts_with("  response"))
+        .filter(|line| {
+            !line.starts_with("quality")
+                && !line.starts_with("  response")
+                && !line.starts_with("  action")
+        })
         .collect();
     assert_eq!(verdicts, ordinary.lines().collect::<Vec<_>>());
     assert!(observed.lines().any(|row| row.starts_with("quality")
@@ -88,6 +92,15 @@ fn ordinary_batch_identifies_the_unexercised_rollback_guarantee() {
     }
     let normal = render(invoke(source, &[]));
     assert!(
+        normal.contains("action deliver status=changing"),
+        "{normal}"
+    );
+    assert!(
+        broken_report.contains("action deliver status=disabled named=0 changing=0"),
+        "{broken_report}"
+    );
+
+    assert!(
         normal.contains("antecedent_false=observed antecedent_true=observed"),
         "{normal}"
     );
@@ -103,4 +116,9 @@ fn ordinary_batch_identifies_the_unexercised_rollback_guarantee() {
         "{cutoff}"
     );
     assert!(!cutoff.contains("=absent"), "{cutoff}");
+    assert!(
+        cutoff.contains("action deliver status=unknown named=0 changing=0"),
+        "{cutoff}"
+    );
+    assert!(!cutoff.contains("status=disabled"), "{cutoff}");
 }

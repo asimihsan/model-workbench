@@ -3,6 +3,8 @@ mod step;
 use std::cell::Cell;
 
 use crate::Diagnostic;
+#[cfg(feature = "branch-observation-study")]
+use crate::{ActionActivity, State};
 
 /// Counts work shared across phases of one finite check or replay.
 pub struct Meter {
@@ -12,6 +14,8 @@ pub struct Meter {
     branches: Cell<u64>,
     #[cfg(feature = "branch-observation-study")]
     additional_branches: Vec<Cell<u64>>,
+    #[cfg(feature = "branch-observation-study")]
+    action_activity: Vec<Cell<ActionActivity>>,
 }
 
 impl Meter {
@@ -23,6 +27,8 @@ impl Meter {
             branches: Cell::new(0),
             #[cfg(feature = "branch-observation-study")]
             additional_branches: Vec::new(),
+            #[cfg(feature = "branch-observation-study")]
+            action_activity: Vec::new(),
         }
     }
 
@@ -56,6 +62,32 @@ impl Meter {
     #[cfg(feature = "branch-observation-study")]
     pub fn observed_branches(&self, site: usize) -> u64 {
         self.branch_bits(site).map_or(0, Cell::get)
+    }
+
+    /// Observe named edges that a check visits with this meter. The slots match
+    /// the selected model's action declaration order. Cached edges that a check
+    /// does not traverse are outside the observation.
+    #[cfg(feature = "branch-observation-study")]
+    pub fn with_action_activity(mut self, actions: usize) -> Self {
+        self.action_activity.resize_with(actions, Cell::default);
+        self
+    }
+
+    #[cfg(feature = "branch-observation-study")]
+    pub(crate) fn observe_action(&self, action: usize, source: &State, target: &State) {
+        if let Some(slot) = self.action_activity.get(action) {
+            let mut count = slot.get();
+            count.named = count.named.saturating_add(1);
+            if source != target {
+                count.changing = count.changing.saturating_add(1);
+            }
+            slot.set(count);
+        }
+    }
+
+    #[cfg(feature = "branch-observation-study")]
+    pub fn action_activity(&self) -> impl ExactSizeIterator<Item = ActionActivity> + '_ {
+        self.action_activity.iter().map(Cell::get)
     }
 
     /// Pay an entire recorded cost or leave the meter untouched.
