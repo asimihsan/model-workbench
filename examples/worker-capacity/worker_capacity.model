@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MPL-2.0
+model WorkerCapacity {
+  sig Job
+  sig Worker
+  const local: Set<Worker>
+  const eligible: Set<Worker>
+  const assignment: Rel<Job, Worker>
+
+  fact EveryJobIsAssigned =
+    all j in Job: any w in Worker: (j, w) in assignment
+  fact OneAssignmentPerJob =
+    all j in Job: all a in Worker: all b in Worker:
+      ((j, a) in assignment and (j, b) in assignment) implies a == b
+  fact EachWorkerHasOneSlot =
+    all w in Worker: all j in Job: all k in Job:
+      ((j, w) in assignment and (k, w) in assignment) implies j == k
+  fact EligibleOnly =
+    all j in Job: all w in Worker: (j, w) in assignment implies w in eligible
+  predicate Feasible = true
+  predicate LocalPlan =
+    all j in Job: all w in Worker: (j, w) in assignment implies w in local
+  invariant NoBorrowedWorker =
+    all j in Job: all w in Worker: (j, w) in assignment implies w in local
+
+  scenario Borrows {
+    scope Job = {j0, j1, j2, j3, j4, j5, j6}
+    scope Worker = {w0, w1, w2, w3, w4, w5, w6, w7}
+    bind local = {w0, w1, w2, w3, w4, w5}
+  }
+  scenario BorrowAllowed extends Borrows { bind eligible = {w0, w1, w2, w3, w4, w5, w6, w7} }
+  scenario LocalOnly extends Borrows { bind eligible = {w0, w1, w2, w3, w4, w5} }
+  scenario EnoughCapacity {
+    scope Job = {j0, j1, j2, j3, j4, j5, j6}
+    scope Worker = {w0, w1, w2, w3, w4, w5, w6, w7}
+    bind local = {w0, w1, w2, w3, w4, w5, w6}
+    bind eligible = {w0, w1, w2, w3, w4, w5, w6, w7}
+  }
+  scenario AddCapacity extends EnoughCapacity { bind eligible = {w0, w1, w2, w3, w4, w5, w6} }
+
+  find instance Feasible in BorrowAllowed expect found
+  check NoBorrowedWorker in BorrowAllowed expect violation
+  find instance Feasible in LocalOnly
+  check NoBorrowedWorker in LocalOnly
+  find instance LocalPlan in EnoughCapacity expect found
+  check NoBorrowedWorker in EnoughCapacity expect violation
+  find instance Feasible in AddCapacity expect found
+  check NoBorrowedWorker in AddCapacity expect holds
+}
