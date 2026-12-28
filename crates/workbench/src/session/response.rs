@@ -16,13 +16,7 @@ pub struct ResponseObservationLimits {
     pub observation_work: u64,
 }
 
-/// Indices count states, with the initial valuation at zero. Equal indices
-/// record an immediate response. An outstanding obligation has no response.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ObservedObligation {
-    pub triggered_at: usize,
-    pub responded_at: Option<usize>,
-}
+pub use model_workbench_protocol::recording::ObservedObligation;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResponseObservation {
@@ -79,15 +73,52 @@ impl SessionInstance<'_> {
         grounding: &[Binding],
         limits: ResponseObservationLimits,
     ) -> Result<ResponseObservation, SessionError> {
+        self.observe_compatible(
+            document,
+            path,
+            property,
+            grounding,
+            limits.replay_work,
+            |_| limits.observation_work,
+        )
+    }
+
+    pub(crate) fn observe_compatible_response_with_budget(
+        &self,
+        document: &Document,
+        path: &CompatiblePath,
+        property: &str,
+        grounding: &[Binding],
+        work_limit: u64,
+    ) -> Result<ResponseObservation, SessionError> {
+        self.observe_compatible(
+            document,
+            path,
+            property,
+            grounding,
+            work_limit,
+            |replay_work| work_limit - replay_work,
+        )
+    }
+
+    fn observe_compatible(
+        &self,
+        document: &Document,
+        path: &CompatiblePath,
+        property: &str,
+        grounding: &[Binding],
+        replay_limit: u64,
+        observation_limit: impl FnOnce(u64) -> u64,
+    ) -> Result<ResponseObservation, SessionError> {
         self.require_response_source(document)?;
-        let replay_work = self.verify_compatible_path(path, limits.replay_work)?;
+        let replay_work = self.verify_compatible_path(path, replay_limit)?;
         let states =
             std::iter::once(&path.initial).chain(path.steps.iter().map(|step| &step.destination));
         self.observe_verified_response(
             document,
             property,
             grounding,
-            limits.observation_work,
+            observation_limit(replay_work),
             replay_work,
             states,
         )

@@ -1,7 +1,9 @@
 //! Typed, versioned recording contracts used by the library and CLI.
 mod decode;
+mod response;
 
 pub use decode::{DecodeError, decode_mapping, decode_recording, decode_recording_check};
+pub use response::{ObservedObligation, RecordingResponse, RecordingResponseKind};
 use serde::{Deserialize, Serialize};
 
 use crate::{Binding, Instance, Value, Witness, WorkUnits};

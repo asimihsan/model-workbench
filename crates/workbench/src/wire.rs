@@ -7,6 +7,8 @@ use std::io::{self, Write};
 
 mod continuation;
 mod contrast;
+#[cfg(feature = "model-session-study")]
+mod recording_response;
 mod session;
 mod verified_check;
 pub use contrast::{assumptions, behavior_status, contrast_assessment, incomplete_contrast_stage};
@@ -67,6 +69,14 @@ enum Request {
         trace: String,
         through: u32,
         command: continuation::Command,
+        work_limit: Option<String>,
+    },
+    #[cfg(feature = "model-session-study")]
+    RecordingResponse {
+        source: String,
+        recording_report: String,
+        property: String,
+        grounding: Json,
         work_limit: Option<String>,
     },
     Replay {
@@ -287,6 +297,20 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                 },
             )
         }
+        #[cfg(feature = "model-session-study")]
+        Request::RecordingResponse {
+            source,
+            recording_report,
+            property,
+            grounding,
+            work_limit,
+        } => recording_response::execute(
+            session.document(&source)?,
+            &recording_report,
+            &property,
+            grounding,
+            limit(work_limit)?.unwrap_or(crate::DEFAULT_WORK_LIMIT),
+        ),
         Request::Replay {
             source,
             trace,
