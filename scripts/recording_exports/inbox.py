@@ -123,6 +123,30 @@ def steps(raw: Json) -> list[Json]:
     return result
 
 
+def verify_volatile_retry(recorded: Json) -> None:
+    require(
+        recorded["schedule"]
+        == [
+            {"name": "submit", "request": "First"},
+            {"name": "deliver", "request": "First"},
+            {"name": "deliver", "request": "First"},
+            {"name": "crash", "request": None},
+            {"name": "recover", "request": None},
+            {"name": "deliver", "request": "First"},
+        ]
+        and len(recorded["checkpoints"]) == 6,
+        "Inbox volatile control lacks both retries and restart",
+    )
+    before, after = (recorded["checkpoints"][index]["observed"] for index in (2, 5))
+    require(
+        (before["reply"], before["application_rows"], before["markers"])
+        == ("deduplicated", {"First": 1}, [])
+        and (after["reply"], after["application_rows"], after["markers"])
+        == ("applied", {"First": 2}, []),
+        "Inbox volatile control did not observe the expected retry effects",
+    )
+
+
 def exports(raw: Json, source_sha256: str, revision: str) -> tuple[Json, list[Export]]:
     require(
         raw["source_sha256"] == source_sha256
@@ -139,6 +163,12 @@ def exports(raw: Json, source_sha256: str, revision: str) -> tuple[Json, list[Ex
         "commit_before_crash": ("Split", "matched", "split"),
         "second_request_first": ("Safe", "matched", "durable"),
     }
+    controls = {
+        "volatile_after_restart": ("Safe", "mismatch", "volatile"),
+        "observation_timeout": ("Safe", "unresolved", "durable"),
+    }
+    if any(item["name"] in controls for item in raw["cases"]):
+        known.update(controls)
     require(
         {item["name"] for item in raw["cases"]} == known.keys() and len(raw["cases"]) == len(known),
         "Inbox capture case inventory differs",
@@ -169,8 +199,29 @@ def exports(raw: Json, source_sha256: str, revision: str) -> tuple[Json, list[Ex
             and len(samples) == len(recorded["schedule"])
             and all(step["reply"] is not None for step in samples)
         )
-        require(complete, "incomplete Inbox qualification capture")
-        expected_step = 2 if outcome == "mismatch" else len(samples)
+        if outcome == "unresolved":
+            require(
+                not complete
+                and original["reason"] == "incomplete_recording"
+                and recorded["interruption"] == "injected SQLite observation timeout after delivery"
+                and recorded["interrupted_reply"] == "applied"
+                and len(samples) == 1
+                and recorded["schedule"][:2]
+                == [
+                    {"name": "submit", "request": "First"},
+                    {"name": "deliver", "request": "First"},
+                ],
+                "Inbox timeout control lacks its interrupted delivery",
+            )
+        else:
+            require(complete, "incomplete Inbox qualification capture")
+        if name == "volatile_after_restart":
+            verify_volatile_retry(recorded)
+        expected_step = {
+            "mismatch": 2,
+            "matched": len(samples),
+            "unresolved": len(samples) + 1,
+        }[outcome]
         require(
             original["step"] == (expected_step if outcome == "mismatch" else None),
             "independent Inbox discrepancy is at another step",

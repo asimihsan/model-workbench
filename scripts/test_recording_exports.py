@@ -7,12 +7,59 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from export_recordings import run, validate_engine
+from export_recordings import run, validate_engine, verify
 from recording_exports import inbox, replay_identity
-from recording_exports.contract import Export, load
+from recording_exports.contract import Export, digest, load
 
 
 class RecordingExportTests(TestCase):
+    def test_early_volatile_mismatch_cannot_stand_in_for_both_retries(self) -> None:
+        prefix = {
+            "schedule": [
+                {"name": "submit", "request": "First"},
+                {"name": "deliver", "request": "First"},
+            ],
+            "checkpoints": [{}, {}],
+        }
+        with self.assertRaisesRegex(ValueError, "lacks both retries and restart"):
+            inbox.verify_volatile_retry(prefix)
+
+    def test_native_interrupted_prefix_stays_unresolved_at_the_missing_step(self) -> None:
+        with TemporaryDirectory() as directory:
+            recording_path = Path(directory) / "prefix.json"
+            recording_path.write_text("{}")
+            recording = {
+                "scenario": "Safe",
+                "property": "AtMostOnce",
+                "instance": {},
+                "source_sha256": "source",
+                "mapping_sha256": "mapping",
+                "implementation_revision": "revision",
+                "completion": "interrupted",
+            }
+            fixture = Export("timeout", recording, "unresolved", 2, "durable")
+            report = {
+                "schema": "model-workbench/recording-check/v1",
+                **recording,
+                "recording_sha256": digest(recording_path.read_bytes()),
+                "result": {"status": "unresolved", "step": 2, "reason": "interrupted"},
+            }
+            paths = (Path("workbench"), Path("source"), Path("mapping"), recording_path)
+            valid_output = json.dumps(report).encode()
+            process = subprocess.CompletedProcess([], 3, stdout=valid_output)
+            with patch("export_recordings.subprocess.run", return_value=process):
+                self.assertEqual(verify(*paths, fixture), valid_output)
+            for wrong_result in (
+                report["result"] | {"step": 1},
+                report["result"] | {"reason": "budget"},
+            ):
+                process.stdout = json.dumps(report | {"result": wrong_result}).encode()
+                with (
+                    patch("export_recordings.subprocess.run", return_value=process),
+                    self.assertRaisesRegex(ValueError, "original comparator disagree"),
+                ):
+                    verify(*paths, fixture)
+
     def test_inbox_observation_rejects_a_foreign_identity_and_boolean_count(self) -> None:
         observation = {
             "phase": "Restarted",

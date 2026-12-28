@@ -39,11 +39,18 @@ def observed_storage(path: Path) -> Storage:
     uri = path.resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None, timeout=2)) as db:
         db.execute("BEGIN")
+        durable_inbox = db.execute(
+            "SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'inbox'"
+        ).fetchone()
         return {
             "application_rows": dict(
                 db.execute("SELECT request, count(*) FROM effects GROUP BY request")
             ),
-            "markers": [row[0] for row in db.execute("SELECT id FROM inbox ORDER BY id")],
+            "markers": (
+                [row[0] for row in db.execute("SELECT id FROM main.inbox ORDER BY id")]
+                if durable_inbox
+                else []
+            ),
         }
 
 

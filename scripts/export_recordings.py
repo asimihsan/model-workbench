@@ -63,7 +63,7 @@ def verify(
         timeout=60,
         check=False,
     )
-    code = 0 if fixture.outcome == "matched" else 1
+    code = {"matched": 0, "mismatch": 1, "unresolved": 3}[fixture.outcome]
     if executed.returncode != code:
         raise ValueError(
             f"{fixture.name}: check-recording exited {executed.returncode}: "
@@ -81,7 +81,9 @@ def verify(
         and result["mapping_sha256"] == fixture.recording["mapping_sha256"]
         and result["recording_sha256"] == digest(normalized.read_bytes())
         and result["implementation_revision"] == fixture.recording["implementation_revision"]
+        and result["completion"] == fixture.recording["completion"]
         and outcome["status"] == fixture.outcome
+        and (code != 3 or outcome["reason"] == "interrupted")
         and position == fixture.position,
         f"{fixture.name}: external recording and original comparator disagree",
     )

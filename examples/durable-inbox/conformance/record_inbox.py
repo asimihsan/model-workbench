@@ -3,19 +3,19 @@
 import os
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
 import receiver
-from inbox_records import Disposition, ReceiverTarget, SplitDisposition
+from inbox_records import Disposition, ReceiverTarget, SplitDisposition, Storage
 from plan import IDS, require
 from run import DEADLINE, Worker
 from split_run import observed_storage
 
 CommandName = Literal["submit", "deliver", "record_marker", "crash", "recover"]
-Variant = Literal["durable", "split"]
+Variant = Literal["durable", "split", "volatile"]
 Phase = Literal["Running", "Down", "Restarted"]
 
 
@@ -77,6 +77,8 @@ def record(
     variant: Variant,
     target: ReceiverTarget = receiver.serve,
     deadline: float = DEADLINE,
+    *,
+    observe: Callable[[Path], Storage] | None = None,
 ) -> Recording:
     require(os.name == "posix", "requires confirmed SIGKILL")
     for command in schedule:
@@ -88,6 +90,7 @@ def record(
     interruption = None
     initial = None
     reply = None
+    read_storage = observed_storage if observe is None else observe
     with tempfile.TemporaryDirectory(prefix="inbox-recording-") as directory:
         path = Path(directory) / "inbox.sqlite"
         worker = Worker(path, variant, target=target, deadline=deadline)
@@ -96,7 +99,7 @@ def record(
         barrier: SplitDisposition | None = None
         pending: str | None = None
         try:
-            initial = Observation("Running", **observed_storage(path))
+            initial = Observation("Running", **read_storage(path))
             for command in schedule:
                 reply = None
                 if command.name == "deliver":
@@ -137,7 +140,7 @@ def record(
                 checkpoints.append(
                     Checkpoint(
                         command,
-                        Observation(phase, **observed_storage(path), reply=reply),
+                        Observation(phase, **read_storage(path), reply=reply),
                         generation,
                         worker.process.pid,
                         worker.process.exitcode if worker.killed else None,

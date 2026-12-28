@@ -10,7 +10,7 @@ import receiver
 from inbox_records import Disposition, Storage
 from record_inbox import Command, record
 from recorded_policy import compare
-from recording_cases import CRASH_AND_RETRY, SOURCE, evidence
+from recording_cases import CRASH_AND_RETRY, RETRY_BEFORE_AND_AFTER_CRASH, SOURCE, evidence
 from split_run import observed_storage
 
 
@@ -31,6 +31,24 @@ class InboxRecordingTests(TestCase):
     def test_independent_schedules_exercise_both_policies_and_restart(self) -> None:
         report, code = evidence("test")
         self.assertEqual((report["status"], code), ("controls_confirmed", 0))
+
+    def test_volatile_marker_deduplicates_only_before_restart(self) -> None:
+        recording = record(RETRY_BEFORE_AND_AFTER_CRASH, "volatile")
+        first_retry = recording.checkpoints[2].observed
+        second_retry = recording.checkpoints[5].observed
+        self.assertEqual(
+            (first_retry.reply, first_retry.application_rows), ("deduplicated", {"First": 1})
+        )
+        self.assertEqual(
+            (second_retry.reply, second_retry.application_rows), ("applied", {"First": 2})
+        )
+        difference = compare(recording, "Safe", SOURCE)
+        self.assertEqual(
+            (difference.status, difference.step, difference.differences),
+            ("mismatch", 2, ("markers",)),
+        )
+        self.assertEqual(first_retry.markers, [])
+        self.assertEqual(second_retry.markers, [])
 
     def test_short_budget_leaves_atomic_disagreement_unresolved(self) -> None:
         recording = record(CRASH_AND_RETRY, "split")
@@ -95,6 +113,17 @@ class InboxRecordingTests(TestCase):
             report, code = evidence("test")
         self.assertEqual((report["status"], code), ("unresolved", 3))
         self.assertIsInstance(report["cases"], list)
+
+    def test_early_barrier_timeout_cannot_satisfy_the_injected_read_control(self) -> None:
+        baseline = record(CRASH_AND_RETRY, "durable")
+        interrupted = replace(
+            baseline,
+            checkpoints=baseline.checkpoints[:1],
+            interruption="receiver barrier timed out",
+        )
+        with patch("recording_cases.record_read_timeout", return_value=interrupted):
+            report, code = evidence("test")
+        self.assertEqual((report["status"], code), ("unresolved", 3))
 
     def test_fabricated_crash_or_restart_process_is_invalid(self) -> None:
         recording = record(CRASH_AND_RETRY, "split")
