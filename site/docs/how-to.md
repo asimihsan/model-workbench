@@ -540,6 +540,26 @@ experiment. Differences describe selected inputs. Two scenarios can
 share those inputs and still declare different fairness assumptions.
 Use `--trace-dir` to save ordinary traces for replay.
 
+## Check that a late update cannot move a cursor backward
+
+A device stores its progress as a numbered position. An older update can
+arrive after a more recent one. If the device applies the older update,
+it can move its position backward.
+
+Run the example from the repository root.
+
+```sh
+model-workbench check crates/workbench/tests/fixtures/step_property.model \
+  --all --trace-dir step-evidence
+model-workbench replay crates/workbench/tests/fixtures/step_property.model \
+  step-evidence/Broken-NeverBack.trace.json
+```
+
+In the failing trace, `advances` moves the position to `N1`, then `late`
+moves it back to `N0`. The action invariant compares those two values.
+The example also checks the same guarantee using a saved highest position.
+Both properties hold when the policy rejects the late update.
+
 ## Check progress
 
 Add `--progress` to a single check to see what the work limit interrupted.

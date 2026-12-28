@@ -176,7 +176,9 @@ actions that leave the state unchanged. The expression reads the two
 states. Action parameters are local to the action declaration. A failed
 check records a path whose final edge violates the expression. Ordinary
 replay checks that edge against the model and evaluates the expression
-again. A cutoff leaves the claim unresolved.
+again. A cutoff leaves the claim unresolved. In batch JSON, the query kind
+is `transition_invariant`. Readers that validate query kinds should accept
+this value for the new declaration.
 
 ## Safeguard sensitivity
 
