@@ -242,6 +242,39 @@ proptest! {
         prop_assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), input);
         prop_assert_eq!(bytes, serde_json::to_vec(&envelope).unwrap());
     }
+
+    #[test]
+    fn selected_batch_rejects_changed_row_identity_with_unchanged_totals(
+        outcome in 0u8..4,
+        save_traces in any::<bool>(),
+        replace in any::<bool>(),
+    ) {
+        let mut input = generated_batch(&[outcome, outcome], save_traces, "");
+        let mut inventory = input["rows"].as_array().unwrap().iter()
+            .map(|row| row["query"].clone()).collect::<Vec<_>>();
+        let scenario = inventory[0]["scenario"].clone();
+        inventory.push(json!({
+            "scenario": "Unselected",
+            "property": "Other",
+            "kind": "invariant",
+        }));
+        input["schema"] = json!("model-workbench/check-selection/v1");
+        input["request"]["selection"] = json!({
+            "filters": {"scenarios": [scenario], "properties": []},
+            "declared": inventory,
+            "missing_combinations": "0",
+        });
+        let envelope = Envelope::decode(&serde_json::to_vec(&input).unwrap()).unwrap();
+        prop_assert_eq!(serde_json::from_slice::<Value>(&streamed(&envelope)).unwrap(), input.clone());
+
+        let rows = input["rows"].as_array_mut().unwrap();
+        if replace {
+            rows[1] = rows[0].clone();
+        } else {
+            rows.swap(0, 1);
+        }
+        prop_assert!(Envelope::decode(&serde_json::to_vec(&input).unwrap()).is_err());
+    }
 }
 
 #[test]

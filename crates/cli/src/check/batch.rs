@@ -8,6 +8,9 @@ use std::{
 };
 
 use model_workbench as workbench;
+use model_workbench_protocol::check::v2::BatchFilters;
+
+use super::selection;
 
 use crate::{
     args,
@@ -19,6 +22,7 @@ pub(crate) struct BatchRequest {
     pub(crate) model: PathBuf,
     pub(crate) options: workbench::CheckOptions,
     pub(crate) trace_dir: Option<PathBuf>,
+    pub(crate) filters: BatchFilters,
     pub(crate) json: bool,
     pub(crate) verdict_words: bool,
     pub(crate) quality: bool,
@@ -32,6 +36,7 @@ pub(crate) fn run_batch(
         model,
         options,
         trace_dir,
+        filters,
         json,
         verdict_words,
         quality,
@@ -42,9 +47,11 @@ pub(crate) fn run_batch(
     let mut source_sha256 = None;
     let prepared =
         result_json::source(model, json.then_some(&mut source_sha256)).and_then(|document| {
-            workbench::describe(&document).map(|description| (document, description))
+            let description = workbench::describe(&document)?;
+            let queries = selection::select(&description.queries, filters)?;
+            Ok((document, description, queries))
         });
-    let (document, description) = match prepared {
+    let (document, description, queries) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
             if json {
@@ -80,15 +87,17 @@ pub(crate) fn run_batch(
     let mut tally = Tally::default();
     if let Err(error) = setup {
         if let Some(mut batch) = batch {
-            for query in &description.queries {
+            for &index in &queries.indices {
+                let query = &description.queries[index];
                 batch.row(&mut out, query, None, None, None)?;
             }
-            tally.unstarted = description.queries.len();
-            batch.finish(&mut out, Some(description.queries.len()), &tally)?;
+            tally.unstarted = queries.indices.len();
+            batch.finish(&mut out, Some(queries.indices.len()), &tally)?;
         }
         return Err(error);
     }
-    for query in &description.queries {
+    for &index in &queries.indices {
+        let query = &description.queries[index];
         let label = render::query(query);
         let (checked, observation) = if quality {
             quality::check(&document, query, options)
@@ -168,12 +177,12 @@ pub(crate) fn run_batch(
         }
     }
     if let Some(batch) = batch {
-        batch.finish(&mut out, Some(description.queries.len()), &tally)?;
+        batch.finish(&mut out, Some(queries.indices.len()), &tally)?;
     } else if verdict_words {
         writeln!(
             out,
             "queries={} exit_ok={} exit_failed={} exit_cutoff={} exit_errors={} with_expect={}",
-            description.queries.len(),
+            queries.indices.len(),
             tally.passed,
             tally.failed,
             tally.cutoff,
@@ -185,7 +194,7 @@ pub(crate) fn run_batch(
         writeln!(
             out,
             "queries={} ok={} failed={} cutoff={} errors={} with_expect={}",
-            description.queries.len(),
+            queries.indices.len(),
             tally.passed,
             tally.failed,
             tally.cutoff,
@@ -193,6 +202,9 @@ pub(crate) fn run_batch(
             tally.expected
         )
         .map_err(output_error)?;
+    }
+    if !json {
+        queries.write_summary(&mut out).map_err(output_error)?;
     }
     Ok(tally.code())
 }

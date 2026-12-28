@@ -92,6 +92,28 @@
         }
       ]
     },
+    "BatchFilters": {
+      "additionalProperties": false,
+      "properties": {
+        "properties": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "scenarios": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "scenarios",
+        "properties"
+      ],
+      "type": "object"
+    },
     "BatchRequest": {
       "properties": {
         "execution": {
@@ -102,6 +124,16 @@
         },
         "save_traces": {
           "type": "boolean"
+        },
+        "selection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchSelection"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "solver": {
           "anyOf": [
@@ -137,6 +169,29 @@
         "generation",
         "execution",
         "symmetry"
+      ],
+      "type": "object"
+    },
+    "BatchSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "declared": {
+          "items": {
+            "$ref": "#/$defs/QueryDescription"
+          },
+          "type": "array"
+        },
+        "filters": {
+          "$ref": "#/$defs/BatchFilters"
+        },
+        "missing_combinations": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "required": [
+        "filters",
+        "declared",
+        "missing_combinations"
       ],
       "type": "object"
     },
@@ -872,7 +927,8 @@
     },
     "Schema": {
       "enum": [
-        "model-workbench/check-all/v2"
+        "model-workbench/check-all/v2",
+        "model-workbench/check-selection/v1"
       ],
       "type": "string"
     },
@@ -1465,6 +1521,43 @@
                 "trace"
               ]
             }
+          }
+        }
+      }
+    },
+    {
+      "else": {
+        "properties": {
+          "request": {
+            "properties": {
+              "selection": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "schema": {
+            "const": "model-workbench/check-selection/v1"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "request": {
+            "properties": {
+              "selection": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "selection"
+            ]
           }
         }
       }

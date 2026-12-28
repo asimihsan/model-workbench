@@ -22,6 +22,7 @@ struct BatchOptions {
     options: StoredOptions,
     #[serde(default)]
     save_traces: bool,
+    selection: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -44,6 +45,10 @@ pub(in crate::compare_runs) struct Batch {
 }
 
 impl Batch {
+    pub(in crate::compare_runs) fn has_selection(&self) -> bool {
+        self.request.selection.is_some()
+    }
+
     pub(in crate::compare_runs) fn normalize(self) -> Result<Report, &'static str> {
         if self.diagnostic.is_some() != self.totals.queries.is_none() {
             return Err("v2 batch setup diagnostic disagrees with its query inventory");

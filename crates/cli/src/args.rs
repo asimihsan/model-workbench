@@ -3,15 +3,16 @@ mod versioned;
 
 use std::{ffi::OsString, path::PathBuf};
 
+use model_workbench_protocol::check::v2::BatchFilters;
+
 use model_workbench::{
     ActionLane, CanonicalRows, CheckOptions, Diagnostic, DiagnosticKind, DiagramDetail,
     ExecutionMode, GenerationMode, SolverMode,
 };
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2] [--ad-hoc [--derived-model PATH]]\n\
-     model-workbench --version
-\
-     model-workbench check MODEL --all [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]\n\
+     model-workbench --version\n\
+     model-workbench check MODEL --all [--scenario S ...] [--property P ...] [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE_OR_CURSOR] [--solver exhaustive|owned] [--out-dir DIR] [--work-limit N]\n\
      model-workbench check-recording MODEL --scenario S --mapping FILE --recording FILE [--work-limit N] [--json]\n\
@@ -37,7 +38,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
      Check also accepts --execution auto|enumerate\n\
      A single owned check with text or v1 output accepts --proof-out PATH with optional --proof-work-limit N.\n\
      The --verdict-words flag requires a text batch.\n\
-     --all runs every declared query in source order and judges each against its `expect` clause\n\
+     --all runs selected queries in source order and judges each against its `expect` clause\n\
      Check and replay also accept --mermaid PATH to write the witness as a Mermaid sequence diagram, with\n\
        --diagram-style STYLE.json  participants, labels and words for the model's terms\n\
        --lane ACTION=FROM:TO       draw an action between two participants (repeatable)\n\
@@ -138,8 +139,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     } else {
         None
     };
-    let mut scenario = None;
-    let mut property = None;
+    let mut filters = BatchFilters::default();
     let mut work_limit = None;
     let mut solver = None;
     let mut proof_out = None;
@@ -159,6 +159,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut progress = false;
     let mut json = false;
     let mut json_v2 = false;
+    let mut pinned_v2 = false;
     let mut verdict_words = false;
     let mut quality = false;
     let mut ad_hoc = false;
@@ -168,11 +169,11 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut guard_work = None;
     while let Some(flag) = args.next() {
         match flag.to_str() {
-            Some("--scenario") if command == "check" && scenario.is_none() => {
-                scenario = Some(text(&mut args, "--scenario")?);
+            Some("--scenario") if command == "check" => {
+                filters.scenarios.push(text(&mut args, "--scenario")?);
             }
-            Some("--property") if command == "check" && property.is_none() => {
-                property = Some(text(&mut args, "--property")?);
+            Some("--property") if command == "check" => {
+                filters.properties.push(text(&mut args, "--property")?);
             }
             Some("--solver") if command == "check" && solver.is_none() => {
                 solver = Some(match text(&mut args, "--solver")?.as_str() {
@@ -248,7 +249,10 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 verdict_words = true;
             }
             Some("--json-v1") if command == "check" && !json => json = true,
-            Some("--json" | "--json-v2") if command == "check" && !json_v2 => json_v2 = true,
+            Some("--json" | "--json-v2") if command == "check" && !json_v2 => {
+                json_v2 = true;
+                pinned_v2 = flag == "--json-v2";
+            }
             Some("--all") if command == "check" && !all => all = true,
             Some("--trace-dir") if command == "check" && trace_dir.is_none() => {
                 trace_dir = Some(required(&mut args, "--trace-dir")?.into());
@@ -288,6 +292,19 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             _ => return Err(input(format!("unexpected or repeated argument {:?}", flag))),
         }
     }
+    let (scenario, property) = if all {
+        if !filters.is_empty() && (json || pinned_v2) {
+            return Err(input("batch filters require --json or text output"));
+        }
+        (None, None)
+    } else {
+        if filters.scenarios.len() > 1 || filters.properties.len() > 1 {
+            return Err(input(
+                "repeatable scenario and property filters require --all",
+            ));
+        }
+        (filters.scenarios.pop(), filters.properties.pop())
+    };
     if quality
         && (!all
             || json
@@ -329,6 +346,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 json: json_v2,
                 scenario,
                 property,
+                filters,
                 solver,
                 proof_out,
                 trace,
@@ -432,8 +450,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             (ad_hoc, "--ad-hoc"),
             (derived_model.is_some(), "--derived-model"),
             (progress, "--progress"),
-            (scenario.is_some(), "--scenario"),
-            (property.is_some(), "--property"),
             (trace.is_some(), "--trace"),
             (instance.is_some(), "--instance"),
             (instance_out.is_some(), "--instance-out"),
@@ -448,6 +464,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             model,
             options,
             trace_dir,
+            filters,
             json,
             verdict_words,
             quality,

@@ -27,6 +27,7 @@ fn schema_accepts_streamed_rows_and_an_unstarted_batch() {
                 model: path.clone(),
                 solver: None,
                 options: Default::default(),
+                filters: Default::default(),
                 trace_dir: None,
             },
         );
@@ -70,6 +71,7 @@ fn schema_keeps_batch_trace_receipts_bound_to_requested_witnesses() {
                 model,
                 solver: None,
                 options: Default::default(),
+                filters: Default::default(),
                 trace_dir: Some(directory.path().join("traces")),
             },
         )

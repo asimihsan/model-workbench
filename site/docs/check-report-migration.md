@@ -7,6 +7,29 @@ without an embedded revision prints `unknown`, while JSON uses `null`.
 Use this guide to read solver selection and checked evidence in a script
 that already consumes `model-workbench check --json`.
 
+## Check a subset of declared queries
+
+With `--all`, repeat `--scenario` or `--property` to filter the batch.
+A row must match one value from each dimension you supply. Workbench
+runs the matching declarations in source order.
+
+```sh
+model-workbench check design.model --all --scenario Safe --scenario Risky \
+  --property NoLoss --property EventuallyDelivered --json
+```
+
+Filtered JSON uses `model-workbench/check-selection/v1`. Its
+`request.selection` contains the filters, the ordered declarations
+and the number of requested combinations the model did not declare.
+`totals.queries` counts selected rows. Text output reports both
+inventory sizes and gives examples of missing combinations.
+A filter that matches no selected declaration is an input error.
+
+Use text or unpinned `--json` for filters. The pinned `--json-v1` and
+`--json-v2` batch formats remain available for whole-model checks.
+When comparing a subset with a full batch, `compare-runs` reports
+omitted rows as unchecked on the filtered side.
+
 ## Keep the current report during migration
 
 Use `--solver exhaustive --json-v1` to pin the legacy exhaustive

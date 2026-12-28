@@ -4,9 +4,9 @@ use serde::de::Error as _;
 use serde_json::{Error, Value};
 
 use super::{
-    ArtifactPublication, Basis, Check, CheckResultV2, DiagnosticKind, DiagnosticReport, Envelope,
-    Evidence, Judgement, ProofPublication, QueryKind, Report, RequestedOptions, SolverMode,
-    SolverSelectionReason, Totals, Verdict,
+    ArtifactPublication, Basis, BatchSchema, Check, CheckResultV2, DiagnosticKind,
+    DiagnosticReport, Envelope, Evidence, Judgement, ProofPublication, QueryKind, Report,
+    RequestedOptions, SolverMode, SolverSelectionReason, Totals, Verdict,
     decode::{instance_shape, result_shape, valid_digest},
 };
 use crate::{WorkUnits, strict_json::Strict};
@@ -111,6 +111,9 @@ impl Envelope<'static> {
             value.is_object()
                 && value["engine"].is_object()
                 && value["request"].is_object()
+                && value["request"]
+                    .get("selection")
+                    .is_none_or(selection_shape)
                 && value["totals"].is_object()
                 && (value["diagnostic"].is_null() || diagnostic_shape(&value["diagnostic"]))
                 && value["rows"].as_array().is_some_and(|rows| {
@@ -128,6 +131,15 @@ impl Envelope<'static> {
     }
 }
 
+fn selection_shape(selection: &Value) -> bool {
+    selection.is_null()
+        || (selection.is_object()
+            && selection["filters"].is_object()
+            && selection["declared"]
+                .as_array()
+                .is_some_and(|items| items.iter().all(Value::is_object)))
+}
+
 impl Envelope<'_> {
     fn validate(&self) -> Result<(), Error> {
         let header = &self.header;
@@ -138,6 +150,7 @@ impl Envelope<'_> {
             }
             return require(
                 header.diagnostic.is_some()
+                    && header.request.selection.is_none()
                     && self.rows.is_empty()
                     && self.totals == zero_totals(None),
                 "unstarted batch contains checks or has no diagnostic",
@@ -147,8 +160,37 @@ impl Envelope<'_> {
             header.diagnostic.is_none() && header.source_sha256.is_some(),
             "started batch has no source identity or has a preparation diagnostic",
         )?;
+        match (&header.schema, &header.request.selection) {
+            (BatchSchema::CheckAllV2, None) => {}
+            (BatchSchema::CheckSelectionV1, Some(selection)) if !selection.filters.is_empty() => {
+                let selected = selection
+                    .filters
+                    .select(&selection.declared)
+                    .map_err(Error::custom)?;
+                require(
+                    selected.missing_combinations == selection.missing_combinations
+                        && selected.indices.len() == self.rows.len()
+                        && selected
+                            .indices
+                            .iter()
+                            .zip(&self.rows)
+                            .all(|(&index, row)| selection.declared[index] == row.query),
+                    "batch rows disagree with the source-ordered query selection",
+                )?;
+            }
+            _ => {
+                return Err(Error::custom(
+                    "batch schema disagrees with its query selection",
+                ));
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
         let mut expected = zero_totals(Some(WorkUnits(self.rows.len() as u64)));
         for row in &self.rows {
+            require(
+                seen.insert((row.query.scenario.as_ref(), row.query.property.as_ref())),
+                "batch repeats a declared query",
+            )?;
             let result = validate_check(
                 &row.check,
                 header.source_sha256.as_deref(),

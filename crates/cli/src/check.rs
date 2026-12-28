@@ -11,6 +11,7 @@ use crate::{
 };
 
 mod batch;
+pub(crate) mod selection;
 pub(crate) mod versioned;
 pub(crate) use batch::{BatchRequest, run_batch};
 

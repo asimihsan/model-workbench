@@ -781,8 +781,6 @@ fn instance_expectations_and_pinned_checks() {
 fn check_all_rejects_flags_that_name_one_query() {
     let (_temp, model) = expecting("");
     for (flag, value) in [
-        ("--scenario", "S"),
-        ("--property", "IsTrue"),
         ("--trace", "t.json"),
         ("--instance", "i.json"),
         ("--instance-out", "o.json"),

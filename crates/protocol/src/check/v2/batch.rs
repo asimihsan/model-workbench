@@ -8,7 +8,8 @@ use std::{
 #[cfg(feature = "report-schema")]
 use super::envelope::trace_requires_witness;
 use super::{
-    ArtifactPublication, Check, DiagnosticReport, Engine, QueryDescription, RequestedOptions,
+    ArtifactPublication, BatchSelection, Check, DiagnosticReport, Engine, QueryDescription,
+    RequestedOptions,
 };
 use crate::WorkUnits;
 
@@ -18,6 +19,8 @@ use crate::WorkUnits;
 pub enum BatchSchema {
     #[serde(rename = "model-workbench/check-all/v2")]
     CheckAllV2,
+    #[serde(rename = "model-workbench/check-selection/v1")]
+    CheckSelectionV1,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -33,6 +36,8 @@ pub struct BatchRequest<'a> {
     pub work_limit_scope: WorkLimitScope,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub save_traces: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selection: Option<BatchSelection<'a>>,
     #[serde(flatten)]
     pub options: RequestedOptions<'a>,
 }
@@ -79,7 +84,7 @@ pub struct Totals {
 #[cfg_attr(feature = "report-schema", schemars(extend(
     "if" = serde_json::json!({"required": ["diagnostic"], "properties": {"diagnostic": {"type": "object"}}}),
     "then" = serde_json::json!({"properties": {"rows": {"maxItems": 0}}}),
-    "allOf" = [trace_request_matches_rows()]
+    "allOf" = [trace_request_matches_rows(), selection_matches_schema()]
 )))]
 pub struct Envelope<'a> {
     #[serde(flatten)]
@@ -157,5 +162,28 @@ fn trace_request_matches_rows() -> serde_json::Value {
         },
         "then": {"properties": {"rows": {"items": {"required": ["trace"]}}}},
         "else": {"properties": {"rows": {"items": {"not": {"required": ["trace"]}}}}}
+    })
+}
+
+#[cfg(feature = "report-schema")]
+fn selection_matches_schema() -> serde_json::Value {
+    serde_json::json!({
+        "if": {
+            "properties": {
+                "schema": {"const": BatchSchema::CheckSelectionV1},
+                "model": {"type": "string"}
+            }
+        },
+        "then": {
+            "properties": {"request": {
+                "required": ["selection"],
+                "properties": {"selection": {"type": "object"}}
+            }}
+        },
+        "else": {
+            "properties": {"request": {
+                "properties": {"selection": {"type": "null"}}
+            }}
+        }
     })
 }

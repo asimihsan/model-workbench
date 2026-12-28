@@ -249,7 +249,7 @@ fn v2_reports_exhaustive_results_and_typed_errors_without_changing_v1() {
         ),
         (
             &["--json-v2", "--all", "--scenario", "S"],
-            "--all cannot be combined with --scenario or --property",
+            "batch filters require --json or text output",
         ),
         (
             &["--json-v2", "--all", "--instance", "missing.json"],

@@ -7,11 +7,13 @@ mod decode;
 mod envelope;
 mod envelope_decode;
 mod policy;
+mod selection;
 mod structural_sat;
 pub use crate::quality::v3::DiagnosticKind;
 pub use batch::*;
 pub use envelope::*;
 pub use policy::*;
+pub use selection::*;
 pub use structural_sat::*;
 
 use crate::{Instance, Lasso, SelectionInfo, Witness, WorkUnits};

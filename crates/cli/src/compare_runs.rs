@@ -37,6 +37,8 @@ enum Report {
     SingleV2(versioned::Single),
     #[serde(rename = "model-workbench/check-all/v2")]
     BatchV2(versioned::Batch),
+    #[serde(rename = "model-workbench/check-selection/v1")]
+    SelectedBatch(versioned::Batch),
 }
 
 #[derive(Deserialize)]
@@ -200,6 +202,7 @@ struct Run {
     options: StoredOptions,
     requested_instance: Option<Instance>,
     inventory_known: bool,
+    selected_batch: bool,
     setup_error: Option<RecordedDiagnostic>,
     rows: BTreeMap<Selector, Row>,
 }
@@ -215,7 +218,17 @@ impl Run {
     fn from_report(report: Report) -> Result<Self, &'static str> {
         match report {
             Report::SingleV2(report) => Self::from_report(report.normalize()?),
-            Report::BatchV2(report) => Self::from_report(report.normalize()?),
+            Report::BatchV2(report) => {
+                if report.has_selection() {
+                    return Err("full batch cannot contain a query selection");
+                }
+                Self::from_report(report.normalize()?)
+            }
+            Report::SelectedBatch(report) => {
+                let mut run = Self::from_report(report.normalize()?)?;
+                run.selected_batch = true;
+                Ok(run)
+            }
             Report::Single {
                 engine,
                 source_sha256,
@@ -250,6 +263,7 @@ impl Run {
                     options: request.options,
                     requested_instance: request.instance,
                     inventory_known: true,
+                    selected_batch: false,
                     setup_error: None,
                     rows: BTreeMap::from([(request.selector, row)]),
                 })
@@ -321,6 +335,7 @@ impl Run {
                     options: request.options,
                     requested_instance: None,
                     inventory_known,
+                    selected_batch: false,
                     setup_error: diagnostic,
                     rows: indexed,
                 })
@@ -345,6 +360,10 @@ pub(crate) fn run(out: &mut impl Write, before: &Path, after: &Path) -> Result<u
             args::input(format!("invalid result report {}: {error}", path.display()))
         };
         let report = serde_json::from_slice(&bytes).map_err(|error| invalid(&error))?;
+        if matches!(report, Report::SelectedBatch(_)) {
+            model_workbench_protocol::check::v2::Envelope::decode(&bytes)
+                .map_err(|error| invalid(&error))?;
+        }
         Run::from_report(report).map_err(|error| invalid(&error))
     };
     let before = read(before)?;

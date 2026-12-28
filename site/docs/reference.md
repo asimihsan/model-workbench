@@ -401,7 +401,10 @@ state, the check reports an error.
 
 The run exits 2 if any query could not be checked or its witness could not be saved, otherwise 1 if any failed, otherwise 3 if any was cut off, otherwise 0.
 
-`--trace-dir DIR` writes each witness to `DIR/SCENARIO-PROPERTY.trace.json` for `replay`, replacing a file of that name and leaving other files alone. `--all` cannot be combined with flags that name or write a single query's results.
+`--trace-dir DIR` writes each witness to `DIR/SCENARIO-PROPERTY.trace.json` for `replay`, replacing a file of that name and leaving other files alone. With `--all`, repeat `--scenario` or `--property` to select declared
+queries. Use text or unpinned `--json` for filtered batches. Use a single
+check for `--trace`, `--instance`, or `--instance-out`.
+See [Check a subset of declared queries](check-report-migration.md#check-a-subset-of-declared-queries).
 
 `describe` and the JSON `check` report carry `expectation`, the declared outcome spelled like `outcome`; `describe` omits it for a query without a clause, and `check` reports `null`.
 

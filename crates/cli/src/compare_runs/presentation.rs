@@ -52,7 +52,9 @@ pub(super) fn compare(out: &mut impl Write, before: &Run, after: &Run) -> std::i
         )?;
         match (left, right) {
             (None, Some(row)) => {
-                let status = if before.inventory_known {
+                let status = if before.selected_batch && before.inventory_known {
+                    "not_checked_before"
+                } else if before.inventory_known {
                     "only_after"
                 } else {
                     "unknown_before"
@@ -61,7 +63,9 @@ pub(super) fn compare(out: &mut impl Write, before: &Run, after: &Run) -> std::i
                 describe(out, "after", row)?;
             }
             (Some(row), None) => {
-                let status = if after.inventory_known {
+                let status = if after.selected_batch && after.inventory_known {
+                    "not_checked_after"
+                } else if after.inventory_known {
                     "only_before"
                 } else {
                     "unknown_after"
@@ -78,7 +82,9 @@ pub(super) fn compare(out: &mut impl Write, before: &Run, after: &Run) -> std::i
 }
 
 fn inventory(run: &Run) -> &'static str {
-    if run.inventory_known {
+    if run.selected_batch && run.inventory_known {
+        "selected"
+    } else if run.inventory_known {
         "known"
     } else {
         "unknown"

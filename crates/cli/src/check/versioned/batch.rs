@@ -10,8 +10,8 @@ use model_workbench::{
     SolverVerdict, WorkUnits, check_with_verified_solver, describe,
 };
 use model_workbench_protocol::check::v2::{
-    BatchRequest, BatchSchema, BatchWriter, Header, QueryDescription as WireQuery, Row, Totals,
-    WorkLimitScope,
+    BatchFilters, BatchRequest, BatchSchema, BatchWriter, Header, QueryDescription as WireQuery,
+    Row, Totals, WorkLimitScope,
 };
 
 use super::{
@@ -19,6 +19,7 @@ use super::{
 };
 use crate::{
     args,
+    check::selection,
     exit::{Status, Tally},
     output_error, render, result_json,
 };
@@ -29,6 +30,7 @@ pub(crate) struct Request {
     pub(crate) solver: Option<SolverMode>,
     pub(crate) options: CheckOptions,
     pub(crate) trace_dir: Option<PathBuf>,
+    pub(crate) filters: BatchFilters,
 }
 
 enum Output<W> {
@@ -39,26 +41,36 @@ enum Output<W> {
 pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
     let mut source_sha256 = None;
     let trace_dir = request.trace_dir.as_deref();
+    let filtered = !request.filters.is_empty();
     let prepared = result_json::source(&request.model, Some(&mut source_sha256)).and_then(|doc| {
         let description = describe(&doc)?;
+        let queries = selection::select(&description.queries, request.filters)?;
         if let Some(directory) = trace_dir {
             std::fs::create_dir_all(directory).map_err(|error| {
                 args::input(format!("cannot create {}: {error}", directory.display()))
             })?;
         }
-        Ok((doc, description))
+        Ok((doc, description, queries))
     });
     let header = Header {
-        schema: BatchSchema::CheckAllV2,
+        schema: if filtered {
+            BatchSchema::CheckSelectionV1
+        } else {
+            BatchSchema::CheckAllV2
+        },
         engine: engine(),
         source_sha256: source_sha256.as_deref().map(Into::into),
         model: prepared
             .as_ref()
             .ok()
-            .map(|(_, info)| info.model.as_str().into()),
+            .map(|(_, info, _)| info.model.as_str().into()),
         request: BatchRequest {
             work_limit_scope: WorkLimitScope::PerQuery,
             save_traces: trace_dir.is_some(),
+            selection: prepared
+                .as_ref()
+                .ok()
+                .and_then(|(_, _, queries)| queries.selection.clone()),
             options: requested(request.solver, &request.options),
         },
         diagnostic: prepared.as_ref().err().map(diagnostic),
@@ -76,11 +88,12 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
     let mut no_admissible = 0;
     let mut trace_errors = 0;
     let query_count = match &prepared {
-        Ok((_, info)) => Some(WorkUnits(info.queries.len() as u64)),
+        Ok((_, _, queries)) => Some(WorkUnits(queries.indices.len() as u64)),
         Err(_) => None,
     };
-    if let Ok((document, info)) = &prepared {
-        for query in &info.queries {
+    if let Ok((document, info, queries)) = &prepared {
+        for &index in &queries.indices {
+            let query = &info.queries[index];
             let result = check_with_verified_solver(
                 document,
                 &query.scenario,
@@ -182,6 +195,9 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                 write!(out, " trace_errors={trace_errors}").map_err(output_error)?;
             }
             writeln!(out).map_err(output_error)?;
+            if let Ok((_, _, queries)) = &prepared {
+                queries.write_summary(&mut out).map_err(output_error)?;
+            }
         }
     }
     prepared.map(|_| if trace_errors == 0 { tally.code() } else { 2 })

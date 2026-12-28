@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use model_workbench::{CheckOptions, Diagnostic, SolverMode};
+use model_workbench_protocol::check::v2::BatchFilters;
 
 use super::{Command, input};
 use crate::check::versioned;
@@ -11,6 +12,7 @@ pub(super) struct Selection {
     pub(super) json: bool,
     pub(super) scenario: Option<String>,
     pub(super) property: Option<String>,
+    pub(super) filters: BatchFilters,
     pub(super) solver: Option<SolverMode>,
     pub(super) options: CheckOptions,
     pub(super) proof_out: Option<PathBuf>,
@@ -49,6 +51,7 @@ pub(super) fn select(
         json,
         scenario,
         property,
+        filters,
         solver,
         options,
         proof_out,
@@ -82,22 +85,13 @@ pub(super) fn select(
         if proof_out.is_some() {
             return Err(input("--all cannot be combined with --proof-out"));
         }
-        if scenario.is_some() || property.is_some() {
-            let message = if json {
-                "--all cannot be combined with --scenario or --property"
-            } else if scenario.is_some() {
-                "--all cannot be combined with --scenario"
-            } else {
-                "--all cannot be combined with --property"
-            };
-            return Err(input(message));
-        }
         Ok(Command::VerifiedBatch(versioned::batch::Request {
             model,
             json,
             solver,
             options,
             trace_dir,
+            filters,
         }))
     } else {
         if trace_dir.is_some() {
