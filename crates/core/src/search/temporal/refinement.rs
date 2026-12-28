@@ -103,12 +103,7 @@ pub fn check_refinement(
     let concrete_template = concrete_input.model;
     let abstract_template = abstract_input.model;
     validate_mapping(concrete_template, abstract_template, mapping, meter)?;
-    let concrete = concrete_template.bind(concrete_input.constants);
-    let abstraction = abstract_template.bind(abstract_input.constants);
-    for (input, bound) in [
-        (&concrete_input, &concrete),
-        (&abstract_input, &abstraction),
-    ] {
+    for input in [&concrete_input, &abstract_input] {
         input
             .model
             .validate_pinned_constants(input.constants, meter)

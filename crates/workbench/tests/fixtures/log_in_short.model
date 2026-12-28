@@ -1,0 +1,19 @@
+// The same device as in device_log.model, seen from far away: a log, and how much of it the device
+// has. No notices, no answers, no restarts and no half-stored batch.
+//
+// QUESTION: is each step of device_log.model a step of this one, or no step here at all, if `have` is
+// read as `position`? We can say it in words, and can't ask the checker.
+model LogInShort {
+  enum Num { N0, N1, N2 }
+  var head: Num
+  var have: Num
+  fn below(a: Num, b: Num): Bool = (a == N0 and b != N0) or (a == N1 and b == N2)
+  init { head == N0 and have == N0 }
+  action append() when head != N2 { head := if head == N0 then N1 else N2 }
+  action catchesUp(to: Num) when below(have, to) and not below(head, to) { have := to }
+  invariant NeverAhead = not below(head, have)
+  temporal Arrives = always(head == N2 implies eventually(have == N2))
+  scenario Fair { assume weak_fair(catchesUp(N2)) }
+  check NeverAhead in Fair expect holds
+  check Arrives in Fair expect holds
+}

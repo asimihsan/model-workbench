@@ -15,6 +15,7 @@ mod mermaid;
 mod options;
 mod quality;
 mod queries;
+mod refinement;
 mod report;
 mod rule_sensitivity;
 #[doc(hidden)]
@@ -110,6 +111,10 @@ pub use mermaid::{
 pub use options::{
     CanonicalRows, CheckOptions, Coverage, ExecutionInfo, ExecutionMode, GenerationEngine,
     GenerationMode, ReplayOptions, StorageMode,
+};
+pub use refinement::{
+    RefinementAction, RefinementArgument, RefinementFailures, RefinementField, RefinementMapping,
+    RefinementReport, RefinementSelection, RefinementSide, RefinementTarget, check_refinement,
 };
 pub use report::{
     Atom, Binding, CheckReport, CheckResultV2, CheckStatistics, Instance, Lasso, ObservedCheck,
