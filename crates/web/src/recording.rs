@@ -1,5 +1,8 @@
 //! Inspect saved recording checks independently of the active model query.
 
+mod response;
+use response::ResponseObservation;
+
 use std::sync::Arc;
 
 use leptos::prelude::*;
@@ -150,6 +153,15 @@ pub(crate) fn RecordingPanel(state: RwSignal<AppState>) -> impl IntoView {
                 Some(Err(message)) => view! { <p role="status">{message}</p> }.into_any(),
                 Some(Ok(_)) | None => ().into_any(),
             }}
+            {move || investigation.get().and_then(|value| value.ok()).and_then(
+                |(investigation, recording_ticket, report_ticket)| {
+                    let pair = LoadedPair { recording, report, recording_ticket, report_ticket };
+                    (investigation.matches_source(&source.get())
+                        && recording.with(|slot| slot.ticket == recording_ticket)
+                        && report.with(|slot| slot.ticket == report_ticket))
+                        .then(|| view! { <ResponseObservation investigation=investigation state=state pair=pair /> })
+                }
+            )}
         </section>
     }
 }

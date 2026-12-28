@@ -2,9 +2,13 @@
 mod continuation;
 mod files;
 mod messages;
+mod recording_response;
 pub use continuation::{check_continuation, list_continuations, replay_continuation};
 pub use files::{FileKind, focus_coverage_probe, load_example, open_file};
 use messages::receive;
+pub(crate) use recording_response::{
+    Acceptance as RecordingObservationAcceptance, observe_recording_response,
+};
 
 use crate::{
     bridge,
@@ -49,6 +53,7 @@ struct Pending {
     revision: u64,
     inputs: Inputs,
     operation: String,
+    recording_receiver: Option<recording_response::Receiver>,
 }
 struct Runtime {
     state: RwSignal<AppState>,
@@ -413,6 +418,7 @@ impl Runtime {
             revision: snapshot.revision,
             inputs: snapshot.inputs,
             operation: operation.into(),
+            recording_receiver: None,
         });
         self.state.update(|state| {
             state.busy = true;

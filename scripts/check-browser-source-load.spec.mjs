@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -349,4 +349,99 @@ test("inspect the independently recorded Durable Inbox delivery", async ({ page 
   await expect(panel).toContainText("different model source");
   await expect(next).toHaveCount(0);
   await expect(useRecorded).toHaveCount(0);
+});
+
+test("observe pending and discharged responses on a replayed Inbox recording", async ({ page }, info) => {
+  const fixture = process.env.WORKBENCH_BROWSER_RECORDING_FIXTURE;
+  const cli = process.env.WORKBENCH_BROWSER_RECORDING_CLI;
+  test.skip(!fixture || !cli, "Supply the native recording exports and checker");
+  const original = await readFile(new URL("../examples/durable-inbox/durable_inbox.model", import.meta.url), "utf8");
+  const source = original.replace("  scenario Safe", [
+    "  temporal AppliedAfterSubmit = all r in Request:",
+    "    always((r in requests and applications[r] == Never) implies eventually(applications[r] != Never))",
+    "  check AppliedAfterSubmit in Safe",
+    "  scenario Safe",
+  ].join("\n"));
+  expect(source).not.toBe(original);
+  const sourceFile = info.outputPath("response.model");
+  await writeFile(sourceFile, source);
+  const atomic = JSON.parse(await readFile(join(fixture, "atomic.recording.json"), "utf8"));
+  atomic.source_sha256 = createHash("sha256").update(source).digest("hex");
+  expect(atomic.steps.slice(0, 2).map((step) => step.command)).toEqual(["submit", "deliver"]);
+  const queryBinding = [{ name: "r", value: atomic.steps[0].arguments.find(({ name }) => name === "request").value }];
+  const capture = async (through) => {
+    const recordingFile = info.outputPath(`through-${through}.recording.json`);
+    const bytes = JSON.stringify({ ...atomic, steps: atomic.steps.slice(0, through) });
+    await writeFile(recordingFile, bytes);
+    const checked = spawnSync(cli, [
+      "check-recording", sourceFile, "--scenario", "Safe", "--json",
+      "--recording", recordingFile, "--mapping", join(fixture, "mapping.json"),
+    ], { encoding: "utf8", timeout: 15_000 });
+    expect(checked.error).toBeUndefined();
+    expect(checked.status, checked.stderr).toBe(0);
+    const report = JSON.parse(checked.stdout);
+    expect(report.result.status).toBe("matched");
+    expect(report.result.steps).toBe(through);
+    await page.locator("#conformance-recording-file").setInputFiles(recordingFile);
+    await page.locator("#recording-check-file").setInputFiles({
+      name: "evidence.json", mimeType: "application/json", buffer: Buffer.from(checked.stdout),
+    });
+  };
+
+  await page.addInitScript(() => {
+    const post = Worker.prototype.postMessage;
+    let hold = false;
+    let send;
+    Worker.prototype.postMessage = function (packet, ...args) {
+      const envelope = typeof packet === "string" ? JSON.parse(packet) : {};
+      if (hold && envelope.request && JSON.parse(envelope.request).operation === "recording_response") {
+        hold = false;
+        send = () => post.call(this, packet, ...args);
+        return;
+      }
+      return post.call(this, packet, ...args);
+    };
+    window.recordingResponse = {
+      hold() { hold = true; },
+      release() { send(); },
+    };
+  });
+  await page.goto("?example=rollback");
+  await expect(page.locator("#run")).toBeEnabled();
+  await page.locator("#source-file").setInputFiles(sourceFile);
+  await expect(page.locator("#run")).toBeEnabled();
+  const panel = page.getByRole("region", { name: "Implementation recording" });
+  const observe = panel.getByRole("button", { name: "Observe response" });
+  const result = panel.locator("#recording-response-result");
+  for (const [through, obligation] of [
+    [1, "Triggered at state 1. Pending at the last observed state."],
+    [2, "Triggered at state 1. Discharged at state 2."],
+  ]) {
+    await capture(through);
+    await expect(panel).toContainText(`Saved check matched ${through} commands`);
+    await expect(result).toHaveCount(0);
+    await panel.getByLabel("Response property").selectOption("AppliedAfterSubmit");
+    await panel.getByLabel("Quantified bindings (JSON)").fill(JSON.stringify(queryBinding));
+    await observe.click();
+    await expect(result).toContainText(`Observed ${through + 1} states on the replayed path.`);
+    await expect(result).toContainText(obligation);
+  }
+  await page.evaluate(() => window.recordingResponse.hold());
+  await observe.click();
+  await expect(page.locator("#cancel")).toBeEnabled();
+  await panel.getByLabel("Quantified bindings (JSON)").fill("[]");
+  await page.evaluate(() => window.recordingResponse.release());
+  await expect(page.locator("#transport-status")).toContainText("selected recording observation changed");
+  await expect(result).toHaveCount(0);
+  await panel.getByLabel("Quantified bindings (JSON)").fill(JSON.stringify(queryBinding));
+  await observe.click();
+  await expect(result).toContainText("Discharged at state 2");
+
+  await page.locator(".advanced summary").click();
+  await page.locator("#work-limit").fill("0");
+  await expect(result).toHaveCount(0);
+  await observe.click();
+  await expect(result).not.toContainText("Discharged");
+  await expect(result).toContainText(/work limit/i);
+  await expect(panel).toContainText("Saved check matched 2 commands");
 });

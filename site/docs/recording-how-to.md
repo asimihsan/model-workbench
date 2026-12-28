@@ -86,6 +86,19 @@ its response obligations. A request can remain pending at the end of the
 finite path. Other compatible paths may have different obligations, and
 fair continuations require a separate investigation.
 
+In the browser, open the matching recording and check report, then choose
+a response property declared for the recorded scenario. Enter `[]` for
+an unquantified response. For a property quantified over requests, enter
+one assignment to its variable. This example binds `r` to `First`.
+
+```json
+[{"name": "r", "value": {"kind": "atom", "value": {"sort": "Request", "name": "First"}}}]
+```
+
+Select **Observe response** to see where each obligation starts and
+whether a later state discharges it. A cutoff limits the result to the
+states Workbench could observe.
+
 A comparison test uses a handwritten Proptest reference machine for the
 same Inbox commands. It must encode which commands are legal and what
 they do. The Workbench test reuses the model for those decisions. Both
