@@ -266,7 +266,6 @@ impl Branch<'_> {
         } = *self;
         #[cfg(feature = "instrumentation")]
         let _phase = crate::observe::span(crate::observe::Phase::TemporalContinuation);
-        let meter = run.meter;
         let source = prefix.last().map_or(&original.initial, destination);
         let Some(seed) = matching_branch(bound, run, graph, source, selected)? else {
             return Ok(TemporalContinuation::Disabled);
@@ -277,10 +276,47 @@ impl Branch<'_> {
             return Ok(TemporalContinuation::NotYetTriggered);
         }
 
-        let clause = &query.responses[original.response];
+        let pending = PendingResponse {
+            query,
+            initial: &original.initial,
+            trigger: original.trigger,
+            response: original.response,
+            bindings: &original.bindings,
+        };
+        pending.analyze(
+            bound,
+            run,
+            graph,
+            seed,
+            prefix.iter().chain(std::iter::once(selected)),
+            pin,
+        )
+    }
+}
+
+struct PendingResponse<'a> {
+    query: &'a TemporalQuery,
+    initial: &'a State,
+    trigger: usize,
+    response: usize,
+    bindings: &'a [Value],
+}
+
+impl PendingResponse<'_> {
+    fn analyze<'a>(
+        &self,
+        bound: &Bound<'_>,
+        run: &GraphSearch<'_>,
+        graph: &graph::Graph,
+        seed: usize,
+        stem: impl Iterator<Item = &'a TemporalStep>,
+        pin: &[Value],
+    ) -> Result<TemporalContinuation, ReplayError> {
+        let meter = run.meter;
+        let clause = &self.query.responses[self.response];
         let lacks_response = |state| {
             let mut context = bound
-                .context_with_current(run.states.view(state), &[], &original.bindings, Some(meter))
+                .context_with_current(run.states.view(state), &[], self.bindings, Some(meter))
                 .with_binding_sorts(&clause.binders);
             clause.response.predicate(&mut context).map(|value| !value)
         };
@@ -288,7 +324,7 @@ impl Branch<'_> {
             return Ok(TemporalContinuation::Discharged);
         }
         let suffix = witness::Suffix::from_pending(graph, meter, seed, lacks_response)?;
-        let fairness = bound.ground_fairness(query, meter)?;
+        let fairness = bound.ground_fairness(self.query, meter)?;
         let evidence = graph::FairEvidence::build(graph, &fairness, meter)?;
         let Some(component) = scc::fair_component_with_storage(
             graph,
@@ -301,33 +337,103 @@ impl Branch<'_> {
             return Ok(TemporalContinuation::NoFairFailure);
         };
 
-        // The suffix builder derives a graph path from an arbitrary initial
-        // state to the seed. Replace that path with the selected original prefix
-        // before validating the complete witness.
+        // The arbitrary graph path to the seed is replaced by the verified stem.
         let tail = suffix.lasso(
             bound,
             run,
             graph,
             &component,
-            original.response,
-            original.bindings.clone(),
+            self.response,
+            self.bindings.to_vec(),
         )?;
-        let stem_len = prefix.len() + 1;
-        let steps = prefix
-            .iter()
-            .cloned()
-            .chain(std::iter::once(selected.clone()))
-            .chain(tail.steps.into_iter().skip(tail.trigger))
-            .collect();
+        let mut steps: Vec<_> = stem.cloned().collect();
+        let loop_start = steps.len() + (tail.loop_start - tail.trigger);
+        steps.extend(tail.steps.into_iter().skip(tail.trigger));
         let extended = Lasso {
-            initial: original.initial.clone(),
+            initial: self.initial.clone(),
             steps,
-            loop_start: stem_len + (tail.loop_start - tail.trigger),
-            trigger: original.trigger,
-            response: original.response,
-            bindings: original.bindings.clone(),
+            loop_start,
+            trigger: self.trigger,
+            response: self.response,
+            bindings: self.bindings.to_vec(),
         };
-        strictly_replay(bound.template, query, pin, &extended, meter)?;
+        strictly_replay(bound.template, self.query, pin, &extended, meter)?;
         Ok(TemporalContinuation::Failure(extended))
+    }
+}
+
+impl CheckedTemplate {
+    /// Check one grounded obligation from the end of an exact finite path.
+    ///
+    /// The supplied obligation is (trigger state index, grounded bindings).
+    /// The path is replayed from a legal initial state and must contain the
+    /// actual trigger. If its response has already occurred, report discharge
+    /// before exploring the reachable graph.
+    pub fn continue_pinned_response(
+        &self,
+        query: &TemporalQuery,
+        pin: &[Value],
+        initial: &State,
+        steps: &[TemporalStep],
+        (trigger, bindings): (usize, &[Value]),
+        meter: &Meter,
+    ) -> Result<TemporalContinuation, ReplayError> {
+        let response = self.pinned_response(query, pin, bindings, meter)?;
+        let bound = self.bind(pin);
+        bound.validate_initial(initial, meter)?;
+        self.execution.charge(meter)?;
+        let mut endpoint = initial;
+        for (index, step) in steps.iter().enumerate() {
+            meter.charge()?;
+            let legal = match step {
+                TemporalStep::Named(edge) => bound.allows_metered(endpoint, edge, Some(meter))?,
+                TemporalStep::Stutter(target) => endpoint == target,
+            };
+            if !legal {
+                return Err(ReplayError::BadEdge(index));
+            }
+            endpoint = destination(step);
+        }
+        if trigger > steps.len() {
+            return Ok(TemporalContinuation::NotYetTriggered);
+        }
+
+        let clause = &query.responses[0];
+        let trigger_state = trigger
+            .checked_sub(1)
+            .map_or(initial, |index| destination(&steps[index]));
+        let (triggered, discharged) = response.observe(trigger_state, false, meter)?;
+        if !triggered {
+            return Err(ReplayError::BadLasso);
+        }
+        if discharged {
+            return Ok(TemporalContinuation::Discharged);
+        }
+        for step in &steps[trigger..] {
+            let mut context = bound
+                .context(destination(step), &[], bindings, Some(meter))
+                .with_binding_sorts(&clause.binders);
+            if clause.response.predicate(&mut context)? {
+                return Ok(TemporalContinuation::Discharged);
+            }
+        }
+
+        let mut run = Run::new(meter);
+        let graph = graph::Graph::build(&bound, &mut run)?;
+        for _ in endpoint {
+            meter.charge()?;
+        }
+        let seed = run
+            .states
+            .index_of(endpoint)
+            .ok_or(Diagnostic::InvalidRead)?;
+        PendingResponse {
+            query,
+            initial,
+            trigger,
+            response: 0,
+            bindings,
+        }
+        .analyze(&bound, &run.graph_search(), &graph, seed, steps.iter(), pin)
     }
 }

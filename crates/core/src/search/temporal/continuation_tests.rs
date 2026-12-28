@@ -349,3 +349,80 @@ fn graph_construction_cutoff_clears_cache_and_bad_replay_leaves_it_untouched() {
         super::GraphReuseStats { builds: 3, hits: 0 }
     );
 }
+
+#[test]
+fn finite_recording_obligations_reach_exact_fair_futures() {
+    let initial = vec![position(SHARED)];
+    let mut prefix = vec![
+        edge(SUBMIT, TRIGGER),
+        edge(ADVANCE, SHARED),
+        edge(DELIVER, REPAIRABLE),
+        TemporalStep::Stutter(vec![position(REPAIRABLE)]),
+    ];
+    assert_eq!(destination(&prefix[1]), &initial);
+    let grounding = [Value::Bool(true)];
+    let limit = Some(5_000_000);
+    for fairness in [None, Some(FairnessKind::Weak), Some(FairnessKind::Strong)] {
+        let (template, query) = delivery_fixture(false, fairness);
+        let investigate = |steps: &[TemporalStep], budget: &Meter| {
+            template.continue_pinned_response(&query, &[], &initial, steps, (1, &grounding), budget)
+        };
+        assert_eq!(
+            investigate(&[], &Meter::new(limit)).unwrap(),
+            TemporalContinuation::NotYetTriggered
+        );
+        let meter = Meter::new(limit);
+        let result = investigate(&prefix, &meter).unwrap();
+        if fairness.is_some() {
+            assert_eq!(result, TemporalContinuation::NoFairFailure);
+        } else {
+            let TemporalContinuation::Failure(witness) = &result else {
+                panic!("an unfair scheduler may leave the order queued");
+            };
+            assert_eq!(witness.initial, initial);
+            assert_eq!(witness.trigger, 1);
+            assert!(witness.steps.starts_with(&prefix));
+            template
+                .validate_pinned_lasso(
+                    &query,
+                    &[],
+                    witness.start(),
+                    witness.steps.iter().map(Ok::<_, std::convert::Infallible>),
+                    &Meter::new(limit),
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            investigate(&prefix, &Meter::new(Some(meter.work()))).unwrap(),
+            result
+        );
+        assert_eq!(
+            investigate(&prefix, &Meter::new(Some(meter.work() - 1))).unwrap_err(),
+            ReplayError::Cutoff
+        );
+        prefix.push(edge(REPAIR, DELIVERED));
+        assert_eq!(
+            investigate(&prefix, &Meter::new(limit)).unwrap(),
+            TemporalContinuation::Discharged
+        );
+        prefix.push(TemporalStep::Stutter(vec![position(SHARED)]));
+        assert_eq!(
+            investigate(&prefix, &Meter::new(limit)).unwrap_err(),
+            ReplayError::BadEdge(5)
+        );
+        prefix.truncate(4);
+        assert_eq!(
+            template
+                .continue_pinned_response(
+                    &query,
+                    &[],
+                    &initial,
+                    &prefix,
+                    (1, &[Value::Bool(false)]),
+                    &Meter::new(limit),
+                )
+                .unwrap_err(),
+            ReplayError::BadLasso
+        );
+    }
+}
