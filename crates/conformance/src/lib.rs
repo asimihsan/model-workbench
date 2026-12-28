@@ -6,3 +6,6 @@
 
 pub mod choices;
 pub mod deletions;
+pub mod subsequences;
+
+pub use deletions::Trial;

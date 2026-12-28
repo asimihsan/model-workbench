@@ -225,6 +225,41 @@ mod tests {
     }
 
     #[test]
+    fn the_seeded_duplicate_has_no_shorter_reproducing_subsequence() {
+        use model_workbench_conformance::subsequences::{Outcome, shortest};
+
+        let document = prepare(crate::SOURCE).unwrap();
+        let model = SessionModel::prepare(&document, "Safe", crate::PROPERTY).unwrap();
+        let bound = model.bind(None, crate::LIMIT).unwrap();
+        let (commands, recording) = seeded_duplicate(&bound).unwrap();
+        let target = Request::Second;
+        let Trial::SameFailure(reproduced) =
+            trial(&bound, &commands, target, crate::LIMIT).unwrap()
+        else {
+            panic!("the original recording did not reproduce");
+        };
+        assert_eq!(reproduced, recording);
+        let search = shortest(&commands, 512, |candidate| {
+            trial(&bound, candidate, target, crate::LIMIT)
+        })
+        .unwrap();
+        assert_eq!(search.attempts, 311);
+        let Outcome::Shortest {
+            commands,
+            positions,
+            evidence,
+        } = search.outcome
+        else {
+            panic!("the bounded campaign did not certify a shortest failure");
+        };
+        assert_eq!(commands.len(), 5);
+        assert_eq!(positions, [0, 2, 6, 7, 8]);
+        assert_eq!(evidence.steps.len(), 5);
+        assert_eq!(evidence.steps[4].observed.applications, [0, 2]);
+        verify_repair(&bound, &commands).unwrap();
+    }
+
+    #[test]
     fn inadmissible_trials_and_incomplete_minimization_preserve_the_original() {
         let document = prepare(crate::SOURCE).unwrap();
         let model = SessionModel::prepare(&document, "Safe", crate::PROPERTY).unwrap();
