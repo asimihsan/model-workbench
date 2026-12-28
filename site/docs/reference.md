@@ -236,6 +236,7 @@ the exact expanded bytes. The native and WASM JSON gateway also accepts
 The `resolved_bundle` response supplies the expanded `source` for use with
 ordinary requests.
 
+(bounded-refinement)=
 ## Bounded refinement
 
 `refine CONCRETE ABSTRACT MAPPING` compares two selected scenarios. Each
