@@ -137,12 +137,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Compare observed and ordinary invariant checks
-        if: >-
-          matrix.lane == 'checks' &&
-          (github.ref == 'refs/heads/main' ||
-          github.ref == 'refs/heads/validation/roadmap/implication-coverage' ||
-          github.ref == 'refs/heads/validation/roadmap/design-evidence-follow-up' ||
-          github.ref == 'refs/heads/validation/roadmap/nested-invariant-branches')
+        if: matrix.lane == 'checks'
         env:
           CARGO_NET_OFFLINE: "true"
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run study:invariant-branches

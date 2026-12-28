@@ -4,10 +4,7 @@ use std::ops::Range;
 
 use super::{check_meter, run_selected};
 use crate::elaborate::{BranchSite, elaborate_invariant_branches};
-use crate::{
-    CheckOptions, CheckReport, Coverage, Diagnostic, Document, ExecutionMode, GenerationMode,
-    Outcome, report,
-};
+use crate::{CheckOptions, CheckReport, Coverage, Diagnostic, Document, Outcome, report};
 
 /// Evidence of arm entry, indexed by source order at the selected site.
 /// An implication reports antecedent false at index zero and true at index one.
@@ -50,8 +47,6 @@ pub fn observe_invariant_branch_attempt(
 ) -> ObservedInvariantBranches {
     let options = CheckOptions {
         work_limit,
-        execution: ExecutionMode::Enumerate,
-        generation: GenerationMode::Generic,
         ..Default::default()
     };
     let mut site = BranchSite { span, arms: None };

@@ -3,11 +3,12 @@
 use std::ops::Range;
 
 use model_workbench::{
-    CheckOptions, DiagnosticKind, ExecutionMode, GenerationMode, Outcome, check_with_options,
-    observe_invariant_branches, prepare,
+    CheckOptions, DiagnosticKind, Outcome, check_with_options, observe_invariant_branches, prepare,
 };
 use proptest::prelude::*;
 
+#[path = "invariant_branch_observation/device_log.rs"]
+mod device_log;
 mod implication;
 
 fn range(source: &str, expression: &str) -> Range<usize> {
@@ -18,8 +19,6 @@ fn range(source: &str, expression: &str) -> Range<usize> {
 fn ordinary(work_limit: Option<u64>) -> CheckOptions {
     CheckOptions {
         work_limit,
-        execution: ExecutionMode::Enumerate,
-        generation: GenerationMode::Generic,
         ..Default::default()
     }
 }
@@ -374,6 +373,7 @@ proptest! {
     fn branch_entry_and_cutoff_follow_the_unmarked_finite_check(
         initial in any::<bool>(), can_flip in any::<bool>(), early in any::<bool>(),
         limited in any::<bool>(), budget in 0u64..90, wrapper in 0u8..3,
+        certify_init in any::<bool>(), relational in any::<bool>(), quantified in any::<bool>(),
     ) {
         let expression = if early { "if flag then true else false" } else { "if flag then true else true" };
         let predicate = match wrapper {
@@ -381,11 +381,26 @@ proptest! {
             2 => format!("true or ({expression})"),
             _ => expression.to_owned(),
         };
+        let predicate = if quantified {
+            format!("all ignored in Bool: ({predicate})")
+        } else {
+            predicate
+        };
+        let initialization = if certify_init {
+            format!("flag == {initial}")
+        } else {
+            format!("flag == {initial} and flag == {initial}")
+        };
+        let action = if relational {
+            format!("where {{ flag' == not flag and {can_flip} }}")
+        } else {
+            format!("when {can_flip} {{ flag := not flag }}")
+        };
         let source = format!(
             "model Branches {{
                 var flag: Bool
-                init {{ flag == {initial} }}
-                action flip() when {can_flip} {{ flag := not flag }}
+                init {{ {initialization} }}
+                action flip() {action}
                 invariant Safe = {predicate}
                 scenario S {{}}
                 check Safe in S
@@ -396,9 +411,9 @@ proptest! {
         let baseline = check_with_options(&document, "S", "Safe", &ordinary(budget)).unwrap();
         let report = observe_invariant_branches(&document, "S", "Safe", range(&source, expression), budget).unwrap();
         prop_assert_eq!(report.check.outcome, baseline.outcome);
-        prop_assert_eq!(report.check.stats.work, baseline.stats.work);
-        prop_assert_eq!(report.check.stats.states, baseline.stats.states);
-        prop_assert_eq!(report.check.stats.named_edges, baseline.stats.named_edges);
+        prop_assert_eq!(report.check.stats, baseline.stats);
+        prop_assert_eq!(report.check.execution, baseline.execution);
+        prop_assert_eq!(report.check.coverage, baseline.coverage);
         prop_assert_eq!(report.check.witness.as_ref(), baseline.witness.as_ref());
         prop_assert_eq!(report.exhaustive, baseline.outcome == Outcome::Holds);
         if report.exhaustive {

@@ -1,0 +1,180 @@
+// A device keeps a copy of a numbered log.
+//
+// A server appends entries to the log, and the log keeps them. A notifier tells the device "look",
+// once for each entry, and it can lose that. The device asks what comes after its position. An
+// answer brings every entry up to some number, in one batch. The device stores the batch, and
+// moves its position. It can restart between those two writes.
+//
+// QUESTION: which of the five rules are needed, so that the device never skips an entry, never goes
+// back, and has every entry in the end?
+//
+// LEFT OUT: more than one device or log, entries that are changed or removed, and time.
+model DeviceLog {
+  enum Num { N0, N1, N2 }
+  enum Entry { First, Second }
+  // An answer to "what comes after A" that reaches up to B.
+  enum Answer { NoAnswer, Brings(Num, Num) }
+  // Between the two writes of one batch.
+  enum Write { Idle, Half(Num) }
+
+  // ---- The rules ----
+  const asksOnTimer: Bool        // the device asks again and again, although nothing told it to
+  const asksOnStart: Bool        // it asks after each restart
+  const positionLast: Bool       // store the batch, then move the position
+  const answerNamesBase: Bool    // an answer counts only at the position that it follows
+  const onlyForward: Bool        // the position never takes a smaller number
+  // ---- The world ----
+  const noticeCanBeLost: Bool
+  const canRestart: Bool
+  const noticeOnStart: Bool      // the notifier sends one to each device that starts
+
+  // ---- The server and the notifier ----
+  var head: Num
+  var notice: Bool
+  // ---- On the way ----
+  var asked: Bool
+  var answer: Answer
+  var late: Answer               // an older answer that's still on its way
+  // ---- The device: the first two survive a restart ----
+  var stored: Set<Entry>
+  var position: Num
+  var write: Write
+  var running: Bool
+  // ---- Only for the checks ----
+  var highest: Num
+  var restarted: Bool
+
+  fn below(a: Num, b: Num): Bool = (a == N0 and b != N0) or (a == N1 and b == N2)
+  fn larger(a: Num, b: Num): Num = if below(a, b) then b else a
+  fn next(n: Num): Num = if n == N0 then N1 else N2
+  fn number(e: Entry): Num = if e == First then N1 else N2
+  fn upTo(n: Num): Set<Entry> = { e in Entry | not below(n, number(e)) }
+  fn fits(from: Num): Bool = not answerNamesBase or from == position
+  fn target(to: Num): Num = if onlyForward then larger(position, to) else to
+
+  init {
+    head == N0 and notice == false and asked == false and answer == NoAnswer and late == NoAnswer
+    and stored == {} and position == N0 and write == Idle and running == true
+    and highest == N0 and restarted == false
+  }
+
+  action append() when head != N2 {
+    head := next(head)
+    notice := running or notice
+  }
+  action losesNotice() when noticeCanBeLost and notice { notice := false }
+  action hears() when notice and running {
+    notice := false
+    asked := true
+  }
+  action timerFires() when asksOnTimer and running and position != head and not asked
+    and answer == NoAnswer { asked := true }
+  action answers() when asked and answer == NoAnswer {
+    asked := false
+    answer := Brings(position, head)
+  }
+  // The connection breaks, and what was on its way can still arrive.
+  action overtaken() when answer != NoAnswer and late == NoAnswer {
+    late := answer
+    answer := NoAnswer
+    asked := true
+  }
+
+  fn from(a: Answer): Num = match a { NoAnswer => N0, Brings(f, t) => f }
+  fn to(a: Answer): Num = match a { NoAnswer => N0, Brings(f, t) => t }
+  fn begins(a: Answer): Bool = a != NoAnswer and running and write == Idle and fits(from(a))
+  action firstWrite(old: Bool) when begins(if old then late else answer) {
+    stored := if positionLast then stored union upTo(to(if old then late else answer)) else stored
+    position := if positionLast then position else target(to(if old then late else answer))
+    highest := if positionLast then highest
+      else larger(highest, target(to(if old then late else answer)))
+    write := Half(to(if old then late else answer))
+    late := if old then NoAnswer else late
+    answer := if old then answer else NoAnswer
+  }
+  action secondWrite() when write != Idle {
+    stored := match write { Idle => stored, Half(t) => stored union upTo(t) }
+    position := match write { Idle => position, Half(t) => if positionLast then target(t) else position }
+    highest := match write { Idle => highest, Half(t) => if positionLast then larger(highest, target(t)) else highest }
+    write := Idle
+  }
+  action drops(old: Bool) when write == Idle and (if old then late else answer) != NoAnswer
+    and not fits(from(if old then late else answer)) {
+    asked := true                // something moved meanwhile, so ask again
+    late := if old then NoAnswer else late
+    answer := if old then answer else NoAnswer
+  }
+
+  action restarts() when canRestart and running and not restarted {
+    running := false
+    restarted := true
+    write := Idle
+    asked := false
+    answer := NoAnswer
+    late := NoAnswer
+    notice := false
+  }
+  action starts() when not running {
+    running := true
+    asked := asksOnStart
+    notice := noticeOnStart
+  }
+
+  // While a batch is half stored, the device knows that. After a restart, it doesn't.
+  invariant NothingSkipped = all e in Entry:
+    (not below(position, number(e)) and write == Idle) implies e in stored
+  invariant NeverBack = position == highest
+  temporal Arrives = always(head == N2 implies eventually(position == N2))
+  predicate EverythingHappened = restarted and position == N2 and head == N2 and late != NoAnswer
+
+  scenario Proposed {
+    bind asksOnTimer = true
+    bind asksOnStart = true
+    bind positionLast = true
+    bind answerNamesBase = true
+    bind onlyForward = true
+    bind noticeCanBeLost = true
+    bind canRestart = true
+    bind noticeOnStart = false
+    assume Hears: weak_fair(hears())
+    assume TimerFires: weak_fair(timerFires())
+    assume Answers: strong_fair(answers())
+    assume Writes: strong_fair(firstWrite(false))
+    assume WritesLate: weak_fair(firstWrite(true))
+    assume Finishes: weak_fair(secondWrite())
+    assume Drops: weak_fair(drops(false))
+    assume DropsLate: weak_fair(drops(true))
+    assume Starts: weak_fair(starts())
+  }
+  // One rule off at a time, and the pair that covers for each other.
+  scenario NoTimer extends Proposed { bind asksOnTimer = false }
+  scenario NoAskOnStart extends Proposed { bind asksOnStart = false }
+  scenario PositionFirst extends Proposed { bind positionLast = false }
+  scenario NoBase extends Proposed { bind answerNamesBase = false }
+  scenario NotOnlyForward extends Proposed { bind onlyForward = false }
+  scenario NoBaseNotOnlyForward extends NoBase { bind onlyForward = false }
+  // The rival: no timer, and a notifier that loses nothing itself.
+  scenario Rival extends Proposed {
+    bind asksOnTimer = false
+    bind noticeCanBeLost = false
+  }
+  scenario RivalNoAskOnStart extends Rival { bind asksOnStart = false }
+  // The same two, if the notifier greets each device that starts. That hides the missing rule.
+  scenario RivalGreeted extends Rival { bind noticeOnStart = true }
+  scenario RivalGreetedNoAskOnStart extends RivalGreeted { bind asksOnStart = false }
+
+  check NothingSkipped in Proposed expect holds
+  check NeverBack in Proposed expect holds
+  check Arrives in Proposed expect holds
+  find reachable EverythingHappened in Proposed expect found
+  check Arrives in NoTimer expect violation
+  check Arrives in NoAskOnStart expect holds
+  check NothingSkipped in PositionFirst expect violation
+  check NeverBack in NoBase expect holds
+  check NeverBack in NotOnlyForward expect holds
+  check NeverBack in NoBaseNotOnlyForward expect violation
+  check Arrives in Rival expect holds
+  check Arrives in RivalNoAskOnStart expect violation
+  check Arrives in RivalGreeted expect holds
+  check Arrives in RivalGreetedNoAskOnStart expect holds
+}
