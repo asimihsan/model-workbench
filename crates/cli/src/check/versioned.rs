@@ -35,7 +35,7 @@ pub(crate) struct Request {
     pub(crate) instance_out: Option<PathBuf>,
 }
 
-fn engine() -> Engine<'static> {
+pub(crate) fn engine() -> Engine<'static> {
     Engine {
         version: env!("CARGO_PKG_VERSION").into(),
         revision: option_env!("MODEL_WORKBENCH_REVISION").map(Into::into),

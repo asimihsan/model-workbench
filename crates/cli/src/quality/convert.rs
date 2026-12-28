@@ -60,7 +60,7 @@ pub(super) fn verdict(value: engine::Outcome) -> Verdict {
     }
 }
 
-pub(super) fn trigger_coverage(coverage: &engine::TriggerCoverage) -> TriggerCoverage {
+pub(crate) fn trigger_coverage(coverage: &engine::TriggerCoverage) -> TriggerCoverage {
     match coverage {
         engine::TriggerCoverage::NotApplicable => TriggerCoverage::NotApplicable {},
         engine::TriggerCoverage::NotStarted => TriggerCoverage::NotStarted {},

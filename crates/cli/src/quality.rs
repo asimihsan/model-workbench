@@ -22,6 +22,7 @@ use crate::{args, files, output_error};
 
 mod branch;
 mod convert;
+pub(crate) use convert::trigger_coverage;
 mod expectation;
 
 pub(crate) struct Request {

@@ -4,7 +4,7 @@ use std::{io::Write, path::Path};
 
 use model_workbench_protocol::{
     check::v2::{batch_schema, single_schema},
-    owned_enumeration,
+    fairness, owned_enumeration,
     quality::{
         manifest::Manifest,
         v3::{ActionActivity, QualityReport},
@@ -155,4 +155,10 @@ fn check_schemas_match_the_checked_in_artifacts() {
 #[ignore = "schema export via Mise"]
 fn write_owned_enumeration_schema() {
     export(owned_enumeration::schema(), false);
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_fairness_schema() {
+    export(fairness::v1::schema(), false);
 }

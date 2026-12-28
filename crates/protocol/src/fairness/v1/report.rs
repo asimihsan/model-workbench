@@ -1,0 +1,430 @@
+//! Version 1 fairness comparison envelope and row contracts.
+
+use std::borrow::Cow;
+
+use serde::{Deserialize, Serialize, de};
+use serde_json::Value;
+
+use super::{ReplayEvidence, TracePublication};
+use crate::{
+    Instance, WorkUnits,
+    check::v2::{DiagnosticReport, Engine},
+    quality::v3::TriggerCoverage,
+    strict_json::Strict,
+};
+
+const ROW_LIMIT: usize = 64;
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub enum Schema {
+    #[serde(rename = "model-workbench/fairness/v1")]
+    FairnessV1,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct Header<'a> {
+    pub schema: Schema,
+    pub engine: Engine<'a>,
+    pub source_sha256: Option<Cow<'a, str>>,
+    pub request: Request<'a>,
+    pub diagnostic: Option<DiagnosticReport<'a>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    Scenarios,
+    Settings,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Order {
+    CallerCoordinates,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Universe {
+    Listed,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct Scenario<'a> {
+    pub ordinal: usize,
+    pub scenario: Cow<'a, str>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct RequestedScenario<'a> {
+    #[serde(flatten)]
+    pub identity: Scenario<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coordinates: Option<Cow<'a, [u8]>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct Request<'a> {
+    pub property: Cow<'a, str>,
+    pub mode: Mode,
+    pub order: Option<Order>,
+    pub universe: Option<Universe>,
+    pub scenarios: Vec<RequestedScenario<'a>>,
+    pub instance_requested: bool,
+    pub instance: Option<Cow<'a, Instance>>,
+    pub trace_requested: bool,
+    pub reuse_graph: bool,
+    pub work_limit: WorkUnits,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum RowStatus {
+    Checked,
+    Diagnostic,
+    Unstarted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Minimality {
+    MinimalAmongListed,
+    Dominated,
+    UnresolvedPredecessor,
+    Violates,
+    Unresolved,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct Setting<'a> {
+    pub coordinates: Cow<'a, [u8]>,
+    pub minimality: Minimality,
+    pub predecessor: Option<Scenario<'a>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct Row<'a> {
+    #[serde(flatten)]
+    pub identity: Scenario<'a>,
+    pub status: RowStatus,
+    pub work: Option<WorkUnits>,
+    /// Embedded legacy check/v1 result. Its producer owns that contract.
+    pub result: Option<Value>,
+    pub diagnostic: Option<DiagnosticReport<'a>>,
+    pub trigger_coverage: Option<TriggerCoverage>,
+    pub setting: Option<Setting<'a>>,
+    pub evidence: Option<ReplayEvidence<'a>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Completion {
+    Complete,
+    Partial,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct Summary<'a> {
+    pub sufficient: Option<Scenario<'a>>,
+    pub comparison: Completion,
+    pub evidence: Completion,
+    pub check_work: WorkUnits,
+    pub verified_replay_work: WorkUnits,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct Report<'a> {
+    #[serde(flatten)]
+    pub header: Header<'a>,
+    pub rows: Vec<Row<'a>>,
+    pub summary: Option<Summary<'a>>,
+}
+
+impl Report<'static> {
+    /// Read a fairness comparison and check its envelope consistency.
+    /// The model checker is still needed to verify any claimed outcome.
+    pub fn decode(bytes: &[u8]) -> Result<Self, serde_json::Error> {
+        let Strict(value) = serde_json::from_slice(bytes)?;
+        let report: Self = serde_json::from_value(value)?;
+        let request = &report.header.request;
+        let settings = request.mode == Mode::Settings;
+        let valid_row_count = if report.summary.is_some() {
+            report.rows.len() == request.scenarios.len()
+        } else {
+            report.header.diagnostic.is_some() && report.rows.is_empty()
+        };
+        if request.order.is_some() != settings
+            || request.universe.is_some() != settings
+            || report.rows.len() > ROW_LIMIT
+            || !valid_row_count
+            || request
+                .scenarios
+                .iter()
+                .enumerate()
+                .any(|(index, scenario)| {
+                    scenario.identity.ordinal != index || scenario.coordinates.is_some() != settings
+                })
+            || report
+                .rows
+                .iter()
+                .zip(&request.scenarios)
+                .any(|(row, scenario)| {
+                    row.identity != scenario.identity
+                        || row
+                            .setting
+                            .as_ref()
+                            .map(|setting| setting.coordinates.as_ref())
+                            != scenario.coordinates.as_deref()
+                        || !row.coherent()
+                        || row
+                            .setting
+                            .as_ref()
+                            .is_some_and(|setting| !setting.coherent(row, &report.rows))
+                })
+        {
+            return Err(de::Error::custom("inconsistent fairness comparison report"));
+        }
+        if let Some(summary) = &report.summary {
+            let sufficient = report
+                .rows
+                .iter()
+                .find(|row| row.verdict() == Some("holds"));
+            let complete = report
+                .rows
+                .iter()
+                .all(|row| matches!(row.verdict(), Some("holds" | "violation")));
+            let evidence_complete = report.header.diagnostic.is_none()
+                && report.rows.iter().all(|row| {
+                    matches!(
+                        row.evidence.as_ref(),
+                        None | Some(ReplayEvidence::Verified {
+                            trace: TracePublication::Saved { .. }
+                                | TracePublication::NotRequested {},
+                            ..
+                        })
+                    )
+                });
+            if summary.sufficient.as_ref() != sufficient.map(|row| &row.identity)
+                || (summary.comparison == Completion::Complete) != complete
+                || (summary.evidence == Completion::Complete) != evidence_complete
+            {
+                return Err(de::Error::custom(
+                    "inconsistent fairness comparison summary",
+                ));
+            }
+        }
+        Ok(report)
+    }
+}
+
+impl Row<'_> {
+    fn verdict(&self) -> Option<&str> {
+        self.result
+            .as_ref()
+            .and_then(|result| result["verdict"].as_str())
+    }
+
+    fn coherent(&self) -> bool {
+        let checked = self.status == RowStatus::Checked;
+        let started = self.status != RowStatus::Unstarted;
+        let verdict = self.verdict();
+        matches!(verdict, Some("holds" | "violation" | "cutoff")) == checked
+            && self.result.is_some() == checked
+            && self.diagnostic.is_some() == (self.status == RowStatus::Diagnostic)
+            && self.work.is_some() == started
+            && self.trigger_coverage.is_some() == started
+            && self.evidence.is_some() == (verdict == Some("violation"))
+    }
+}
+
+impl Setting<'_> {
+    fn coherent(&self, row: &Row<'_>, rows: &[Row<'_>]) -> bool {
+        let lower = |candidate: &&Row<'_>| {
+            candidate.setting.as_ref().is_some_and(|setting| {
+                let (before, after) = (&setting.coordinates, &self.coordinates);
+                before.len() == after.len()
+                    && before != after
+                    && before.iter().zip(after.iter()).all(|(a, b)| a <= b)
+            })
+        };
+        let (expected, predecessor) = match row.verdict() {
+            Some("holds") => {
+                let mut lower_rows = rows.iter().filter(lower);
+                if let Some(holding) = lower_rows
+                    .clone()
+                    .find(|candidate| candidate.verdict() == Some("holds"))
+                {
+                    (Minimality::Dominated, Some(holding))
+                } else if let Some(unresolved) =
+                    lower_rows.find(|candidate| candidate.verdict() != Some("violation"))
+                {
+                    (Minimality::UnresolvedPredecessor, Some(unresolved))
+                } else {
+                    (Minimality::MinimalAmongListed, None)
+                }
+            }
+            Some("violation") => (Minimality::Violates, None),
+            _ => (Minimality::Unresolved, None),
+        };
+        self.minimality == expected
+            && self.predecessor.as_ref() == predecessor.map(|candidate| &candidate.identity)
+    }
+}
+
+#[cfg(feature = "report-schema")]
+pub fn schema() -> schemars::Schema {
+    schemars::generate::SchemaSettings::draft2020_12()
+        .for_serialize()
+        .into_generator()
+        .into_root_schema_for::<Report<'static>>()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn settings_report() -> Value {
+        json!({
+            "schema": "model-workbench/fairness/v1",
+            "engine": {"version": "0.1.0", "revision": null},
+            "source_sha256": "a".repeat(64),
+            "diagnostic": null,
+            "request": {
+                "property": "EventuallyLocked", "mode": "settings", "order": "caller_coordinates",
+                "universe": "listed", "scenarios": [{"ordinal": 0, "scenario": "Strong", "coordinates": [1]}],
+                "instance_requested": false, "instance": null, "trace_requested": false, "reuse_graph": false,
+                "work_limit": "100"
+            },
+            "rows": [{
+                "ordinal": 0, "scenario": "Strong", "status": "checked", "work": "10",
+                "result": {"verdict": "holds"}, "diagnostic": null, "evidence": null,
+                "trigger_coverage": {"status": "not_started"},
+                "setting": {"coordinates": [1], "minimality": "minimal_among_listed", "predecessor": null},
+            }],
+            "summary": {
+                "sufficient": {"ordinal": 0, "scenario": "Strong"}, "comparison": "complete",
+                "evidence": "complete", "check_work": "10", "verified_replay_work": "0",
+            }
+        })
+    }
+
+    #[test]
+    fn reads_legacy_setting_rows_and_partial_scenario_rows() {
+        let settings = settings_report();
+        let parsed = Report::decode(&serde_json::to_vec(&settings).unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), settings);
+
+        let mut partial = settings;
+        partial["request"]["mode"] = json!("scenarios");
+        partial["request"]["order"] = Value::Null;
+        partial["request"]["universe"] = Value::Null;
+        partial["request"]["scenarios"] = json!([{"ordinal": 0, "scenario": "Weak"}]);
+        partial["rows"] = json!([{
+            "ordinal": 0, "scenario": "Weak", "status": "unstarted", "work": null,
+            "result": null, "diagnostic": null, "evidence": null, "trigger_coverage": null,
+            "setting": null
+        }]);
+        partial["summary"] = json!({
+            "sufficient": null, "comparison": "partial", "evidence": "complete",
+            "check_work": "0", "verified_replay_work": "0",
+        });
+        let parsed = Report::decode(&serde_json::to_vec(&partial).unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap(), partial);
+    }
+
+    #[test]
+    fn rejects_misleading_fairness_envelopes() {
+        let valid = settings_report();
+        for (pointer, replacement) in [
+            ("/rows/0/ordinal", json!(1)),
+            ("/rows/0/setting/coordinates", json!([0])),
+            ("/rows/0/status", json!("unstarted")),
+            ("/rows/0/setting/minimality", json!("dominated")),
+            ("/rows/0/trigger_coverage", Value::Null),
+            ("/rows/0/result/verdict", json!("cutoff")),
+            ("/rows/0/result/verdict", json!("unknown")),
+            ("/summary/sufficient/scenario", json!("Weak")),
+            ("/request/mode", json!("scenarios")),
+        ] {
+            let mut malformed = valid.clone();
+            *malformed.pointer_mut(pointer).unwrap() = replacement;
+            assert!(Report::decode(&serde_json::to_vec(&malformed).unwrap()).is_err());
+        }
+        let serialized = serde_json::to_string(&valid).unwrap();
+        let duplicate = format!("{{\"rows\":null,{}", &serialized[1..]);
+        assert!(Report::decode(duplicate.as_bytes()).is_err());
+
+        let mut zero_budget = valid.clone();
+        zero_budget["request"]["work_limit"] = json!("0");
+        zero_budget["rows"][0]["status"] = json!("unstarted");
+        zero_budget["rows"][0]["result"] = Value::Null;
+        zero_budget["rows"][0]["work"] = Value::Null;
+        zero_budget["rows"][0]["trigger_coverage"] = Value::Null;
+        zero_budget["rows"][0]["setting"]["minimality"] = json!("unresolved");
+        zero_budget["summary"]["comparison"] = json!("partial");
+        zero_budget["summary"]["sufficient"] = Value::Null;
+        zero_budget["summary"]["check_work"] = json!("0");
+        assert!(Report::decode(&serde_json::to_vec(&zero_budget).unwrap()).is_ok());
+        for (pointer, replacement) in [
+            ("/summary/comparison", json!("complete")),
+            ("/rows/0/setting/minimality", json!("minimal_among_listed")),
+        ] {
+            let mut invented = zero_budget.clone();
+            *invented.pointer_mut(pointer).unwrap() = replacement;
+            assert!(Report::decode(&serde_json::to_vec(&invented).unwrap()).is_err());
+        }
+
+        let mut violation = valid;
+        violation["rows"][0]["result"]["verdict"] = json!("violation");
+        violation["rows"][0]["setting"]["minimality"] = json!("violates");
+        violation["summary"]["sufficient"] = Value::Null;
+        assert!(Report::decode(&serde_json::to_vec(&violation).unwrap()).is_err());
+        violation["rows"][0]["evidence"] = json!({"status": "unstarted", "verified_work": null});
+        assert!(Report::decode(&serde_json::to_vec(&violation).unwrap()).is_err());
+        violation["summary"]["evidence"] = json!("partial");
+        assert!(Report::decode(&serde_json::to_vec(&violation).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn a_dominance_predecessor_must_hold_at_strictly_lower_coordinates() {
+        let mut report = settings_report();
+        let later_lower = json!({"ordinal": 1, "scenario": "Weak"});
+        report["request"]["scenarios"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"ordinal": 1, "scenario": "Weak", "coordinates": [0]}));
+        let mut lower = report["rows"][0].clone();
+        lower["ordinal"] = json!(1);
+        lower["scenario"] = json!("Weak");
+        lower["setting"]["coordinates"] = json!([0]);
+        report["rows"].as_array_mut().unwrap().push(lower);
+        report["rows"][0]["setting"]["minimality"] = json!("dominated");
+        report["rows"][0]["setting"]["predecessor"] = later_lower;
+        assert!(Report::decode(&serde_json::to_vec(&report).unwrap()).is_ok());
+        report["rows"][1]["result"]["verdict"] = json!("violation");
+        report["rows"][1]["setting"]["minimality"] = json!("violates");
+        report["rows"][1]["evidence"] = json!({"status": "unstarted", "verified_work": null});
+        report["summary"]["evidence"] = json!("partial");
+        assert!(Report::decode(&serde_json::to_vec(&report).unwrap()).is_err());
+        report["rows"][0]["setting"]["minimality"] = json!("minimal_among_listed");
+        report["rows"][0]["setting"]["predecessor"] = Value::Null;
+        assert!(Report::decode(&serde_json::to_vec(&report).unwrap()).is_ok());
+    }
+}

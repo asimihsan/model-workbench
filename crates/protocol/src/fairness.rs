@@ -1,6 +1,9 @@
 //! Portable fields of the fairness comparison report.
 
 pub mod v1 {
+    mod report;
+    pub use report::*;
+
     use std::borrow::Cow;
 
     use serde::{Deserialize, Deserializer, Serialize, de};
