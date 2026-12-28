@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use model_workbench::{
     CheckOptions, Coverage, ExecutionMode, GenerationMode, Outcome, check_with_options,
     observe_invariant_branches, prepare,
@@ -31,11 +33,14 @@ fn branch_probe_preserves_certified_initialization_within_a_practical_budget() {
         )
         .unwrap()
     };
+    let started = Instant::now();
     let complete = ordinary(Some(budget));
+    let ordinary_elapsed = started.elapsed();
     assert_eq!(complete.outcome, Outcome::Holds);
     assert!(complete.execution.direct_initialization);
     assert_eq!(complete.coverage, Coverage::Labeled);
 
+    let started = Instant::now();
     let observed = observe_invariant_branches(
         &document,
         "Proposed",
@@ -44,6 +49,7 @@ fn branch_probe_preserves_certified_initialization_within_a_practical_budget() {
         Some(budget),
     )
     .unwrap();
+    let observed_elapsed = started.elapsed();
     assert!(observed.exhaustive);
     assert_eq!(observed.check.stats, complete.stats);
 
@@ -70,12 +76,23 @@ fn branch_probe_preserves_certified_initialization_within_a_practical_budget() {
     }
 
     assert_eq!(enumerated(Some(budget)).outcome, Outcome::Cutoff);
+    let started = Instant::now();
     let reference = enumerated(Some(100_000_000));
+    let enumerated_elapsed = started.elapsed();
     assert_eq!(reference.outcome, complete.outcome);
     assert_eq!(reference.coverage, complete.coverage);
     assert_eq!(reference.stats.states, complete.stats.states);
     assert_eq!(reference.stats.named_edges, complete.stats.named_edges);
     assert!(reference.stats.work > budget);
+    println!(
+        "Device Log initial check work and elapsed: ordinary {}, {:?}; observed {}, {:?}; enumerated {}, {:?}",
+        complete.stats.work,
+        ordinary_elapsed,
+        observed.check.stats.work,
+        observed_elapsed,
+        reference.stats.work,
+        enumerated_elapsed
+    );
 }
 
 const DEVICE_LOG_THREE: &str = include_str!("../fixtures/device_log_three.model");
@@ -129,6 +146,12 @@ fn timer_fault_survives_branch_and_action_coverage_but_fails_per_entry_progress(
                 )
                 .unwrap();
                 assert_eq!(result.judgement(), Some(Judgement::Met), "{query:?}");
+                if let Some(witness) = &result.witness {
+                    let replayed =
+                        replay(&document, &encode_trace(&result).unwrap(), None).unwrap();
+                    assert_eq!(&replayed.witness, witness);
+                    assert_eq!(replayed.lasso, result.lasso);
+                }
             }
 
             let observed = observe_invariant_branches(
@@ -242,4 +265,51 @@ fn observation_keeps_the_certified_relational_action() {
     assert_eq!(observed.entered, 0b11);
     assert_eq!(observed.check.execution, baseline.execution);
     assert_eq!(observed.check.stats, baseline.stats);
+}
+
+#[test]
+fn observation_preserves_automatic_structured_generation() {
+    use model_workbench::GenerationEngine;
+    let expression = "if bit then true else true";
+    let source = r"
+model Labeling {
+    sig Vertex
+    const edges: Rel<Vertex, Vertex>
+    fact Acyclic = acyclic(edges)
+    var bit: Bool
+    init { bit == false }
+    action enable() when not bit { bit := true }
+    invariant Safe = if bit then true else true
+    scenario S { scope Vertex = exactly 2 }
+    check Safe in S
+}";
+    let document = prepare(source).unwrap();
+    let run = |generation| {
+        check_with_options(
+            &document,
+            "S",
+            "Safe",
+            &CheckOptions {
+                generation,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let structured = run(GenerationMode::Structured);
+    let generic = run(GenerationMode::Generic);
+    let observed =
+        observe_invariant_branches(&document, "S", "Safe", range(source, expression), None)
+            .unwrap();
+    assert!(observed.exhaustive);
+    assert_eq!(observed.entered, 0b11);
+    assert_eq!(observed.check.engine, GenerationEngine::Structured);
+    assert_eq!(generic.engine, GenerationEngine::Generic);
+    assert_eq!(observed.check.execution, generic.execution);
+    assert_eq!(observed.check.coverage, Coverage::Labeled);
+    assert_eq!(observed.check.outcome, generic.outcome);
+    assert_eq!(observed.check.stats, structured.stats);
+    assert_eq!(observed.check.stats.admissible_instances, 3);
+    assert_eq!(observed.check.stats.states, generic.stats.states);
+    assert_eq!(observed.check.stats.named_edges, generic.stats.named_edges);
 }
