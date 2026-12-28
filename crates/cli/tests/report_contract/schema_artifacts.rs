@@ -102,12 +102,14 @@ fn validate_cli_reports() {
     verified += 3;
     let (replay_reports, replay_mutations) = validate_proof_replays(&root);
     checked_schemas += 1;
+    validate_refinement(&root);
+    checked_schemas += 2;
     let mut receipt = fs::File::create_new(root.join("schema-validation.txt")).unwrap();
     writeln!(
         receipt,
         "Validated {checked_schemas} schemas, {} native reports and {} malformed controls.",
-        verified + replay_reports,
-        verified * 2 + 2 + replay_mutations
+        verified + replay_reports + 1,
+        verified * 2 + 2 + replay_mutations + 2
     )
     .unwrap();
 }
@@ -270,4 +272,96 @@ fn validate_proof_replays(root: &Path) -> (usize, usize) {
         assert!(proof_replay::Report::decode(&serde_json::to_vec(&invalid).unwrap()).is_err());
     }
     (cases.len(), cases.len())
+}
+
+fn validate_refinement(root: &Path) {
+    use model_workbench_protocol::refinement::{MappingDocument, Report};
+
+    let report_bytes = fs::read(root.join("refinement-report.json")).unwrap();
+    let mapping_bytes = fs::read(root.join("refinement-mapping.json")).unwrap();
+    let report = Report::decode(&report_bytes).unwrap();
+    let mapping = MappingDocument::decode(&mapping_bytes).unwrap();
+    assert_eq!(report.mapping.as_ref(), &mapping.mapping);
+    assert!(report.rejects());
+    assert_eq!((report.states.0, report.named_edges.0), (955, 2876));
+    assert_eq!(
+        (
+            report.concrete.selection.scenario.as_str(),
+            report.concrete.selection.property.as_str()
+        ),
+        ("PositionFirst", "NothingSkipped")
+    );
+    assert_eq!(
+        (
+            report.abstraction.selection.scenario.as_str(),
+            report.abstraction.selection.property.as_str()
+        ),
+        ("Fair", "NeverAhead")
+    );
+    assert_eq!(report.work_limit, WorkUnits(100_000_000));
+    assert_eq!(
+        (
+            report.initial.count.0,
+            report.transitions.count.0,
+            report.safety.count.0
+        ),
+        (0, 0, 37)
+    );
+    for (file, actual, source) in [
+        (
+            "refinement-concrete.model",
+            &report.concrete.source_sha256,
+            include_bytes!("../../../../crates/workbench/tests/fixtures/device_log.model")
+                .as_slice(),
+        ),
+        (
+            "refinement-abstract.model",
+            &report.abstraction.source_sha256,
+            include_bytes!("../../../../crates/workbench/tests/fixtures/log_in_short.model")
+                .as_slice(),
+        ),
+    ] {
+        let retained = fs::read(root.join(file)).unwrap();
+        assert_eq!(retained, source, "{file}");
+        let expected: String = Sha256::digest(retained)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(*actual, expected);
+    }
+
+    for (name, raw, decoded) in [
+        (
+            "refinement-v1",
+            report_bytes,
+            serde_json::to_value(report).unwrap(),
+        ),
+        (
+            "refinement-mapping-v1",
+            mapping_bytes,
+            serde_json::to_value(mapping).unwrap(),
+        ),
+    ] {
+        let schema: Value = serde_json::from_slice(
+            &fs::read(root.join("schema-evidence").join(format!("{name}.json"))).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            schema["$schema"],
+            "https://json-schema.org/draft/2020-12/schema"
+        );
+        jsonschema::draft202012::meta::validate(&schema).unwrap();
+        let validator = jsonschema::draft202012::new(&schema).unwrap();
+        let value: Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(decoded, value, "{name}");
+        validator
+            .validate(&value)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut invalid = value;
+        invalid.as_object_mut().unwrap().remove("schema");
+        assert!(
+            !validator.is_valid(&invalid),
+            "{name}: accepted missing schema"
+        );
+    }
 }

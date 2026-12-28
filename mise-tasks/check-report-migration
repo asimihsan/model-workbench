@@ -75,6 +75,17 @@ status=0
   > "$proof_reports/publishing.cutoff.json" || status=$?
 test "$status" -eq 3
 
+refinement_fixtures=crates/workbench/tests/fixtures
+cp -- "$refinement_fixtures/log_refinement.json" "$output/refinement-mapping.json"
+cp -- "$refinement_fixtures/device_log.model" "$output/refinement-concrete.model"
+cp -- "$refinement_fixtures/log_in_short.model" "$output/refinement-abstract.model"
+status=0
+"$cli" refine "$output/refinement-concrete.model" "$output/refinement-abstract.model" \
+  "$output/refinement-mapping.json" --scenario PositionFirst --property NothingSkipped \
+  --abstract-scenario Fair --abstract-property NeverAhead --work-limit 100000000 --json \
+  > "$output/refinement-report.json" || status=$?
+test "$status" -eq 1
+
 enumerate=("$cli" enumerate examples/flexible-paxos/quorums.model
   --scenario Safe --property SingleFailureAvailable --solver owned --limit 12)
 "${enumerate[@]}" --out-dir "$output/owned-enumeration-page" > "$output/owned-enumeration-first.json"
@@ -166,7 +177,8 @@ PY
 python -B -m unittest discover -s scripts -p test_render_report_schema.py
 mise run schemas:reference -- "$output/schema-evidence/reference"
 for schema in recording recording-mapping recording-report \
-  quality-manifest quality-action-activity quality-report owned-enumeration-v1 fairness-v1 contrast-v1 contrast-batch-v1 enumeration-v1 proof-replay-v1; do
+  quality-manifest quality-action-activity quality-report owned-enumeration-v1 fairness-v1 contrast-v1 contrast-batch-v1 enumeration-v1 proof-replay-v1 \
+  refinement-v1 refinement-mapping-v1; do
   mise run schemas:generate -- "$output/schema-evidence/$schema.json" "$schema"
   if [[ $# -eq 2 ]]; then
     mise run schemas:check -- "$output/schema-evidence/$schema.json" "$schema"
@@ -221,6 +233,8 @@ if [[ $# -eq 2 ]]; then
       schema-evidence/{fairness,contrast,contrast-batch,enumeration,proof-replay}-v1.json \
       proof-replays/{publishing,inconsistent}.{model,proof.json,check.json,replay.json} \
       proof-replays/publishing.cutoff.json \
+      schema-evidence/refinement{,-mapping}-v1.json refinement-{mapping,report}.json \
+      refinement-{concrete,abstract}.model \
       owned-enumeration-{first,last,cutoff}.json owned-enumeration-page/{cursor,instance-*}.json
   ) > "$output/SHA256SUMS"
 fi
