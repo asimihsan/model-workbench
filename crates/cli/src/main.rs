@@ -7,6 +7,7 @@ mod enumeration;
 mod exit;
 mod fairness;
 mod files;
+mod inspection;
 mod owned_check;
 mod proof_replay;
 mod quality;
@@ -67,6 +68,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
         Command::Refine(request) => refinement::run(&mut out, request),
         Command::ReplayRefinement(request) => refinement::run_replay(&mut out, request),
         Command::Quality(request) => quality::run(&mut out, request),
+        Command::InspectProperty(request) => inspection::run(&mut out, request),
         Command::CheckRecording(request) => recording::run(&mut out, request),
         Command::Compare(request) => scenario_compare::run(&mut out, request),
         Command::CompareRuns { before, after } => compare_runs::run(&mut out, &before, &after),

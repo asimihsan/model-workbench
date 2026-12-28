@@ -16,20 +16,7 @@ pub(super) fn lower(
     property: Node<'_>,
     assumptions: &[Node<'_>],
 ) -> Result<(core::TemporalQuery, Vec<String>), Diagnostic> {
-    let (binders, body) = outer_all(property, atoms)?;
-    let [implication] = application(body, "always", "expected always(P implies eventually(Q))")?
-        .try_into()
-        .map_err(|_| input(body, "always expects one response formula"))?;
-    let implication = unwrap(implication);
-    let Some([trigger, implies, response]) = kids(implication).exact() else {
-        return Err(unsupported(implication, "expected P implies eventually(Q)"));
-    };
-    if name(implication) != "implies" || name(implies) != "implies" || word(implies) != "implies" {
-        return Err(unsupported(implication, "expected P implies eventually(Q)"));
-    }
-    let [response] = application(response, "eventually", "expected eventually(Q)")?
-        .try_into()
-        .map_err(|_| input(response, "eventually expects one state predicate"))?;
+    let (binders, trigger, response) = response_form(property, atoms)?;
     let trigger = lower.in_phase(Phase::State, &binders, trigger, &Ty::Bool)?;
     let response = lower.in_phase(Phase::State, &binders, response, &Ty::Bool)?;
 
@@ -48,6 +35,27 @@ pub(super) fn lower(
         fairness,
     };
     Ok((query, names))
+}
+
+pub(super) fn response_form<'a>(
+    property: Node<'a>,
+    atoms: &Atoms,
+) -> Result<(Binders, Node<'a>, Node<'a>), Diagnostic> {
+    let (binders, body) = outer_all(property, atoms)?;
+    let [implication] = application(body, "always", "expected always(P implies eventually(Q))")?
+        .try_into()
+        .map_err(|_| input(body, "always expects one response formula"))?;
+    let implication = unwrap(implication);
+    let Some([trigger, implies, response]) = kids(implication).exact() else {
+        return Err(unsupported(implication, "expected P implies eventually(Q)"));
+    };
+    if name(implication) != "implies" || name(implies) != "implies" || word(implies) != "implies" {
+        return Err(unsupported(implication, "expected P implies eventually(Q)"));
+    }
+    let [response] = application(response, "eventually", "expected eventually(Q)")?
+        .try_into()
+        .map_err(|_| input(response, "eventually expects one state predicate"))?;
+    Ok((binders, trigger, response))
 }
 
 fn fairness(

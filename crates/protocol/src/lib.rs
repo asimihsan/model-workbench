@@ -8,6 +8,7 @@ pub mod enumeration;
 pub mod fairness;
 pub mod owned_enumeration;
 pub mod proof_replay;
+pub mod property_observations;
 pub mod quality;
 pub mod recording;
 pub mod refinement;

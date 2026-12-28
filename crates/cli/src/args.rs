@@ -21,6 +21,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
      model-workbench bundle MANIFEST ENTRY\n\
      model-workbench replay-refinement CONCRETE ABSTRACT EVIDENCE [--work-limit N]\n\
      model-workbench quality MODEL MANIFEST [--work-limit N]\n\
+     model-workbench inspect-property MODEL --scenario S --property P [--work-limit N] [--json]\n\
      model-workbench compare-runs BEFORE AFTER\n\
      model-workbench compare MODEL --property P --scenario S --scenario T [--trace-dir DIR] [--work-limit N]\n\
      model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N] [--json]\n\
@@ -66,6 +67,7 @@ pub(crate) enum Command {
     Compare(crate::scenario_compare::Request),
     Contrast(crate::contrast::Request),
     Quality(crate::quality::Request),
+    InspectProperty(crate::inspection::Request),
     Refine(crate::refinement::Request),
     ReplayRefinement(crate::refinement::ReplayRequest),
     Sensitivity(crate::sensitivity::Request),
@@ -125,6 +127,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             return crate::refinement::parse_replay(args).map(Command::ReplayRefinement);
         }
         Some("quality") => return crate::quality::parse(args).map(Command::Quality),
+        Some("inspect-property") => {
+            return crate::inspection::parse(args).map(Command::InspectProperty);
+        }
         Some("check-recording") => {
             return crate::recording::parse(args).map(Command::CheckRecording);
         }

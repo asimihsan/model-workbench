@@ -131,6 +131,16 @@ pub use rule_sensitivity::{
     compare_rule_sensitivity_with_activations, derive_rule_setting, recreate_rule_setting,
     replay_rule_setting, sweep_rule_parameter,
 };
+/// Inspect typed reads in a declared property without executing its model.
+pub fn inspect_property(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work_limit: u64,
+) -> Result<model_workbench_protocol::property_observations::Report, Diagnostic> {
+    elaborate::inspect(document, scenario, property, work_limit)
+}
+
 #[cfg(feature = "model-session-study")]
 pub use session::*;
 

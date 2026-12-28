@@ -291,6 +291,39 @@ work allowances. Run them separately. Rust callers constructing a
 removal-only `RuleSensitivityRow` set `effective: None`. Destructuring
 with `..` keeps patterns independent of additional report fields.
 
+## Inspect a property's reads
+
+Use `inspect-property` to list the possible reads in a declared
+property and show the types of its model bindings.
+
+```sh
+model-workbench inspect-property examples/ordered-notices/ordered_notices.model \
+  --scenario TwoCarriers --property NeverShowOlder
+```
+
+For an action invariant, a current-state read observes the source of an
+edge and a next-state read observes its destination. Helper reads
+come from the body of a called function or predicate. Eager arguments
+remain reads at the call site. Temporal trigger and response reads
+appear separately.
+
+The type inventory keeps nested types visible. For example, in
+`TotalMap<Person, Set<Person>>`, each mapped set loses order and
+multiplicity. Whether those details matter depends on the guarantee
+being specified.
+
+The report includes possible reads in short-circuited expressions.
+An observation gives no evidence about whether a branch executes on
+reachable states. Influence through initializers, facts, fairness,
+guards and updates remains unknown. The inspection does not search
+or assign a quality judgement.
+
+Use `--json` for `model-workbench/property-observations/v1` and
+`--work-limit` to bound expression analysis. An unfinished section
+reports unknown in place of a partial list. Exit 3 indicates a
+cutoff and exit 2 indicates an unsupported expression or invalid
+request.
+
 ## Shared source bundles
 
 `bundle MANIFEST ENTRY` emits a standalone model from

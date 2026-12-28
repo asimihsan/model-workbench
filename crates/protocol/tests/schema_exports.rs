@@ -221,3 +221,12 @@ fn write_refinement_mapping_schema() {
         false,
     );
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_property_observation_schema() {
+    export(
+        reference_schema::<model_workbench_protocol::property_observations::Report>(),
+        false,
+    );
+}

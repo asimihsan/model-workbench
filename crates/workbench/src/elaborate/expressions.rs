@@ -1,4 +1,5 @@
 mod calls;
+mod inspection;
 mod literals;
 mod membership;
 mod navigation;
@@ -48,7 +49,7 @@ pub(in crate::elaborate) const BUILTIN_FUNCTIONS: [&str; 18] = [
     "weak_fair",
 ];
 const EXPRESSION_FRAME_LIMIT: usize = 32;
-const EXPRESSION_WORK_LIMIT: usize = 100_000;
+pub(super) const EXPRESSION_WORK_LIMIT: usize = 100_000;
 
 type Typed = (core::Expr, Ty);
 type Bindings = Vec<(String, Ty)>;
@@ -80,6 +81,7 @@ pub(super) struct Lowerer<'a, 'source> {
     depth: usize,
     frames: usize,
     work_left: usize,
+    read_capture: Option<inspection::Reads>,
     #[cfg(feature = "branch-observation-study")]
     pub(super) branch_sites: Option<super::BranchSites>,
 }
@@ -90,9 +92,23 @@ impl<'a, 'source> Lowerer<'a, 'source> {
         atoms: &'a BTreeMap<String, Vec<String>>,
         include_behavior: bool,
     ) -> Result<Self, Diagnostic> {
-        let typed = |list: &[(Node<'_>, Node<'_>)]| -> Result<Bindings, Diagnostic> {
+        Self::with_types(declarations, atoms, include_behavior, |_, ty| {
+            declarations.ty(ty)
+        })
+    }
+
+    pub(super) fn with_types(
+        declarations: &'a Declarations<'source>,
+        atoms: &'a BTreeMap<String, Vec<String>>,
+        include_behavior: bool,
+        mut resolve: impl FnMut(Node<'source>, Node<'source>) -> Result<Ty, Diagnostic>,
+    ) -> Result<Self, Diagnostic> {
+        let mut typed = |list: &[(Node<'source>, Node<'source>)]| -> Result<Bindings, Diagnostic> {
             list.iter()
-                .map(|&(label, ty)| Ok((word(label).to_owned(), declarations.ty(ty)?)))
+                .map(|&(label, ty)| {
+                    let ty = resolve(label, ty)?;
+                    Ok((word(label).to_owned(), ty))
+                })
                 .collect()
         };
         Ok(Self {
@@ -109,6 +125,7 @@ impl<'a, 'source> Lowerer<'a, 'source> {
             depth: 0,
             frames: 0,
             work_left: EXPRESSION_WORK_LIMIT,
+            read_capture: None,
             #[cfg(feature = "branch-observation-study")]
             branch_sites: None,
         })
@@ -469,7 +486,10 @@ impl<'a, 'source> Lowerer<'a, 'source> {
                 .enumerate()
                 .find(|(_, (name, _))| name == label)
             {
-                return Ok((E::Read(Read::Constant(index)), ty.clone()));
+                let ty = ty.clone();
+                let read = Read::Constant(index);
+                self.record_read(read);
+                return Ok((E::Read(read), ty));
             }
         }
         if cx.phase == Phase::Static
@@ -509,7 +529,9 @@ impl<'a, 'source> Lowerer<'a, 'source> {
                         ));
                     }
                 };
-                return Ok((E::Read(read), ty.clone()));
+                let ty = ty.clone();
+                self.record_read(read);
+                return Ok((E::Read(read), ty));
             }
             if !prime && let Some(helper) = self.declarations.helpers.get(label).copied() {
                 if word(kids(helper).at(0)) == "predicate" {

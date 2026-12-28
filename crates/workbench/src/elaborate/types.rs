@@ -16,18 +16,55 @@ pub(super) const TYPE_EXPANSION_LIMIT: usize = 4_096;
 // Keep typed values within the replay reader's JSON nesting limit.
 const TYPE_DEPTH_LIMIT: usize = 32;
 
-struct Shape {
+pub(super) struct ObservationTypeBudget {
+    nodes: usize,
+    name_bytes: usize,
+}
+
+impl ObservationTypeBudget {
+    pub(super) fn new() -> Self {
+        Self {
+            nodes: 65_536,
+            name_bytes: 256 * 1024,
+        }
+    }
+
+    fn charge_node(&mut self, node: Node<'_>) -> Result<(), Diagnostic> {
+        self.nodes = self.nodes.checked_sub(1).ok_or_else(|| Diagnostic {
+            kind: DiagnosticKind::Cutoff,
+            message: "type inventory exceeds 65536 expanded nodes".to_owned(),
+            span: node.span(),
+        })?;
+        Ok(())
+    }
+
+    pub(super) fn charge_name(&mut self, node: Node<'_>) -> Result<(), Diagnostic> {
+        self.name_bytes = self
+            .name_bytes
+            .checked_sub(word(node).len())
+            .ok_or_else(|| Diagnostic {
+                kind: DiagnosticKind::Cutoff,
+                message: "type inventory exceeds 262144 expanded name bytes".to_owned(),
+                span: node.span(),
+            })?;
+        Ok(())
+    }
+}
+
+struct Shape<'a> {
     active: Vec<String>,
     remaining: usize,
     depth: usize,
+    observation_budget: Option<&'a mut ObservationTypeBudget>,
 }
 
-impl Shape {
+impl Shape<'_> {
     fn new() -> Self {
         Self {
             active: Vec::new(),
             remaining: TYPE_EXPANSION_LIMIT,
             depth: 0,
+            observation_budget: None,
         }
     }
 
@@ -36,6 +73,20 @@ impl Shape {
             return Err(expansion_error(node));
         };
         self.remaining = remaining;
+        self.charge_inventory_node(node)
+    }
+
+    fn charge_inventory_node(&mut self, node: Node<'_>) -> Result<(), Diagnostic> {
+        if let Some(budget) = &mut self.observation_budget {
+            budget.charge_node(node)?;
+        }
+        Ok(())
+    }
+
+    fn charge_name(&mut self, node: Node<'_>) -> Result<(), Diagnostic> {
+        if let Some(budget) = &mut self.observation_budget {
+            budget.charge_name(node)?;
+        }
         Ok(())
     }
 }
@@ -110,6 +161,18 @@ impl Declarations<'_> {
         check_depth(node, self.resolve(node, &mut Shape::new())?)
     }
 
+    pub(super) fn observation_ty(
+        &self,
+        node: Node<'_>,
+        budget: &mut ObservationTypeBudget,
+    ) -> Result<Ty, Diagnostic> {
+        let mut shape = Shape {
+            observation_budget: Some(budget),
+            ..Shape::new()
+        };
+        check_depth(node, self.resolve(node, &mut shape)?)
+    }
+
     pub fn field_types(
         &self,
         fields: Node<'_>,
@@ -126,13 +189,14 @@ impl Declarations<'_> {
         &self,
         mut node: Node<'_>,
         list_name: &str,
-        shape: &mut Shape,
+        shape: &mut Shape<'_>,
     ) -> Result<Vec<(String, Ty)>, Diagnostic> {
         let mut fields = Vec::new();
         let mut seen = BTreeSet::new();
         loop {
             let parts = kids(node);
             unique(&mut seen, parts.at(0))?;
+            shape.charge_name(parts.at(0))?;
             fields.push((
                 word(parts.at(0)).to_owned(),
                 self.resolve(parts.at(1), shape)?,
@@ -144,7 +208,7 @@ impl Declarations<'_> {
         }
     }
 
-    fn resolve(&self, node: Node<'_>, shape: &mut Shape) -> Result<Ty, Diagnostic> {
+    fn resolve(&self, node: Node<'_>, shape: &mut Shape<'_>) -> Result<Ty, Diagnostic> {
         if shape.depth == TYPE_DEPTH_LIMIT {
             return Err(depth_error(node));
         }
@@ -155,7 +219,7 @@ impl Declarations<'_> {
         result
     }
 
-    fn resolve_inner(&self, node: Node<'_>, shape: &mut Shape) -> Result<Ty, Diagnostic> {
+    fn resolve_inner(&self, node: Node<'_>, shape: &mut Shape<'_>) -> Result<Ty, Diagnostic> {
         let parts = kids(node);
         let label = word(parts.at(0));
         if parts.len() == 1 {
@@ -187,12 +251,16 @@ impl Declarations<'_> {
                 let cap = portable_nat(number, "sequence capacity is out of range")?;
                 Ok(Ty::Seq(Box::new(ty(item, shape)?), cap))
             }
-            ("Rel", items) if items.len() >= 2 => Ok(Ty::Set(Box::new(Ty::Tuple(
-                items
-                    .iter()
-                    .map(|item| ty(*item, shape))
-                    .collect::<Result<_, _>>()?,
-            )))),
+            ("Rel", items) if items.len() >= 2 => {
+                // Relations add a tuple node that has no separate source type node.
+                shape.charge_inventory_node(node)?;
+                Ok(Ty::Set(Box::new(Ty::Tuple(
+                    items
+                        .iter()
+                        .map(|item| ty(*item, shape))
+                        .collect::<Result<_, _>>()?,
+                ))))
+            }
             _ => Err(input(
                 node,
                 format!("invalid type constructor {label} or argument count"),
@@ -209,13 +277,22 @@ impl Declarations<'_> {
         }
     }
 
-    fn nominal(&self, node: Node<'_>, label: &str, shape: &mut Shape) -> Result<Ty, Diagnostic> {
+    fn nominal(
+        &self,
+        node: Node<'_>,
+        label: &str,
+        shape: &mut Shape<'_>,
+    ) -> Result<Ty, Diagnostic> {
         match self.types.get(label) {
-            Some(Nominal::Signature | Nominal::Enumeration(_)) => Ok(Ty::Atom(label.to_owned())),
+            Some(Nominal::Signature | Nominal::Enumeration(_)) => {
+                shape.charge_name(node)?;
+                Ok(Ty::Atom(label.to_owned()))
+            }
             Some(Nominal::Record(fields)) => {
                 if shape.active.iter().any(|name| name == label) {
                     return Err(input(node, format!("recursive record type {label}")));
                 }
+                shape.charge_name(node)?;
                 shape.active.push(label.to_owned());
                 let resolved = self.fields(*fields, "record_fields", shape);
                 shape.active.pop();

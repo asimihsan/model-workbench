@@ -21,7 +21,7 @@ pub(super) enum QueryKind {
 }
 
 impl QueryKind {
-    fn public(self) -> crate::QueryKind {
+    pub(super) fn public(self) -> crate::QueryKind {
         match self {
             Self::Structural => crate::QueryKind::Structural,
             Self::StructuralInvariant => crate::QueryKind::StructuralInvariant,
