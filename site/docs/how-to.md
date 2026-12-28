@@ -333,6 +333,12 @@ an error, and exit 3 means the available work did not settle a probe.
 The [Rollback example](models/rollback.md#block-delivery-and-check-again)
 includes a working manifest and a fault that blocks delivery.
 
+A visited arm shows that the checker entered it. In a log that grows one
+entry at a time, a guarantee about a full log can be exercised and still
+miss a failure when the first entry gets stranded. Add a separate progress
+guarantee for every appended entry, then disable retry on a partially full
+log to check that the new guarantee catches the fault.
+
 When the model changes, select the full expression again and update its
 byte range and source digest in the manifest. The
 [probe reference](reference.md#branch-coverage-probes) defines the arm

@@ -77,3 +77,139 @@ fn branch_probe_preserves_certified_initialization_within_a_practical_budget() {
     assert_eq!(reference.stats.named_edges, complete.stats.named_edges);
     assert!(reference.stats.work > budget);
 }
+
+const DEVICE_LOG_THREE: &str = include_str!("../fixtures/device_log_three.model");
+const EVERY_ENTRY: &str = "EveryEntryStored";
+
+#[test]
+fn timer_fault_survives_branch_and_action_coverage_but_fails_per_entry_progress() {
+    use model_workbench::{
+        Judgement, QualityProbe, describe, encode_trace, inspect_quality, replay,
+    };
+
+    for (source, full, original_graph, mutant_graph) in [
+        (DEVICE_LOG, "N2", (1_006, 3_126), (936, 2_790)),
+        (DEVICE_LOG_THREE, "N3", (3_118, 10_200), (2_912, 9_247)),
+    ] {
+        let source = source.replace(
+            "  temporal Arrives",
+            "  temporal EveryEntryStored = all e in Entry:\n    always((not below(head, number(e))) implies eventually(e in stored))\n  temporal Arrives",
+        );
+        let source = source.replace(
+            "  check Arrives in Proposed expect holds",
+            "  check Arrives in Proposed expect holds\n  check EveryEntryStored in Proposed",
+        );
+        let guard_tail = "and answer == NoAnswer { asked := true }";
+        assert_eq!(source.matches(guard_tail).count(), 1);
+        let mutant = source.replacen(
+            guard_tail,
+            &format!("and answer == NoAnswer and head == {full} {{ asked := true }}"),
+            1,
+        );
+
+        for (source, graph, expected) in [
+            (source, original_graph, Outcome::Holds),
+            (mutant, mutant_graph, Outcome::Violation),
+        ] {
+            let document = prepare(&source).unwrap();
+            let declared = describe(&document).unwrap().queries;
+            assert_eq!(
+                declared
+                    .iter()
+                    .filter(|query| query.expectation.is_some())
+                    .count(),
+                14
+            );
+            for query in declared.iter().filter(|query| query.expectation.is_some()) {
+                let result =
+                    model_workbench::check(&document, &query.scenario, &query.property, None)
+                        .unwrap();
+                assert_eq!(result.judgement(), Some(Judgement::Met), "{query:?}");
+            }
+
+            let observed = observe_invariant_branches(
+                &document,
+                "Proposed",
+                "NothingSkipped",
+                range(&source, IMPLICATION),
+                None,
+            )
+            .unwrap();
+            assert!(observed.exhaustive);
+            assert_eq!(observed.entered, 0b11);
+            assert_eq!(
+                (
+                    observed.check.stats.states,
+                    observed.check.stats.named_edges
+                ),
+                graph
+            );
+
+            let activity = inspect_quality(
+                &document,
+                "Proposed",
+                "NothingSkipped",
+                None,
+                QualityProbe::Actions,
+                None,
+            )
+            .unwrap();
+            assert!(activity.diagnostic.is_none());
+            let activity = activity.action_activity.unwrap();
+            assert!(activity.exhaustive);
+            assert_eq!(activity.rows.len(), 11);
+            assert!(activity.rows.iter().all(|row| row.named > 0));
+            assert_eq!(
+                activity.rows.iter().map(|row| row.named).sum::<u64>(),
+                graph.1
+            );
+
+            let strengthened =
+                model_workbench::check(&document, "Proposed", EVERY_ENTRY, None).unwrap();
+            assert_eq!(strengthened.outcome, expected, "full log at {full}");
+            if expected == Outcome::Violation {
+                let bytes = encode_trace(&strengthened).unwrap();
+                let replayed = replay(&document, &bytes, None).unwrap();
+                assert_eq!(replayed.lasso.as_ref(), strengthened.lasso.as_ref());
+                assert_stranded_entry(&replayed, full);
+            }
+        }
+    }
+}
+
+fn assert_stranded_entry(replayed: &model_workbench::ReplayReport, full: &str) {
+    use model_workbench::{State, Value};
+
+    let lasso = replayed.lasso.as_ref().unwrap();
+    let [entry] = &lasso.grounding[..] else {
+        panic!("expected one pending entry");
+    };
+    assert_eq!(entry.name, "e");
+    let number = match &entry.value {
+        Value::Atom(atom) if atom.name == "First" => 1,
+        Value::Atom(atom) if atom.name == "Second" && full == "N3" => 2,
+        other => panic!("unexpected pending entry {other:?} for {full}"),
+    };
+
+    fn field<'a>(state: &'a State, name: &str) -> &'a Value {
+        &state
+            .iter()
+            .find(|binding| binding.name == name)
+            .unwrap()
+            .value
+    }
+
+    let states = std::iter::once(&replayed.witness.initial)
+        .chain(replayed.witness.steps.iter().map(|step| &step.destination));
+    for state in states.skip(lasso.trigger as usize) {
+        let Value::Set(stored) = field(state, "stored") else {
+            panic!("stored must be a set");
+        };
+        assert!(!stored.contains(&entry.value));
+        let Value::Atom(head) = field(state, "head") else {
+            panic!("head must be a log position");
+        };
+        assert_ne!(head.name, full);
+        assert!(head.name[1..].parse::<u8>().unwrap() >= number);
+    }
+}
