@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+#MISE description="Build the pinned native solvers and compare exact public Flexible Paxos clauses"
+set -euo pipefail
+if [[ $# -ne 3 ]]; then
+  echo 'Usage: mise run bench:flexible-paxos-native-comparison -- REVISION CLAUSES OUTPUT' >&2
+  exit 2
+fi
+revision=$1
+clauses=$(cd -- "$2" && pwd -P)
+case $3 in
+  /*) output=$3 ;;
+  *) output="$PWD/$3" ;;
+esac
+cd "${MISE_PROJECT_ROOT:?}"
+if [[ $(git rev-parse HEAD) != "$revision" ]]; then
+  echo 'The requested revision must match the checkout HEAD.' >&2
+  exit 2
+fi
+unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+solver_revision=$(python -I -B - "$clauses/manifest.json" "$revision" <<'PY'
+import json
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+with Path("Cargo.toml").open("rb") as stream:
+    dependencies = tomllib.load(stream)["workspace"]["dependencies"]
+source = dependencies["constraint-solver-conflict-graph-backend"]
+if source["git"] != "https://github.com/asimihsan/constraint-solver.git":
+    raise SystemExit("Unexpected Constraint Solver source")
+if not re.fullmatch(r"[0-9a-f]{40}", source["rev"]):
+    raise SystemExit("Expected an exact Constraint Solver revision")
+path = Path(sys.argv[1])
+limit = 64 * 1024
+if path.is_symlink() or not path.is_file():
+    raise SystemExit("Expected a regular clause manifest")
+with path.open("rb") as stream:
+    raw = stream.read(limit + 1)
+if len(raw) >= limit:
+    raise SystemExit("Clause manifest exceeds its byte limit")
+manifest = json.loads(raw)
+if manifest.get("engine_revision") != sys.argv[2]:
+    raise SystemExit("Clause capture must match the Workbench revision")
+print(source["rev"])
+PY
+)
+cadical_revision=601d873c26b9061c6f35a5a39d59a18ed175010e
+drat_revision=2e3b2dc0ecf938addbd779d42877b6ed69d9a985
+mkdir -p -- "$(dirname -- "$output")"
+mkdir -- "$output"
+output=$(cd -- "$output" && pwd -P)
+{
+  printf 'workbench_revision=%s\n' "$revision"
+  printf 'constraint_solver_revision=%s\n' "$solver_revision"
+  printf 'cadical_revision=%s\n' "$cadical_revision"
+  printf 'drat_trim_revision=%s\n' "$drat_revision"
+  rustc --version --verbose
+  cc --version
+  c++ --version
+} > "$output/build-identities.txt"
+
+scratch=$(mktemp -d)
+cleanup() {
+  python -I -B -c 'import shutil, sys; shutil.rmtree(sys.argv[1])' "$scratch"
+}
+trap cleanup EXIT
+
+checkout() {
+  local url=$1 ref=$2 directory=$3
+  git init -q "$directory"
+  git -C "$directory" fetch --quiet --depth=1 "$url" "$ref"
+  git -C "$directory" checkout --quiet --detach FETCH_HEAD
+  test "$(git -C "$directory" rev-parse HEAD)" = "$ref"
+}
+sha256() {
+  local digest
+  digest=$(sha256sum -- "$1")
+  printf '%s\n' "${digest%% *}"
+}
+
+checkout https://github.com/asimihsan/constraint-solver.git "$solver_revision" "$scratch/solver"
+checkout https://github.com/arminbiere/cadical.git "$cadical_revision" "$scratch/cadical"
+checkout https://github.com/marijnheule/drat-trim.git "$drat_revision" "$scratch/drat-trim"
+cargo build --release --locked --manifest-path "$scratch/solver/Cargo.toml" \
+  --target-dir "$scratch/solver-target" -p constraint-solver-conflict-graph-backend \
+  --example workbench_clause_probe
+(
+  cd "$scratch/cadical"
+  ./configure
+  make -j2
+)
+cc -O3 "$scratch/drat-trim/drat-trim.c" -o "$scratch/drat-trim-bin"
+owned="$scratch/solver-target/release/examples/workbench_clause_probe"
+cadical="$scratch/cadical/build/cadical"
+drat_trim="$scratch/drat-trim-bin"
+
+manifest_sha=$(sha256 "$clauses/manifest.json")
+mise run bench:flexible-paxos-solvers -- "$clauses" "$revision" \
+  "$manifest_sha" "$owned" "$(sha256 "$owned")" "$cadical" \
+  "$drat_trim" "$output/measurement" --cadical-sha256 "$(sha256 "$cadical")" \
+  --drat-trim-sha256 "$(sha256 "$drat_trim")"
+
+if [[ ! -s "$output/measurement/comparison.json" ]]; then
+  echo 'The comparator finished without a comparison receipt.' >&2
+  exit 1
+fi
+python -I -B - "$output/measurement/comparison.json" "$clauses/manifest.json" "$manifest_sha" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+with Path(sys.argv[1]).open("rb") as stream:
+    report = json.load(stream)
+raw = Path(sys.argv[2]).read_bytes()
+if hashlib.sha256(raw).hexdigest() != sys.argv[3] or report["clause_manifest_sha256"] != sys.argv[3]:
+    raise SystemExit("Comparison receipt does not bind the captured manifest")
+manifest = json.loads(raw)
+expected = [(row["file"], row["sha256"]) for row in manifest["inputs"]]
+observed = [(row["formula"], row["sha256"]) for row in report["formulas"]]
+if not expected or len(set(name for name, _ in expected)) != len(expected) or observed != expected:
+    raise SystemExit("Comparison receipt does not cover the exact clause inventory")
+unpaired = [
+    row["formula"] for row in report["formulas"] if not row["paired_summary"]["trials"]
+]
+if unpaired:
+    raise SystemExit("No completed native pair for: " + ", ".join(unpaired))
+PY

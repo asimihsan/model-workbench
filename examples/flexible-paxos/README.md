@@ -36,3 +36,30 @@ was spent.
 A saved configuration includes the fixed `requireCross` policy. A `Permissive` artifact cannot be reused unchanged under `Safe`; incompatible fixed bindings are rejected. Source text and scenario scope must also match the artifact's identity contract.
 
 This model does not execute Paxos ballots or prove protocol agreement. A future bounded protocol model can use pinned quorum designs, but must separately model proposer rules, persistence, recovery, and value selection before making execution-level claims.
+
+## Compare the two solvers on the same clauses
+
+Run the native comparison on Linux from the repository root. First export
+the target and facts clauses from the exact Workbench revision you will
+measure.
+
+```sh
+revision=$(git rev-parse HEAD)
+output=$(mktemp -d)
+mise run bench:flexible-paxos-phases -- "$revision" "$output/phases" "$output/clauses"
+mise run bench:flexible-paxos-native-comparison -- "$revision" \
+  "$output/clauses" "$output/same-clause"
+```
+
+The task builds the pinned Constraint Solver probe, CaDiCaL and DRAT-trim.
+The probe uses the scan-based learning mode used by the owned solver.
+Each formula gets 30 interleaved fresh-process trials on one logical CPU.
+The comparison records process startup and parsing alongside the solve.
+It checks assignments and verifies CaDiCaL's contradiction proofs
+separately from the timing trials.
+
+Read `measurement/comparison.json` for paired distributions, resource
+cutoffs and proof outcomes. The target and facts phases use different
+formulas and have separate rows. This comparison measures the clause
+solvers. Use the phase report for the costs of Workbench's typed lowering
+and verification.
