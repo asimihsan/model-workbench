@@ -109,6 +109,7 @@ fn schema_distinguishes_a_check_result_from_an_input_diagnostic() {
     .unwrap();
     let command = |scenario: &str| {
         let request = Request {
+            json: true,
             model: path.clone(),
             scenario: scenario.into(),
             property: "Valid".into(),
@@ -176,6 +177,7 @@ fn schema_ties_trace_publication_to_a_checked_witness() {
         let status = run(
             &mut out,
             Request {
+                json: true,
                 model: model.clone(),
                 scenario: "permissive".into(),
                 property: "Available".into(),
@@ -224,6 +226,7 @@ fn checked_pinned_schema_requires_decoded_input_and_suppresses_the_scenario_expe
         let status = run(
             &mut out,
             Request {
+                json: true,
                 model: model.clone(),
                 scenario: "S".into(),
                 property: "Ready".into(),
@@ -276,6 +279,7 @@ fn schema_accepts_the_checked_owned_result_and_requires_its_proof_phase() {
     let proof_path = directory.path().join("target.proof.json");
     let configuration = directory.path().join("facts.json");
     let request = Request {
+        json: true,
         model: Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/structural-proof/publishing.model"),
         scenario: "S".into(),
