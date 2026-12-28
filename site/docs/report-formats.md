@@ -79,7 +79,10 @@ for all three quality report versions. The reader checks consistency between
 the verdict, probe status, and evidence. To verify the underlying result,
 run the corresponding check in Workbench with the original model. Run
 `mise run schemas:generate -- quality.json quality-report` to export the
-Draft 2020-12 schema for independent validation.
+Draft 2020-12 schema for independent validation. The repository's
+`schemas/` directory contains the quality report, manifest, and action
+activity schemas, along with the recording, observation mapping, and
+recording report schemas. CI compares them with fresh exports.
 
 [Contrast details](reference.md#fairness-contrast-json) ·
 [Quality report details](reference.md#model-quality-reports) ·

@@ -1,0 +1,452 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manifest",
+  "type": "object",
+  "properties": {
+    "probes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Probe"
+      }
+    },
+    "schema": {
+      "$ref": "#/$defs/ManifestSchema"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "probes"
+  ],
+  "$defs": {
+    "Atom": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sort": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sort",
+        "name"
+      ]
+    },
+    "Binding": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/Value"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "value"
+      ]
+    },
+    "EntityCoverageProjection": {
+      "description": "The intended entity interpretation of a quantified progress obligation.",
+      "type": "object",
+      "properties": {
+        "completed": {
+          "$ref": "#/$defs/Value"
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "map": {
+          "type": "string"
+        },
+        "pending": {
+          "$ref": "#/$defs/Value"
+        },
+        "sort": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sort",
+        "entities",
+        "map",
+        "pending",
+        "completed"
+      ]
+    },
+    "Expectation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "bindings": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "holds_with_all_pending"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "bindings"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "holds_with_entity_pending"
+            },
+            "projection": {
+              "$ref": "#/$defs/EntityCoverageProjection"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "projection"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "arms": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "holds_with_visited_arms"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "arms"
+          ]
+        }
+      ]
+    },
+    "GroundedAction": {
+      "description": "A named update with values in declaration parameter order.",
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "arguments"
+      ]
+    },
+    "ManifestSchema": {
+      "type": "string",
+      "enum": [
+        "model-workbench/quality-probes/v1",
+        "model-workbench/quality-probes/v2",
+        "model-workbench/quality-probes/v3"
+      ]
+    },
+    "Operation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "actions"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "trigger"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "fault"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "end": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "branch"
+            },
+            "source_sha256": {
+              "type": "string"
+            },
+            "start": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "source_sha256",
+            "start",
+            "end"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "witness"
+            },
+            "required": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GroundedAction"
+              }
+            },
+            "trace": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "trace",
+            "required"
+          ]
+        }
+      ]
+    },
+    "Probe": {
+      "type": "object",
+      "properties": {
+        "expect": {
+          "$ref": "#/$defs/Expectation"
+        },
+        "id": {
+          "type": "string"
+        },
+        "instance": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "probe": {
+          "$ref": "#/$defs/Operation"
+        },
+        "property": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "scenario",
+        "property",
+        "probe"
+      ]
+    },
+    "Value": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "bool"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "atom"
+            },
+            "value": {
+              "$ref": "#/$defs/Atom"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "record"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Value"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "set"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Value"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "map"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/Value"
+                  },
+                  {
+                    "$ref": "#/$defs/Value"
+                  }
+                ]
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "seq"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Value"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "nat"
+            },
+            "value": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,1124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "QualityReport",
+  "type": "object",
+  "properties": {
+    "engine": {
+      "$ref": "#/$defs/ReportEngine"
+    },
+    "probes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProbeReport"
+      }
+    },
+    "schema": {
+      "$ref": "#/$defs/ReportSchema"
+    },
+    "source_sha256": {
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ReportStatus"
+    },
+    "work": {
+      "$ref": "#/$defs/WorkUnits"
+    },
+    "work_is_lower_bound": {
+      "type": "boolean"
+    },
+    "work_limit": {
+      "$ref": "#/$defs/WorkUnits"
+    }
+  },
+  "required": [
+    "schema",
+    "engine",
+    "source_sha256",
+    "probes",
+    "status",
+    "work",
+    "work_limit",
+    "work_is_lower_bound"
+  ],
+  "$defs": {
+    "ActionActivity": {
+      "description": "Named edges counted during a check. Constructing or decoding this value\nchecks consistency, while Workbench verifies the underlying model evidence.",
+      "type": "object",
+      "properties": {
+        "exhaustive": {
+          "type": "boolean"
+        },
+        "initialized_instances": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ActionActivityRow"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "exhaustive",
+        "initialized_instances",
+        "rows"
+      ]
+    },
+    "ActionActivityFinding": {
+      "description": "The strength of an action observation within the explored scope.",
+      "type": "string",
+      "enum": [
+        "changing",
+        "enabled_no_change",
+        "disabled",
+        "unknown"
+      ]
+    },
+    "ActionActivityRow": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "changing": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "finding": {
+          "$ref": "#/$defs/ActionActivityFinding"
+        },
+        "named": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "named",
+        "changing",
+        "finding"
+      ]
+    },
+    "Atom": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sort": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sort",
+        "name"
+      ]
+    },
+    "Binding": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/Value"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "value"
+      ]
+    },
+    "BranchEvidence": {
+      "type": "object",
+      "properties": {
+        "branches": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Branches"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BranchResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Selection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "work": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "work_is_lower_bound": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "work",
+        "work_is_lower_bound"
+      ]
+    },
+    "BranchResult": {
+      "type": "object",
+      "properties": {
+        "states": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "states"
+      ]
+    },
+    "Branches": {
+      "type": "object",
+      "properties": {
+        "arm_count": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "end": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "entered_arms": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          }
+        },
+        "exhaustive": {
+          "type": "boolean"
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end",
+        "arm_count",
+        "entered_arms",
+        "exhaustive"
+      ]
+    },
+    "CheckResult": {
+      "type": "object",
+      "properties": {
+        "has_witness": {
+          "type": "boolean"
+        },
+        "named_edges": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "states": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "states",
+        "named_edges",
+        "has_witness"
+      ]
+    },
+    "DiagnosticKind": {
+      "type": "string",
+      "enum": [
+        "input",
+        "unsupported",
+        "evaluation",
+        "cutoff",
+        "no_instance",
+        "no_initial_state",
+        "invalid_replay"
+      ]
+    },
+    "EntityCoverageProjection": {
+      "description": "The intended entity interpretation of a quantified progress obligation.",
+      "type": "object",
+      "properties": {
+        "completed": {
+          "$ref": "#/$defs/Value"
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "map": {
+          "type": "string"
+        },
+        "pending": {
+          "$ref": "#/$defs/Value"
+        },
+        "sort": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sort",
+        "entities",
+        "map",
+        "pending",
+        "completed"
+      ]
+    },
+    "EntityProjectionComparison": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/EntityProjectionKey"
+        },
+        "map": {
+          "type": "string"
+        },
+        "missing_entities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "value": {
+          "$ref": "#/$defs/Value"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "map",
+        "key",
+        "value",
+        "missing_entities"
+      ]
+    },
+    "EntityProjectionFinding": {
+      "type": "string",
+      "enum": [
+        "matches",
+        "mismatch"
+      ]
+    },
+    "EntityProjectionKey": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "bound_entity"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "entity": {
+              "$ref": "#/$defs/Atom"
+            },
+            "kind": {
+              "type": "string",
+              "const": "literal"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "entity"
+          ]
+        }
+      ]
+    },
+    "EntityProjectionReport": {
+      "type": "object",
+      "properties": {
+        "finding": {
+          "$ref": "#/$defs/EntityProjectionFinding"
+        },
+        "response": {
+          "$ref": "#/$defs/EntityProjectionComparison"
+        },
+        "trigger": {
+          "$ref": "#/$defs/EntityProjectionComparison"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "finding",
+        "trigger",
+        "response"
+      ]
+    },
+    "Evidence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BranchEvidence"
+        },
+        {
+          "$ref": "#/$defs/StandardEvidence"
+        }
+      ]
+    },
+    "Expectation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "bindings": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "holds_with_all_pending"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "bindings"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "holds_with_entity_pending"
+            },
+            "projection": {
+              "$ref": "#/$defs/EntityCoverageProjection"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "projection"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "arms": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "holds_with_visited_arms"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "arms"
+          ]
+        }
+      ]
+    },
+    "GroundedAction": {
+      "description": "A named update with values in declaration parameter order.",
+      "type": "object",
+      "properties": {
+        "arguments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "arguments"
+      ]
+    },
+    "Instance": {
+      "description": "A complete constant assignment in a resolved scope.",
+      "type": "object",
+      "properties": {
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "bindings"
+      ]
+    },
+    "Judgement": {
+      "type": "string",
+      "enum": [
+        "met",
+        "unmet",
+        "unresolved"
+      ]
+    },
+    "ProbeKind": {
+      "type": "string",
+      "enum": [
+        "actions",
+        "trigger",
+        "fault",
+        "branch",
+        "witness"
+      ]
+    },
+    "ProbeReport": {
+      "type": "object",
+      "properties": {
+        "diagnostic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReportDiagnostic"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Evidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expectation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "judgement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Judgement"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ProbeKind"
+        },
+        "property": {
+          "type": "string"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ProbeStatus"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "scenario",
+        "property",
+        "status"
+      ]
+    },
+    "ProbeStatus": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "cutoff",
+        "error",
+        "unstarted"
+      ]
+    },
+    "QualityEvent": {
+      "type": "object",
+      "properties": {
+        "first_call": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "required": {
+          "$ref": "#/$defs/GroundedAction"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "required"
+      ]
+    },
+    "QualityFinding": {
+      "type": "string",
+      "enum": [
+        "unknown",
+        "trigger_present",
+        "trigger_absent",
+        "fault_reachable",
+        "fault_unreachable",
+        "witness_requirements_met",
+        "witness_events_missing"
+      ]
+    },
+    "QualityWitness": {
+      "type": "object",
+      "properties": {
+        "calls": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QualityEvent"
+          }
+        },
+        "instance": {
+          "$ref": "#/$defs/Instance"
+        },
+        "trace_sha256": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "trace_sha256",
+        "instance",
+        "calls",
+        "complete",
+        "events"
+      ]
+    },
+    "ReportDiagnostic": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/DiagnosticKind"
+        },
+        "message": {
+          "type": "string"
+        },
+        "span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SourceRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "message"
+      ]
+    },
+    "ReportEngine": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version"
+      ]
+    },
+    "ReportSchema": {
+      "type": "string",
+      "enum": [
+        "model-workbench/quality/v1",
+        "model-workbench/quality/v2",
+        "model-workbench/quality/v3"
+      ]
+    },
+    "ReportStatus": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "cutoff",
+        "error"
+      ]
+    },
+    "ResponseCoverage": {
+      "type": "object",
+      "properties": {
+        "immediate": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "no_trigger": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "pending": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "pending_seeds": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "no_trigger",
+        "immediate",
+        "pending",
+        "pending_seeds"
+      ]
+    },
+    "Selection": {
+      "type": "object",
+      "properties": {
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "model": {
+          "type": "string"
+        },
+        "property": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "scenario",
+        "property",
+        "scope",
+        "bindings"
+      ]
+    },
+    "SourceRange": {
+      "type": "object",
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "start": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end"
+      ]
+    },
+    "StandardEvidence": {
+      "type": "object",
+      "properties": {
+        "action_activity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActionActivity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "entity_projection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EntityProjectionReport"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finding": {
+          "$ref": "#/$defs/QualityFinding"
+        },
+        "requested_instance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Instance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selection": {
+          "$ref": "#/$defs/Selection"
+        },
+        "trigger_coverage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TriggerCoverage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verified_witness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QualityWitness"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "work": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "work_is_lower_bound": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "finding",
+        "work",
+        "work_is_lower_bound",
+        "selection"
+      ]
+    },
+    "TriggerCoverage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "not_applicable"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "not_started"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "admissible_instances": {
+              "$ref": "#/$defs/WorkUnits"
+            },
+            "exhaustive": {
+              "type": "boolean"
+            },
+            "initialized_instances": {
+              "$ref": "#/$defs/WorkUnits"
+            },
+            "responses": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ResponseCoverage"
+              }
+            },
+            "status": {
+              "type": "string",
+              "const": "observed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "exhaustive",
+            "admissible_instances",
+            "initialized_instances",
+            "responses"
+          ]
+        }
+      ]
+    },
+    "Value": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "bool"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "atom"
+            },
+            "value": {
+              "$ref": "#/$defs/Atom"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "record"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Value"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "set"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Value"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "map"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/Value"
+                  },
+                  {
+                    "$ref": "#/$defs/Value"
+                  }
+                ]
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "seq"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Value"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "nat"
+            },
+            "value": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        }
+      ]
+    },
+    "Verdict": {
+      "type": "string",
+      "enum": [
+        "holds",
+        "found",
+        "violation",
+        "unreachable",
+        "instance-found",
+        "instance-not-found",
+        "cutoff"
+      ]
+    },
+    "WorkUnits": {
+      "description": "A canonical unsigned 64-bit integer encoded as a decimal string.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,18}|18446744073709551615|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0-0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0-0][0-9]{1}|1844674407370955161[0-4][0-9]{0})(?![\\s\\S])"
+    }
+  }
+}

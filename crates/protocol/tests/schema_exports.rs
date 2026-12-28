@@ -18,16 +18,20 @@ fn reference_schema<T: JsonSchema>() -> Schema {
         .into_root_schema_for::<T>()
 }
 
-fn export(schema: Schema, check_format: bool) {
-    let path = std::env::var_os("MODEL_WORKBENCH_SCHEMA_OUT").expect("schema export path");
-    let bytes = if check_format {
+fn schema_bytes(schema: &Schema, check_format: bool) -> Vec<u8> {
+    if check_format {
         // Check exports have historically sorted keys and ended with a newline.
-        let mut bytes = serde_json::to_vec_pretty(&serde_json::to_value(&schema).unwrap()).unwrap();
+        let mut bytes = serde_json::to_vec_pretty(&serde_json::to_value(schema).unwrap()).unwrap();
         bytes.push(b'\n');
         bytes
     } else {
-        serde_json::to_vec_pretty(&schema).unwrap()
-    };
+        serde_json::to_vec_pretty(schema).unwrap()
+    }
+}
+
+fn export(schema: Schema, check_format: bool) {
+    let path = std::env::var_os("MODEL_WORKBENCH_SCHEMA_OUT").expect("schema export path");
+    let bytes = schema_bytes(&schema, check_format);
     let output = Path::new(&path);
     let parent = output
         .parent()
@@ -85,4 +89,46 @@ fn write_action_activity_schema() {
 #[ignore = "schema export via Mise"]
 fn write_quality_report_schema() {
     export(reference_schema::<QualityReport>(), false);
+}
+
+#[test]
+fn published_schemas_match_the_checked_in_artifacts() {
+    let schemas: [(&str, Schema, &[u8]); 6] = [
+        (
+            "recording",
+            reference_schema::<ExternalRecording>(),
+            include_bytes!("../../../schemas/recording.json"),
+        ),
+        (
+            "recording-mapping",
+            reference_schema::<ObservationMapping>(),
+            include_bytes!("../../../schemas/recording-mapping.json"),
+        ),
+        (
+            "recording-report",
+            reference_schema::<RecordingCheck>(),
+            include_bytes!("../../../schemas/recording-report.json"),
+        ),
+        (
+            "quality-manifest",
+            reference_schema::<Manifest>(),
+            include_bytes!("../../../schemas/quality-manifest.json"),
+        ),
+        (
+            "quality-action-activity",
+            reference_schema::<ActionActivity>(),
+            include_bytes!("../../../schemas/quality-action-activity.json"),
+        ),
+        (
+            "quality-report",
+            reference_schema::<QualityReport>(),
+            include_bytes!("../../../schemas/quality-report.json"),
+        ),
+    ];
+    for (name, schema, expected) in schemas {
+        assert!(
+            schema_bytes(&schema, false) == expected,
+            "checked-in {name} schema differs from the current protocol export",
+        );
+    }
 }
