@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#MISE description="Collect timing and phase evidence for a combined structural release"
+# SPDX-License-Identifier: MPL-2.0
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+revision=${1:?expected Workbench revision}
+evidence=${2:?expected new evidence directory}
+[[ $# -eq 2 && "$revision" == "$(git rev-parse HEAD)" ]]
+mise run bench:structural-selection-native -- "$revision" "$evidence/timing"
+mise run bench:structural-selection-native -- "$revision" "$evidence/phases" verified-phases
+test -s "$evidence/timing/comparison.json"
+test -s "$evidence/phases/verified-phases.jsonl"

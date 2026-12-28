@@ -241,7 +241,8 @@ jobs:
       - name: Qualify bounded authorization checks with pinned Apalache
         if: >-
           matrix.lane == 'checks' &&
-          github.ref == 'refs/heads/validation/roadmap/authorization-apalache'
+          (github.ref == 'refs/heads/validation/roadmap/authorization-apalache' ||
+          github.ref == 'refs/heads/validation/roadmap/combined-reviewed-release')
         id: authorization_apalache
         timeout-minutes: 7
         run: |
@@ -337,7 +338,8 @@ jobs:
         if: >-
           matrix.lane == 'checks' &&
           (github.ref == 'refs/heads/validation/roadmap/structural-selection-campaign-bounded-prefix' ||
-          github.ref == 'refs/heads/validation/roadmap/verified-structural-phases')
+          github.ref == 'refs/heads/validation/roadmap/verified-structural-phases' ||
+          github.ref == 'refs/heads/validation/roadmap/combined-reviewed-release')
         id: structural_selection
         env:
           CARGO_NET_OFFLINE: "true"
@@ -345,7 +347,9 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
           evidence_dir=$(mktemp -d)/evidence
-          if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/verified-structural-phases ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/combined-reviewed-release ]]; then
+            mise run bench:structural-release-evidence -- "$GITHUB_SHA" "$evidence_dir"
+          elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/verified-structural-phases ]]; then
             mise run bench:structural-selection-native -- "$GITHUB_SHA" "$evidence_dir" verified-phases
             test -s "$evidence_dir/verified-phases.jsonl"
           else
@@ -367,6 +371,7 @@ jobs:
           (github.ref == 'refs/heads/validation/roadmap/s6f-flexible-paxos-phases' ||
           github.ref == 'refs/heads/validation/roadmap/s6i-public-clause-capture' ||
           github.ref == 'refs/heads/validation/roadmap/s6i-native-clause-comparison-bounded-prefix' ||
+          github.ref == 'refs/heads/validation/roadmap/combined-reviewed-release' ||
           github.ref == 'refs/heads/validation/roadmap/canonical-mise-specialized')
         id: paxos_phases
         env:
@@ -378,7 +383,8 @@ jobs:
           evidence_dir="$evidence_root/evidence"
           capture=()
           if [[ "$GITHUB_REF" == 'refs/heads/validation/roadmap/s6i-public-clause-capture' ||
-                "$GITHUB_REF" == 'refs/heads/validation/roadmap/s6i-native-clause-comparison-bounded-prefix' ]]; then
+                "$GITHUB_REF" == 'refs/heads/validation/roadmap/s6i-native-clause-comparison-bounded-prefix' ||
+                "$GITHUB_REF" == 'refs/heads/validation/roadmap/combined-reviewed-release' ]]; then
             capture=("$evidence_root/dimacs")
           fi
           status=0
@@ -413,7 +419,8 @@ jobs:
       - name: Measure native solvers on identical Flexible Paxos clauses
         if: >-
           matrix.lane == 'checks' &&
-          github.ref == 'refs/heads/validation/roadmap/s6i-native-clause-comparison-bounded-prefix' &&
+          (github.ref == 'refs/heads/validation/roadmap/s6i-native-clause-comparison-bounded-prefix' ||
+          github.ref == 'refs/heads/validation/roadmap/combined-reviewed-release') &&
           steps.paxos_phases.outputs.clauses_dir != ''
         id: native_clause_comparison
         timeout-minutes: 20
@@ -442,7 +449,8 @@ jobs:
           matrix.lane == 'checks' &&
           (github.ref == 'refs/heads/validation/roadmap/s7b-projected-owned-enumeration' ||
           github.ref == 'refs/heads/validation/roadmap/canonical-mise-specialized' ||
-          github.ref == 'refs/heads/validation/roadmap/owned-enumeration-paging-measurements')
+          github.ref == 'refs/heads/validation/roadmap/owned-enumeration-paging-measurements' ||
+          github.ref == 'refs/heads/validation/roadmap/combined-reviewed-release')
         id: owned_enum
         env:
           CARGO_NET_OFFLINE: "true"
@@ -452,7 +460,8 @@ jobs:
           evidence_dir=$(mktemp -d)/evidence
           status=0
           local_args=()
-          if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/owned-enumeration-paging-measurements ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/owned-enumeration-paging-measurements ||
+                "$GITHUB_REF" == refs/heads/validation/roadmap/combined-reviewed-release ]]; then
             local_args+=(paging)
           fi
           mise run bench:enumeration -- "$GITHUB_SHA" "$evidence_dir" "${local_args[@]}" || status=$?
