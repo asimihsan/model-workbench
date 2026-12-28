@@ -2,13 +2,19 @@
 use std::error::Error;
 
 use model_workbench::{
-    Binding, Diagnostic, DiagnosticKind, FrontierCall, FrontierStatus, SessionInstance, State,
+    Binding, Diagnostic, DiagnosticKind, FrontierCall, FrontierStatus, ObservationFrontier,
+    SessionError, SessionInstance, SessionStartFailure, State,
 };
 
 use super::{
-    Projection, Recording, difference, is_cutoff, observe_model, request_value, validate_recording,
+    Checkpoint, Projection, Recording, difference, is_cutoff, observe_model, request_value,
+    validate_recording,
 };
-use crate::receiver::{Command, Reply, Request};
+use crate::receiver::{Command, Observation, Reply, Request};
+
+#[path = "frontier/generated.rs"]
+mod generated;
+pub(crate) use generated::run_generated_controls;
 
 pub(crate) fn verify_with_frontier(
     instance: &SessionInstance<'_>,
@@ -18,21 +24,7 @@ pub(crate) fn verify_with_frontier(
     limit: u64,
 ) -> Result<FrontierStatus, Box<dyn Error>> {
     validate_recording(instance, projection, recording, commands)?;
-    let model_observation = |state: &State| {
-        observe_model(state).map_err(|error| Diagnostic {
-            kind: DiagnosticKind::Unsupported,
-            message: error.to_string(),
-            span: None,
-        })
-    };
-    let mut frontier = match instance.observation_frontier(limit, 32, |state| {
-        let expected = model_observation(state)?;
-        Ok(
-            difference(projection, expected, recording.initial, None, None)
-                .is_none()
-                .then_some(()),
-        )
-    }) {
+    let mut frontier = match start_frontier(instance, projection, recording.initial, limit) {
         Ok(frontier) => frontier,
         Err(failure) if is_cutoff(&failure.error) => {
             return Ok(FrontierStatus::Unresolved { step: 0 });
@@ -41,26 +33,7 @@ pub(crate) fn verify_with_frontier(
     };
     for checkpoint in &recording.steps {
         let candidates = candidate_calls(checkpoint.command);
-        let calls = candidates
-            .iter()
-            .map(|(call, _)| call.clone())
-            .collect::<Vec<_>>();
-        let outcome = frontier.advance(&calls, |_, call, state, _| {
-            let reply = candidates
-                .iter()
-                .find(|(candidate, _)| candidate == call)
-                .map(|(_, reply)| *reply);
-            let expected = model_observation(state)?;
-            Ok(difference(
-                projection,
-                expected,
-                checkpoint.observed,
-                reply,
-                Some(checkpoint.reply),
-            )
-            .is_none()
-            .then_some(()))
-        })?;
+        let outcome = observe_checkpoint(&mut frontier, projection, checkpoint, &candidates)?;
         if !matches!(outcome, FrontierStatus::Compatible { .. }) {
             return Ok(outcome);
         }
@@ -81,6 +54,56 @@ pub(crate) fn verify_with_frontier(
         }
     }
     Ok(frontier.status())
+}
+
+fn model_observation(state: &State) -> Result<Observation, Diagnostic> {
+    observe_model(state).map_err(|error| Diagnostic {
+        kind: DiagnosticKind::Unsupported,
+        message: error.to_string(),
+        span: None,
+    })
+}
+
+fn start_frontier<'a>(
+    instance: &'a SessionInstance<'_>,
+    projection: Projection,
+    observation: Observation,
+    limit: u64,
+) -> Result<ObservationFrontier<'a, ()>, SessionStartFailure> {
+    instance.observation_frontier(limit, 32, |state| {
+        let expected = model_observation(state)?;
+        Ok(difference(projection, expected, observation, None, None)
+            .is_none()
+            .then_some(()))
+    })
+}
+
+fn observe_checkpoint(
+    frontier: &mut ObservationFrontier<'_, ()>,
+    projection: Projection,
+    checkpoint: &Checkpoint,
+    candidates: &[(FrontierCall, Reply)],
+) -> Result<FrontierStatus, SessionError> {
+    let calls = candidates
+        .iter()
+        .map(|(call, _)| call.clone())
+        .collect::<Vec<_>>();
+    frontier.advance(&calls, |_, call, state, _| {
+        let reply = candidates
+            .iter()
+            .find(|(candidate, _)| candidate == call)
+            .map(|(_, reply)| *reply);
+        let expected = model_observation(state)?;
+        Ok(difference(
+            projection,
+            expected,
+            checkpoint.observed,
+            reply,
+            Some(checkpoint.reply),
+        )
+        .is_none()
+        .then_some(()))
+    })
 }
 
 fn candidate_calls(command: Command) -> Vec<(FrontierCall, Reply)> {

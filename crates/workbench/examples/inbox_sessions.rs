@@ -3,7 +3,8 @@
 use std::error::Error;
 
 use matcher::{
-    Assessment, Field, Policy, Projection, Recording, execute, recheck, verify_with_frontier,
+    Assessment, Field, Policy, Projection, Recording, execute, recheck, run_generated_controls,
+    verify_with_frontier,
 };
 use model_workbench::{DEFAULT_WORK_LIMIT, FrontierStatus, SessionModel, prepare};
 use receiver::{Command, Reply, Request, Variant};
@@ -197,6 +198,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string_pretty(&controls)?);
             Ok(())
         }
-        _ => Err("usage: inbox_sessions [--observation-controls]".into()),
+        (Some("--generated-controls"), None) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&run_generated_controls()?)?
+            );
+            Ok(())
+        }
+        _ => Err("usage: inbox_sessions [--observation-controls | --generated-controls]".into()),
     }
 }

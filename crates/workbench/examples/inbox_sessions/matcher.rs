@@ -11,7 +11,7 @@ use super::receiver::{Command, Observation, Phase, Receiver, Reply, Request, Var
 
 #[path = "matcher/frontier.rs"]
 mod frontier;
-pub(crate) use frontier::verify_with_frontier;
+pub(crate) use frontier::{run_generated_controls, verify_with_frontier};
 
 const VERSION: u32 = 1;
 const MAX_COMMANDS: usize = 64;
