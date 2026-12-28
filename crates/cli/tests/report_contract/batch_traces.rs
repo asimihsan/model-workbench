@@ -122,6 +122,28 @@ fn batch_retains_completed_checks_after_an_individual_trace_cannot_be_written() 
             .any(|line| line.starts_with(&footer) && line.ends_with("trace_errors=1"))
     );
 
+    let bare = cli()
+        .args(["check", MODEL, "--all", "--trace-dir"])
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert_eq!(bare.status.code(), Some(2), "{bare:?}");
+    let legacy = cli()
+        .args([
+            "check",
+            MODEL,
+            "--all",
+            "--solver",
+            "exhaustive",
+            "--trace-dir",
+        ])
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert_eq!(bare.status, legacy.status);
+    assert_eq!(bare.stdout, legacy.stdout);
+    assert!(String::from_utf8_lossy(&bare.stderr).contains("error: check NoStarvation in Weak:"));
+
     assert_eq!(saved["totals"], collision["totals"]);
     let rows = collision["rows"].as_array().unwrap();
     assert_eq!(
@@ -385,6 +407,39 @@ fn v2_batch_preserves_source_order_and_per_query_engines_and_limits() {
         assert_eq!(row["result"]["verdict"], verdict);
         assert_eq!(row["result"]["work_limit"], "10000000");
     }
+    let default = run_batch_v2(&path, &["--work-limit", "10000000"], 0);
+    assert!(default["request"]["solver"].is_null());
+    let default_rows = default["rows"].as_array().unwrap();
+    assert_eq!(default_rows.len(), rows.len());
+    for (default_row, explicit_row) in default_rows.iter().zip(rows) {
+        assert!(default_row["result"]["solver"]["requested"].is_null());
+        for field in ["selection", "verdict", "evidence", "work_limit"] {
+            assert_eq!(default_row["result"][field], explicit_row["result"][field]);
+        }
+        for field in ["reason", "selected"] {
+            assert_eq!(
+                default_row["result"]["solver"][field],
+                explicit_row["result"]["solver"][field],
+            );
+        }
+    }
+    let terminal = cli()
+        .arg("check")
+        .arg(&path)
+        .args(["--all", "--work-limit", "10000000"])
+        .output()
+        .unwrap();
+    assert!(terminal.status.success(), "{terminal:?}");
+    let text = String::from_utf8(terminal.stdout).unwrap();
+    if cfg!(feature = "owned-structural-solver") {
+        assert!(text.contains("solver=owned"));
+        assert!(text.contains("evidence=checked-contradiction phase=target"));
+    } else {
+        assert!(!text.contains("solver=owned"));
+    }
+    assert!(text.contains("ok         check EventuallyDone in Fixed verdict=holds"));
+    assert!(text.ends_with("queries=4 ok=4 failed=0 cutoff=0 errors=0 with_expect=4\n"));
+
     let cutoff = run_batch_v2(&path, &["--solver", "auto", "--work-limit", "0"], 3);
     assert_eq!(cutoff["totals"]["cutoffs"], "4");
     assert_eq!(cutoff["totals"]["completed"], "0");

@@ -59,21 +59,38 @@ pub(super) fn select(
     } = selection;
     if all {
         if instance.is_some() {
-            return Err(input("--instance requires a single check"));
+            return Err(input(if json {
+                "--instance requires a single check"
+            } else {
+                "--all cannot be combined with --instance"
+            }));
         }
         if trace.is_some() {
-            return Err(input("--trace requires a single check"));
+            return Err(input(if json {
+                "--trace requires a single check"
+            } else {
+                "--all cannot be combined with --trace"
+            }));
         }
         if instance_out.is_some() {
-            return Err(input("--instance-out requires a single check"));
+            return Err(input(if json {
+                "--instance-out requires a single check"
+            } else {
+                "--all cannot be combined with --instance-out"
+            }));
         }
         if proof_out.is_some() {
             return Err(input("--all cannot be combined with --proof-out"));
         }
         if scenario.is_some() || property.is_some() {
-            return Err(input(
-                "--all cannot be combined with --scenario or --property",
-            ));
+            let message = if json {
+                "--all cannot be combined with --scenario or --property"
+            } else if scenario.is_some() {
+                "--all cannot be combined with --scenario"
+            } else {
+                "--all cannot be combined with --property"
+            };
+            return Err(input(message));
         }
         Ok(Command::VerifiedBatch(versioned::batch::Request {
             model,
@@ -91,15 +108,21 @@ pub(super) fn select(
                 "--instance cannot be combined with --solver owned or --proof-out",
             ));
         }
-        if proof_out.is_some() && !matches!(solver, Some(SolverMode::Auto | SolverMode::Owned)) {
+        if proof_out.is_some() && solver == Some(SolverMode::Exhaustive) {
             return Err(input(
-                "--proof-out with --json-v2 requires --solver auto or owned",
+                "--proof-out requires automatic selection or --solver owned",
             ));
         }
         Ok(Command::VerifiedCheck(versioned::Request {
             model,
             json,
-            scenario: scenario.ok_or_else(|| input("missing --scenario"))?,
+            scenario: scenario.ok_or_else(|| {
+                input(if json {
+                    "missing --scenario"
+                } else {
+                    "missing --scenario (or --all)"
+                })
+            })?,
             property: property.ok_or_else(|| input("missing --property"))?,
             solver,
             options,

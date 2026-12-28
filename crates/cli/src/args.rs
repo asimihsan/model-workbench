@@ -28,7 +28,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        The --scenario and --setting comparisons accept --reuse-graph within one request.\n\
      A single exhaustive check with text or v1 output accepts --progress, --ad-hoc and diagram options\n\
      Check --json uses the latest report schema. Use --json-v1 or --json-v2 to pin a version\n\
-     Use --json or --json-v2 for an owned batch. Exhaustive is the default solver.\n\
+     Use --json or --json-v2 for an owned batch. Automatic selection is the default for declared text and v2 checks.\n\
      Single v2 checks with --solver auto or owned accept --proof-out PATH within --work-limit.\n\
      model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
@@ -290,26 +290,29 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             "--quality requires an exhaustive text batch with --all",
         ));
     }
-    let automatic_text = command == "check" && solver == Some(SolverMode::Auto) && !json;
+    let incompatible = [
+        (json, "--json-v1"),
+        (ad_hoc || derived_model.is_some(), "ad hoc queries"),
+        (progress, "--progress"),
+        (verdict_words, "--verdict-words"),
+        (
+            proof_work_limit.is_some(),
+            "--proof-work-limit (proof checking uses --work-limit)",
+        ),
+        (
+            mermaid.is_some()
+                || style.is_some()
+                || !lanes.is_empty()
+                || caption.is_some()
+                || detail.is_some(),
+            "diagram options",
+        ),
+    ];
+    let default_verified =
+        solver.is_none() && !quality && !incompatible.iter().any(|(present, _)| *present);
+    let automatic_text =
+        command == "check" && !json && (default_verified || solver == Some(SolverMode::Auto));
     if json_v2 || automatic_text {
-        let incompatible = [
-            (json, "--json-v1"),
-            (ad_hoc || derived_model.is_some(), "ad hoc queries"),
-            (progress, "--progress"),
-            (verdict_words, "--verdict-words"),
-            (
-                proof_work_limit.is_some(),
-                "--proof-work-limit (proof checking uses --work-limit)",
-            ),
-            (
-                mermaid.is_some()
-                    || style.is_some()
-                    || !lanes.is_empty()
-                    || caption.is_some()
-                    || detail.is_some(),
-                "diagram options",
-            ),
-        ];
         return versioned::select(
             versioned::Selection {
                 model,

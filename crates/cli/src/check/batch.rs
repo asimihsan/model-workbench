@@ -142,22 +142,8 @@ pub(crate) fn run_batch(
                     render::verdict_row(&mut out, &label, &report, saved.is_err())
                         .map_err(output_error)?;
                 } else {
-                    let word = if saved.is_ok() {
-                        status.word()
-                    } else {
-                        "error"
-                    };
-                    let expect = report
-                        .expectation
-                        .map_or("none", |e| render::verdict(e.outcome()));
-                    writeln!(
-                        out,
-                        "{word:<10} {label} verdict={} expect={expect} work={} states={}",
-                        render::verdict(report.outcome),
-                        report.stats.work,
-                        report.stats.states
-                    )
-                    .map_err(output_error)?;
+                    render::check_summary(&mut out, &label, &report, saved.is_err())
+                        .map_err(output_error)?;
                 }
                 match saved {
                     Ok(_) => {

@@ -6,12 +6,15 @@ use std::{
 };
 
 use model_workbench::{
-    CheckOptions, Diagnostic, DiagnosticKind, QueryDescription, SolverMode, SolverVerdict,
-    WorkUnits, check_with_verified_solver, describe,
+    CheckOptions, Diagnostic, DiagnosticKind, QueryDescription, SolverEvidence, SolverMode,
+    SolverVerdict, WorkUnits, check_with_verified_solver, describe,
 };
 use serde::Serialize;
 
-use super::{Check, DiagnosticReport, Engine, RequestedOptions, artifact, check_status, text};
+use super::{
+    Check, DiagnosticReport, Engine, RequestedOptions, artifact, check_status,
+    note_failed_expectation, text,
+};
 use crate::{
     args,
     exit::{Status, Tally},
@@ -133,6 +136,17 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                 &request.options,
                 request.solver,
             );
+            let trace = trace_dir
+                .map(|directory| artifact::batch_trace(directory, query, result.as_ref().ok()));
+            let trace_failed = matches!(trace, Some(Err(_)));
+            let legacy_trace_error = trace_failed
+                && !request.json
+                && request.solver.is_none()
+                && matches!(
+                    result.as_ref().map(|report| &report.evidence),
+                    Ok(SolverEvidence::Exhaustive(_))
+                );
+            trace_errors += usize::from(trace_failed && !legacy_trace_error);
             match &result {
                 Ok(report) => {
                     tally.expected += usize::from(report.expectation().is_some());
@@ -140,7 +154,11 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                         if status != Status::Cutoff {
                             tally.completed += 1;
                         }
-                        tally.count(status);
+                        if legacy_trace_error {
+                            tally.errors += 1;
+                        } else {
+                            tally.count(status);
+                        }
                     } else {
                         no_admissible += usize::from(
                             report.verdict() == SolverVerdict::NoAdmissibleConfiguration,
@@ -158,9 +176,6 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                     }
                 }
             }
-            let trace = trace_dir
-                .map(|directory| artifact::batch_trace(directory, query, result.as_ref().ok()));
-            trace_errors += usize::from(matches!(trace, Some(Err(_))));
             if request.json {
                 if index != 0 {
                     out.write_all(b",").map_err(output_error)?;
@@ -180,6 +195,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                     query,
                     &result,
                     trace.as_ref().map(artifact::Publication::from),
+                    request.solver.is_some(),
                 )
                 .map_err(output_error)?;
             }
@@ -199,9 +215,9 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         serde_json::to_writer(&mut out, &totals).map_err(|error| output_error(error.into()))?;
         writeln!(out, "}}").map_err(output_error)?;
     } else {
-        writeln!(
+        write!(
             out,
-            "queries={} ok={} failed={} cutoff={} errors={} with_expect={} trace_errors={trace_errors}",
+            "queries={} ok={} failed={} cutoff={} errors={} with_expect={}",
             query_count.map_or(0, |count| count.0),
             tally.passed,
             tally.failed,
@@ -210,6 +226,10 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             tally.expected,
         )
         .map_err(output_error)?;
+        if trace_errors != 0 || request.solver.is_some() {
+            write!(out, " trace_errors={trace_errors}").map_err(output_error)?;
+        }
+        writeln!(out).map_err(output_error)?;
     }
     prepared.map(|_| if trace_errors == 0 { tally.code() } else { 2 })
 }
@@ -219,11 +239,36 @@ fn render_text_row(
     query: &QueryDescription,
     result: &Result<model_workbench::SolverCheckReport, Diagnostic>,
     trace: Option<artifact::Publication<'_>>,
+    explicit: bool,
 ) -> io::Result<()> {
     let label = render::query(query);
+    if !explicit {
+        let publication_failed = matches!(trace, Some(artifact::Publication::Failed { .. }));
+        if !publication_failed && let Ok(report) = result {
+            note_failed_expectation(report);
+        }
+        match result {
+            Ok(report) if let SolverEvidence::Exhaustive(exhaustive) = &report.evidence => {
+                render::check_summary(out, &label, exhaustive, publication_failed)?;
+                if let Some(artifact::Publication::Failed { diagnostic }) = trace {
+                    let _ = writeln!(
+                        io::stderr().lock(),
+                        "error: {label}: {}",
+                        diagnostic.message
+                    );
+                }
+                return Ok(());
+            }
+            Err(error) if error.kind != DiagnosticKind::Cutoff => {
+                let _ = writeln!(io::stderr().lock(), "error: {label}: {error}");
+                return writeln!(out, "{:<10} {label}", "error");
+            }
+            _ => {}
+        }
+    }
     writeln!(out, "{label}")?;
     match result {
-        Ok(report) => text::check(out, report)?,
+        Ok(report) => text::check(out, report, true)?,
         Err(error) if error.kind == DiagnosticKind::Cutoff => {
             writeln!(out, "verdict=cutoff {error}")?;
         }

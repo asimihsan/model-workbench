@@ -14,9 +14,10 @@ field instead of `result.verdict`.
 
 For check commands, `--json` requests the latest report schema,
 currently v2. Use `--json-v2` to pin v2 and `--json-v1` to pin the legacy
-format. Exhaustive remains the default solver. Declared checks and
-batches with `--solver auto` can print their evidence as text. An explicitly
-owned batch requires a v2 report.
+format. Native declared checks and batches use automatic selection by
+default in text and v2. The legacy v1 format uses exhaustive checking
+unless you explicitly request its owned report. An explicitly owned
+batch requires a v2 report.
 
 | Option | Supported output |
 | --- | --- |
@@ -86,12 +87,12 @@ work units use decimal strings, including values beyond the range JavaScript
 numbers can represent exactly. A missing statistic is unavailable. A
 reported `"0"` is a measured zero.
 
-## Enable automatic structural solving
+## Read an automatically selected result
 
 ```sh
 model=examples/structural-proof/publishing.model
 "$cli" check "$model" --scenario S --property Valid \
-  --solver auto --json > "$evidence/auto.json"
+  --json > "$evidence/auto.json"
 python3 "$reader" "$evidence/auto.json"
 ```
 
@@ -99,7 +100,14 @@ For supported large structural queries, auto can choose the owned solver.
 Read `result.solver.reason` to see the planning decision. You can use
 `--solver owned --json-v2` to require the owned solver in a build that
 includes it. If you need the previous enumeration order, request
-`--solver exhaustive`.
+`--solver exhaustive`. It also preserves the previous exhaustive witness
+order and graph statistics. A SAT-backed check can return a different
+valid configuration. The two algorithms charge work differently, so
+compare completion and measured resource use at a stated limit.
+
+The text options for diagram export, progress, ad hoc checks,
+`--quality` and `--verdict-words` retain exhaustive checking when no solver
+is specified. Checking a pinned configuration uses the typed evaluator.
 
 When the evidence kind is `structural_sat`, read `result.evidence.basis`
 and the phase usage in `result.evidence.work`. A typed target witness was
@@ -169,3 +177,13 @@ verification.
 Generate machine-readable Draft 2020-12 schemas with
 `mise run schemas:generate -- OUTPUT.json check-v2` or the
 `check-all-v2` selector.
+
+
+## Migrate a verified Rust caller
+
+`check_with_verified_solver` and `check_with_retained_proof` use automatic
+selection if their requested solver is `None`. Pass
+`Some(SolverMode::Exhaustive)` to keep the previous enumeration or obtain
+its statistics. `check_with_solver` still uses exhaustive checking when
+its mode is omitted. A pinned check continues to evaluate the supplied
+configuration directly.

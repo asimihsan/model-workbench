@@ -10,7 +10,10 @@ use model_workbench::{
 };
 use serde::Serialize;
 
-use crate::{exit::Status, files, output_error, result_json};
+use crate::{
+    exit::{Status, note_expectation_failure},
+    files, output_error, result_json,
+};
 
 mod artifact;
 pub(crate) mod batch;
@@ -226,14 +229,34 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         serde_json::to_writer(&mut out, &report).map_err(|error| output_error(error.into()))?;
         writeln!(out).map_err(output_error)?;
     } else if let Ok(checked) = &result {
-        text::check(&mut out, checked).map_err(output_error)?;
+        text::check(&mut out, checked, request.solver.is_some()).map_err(output_error)?;
         text::artifacts(&mut out, &report).map_err(output_error)?;
     }
-    if matches!(publication, Some(Err(_)))
-        || matches!(trace, Some(Err(_)))
-        || matches!(configuration, Some(Err(_)))
-    {
+    let publication_error = trace
+        .as_ref()
+        .and_then(|receipt| receipt.as_ref().err())
+        .or_else(|| {
+            configuration
+                .as_ref()
+                .and_then(|receipt| receipt.as_ref().err())
+        })
+        .or_else(|| {
+            publication
+                .as_ref()
+                .and_then(|receipt| receipt.as_ref().err())
+                .map(|(_, error)| error)
+        });
+    if let Some(error) = publication_error {
+        if !request.json && request.solver.is_none() {
+            // Preserve terminal diagnostic exit codes for legacy artifact errors.
+            return Err(error.clone());
+        }
         return Ok(2);
+    }
+    if !request.json
+        && let Ok(checked) = &result
+    {
+        note_failed_expectation(checked);
     }
     result.map(|report| check_status(&report).map_or(2, Status::code))
 }
@@ -248,5 +271,14 @@ fn check_status(report: &SolverCheckReport) -> Option<Status> {
             Some(Status::from_verdict(outcome, judgement))
         }
         _ => None,
+    }
+}
+
+fn note_failed_expectation(report: &SolverCheckReport) {
+    if check_status(report) == Some(Status::Failed)
+        && let (Some(expectation), SolverVerdict::Query(outcome)) =
+            (report.expectation(), report.verdict())
+    {
+        note_expectation_failure(report.selection(), expectation, outcome);
     }
 }

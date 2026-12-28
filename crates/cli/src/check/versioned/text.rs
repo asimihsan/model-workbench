@@ -11,10 +11,16 @@ use model_workbench::{SolverCheckReport, SolverEvidence, SolverSelectionReason, 
 use super::{Report, artifact, proof};
 use crate::render;
 
-pub(super) fn check(out: &mut impl Write, report: &SolverCheckReport) -> io::Result<()> {
+pub(super) fn check(
+    out: &mut impl Write,
+    report: &SolverCheckReport,
+    explicit: bool,
+) -> io::Result<()> {
     match &report.evidence {
         SolverEvidence::Exhaustive(exhaustive) => {
-            writeln!(out, "solver=exhaustive")?;
+            if explicit {
+                writeln!(out, "solver=exhaustive")?;
+            }
             render::check(out, exhaustive)?;
         }
         SolverEvidence::ExhaustiveNoInstance(_) => {
@@ -56,7 +62,9 @@ pub(super) fn check(out: &mut impl Write, report: &SolverCheckReport) -> io::Res
         }
         _ => return Err(io::Error::other("unrecognized automatic check evidence")),
     }
-    if let Some(reason) = selection_reason(report.solver.reason) {
+    if (explicit || !matches!(report.evidence, SolverEvidence::Exhaustive(_)))
+        && let Some(reason) = selection_reason(report.solver.reason)
+    {
         writeln!(out, "selection={reason}")?;
     }
     if let (Some(expectation), SolverVerdict::Query(verdict)) =

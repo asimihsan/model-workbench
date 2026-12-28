@@ -92,15 +92,22 @@ impl Tally {
 /// Name the query whose verdict differs from its `expect` clause.
 pub(crate) fn note_failure(report: &workbench::CheckReport) {
     if let Some(expectation) = report.expectation {
-        let selection = &report.selection;
-        let _ = writeln!(
-            io::stderr().lock(),
-            "expectation failed: {} {} in {} expects {}, got {}",
-            expectation.query_keyword(),
-            selection.property,
-            selection.scenario,
-            render::verdict(expectation.outcome()),
-            render::verdict(report.outcome)
-        );
+        note_expectation_failure(&report.selection, expectation, report.outcome);
     }
+}
+
+pub(crate) fn note_expectation_failure(
+    selection: &workbench::SelectionInfo,
+    expectation: workbench::Expectation,
+    outcome: workbench::Outcome,
+) {
+    let _ = writeln!(
+        io::stderr().lock(),
+        "expectation failed: {} {} in {} expects {}, got {}",
+        expectation.query_keyword(),
+        selection.property,
+        selection.scenario,
+        render::verdict(expectation.outcome()),
+        render::verdict(outcome)
+    );
 }

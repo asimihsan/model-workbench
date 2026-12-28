@@ -15,9 +15,9 @@ Save the following model as `publishing.model`.
 ## Use the owned solver
 
 Standard native CLI builds include the owned solver. Select it with
-`--solver owned`. Use `--solver exhaustive` to request the ordinary
-search explicitly, including for `check --all`. A plain check also
-uses exhaustive search.
+`--solver owned`. Use `--solver exhaustive` to force enumeration,
+including for `check --all`. A plain declared check selects its solver
+automatically.
 
 ```sh
 cargo build --release --locked -p model-workbench-cli
@@ -46,7 +46,7 @@ Use `--json-v2` to see which engine ran and what evidence it produced.
 
 ```sh
 target/release/model-workbench check publishing.model \
-  --scenario S --property Valid --solver auto --json-v2
+  --scenario S --property Valid --json-v2
 ```
 
 For this model, Workbench selects the owned solver. Read
@@ -62,7 +62,7 @@ that Workbench checked against the source model. Automatic selection
 chooses the engine before search and uses that engine through completion
 or cutoff.
 
-For all declared queries, use `check --all --solver auto --json-v2`.
+For all declared queries, use `check --all --json-v2`.
 The report lists results in declaration order and applies the work limit
 to each query. If one query encounters an error, subsequent queries can
 still run. Each result includes its own solver selection and evidence.
@@ -71,8 +71,7 @@ Use `--instance PATH` with a single check to evaluate a saved
 configuration. The typed evaluator checks the supplied configuration
 and records `pinned_configuration` as the solver selection reason.
 Save a replay file with `--trace PATH`, or use `--trace-dir DIRECTORY`
-for a batch. A plain check and a v2 check without `--solver` both use
-exhaustive search.
+for a batch. Explicit exhaustive selection is available for either format.
 See the [report migration guide](check-report-migration.md) for reader examples.
 
 ## Check that both rules matter

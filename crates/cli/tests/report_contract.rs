@@ -181,7 +181,14 @@ fn v2_reports_exhaustive_results_and_typed_errors_without_changing_v1() {
     assert_eq!(checked["request"]["work_limit"], "9007199254740993");
     assert_eq!(checked["result"]["work_limit"], "9007199254740993");
     assert_eq!(checked["result"]["solver"]["selected"], "exhaustive");
-    assert_eq!(checked["result"]["solver"]["reason"], "default");
+    let reason = if cfg!(feature = "owned-structural-solver") {
+        "small_search_space"
+    } else {
+        "solver_unavailable"
+    };
+    assert_eq!(checked["result"]["solver"]["reason"], reason);
+    assert!(checked["request"]["solver"].is_null());
+    assert!(checked["result"]["solver"]["requested"].is_null());
     assert_eq!(checked["result"]["verdict"], "holds");
     assert_eq!(checked["result"]["judgement"], "met");
     assert_eq!(checked["source_sha256"], checked["result"]["source_sha256"]);

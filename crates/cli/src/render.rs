@@ -176,6 +176,29 @@ pub(crate) fn verdict_row(
     writeln!(out)
 }
 
+pub(crate) fn check_summary(
+    out: &mut impl Write,
+    label: &str,
+    report: &CheckReport,
+    publication_error: bool,
+) -> io::Result<()> {
+    let word = if publication_error {
+        "error"
+    } else {
+        crate::exit::Status::of(report).word()
+    };
+    let expect = report
+        .expectation
+        .map_or("none", |item| verdict(item.outcome()));
+    writeln!(
+        out,
+        "{word:<10} {label} verdict={} expect={expect} work={} states={}",
+        verdict(report.outcome),
+        report.stats.work,
+        report.stats.states,
+    )
+}
+
 /// A declared query as it is written in the model, without its `expect` clause.
 pub(crate) fn query(query: &model_workbench::QueryDescription) -> String {
     format!(

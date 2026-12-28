@@ -203,8 +203,8 @@ pub fn check_with_solver(
 }
 
 /// Check a declared query with checked contradictions for both explicit owned
-/// and automatic SAT selection. A completed exhaustive check with no
-/// admissible instance returns typed evidence.
+/// and automatic SAT selection. Omitting the mode uses automatic selection.
+/// A completed exhaustive check with no admissible instance returns typed evidence.
 pub fn check_with_verified_solver(
     document: &Document,
     scenario: &str,
@@ -255,8 +255,8 @@ pub fn check_pinned_with_solver(
 }
 
 /// Check a declared query and retain the checked transcript when the owned
-/// solver establishes a contradiction. Exhaustive and positive results do
-/// not produce a proof artifact.
+/// solver establishes a contradiction. Omitting the mode uses automatic
+/// selection. Exhaustive and positive results do not produce a proof artifact.
 pub fn check_with_retained_proof(
     document: &Document,
     scenario: &str,
@@ -288,25 +288,29 @@ fn check_solver(
     } else {
         SolverSelectionReason::Default
     };
-    let (selected, reason, evidence) = match requested {
-        None | Some(SolverMode::Exhaustive)
-            if matches!(policy, EvidencePolicy::Verified { .. }) =>
-        {
+    let verified = matches!(policy, EvidencePolicy::Verified { .. });
+    let mode = requested.unwrap_or(if verified {
+        SolverMode::Auto
+    } else {
+        SolverMode::Exhaustive
+    });
+    let (selected, reason, evidence) = match mode {
+        SolverMode::Exhaustive if verified => {
             automatic::exhaustive_declared(document, scenario, property, options, explicit)?
         }
-        None | Some(SolverMode::Exhaustive) => (
+        SolverMode::Exhaustive => (
             SolverEngine::Exhaustive,
             explicit,
             SolverEvidence::Exhaustive(Box::new(crate::check_with_options(
                 document, scenario, property, options,
             )?)),
         ),
-        Some(SolverMode::Owned) => (
+        SolverMode::Owned => (
             SolverEngine::Owned,
             SolverSelectionReason::Explicit,
             check_owned(document, scenario, property, options, work_limit, policy)?,
         ),
-        Some(SolverMode::Auto) => {
+        SolverMode::Auto => {
             let retain_proof = matches!(policy, EvidencePolicy::Verified { retain_proof: true });
             automatic::check(
                 document,
