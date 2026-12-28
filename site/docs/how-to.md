@@ -317,6 +317,27 @@ and typed `arguments`. An optional `instance` path pins a probe. These
 paths are relative to the manifest. The report identifies the scope and
 evidence behind each finding. A missing call applies only to that witness.
 
+### Require an invariant branch in CI
+
+Use a source-bound branch manifest when a safety property depends on a
+condition that the model should exercise. Branch probes explore the scenario
+without an instance pin. Try the Rollback probe from the repository root.
+
+```sh
+model-workbench quality examples/rollback/rollback.model \
+  examples/rollback/branch-coverage.json
+```
+
+Run the same command in your test job and use its exit code. Exit 1 means an expectation failed, exit 2 means
+an error, and exit 3 means the available work did not settle a probe.
+The [Rollback example](models/rollback.md#block-delivery-and-check-again)
+includes a working manifest and a fault that blocks delivery.
+
+When the model changes, select the full expression again and update its
+byte range and source digest in the manifest. The
+[probe reference](reference.md#branch-coverage-probes) defines the arm
+indices for conditionals, matches, and implications.
+
 ## Try one fairness relaxation at a time
 
 With a labeled temporal scenario, run the baseline and try each assumption

@@ -61,6 +61,20 @@ A **cutoff** means exploration stopped before settling the question. The work bu
 
 **Replay** validates saved evidence against the supplied model and its artifact identity contract. It checks that the recorded configuration and execution are admissible, including the recorded witness obligation. Replay does not exhaust all other executions. Keeping these operations separate makes a failure easy to inspect without claiming more than the evidence supports.
 
+## When a guarantee has no opportunity to fail
+
+An implication holds whenever its condition is false. Suppose a
+deployment must converge once all commands arrive. If a model never
+delivers a command, a completed safety check can still report that the
+implication holds throughout the reachable state space.
+
+A branch probe asks whether the condition ever evaluated to true in that
+same scope. A visit establishes that the checker reached a state where
+the guarantee applies. If exploration stops early, an unvisited branch
+can still be reachable. The
+[Rollback walkthrough](models/rollback.md#block-delivery-and-check-again)
+shows how blocking delivery changes the coverage result.
+
 ## Background reading
 
 Leslie Lamport's [*Specifying Systems*](https://lamport.azurewebsites.net/tla/book.html) develops state machines, invariants and temporal reasoning. [*Designing Data-Intensive Applications*](https://dataintensive.net/) discusses “System Model and Reality,” “Distinguishing between safety and liveness,” and “Model checking and specification languages.” These readings motivate the questions here; the workbench's finite DSL and implementation have their own explicit contracts.

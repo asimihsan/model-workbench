@@ -24,7 +24,7 @@ device ends up on V1.
 Both messages can arrive, and the model also permits waiting forever.
 The guarantee applies once both instructions arrive on this device.
 
-## Check that delivery actually happens
+## Check that delivery can happen
 
 The model calls the device quiescent after the operator sends both
 instructions and the queue empties. Its invariant then requires the
@@ -40,7 +40,30 @@ model-workbench quality examples/rollback/rollback.model \
 
 The probe selects the implication in `ConvergedWhenQuiescent` under
 `fifo`. It requires the invariant to hold and the condition
-`Quiescent` to evaluate both false and true. Read the
+`Quiescent` to evaluate both false and true. Expect a met judgement
+and visits to arms 0 and 1.
+
+(block-delivery-and-check-again)=
+## Block delivery and check again
+
+The next command writes a copy with one change. The delivery guard starts
+with `false and`, so the device can never take a command from the queue.
+The helper also binds the probe to the copy's source and byte range.
+
+```sh
+exercise_dir=$(mktemp -d)
+python3 examples/rollback/coverage_control.py "$exercise_dir/blocked"
+model-workbench check "$exercise_dir/blocked/blocked.model" \
+  --scenario fifo --property ConvergedWhenQuiescent
+model-workbench quality "$exercise_dir/blocked/blocked.model" \
+  "$exercise_dir/blocked/branch-coverage.json"
+```
+
+The check still reports `holds`. The operator can send both commands,
+but the queue cannot empty after publication. The quality command exits
+with code 1 and reports `branch_missing`. Arm 0 was visited. The
+completed search found no visit to arm 1, where convergence matters.
+Read the
 [branch probe reference](../reference.md#branch-coverage-probes) to
 interpret a missing arm or an incomplete search.
 

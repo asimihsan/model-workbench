@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#MISE description="Run the working and blocked-delivery Rollback walkthroughs"
+#MISE alias=["check:rollback-coverage"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+if [[ $# -ne 1 ]]; then
+  echo "Usage: mise run check:rollback-coverage -- WORKBENCH_CLI" >&2
+  exit 2
+fi
+example_dir=$(mktemp -d)
+trap 'rm -rf -- "$example_dir"' EXIT
+python -I -B examples/rollback/coverage_control.py "$example_dir/blocked" --verify-cli "$1"
