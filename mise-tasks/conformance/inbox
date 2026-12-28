@@ -30,6 +30,7 @@ done
 capture_root="$output"
 if [[ -e "$output/inbox-sqlite-recordings.json" || -L "$output/inbox-sqlite-recordings.json" \
    || -e "$output/inbox-generated-recordings.json" || -L "$output/inbox-generated-recordings.json" \
+   || -e "$output/inbox-exhaustive-recordings.json" || -L "$output/inbox-exhaustive-recordings.json" \
    || -e "$output/inbox-recording-exports" || -L "$output/inbox-recording-exports" \
    || -e "$output/inbox-process-conformance.json" || -L "$output/inbox-process-conformance.json" ]]; then
   capture_root=$(mktemp -d "$output/inbox-recording-rerun.XXXXXXXX")
@@ -44,3 +45,5 @@ cargo run --locked --offline --quiet -p model-workbench --features model-session
   --example inbox_sessions -- --observation-controls > "$capture_root/inbox-observation-controls.json"
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
   --example inbox_sessions -- --generated-controls > "$capture_root/inbox-generated-recordings.json"
+cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
+  --example inbox_sessions -- --exhaustive-controls > "$capture_root/inbox-exhaustive-recordings.json"
