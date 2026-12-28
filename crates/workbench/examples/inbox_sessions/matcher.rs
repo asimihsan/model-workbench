@@ -12,7 +12,8 @@ use super::receiver::{Command, Observation, Phase, Receiver, Reply, Request, Var
 #[path = "matcher/frontier.rs"]
 mod frontier;
 pub(crate) use frontier::{
-    run_exhaustive_controls, run_generated_controls, run_minimization_control, verify_with_frontier,
+    replay_choice_regression, run_exhaustive_controls, run_generated_controls,
+    run_minimization_control, verify_with_frontier,
 };
 
 const VERSION: u32 = 1;

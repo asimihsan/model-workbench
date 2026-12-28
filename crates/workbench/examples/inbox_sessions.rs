@@ -3,8 +3,9 @@
 use std::error::Error;
 
 use matcher::{
-    Assessment, Field, Policy, Projection, Recording, execute, recheck, run_exhaustive_controls,
-    run_generated_controls, run_minimization_control, verify_with_frontier,
+    Assessment, Field, Policy, Projection, Recording, execute, recheck, replay_choice_regression,
+    run_exhaustive_controls, run_generated_controls, run_minimization_control,
+    verify_with_frontier,
 };
 use model_workbench::{DEFAULT_WORK_LIMIT, FrontierStatus, SessionModel, prepare};
 use receiver::{Command, Reply, Request, Variant};
@@ -213,6 +214,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string_pretty(&run_minimization_control()?)?);
             Ok(())
         }
-        _ => Err("usage: inbox_sessions [--observation-controls | --generated-controls | --exhaustive-controls | --minimization-control]".into()),
+        (Some("--replay-choice-regression"), Some(path)) if args.next().is_none() => {
+            let report = replay_choice_regression(std::path::Path::new(&path))?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            Ok(())
+        }
+        _ => Err("usage: inbox_sessions [--observation-controls | --generated-controls | --exhaustive-controls | --minimization-control | --replay-choice-regression FILE]".into()),
     }
 }

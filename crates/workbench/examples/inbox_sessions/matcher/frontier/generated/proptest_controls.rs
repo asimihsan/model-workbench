@@ -1,5 +1,7 @@
 //! Dev-only Proptest controls for bounded command choices and concrete inputs.
 use std::cell::RefCell;
+use std::fs::OpenOptions;
+use std::io::Write;
 
 use model_workbench::{SessionInstance, SessionModel, prepare};
 use proptest::num::usize::BinarySearch;
@@ -9,9 +11,10 @@ use proptest::test_runner::{
     Config, MapFailurePersistence, RngAlgorithm, TestError, TestRng, TestRunner,
 };
 
+use super::replay::{ChoiceRegression, is_target, run_choices};
 use super::{Stop, Walk, verify_walk, walk};
-use crate::matcher::{Assessment, Field, Projection, Recording, execute, recheck};
-use crate::receiver::{Command, Phase, Request, Variant};
+use crate::matcher::{Assessment, Field, Projection, execute, recheck};
+use crate::receiver::{Command, Request, Variant};
 
 const FAILURE: &str = "second request applied twice after restart";
 
@@ -20,28 +23,8 @@ fn replay_choices(
     choices: &[u8],
     variant: Variant,
 ) -> Result<Walk, TestCaseError> {
-    let case = walk(
-        instance,
-        variant,
-        choices.len(),
-        crate::LIMIT,
-        |index, size| usize::from(choices[index]) % size,
-    )
-    .map_err(|error| TestCaseError::fail(error.to_string()))?;
-    verify_walk(instance, &case).map_err(|error| TestCaseError::fail(error.to_string()))?;
-    Ok(case)
-}
-
-fn is_target(assessment: &Assessment) -> bool {
-    matches!(
-        assessment,
-        Assessment::Mismatch {
-            command: Some(Command::Deliver(Request::Second)),
-            field: Field::Applications,
-            observed,
-            ..
-        } if observed.phase == Phase::Restarted && observed.applications[1] == 2
-    )
+    run_choices(instance, choices, variant, crate::LIMIT)
+        .map_err(|error| TestCaseError::fail(error.to_string()))
 }
 
 #[derive(Debug)]
@@ -108,10 +91,33 @@ fn adaptive_choices_shrink_and_replay_the_same_fault() {
     let saved = replay_choices(&instance, reduced, Variant::Volatile).unwrap();
     assert_eq!(saved.commands.len(), 5);
     assert!(saved.commands.len() < first_failure.borrow().as_ref().unwrap().len());
-    let json = serde_json::to_vec(&(reduced, &saved.recording)).unwrap();
-    let (restored, capture): (Vec<u8>, Recording) = serde_json::from_slice(&json).unwrap();
-    let regenerated = replay_choices(&instance, &restored, Variant::Volatile).unwrap();
-    assert_eq!(regenerated.recording, capture);
+    let json = serde_json::to_vec(&ChoiceRegression::from_shrink(reduced, &saved)).unwrap();
+    super::replay::recheck_saved(&instance, &json).unwrap();
+    let mut altered: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    altered["recording"]["identity"]["source_sha256"] = serde_json::json!("older source");
+    assert!(
+        super::replay::recheck_saved(&instance, &serde_json::to_vec(&altered).unwrap()).is_err()
+    );
+    let mut altered: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    assert!(
+        altered["recording"]["steps"]
+            .as_array_mut()
+            .unwrap()
+            .pop()
+            .is_some()
+    );
+    assert!(
+        super::replay::recheck_saved(&instance, &serde_json::to_vec(&altered).unwrap()).is_err()
+    );
+    if let Some(path) = std::env::var_os("WORKBENCH_INBOX_CHOICE_REGRESSION") {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .unwrap()
+            .write_all(&json)
+            .unwrap();
+    }
 
     let mut replay_config = first.config().clone();
     assert_eq!(

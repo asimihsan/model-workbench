@@ -11,6 +11,10 @@ use super::{
 };
 use crate::receiver::{Receiver, Variant};
 
+#[path = "generated/replay.rs"]
+mod replay;
+pub(crate) use replay::replay_choice_regression;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Stop {

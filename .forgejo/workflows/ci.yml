@@ -129,6 +129,8 @@ jobs:
             ${{ steps.inbox.outputs.directory }}/inbox-generated-recordings.json
             ${{ steps.inbox.outputs.directory }}/inbox-exhaustive-recordings.json
             ${{ steps.inbox.outputs.directory }}/inbox-minimized-recording.json
+            ${{ steps.inbox.outputs.directory }}/inbox-proptest-regression.json
+            ${{ steps.inbox.outputs.directory }}/inbox-proptest-replay.json
             ${{ steps.inbox.outputs.directory }}/inbox-process-conformance.json
             ${{ steps.inbox.outputs.directory }}/inbox-recording-exports/
           if-no-files-found: error

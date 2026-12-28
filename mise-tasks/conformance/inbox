@@ -10,8 +10,20 @@ if [[ "$revision" != "$head" ]]; then
 fi
 output=${2:-target}
 mkdir -p -- "$output"
-cargo test --locked --offline -p model-workbench --features model-session-study \
-  --example inbox_case --example inbox_sessions --test durable_inbox --test model_sessions --test recording_frontier
+capture_root="$output"
+for artifact in inbox-sqlite-recordings.json inbox-generated-recordings.json \
+  inbox-exhaustive-recordings.json inbox-minimized-recording.json inbox-recording-exports \
+  inbox-process-conformance.json inbox-proptest-regression.json inbox-proptest-replay.json; do
+  if [[ -e "$output/$artifact" || -L "$output/$artifact" ]]; then
+    capture_root=$(mktemp -d "$output/inbox-recording-rerun.XXXXXXXX")
+    break
+  fi
+done
+capture_root=$(cd -- "$capture_root" && pwd -P)
+printf 'Recording evidence: %s\n' "$capture_root"
+WORKBENCH_INBOX_CHOICE_REGRESSION="$capture_root/inbox-proptest-regression.json" \
+  cargo test --locked --offline -p model-workbench --features model-session-study \
+    --example inbox_case --example inbox_sessions --test durable_inbox --test model_sessions --test recording_frontier
 cargo run --locked --offline --quiet -p model-workbench --example inbox_case > "$output/inbox-case.json"
 cargo run --locked --offline --quiet -p model-workbench --example inbox_case -- --split > "$output/inbox-split-case.json"
 python -B -m unittest discover -s examples/durable-inbox/conformance
@@ -27,16 +39,6 @@ for repetition in 1 2; do
     --workbench "$producer" --revision "$revision" \
     | tee "$output/inbox-sqlite-split-case-$repetition.json"
 done
-capture_root="$output"
-if [[ -e "$output/inbox-sqlite-recordings.json" || -L "$output/inbox-sqlite-recordings.json" \
-   || -e "$output/inbox-generated-recordings.json" || -L "$output/inbox-generated-recordings.json" \
-   || -e "$output/inbox-exhaustive-recordings.json" || -L "$output/inbox-exhaustive-recordings.json" \
-   || -e "$output/inbox-minimized-recording.json" || -L "$output/inbox-minimized-recording.json" \
-   || -e "$output/inbox-recording-exports" || -L "$output/inbox-recording-exports" \
-   || -e "$output/inbox-process-conformance.json" || -L "$output/inbox-process-conformance.json" ]]; then
-  capture_root=$(mktemp -d "$output/inbox-recording-rerun.XXXXXXXX")
-fi
-printf 'Recording evidence: %s\n' "$capture_root"
 MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --offline -p model-workbench-cli
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
   --example process_conformance -- inbox "$revision" "${CARGO_TARGET_DIR:-target}/debug/model-workbench" "$capture_root"
@@ -50,3 +52,6 @@ cargo run --locked --offline --quiet -p model-workbench --features model-session
   --example inbox_sessions -- --exhaustive-controls > "$capture_root/inbox-exhaustive-recordings.json"
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
   --example inbox_sessions -- --minimization-control > "$capture_root/inbox-minimized-recording.json"
+cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
+  --example inbox_sessions -- --replay-choice-regression "$capture_root/inbox-proptest-regression.json" \
+  > "$capture_root/inbox-proptest-replay.json"
