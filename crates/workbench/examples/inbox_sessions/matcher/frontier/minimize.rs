@@ -249,6 +249,22 @@ mod tests {
             assert_eq!(result.original.commands.len(), 9);
             assert!(result.reduced.is_none());
         }
+        let partial = minimize(&bound, original(), Request::Second, 25, crate::LIMIT).unwrap();
+        assert_eq!(partial.stop, Stop::AttemptLimit);
+        assert_eq!(partial.original.commands.len(), 9);
+        let reduced = partial.reduced.unwrap();
+        assert_eq!(reduced.commands.len(), 6);
+        assert_eq!(
+            reduced
+                .recording
+                .steps
+                .last()
+                .unwrap()
+                .observed
+                .applications[1],
+            2
+        );
+
         let mut altered = original();
         altered.recording.steps.pop().unwrap();
         let result = minimize(
