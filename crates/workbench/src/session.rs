@@ -1,4 +1,13 @@
 //! Experimental bounded stepping for a selected model instance.
+mod sequence;
+mod values;
+
+pub use sequence::{
+    SessionCall, SessionCheckpoint, SessionPrefix, SessionRun, SessionRunFailure,
+    SessionStartFailure,
+};
+pub use values::state_field;
+
 use model_workbench_core as core;
 
 use crate::bindings::decode;
@@ -163,13 +172,17 @@ impl SessionInstance<'_> {
 
     /// Open a session with a new allowance for pin validation and execution.
     pub fn open(&self, work_limit: u64) -> Result<ModelSession<'_>, Diagnostic> {
+        self.open_with_work(work_limit).map_err(|(error, _)| error)
+    }
+
+    fn open_with_work(&self, work_limit: u64) -> Result<ModelSession<'_>, (Diagnostic, u64)> {
         let meter = core::Meter::new(Some(work_limit));
         let SelectedQuery::Behavior { model, query } = &self.model.selected.plan else {
             unreachable!("session preparation selects only behavioral queries");
         };
         let execution = model
             .pinned_execution(query, &self.constants, &meter)
-            .map_err(|error| execution_error(error, &meter))?;
+            .map_err(|error| (execution_error(error, &meter), meter.work()))?;
         Ok(ModelSession {
             model: self.model,
             instance: &self.instance,

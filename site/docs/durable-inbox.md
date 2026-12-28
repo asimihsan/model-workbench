@@ -153,6 +153,25 @@ The controls also complete the marker before crashing and deliver a
 second identity after restarting. The new row confirms that the
 restarted process wrote to the database under observation.
 
+## Run a model path from Rust
+
+The experimental `model-session-study` feature accepts typed `SessionCall`
+values in Rust tests. Prepare a scenario and invariant once, bind its
+configuration, and call `SessionInstance::run` with a work limit. The
+result retains the initial state and each completed transition and
+invariant evaluation. A failed call leaves the previous checked prefix
+available for diagnosis.
+
+`verify_prefix` checks the exact model source, scenario, property, and
+configuration. It reevaluates the original initialization and transition
+predicates and each recorded invariant value. A prefix can hold the
+invariant throughout. Ordinary counterexample replay still requires an
+endpoint that establishes the reported result.
+
+Typed values use qualified atom identities and positional record fields.
+Records with the same field types share a representation. Collections
+and values follow the model's existing finite domain rules.
+
 ## Read the executable source
 
 ```{workbench-examples} durable-inbox
