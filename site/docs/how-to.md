@@ -550,7 +550,11 @@ during suffix reachability can report a complete graph while the temporal
 check is still unfinished. A cutoff before graph construction can have
 unavailable progress.
 
-The temporal fragment is `always(P implies eventually(Q))`, optionally universally quantified. Weak and strong fairness apply to named bound actions. Temporal checks require fixed constants or an explicitly pinned configuration.
+The temporal fragment is `always(P implies eventually(Q))`, optionally
+universally quantified. The checker grounds weak and strong fairness for
+each admissible configuration. Pin an instance to investigate one
+configuration or leave constants unbound to check them under a shared
+work limit. A failing trace records the configuration that produced it.
 
 ## Use representative coverage honestly
 

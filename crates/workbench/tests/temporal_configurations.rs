@@ -129,3 +129,48 @@ model Grounded {{
         prop_assert_eq!(actual.map(|report| report.outcome).map_err(|error| error.kind), expected);
     }
 }
+
+#[test]
+fn a_mixed_initialization_cannot_justify_holds_but_can_still_be_refuted() {
+    let document = prepare(
+        r"
+model EmptyConfiguration {
+    const starts: Bool
+    init { starts }
+    temporal Immediate = always(true implies eventually(true))
+    temporal Impossible = always(true implies eventually(false))
+    scenario S {}
+    check Immediate in S
+    check Impossible in S
+}",
+    )
+    .unwrap();
+    let observed =
+        check_with_trigger_coverage(&document, "S", "Immediate", None, &CheckOptions::default());
+    assert_eq!(
+        observed.result.unwrap_err().kind,
+        DiagnosticKind::NoInitialState
+    );
+    let TriggerCoverage::Observed {
+        admissible_instances,
+        initialized_instances,
+        scans,
+    } = observed.trigger_coverage
+    else {
+        panic!("expected coverage of the initialized configuration");
+    };
+    assert_eq!((admissible_instances, initialized_instances), (2, 1));
+    assert!(!scans.exhaustive);
+
+    let failure = check(&document, "S", "Impossible", None).unwrap();
+    assert_eq!(failure.outcome, Outcome::Violation);
+    let trace = encode_trace(&failure).unwrap();
+    let replayed = replay(&document, &trace, None).unwrap();
+    assert_eq!(replayed.instance.bindings[0].value, Value::Bool(true));
+    assert_eq!(
+        check(&document, "S", "Impossible", Some(failure.stats.work - 1))
+            .unwrap()
+            .outcome,
+        Outcome::Cutoff
+    );
+}
