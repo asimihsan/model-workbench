@@ -1,3 +1,6 @@
+#[path = "recording/response.rs"]
+mod response;
+
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};

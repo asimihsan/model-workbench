@@ -78,6 +78,14 @@ the model portion of a recorded test recipe.
 For an implementation run, compare the actual reply and observations
 with the model frontier.
 
+When a recording check returns a compatible model path, a Rust test can
+use `SessionInstance::observe_compatible_response` to inspect a declared
+response property along that path. Supply the same configuration and
+grounded request identity. Workbench replays the path before evaluating
+its response obligations. A request can remain pending at the end of the
+finite path. Other compatible paths may have different obligations, and
+fair continuations require a separate investigation.
+
 A comparison test uses a handwritten Proptest reference machine for the
 same Inbox commands. It must encode which commands are legal and what
 they do. The Workbench test reuses the model for those decisions. Both
