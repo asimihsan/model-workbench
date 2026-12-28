@@ -256,7 +256,7 @@ impl CandidateBudget {
         }
     }
 
-    fn reserve(&mut self, count: usize) -> Result<(), Diagnostic> {
+    pub(super) fn reserve(&mut self, count: usize) -> Result<(), Diagnostic> {
         self.remaining_nodes = self
             .remaining_nodes
             .checked_sub(count)

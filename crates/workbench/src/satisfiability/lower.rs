@@ -2,6 +2,7 @@
 //! must stay in ordinary Workbench search, even in a constant branch.
 
 mod join;
+mod set_literal;
 
 use std::rc::Rc;
 
@@ -154,9 +155,7 @@ impl Lowerer {
                 let key = self.expr(key)?;
                 self.lookup(&map, &key)?
             }
-            MakeSet(sort, items) if items.len() <= 1 => {
-                self.singleton_relation(sort, items.first())?
-            }
+            MakeSet(sort, items) => self.set_literal(sort, items)?,
             Join(left, right, left_columns, right_columns) => {
                 let left = self.expr(left)?;
                 let right = self.expr(right)?;

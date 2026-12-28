@@ -3,6 +3,7 @@
 mod evidence;
 mod join_paths;
 mod partial;
+mod set_literals;
 use std::fmt::Write as _;
 
 use model_workbench::{

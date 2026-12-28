@@ -4,35 +4,12 @@ use std::{
     slice::from_ref,
 };
 
-use model_workbench_core::{Expr, Sort, Value, ValueRef};
+use model_workbench_core::{Value, ValueRef};
 
-use super::{Choice, Literal, Lowerer, Term, add_nodes, known, members, node_limit, unsupported};
+use super::{Choice, Literal, Lowerer, Term, add_nodes, members, node_limit, unsupported};
 use crate::Diagnostic;
 
 impl Lowerer {
-    pub(super) fn singleton_relation(
-        &mut self,
-        sort: &Sort,
-        item: Option<&Expr>,
-    ) -> Result<Term, Diagnostic> {
-        let Some(item) = item else {
-            return Ok(Term::Known(Value::Set(Default::default())));
-        };
-        let item = self.expr(item)?;
-        if let Some(value) = known(&item) {
-            add_nodes(1, value.logical_nodes().map_err(|_| node_limit())?)?;
-            return Ok(Term::Known(Value::Set([value].into_iter().collect())));
-        }
-        let mut rows = BTreeMap::new();
-        for value in self.candidate_budget.values(sort, 1)? {
-            let included = self.equal_known(&item, &value)?;
-            rows.insert(value, included);
-        }
-        let choice = Choice::Set(rows);
-        choice.max_nodes()?;
-        Ok(Term::Input(Rc::new(choice)))
-    }
-
     pub(super) fn join(
         &mut self,
         left: &Term,
