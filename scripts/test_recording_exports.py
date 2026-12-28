@@ -7,12 +7,33 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from export_recordings import run, validate_engine, verify
+from export_recordings import main, run, validate_engine, verify
 from recording_exports import inbox, replay_identity
 from recording_exports.contract import Export, digest, load
 
 
 class RecordingExportTests(TestCase):
+    def test_native_process_timeout_is_unresolved(self) -> None:
+        arguments = [
+            "export_recordings.py",
+            "inbox",
+            "--source",
+            "inbox.model",
+            "--capture",
+            "capture.json",
+            "--revision",
+            "revision",
+            "--output",
+            "recordings",
+        ]
+        with (
+            patch("sys.argv", arguments),
+            patch("export_recordings.run", side_effect=subprocess.TimeoutExpired("workbench", 60)),
+            patch("sys.stderr") as stderr,
+        ):
+            self.assertEqual(main(), 3)
+        self.assertIn("recording export unresolved", stderr.write.call_args_list[0].args[0])
+
     def test_early_volatile_mismatch_cannot_stand_in_for_both_retries(self) -> None:
         prefix = {
             "schedule": [

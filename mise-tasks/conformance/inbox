@@ -16,6 +16,7 @@ cargo run --locked --offline --quiet -p model-workbench --example inbox_case > "
 cargo run --locked --offline --quiet -p model-workbench --example inbox_case -- --split > "$output/inbox-split-case.json"
 python -B -m unittest discover -s examples/durable-inbox/conformance
 python -B -m unittest discover -s scripts -p test_recording_exports.py
+python -B -m unittest discover -s scripts -p test_conformance_process.py
 cargo build --locked --offline -p model-workbench --example inbox_case
 producer=${CARGO_TARGET_DIR:-target}/debug/examples/inbox_case
 for repetition in 1 2; do
@@ -28,16 +29,14 @@ for repetition in 1 2; do
 done
 capture_root="$output"
 if [[ -e "$output/inbox-sqlite-recordings.json" || -L "$output/inbox-sqlite-recordings.json" \
-   || -e "$output/inbox-recording-exports" || -L "$output/inbox-recording-exports" ]]; then
+   || -e "$output/inbox-recording-exports" || -L "$output/inbox-recording-exports" \
+   || -e "$output/inbox-process-conformance.json" || -L "$output/inbox-process-conformance.json" ]]; then
   capture_root=$(mktemp -d "$output/inbox-recording-rerun.XXXXXXXX")
 fi
 printf 'Recording evidence: %s\n' "$capture_root"
-python -B examples/durable-inbox/conformance/recording_cases.py --revision "$revision" \
-  | tee "$capture_root/inbox-sqlite-recordings.json"
 MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --offline -p model-workbench-cli
-python -B scripts/export_recordings.py inbox --revision "$revision" \
-  --source examples/durable-inbox/durable_inbox.model --capture "$capture_root/inbox-sqlite-recordings.json" \
-  --output "$capture_root/inbox-recording-exports" --workbench "${CARGO_TARGET_DIR:-target}/debug/model-workbench"
+cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
+  --example process_conformance -- "$revision" "${CARGO_TARGET_DIR:-target}/debug/model-workbench" "$capture_root"
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
   --example inbox_sessions > "$capture_root/inbox-rust-recordings.json"
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \

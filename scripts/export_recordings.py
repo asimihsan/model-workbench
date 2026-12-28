@@ -184,6 +184,9 @@ def main() -> int:
             args.output,
             args.workbench.resolve(strict=True) if args.workbench is not None else None,
         )
+    except subprocess.TimeoutExpired as error:
+        print(f"recording export unresolved: {error}", file=sys.stderr)
+        return 3
     except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
         print(f"recording export: {error}", file=sys.stderr)
         return 2
