@@ -6,21 +6,10 @@ use serde::Serialize;
 
 use super::super::{Assessment, Identity, MAX_COMMANDS, Policy, VERSION, recheck};
 use super::{
-    Checkpoint, Command, Projection, Recording, Request, candidate_calls, is_cutoff,
+    ALPHABET, Checkpoint, Command, Projection, Recording, candidate_calls, is_cutoff,
     observe_checkpoint, start_frontier,
 };
 use crate::receiver::{Receiver, Variant};
-
-const ALPHABET: [Command; 8] = [
-    Command::Submit(Request::First),
-    Command::Submit(Request::Second),
-    Command::Deliver(Request::First),
-    Command::Deliver(Request::Second),
-    Command::PersistMarker(Request::First),
-    Command::PersistMarker(Request::Second),
-    Command::Crash,
-    Command::Recover,
-];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -194,6 +183,7 @@ pub(crate) fn run_generated_controls() -> Result<Vec<GeneratedCase>, Box<dyn Err
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::receiver::Request;
 
     #[test]
     fn seeded_campaign_restarts_receivers_and_replays_findings() {

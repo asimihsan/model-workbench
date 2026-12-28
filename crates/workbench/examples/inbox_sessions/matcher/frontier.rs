@@ -12,9 +12,24 @@ use super::{
 };
 use crate::receiver::{Command, Observation, Reply, Request};
 
+#[path = "frontier/exhaustive.rs"]
+mod exhaustive;
+pub(crate) use exhaustive::run_exhaustive_controls;
+
 #[path = "frontier/generated.rs"]
 mod generated;
 pub(crate) use generated::run_generated_controls;
+
+const ALPHABET: [Command; 8] = [
+    Command::Submit(Request::First),
+    Command::Submit(Request::Second),
+    Command::Deliver(Request::First),
+    Command::Deliver(Request::Second),
+    Command::PersistMarker(Request::First),
+    Command::PersistMarker(Request::Second),
+    Command::Crash,
+    Command::Recover,
+];
 
 pub(crate) fn verify_with_frontier(
     instance: &SessionInstance<'_>,
