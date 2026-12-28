@@ -1,8 +1,10 @@
 //! Transport for a saved source-bound configuration.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 
-use crate::Instance;
+use crate::{Instance, strict_json::binding_shapes};
 
 /// Maximum size of a saved configuration artifact.
 pub const INSTANCE_BYTE_LIMIT: usize = 16 * 1024 * 1024;
@@ -34,4 +36,73 @@ pub struct ConfigurationPayload {
 pub struct Configuration {
     pub artifact: ConfigurationArtifact,
     pub file: Option<String>,
+}
+
+pub(crate) fn configuration_page_shapes(configurations: &serde_json::Value, limit: usize) -> bool {
+    configurations.as_array().is_some_and(|rows| {
+        rows.len() <= limit
+            && rows.iter().all(|entry| {
+                let artifact = &entry["artifact"];
+                let payload = &artifact["payload"];
+                let instance = &payload["instance"];
+                entry.is_object()
+                    && artifact.is_object()
+                    && payload.is_object()
+                    && instance.is_object()
+                    && instance["scope"].is_object()
+                    && binding_shapes(&instance["bindings"])
+            })
+    })
+}
+
+pub(crate) fn valid_configuration_page(rows: &[Configuration], scenario: &str) -> bool {
+    if let Some(first) = rows.first() {
+        let origin = &first.artifact.payload;
+        if !valid_digest(&origin.source_sha256) {
+            return false;
+        }
+        let binding_names: BTreeSet<_> = origin
+            .instance
+            .bindings
+            .iter()
+            .map(|binding| binding.name.as_str())
+            .collect();
+        let mut digests = BTreeSet::new();
+        let mut assignments = BTreeSet::new();
+        for (index, row) in rows.iter().enumerate() {
+            let payload = &row.artifact.payload;
+            let bindings: BTreeMap<_, _> = payload
+                .instance
+                .bindings
+                .iter()
+                .map(|binding| (binding.name.as_str(), &binding.value))
+                .collect();
+            if row.artifact.version != 1
+                || payload.model != origin.model
+                || payload.source_sha256 != origin.source_sha256
+                || payload.origin_scenario != scenario
+                || payload.instance.scope != origin.instance.scope
+                || !valid_digest(&row.artifact.sha256)
+                || !digests.insert(row.artifact.sha256.as_str())
+                || bindings.len() != payload.instance.bindings.len()
+                || !bindings.keys().copied().eq(binding_names.iter().copied())
+                || !assignments.insert(bindings)
+                || row.file.is_some() != first.file.is_some()
+                || row
+                    .file
+                    .as_ref()
+                    .is_some_and(|file| *file != format!("instance-{:03}.json", index + 1))
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+pub(crate) fn valid_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

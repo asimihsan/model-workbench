@@ -21,7 +21,8 @@ use crate::satisfiability::{StructuralFormula, StructureLimits, compile_selected
 
 mod cursor;
 
-use cursor::{POSITION_LIMIT, artifact_digest};
+use cursor::artifact_digest;
+use model_workbench_protocol::owned_enumeration::POSITION_LIMIT;
 pub use model_workbench_protocol::owned_enumeration::{
     Cursor as OwnedEnumerationCursor, Cutoff as OwnedEnumerationCutoff,
 };

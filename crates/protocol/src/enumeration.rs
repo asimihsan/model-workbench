@@ -1,13 +1,11 @@
 //! Versioned evidence for a page of ordinary labeled enumeration.
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use serde::{Deserialize, Serialize, de};
 
 use crate::{
     WorkUnits,
-    configuration::Configuration,
-    strict_json::{Strict, binding_shapes},
+    configuration::{Configuration, configuration_page_shapes, valid_configuration_page},
+    strict_json::Strict,
 };
 
 pub const INSTANCE_PAGE_LIMIT: usize = 128;
@@ -55,20 +53,7 @@ impl Report {
     /// Checking admission and cursor validity still requires the original model.
     pub fn decode(bytes: &[u8]) -> Result<Self, serde_json::Error> {
         let Strict(value) = serde_json::from_slice(bytes)?;
-        let configurations = value["configurations"].as_array().ok_or_else(invalid)?;
-        if configurations.len() > INSTANCE_PAGE_LIMIT
-            || configurations.iter().any(|entry| {
-                let artifact = &entry["artifact"];
-                let payload = &artifact["payload"];
-                let instance = &payload["instance"];
-                !entry.is_object()
-                    || !artifact.is_object()
-                    || !payload.is_object()
-                    || !instance.is_object()
-                    || !instance["scope"].is_object()
-                    || !binding_shapes(&instance["bindings"])
-            })
-        {
+        if !configuration_page_shapes(&value["configurations"], INSTANCE_PAGE_LIMIT) {
             return Err(invalid());
         }
         let report: Self = serde_json::from_value(value)?;
@@ -89,49 +74,11 @@ impl Report {
         {
             return Err(invalid());
         }
-        if let Some(first) = report.configurations.first() {
-            let origin = &first.artifact.payload;
-            if !digest(&origin.source_sha256) {
-                return Err(invalid());
-            }
-            let mut digests = BTreeSet::new();
-            let mut assignments = BTreeSet::new();
-            for (index, row) in report.configurations.iter().enumerate() {
-                let payload = &row.artifact.payload;
-                let bindings: BTreeMap<_, _> = payload
-                    .instance
-                    .bindings
-                    .iter()
-                    .map(|binding| (binding.name.as_str(), &binding.value))
-                    .collect();
-                if row.artifact.version != 1
-                    || payload.model != origin.model
-                    || payload.source_sha256 != origin.source_sha256
-                    || payload.origin_scenario != report.scenario
-                    || payload.instance.scope != origin.instance.scope
-                    || !digest(&row.artifact.sha256)
-                    || !digests.insert(row.artifact.sha256.as_str())
-                    || bindings.len() != payload.instance.bindings.len()
-                    || !assignments.insert(bindings)
-                    || row.file.is_some() != first.file.is_some()
-                    || row
-                        .file
-                        .as_ref()
-                        .is_some_and(|file| *file != format!("instance-{:03}.json", index + 1))
-                {
-                    return Err(invalid());
-                }
-            }
+        if !valid_configuration_page(&report.configurations, &report.scenario) {
+            return Err(invalid());
         }
         Ok(report)
     }
-}
-
-fn digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn invalid() -> serde_json::Error {

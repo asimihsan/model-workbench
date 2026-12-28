@@ -1,14 +1,9 @@
 //! Identity for bounded reconstruction of an owned enumeration prefix.
 
-use model_workbench_protocol::owned_enumeration::Cursor;
+use model_workbench_protocol::owned_enumeration::{Cursor, ORDER_VERSION};
 use sha2::{Digest, Sha256};
 
 use crate::{Diagnostic, DiagnosticKind, satisfiability::StructuralFormula};
-
-pub(super) const POSITION_LIMIT: usize = 4096;
-// Change this whenever lowering, source projection, or the decision order
-// changes the order of decoded configurations for the same formula.
-const ORDER_VERSION: u32 = 1;
 
 pub(super) fn new(formula: &StructuralFormula, position: usize, artifact: &[u8]) -> Cursor {
     Cursor {
@@ -23,16 +18,10 @@ pub(super) fn new(formula: &StructuralFormula, position: usize, artifact: &[u8])
 }
 
 pub(super) fn validate(cursor: &Cursor, formula: &StructuralFormula) -> Result<(), Diagnostic> {
-    if cursor.order_version != ORDER_VERSION
+    if !cursor.has_valid_structure()
         || cursor.source_sha256 != formula.source_sha256
         || cursor.scenario != formula.scenario
         || cursor.property != formula.property
-        || !(1..=POSITION_LIMIT).contains(&cursor.position)
-        || cursor.anchor_sha256.len() != 64
-        || !cursor
-            .anchor_sha256
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         || cursor.formula_sha256 != formula_digest(formula)
     {
         return Err(invalid(

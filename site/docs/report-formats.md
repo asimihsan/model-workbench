@@ -86,8 +86,10 @@ pass. Enumeration can return configurations with status `more` or
 `cutoff`. A page of configurations alone does not establish exhaustion.
 Rust consumers of exhaustive enumeration can use
 `model_workbench_protocol::enumeration::Report::decode` to check the page's
-counts and common provenance. Use the original model to check a saved
-configuration or resume the search.
+counts and common provenance. The owned reader checks for duplicate
+assignments, inconsistent publication filenames, and invalid cursor
+metadata. Use the original model to check a saved configuration or
+resume the search.
 
 For comparison reports, pass the saved JSON bytes to the corresponding
 reader in `model_workbench_protocol`. Export the schema for other languages
@@ -99,6 +101,7 @@ with `mise run schemas:generate -- OUTPUT.json FORMAT`.
 | Single contrast | `contrast::v1::Report::decode` | `contrast-v1` |
 | Batch contrast | `contrast::v1::BatchReport::decode` | `contrast-batch-v1` |
 | Exhaustive enumeration | `enumeration::Report::decode` | `enumeration-v1` |
+| SAT-order enumeration | `owned_enumeration::Report::decode` | `owned-enumeration-v1` |
 | Refinement report | `refinement::Report::decode` | `refinement-v1` |
 | Refinement mapping | `refinement::MappingDocument::decode` | `refinement-mapping-v1` |
 

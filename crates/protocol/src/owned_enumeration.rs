@@ -2,13 +2,20 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::WorkUnits;
 pub use crate::configuration::Configuration;
+use crate::{
+    WorkUnits,
+    configuration::{configuration_page_shapes, valid_configuration_page, valid_digest},
+    enumeration::INSTANCE_PAGE_LIMIT,
+};
 
 /// The two names come from a source capped at 256 KiB. Allow room for
 /// the names and the fixed-size metadata in the cursor object.
 pub const CURSOR_BYTE_LIMIT: usize = 512 * 1024;
 pub const REPORT_BYTE_LIMIT: usize = 32 * 1024 * 1024;
+pub const POSITION_LIMIT: usize = 4096;
+// Change the version when a solver or lowering change alters SAT discovery order.
+pub const ORDER_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,7 +43,22 @@ impl Cursor {
                 "SAT-order cursor must be a JSON object",
             ));
         }
-        serde_json::from_value(value)
+        let cursor: Self = serde_json::from_value(value)?;
+        if !cursor.has_valid_structure() {
+            return Err(serde::de::Error::custom(
+                "invalid SAT-order cursor metadata",
+            ));
+        }
+        Ok(cursor)
+    }
+
+    /// Check the wire version, reconstruction bound, and digest spellings.
+    pub fn has_valid_structure(&self) -> bool {
+        self.order_version == ORDER_VERSION
+            && (1..=POSITION_LIMIT).contains(&self.position)
+            && valid_digest(&self.source_sha256)
+            && valid_digest(&self.formula_sha256)
+            && valid_digest(&self.anchor_sha256)
     }
 }
 
@@ -104,7 +126,8 @@ pub struct Report {
 }
 
 impl Report {
-    /// Decode a bounded report and verify its resource accounting.
+    /// Decode a bounded report and verify its accounting, identities and page structure.
+    /// Replay against the original model still establishes the validity of the results.
     pub fn decode(bytes: &[u8]) -> Result<Self, serde_json::Error> {
         if bytes.len() > REPORT_BYTE_LIMIT {
             return Err(serde::de::Error::custom(
@@ -113,7 +136,10 @@ impl Report {
         }
         let crate::strict_json::Strict(value) = serde_json::from_slice(bytes)?;
         if !value.is_object()
+            || !value["schema"].is_string()
             || !value["work"].is_object()
+            || !value["completion"].is_object()
+            || !configuration_page_shapes(&value["configurations"], INSTANCE_PAGE_LIMIT)
             || !(value["next_cursor"].is_null() || value["next_cursor"].is_object())
         {
             return Err(serde::de::Error::custom(
@@ -138,9 +164,22 @@ impl Report {
             .checked_add(rows)
             .ok_or_else(|| serde::de::Error::custom("SAT enumeration position overflow"))?;
         let needs_cursor = match report.completion {
-            Completion::More if rows == report.limit && work.proof_verification.0 == 0 => true,
+            Completion::More
+                if position < POSITION_LIMIT
+                    && rows == report.limit
+                    && work.proof_verification.0 == 0 =>
+            {
+                true
+            }
             Completion::Exhausted if work.proof_verification.0 > 0 => false,
             Completion::NoInstance if position == 0 && work.proof_verification.0 > 0 => false,
+            Completion::Cutoff {
+                reason: Cutoff::Position,
+            } if position != POSITION_LIMIT => {
+                return Err(serde::de::Error::custom(
+                    "position cutoff does not match the SAT enumeration limit",
+                ));
+            }
             Completion::Cutoff { reason } => {
                 position != 0
                     && matches!(
@@ -154,28 +193,41 @@ impl Report {
                 ));
             }
         };
-        if report.limit == 0
+        if !(1..=INSTANCE_PAGE_LIMIT).contains(&report.limit)
             || rows > report.limit
+            || position > POSITION_LIMIT
             || report.next_cursor.is_some() != needs_cursor
+            || report
+                .cursor_file
+                .as_ref()
+                .is_some_and(|file| file != "cursor.json")
             || (report.cursor_file.is_some() && !needs_cursor)
+            || (needs_cursor
+                && report
+                    .configurations
+                    .first()
+                    .is_some_and(|row| row.file.is_some() != report.cursor_file.is_some()))
             || report.next_cursor.as_ref().is_some_and(|cursor| {
                 cursor.position != position
                     || cursor.source_sha256 != report.source_sha256
                     || cursor.scenario != report.scenario
                     || cursor.property != report.property
+                    || !cursor.has_valid_structure()
             })
         {
             return Err(serde::de::Error::custom(
                 "inconsistent SAT enumeration cursor",
             ));
         }
-        if report.configurations.iter().any(|configuration| {
-            let payload = &configuration.artifact.payload;
-            payload.source_sha256 != report.source_sha256
-                || payload.origin_scenario != report.scenario
-        }) {
+        if !valid_digest(&report.source_sha256)
+            || !valid_configuration_page(&report.configurations, &report.scenario)
+            || report
+                .configurations
+                .first()
+                .is_some_and(|row| row.artifact.payload.source_sha256 != report.source_sha256)
+        {
             return Err(serde::de::Error::custom(
-                "SAT enumeration configuration has different provenance",
+                "inconsistent SAT enumeration configurations",
             ));
         }
         Ok(report)
