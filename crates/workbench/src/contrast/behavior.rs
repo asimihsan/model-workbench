@@ -1,8 +1,13 @@
 use model_workbench_core as core;
-use serde::Serialize;
+pub use model_workbench_protocol::contrast::v1::{
+    BehaviorBlockedCall, BehaviorDifference, BehaviorTruthDifference, BehaviorValueDifference,
+};
+use model_workbench_protocol::contrast::v1::{
+    Disposition, PathStatus, TemporalDisposition, behavior_disposition,
+};
 
 use crate::{
-    Binding, ContrastOptions, Diagnostic, DiagnosticKind, Document, ReplayReport, Value, Witness,
+    Binding, ContrastOptions, Diagnostic, DiagnosticKind, Document, ReplayReport, Witness,
     bindings::decode,
     elaborate::{Elaboration, SelectedQuery, Selection},
     queries::no_instance,
@@ -51,38 +56,23 @@ pub struct BehaviorLoop {
 
 impl BehaviorAssessment {
     pub fn disposition(&self) -> Option<&'static str> {
-        match self.path {
-            BehaviorPath::Unfinished => return None,
-            BehaviorPath::InitialRejected => return Some("initial_rejected"),
-            BehaviorPath::Blocked(_) => {
-                return Some(if self.first_false.is_some() {
-                    "survives"
-                } else {
-                    "blocked"
-                });
-            }
-            BehaviorPath::Completed => {}
-        }
-        if let Some(temporal) = &self.temporal {
-            if !temporal.closed? {
-                return Some("loop_open");
-            }
-            let assessed = temporal.fairness.as_ref()?;
-            return Some(if !temporal.trigger_truth? {
-                "trigger_absent"
-            } else if temporal.first_response.is_some() {
-                "response_seen"
-            } else if assessed.rules.iter().any(|rule| rule.rejects) {
-                "excluded_by_fairness"
-            } else {
-                "survives"
-            });
-        }
-        Some(if self.first_false.is_some() {
-            "survives"
-        } else {
-            "no_violation_on_path"
-        })
+        self.typed_disposition().map(Disposition::as_str)
+    }
+
+    pub(crate) fn typed_disposition(&self) -> Option<Disposition> {
+        behavior_disposition(
+            self.path.status(),
+            self.first_false.is_some(),
+            self.temporal.as_ref().map(|temporal| TemporalDisposition {
+                closed: temporal.closed,
+                trigger_truth: temporal.trigger_truth,
+                response_seen: temporal.first_response.is_some(),
+                fairness_excludes: temporal
+                    .fairness
+                    .as_ref()
+                    .map(|assessment| assessment.rules.iter().any(|rule| rule.rejects)),
+            }),
+        )
     }
 }
 
@@ -95,35 +85,15 @@ pub enum BehaviorPath {
     Blocked(BehaviorBlockedCall),
 }
 
-#[derive(Debug, Serialize)]
-pub struct BehaviorBlockedCall {
-    pub call: usize,
-    pub source_state: usize,
-    pub action: String,
-    pub arguments: Vec<Binding>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct BehaviorDifference {
-    pub state: usize,
-    pub total_changed: usize,
-    pub omitted: usize,
-    pub changes: Vec<BehaviorValueDifference>,
-    pub omitted_names: Vec<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct BehaviorValueDifference {
-    pub name: String,
-    pub baseline: Value,
-    pub alternative: Value,
-}
-
-#[derive(Debug, Serialize)]
-pub struct BehaviorTruthDifference {
-    pub state: usize,
-    pub baseline: bool,
-    pub alternative: bool,
+impl BehaviorPath {
+    pub(crate) fn status(&self) -> PathStatus {
+        match self {
+            Self::Unfinished => PathStatus::Unfinished,
+            Self::Completed => PathStatus::Completed,
+            Self::InitialRejected => PathStatus::InitialRejected,
+            Self::Blocked(_) => PathStatus::Blocked,
+        }
+    }
 }
 
 pub(super) struct BehaviorPreflight<'a> {

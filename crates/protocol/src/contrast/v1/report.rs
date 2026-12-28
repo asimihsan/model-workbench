@@ -5,7 +5,10 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize, de};
 use serde_json::Value;
 
-use super::{Assumptions, InputChanges, Stage, StageName, StageStatus, assumptions, changes};
+use super::{
+    Assessment, Assumptions, InputChanges, Stage, StageName, StageStatus,
+    assessment as assessment_contract, assumptions, changes,
+};
 use crate::{
     Instance, Lasso, WorkUnits,
     check::v2::{DiagnosticReport, Engine},
@@ -162,7 +165,7 @@ pub struct Report<'a> {
     pub baseline: Option<Side<'a>>,
     pub alternative: Option<Side<'a>>,
     pub input_changes: Option<InputChanges<'a>>,
-    pub assessment: Option<Value>,
+    pub assessment: Option<Assessment<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagram: Option<DiagramPublication<'a>>,
 }
@@ -250,6 +253,14 @@ impl Report<'static> {
                         report.request.mode,
                         baseline.assumptions.as_ref(),
                         alternative.assumptions.as_ref(),
+                    )
+                    && assessment_contract::coherent(
+                        report.assessment.as_ref(),
+                        assessment,
+                        report.request.mode,
+                        baseline,
+                        alternative,
+                        &report.request.observables,
                     )
                     && (!complete
                         || (report.diagnostic.is_none()

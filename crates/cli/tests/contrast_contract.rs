@@ -93,6 +93,27 @@ fn native_contrast_reports_match_the_portable_reader_and_schema() {
                 .unwrap()
                 .push(json!(new_index));
             assert!(Report::decode(&serde_json::to_vec(&duplicate).unwrap()).is_err());
+            for (field, replacement) in [
+                ("status", json!("unstarted")),
+                ("disposition", json!("survives")),
+                ("disposition", json!("unknown")),
+            ] {
+                let mut unsound = raw.clone();
+                unsound["assessment"][field] = replacement;
+                assert!(Report::decode(&serde_json::to_vec(&unsound).unwrap()).is_err());
+            }
+            let mut unsound = raw.clone();
+            unsound["assessment"]["property"]["trigger_truth"] = json!(false);
+            assert!(Report::decode(&serde_json::to_vec(&unsound).unwrap()).is_err());
+            let mut unsound = raw.clone();
+            let rule = &mut unsound["assessment"]["fairness"]["rejected"][0];
+            let enabled = rule["enabled_at"].take();
+            rule["enabled_at"] = rule["disabled_at"].take();
+            rule["disabled_at"] = enabled;
+            assert!(Report::decode(&serde_json::to_vec(&unsound).unwrap()).is_err());
+            let mut unsound = raw.clone();
+            unsound["assessment"]["fairness"]["rejected"][0]["occurrence_count"] = json!(1);
+            assert!(Report::decode(&serde_json::to_vec(&unsound).unwrap()).is_err());
             for verdict in ["violation", "unknown"] {
                 let mut unsound = raw.clone();
                 unsound["alternative"]["result"]["verdict"] = serde_json::json!(verdict);

@@ -1,10 +1,12 @@
 //! Portable types for contrast stage outcomes.
 
 pub mod v1 {
+    mod assessment;
     mod assumptions;
     mod batch;
     mod changes;
     mod report;
+    pub use assessment::*;
     pub use assumptions::*;
     pub use batch::*;
     pub use changes::*;

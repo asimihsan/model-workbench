@@ -4,6 +4,8 @@ use serde_json::Value;
 
 #[path = "behavior_contrast/delivery_walkthrough.rs"]
 mod delivery_walkthrough;
+#[path = "behavior_contrast/observations.rs"]
+mod observations;
 
 const ROLLBACK: &str = include_str!("../../../examples/rollback/rollback.model");
 const MUSEUM: &str = include_str!("../../../examples/museum-directory/museum_directory.model");
@@ -21,7 +23,14 @@ fn contrast(
     fs::write(&model, source).unwrap();
     let output = execute(&model, property, baseline, alternative, extra);
     assert_eq!(output.status.code(), Some(exit), "{output:?}");
-    serde_json::from_slice(&output.stdout).unwrap()
+    decode(&output.stdout)
+}
+
+fn decode(bytes: &[u8]) -> Value {
+    let raw = serde_json::from_slice(bytes).unwrap();
+    let report = model_workbench_protocol::contrast::v1::Report::decode(bytes).unwrap();
+    assert_eq!(serde_json::to_value(report).unwrap(), raw);
+    raw
 }
 
 fn execute(
@@ -70,6 +79,10 @@ fn rollback_call_three_is_blocked_at_fifo_state_two() {
     assert_eq!(report["baseline"]["replay"]["status"], "verified");
     assert_eq!(report["input_changes"]["bindings"][0]["name"], "order");
     assert_eq!(report["assessment"]["disposition"], "blocked");
+    let mut false_disposition = report.clone();
+    false_disposition["assessment"]["disposition"] = serde_json::json!("no_violation_on_path");
+    let tampered = serde_json::to_vec(&false_disposition).unwrap();
+    assert!(model_workbench_protocol::contrast::v1::Report::decode(&tampered).is_err());
     let path = &report["assessment"]["path"];
     assert_eq!(path["completed_steps"], 2);
     assert!(path["first_different_state"].is_null());
@@ -286,83 +299,12 @@ fn museum_changes_tail_enabledness_without_changing_fairness_declarations() {
         &["--baseline-trace", trace_path, "--work-limit", &limit],
     );
     assert_eq!(output.status.code(), Some(3), "{output:?}");
-    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let report = decode(&output.stdout);
     assert_eq!(report["assessment"]["status"], "cutoff");
     assert!(report["assessment"]["disposition"].is_null());
     assert_eq!(report["assessment"]["property"]["trigger"], 2);
     assert_eq!(report["assessment"]["loop"]["start"], 3);
     assert!(report["assessment"]["loop"]["closed"].is_null());
-}
-
-#[test]
-fn observing_the_rollback_path_reports_only_the_aligned_prefix() {
-    let report = contrast(
-        ROLLBACK,
-        "ConvergedWhenQuiescent",
-        "reorderable",
-        "fifo",
-        &["--observe", "pending", "--observe", "running"],
-        0,
-    );
-    assert_eq!(
-        report["request"]["observables"],
-        serde_json::json!(["pending", "running"])
-    );
-    let observations = &report["assessment"]["observations"];
-    assert_eq!(observations["scheduled_states"], 5);
-    assert_eq!(observations["compared_states"], 3);
-    for name in ["pending", "running"] {
-        let row = observations["variables"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["name"] == name)
-            .unwrap();
-        assert_eq!(row["differing_states"], 0);
-        assert!(row["first_different_state"].is_null());
-        assert_eq!(row["last_state_differs"], false);
-    }
-}
-
-#[test]
-fn observation_requests_without_aligned_states_keep_only_the_requested_names() {
-    let run = |baseline, alternative, options: &[&str], status| {
-        contrast(
-            ROLLBACK,
-            "ConvergedWhenQuiescent",
-            baseline,
-            alternative,
-            options,
-            status,
-        )
-    };
-    let no_failure = run("fifo", "reorderable", &["--observe", "pending"], 0);
-    assert_eq!(
-        no_failure["assessment"]["disposition"],
-        "no_baseline_violation"
-    );
-    assert_eq!(
-        no_failure["request"]["observables"],
-        serde_json::json!(["pending"])
-    );
-    assert!(no_failure["assessment"].get("observations").is_none());
-
-    let zero_budget = run(
-        "reorderable",
-        "fifo",
-        &["--observe", "pending", "--work-limit", "0"],
-        3,
-    );
-    assert_eq!(zero_budget["assessment"]["status"], "unstarted");
-    assert_eq!(
-        zero_budget["request"]["observables"],
-        serde_json::json!(["pending"])
-    );
-    assert!(zero_budget["assessment"].get("observations").is_none());
-
-    let default = run("reorderable", "fifo", &[], 0);
-    assert!(default["request"].get("observables").is_none());
-    assert!(default["assessment"].get("observations").is_none());
 }
 
 #[test]

@@ -56,6 +56,12 @@ fn the_delivery_walkthrough_replays_the_original_and_different_failure() {
         );
         let assessment = &report["assessment"];
         assert_eq!(assessment["disposition"], "excluded_by_fairness");
+        let mut false_disposition = report.clone();
+        false_disposition["assessment"]["disposition"] = serde_json::json!("survives");
+        assert!(Report::decode(&serde_json::to_vec(&false_disposition).unwrap()).is_err());
+        let mut truncated = report.clone();
+        truncated["assessment"]["path"]["completed_steps"] = serde_json::json!(0);
+        assert!(Report::decode(&serde_json::to_vec(&truncated).unwrap()).is_err());
         assert_eq!(assessment["loop"]["closed"], true);
         assert_eq!(assessment["fairness"]["rejected"][0]["action"], "deliver");
         assert_eq!(assessment["fairness"]["rejected"][0]["occurrence_count"], 0);

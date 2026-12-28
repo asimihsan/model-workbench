@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use super::{Request, publication::Publication, stage_name};
 use crate::{check::versioned, output_error, result_json};
-use model_workbench::wire::{contrast_assessment, contrast_assumptions};
+use model_workbench::wire::{contrast_assumptions, contrast_evidence};
 
 pub(super) fn document(
     request: &Request,
@@ -92,7 +92,7 @@ pub(super) fn document(
             )
         }),
         input_changes: report.and_then(input_changes),
-        assessment: report.map(contrast_assessment),
+        assessment: report.map(contrast_evidence),
         diagram,
     };
     serde_json::to_value(document).expect("serialize the contrast wire report")

@@ -12,7 +12,7 @@ mod recording_response;
 mod session;
 mod verified_check;
 pub use contrast::{
-    assumptions, behavior_status, contrast_assessment, contrast_assumptions,
+    assumptions, behavior_status, contrast_assessment, contrast_assumptions, contrast_evidence,
     incomplete_contrast_stage,
 };
 pub use session::Session;

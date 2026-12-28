@@ -1,12 +1,12 @@
 //! Bounded observations over aligned positions of the selected witness.
 
 use model_workbench_core as core;
+pub use model_workbench_protocol::contrast::v1::BehaviorObservable;
 use serde::Serialize;
 
 use crate::{Diagnostic, DiagnosticKind, elaborate::Selection};
 
 use super::{
-    BehaviorValueDifference,
     differences::{CHANGE_BYTE_LIMIT, sample_difference},
     stage_error,
 };
@@ -24,17 +24,6 @@ pub struct BehaviorObservations {
     indices: Vec<usize>,
     #[serde(skip)]
     sample_bytes: usize,
-}
-
-#[derive(Debug, Serialize)]
-pub struct BehaviorObservable {
-    pub name: String,
-    pub differing_states: usize,
-    pub first_different_state: Option<usize>,
-    /// Null if the initial state could not be compared.
-    pub last_state_differs: Option<bool>,
-    /// A bounded sample of the first difference, when its values fit.
-    pub first_difference: Option<BehaviorValueDifference>,
 }
 
 impl BehaviorObservations {
