@@ -27,6 +27,27 @@ batch requires a v2 report.
 | Single owned check with `--proof-out` and v2 output | Proof checking within `--work-limit` |
 | Legacy single owned check with `--proof-out` | Text or `--json-v1`, with optional `--proof-work-limit` |
 
+## Read a report from Rust
+
+The protocol crate reads a complete v2 report and checks that the request
+and results agree. Generate a report for the guarded rack failover policy,
+then read it from an example that depends only on the protocol crate.
+Build the native CLI before running these commands.
+
+```sh
+cargo build --locked --release -p model-workbench-cli
+"${CARGO_TARGET_DIR:-target}/release/model-workbench" check examples/rack-failover/rack_failover.model \
+  --scenario guarded --property Available --json-v2 > report.json
+cargo run -p model-workbench-protocol --example read_check_report -- single report.json
+```
+
+The reader prints `guarded / Available: Holds`. Pass `batch` for a file
+created with `check --all --json-v2`. The reader prints each result or
+diagnostic and then the number of completed checks. A pinned check adds
+`[pinned configuration]` to its result. The reader exits successfully
+when the report decodes, including when the report records a violation
+or an unresolved `Cutoff`.
+
 ## Generate the field reference
 
 Use the source revision of the CLI your script calls. From the repository

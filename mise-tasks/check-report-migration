@@ -158,6 +158,21 @@ MODEL_WORKBENCH_REPORT_EVIDENCE="$output" cargo test --locked --offline \
   -- --ignored --exact
 test -s "$output/schema-validation.txt"
 
+cargo run --quiet --locked --offline -p model-workbench-protocol \
+  --example read_check_report -- single "$output/owned.json" \
+  > "$output/rust-check-reader.txt"
+cargo run --quiet --locked --offline -p model-workbench-protocol \
+  --example read_check_report -- batch "$output/batch-json-v2.json" \
+  > "$output/rust-batch-reader.txt"
+cargo run --quiet --locked --offline -p model-workbench-protocol \
+  --example read_check_report -- single "$output/pinned-typed.json" \
+  > "$output/rust-pinned-reader.txt"
+grep -Fx -- 'S / Valid: Holds' "$output/rust-check-reader.txt"
+grep -Fx -- 'Strong / NoStarvation: Holds [pinned configuration]' "$output/rust-pinned-reader.txt"
+grep -Fx -- 'Weak / NoStarvation: Violation' "$output/rust-batch-reader.txt"
+grep -Fx -- 'Completed 5 checks.' "$output/rust-batch-reader.txt"
+
+
 if [[ $# -eq 2 ]]; then
   {
     printf 'revision %s\n' "$revision"
@@ -165,7 +180,7 @@ if [[ $# -eq 2 ]]; then
   } > "$output/build-identity.txt"
   (
     cd "$output"
-    sha256sum -- build-identity.txt schema-validation.txt legacy.json typed.json owned.json cutoff.json \
+    sha256sum -- build-identity.txt schema-validation.txt rust-{check,pinned,batch}-reader.txt legacy.json typed.json owned.json cutoff.json \
       legacy-summary.json typed-summary.json owned-summary.json cutoff-summary.json \
       fair-lock-instance.json pinned-legacy.json pinned-typed.json \
       pinned-legacy-summary.json pinned-typed-summary.json \
