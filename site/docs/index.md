@@ -27,6 +27,7 @@ recording-tutorial
 how-to
 structural-evidence
 recording-how-to
+check-report-migration
 ```
 
 ```{toctree}

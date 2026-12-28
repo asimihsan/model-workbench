@@ -68,6 +68,7 @@ to each query. If one query encounters an error, subsequent queries can
 still run. Each result includes its own solver selection and evidence.
 Use the existing `--json` interface for pinned checks and saved traces.
 A plain check and a v2 check without `--solver` both use exhaustive search.
+See the [report migration guide](check-report-migration.md) for reader examples.
 
 ## Check that both rules matter
 

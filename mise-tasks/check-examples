@@ -10,3 +10,4 @@ mise run check:rollback-coverage -- "${CARGO_TARGET_DIR:-target}/debug/model-wor
 cargo test --locked --offline -p model-workbench --example mutation_matrix
 cargo test --locked --offline -p model-workbench --example policy_sweep
 mise run check:order-delivery-review -- "${CARGO_TARGET_DIR:-target}/debug/model-workbench"
+mise run check:report-migration -- "${CARGO_TARGET_DIR:-target}/debug/model-workbench"

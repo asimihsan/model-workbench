@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+#MISE description="Exercise the check report migration reader against the native CLI"
+#MISE alias=["check:report-migration"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+cli=${1:?"Usage: mise run check:report-migration -- WORKBENCH_CLI"}
+reader=examples/structural-proof/read_check.py
+output=$(mktemp -d)
+trap 'rm -rf -- "$output"' EXIT
+
+python -B -m unittest discover -s examples/structural-proof -p test_read_check.py
+fair_lock=examples/fair-lock/fair_lock.model
+"$cli" check "$fair_lock" --scenario Strong --property NoStarvation \
+  --solver exhaustive --json > "$output/legacy.json"
+"$cli" check "$fair_lock" --scenario Strong --property NoStarvation \
+  --solver exhaustive --json-v2 > "$output/typed.json"
+python -B "$reader" "$output/legacy.json" > "$output/legacy-summary.json"
+python -B "$reader" "$output/typed.json" > "$output/typed-summary.json"
+cmp "$output/legacy-summary.json" "$output/typed-summary.json"
+
+for version in json json-v2; do
+  status=0
+  "$cli" check "$fair_lock" --all --solver exhaustive "--$version" \
+    > "$output/batch-$version.json" || status=$?
+  test "$status" -eq 1
+done
+
+model=examples/structural-proof/publishing.model
+"$cli" check "$model" --scenario S --property Valid --solver auto --json-v2 > "$output/owned.json"
+status=0
+"$cli" check "$model" --scenario S --property Valid --solver auto --json-v2 \
+  --work-limit 0 > "$output/cutoff.json" || status=$?
+test "$status" -eq 3
+python -B "$reader" "$output/owned.json" > "$output/owned-summary.json"
+python -B "$reader" "$output/cutoff.json" > "$output/cutoff-summary.json"
+python -B - "$output" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+for version, suffix in (("json", "v1"), ("json-v2", "v2")):
+    report = json.loads((path / f"batch-{version}.json").read_text())
+    if report["schema"] != f"model-workbench/check-all/{suffix}":
+        raise SystemExit("batch schema changed")
+    if report["request"]["work_limit_scope"] != "per_query":
+        raise SystemExit("batch work limit scope changed")
+    rows = [
+        (row["query"]["scenario"], row["query"]["property"], row["status"], row["result"]["verdict"])
+        for row in report["rows"]
+    ]
+    if rows != [
+        ("Weak", "BothWaiting", "checked", "found"),
+        ("Weak", "MutualExclusion", "checked", "holds"),
+        ("Strong", "MutualExclusion", "checked", "holds"),
+        ("Weak", "NoStarvation", "checked", "violation"),
+        ("Strong", "NoStarvation", "checked", "holds"),
+    ]:
+        raise SystemExit("batch rows changed during migration")
+
+holding = json.loads((path / "owned-summary.json").read_text())
+if (holding["verdict"], holding["solver"], holding["evidence"]) != (
+    "holds", "owned", "checked_contradiction",
+):
+    raise SystemExit("expected a checked SAT contradiction")
+cutoff = json.loads((path / "cutoff-summary.json").read_text())
+if (cutoff["verdict"], cutoff["solver"], cutoff["evidence"], cutoff["work"]) != (
+    "cutoff", "owned", "incomplete", "0",
+):
+    raise SystemExit("expected an inconclusive zero-budget SAT check")
+PY

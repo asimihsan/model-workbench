@@ -1,0 +1,109 @@
+# Migrate scripts to versioned check reports
+
+Use this guide to read solver selection and checked evidence in a script
+that already consumes `model-workbench check --json`.
+
+## Keep the current report during migration
+
+Use `--solver exhaustive --json` to request the legacy exhaustive
+format explicitly. It uses `model-workbench/check/v1` for a single check
+and `model-workbench/check-all/v1` for a batch. An explicit owned check
+with `--solver owned --json` has its own legacy
+`model-workbench/owned-structural-check/v1` format, with an `outcome`
+field instead of `result.verdict`.
+
+## Try v2 with the same algorithm
+
+From the repository root, build the [native CLI](getting-started.md).
+Run one model check in both report versions.
+
+```sh
+cli="${CARGO_TARGET_DIR:-target}/release/model-workbench"
+model=examples/fair-lock/fair_lock.model
+reader=examples/structural-proof/read_check.py
+evidence=$(mktemp -d)
+"$cli" check "$model" --scenario Strong --property NoStarvation \
+  --solver exhaustive --json > "$evidence/v1.json"
+"$cli" check "$model" --scenario Strong --property NoStarvation \
+  --solver exhaustive --json-v2 > "$evidence/v2.json"
+python3 "$reader" "$evidence/v1.json"
+python3 "$reader" "$evidence/v2.json"
+```
+
+Both summaries report the same verdict and work. The reader accepts
+the two ordinary single-check schemas. It reports whether it understood
+the output, so keep the Workbench command's exit status when deciding
+whether a check passed. A declared expected violation can pass.
+
+| Field | Legacy exhaustive | Version 2 |
+| --- | --- | --- |
+| Schema | `model-workbench/check/v1` | `model-workbench/check/v2` |
+| Error | Top-level `diagnostic` | `status: "error"` with `diagnostic` |
+| Verdict | `result.verdict`, such as `instance-found` | `result.verdict`, such as `instance_found`, under `status: "checked"` |
+| Selected engine | Exhaustive by choice of legacy format | `result.solver.selected` |
+| Exhaustive statistics | `result.stats` | `result.evidence.stats` when evidence kind is `exhaustive` |
+| Work limit | `request.options.work_limit` | `request.work_limit` |
+
+Check the schema identifier before reading fields. Reject unknown
+schema versions, statuses and verdicts in automated decisions. Counts and
+work units use decimal strings, including values beyond the range JavaScript
+numbers can represent exactly. A missing statistic is unavailable. A
+reported `"0"` is a measured zero.
+
+## Enable automatic structural solving
+
+```sh
+model=examples/structural-proof/publishing.model
+"$cli" check "$model" --scenario S --property Valid \
+  --solver auto --json-v2 > "$evidence/auto.json"
+python3 "$reader" "$evidence/auto.json"
+```
+
+For supported large structural queries, auto can choose the owned solver.
+Read `result.solver.reason` to see the planning decision. You can use
+`--solver owned --json-v2` to require the owned solver in a build that
+includes it. If you need the previous enumeration order, request
+`--solver exhaustive`.
+
+When the evidence kind is `structural_sat`, read `result.evidence.basis`
+and the phase usage in `result.evidence.work`. A typed target witness was
+evaluated against the source model. A checked target contradiction
+supports absence of a violation or match, with admissibility evidence as
+required by the check. A checked facts contradiction establishes that the
+facts admit no configuration. It produces `no_admissible_configuration`.
+A cutoff or unsupported result leaves the question unresolved.
+
+An exhaustive v1 check with no admissible configuration returns a
+`no_instance` diagnostic. In v2, read the checked
+`no_admissible_configuration` verdict with evidence kind
+`exhaustive_no_instance` and no statistics. The CLI returns exit
+status 2 in both cases. Use the legacy `--json` interface when supplying
+`--instance` or exporting a trace, instance file, or diagram.
+
+In the publishing example, the owned solver proves that publishing
+requires staging. To save its checked target contradiction, add
+`--proof-out PATH` to the single check. Inspect the separate proof
+publication status before depending on that file. Use
+[structural evidence](structural-evidence.md) to check a saved proof.
+
+## Read batches and compare results
+
+For batch results, replace `--scenario` and `--property` with `--all`
+and select `--json-v2`. Save proofs through individual checks. The batch
+returns `model-workbench/check-all/v2`. Walk the
+`rows` array in source order. Read each row's `status` and its `result`
+or `diagnostic`, as in a single report. The work limit applies per query,
+and each row can select its own engine. Examine each row's evidence and
+use `totals` for the batch summary.
+
+Different solvers can find different valid witnesses. Compare verdicts
+and verify each witness against the original model. Compare performance
+using elapsed time and resource limits for each algorithm. The number of
+exhaustive work units and the number of SAT work units measure different
+operations. In v2, the verified SAT budget records a work-accounting
+version and separates target, facts, typed verification, and proof
+verification.
+
+Generate machine-readable Draft 2020-12 schemas with
+`mise run schemas:generate -- OUTPUT.json check-v2` or the
+`check-all-v2` selector.
