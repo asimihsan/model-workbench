@@ -555,10 +555,10 @@ impl CheckedTemplate {
                 Ok(ControlFlow::Continue(())) if instances.admissible == 0 => {
                     TemporalVerdict::NoInstance
                 }
-                Ok(ControlFlow::Continue(())) if instances.initialized == 0 => {
+                Ok(ControlFlow::Continue(())) if instances.initialized < instances.admissible => {
                     TemporalVerdict::NoInitialState
                 }
-                Ok(ControlFlow::Continue(())) if fair_instances == 0 => {
+                Ok(ControlFlow::Continue(())) if fair_instances < instances.initialized => {
                     TemporalVerdict::NoFairBehavior
                 }
                 Ok(ControlFlow::Continue(())) => TemporalVerdict::Holds,

@@ -1,0 +1,33 @@
+// "Does it hold whether or not the notifier greets a device that starts?"
+//
+// `greets` belongs to the world. Nobody chose it, so both answers matter. Left unbound, it takes
+// both values in an invariant or temporal check.
+model FreeWorld {
+  const asksOnStart: Bool
+  const greets: Bool
+  var started: Bool
+  var upToDate: Bool
+  init { started == false and upToDate == false }
+  action starts() when not started {
+    started := true
+    upToDate := upToDate or (asksOnStart and greets)
+  }
+  action asks() when started and not upToDate and (asksOnStart or greets) { upToDate := true }
+  invariant NotBeforeStart = upToDate implies started
+  temporal Arrives = always(started implies eventually(upToDate))
+  scenario WithRule {
+    bind asksOnStart = true
+    assume weak_fair(asks())
+  }
+  scenario WithoutRule {
+    bind asksOnStart = false
+    assume weak_fair(asks())
+  }
+  scenario WithoutRuleGreeted extends WithoutRule { bind greets = true }
+  scenario WithoutRuleNotGreeted extends WithoutRule { bind greets = false }
+  check NotBeforeStart in WithoutRule expect holds
+  check Arrives in WithoutRuleGreeted expect holds
+  check Arrives in WithoutRuleNotGreeted expect violation
+  check Arrives in WithRule expect holds
+  check Arrives in WithoutRule expect violation
+}

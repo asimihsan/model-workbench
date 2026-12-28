@@ -1778,9 +1778,9 @@ fn compare_scenarios_separates_unbound_values_and_unavailable_baseline() {
             "--scenario",
             "Fixed",
         ],
-        2,
+        0,
         &[
-            "temporal check with unbound constants requires a pinned instance",
+            "scenario=\"Open\" verdict=holds",
             "binding enabled=<unbound>",
             "scenario=\"Fixed\" verdict=holds",
             "binding policy before=<unbound> after=unbound",

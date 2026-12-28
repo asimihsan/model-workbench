@@ -66,7 +66,7 @@ fn response_predicates_short_circuit_and_temporal_checks_can_use_a_pin() {
     .unwrap();
     assert_eq!(
         check(&document, "S", "Live", None).unwrap_err().kind,
-        DiagnosticKind::Unsupported
+        DiagnosticKind::Evaluation
     );
     let mut instance = check(&document, "S", "Pick", None)
         .unwrap()

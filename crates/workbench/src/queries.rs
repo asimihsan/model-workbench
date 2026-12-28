@@ -466,15 +466,6 @@ fn run_selected(
     if options.symmetry.is_some() {
         report.coverage = crate::Coverage::Representatives;
     }
-    if matches!(&selected.plan, SelectedQuery::Temporal { .. })
-        && pinned.is_none()
-        && selected.constants.iter().any(|(_, value)| value.is_none())
-    {
-        return Err(Diagnostic::new(
-            DiagnosticKind::Unsupported,
-            "temporal check with unbound constants requires a pinned instance",
-        ));
-    }
     let pinned = if let Some(instance) = pinned {
         if instance.scope != selected.atoms {
             return Err(Diagnostic::new(
@@ -626,7 +617,11 @@ fn run_selected(
                 core::TemporalVerdict::NoInitialState => {
                     return Err(Diagnostic::new(
                         DiagnosticKind::NoInitialState,
-                        "no initial state",
+                        format!(
+                            "no initial state in {} of {} admissible configurations",
+                            checked.instances.admissible - checked.instances.initialized,
+                            checked.instances.admissible,
+                        ),
                     ));
                 }
                 core::TemporalVerdict::NoFairBehavior => {

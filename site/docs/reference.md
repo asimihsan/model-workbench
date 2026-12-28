@@ -230,7 +230,7 @@ A cutoff is unresolved and exits 3. Without a clause, exit statuses are as befor
 
 The Rollback and Durable Inbox examples keep their unannotated queries, so an observed violation still exits 1. Print Shop declares expected outcomes for its teaching checks. Adding an expectation in your own model changes how the CLI judges the verdict.
 
-`check MODEL --all` runs every declared query in source order and prints one line per query, with its verdict, work and states, and a summary: `queries=7 ok=7 failed=0 cutoff=0 errors=0 with_expect=7`. A query passes as a single `check` of it would. A query that cannot be checked prints `error` and its diagnostic on stderr; this includes a temporal query whose scenario leaves a constant unbound, since `--all` pins no configuration.
+`check MODEL --all` runs every declared query in source order and prints one line per query, with its verdict, work and states, and a summary: `queries=7 ok=7 failed=0 cutoff=0 errors=0 with_expect=7`. A query passes as a single `check` of it would. A query that cannot be checked prints `error` and its diagnostic on stderr. A temporal check visits all admissible configurations within its work allowance. One counterexample refutes the query. A holding result requires an initialized fair graph for every admissible configuration. If exploration completes without a violation and an admissible configuration has no initial state, the check reports an error.
 
 The run exits 2 if any query could not be checked or its witness could not be saved, otherwise 1 if any failed, otherwise 3 if any was cut off, otherwise 0.
 
