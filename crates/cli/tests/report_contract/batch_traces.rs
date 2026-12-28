@@ -1,0 +1,275 @@
+use std::{fs, path::Path, process::Command};
+
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+const MODEL: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../examples/fair-lock/fair_lock.model"
+);
+
+fn cli() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+}
+
+fn batch(format: &str, directory: &Path, extra: &[&str], code: i32) -> Value {
+    let result = cli()
+        .args(["check", MODEL, "--all", format, "--trace-dir"])
+        .arg(directory)
+        .args(extra)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(code), "{result:?}");
+    serde_json::from_slice(&result.stdout).unwrap()
+}
+
+#[test]
+fn batch_traces_keep_the_legacy_filenames_and_replay_format() {
+    let temp = tempfile::tempdir().unwrap();
+    let current = temp.path().join("current");
+    let legacy = temp.path().join("legacy");
+    let report = batch("--json", &current, &[], 1);
+    batch("--json-v1", &legacy, &[], 1);
+    assert_eq!(report["request"]["save_traces"], true);
+    let rows = report["rows"].as_array().unwrap();
+    let saved: Vec<_> = rows
+        .iter()
+        .filter(|row| row["trace"]["status"] == "saved")
+        .collect();
+    assert_eq!(saved.len(), 2);
+    for row in saved {
+        let query = &row["query"];
+        let name = format!(
+            "{}-{}.trace.json",
+            query["scenario"].as_str().unwrap(),
+            query["property"].as_str().unwrap()
+        );
+        let path = current.join(&name);
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(bytes, fs::read(legacy.join(&name)).unwrap());
+        assert_eq!(
+            row["trace"]["sha256"],
+            Sha256::digest(&bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        );
+        assert!(
+            cli()
+                .args(["replay", MODEL])
+                .arg(path)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+
+    let before = fs::read(current.join("Weak-NoStarvation.trace.json")).unwrap();
+    fs::write(current.join("Weak-NoStarvation.trace.json"), "old trace").unwrap();
+    let rerun = batch("--json-v2", &current, &[], 1);
+    assert_eq!(rerun, report);
+    assert_eq!(
+        fs::read(current.join("Weak-NoStarvation.trace.json")).unwrap(),
+        before
+    );
+    let empty = temp.path().join("zero");
+    let cutoff = batch("--json", &empty, &["--work-limit", "0"], 3);
+    assert!(
+        cutoff["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["trace"]["status"] == "unavailable")
+    );
+    assert_eq!(fs::read_dir(empty).unwrap().count(), 0);
+}
+
+#[test]
+fn batch_retains_completed_checks_after_an_individual_trace_cannot_be_written() {
+    let temp = tempfile::tempdir().unwrap();
+    let target = temp.path().join("out");
+    let saved = batch("--json", &target, &[], 1);
+    let obstructed = target.join("Weak-NoStarvation.trace.json");
+    fs::remove_file(&obstructed).unwrap();
+    fs::create_dir(&obstructed).unwrap();
+    let collision = batch("--json", &target, &[], 2);
+
+    assert_eq!(saved["totals"], collision["totals"]);
+    let rows = collision["rows"].as_array().unwrap();
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row["trace"]["status"] == "failed")
+            .count(),
+        1
+    );
+    for (left, right) in saved["rows"].as_array().unwrap().iter().zip(rows) {
+        assert_eq!(left["result"], right["result"]);
+    }
+
+    let before = temp.path().join("before.json");
+    let after = temp.path().join("after.json");
+    fs::write(&before, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let compare = |report: &Value| {
+        fs::write(&after, serde_json::to_vec(report).unwrap()).unwrap();
+        cli()
+            .arg("compare-runs")
+            .args([&before, &after])
+            .output()
+            .unwrap()
+    };
+    let result = compare(&collision);
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stdout).contains("after_diagnostic="));
+
+    let mut hidden = collision.clone();
+    let failed = hidden["rows"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["trace"]["status"] == "failed")
+        .unwrap();
+    failed["trace"] = serde_json::json!({"status": "unavailable"});
+    let result = compare(&hidden);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("trace publication disagrees"));
+
+    let mut missing = collision;
+    missing["rows"][0].as_object_mut().unwrap().remove("trace");
+    let result = compare(&missing);
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("trace receipt disagrees"));
+
+    let invalid_directory = temp.path().join("file");
+    fs::write(&invalid_directory, "cannot create a directory here").unwrap();
+    let stopped = batch("--json", &invalid_directory, &[], 2);
+    assert!(stopped["diagnostic"].is_object());
+    assert_eq!(stopped["totals"]["queries"], Value::Null);
+    assert_eq!(stopped["rows"], serde_json::json!([]));
+}
+
+fn run_batch_v2(path: &std::path::Path, flags: &[&str], exit: i32) -> Value {
+    let output = cli()
+        .arg("check")
+        .arg(path)
+        .args(["--all", "--json-v2"])
+        .args(flags)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(exit), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["schema"], "model-workbench/check-all/v2");
+    report
+}
+
+#[test]
+fn v2_batch_preserves_source_order_and_per_query_engines_and_limits() {
+    use std::fmt::Write as _;
+
+    let mut constants = "const flag: Bool\n".to_owned();
+    let mut bindings = "bind flag = true\n".to_owned();
+    for index in 0..12 {
+        writeln!(constants, "const option{index}: Bool").unwrap();
+        writeln!(bindings, "bind option{index} = false").unwrap();
+    }
+    let source = format!(
+        "model Mixed {{
+        {constants}
+        fact Legal = flag
+        var done: Bool
+        init {{ done == false }}
+        action finish() when not done {{ done := true }}
+        predicate Allowed = flag
+        predicate Impossible = false
+        invariant Safe = done or not done
+        temporal EventuallyDone = always((not done) implies eventually(done))
+        scenario Free {{}}
+        scenario Fixed {{ {bindings} assume weak_fair(finish()) }}
+        find instance Allowed in Free expect found
+        check Safe in Fixed expect holds
+        check EventuallyDone in Fixed expect holds
+        find instance Impossible in Free expect not_found
+    }}"
+    );
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("mixed.model");
+    fs::write(&path, &source).unwrap();
+    let traces = directory.path().join("traces");
+    let checked = run_batch_v2(
+        &path,
+        &[
+            "--solver",
+            "auto",
+            "--work-limit",
+            "10000000",
+            "--trace-dir",
+            traces.to_str().unwrap(),
+        ],
+        0,
+    );
+    assert_eq!(fs::read_dir(traces).unwrap().count(), 0);
+    assert_eq!(checked["request"]["work_limit_scope"], "per_query");
+    assert_eq!(checked["request"]["work_limit"], "10000000");
+    assert_eq!(checked["totals"]["queries"], "4");
+    assert_eq!(checked["totals"]["completed"], "4");
+    assert_eq!(checked["totals"]["passed"], "4");
+    assert!(checked["diagnostic"].is_null());
+    let rows = checked["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    let structural_engine = if cfg!(feature = "owned-structural-solver") {
+        "owned"
+    } else {
+        "exhaustive"
+    };
+    for (row, (property, engine, verdict)) in rows.iter().zip([
+        ("Allowed", structural_engine, "instance_found"),
+        ("Safe", "exhaustive", "holds"),
+        ("EventuallyDone", "exhaustive", "holds"),
+        ("Impossible", structural_engine, "instance_not_found"),
+    ]) {
+        assert_eq!(row["query"]["property"], property);
+        assert_eq!(row["status"], "checked");
+        assert_eq!(row["trace"]["status"], "unavailable");
+        assert_eq!(row["result"]["solver"]["selected"], engine);
+        assert_eq!(row["result"]["verdict"], verdict);
+        assert_eq!(row["result"]["work_limit"], "10000000");
+    }
+    let cutoff = run_batch_v2(&path, &["--solver", "auto", "--work-limit", "0"], 3);
+    assert_eq!(cutoff["totals"]["cutoffs"], "4");
+    assert_eq!(cutoff["totals"]["completed"], "0");
+    for row in cutoff["rows"].as_array().unwrap() {
+        assert_eq!(row["result"]["verdict"], "cutoff");
+    }
+
+    let strict = run_batch_v2(&path, &["--solver", "owned"], 2);
+    let strict_rows = strict["rows"].as_array().unwrap();
+    assert_eq!(strict_rows.len(), 4);
+    if cfg!(feature = "owned-structural-solver") {
+        let rows = strict_rows;
+        assert_eq!(rows[0]["result"]["verdict"], "instance_found");
+        assert_eq!(rows[1]["diagnostic"]["kind"], "unsupported");
+        assert_eq!(rows[2]["diagnostic"]["kind"], "unsupported");
+        assert_eq!(
+            rows[3]["result"]["evidence"]["basis"]["kind"],
+            "checked_contradiction"
+        );
+        assert_eq!(strict["totals"]["diagnostics"], "2");
+        assert_eq!(strict["totals"]["completed"], "2");
+    } else {
+        for row in strict_rows {
+            assert_eq!(row["diagnostic"]["kind"], "unsupported");
+            assert!(row.get("result").is_none());
+        }
+        assert_eq!(strict["totals"]["diagnostics"], "4");
+        assert_eq!(strict["totals"]["completed"], "0");
+    }
+
+    fs::write(&path, source.replace("expect not_found", "expect found")).unwrap();
+    let violation = run_batch_v2(&path, &[], 1);
+    assert_eq!(violation["totals"]["failed"], "1");
+    assert_eq!(
+        violation["rows"][3]["result"]["verdict"],
+        "instance_not_found"
+    );
+    assert_eq!(violation["rows"][3]["result"]["judgement"], "unmet");
+}

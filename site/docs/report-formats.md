@@ -34,6 +34,10 @@ read the `configuration` receipt for the saved instance file. With
 `--instance PATH`, read `request.pinned.instance` for the supplied
 configuration. If it could not be decoded, this field is null.
 
+A v2 batch with `--trace-dir DIRECTORY` includes a `trace` receipt on
+each query row. The report keeps write failures separate from the check
+verdicts and counts.
+
 [Check migration and exit details](check-report-migration.md).
 
 ## Investigation reports

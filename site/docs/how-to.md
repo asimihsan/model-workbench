@@ -399,7 +399,7 @@ Use `--json` for the latest report schema in a single check or batch.
 The command writes one versioned record to standard output after it
 accepts the arguments. Use `--json-v2` to pin the current schema.
 Single checks support `--trace PATH`, `--instance-out PATH`, and
-`--instance PATH`. Use `--json-v1` for batch traces. See the [migration guide](check-report-migration.md)
+`--instance PATH`. Use `--trace-dir DIRECTORY` with `--all`. See the [migration guide](check-report-migration.md)
 for evidence receipts and exit codes.
 
 ```sh

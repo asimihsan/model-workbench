@@ -8,8 +8,9 @@ use model_workbench::{
 };
 use serde::Serialize;
 
-use super::{Check, DiagnosticReport, Engine, RequestedOptions, check_status};
+use super::{Check, DiagnosticReport, Engine, RequestedOptions, artifact, check_status};
 use crate::{
+    args,
     exit::{Status, Tally},
     output_error, result_json,
 };
@@ -18,6 +19,7 @@ pub(crate) struct Request {
     pub(crate) model: PathBuf,
     pub(crate) solver: Option<SolverMode>,
     pub(crate) options: CheckOptions,
+    pub(crate) trace_dir: Option<PathBuf>,
 }
 
 #[derive(Serialize)]
@@ -38,6 +40,8 @@ enum WorkLimitScope {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 struct BatchRequest<'a> {
     work_limit_scope: WorkLimitScope,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    save_traces: bool,
     #[serde(flatten)]
     options: RequestedOptions<'a>,
 }
@@ -55,11 +59,16 @@ struct Header<'a> {
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-#[cfg_attr(test, schemars(extend("not" = serde_json::json!({"required": ["result", "diagnostic"]}))))]
+#[cfg_attr(test, schemars(extend(
+    "not" = serde_json::json!({"required": ["result", "diagnostic"]}),
+    "allOf" = [artifact::trace_requires_witness()]
+)))]
 struct Row<'a> {
     query: &'a QueryDescription,
     #[serde(flatten)]
     check: Check<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace: Option<artifact::Publication<'a>>,
 }
 
 #[derive(Serialize)]
@@ -76,8 +85,16 @@ struct Totals {
 
 pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnostic> {
     let mut source_sha256 = None;
-    let prepared = result_json::source(&request.model, Some(&mut source_sha256))
-        .and_then(|doc| describe(&doc).map(|description| (doc, description)));
+    let trace_dir = request.trace_dir.as_deref();
+    let prepared = result_json::source(&request.model, Some(&mut source_sha256)).and_then(|doc| {
+        let description = describe(&doc)?;
+        if let Some(directory) = trace_dir {
+            std::fs::create_dir_all(directory).map_err(|error| {
+                args::input(format!("cannot create {}: {error}", directory.display()))
+            })?;
+        }
+        Ok((doc, description))
+    });
     let header = Header {
         schema: Schema::CheckAllV2,
         engine: Engine::current(),
@@ -85,6 +102,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         model: prepared.as_ref().ok().map(|(_, info)| info.model.as_str()),
         request: BatchRequest {
             work_limit_scope: WorkLimitScope::PerQuery,
+            save_traces: trace_dir.is_some(),
             options: RequestedOptions::new(request.solver, &request.options),
         },
         diagnostic: prepared.as_ref().err().map(DiagnosticReport::from),
@@ -130,6 +148,11 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                     }
                 }
             }
+            let trace = trace_dir
+                .map(|directory| artifact::batch_trace(directory, query, result.as_ref().ok()));
+            if matches!(trace, Some(Err(_))) {
+                tally.errors += 1;
+            }
             if index != 0 {
                 out.write_all(b",").map_err(output_error)?;
             }
@@ -138,6 +161,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                 &Row {
                     query,
                     check: (&result).into(),
+                    trace: trace.as_ref().map(artifact::Publication::from),
                 },
             )
             .map_err(|error| output_error(error.into()))?;

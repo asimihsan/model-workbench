@@ -14,6 +14,7 @@ pub(super) struct Selection {
     pub(super) options: CheckOptions,
     pub(super) proof_out: Option<PathBuf>,
     pub(super) trace: Option<PathBuf>,
+    pub(super) trace_dir: Option<PathBuf>,
     pub(super) instance: Option<PathBuf>,
     pub(super) instance_out: Option<PathBuf>,
 }
@@ -23,7 +24,8 @@ pub(super) fn select(
     flags: impl IntoIterator<Item = (bool, &'static str)>,
 ) -> Result<Command, Diagnostic> {
     if let Some((_, flag)) = flags.into_iter().find(|(present, _)| *present) {
-        let legacy = if matches!(selection.solver, None | Some(SolverMode::Exhaustive))
+        let legacy = if !selection.all
+            && matches!(selection.solver, None | Some(SolverMode::Exhaustive))
             && !matches!(flag, "--json-v1" | "--verdict-words")
             && !flag.starts_with("--proof-work-limit")
         {
@@ -44,6 +46,7 @@ pub(super) fn select(
         options,
         proof_out,
         trace,
+        trace_dir,
         instance,
         instance_out,
     } = selection;
@@ -71,8 +74,12 @@ pub(super) fn select(
             model,
             solver,
             options,
+            trace_dir,
         }))
     } else {
+        if trace_dir.is_some() {
+            return Err(input("--trace-dir requires --all"));
+        }
         if instance.is_some() && (solver == Some(SolverMode::Owned) || proof_out.is_some()) {
             return Err(input(
                 "--instance cannot be combined with --solver owned or --proof-out",

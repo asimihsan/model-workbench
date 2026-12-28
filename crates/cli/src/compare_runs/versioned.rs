@@ -3,11 +3,14 @@
 use model_workbench::{Expectation, Witness};
 use serde::{Deserialize, Deserializer};
 
+mod batch;
 mod pinned;
 
+pub(super) use batch::Batch;
+
 use super::{
-    BatchRequest, BatchRow, Engine, Instance, Query, RecordedDiagnostic, Report, ResultRow,
-    RowStatus, Selection, Selector, SingleRequest, StoredOptions, Totals, Verdict,
+    Engine, Instance, RecordedDiagnostic, Report, ResultRow, Selection, Selector, SingleRequest,
+    StoredOptions, Verdict,
 };
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -329,7 +332,7 @@ impl ArtifactPublication {
         match self {
             Self::Saved { sha256 } if has_evidence && valid_sha256(&sha256) => Ok(None),
             Self::Failed { diagnostic } if has_evidence => Ok(Some(diagnostic)),
-            Self::Unavailable => Ok(None),
+            Self::Unavailable if !has_evidence => Ok(None),
             _ => Err(mismatch),
         }
     }
@@ -414,83 +417,6 @@ impl Single {
                 .or(proof_error)
                 .or(trace_error)
                 .or(configuration_error),
-        })
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum WorkLimitScope {
-    PerQuery,
-}
-
-#[derive(Deserialize)]
-struct BatchOptions {
-    #[serde(rename = "work_limit_scope")]
-    _scope: WorkLimitScope,
-    #[serde(flatten)]
-    options: StoredOptions,
-}
-
-#[derive(Deserialize)]
-struct Row {
-    query: model_workbench::QueryDescription,
-    #[serde(flatten)]
-    check: Check,
-}
-
-#[derive(Deserialize)]
-pub(super) struct Batch {
-    engine: Engine,
-    source_sha256: Option<String>,
-    request: BatchOptions,
-    rows: Vec<Row>,
-    diagnostic: Option<RecordedDiagnostic>,
-    totals: Totals,
-}
-
-impl Batch {
-    pub(super) fn normalize(self) -> Result<Report, &'static str> {
-        if self.diagnostic.is_some() != self.totals.queries.is_none() {
-            return Err("v2 batch setup diagnostic disagrees with its query inventory");
-        }
-        let rows = self
-            .rows
-            .into_iter()
-            .map(|row| {
-                let (result, diagnostic) = row.check.normalize(
-                    self.source_sha256.as_deref(),
-                    &self.request.options,
-                    false,
-                )?;
-                Ok(BatchRow {
-                    query: Query {
-                        selector: Selector {
-                            scenario: row.query.scenario,
-                            property: row.query.property,
-                        },
-                        kind: row.query.kind,
-                        expectation: row.query.expectation.map(expectation),
-                    },
-                    status: if result.is_some() {
-                        RowStatus::Checked
-                    } else {
-                        RowStatus::CheckError
-                    },
-                    result,
-                    diagnostic,
-                })
-            })
-            .collect::<Result<_, &'static str>>()?;
-        Ok(Report::Batch {
-            engine: self.engine,
-            source_sha256: self.source_sha256,
-            request: BatchRequest {
-                options: self.request.options,
-            },
-            rows,
-            diagnostic: self.diagnostic,
-            totals: self.totals,
         })
     }
 }

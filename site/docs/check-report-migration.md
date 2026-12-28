@@ -102,8 +102,8 @@ An exhaustive v1 check with no admissible configuration returns a
 `no_instance` diagnostic. In v2, read the checked
 `no_admissible_configuration` verdict with evidence kind
 `exhaustive_no_instance` and no statistics. The CLI returns exit
-status 2 in both cases. Use the legacy `--json-v1` interface when
-exporting diagrams or batch traces.
+status 2 in both cases. Diagram export remains in the legacy
+`--json-v1` interface.
 
 Add `--trace PATH` to a single check using `--json` or `--json-v2`.
 The `trace` receipt records `saved` with the trace SHA-256, `unavailable`
@@ -137,6 +137,16 @@ returns `model-workbench/check-all/v2`. Walk the
 or `diagnostic`, as in a single report. The work limit applies per query,
 and each row can select its own engine. Examine each row's evidence and
 use `totals` for the batch summary.
+
+Pass `--trace-dir DIRECTORY` with `check --all --json` or
+`--json-v2` to save replay files. The request records `save_traces`
+and each row reports its `trace` status. The filename is
+`SCENARIO-PROPERTY.trace.json`. Rerunning a batch replaces an
+existing trace for the same query. A file write failure leaves the
+associated check result in the report and returns exit status 2.
+An unavailable output directory produces a setup diagnostic before
+any checks run.
+
 
 Different solvers can find different valid witnesses. Compare verdicts
 and verify each witness against the original model. Compare performance

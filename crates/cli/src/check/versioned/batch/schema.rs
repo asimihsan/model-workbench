@@ -10,13 +10,28 @@ use crate::files;
 #[derive(Serialize, schemars::JsonSchema)]
 #[schemars(extend(
     "if" = json!({"required": ["diagnostic"], "properties": {"diagnostic": {"type": "object"}}}),
-    "then" = json!({"properties": {"rows": {"maxItems": 0}}})
+    "then" = json!({"properties": {"rows": {"maxItems": 0}}}),
+    "allOf" = [trace_request_matches_rows()]
 ))]
 struct Envelope<'a> {
     #[serde(flatten)]
     header: Header<'a>,
     rows: Vec<Row<'a>>,
     totals: Totals,
+}
+
+fn trace_request_matches_rows() -> Value {
+    json!({
+        "if": {
+            "required": ["request"],
+            "properties": {"request": {
+                "required": ["save_traces"],
+                "properties": {"save_traces": {"const": true}}
+            }}
+        },
+        "then": {"properties": {"rows": {"items": {"required": ["trace"]}}}},
+        "else": {"properties": {"rows": {"items": {"not": {"required": ["trace"]}}}}}
+    })
 }
 
 fn schema() -> Value {
@@ -55,6 +70,7 @@ fn schema_accepts_streamed_rows_and_an_unstarted_batch() {
                 model: path.clone(),
                 solver: None,
                 options: Default::default(),
+                trace_dir: None,
             },
         );
         let report: Value = serde_json::from_slice(&out).unwrap();
@@ -77,4 +93,55 @@ fn schema_accepts_streamed_rows_and_an_unstarted_batch() {
         !validator.is_valid(&error),
         "an unstarted batch cannot contain checked rows"
     );
+}
+
+#[test]
+fn schema_keeps_batch_trace_receipts_bound_to_requested_witnesses() {
+    let directory = tempfile::tempdir().unwrap();
+    let model =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/fair-lock/fair_lock.model");
+    let mut output = Vec::new();
+    assert_eq!(
+        run(
+            &mut output,
+            Request {
+                model,
+                solver: None,
+                options: Default::default(),
+                trace_dir: Some(directory.path().join("traces")),
+            },
+        )
+        .unwrap(),
+        1
+    );
+    let report: Value = serde_json::from_slice(&output).unwrap();
+    let validator = jsonschema::draft202012::new(&schema()).unwrap();
+    validator.validate(&report).unwrap();
+    let mut wrong = report.clone();
+    wrong["request"]
+        .as_object_mut()
+        .unwrap()
+        .remove("save_traces");
+    assert!(!validator.is_valid(&wrong));
+    let mut wrong = report.clone();
+    wrong["rows"][0].as_object_mut().unwrap().remove("trace");
+    assert!(!validator.is_valid(&wrong));
+    let mut hidden = report.clone();
+    let row = hidden["rows"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["trace"]["status"] == "saved")
+        .unwrap();
+    row["trace"] = json!({"status": "unavailable"});
+    assert!(!validator.is_valid(&hidden));
+    let mut wrong = report;
+    let row = wrong["rows"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["result"]["verdict"] == "holds")
+        .unwrap();
+    row["trace"] = json!({"status": "saved", "sha256": "a".repeat(64)});
+    assert!(!validator.is_valid(&wrong));
 }

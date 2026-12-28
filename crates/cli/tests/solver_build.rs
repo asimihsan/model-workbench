@@ -144,10 +144,10 @@ fn latest_json_matches_explicit_v2_for_single_and_batch_checks() {
             assert_eq!(failed.status.code(), Some(2));
         }
     }
-    let artifact = directory.path().join("unsupported-batch-traces");
+    let artifact = directory.path().join("unsupported-v2-diagram.mmd");
     let failed = check(
-        &["--all"],
-        &["--json", "--trace-dir", artifact.to_str().unwrap()],
+        &["--scenario", "S", "--property", "Valid"],
+        &["--json", "--mermaid", artifact.to_str().unwrap()],
     );
     assert_eq!(failed.status.code(), Some(2));
     assert!(

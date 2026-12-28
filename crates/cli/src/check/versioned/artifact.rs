@@ -3,14 +3,15 @@
 use std::path::Path;
 
 use model_workbench::{
-    Diagnostic, SolverCheckReport, SolverEvidence, encode_solver_instance, encode_trace,
+    CheckReport, Diagnostic, QueryDescription, SolverCheckReport, SolverEvidence,
+    encode_solver_instance, encode_trace,
 };
 use serde::Serialize;
 
 use super::DiagnosticReport;
 use crate::{files, result_json};
 
-type Export = Result<Option<String>, Diagnostic>;
+pub(super) type Export = Result<Option<String>, Diagnostic>;
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -39,13 +40,31 @@ impl<'a> From<&'a Export> for Publication<'a> {
 }
 
 pub(super) fn trace(path: &Path, report: Option<&SolverCheckReport>) -> Export {
-    let Some(SolverEvidence::Exhaustive(report)) = report.map(|report| &report.evidence) else {
+    let Some(report) = trace_report(report) else {
         return Ok(None);
     };
-    if report.witness.is_none() {
-        return Ok(None);
-    }
     publish(path, encode_trace(report)?)
+}
+
+pub(super) fn batch_trace(
+    directory: &Path,
+    query: &QueryDescription,
+    report: Option<&SolverCheckReport>,
+) -> Export {
+    let Some(report) = trace_report(report) else {
+        return Ok(None);
+    };
+    let filename = format!("{}-{}.trace.json", query.scenario, query.property);
+    let bytes = encode_trace(report)?;
+    files::replace(&directory.join(filename), &bytes)?;
+    Ok(Some(result_json::sha256(&bytes)))
+}
+
+fn trace_report(report: Option<&SolverCheckReport>) -> Option<&CheckReport> {
+    let SolverEvidence::Exhaustive(report) = &report?.evidence else {
+        return None;
+    };
+    report.witness.as_ref().map(|_| report.as_ref())
 }
 
 pub(super) fn configuration(path: &Path, report: Option<&SolverCheckReport>) -> Export {
@@ -62,52 +81,60 @@ fn publish(path: &Path, bytes: Vec<u8>) -> Export {
 
 #[cfg(test)]
 pub(super) fn configuration_requires_instance() -> serde_json::Value {
-    serde_json::json!({
-        "if": {
-            "required": ["configuration"],
-            "properties": {"configuration": {"properties": {"status": {"enum": ["saved", "failed"]}}}}
-        },
-        "then": {
-            "required": ["result"],
+    use serde_json::json;
+
+    receipt_matches_evidence(
+        "configuration",
+        json!({
+            "required": ["instance", "verdict"],
             "properties": {
-                "status": {"const": "checked"},
-                "result": {
-                    "required": ["instance", "verdict"],
-                    "properties": {
-                        "instance": {"type": "object"},
-                        "verdict": {"not": {"enum": ["no_admissible_configuration", "unsupported"]}}
-                    }
-                }
+                "instance": {"type": "object"},
+                "verdict": {"not": {"enum": ["no_admissible_configuration", "unsupported"]}}
             }
-        }
-    })
+        }),
+    )
 }
 
 #[cfg(test)]
 pub(super) fn trace_requires_witness() -> serde_json::Value {
-    serde_json::json!({
-        "if": {
-            "required": ["trace"],
-            "properties": {"trace": {"properties": {"status": {"enum": ["saved", "failed"]}}}}
-        },
-        "then": {
-            "required": ["result"],
+    use serde_json::json;
+
+    receipt_matches_evidence(
+        "trace",
+        json!({
+            "required": ["verdict", "evidence"],
             "properties": {
-                "status": {"const": "checked"},
-                "result": {
-                    "required": ["verdict", "evidence"],
+                "verdict": {"enum": ["found", "violation"]},
+                "evidence": {
+                    "required": ["kind", "witness"],
                     "properties": {
-                        "verdict": {"enum": ["found", "violation"]},
-                        "evidence": {
-                            "required": ["kind", "witness"],
-                            "properties": {
-                                "kind": {"const": "exhaustive"},
-                                "witness": {"type": "object"}
-                            }
-                        }
+                        "kind": {"const": "exhaustive"},
+                        "witness": {"type": "object"}
                     }
                 }
             }
+        }),
+    )
+}
+
+#[cfg(test)]
+fn receipt_matches_evidence(name: &str, result: serde_json::Value) -> serde_json::Value {
+    use serde_json::json;
+
+    let receipt_status = |status: serde_json::Value| {
+        json!({
+            "properties": {(name): {"properties": {"status": status}}}
+        })
+    };
+    json!({
+        "if": {"required": [name]},
+        "then": {
+            "if": {
+                "required": ["result"],
+                "properties": {"status": {"const": "checked"}, "result": result}
+            },
+            "then": receipt_status(json!({"enum": ["saved", "failed"]})),
+            "else": receipt_status(json!({"const": "unavailable"}))
         }
     })
 }
