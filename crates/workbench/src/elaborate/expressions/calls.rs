@@ -243,3 +243,33 @@ impl Lowerer<'_, '_> {
         }
     }
 }
+
+#[cfg(test)]
+mod reference_tests {
+    use super::BUILTIN_FUNCTIONS;
+
+    const REFERENCE: &str = include_str!("../../../../../site/docs/built-in-functions.md");
+
+    #[test]
+    fn each_built_in_has_a_reference_entry_and_a_model_example() {
+        for name in BUILTIN_FUNCTIONS {
+            let call = format!("{name}(");
+            let row = format!("| `{call}");
+            let assumption = format!("| `assume {call}");
+            assert!(
+                REFERENCE.lines().any(|line| {
+                    line.starts_with(row.as_str()) || line.starts_with(assumption.as_str())
+                }),
+                "{name} is missing from the built-in reference tables"
+            );
+            assert!(
+                REFERENCE
+                    .split("```text\n")
+                    .skip(1)
+                    .filter_map(|block| block.split_once("\n```").map(|(source, _)| source))
+                    .any(|source| source.contains(&call)),
+                "{name} is missing from the executable examples"
+            );
+        }
+    }
+}

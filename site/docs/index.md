@@ -35,6 +35,7 @@ check-report-migration
 :maxdepth: 2
 
 reference
+built-in-functions
 report-formats
 examples
 ```
