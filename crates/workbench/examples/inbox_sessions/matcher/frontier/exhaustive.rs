@@ -4,9 +4,9 @@ use std::error::Error;
 use model_workbench::{FrontierCall, FrontierStatus, SessionInstance, SessionModel, prepare};
 use serde::Serialize;
 
-use super::super::{Assessment, Identity, Policy, Projection, Recording, execute, recheck};
+use super::super::{Assessment, Field, Identity, Policy, Projection, Recording, execute, recheck};
 use super::{ALPHABET, Command, candidate_calls, is_cutoff, start_frontier};
-use crate::receiver::{Receiver, Variant};
+use crate::receiver::{Receiver, Request, Variant};
 
 const MAX_DEPTH: usize = 6;
 const MAX_CASES: usize = 4096;
@@ -200,16 +200,39 @@ pub(crate) fn run_exhaustive_controls() -> Result<ExhaustiveReport, Box<dyn Erro
             }
         }
     }
-    if report.failures.len() != 2 {
+    if report.failures.len() != 2
+        || !Request::ALL.iter().all(|request| {
+            report
+                .failures
+                .iter()
+                .any(|failure| duplicate_failure(failure, *request))
+        })
+    {
         return Err("exhaustive control did not detect both duplicate effects".into());
     }
     Ok(report)
 }
 
+fn duplicate_failure(failure: &Failure, request: Request) -> bool {
+    let delivery = Command::Deliver(request);
+    let expected = [Command::Submit(request), delivery, delivery];
+    let mut applications = [0; 2];
+    applications[request.index()] = 2;
+    failure.commands == expected
+        && matches!(
+            &failure.assessment,
+            Assessment::Mismatch {
+                step: 3,
+                field: Field::Applications,
+                observed,
+                ..
+            } if observed.applications == applications
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::receiver::Request;
 
     fn enumerate_reference(depth: usize) -> Vec<Vec<Command>> {
         #[derive(Clone, Copy)]
