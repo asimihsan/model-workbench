@@ -94,7 +94,7 @@ fn write_quality_report_schema() {
 
 #[test]
 fn published_schemas_match_the_checked_in_artifacts() {
-    let schemas: [(&str, Schema, &[u8]); 6] = [
+    let schemas: [(&str, Schema, &[u8]); 7] = [
         (
             "recording",
             reference_schema::<ExternalRecording>(),
@@ -124,6 +124,11 @@ fn published_schemas_match_the_checked_in_artifacts() {
             "quality-report",
             reference_schema::<QualityReport>(),
             include_bytes!("../../../schemas/quality-report.json"),
+        ),
+        (
+            "owned-enumeration-v1",
+            owned_enumeration::schema(),
+            include_bytes!("../../../schemas/owned-enumeration-v1.json"),
         ),
     ];
     for (name, schema, expected) in schemas {
