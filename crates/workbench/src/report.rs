@@ -171,6 +171,7 @@ pub const STUTTER_ACTION: &str = "@stutter";
 #[derive(Debug)]
 pub struct CheckReport {
     pub execution: crate::ExecutionInfo,
+    pub initialization_fallback: Option<crate::InitializationFallback>,
     pub selection: SelectionInfo,
     /// The outcome the selected query declares with `expect`, if any. A check of one
     /// pinned configuration carries none.

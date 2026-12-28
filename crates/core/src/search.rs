@@ -15,7 +15,7 @@ mod transitions;
 pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, StateChoice};
 mod temporal;
 pub use contrast::{PinnedInvariant, ScheduleFailure, ScheduleOutcome, ScheduleReport};
-pub use execution::{ExecutionInfo, ExecutionMode};
+pub use execution::{ExecutionInfo, ExecutionMode, InitializationFallback};
 
 /// Transition counts for one named action in a labeled search.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

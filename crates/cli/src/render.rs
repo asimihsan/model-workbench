@@ -24,6 +24,19 @@ pub(crate) fn check(out: &mut impl Write, report: &CheckReport) -> io::Result<()
         "execution={execution} direct_initialization={} direct_actions={}",
         report.execution.direct_initialization, report.execution.direct_actions
     )?;
+    if let Some(fallback) = report.initialization_fallback {
+        use model_workbench::InitializationFallback;
+        let reason = match fallback {
+            InitializationFallback::RequestedEnumeration => "enumeration requested",
+            InitializationFallback::UnprovenTotality => {
+                "initializer totality could not be certified"
+            }
+            InitializationFallback::UncertifiedDefinitions => {
+                "initializer does not have a certified unique definition for every variable"
+            }
+        };
+        writeln!(out, "initialization fallback: {reason}")?;
+    }
     let outcome = verdict(report.outcome);
     writeln!(
         out,

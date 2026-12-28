@@ -424,6 +424,7 @@ fn run_selected(
             mode: options.execution,
             ..Default::default()
         },
+        initialization_fallback: None,
         source_sha256: document.source_sha256.clone(),
         selection,
         // An expect clause claims a verdict over every admissible instance; one
@@ -449,7 +450,9 @@ fn run_selected(
             crate::ExecutionMode::Auto => core::ExecutionMode::Auto,
             crate::ExecutionMode::Enumerate => core::ExecutionMode::Enumerate,
         });
-        report.execution = model.execution_info().into();
+        let execution = model.execution_info();
+        report.initialization_fallback = execution.initialization_fallback;
+        report.execution = execution.into();
     }
     match configure(&mut selected, options, pinned.is_some(), meter) {
         Ok(engine) => report.engine = engine,

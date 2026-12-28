@@ -13,11 +13,19 @@ pub enum ExecutionMode {
     Enumerate,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InitializationFallback {
+    RequestedEnumeration,
+    UnprovenTotality,
+    UncertifiedDefinitions,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ExecutionInfo {
     pub mode: ExecutionMode,
     pub direct_initialization: bool,
     pub direct_actions: u32,
+    pub initialization_fallback: Option<InitializationFallback>,
 }
 
 #[derive(Debug)]
@@ -26,7 +34,7 @@ pub(super) struct Candidate(Vec<Expr>);
 #[derive(Debug)]
 pub(super) struct Plans {
     mode: ExecutionMode,
-    initial: Option<Candidate>,
+    initial: Result<Candidate, InitializationFallback>,
     actions: Vec<Option<Candidate>>,
     work: u64,
 }
@@ -57,7 +65,7 @@ impl Plans {
                 cx.bindings.clone_from(&action.parameters);
                 match &action.step {
                     Step::Relation(predicate) => {
-                        candidate(predicate, variables, false, &mut cx, &mut analysis)
+                        candidate(predicate, variables, false, &mut cx, &mut analysis).ok()
                     }
                     Step::Update { .. } => None,
                 }
@@ -78,7 +86,12 @@ impl Plans {
         let enabled = self.mode == ExecutionMode::Auto;
         ExecutionInfo {
             mode: self.mode,
-            direct_initialization: enabled && self.initial.is_some(),
+            direct_initialization: enabled && self.initial.is_ok(),
+            initialization_fallback: if enabled {
+                self.initial.as_ref().err().copied()
+            } else {
+                Some(InitializationFallback::RequestedEnumeration)
+            },
             direct_actions: if enabled {
                 self.actions.iter().filter(|a| a.is_some()).count() as u32
             } else {
@@ -88,7 +101,7 @@ impl Plans {
     }
     pub fn initial(&self) -> Option<&Candidate> {
         (self.mode == ExecutionMode::Auto)
-            .then_some(self.initial.as_ref())
+            .then_some(self.initial.as_ref().ok())
             .flatten()
     }
     pub fn action(&self, id: usize) -> Option<&Candidate> {
@@ -122,46 +135,53 @@ fn candidate(
     initial: bool,
     cx: &mut Context<'_, Sort>,
     analysis: &mut Analysis,
-) -> Option<Candidate> {
-    analysis.prove(expr, cx)?;
+) -> Result<Candidate, InitializationFallback> {
+    use InitializationFallback::{UncertifiedDefinitions, UnprovenTotality};
+
+    analysis.prove(expr, cx).ok_or(UnprovenTotality)?;
     let mut conjuncts = Vec::new();
     parts(expr, &mut conjuncts);
     let mut writes: Vec<Option<Expr>> = vec![None; variables.len()];
     for part in conjuncts {
         if let Some((index, rhs)) = definition(part, initial) {
-            let reads = analysis.prove(rhs, cx)?;
+            let reads = analysis.prove(rhs, cx).ok_or(UnprovenTotality)?;
             if reads.next || (initial && reads.current) {
-                return None;
+                return Err(UncertifiedDefinitions);
             }
-            let slot = writes.get_mut(index)?;
+            let slot = writes.get_mut(index).ok_or(UncertifiedDefinitions)?;
             if slot.replace(rhs.clone()).is_some() {
-                return None;
+                return Err(UncertifiedDefinitions);
             }
         } else if initial {
             if let Expr::All(keys, body) = part {
-                collect_map_writes(keys, body, variables, cx, analysis, &mut writes)?;
+                collect_map_writes(keys, body, variables, cx, analysis, &mut writes)
+                    .ok_or(UncertifiedDefinitions)?;
             } else if let Expr::Read(Read::Current(index)) = part {
-                let slot = writes.get_mut(*index)?;
+                let slot = writes.get_mut(*index).ok_or(UncertifiedDefinitions)?;
                 if slot
                     .replace(Expr::Literal(Sort::Bool, Value::Bool(true)))
                     .is_some()
                 {
-                    return None;
+                    return Err(UncertifiedDefinitions);
                 }
             } else if let Expr::Not(value) = part
                 && let Expr::Read(Read::Current(index)) = value.as_ref()
             {
-                let slot = writes.get_mut(*index)?;
+                let slot = writes.get_mut(*index).ok_or(UncertifiedDefinitions)?;
                 if slot
                     .replace(Expr::Literal(Sort::Bool, Value::Bool(false)))
                     .is_some()
                 {
-                    return None;
+                    return Err(UncertifiedDefinitions);
                 }
             }
         }
     }
-    Some(Candidate(writes.into_iter().collect::<Option<_>>()?))
+    writes
+        .into_iter()
+        .collect::<Option<_>>()
+        .map(Candidate)
+        .ok_or(UncertifiedDefinitions)
 }
 
 fn definition(expr: &Expr, initial: bool) -> Option<(usize, &Expr)> {

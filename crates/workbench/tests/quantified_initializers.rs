@@ -135,3 +135,39 @@ model Keyed {
         }
     }
 }
+
+#[test]
+fn fallbacks_distinguish_policy_totality_and_unique_definitions() {
+    use model_workbench::InitializationFallback::*;
+
+    let source = r"
+model Fallback {
+    sig Key
+    const empty: Seq<Bool, 0>
+    var entries: TotalMap<Key, Bool>
+    init { all k in Key: entries[k] == false }
+    invariant Safe = true
+    scenario S { scope Key = exactly 0 bind empty = [] }
+    check Safe in S
+}";
+    for (body, expected) in [
+        ("entries[k] == false", None),
+        ("entries[k] == head(empty)", Some(UnprovenTotality)),
+        (
+            "(entries[k] == false and entries[k] == false)",
+            Some(UncertifiedDefinitions),
+        ),
+    ] {
+        let source = source.replace("entries[k] == false", body);
+        let document = prepare(&source).unwrap();
+        let result = check(&document, "S", "Safe", None).unwrap();
+        assert_eq!(result.outcome, Outcome::Holds);
+        assert_eq!(result.initialization_fallback, expected);
+        let reference = check_with_options(&document, "S", "Safe", &enumerate(None)).unwrap();
+        assert_eq!(reference.outcome, Outcome::Holds);
+        assert_eq!(
+            reference.initialization_fallback,
+            Some(RequestedEnumeration)
+        );
+    }
+}

@@ -49,7 +49,10 @@ pub use contrast::{
     assess_behavior_contrast_batch, assess_fairness_contrast,
     assess_fairness_contrast_with_options,
 };
-pub use core::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
+pub use core::{
+    CheckedLayer, ExpansionProgress, InitializationFallback, InvariantInstanceProgress,
+    InvariantProgress,
+};
 pub use core::{LassoAssessment, OrderFailureSteps};
 pub use core::{ResponseCoverage, TemporalCoverage, TemporalCutoffPhase, observe};
 pub use description::{ModelDescription, QueryDescription, QueryKind, describe};

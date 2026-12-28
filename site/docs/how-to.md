@@ -574,9 +574,10 @@ init {
 
 The checker certifies the candidate and evaluates the original initializer
 against it. The check output shows whether it used direct initialization.
-Partial expressions, repeated definitions and values that depend on the
-current state can force enumeration. Separate quantified equalities can
-make it easier to see which map a clause defines.
+If the checker falls back to enumeration, the text output gives the reason.
+Partial expressions can prevent a totality proof. Repeated definitions and
+values that depend on the current state can prevent certification of a
+unique start state.
 
 ## Increase a budget deliberately
 
