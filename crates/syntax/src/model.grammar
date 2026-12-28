@@ -17,6 +17,7 @@ declaration -> "check" id "in" id expectation
 property -> "predicate"
 property -> "fact"
 property -> "invariant"
+property -> "action" "invariant"
 property -> "temporal"
 find_kind -> "instance"
 find_kind -> "reachable"

@@ -159,6 +159,25 @@ provide visits and fails a holding expectation. Only a completed,
 initialized check establishes that a required arm was never entered.
 A work cutoff can report visits and leaves the expectation unresolved.
 
+## Action invariants
+
+Use `action invariant` to check a condition on every legal named transition.
+Unprimed variables denote the source state. A primed variable denotes the
+destination. For example, a device at position `N1` must stay there on
+its next action.
+
+```text
+action invariant NeverBack = position == N1 implies position' == N1
+check NeverBack in Proposed
+```
+
+The checker visits every grounding of each named action, including named
+actions that leave the state unchanged. The expression reads the two
+states. Action parameters are local to the action declaration. A failed
+check records a path whose final edge violates the expression. Ordinary
+replay checks that edge against the model and evaluates the expression
+again. A cutoff leaves the claim unresolved.
+
 ## Safeguard sensitivity
 
 `sensitivity MODEL --scenario S --rules RULE,... --property P` checks the

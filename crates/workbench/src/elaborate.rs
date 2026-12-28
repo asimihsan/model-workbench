@@ -33,6 +33,7 @@ pub(crate) struct Selection {
     pub constants: Vec<(String, Option<core::Value>)>,
     pub actions: Vec<ActionNames>,
     pub expectation: Option<crate::Expectation>,
+    pub transition_span: Option<std::ops::Range<usize>>,
 }
 
 pub(crate) enum SelectedQuery {
@@ -279,6 +280,7 @@ fn lower_selected_inner(
             variables: Vec::new(),
             actions: Vec::new(),
             expectation,
+            transition_span: None,
         });
     }
     let variables = lower
@@ -377,12 +379,17 @@ fn lower_selected_inner(
                 response_binders,
             }
         }
-        QueryKind::Reachable | QueryKind::Invariant => {
+        QueryKind::Reachable | QueryKind::Invariant | QueryKind::TransitionInvariant => {
             #[cfg(feature = "branch-observation-study")]
             if let Some(site) = branch.as_deref() {
                 lower.branch_site = Some(site.clone());
             }
-            let property_expr = lower.in_phase(Phase::State, &[], property_body, &Ty::Bool)?;
+            let phase = if matches!(query_kind, QueryKind::TransitionInvariant) {
+                Phase::Relation
+            } else {
+                Phase::State
+            };
+            let property_expr = lower.in_phase(phase, &[], property_body, &Ty::Bool)?;
             #[cfg(feature = "branch-observation-study")]
             if let Some(site) = branch {
                 site.arms = lower.branch_site.take().and_then(|marked| marked.arms);
@@ -393,10 +400,11 @@ fn lower_selected_inner(
                     ));
                 }
             }
-            let query = if matches!(query_kind, QueryKind::Reachable) {
-                core::Query::Reachable(property_expr)
-            } else {
-                core::Query::Invariant(property_expr)
+            let query = match query_kind {
+                QueryKind::Reachable => core::Query::Reachable(property_expr),
+                QueryKind::Invariant => core::Query::Invariant(property_expr),
+                QueryKind::TransitionInvariant => core::Query::TransitionInvariant(property_expr),
+                _ => unreachable!("selected behavioral query kind"),
             };
             model
                 .check_query(&query)
@@ -418,6 +426,11 @@ fn lower_selected_inner(
         constants: values,
         actions: action_names,
         expectation,
+        transition_span: if matches!(query_kind, QueryKind::TransitionInvariant) {
+            property_body.span()
+        } else {
+            None
+        },
     })
 }
 

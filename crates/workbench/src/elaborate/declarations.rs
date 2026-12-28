@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{AssumptionSource, input, kids, list, portable_nat, unsupported, word};
+use super::{AssumptionSource, input, kids, list, name, portable_nat, unsupported, word};
 use crate::{Diagnostic, DiagnosticKind};
 use model_workbench_syntax::Node;
 
@@ -16,6 +16,7 @@ pub(super) enum QueryKind {
     StructuralInvariant,
     Reachable,
     Invariant,
+    TransitionInvariant,
     Temporal,
 }
 
@@ -26,6 +27,7 @@ impl QueryKind {
             Self::StructuralInvariant => crate::QueryKind::StructuralInvariant,
             Self::Reachable => crate::QueryKind::Reachable,
             Self::Invariant => crate::QueryKind::Invariant,
+            Self::TransitionInvariant => crate::QueryKind::TransitionInvariant,
             Self::Temporal => crate::QueryKind::Temporal,
         }
     }
@@ -87,7 +89,7 @@ impl<'a> Declarations<'a> {
         let mut queries = BTreeSet::new();
         for node in list(kids(root).at(2), "declarations") {
             let parts = kids(node);
-            let keyword = word(parts.at(0));
+            let keyword = declaration_kind(node);
             match keyword {
                 "sig" | "enum" | "record" => {
                     let label = word(parts.at(1));
@@ -121,7 +123,7 @@ impl<'a> Declarations<'a> {
                         declarations.properties.insert(word(parts.at(1)), node);
                     }
                 }
-                "invariant" | "temporal" | "fact" => {
+                "invariant" | "action invariant" | "temporal" | "fact" => {
                     unique(&mut values, parts.at(1))?;
                     declarations.properties.insert(word(parts.at(1)), node);
                     if keyword == "fact" {
@@ -296,10 +298,13 @@ impl<'a> Declarations<'a> {
             .get(property)
             .copied()
             .ok_or_else(|| input(scenario_node, format!("unknown property {property}")))?;
-        if !matches!(word(kids(property_node).at(0)), "invariant" | "temporal") {
+        if !matches!(
+            declaration_kind(property_node),
+            "invariant" | "action invariant" | "temporal"
+        ) {
             return Err(input(
                 property_node,
-                "ad hoc checks require an invariant or temporal property",
+                "ad hoc checks require a state, transition, or temporal property",
             ));
         }
         if let Some(query) = self.declared_query(scenario, property) {
@@ -509,15 +514,26 @@ impl Scope<'_> {
     }
 }
 
+fn declaration_kind(declaration: Node<'_>) -> &str {
+    let head = kids(declaration).at(0);
+    let keyword = word(head);
+    if name(head) == "property" && keyword == "action" {
+        "action invariant"
+    } else {
+        keyword
+    }
+}
+
 fn query_kind(query: Node<'_>, prop: Node<'_>) -> Result<QueryKind, Diagnostic> {
     match (
         word(kids(query).at(0)),
         word(kids(query).at(1)),
-        word(kids(prop).at(0)),
+        declaration_kind(prop),
     ) {
         ("find", "instance", "predicate") => Ok(QueryKind::Structural),
         ("find", "reachable", "predicate") => Ok(QueryKind::Reachable),
         ("check", _, "invariant") => Ok(QueryKind::Invariant),
+        ("check", _, "action invariant") => Ok(QueryKind::TransitionInvariant),
         ("check", _, "temporal") => Ok(QueryKind::Temporal),
         _ => Err(input(
             query,

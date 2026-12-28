@@ -1,0 +1,26 @@
+// A device persists its position after receiving updates in an arbitrary order.
+model StepProperty {
+  enum Num { N0, N1 }
+  const permitsBackward: Bool
+  var position: Num
+  var highest: Num
+  init { position == N0 and highest == N0 }
+  action advances() when position == N0 {
+    position := N1
+    highest := N1
+  }
+  action late() where {
+    permitsBackward and position == N1 and position' == N0 and highest' == highest
+  }
+  action repeat() when true { position := position }
+
+  action invariant NeverBack = position == N1 implies position' == N1
+  invariant MatchesHighest = position == highest
+
+  scenario Safe { bind permitsBackward = false }
+  scenario Broken extends Safe { bind permitsBackward = true }
+  check NeverBack in Safe expect holds
+  check NeverBack in Broken expect violation
+  check MatchesHighest in Safe expect holds
+  check MatchesHighest in Broken expect violation
+}

@@ -248,7 +248,7 @@ impl Bound<'_> {
             .expression()
             .predicate(&mut self.context(source, next, &[], Some(meter)))
             .map_err(ReplayError::from)?
-            == !query.is_invariant()
+            != query.is_invariant()
         {
             Ok(())
         } else {

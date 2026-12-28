@@ -33,6 +33,7 @@ pub enum QueryKind {
     StructuralInvariant,
     Reachable,
     Invariant,
+    TransitionInvariant,
     Temporal,
 }
 
@@ -42,7 +43,10 @@ impl QueryKind {
         match self {
             Self::Structural => "find instance",
             Self::Reachable => "find reachable",
-            Self::StructuralInvariant | Self::Invariant | Self::Temporal => "check",
+            Self::StructuralInvariant
+            | Self::Invariant
+            | Self::TransitionInvariant
+            | Self::Temporal => "check",
         }
     }
 }

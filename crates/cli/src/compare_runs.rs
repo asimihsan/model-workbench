@@ -128,7 +128,12 @@ impl Verdict {
         self.kind().is_none_or(|family| {
             family == kind
                 || (family == QueryKind::Invariant
-                    && matches!(kind, QueryKind::Temporal | QueryKind::StructuralInvariant))
+                    && matches!(
+                        kind,
+                        QueryKind::Temporal
+                            | QueryKind::StructuralInvariant
+                            | QueryKind::TransitionInvariant
+                    ))
         })
     }
 

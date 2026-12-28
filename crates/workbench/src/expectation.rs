@@ -88,9 +88,10 @@ impl Expectation {
         match kind {
             QueryKind::Structural => [Self::InstanceFound, Self::InstanceNotFound],
             QueryKind::Reachable => [Self::Found, Self::Unreachable],
-            QueryKind::StructuralInvariant | QueryKind::Invariant | QueryKind::Temporal => {
-                [Self::Holds, Self::Violation]
-            }
+            QueryKind::StructuralInvariant
+            | QueryKind::Invariant
+            | QueryKind::TransitionInvariant
+            | QueryKind::Temporal => [Self::Holds, Self::Violation],
         }
     }
 
@@ -106,11 +107,12 @@ impl Expectation {
 mod tests {
     use super::*;
 
-    const KINDS: [QueryKind; 5] = [
+    const KINDS: [QueryKind; 6] = [
         QueryKind::Structural,
         QueryKind::StructuralInvariant,
         QueryKind::Reachable,
         QueryKind::Invariant,
+        QueryKind::TransitionInvariant,
         QueryKind::Temporal,
     ];
 
