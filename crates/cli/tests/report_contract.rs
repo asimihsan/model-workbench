@@ -433,3 +433,38 @@ fn v2_batch_preserves_source_order_and_per_query_engines_and_limits() {
 #[cfg(feature = "owned-structural-solver")]
 #[path = "report_contract/proof.rs"]
 mod proof;
+
+#[test]
+fn routing_benchmark_fixture_has_working_positive_and_negative_controls() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/structural-proof/routing.model");
+    let cases = [
+        ("Tiny", "exhaustive", "instance_not_found"),
+        ("Guarded", "owned", "instance_not_found"),
+        ("Permissive", "owned", "instance_found"),
+    ];
+    for (scenario, selected, verdict) in cases {
+        if selected == "owned" && !cfg!(feature = "owned-structural-solver") {
+            continue;
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("check")
+            .arg(&source)
+            .args([
+                "--scenario",
+                scenario,
+                "--property",
+                "OfflineRoute",
+                "--solver",
+                "auto",
+                "--json-v2",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["result"]["verdict"], verdict);
+        assert_eq!(report["result"]["solver"]["selected"], selected);
+        assert_eq!(report["result"]["judgement"], "met");
+    }
+}

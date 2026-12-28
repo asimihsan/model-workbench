@@ -1,0 +1,41 @@
+model WorkerRouting {
+  sig Customer
+  sig Relay
+  sig Worker
+
+  const guarded: Bool
+  const connections: Rel<Customer, Relay>
+  const allowed: Rel<Relay, Worker>
+  const routes: Rel<Relay, Worker>
+  const healthy: TotalMap<Worker, Bool>
+  const destination: Worker
+
+  fact AllowedRoutes = subset(routes, allowed)
+  fact RequireHealth = guarded implies
+    all r in Relay: all w in Worker: (r, w) in routes implies healthy[w]
+  predicate OfflineRoute =
+    not healthy[destination] and (customer, destination) in connections.routes
+
+  scenario Tiny {
+    scope Customer = {customer}
+    scope Relay = {r1, r2}
+    scope Worker = {w1, w2}
+    bind connections = {(customer, r1)}
+    bind allowed = {(r1, w1), (r2, w2)}
+    bind guarded = true
+  }
+
+  scenario Wide {
+    scope Customer = {customer}
+    scope Relay = {r1, r2, r3, r4}
+    scope Worker = {w1, w2, w3, w4}
+    bind connections = {(customer, r1)}
+    bind allowed = {(r1, w1), (r2, w2), (r3, w3), (r4, w4)}
+  }
+  scenario Guarded extends Wide { bind guarded = true }
+  scenario Permissive extends Wide { bind guarded = false }
+
+  find instance OfflineRoute in Tiny expect not_found
+  find instance OfflineRoute in Guarded expect not_found
+  find instance OfflineRoute in Permissive expect found
+}

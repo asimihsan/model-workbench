@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Compare exhaustive, owned, and auto selection on public structural checks"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+python -I -B scripts/forgejo/compare-structural-selection.py "$@"
