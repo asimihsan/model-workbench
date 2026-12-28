@@ -6,6 +6,7 @@ mod ids;
 mod members;
 mod observe_prefix;
 mod path_table;
+mod refinement;
 mod replay;
 mod rows;
 mod rule_set;
@@ -16,6 +17,10 @@ mod witness;
 pub use assessment::{AssessedFairnessRule, LassoAssessment};
 pub use continuation::{TemporalChoices, TemporalContinuation};
 pub use observe_prefix::PinnedResponse;
+pub use refinement::{
+    RefinementAction, RefinementArgument, RefinementError, RefinementFailures, RefinementMapping,
+    RefinementModel, RefinementReport, check_refinement,
+};
 pub use replay::{
     LassoSchedule, ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition,
     ReplayFairnessRule, ReplayGuard, TemporalCall, TemporalScheduleObservations,

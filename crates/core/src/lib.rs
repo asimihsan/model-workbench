@@ -30,6 +30,10 @@ pub use search::{
 pub use search::{
     LassoSchedule, TemporalCall, TemporalScheduleObservations, TemporalScheduleReport,
 };
+pub use search::{
+    RefinementAction, RefinementArgument, RefinementError, RefinementFailures, RefinementMapping,
+    RefinementModel, RefinementReport, check_refinement,
+};
 pub use value::{MapRef, MapValue, SetRef, SetValue, ValueKind, ValueRef};
 
 /// Physical collection storage policy, independent of search algorithms.

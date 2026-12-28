@@ -40,6 +40,10 @@ pub use temporal::{
     TemporalCutoffPhase, TemporalGraphSession, TemporalQuery, TemporalReport,
     TemporalScheduleObservations, TemporalScheduleReport, TemporalStep, TemporalVerdict,
 };
+pub use temporal::{
+    RefinementAction, RefinementArgument, RefinementError, RefinementFailures, RefinementMapping,
+    RefinementModel, RefinementReport, check_refinement,
+};
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
