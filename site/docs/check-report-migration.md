@@ -58,7 +58,9 @@ records the explicit choice.
 The reader accepts
 the two ordinary single-check schemas. It reports whether it understood
 the output, so keep the Workbench command's exit status when deciding
-whether a check passed. A declared expected violation can pass.
+whether a check passed. A declared expected violation can pass. The
+summary labels `coverage_scope` as `scenario` or `pinned_configuration`
+so a scripted review can tell which configurations the verdict covers.
 
 | Field | Legacy exhaustive | Version 2 |
 | --- | --- | --- |

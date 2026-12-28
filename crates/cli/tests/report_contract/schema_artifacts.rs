@@ -12,7 +12,13 @@ fn validate_cli_reports() {
     for (schema, reports) in [
         (
             "check-v2",
-            ["typed.json", "owned.json", "cutoff.json"].as_slice(),
+            [
+                "typed.json",
+                "pinned-typed.json",
+                "owned.json",
+                "cutoff.json",
+            ]
+            .as_slice(),
         ),
         ("check-all-v2", ["batch-json-v2.json"].as_slice()),
     ] {

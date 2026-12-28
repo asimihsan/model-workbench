@@ -41,6 +41,18 @@ python -B "$reader" "$output/legacy.json" > "$output/legacy-summary.json"
 python -B "$reader" "$output/typed.json" > "$output/typed-summary.json"
 cmp "$output/legacy-summary.json" "$output/typed-summary.json"
 
+"$cli" check "$fair_lock" --scenario Weak --property BothWaiting \
+  --instance-out "$output/fair-lock-instance.json" > "$temporary/instance-result.txt"
+"$cli" check "$fair_lock" --scenario Strong --property NoStarvation \
+  --solver exhaustive --instance "$output/fair-lock-instance.json" \
+  --json-v1 > "$output/pinned-legacy.json"
+"$cli" check "$fair_lock" --scenario Strong --property NoStarvation \
+  --solver exhaustive --instance "$output/fair-lock-instance.json" \
+  --json-v2 > "$output/pinned-typed.json"
+python -B "$reader" "$output/pinned-legacy.json" > "$output/pinned-legacy-summary.json"
+python -B "$reader" "$output/pinned-typed.json" > "$output/pinned-typed-summary.json"
+cmp "$output/pinned-legacy-summary.json" "$output/pinned-typed-summary.json"
+
 for version in json-v1 json-v2; do
   status=0
   "$cli" check "$fair_lock" --all --solver exhaustive "--$version" \
@@ -60,7 +72,8 @@ if [[ -n $retained_revision && $(sha256sum -- "$cli") != "$cli_digest" ]]; then
 fi
 python -B "$reader" "$output/owned.json" > "$output/owned-summary.json"
 python -B "$reader" "$output/cutoff.json" > "$output/cutoff-summary.json"
-python -B - "$output" "$retained_revision" <<'PY'
+python -B - "$output" "$retained_revision" "$fair_lock" <<'PY'
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -68,7 +81,10 @@ import sys
 path = Path(sys.argv[1])
 revision = sys.argv[2]
 if revision:
-    for name in ("legacy", "typed", "owned", "cutoff", "batch-json-v1", "batch-json-v2"):
+    for name in (
+        "legacy", "typed", "pinned-legacy", "pinned-typed", "owned", "cutoff",
+        "batch-json-v1", "batch-json-v2",
+    ):
         report = json.loads((path / f"{name}.json").read_text())
         if report["engine"]["revision"] != revision:
             raise SystemExit(f"{name} came from a different CLI revision")
@@ -90,6 +106,27 @@ for version, suffix in (("json-v1", "v1"), ("json-v2", "v2")):
         ("Strong", "NoStarvation", "checked", "holds"),
     ]:
         raise SystemExit("batch rows changed during migration")
+
+source_digest = hashlib.sha256(Path(sys.argv[3]).read_bytes()).hexdigest()
+pin = json.loads((path / "fair-lock-instance.json").read_text())["payload"]
+legacy_pin = json.loads((path / "pinned-legacy.json").read_text())
+typed_pin = json.loads((path / "pinned-typed.json").read_text())
+if (
+    pin["source_sha256"] != source_digest
+    or legacy_pin["source_sha256"] != source_digest
+    or typed_pin["source_sha256"] != source_digest
+    or legacy_pin["request"]["instance"] != pin["instance"]
+    or typed_pin["request"]["pinned"]["instance"] != pin["instance"]
+):
+    raise SystemExit("pinned migration reports do not identify the saved configuration")
+
+for name, expected_scope in (
+    ("typed", "scenario"),
+    ("pinned-typed", "pinned_configuration"),
+):
+    summary = json.loads((path / f"{name}-summary.json").read_text())
+    if (summary["verdict"], summary["coverage_scope"]) != ("holds", expected_scope):
+        raise SystemExit(f"{name} lost the scope of its holds verdict")
 
 holding = json.loads((path / "owned-summary.json").read_text())
 if (holding["verdict"], holding["solver"], holding["evidence"]) != (
@@ -123,6 +160,8 @@ if [[ $# -eq 2 ]]; then
     cd "$output"
     sha256sum -- build-identity.txt schema-validation.txt legacy.json typed.json owned.json cutoff.json \
       legacy-summary.json typed-summary.json owned-summary.json cutoff-summary.json \
+      fair-lock-instance.json pinned-legacy.json pinned-typed.json \
+      pinned-legacy-summary.json pinned-typed-summary.json \
       batch-json-v1.json batch-json-v2.json \
       schema-evidence/reference/check-v2.{json,md} \
       schema-evidence/reference/check-all-v2.{json,md}
