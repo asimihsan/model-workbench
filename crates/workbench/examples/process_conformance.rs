@@ -16,6 +16,9 @@ use model_workbench::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+#[path = "process_conformance/replay_controls.rs"]
+mod replay_controls;
+
 // Case name, scenario, outcome and matched length or first disagreement.
 const INBOX_CASES: [(&str, &str, &str, usize); 7] = [
     ("split_schedule", "Split", "matched", 5),
@@ -211,6 +214,9 @@ fn verify_exports(capture: &Capture, revision: &str) -> Result<Vec<CheckedCase>,
                 != serde_json::from_slice::<serde_json::Value>(&saved)?
         {
             return Err(format!("Rust, CLI and process evidence disagree in {}", case.name).into());
+        }
+        if capture.kind == "replay-identity" && case.name == "unbound_contrast" {
+            replay_controls::verify(&document, &mapping, &recording, directory)?;
         }
         results.push(CheckedCase {
             name: case.name,

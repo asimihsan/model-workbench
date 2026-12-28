@@ -100,3 +100,24 @@ target/debug/model-workbench check-recording \
 The command reports a mismatch and exits with code 1. The export manifest
 binds the normalized input to the original Bound capture and its separate
 process and terminal evidence.
+
+## Check what the observations can distinguish
+
+The recovery task saves five observation controls in
+`recording-exports/observation-controls`. Each case retains the mapping,
+recording and report.
+
+| Change at the stale acknowledgment | Result |
+| --- | --- |
+| The required cursor observation is missing | Unresolved at step 8 |
+| The cursor is optional and missing, with replies still distinguished | Mismatch at step 8 |
+| The mapper treats stale acceptance as rejection, with the cursor still observed | Mismatch at step 8 |
+| Both distinctions are removed | Mismatch at step 9 |
+| Both distinctions are removed and the recording stops at step 8 | Unresolved at step 9 |
+
+The cursor and reply can each expose the step 8 disagreement. With both
+distinctions removed, the next confirmation is still impossible in the
+Unbound model because its cursor has already advanced to the second event.
+An interrupted recording never supplies that next observation. These
+controls change the compared evidence. The original SQLite capture stays
+available to audit the mapping.
