@@ -194,6 +194,28 @@ defect at retry, when the application count reaches two. Checking the
 durable marker also exposes the earlier discrepancy at the first commit.
 A same-process retry with the volatile implementation still deduplicates.
 
+### Find a shortest reproducing subsequence
+
+Reproduce the original failure first. Then use
+`model_workbench_conformance::subsequences::shortest` with an attempt
+limit. Supply a trial that checks model legality, starts a fresh receiver,
+and classifies the same failure by request identity and observed effect.
+
+The search checks shorter subsequences first and retains the positions
+of a reproducing result in the original schedule. An unresolved trial
+or exhausted attempt allowance leaves the minimum open. The number of
+subsequences grows exponentially with the schedule length.
+
+The seeded Inbox test rules out every subsequence shorter than five
+commands before reproducing the same duplicate. It replays the
+five-command sequence against the repaired receiver and checks that the
+duplicate no longer occurs.
+
+```sh
+cargo test --locked -p model-workbench --features model-session-study \
+  --example inbox_sessions the_seeded_duplicate_has_no_shorter_reproducing_subsequence
+```
+
 (inbox-observation-controls)=
 ### Check what your observations can detect
 
