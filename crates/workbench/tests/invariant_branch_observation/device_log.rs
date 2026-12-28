@@ -70,7 +70,7 @@ fn branch_probe_preserves_certified_initialization_within_a_practical_budget() {
     }
 
     assert_eq!(enumerated(Some(budget)).outcome, Outcome::Cutoff);
-    let reference = enumerated(None);
+    let reference = enumerated(Some(100_000_000));
     assert_eq!(reference.outcome, complete.outcome);
     assert_eq!(reference.coverage, complete.coverage);
     assert_eq!(reference.stats.states, complete.stats.states);
@@ -121,9 +121,13 @@ fn timer_fault_survives_branch_and_action_coverage_but_fails_per_entry_progress(
                 14
             );
             for query in declared.iter().filter(|query| query.expectation.is_some()) {
-                let result =
-                    model_workbench::check(&document, &query.scenario, &query.property, None)
-                        .unwrap();
+                let result = model_workbench::check(
+                    &document,
+                    &query.scenario,
+                    &query.property,
+                    Some(100_000_000),
+                )
+                .unwrap();
                 assert_eq!(result.judgement(), Some(Judgement::Met), "{query:?}");
             }
 
@@ -132,7 +136,7 @@ fn timer_fault_survives_branch_and_action_coverage_but_fails_per_entry_progress(
                 "Proposed",
                 "NothingSkipped",
                 range(&source, IMPLICATION),
-                None,
+                Some(100_000_000),
             )
             .unwrap();
             assert!(observed.exhaustive);
@@ -151,7 +155,7 @@ fn timer_fault_survives_branch_and_action_coverage_but_fails_per_entry_progress(
                 "NothingSkipped",
                 None,
                 QualityProbe::Actions,
-                None,
+                Some(100_000_000),
             )
             .unwrap();
             assert!(activity.diagnostic.is_none());
@@ -165,7 +169,8 @@ fn timer_fault_survives_branch_and_action_coverage_but_fails_per_entry_progress(
             );
 
             let strengthened =
-                model_workbench::check(&document, "Proposed", EVERY_ENTRY, None).unwrap();
+                model_workbench::check(&document, "Proposed", EVERY_ENTRY, Some(100_000_000))
+                    .unwrap();
             assert_eq!(strengthened.outcome, expected, "full log at {full}");
             if expected == Outcome::Violation {
                 let bytes = encode_trace(&strengthened).unwrap();
@@ -212,4 +217,29 @@ fn assert_stranded_entry(replayed: &model_workbench::ReplayReport, full: &str) {
         assert_ne!(head.name, full);
         assert!(head.name[1..].parse::<u8>().unwrap() >= number);
     }
+}
+
+#[test]
+fn observation_keeps_the_certified_relational_action() {
+    let source = include_str!("../../../../examples/fair-lock/fair_lock.model");
+    let document = prepare(source).unwrap();
+    let span = range(
+        source,
+        "(phase[a] == Critical and phase[b] == Critical) implies a == b",
+    );
+    let baseline =
+        check_with_options(&document, "Weak", "MutualExclusion", &ordinary(None)).unwrap();
+    assert_eq!(baseline.execution.direct_actions, 1);
+    let observed = observe_invariant_branches(
+        &document,
+        "Weak",
+        "MutualExclusion",
+        span,
+        Some(baseline.stats.work),
+    )
+    .unwrap();
+    assert!(observed.exhaustive);
+    assert_eq!(observed.entered, 0b11);
+    assert_eq!(observed.check.execution, baseline.execution);
+    assert_eq!(observed.check.stats, baseline.stats);
 }
