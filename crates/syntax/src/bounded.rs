@@ -3,8 +3,9 @@ use std::{num::NonZeroU32, ops::Range, sync::Arc};
 use earley_parsing_core::parser::resumable::{
     BoundedTokenLatticeBuilder, ForestEvent, ForestTraversalSession, LatticeInputError,
     ParseCapProfile, Phase, PreparationFailure, PrepareSession, PreparedTextLanguage,
-    ProductionBoundary, ResourceFailure, ResourceKind, ResumeOutcome, SessionConstructionError,
-    SourceIdentity, TerminalId, TerminalOutcome, TextParseSession, TokenEdge,
+    ProductionBoundary, RecognitionDisposition, ResourceFailure, ResourceKind, ResumeOutcome,
+    SessionConstructionError, SourceIdentity, TerminalId, TerminalOutcome, TextParseSession,
+    TokenEdge,
 };
 use sha2::{Digest, Sha256};
 
@@ -106,10 +107,17 @@ pub(crate) fn parse(
         return Err(adapter("recognition completion missing"));
     };
     if !recognition.accepted() {
-        // The pinned recognizer reports source length on every rejection.
-        // Keep the whole source range instead of implying an EOF error.
-        return Err(Diagnostic::BoundedSyntax {
-            source: 0..source.len(),
+        let RecognitionDisposition::RejectedStrict { rejection } = recognition.into_disposition()
+        else {
+            return Err(adapter("strict recognition lacks a rejection position"));
+        };
+        let index = tokens.partition_point(|token| token.span.start < rejection.position);
+        let span = tokens
+            .get(index)
+            .map_or_else(|| crate::eof(source), |token| token.span.clone());
+        return Err(Diagnostic::Syntax {
+            span,
+            expected: Vec::new(),
         });
     }
 

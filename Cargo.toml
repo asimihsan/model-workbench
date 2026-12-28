@@ -12,7 +12,7 @@ publish = false
 [workspace.dependencies]
 constraint-solver-conflict-graph-backend = { git = "https://github.com/asimihsan/constraint-solver.git", rev = "5c8c1e1fc842dabbdf5223ec3f98756c9c3bb921" }
 constraint-solver-finite-search = { git = "https://github.com/asimihsan/constraint-solver.git", rev = "5c8c1e1fc842dabbdf5223ec3f98756c9c3bb921" }
-earley-parsing-core = { git = "https://github.com/asimihsan/earley-parsing.git", rev = "35584f63e02c3e519d437e74b57d000e0f662347" }
+earley-parsing-core = { git = "https://github.com/asimihsan/earley-parsing.git", rev = "1be4cb92a86ceafce84d281ece4c741acf65920d" }
 sha2 = "0.11"
 schemars = "=1.2.3"
 

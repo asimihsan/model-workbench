@@ -149,8 +149,9 @@ fn lexical_and_syntax_failures_point_at_true_source_spans() {
     );
     assert_eq!(
         parse_bounded(incomplete),
-        Err(Diagnostic::BoundedSyntax {
-            source: 0..incomplete.len()
+        Err(Diagnostic::Syntax {
+            span: eof(incomplete),
+            expected: vec![],
         })
     );
 
@@ -162,8 +163,9 @@ fn lexical_and_syntax_failures_point_at_true_source_spans() {
     );
     assert_eq!(
         parse_bounded(trailing),
-        Err(Diagnostic::BoundedSyntax {
-            source: 0..trailing.len()
+        Err(Diagnostic::Syntax {
+            span: start..start + "stray".len(),
+            expected: vec![],
         })
     );
 }

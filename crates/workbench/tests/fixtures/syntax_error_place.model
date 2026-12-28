@@ -1,0 +1,10 @@
+// The mistake is in the invariant: `any` after `and` needs parentheses.
+model SyntaxErrorPlace {
+  enum Entry { First, Second }
+  var stored: Set<Entry>
+  init { stored == {} }
+  action stores(e: Entry) when not (e in stored) { stored := stored union {e} }
+  invariant Fine = stored == {} and any e in Entry: e == First
+  scenario One { }
+  check Fine in One
+}

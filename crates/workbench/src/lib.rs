@@ -22,6 +22,7 @@ pub mod satisfiability;
 #[cfg(feature = "model-session-study")]
 mod session;
 mod solver_check;
+mod source_diagnostic;
 mod strict_json;
 mod trace;
 
@@ -207,7 +208,7 @@ pub fn prepare(source: &str) -> Result<Document, Diagnostic> {
             format!("source exceeds {SOURCE_BYTE_LIMIT} bytes"),
         ));
     }
-    let parsed = syntax::parse_bounded(source).map_err(syntax_error)?;
+    let parsed = syntax::parse_bounded(source).map_err(|error| syntax_error(source, error))?;
     Ok(Document {
         tree: parsed.tree,
         source_sha256: lower_hex(&Sha256::digest(source.as_bytes())),
@@ -307,15 +308,19 @@ fn append_model_declarations(
     Ok(derived)
 }
 
-fn syntax_error(error: syntax::Diagnostic) -> Diagnostic {
+fn syntax_error(source: &str, error: syntax::Diagnostic) -> Diagnostic {
     use syntax::Diagnostic as ParseError;
     let (kind, message, span) = match error {
         ParseError::Lexical { span } => (DiagnosticKind::Input, "invalid token".into(), Some(span)),
-        ParseError::Syntax { span, expected } => (
-            DiagnosticKind::Input,
-            format!("invalid syntax, expected {}", expected.join(", ")),
-            Some(span),
-        ),
+        ParseError::Syntax { span, expected } => {
+            let mut message = source_diagnostic::at(source, span.start, "invalid syntax");
+            if !expected.is_empty() {
+                use std::fmt::Write as _;
+                write!(message, "\nexpected {}", expected.join(", "))
+                    .expect("infallible String write");
+            }
+            (DiagnosticKind::Input, message, Some(span))
+        }
         ParseError::BoundedSyntax { source } => {
             (DiagnosticKind::Input, "invalid syntax".into(), Some(source))
         }

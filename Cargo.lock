@@ -681,7 +681,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 [[package]]
 name = "earley-parsing-core"
 version = "0.1.0"
-source = "git+https://github.com/asimihsan/earley-parsing.git?rev=35584f63e02c3e519d437e74b57d000e0f662347#35584f63e02c3e519d437e74b57d000e0f662347"
+source = "git+https://github.com/asimihsan/earley-parsing.git?rev=1be4cb92a86ceafce84d281ece4c741acf65920d#1be4cb92a86ceafce84d281ece4c741acf65920d"
 dependencies = [
  "bon",
  "rustc-hash 2.1.5",
