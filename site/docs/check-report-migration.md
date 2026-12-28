@@ -5,12 +5,16 @@ that already consumes `model-workbench check --json`.
 
 ## Keep the current report during migration
 
-Use `--solver exhaustive --json` to request the legacy exhaustive
-format explicitly. It uses `model-workbench/check/v1` for a single check
+Use `--solver exhaustive --json-v1` to pin the legacy exhaustive
+format. It uses `model-workbench/check/v1` for a single check
 and `model-workbench/check-all/v1` for a batch. An explicit owned check
-with `--solver owned --json` has its own legacy
+with `--solver owned --json-v1` has its own legacy
 `model-workbench/owned-structural-check/v1` format, with an `outcome`
 field instead of `result.verdict`.
+
+For check commands, the planned default is for `--json` to request the
+latest report schema. During the transition, use explicit version flags
+in scripts. Use `--json-v2` to pin v2 while trying the following examples.
 
 ## Try v2 with the same algorithm
 
@@ -23,7 +27,7 @@ model=examples/fair-lock/fair_lock.model
 reader=examples/structural-proof/read_check.py
 evidence=$(mktemp -d)
 "$cli" check "$model" --scenario Strong --property NoStarvation \
-  --solver exhaustive --json > "$evidence/v1.json"
+  --solver exhaustive --json-v1 > "$evidence/v1.json"
 "$cli" check "$model" --scenario Strong --property NoStarvation \
   --solver exhaustive --json-v2 > "$evidence/v2.json"
 python3 "$reader" "$evidence/v1.json"
@@ -77,7 +81,7 @@ An exhaustive v1 check with no admissible configuration returns a
 `no_instance` diagnostic. In v2, read the checked
 `no_admissible_configuration` verdict with evidence kind
 `exhaustive_no_instance` and no statistics. The CLI returns exit
-status 2 in both cases. Use the legacy `--json` interface when supplying
+status 2 in both cases. Use the legacy `--json-v1` interface when supplying
 `--instance` or exporting a trace, instance file, or diagram.
 
 In the publishing example, the owned solver proves that publishing

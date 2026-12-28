@@ -56,7 +56,7 @@ def verify(cli: Path, model: Path, manifest: Path, *, blocked: bool) -> None:
             "fifo",
             "--property",
             "ConvergedWhenQuiescent",
-            "--json",
+            "--json-v1",
         ],
         capture_output=True,
         timeout=30,

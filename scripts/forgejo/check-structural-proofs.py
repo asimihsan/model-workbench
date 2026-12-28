@@ -36,7 +36,7 @@ def run_json(
     cli: Path, root: Path, destination: Path, expected_exit: int, *args: str
 ) -> dict[str, object]:
     output = subprocess.run(
-        [cli, *args, "--json"],
+        [cli, *args, "--json-v1" if args[0] == "check" else "--json"],
         cwd=root,
         capture_output=True,
         timeout=60,

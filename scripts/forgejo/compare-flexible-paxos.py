@@ -123,7 +123,7 @@ def measure(cli: Path, revision: str, index: int, mode: str, limit: int) -> Paxo
         scenario,
         "--property",
         prop,
-        "--json",
+        "--json-v1",
         "--work-limit",
         str(limit),
     ]
@@ -210,7 +210,7 @@ def measure(cli: Path, revision: str, index: int, mode: str, limit: int) -> Paxo
 def check_extra_controls(cli: Path, revision: str) -> None:
     def check(source: Path, scenario: str, prop: str, code: int, *flags: str | Path) -> JsonObject:
         process = subprocess.run(
-            [cli, "check", source, "--scenario", scenario, "--property", prop, "--json", *flags],
+            [cli, "check", source, "--scenario", scenario, "--property", prop, "--json-v1", *flags],
             capture_output=True,
             check=False,
             timeout=150,

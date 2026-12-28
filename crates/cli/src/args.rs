@@ -9,7 +9,7 @@ use model_workbench::{
 };
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver exhaustive|owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
-     model-workbench check MODEL --all [--solver exhaustive] [--trace-dir DIR] [--work-limit N] [--json | --json-v2 | --verdict-words]\n\
+     model-workbench check MODEL --all [--solver exhaustive] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE] [--out-dir DIR] [--work-limit N]\n\
      model-workbench check-recording MODEL --scenario S --mapping FILE --recording FILE [--work-limit N] [--json]\n\
@@ -23,6 +23,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
        The --scenario and --setting comparisons accept --reuse-graph within one request.\n\
      A single check accepts --progress to describe an invariant or temporal cutoff\n\
+     Use --json-v1 to pin the legacy check report schema\n\
      Declared checks accept --json-v2 with --solver auto|exhaustive|owned and single checks can save a checked proof\n\
      model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
@@ -219,7 +220,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             Some("--verdict-words") if command == "check" && !verdict_words => {
                 verdict_words = true;
             }
-            Some("--json") if command == "check" && !json => json = true,
+            Some("--json" | "--json-v1") if command == "check" && !json => json = true,
             Some("--json-v2") if command == "check" && !json_v2 => json_v2 = true,
             Some("--all") if command == "check" && !all => all = true,
             Some("--trace-dir") if command == "check" && trace_dir.is_none() => {
@@ -262,7 +263,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     }
     if json_v2 {
         let incompatible = [
-            (json, "--json"),
+            (json, "--json or --json-v1"),
             (ad_hoc || derived_model.is_some(), "ad hoc queries"),
             (progress, "--progress"),
             (verdict_words, "--verdict-words"),

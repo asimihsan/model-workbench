@@ -191,7 +191,7 @@ def qualify(output: Path, cli: Path, revision: str) -> None:
     source_sha256 = hashlib.sha256(source.read_bytes()).hexdigest()
     traces = output / "traces"
     traces.mkdir()
-    native = run(cli, "check", source, "--all", "--json", "--trace-dir", traces)
+    native = run(cli, "check", source, "--all", "--json-v1", "--trace-dir", traces)
     (output / "workbench.json").write_text(native)
     doc = json.loads(native)
     if (

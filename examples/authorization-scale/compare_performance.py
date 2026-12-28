@@ -51,7 +51,7 @@ def run_workbench(
         "AuthorizationSafe",
         "--work-limit",
         str(work_limit),
-        "--json",
+        "--json-v1",
     ]
     output = directory / "workbench.json"
     process = run_process(command, directory, output, directory / "stderr", seconds, rss_kib)

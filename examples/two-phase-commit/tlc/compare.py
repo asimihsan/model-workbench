@@ -121,7 +121,7 @@ def check(
         scenario,
         "--property",
         prop,
-        "--json",
+        "--json-v1",
         *trace_args,
     )
     label = f"{model.stem}-{scenario}-{prop}"

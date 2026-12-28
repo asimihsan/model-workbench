@@ -69,7 +69,17 @@ def native_observations(
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     traces = directory / "traces"
     result = subprocess.run(
-        [cli, "check", source, "--all", "--json", "--work-limit", "5000000", "--trace-dir", traces],
+        [
+            cli,
+            "check",
+            source,
+            "--all",
+            "--json-v1",
+            "--work-limit",
+            "5000000",
+            "--trace-dir",
+            traces,
+        ],
         capture_output=True,
         text=True,
         check=True,

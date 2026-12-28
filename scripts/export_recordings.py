@@ -19,7 +19,7 @@ def validate_engine(
     source_sha256: str,
 ) -> Json:
     verification = subprocess.run(
-        [binary, "check", source, "--scenario", scenario, "--property", property_name, "--json"],
+        [binary, "check", source, "--scenario", scenario, "--property", property_name, "--json-v1"],
         capture_output=True,
         timeout=60,
         check=True,

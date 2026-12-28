@@ -137,7 +137,7 @@ def check(
         prop,
         "--work-limit",
         WORK_LIMIT,
-        "--json",
+        "--json-v1",
     ]
     if trace is not None:
         arguments.extend(["--trace", trace])

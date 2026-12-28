@@ -11,14 +11,14 @@ trap 'rm -rf -- "$output"' EXIT
 python -B -m unittest discover -s examples/structural-proof -p test_read_check.py
 fair_lock=examples/fair-lock/fair_lock.model
 "$cli" check "$fair_lock" --scenario Strong --property NoStarvation \
-  --solver exhaustive --json > "$output/legacy.json"
+  --solver exhaustive --json-v1 > "$output/legacy.json"
 "$cli" check "$fair_lock" --scenario Strong --property NoStarvation \
   --solver exhaustive --json-v2 > "$output/typed.json"
 python -B "$reader" "$output/legacy.json" > "$output/legacy-summary.json"
 python -B "$reader" "$output/typed.json" > "$output/typed-summary.json"
 cmp "$output/legacy-summary.json" "$output/typed-summary.json"
 
-for version in json json-v2; do
+for version in json-v1 json-v2; do
   status=0
   "$cli" check "$fair_lock" --all --solver exhaustive "--$version" \
     > "$output/batch-$version.json" || status=$?
@@ -39,7 +39,7 @@ from pathlib import Path
 import sys
 
 path = Path(sys.argv[1])
-for version, suffix in (("json", "v1"), ("json-v2", "v2")):
+for version, suffix in (("json-v1", "v1"), ("json-v2", "v2")):
     report = json.loads((path / f"batch-{version}.json").read_text())
     if report["schema"] != f"model-workbench/check-all/{suffix}":
         raise SystemExit("batch schema changed")

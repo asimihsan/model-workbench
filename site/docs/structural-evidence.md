@@ -22,7 +22,7 @@ uses exhaustive search.
 ```sh
 cargo build --release --locked -p model-workbench-cli
 target/release/model-workbench check publishing.model \
-  --scenario S --property Valid --solver owned --json
+  --scenario S --property Valid --solver owned --json-v1
 ```
 
 Use `--no-default-features` on the build command for a CLI with
@@ -66,7 +66,7 @@ For all declared queries, use `check --all --solver auto --json-v2`.
 The report lists results in declaration order and applies the work limit
 to each query. If one query encounters an error, subsequent queries can
 still run. Each result includes its own solver selection and evidence.
-Use the existing `--json` interface for pinned checks and saved traces.
+Use `--json-v1` for pinned checks and saved traces.
 A plain check and a v2 check without `--solver` both use exhaustive search.
 See the [report migration guide](check-report-migration.md) for reader examples.
 
@@ -102,7 +102,7 @@ The v1 interface also supports proof export.
 ```sh
 target/release/model-workbench check publishing.model \
   --scenario S --property Valid --solver owned \
-  --proof-out publishing.proof.json --json
+  --proof-out publishing.proof.json --json-v1
 target/release/model-workbench replay-proof publishing.model \
   publishing.proof.json --scenario S --property Valid --phase target --json
 ```

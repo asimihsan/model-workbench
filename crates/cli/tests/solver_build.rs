@@ -21,7 +21,7 @@ fn available_owned_solver_does_not_change_the_exhaustive_default() {
         let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
             .arg("check")
             .arg(&file)
-            .args(["--scenario", "S", "--property", "Valid", "--json"])
+            .args(["--scenario", "S", "--property", "Valid"])
             .args(extra)
             .output()
             .unwrap();
@@ -29,12 +29,16 @@ fn available_owned_solver_does_not_change_the_exhaustive_default() {
             .unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&output.stderr)));
         (output.status.code(), report)
     };
-    let (status, ordinary) = check(&[]);
+    let (status, ordinary) = check(&["--json"]);
     assert_eq!(status, Some(0));
     assert_eq!(ordinary["schema"], "model-workbench/check/v1");
     assert_eq!(ordinary["result"]["verdict"], "holds");
 
-    let (status, owned) = check(&["--solver", "owned"]);
+    let (status, owned) = check(&["--solver", "owned", "--json"]);
+    assert_eq!(
+        check(&["--solver", "owned", "--json-v1"]),
+        (status, owned.clone())
+    );
     assert_eq!(owned["schema"], "model-workbench/owned-structural-check/v1");
     if enabled {
         assert_eq!(status, Some(0));
@@ -91,5 +95,43 @@ fn explicit_exhaustive_uses_the_ordinary_check_contract() {
         let invalid = check(&selection, &arguments);
         assert_eq!(invalid.status.code(), Some(2));
         assert!(String::from_utf8(invalid.stderr).unwrap().contains(message));
+    }
+}
+
+#[test]
+fn legacy_spelling_pins_single_and_batch_reports() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("flags.model");
+    fs::write(&file, SOURCE).unwrap();
+    let check = |selection: &[&str], extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("check")
+            .arg(&file)
+            .args(selection)
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    for selection in [
+        ["--scenario", "S", "--property", "Valid"].as_slice(),
+        &["--all"],
+    ] {
+        for (rest, code) in [([].as_slice(), 0), (&["--work-limit", "0"], 3)] {
+            let args = |flag| {
+                [flag]
+                    .into_iter()
+                    .chain(rest.iter().copied())
+                    .collect::<Vec<_>>()
+            };
+            let ordinary = check(selection, &args("--json"));
+            let pinned = check(selection, &args("--json-v1"));
+            assert_eq!(ordinary.status.code(), Some(code));
+            assert_eq!(pinned.status, ordinary.status);
+            assert_eq!(pinned.stdout, ordinary.stdout);
+        }
+        for incompatible in ["--json", "--json-v1", "--json-v2"] {
+            let failed = check(selection, &["--json-v1", incompatible]);
+            assert_eq!(failed.status.code(), Some(2));
+        }
     }
 }

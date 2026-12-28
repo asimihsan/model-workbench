@@ -42,7 +42,7 @@ for scope in tiny medium; do
   python -B examples/authorization-scale/generate.py "$scope" > "$source"
   read -r source_sha _ < <(sha256sum "$source")
   args=(check "$source" --scenario Repaired --property AuthorizationSafe
-        --solver exhaustive --work-limit "$work_limit" --json)
+        --solver exhaustive --work-limit "$work_limit" --json-v1)
 
   baseline=0
   { time timeout --kill-after=5s 120s "$cli" "${args[@]}" > "$directory/baseline.json"; } \
