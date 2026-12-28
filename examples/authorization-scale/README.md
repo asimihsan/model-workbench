@@ -132,3 +132,29 @@ WORKBENCH_TLC_JAR="$TLC_JAR" mise run bench:authorization-scale -- \
 The completion option saves every trial and fails if either tool reaches
 a resource limit. Completed runs must match the independent graph
 counts. The scope ladder above measures progress under smaller budgets.
+
+## Measure independent checks on a shared document
+
+Run the safety batch baseline to measure the cost of checking one, two
+or three properties against the same prepared model.
+
+```sh
+mise run bench:safety-batch-baseline -- \
+  "$(git rev-parse HEAD)" target/authorization-batch-tiny
+```
+
+Use `--scope small` for the larger graph. Each property receives its own
+work allowance. The trials rotate the selected properties and batch sizes.
+The `AuthorizationSafe` conjunction visits the same graph once and serves
+as a comparison for these repaired cases. The campaign checks each
+completed result against independent state and edge counts.
+
+Use the timing arm for fresh-process CPU, wall time and peak memory. The
+phase arm records preparation, per-query elaboration and search with
+instrumentation. Successor phases include predicate callbacks and
+deduplication. Inclusive times overlap with their child phases. Retain
+cutoffs separately when comparing completed trials.
+
+On utility-host, set `WORKBENCH_BATCH_LAB` and `WORKBENCH_BATCH_PHASE_LAB`
+to the matching revision's release lab binaries. Build the second with
+`phase-events`.

@@ -1,6 +1,7 @@
 //! Native benchmark and profiler driver for production Workbench APIs.
 #[cfg(target_arch = "wasm32")]
 compile_error!("model-workbench-lab is a native diagnostic tool");
+mod batch_baseline;
 mod buffers;
 mod heap;
 mod identity;
@@ -29,9 +30,7 @@ struct Args {
     buffer_width: Option<usize>,
     buffer_pattern: Option<String>,
 }
-fn args() -> Result<Args, String> {
-    let mut arguments = std::env::args().skip(1);
-    let command = arguments.next().unwrap_or_else(|| "list".into());
+fn args(command: String, mut arguments: impl Iterator<Item = String>) -> Result<Args, String> {
     if !matches!(
         command.as_str(),
         "list" | "identity" | "run" | "sample" | "heap-control" | "buffer-experiment"
@@ -156,7 +155,15 @@ fn args() -> Result<Args, String> {
     Ok(args)
 }
 fn run() -> Result<(), String> {
-    let args = args()?;
+    let mut arguments = std::env::args().skip(1);
+    let command = arguments.next().unwrap_or_else(|| "list".into());
+    if command == "batch-baseline" {
+        let value = batch_baseline::run(arguments)
+            .map_err(|error| format!("{error} (usage: {})", batch_baseline::USAGE))?;
+        println!("{value}");
+        return Ok(());
+    }
+    let args = args(command, arguments)?;
     if args.command == "buffer-experiment" {
         println!(
             "{}",

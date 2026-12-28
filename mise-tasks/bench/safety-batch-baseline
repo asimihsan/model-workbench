@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#MISE description="Measure independent safety batch searches and their phases"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+revision=${1:?expected Workbench revision}
+evidence=${2:?expected new evidence directory}
+shift 2
+if [[ "$(git rev-parse HEAD)" != "$revision" ]]; then
+  echo 'The requested revision must match the checkout HEAD.' >&2
+  exit 2
+fi
+lab=${WORKBENCH_BATCH_LAB:-}
+phase_lab=${WORKBENCH_BATCH_PHASE_LAB:-}
+if [[ -z "$lab" || -z "$phase_lab" ]]; then
+  if [[ -r /etc/utility-codex/environment.json ]]; then
+    echo 'Set both Workbench lab paths to revision-stamped release builds on utility-host.' >&2
+    exit 2
+  fi
+  export WORKBENCH_SOURCE_REVISION="$revision"
+  native="$(cargo build --release --locked --offline -p model-workbench-lab --message-format=json-render-diagnostics | uv run --locked python scripts/cargo_binary.py --from-build)"
+  lab="$(mktemp "${TMPDIR:-/tmp}/workbench-batch-lab.XXXXXXXX")"
+  trap 'rm -f -- "$lab"' EXIT
+  cp -- "$native" "$lab"
+  chmod u+x "$lab"
+  phase_lab="$(cargo build --release --locked --offline -p model-workbench-lab --features phase-events --message-format=json-render-diagnostics | uv run --locked python scripts/cargo_binary.py --from-build)"
+fi
+mkdir -p -- "$(dirname -- "$evidence")"
+python -B examples/authorization-scale/compare_safety_batch.py \
+  --revision "$revision" --lab "$lab" --phase-lab "$phase_lab" --output "$evidence" "$@"

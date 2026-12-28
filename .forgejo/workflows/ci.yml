@@ -344,6 +344,27 @@ jobs:
           path: ${{ steps.authorization_apalache.outputs.evidence }}
           if-no-files-found: error
           retention-days: 14
+      - name: Measure independent safety batch searches
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/shared-search-baseline'
+        id: safety_batch_baseline
+        timeout-minutes: 15
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          evidence=$(mktemp -d "$RUNNER_TEMP/workbench-safety-batch.XXXXXXXX")
+          printf 'directory=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
+          mise run bench:safety-batch-baseline -- "$GITHUB_SHA" "$evidence/tiny" --repeat 6
+          mise run bench:safety-batch-baseline -- "$GITHUB_SHA" "$evidence/small" --scope small --repeat 6
+      - name: Retain independent safety batch measurements
+        if: always() && steps.safety_batch_baseline.outputs.directory != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: safety-batch-baseline-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.safety_batch_baseline.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Measure public admission and behavioral work
         if: >-
           matrix.lane == 'checks' &&
