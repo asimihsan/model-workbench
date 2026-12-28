@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Measure standard and owned solver builds in real browser Workers"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+node crates/web/bridge/solver-benchmark.mjs "$@"

@@ -172,6 +172,22 @@ jobs:
         env:
           CARGO_NET_OFFLINE: "true"
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run web:solver-test
+      - name: Measure opt-in structural solving in browser Workers
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/browser-solver-benchmark'
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          evidence="${RUNNER_TEMP:?}/browser-solver-evidence"
+          mkdir -p "$evidence"
+          mise run web:solver-benchmark -- "$GITHUB_SHA" target/web target/web-owned-solver > "$evidence/measurements.json"
+      - name: Retain browser solver measurements
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/browser-solver-benchmark'
+        uses: actions/upload-artifact@v3
+        with:
+          name: browser-solver-measurements-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-solver-evidence/measurements.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Compare authorization sequence membership on one runner
         if: >-
           matrix.lane == 'checks' &&
