@@ -183,6 +183,8 @@ model Typed {
   }
   action replace(sampleValue: Sample) when true { sample := sampleValue }
   invariant Valid = true
+  invariant NoPending = length(sample.queue) == 0
+  predicate QueueHead = sample.enabled and (head(sample.queue) == Warm)
   scenario S { scope Device = {first, second} }
   check Valid in S
 }
@@ -218,8 +220,12 @@ proptest! {
         queued in prop::collection::vec(any::<bool>(), 0..=2), flags: [bool; 2],
     ) {
         let document = prepare(TYPED).unwrap();
-        let model = SessionModel::prepare(&document, "S", "Valid").unwrap();
+        let model = SessionModel::prepare_with_predicates(
+            &document, "S", "Valid", &["QueueHead", "NoPending"],
+        ).unwrap();
         let instance = model.bind(None, LIMIT).unwrap();
+        let expected_head = if on { queued.first().copied() } else { Some(false) };
+        let expected_pending = queued.is_empty();
         let value = sample(on, warm, devices, queued, flags);
         let run = instance.run(None, &[SessionCall::new("replace", [Binding::new("sampleValue", value.clone())])], LIMIT).unwrap();
         prop_assert!(run.failure.is_none());
@@ -230,7 +236,61 @@ proptest! {
         prop_assert_eq!(fields[4].map_entry(&Value::atom("Device", "second")), Some(&Value::Bool(flags[1])));
         prop_assert_eq!(fields[4].map_entry(&Value::atom("Shade", "second")), None);
         prop_assert!(instance.verify_prefix(&run.prefix, LIMIT).is_ok());
+        let mut session = instance.open(LIMIT).unwrap();
+        session.select_initial(&run.prefix.initial).unwrap();
+        prop_assert!(!session.evaluate_named("QueueHead").unwrap());
+        session.apply_to("replace", &[Binding::new("sampleValue", value)], destination).unwrap();
+        prop_assert_eq!(session.evaluate_named("NoPending").unwrap(), expected_pending);
+        match expected_head {
+            Some(expected) => prop_assert_eq!(session.evaluate_named("QueueHead").unwrap(), expected),
+            None => {
+                let error = session.evaluate_named("QueueHead").unwrap_err();
+                let empty_head = matches!(
+                    error,
+                    SessionError::Diagnostic(error)
+                        if error.kind == DiagnosticKind::Evaluation && error.message.contains("EmptyHead")
+                );
+                prop_assert!(empty_head);
+            }
+        }
+        prop_assert_eq!(&session.state().unwrap(), destination);
+        prop_assert!(session.evaluate_named("Valid").unwrap());
     }
+}
+
+#[test]
+fn named_predicates_share_the_session_allowance_and_require_explicit_preparation() {
+    let document = prepare(TYPED).unwrap();
+    for names in [&["Missing"][..], &["QueueHead", "QueueHead"][..]] {
+        let error = SessionModel::prepare_with_predicates(&document, "S", "Valid", names)
+            .err()
+            .expect("unknown or repeated predicate");
+        assert_eq!(error.kind, DiagnosticKind::Input);
+    }
+    let model =
+        SessionModel::prepare_with_predicates(&document, "S", "Valid", &["QueueHead"]).unwrap();
+    let instance = model.bind(None, LIMIT).unwrap();
+    let start = |limit| {
+        let mut session = instance.open(limit).unwrap();
+        session.select_unique_initial().unwrap();
+        session
+    };
+    let full = start(LIMIT);
+    let unknown = full.evaluate_named("NoPending").unwrap_err();
+    assert!(
+        matches!(unknown, SessionError::Diagnostic(error) if error.kind == DiagnosticKind::Input)
+    );
+    assert!(!full.evaluate_named("QueueHead").unwrap());
+    let exact = full.work();
+    let limited = start(exact - 1);
+    let initial = limited.state().unwrap();
+    assert!(matches!(
+        limited.evaluate_named("QueueHead"),
+        Err(SessionError::Diagnostic(error)) if error.kind == DiagnosticKind::Cutoff
+    ));
+    assert_eq!(limited.work(), exact - 1);
+    assert_eq!(limited.state().unwrap(), initial);
+    assert!(!start(exact).evaluate_named("QueueHead").unwrap());
 }
 
 #[test]

@@ -19,6 +19,16 @@ pub enum ReplayError {
     Evaluation(Diagnostic),
 }
 
+impl ReplayError {
+    pub(super) fn invalid_query(error: Diagnostic) -> Self {
+        if error == Diagnostic::WorkLimit {
+            Self::Cutoff
+        } else {
+            Self::InvalidQuery(error)
+        }
+    }
+}
+
 /// Failure to decode a supplied edge or validate a model path.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReplayFailure<E> {
@@ -249,13 +259,7 @@ impl Bound<'_> {
     ) -> Result<(), ReplayError> {
         self.template
             .check_query_metered(query, Some(meter))
-            .map_err(|error| {
-                if error == Diagnostic::WorkLimit {
-                    ReplayError::Cutoff
-                } else {
-                    ReplayError::InvalidQuery(error)
-                }
-            })?;
+            .map_err(ReplayError::invalid_query)?;
         if !self.admissible_instance(meter)? {
             return Err(ReplayError::NoInstance);
         }

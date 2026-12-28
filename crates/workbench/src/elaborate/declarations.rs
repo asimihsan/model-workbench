@@ -314,6 +314,13 @@ impl<'a> Declarations<'a> {
         ))
     }
 
+    #[cfg(feature = "model-session-study")]
+    pub(super) fn state_predicate(&self, label: &str) -> Option<Node<'a>> {
+        let property = *self.properties.get(label)?;
+        matches!(word(kids(property).at(0)), "predicate" | "invariant")
+            .then(|| kids(property).at(3))
+    }
+
     pub(super) fn select_action_order(
         &self,
         scenario: &str,

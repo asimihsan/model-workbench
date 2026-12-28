@@ -220,6 +220,21 @@ These are deterministic in-memory controls. The separate SQLite experiment
 reads durable rows and markers through another connection and tests the
 same stale and misidentified count failures.
 
+### Inspect an intermediate state from Rust
+
+The experimental Rust session can evaluate a named condition at the
+current state. Prepare `AtMostOnce` as the session invariant and
+`CrashBeforeAck` as a separate predicate. After `submit`, `commit`,
+and `crash` in `Safe`, the predicate is true. The worker is down,
+the marker exists, and no request has been acknowledged.
+
+Request the predicate in `SessionModel::prepare_with_predicates` and
+call `session.evaluate_named("CrashBeforeAck")` after stepping the
+model. It uses the session's pinned configuration and remaining work
+allowance. This observation applies to the current state. The ordinary
+check still establishes whether the condition is reachable in the
+selected scenario.
+
 ### Recheck a saved SQLite recording
 
 Use the [recording tutorial](recording-tutorial.md) to check the captured

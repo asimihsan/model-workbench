@@ -124,6 +124,24 @@ impl PinnedExecution<'_> {
             .predicate(&mut self.bound.context(state, &[], &[], Some(meter)))?)
     }
 
+    /// Evaluate another state query using this execution's bound constants.
+    ///
+    /// Type-check the supplied query under the same allowance before reading the state.
+    pub fn evaluate_state_query(
+        &self,
+        query: &Query,
+        state: &State,
+        meter: &Meter,
+    ) -> Result<bool, ReplayError> {
+        self.bound
+            .template
+            .check_query_metered(query, Some(meter))
+            .map_err(ReplayError::invalid_query)?;
+        self.validate_state(state, meter)?;
+        let (Query::Invariant(predicate) | Query::Reachable(predicate)) = query;
+        Ok(predicate.predicate(&mut self.bound.context(state, &[], &[], Some(meter)))?)
+    }
+
     pub fn grounded_destination(
         &self,
         state: &State,
@@ -231,5 +249,42 @@ fn scan_result<E>(flow: ControlFlow<E>) -> Result<(), ObservationScanError<E>> {
     match flow {
         ControlFlow::Continue(()) => Ok(()),
         ControlFlow::Break(error) => Err(ObservationScanError::Observer(error)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Sort, search::Template};
+
+    #[test]
+    fn additional_state_query_distinguishes_type_error_from_cutoff() {
+        let truth = Expr::Literal(Sort::Bool, Value::Bool(true));
+        let valid = Query::Invariant(truth.clone());
+        let invalid = Query::Invariant(Expr::Literal(Sort::Nat, Value::Nat(1)));
+        let template = Template {
+            constants: vec![],
+            variables: vec![],
+            facts: vec![],
+            init: truth,
+            actions: vec![],
+        }
+        .check()
+        .unwrap();
+        let meter = Meter::new(Some(1_000));
+        let execution = template.pinned_execution(&valid, &[], &meter).unwrap();
+        let empty = State::new();
+        assert!(matches!(
+            execution.evaluate_state_query(&invalid, &empty, &meter),
+            Err(ReplayError::InvalidQuery(_))
+        ));
+        assert_eq!(
+            execution.evaluate_state_query(&valid, &empty, &Meter::new(Some(0))),
+            Err(ReplayError::Cutoff)
+        );
+        assert_eq!(
+            execution.evaluate_state_query(&valid, &empty, &meter),
+            Ok(true)
+        );
     }
 }

@@ -6,6 +6,8 @@ pub(crate) use branch_observation::{BranchSite, elaborate_invariant_branches};
 mod declarations;
 mod enums;
 mod expressions;
+#[cfg(feature = "model-session-study")]
+mod session_predicates;
 mod temporal;
 mod types;
 

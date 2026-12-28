@@ -12,15 +12,18 @@ pub use sequence::{
 };
 pub use values::state_field;
 
+use std::collections::BTreeMap;
+
 use model_workbench_core as core;
 
 use crate::bindings::decode;
-use crate::elaborate::{SelectedQuery, Selection, elaborate_with_storage};
+use crate::elaborate::{Elaboration, SelectedQuery, Selection};
 use crate::{Binding, Diagnostic, DiagnosticKind, Document, Instance, State, Step};
 
 /// An elaborated scenario and declared invariant, reusable for independent sessions.
 pub struct SessionModel {
     selected: Selection,
+    predicates: BTreeMap<String, core::Query>,
     source_sha256: String,
     scenario: String,
     property: String,
@@ -86,12 +89,20 @@ impl SessionModel {
         scenario: &str,
         property: &str,
     ) -> Result<Self, Diagnostic> {
-        let selected = elaborate_with_storage(
-            document.tree.root(),
-            scenario,
-            property,
-            core::StorageMode::Auto,
-        )?;
+        Self::prepare_with_predicates(document, scenario, property, &[])
+    }
+
+    /// Prepare additional zero-argument Boolean predicates or invariants for state inspection.
+    ///
+    /// Only the selected invariant determines the identity and checks in sequence evidence.
+    pub fn prepare_with_predicates(
+        document: &Document,
+        scenario: &str,
+        property: &str,
+        predicates: &[&str],
+    ) -> Result<Self, Diagnostic> {
+        let program = Elaboration::read(document.tree.root())?;
+        let selected = program.select(scenario, property, core::StorageMode::Auto)?;
         if !matches!(
             &selected.plan,
             SelectedQuery::Behavior {
@@ -104,8 +115,10 @@ impl SessionModel {
                 "model sessions require a declared behavioral invariant",
             ));
         }
+        let predicates = program.session_predicates(&selected, predicates)?;
         Ok(Self {
             selected,
+            predicates,
             source_sha256: document.source_sha256().to_owned(),
             scenario: scenario.to_owned(),
             property: property.to_owned(),
@@ -288,6 +301,22 @@ impl ModelSession<'_> {
             .execution
             .evaluate(self.current()?, &self.meter)
             .map_err(|error| execution_error(error, &self.meter))?)
+    }
+
+    /// Evaluate a prepared state predicate against the current state and pinned configuration.
+    pub fn evaluate_named(&self, name: &str) -> Result<bool, SessionError> {
+        if name == self.model.property() {
+            return self.evaluate();
+        }
+        let query = self.model.predicates.get(name).ok_or_else(|| {
+            Diagnostic::new(
+                DiagnosticKind::Input,
+                format!("unprepared state predicate {name}"),
+            )
+        })?;
+        self.execution
+            .evaluate_state_query(query, self.current()?, &self.meter)
+            .map_err(|error| execution_error(error, &self.meter).into())
     }
 
     /// Apply one call only after establishing a unique destination.

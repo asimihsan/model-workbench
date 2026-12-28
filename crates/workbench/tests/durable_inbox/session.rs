@@ -14,7 +14,13 @@ fn session_edges_match_the_inbox_oracle_and_original_predicates() {
         .into_iter()
         .enumerate()
     {
-        let model = SessionModel::prepare(&document, scenario, "Defined").unwrap();
+        let model = SessionModel::prepare_with_predicates(
+            &document,
+            scenario,
+            "Defined",
+            &["CrashBeforeAck", "AckedEffect"],
+        )
+        .unwrap();
         assert_eq!(model.source_sha256(), document.source_sha256());
         assert_eq!(model.scenario(), scenario);
         assert_eq!(model.property(), "Defined");
@@ -35,6 +41,14 @@ fn session_edges_match_the_inbox_oracle_and_original_predicates() {
                     .unwrap();
             }
             assert_eq!(decode(&session.state().unwrap()), state);
+            assert_eq!(
+                session.evaluate_named("CrashBeforeAck").unwrap(),
+                !state.up && state.inbox != 0 && state.acknowledged == 0
+            );
+            assert_eq!(
+                session.evaluate_named("AckedEffect").unwrap(),
+                state.acknowledged & !state.effects == 0
+            );
             let expected = successors(&state, policy)
                 .into_iter()
                 .map(|edge| (edge.action.to_owned(), edge.arguments, edge.target))
