@@ -43,3 +43,31 @@ volatile-marker control, observing only effects and replies delays
 detection until after restart and redelivery.
 See [the Durable Inbox explanation](durable-inbox.md#inbox-observation-controls)
 for the supplied controls.
+
+## Replay a reduced property test
+
+The Durable Inbox property test lets Proptest remove retry inputs while
+Workbench checks which commands the model permits. It retains the
+reduced choices and the actual receiver observations. A fresh process
+then runs the same choices against the faulty and repaired receivers.
+
+```sh
+evidence=$(mktemp -d)
+mise run conformance:inbox -- "$(git rev-parse HEAD)" "$evidence"
+cargo run --locked -p model-workbench --features model-session-study \
+  --example inbox_sessions -- --replay-choice-regression "$evidence/inbox-proptest-regression.json"
+```
+
+The report explains where the faulty receiver applies the second
+request twice and confirms that the repaired receiver completes the
+same commands. The report identifies the exact saved input by digest.
+Keep the original model and regression file together so the replay
+can validate their identity.
+
+A comparison test uses a handwritten Proptest reference machine for the
+same Inbox commands. It must encode which commands are legal and what
+they do. The Workbench test reuses the model for those decisions. Both
+approaches need an adapter that sends caller inputs and observes the
+receiver independently. See the
+[Proptest state machine guide](https://proptest-rs.github.io/proptest/proptest/state-machine.html)
+for the reference-machine approach.
