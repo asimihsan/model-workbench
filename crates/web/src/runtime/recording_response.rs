@@ -2,10 +2,10 @@
 
 use super::{Runtime, with};
 use leptos::prelude::{GetUntracked, Update};
-use model_workbench_protocol::recording::RecordingResponse;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-pub(crate) type Receiver = Box<dyn FnOnce(Result<RecordingResponse, String>) -> Acceptance>;
+pub(crate) type Receiver = Box<dyn FnOnce(Result<Value, String>) -> Acceptance>;
 
 pub(crate) enum Acceptance {
     Complete,
@@ -14,19 +14,30 @@ pub(crate) enum Acceptance {
     Obsolete,
 }
 
-pub(crate) fn observe_recording_response(request: Value, receive: Receiver) {
+pub(crate) fn investigate_recording<T: DeserializeOwned>(
+    request: Value,
+    operation: &'static str,
+    status: &'static str,
+    receive: impl FnOnce(Result<T, String>) -> Acceptance + 'static,
+) {
+    let receiver: Receiver = Box::new(move |response| {
+        receive(response.and_then(|report| {
+            serde_json::from_value(report)
+                .map_err(|_| "The Worker returned invalid model path evidence.".into())
+        }))
+    });
     with(|runtime| {
         let snapshot = runtime.state.get_untracked();
         if snapshot.busy {
             return;
         }
         runtime.debounce.take();
-        match runtime.dispatch("recording_response", request, snapshot, |state| {
-            state.status = "Replaying the model path and observing responses…".into();
+        match runtime.dispatch(operation, request, snapshot, |state| {
+            state.status = status.into();
         }) {
             Ok(()) => {
                 if let Some(pending) = &mut runtime.pending {
-                    pending.recording_receiver = Some(receive);
+                    pending.recording_receiver = Some(receiver);
                 }
             }
             Err(message) => runtime.fail(&message),
@@ -36,14 +47,13 @@ pub(crate) fn observe_recording_response(request: Value, receive: Receiver) {
 
 pub(super) fn accept(runtime: &mut Runtime, receiver: Receiver, mut response: Value) {
     let result = if response["ok"] == true {
-        serde_json::from_value(response["report"].take())
-            .map_err(|_| "The Worker returned an invalid response observation.".into())
+        Ok(response["report"].take())
     } else if response["error"]["kind"] == "cutoff" {
-        Err("Work limit reached before the model path could be replayed.".into())
+        Err("Work limit reached before the model path investigation could complete.".into())
     } else {
         Err(response["error"]["message"]
             .as_str()
-            .unwrap_or("The Worker could not observe the recorded model path.")
+            .unwrap_or("The Worker could not investigate the recorded model path.")
             .to_owned())
     };
     let acceptance = receiver(result);

@@ -390,19 +390,19 @@ test("observe pending and discharged responses on a replayed Inbox recording", a
 
   await page.addInitScript(() => {
     const post = Worker.prototype.postMessage;
-    let hold = false;
+    let hold;
     let send;
     Worker.prototype.postMessage = function (packet, ...args) {
       const envelope = typeof packet === "string" ? JSON.parse(packet) : {};
-      if (hold && envelope.request && JSON.parse(envelope.request).operation === "recording_response") {
-        hold = false;
+      if (hold && envelope.request && JSON.parse(envelope.request).operation === hold) {
+        hold = undefined;
         send = () => post.call(this, packet, ...args);
         return;
       }
       return post.call(this, packet, ...args);
     };
     window.recordingResponse = {
-      hold() { hold = true; },
+      hold(operation = "recording_response") { hold = operation; },
       release() { send(); },
     };
   });
@@ -425,6 +425,30 @@ test("observe pending and discharged responses on a replayed Inbox recording", a
     await observe.click();
     await expect(result).toContainText(`Observed ${through + 1} states on the replayed path.`);
     await expect(result).toContainText(obligation);
+    const fair = panel.getByRole("button", { name: "Check fair futures for the trigger at state 1" });
+    if (through === 1) {
+      await fair.click();
+      await expect(panel.locator("#recording-fair-result")).toContainText("can leave this obligation pending forever");
+      const downloading = page.waitForEvent("download");
+      await panel.getByRole("button", { name: "Save modeled failure trace" }).click();
+      const tracePath = await (await downloading).path();
+      expect(tracePath).toBeTruthy();
+      const replay = spawnSync(cli, ["replay", sourceFile, tracePath], { encoding: "utf8", timeout: 15_000 });
+      expect(replay.error).toBeUndefined();
+      expect(replay.status, replay.stderr).toBe(0);
+      expect(replay.stdout).toContain("verdict=valid-replay");
+      await expect(panel).toContainText("Saved check matched 1 commands");
+      await page.evaluate(() => window.recordingResponse.hold("recording_continuation"));
+      await fair.click();
+      await expect(page.locator("#cancel")).toBeEnabled();
+      await panel.getByLabel("Quantified bindings (JSON)").fill("[]");
+      await page.evaluate(() => window.recordingResponse.release());
+      await expect(page.locator("#transport-status")).toContainText("selected recording observation changed");
+      await expect(panel.locator("#recording-fair-result")).toHaveCount(0);
+    } else {
+      await expect(fair).toHaveCount(0);
+      await expect(panel.locator("#recording-fair-result")).toHaveCount(0);
+    }
   }
   await page.evaluate(() => window.recordingResponse.hold());
   await observe.click();

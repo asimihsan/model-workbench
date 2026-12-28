@@ -7,7 +7,7 @@ pub use continuation::{check_continuation, list_continuations, replay_continuati
 pub use files::{FileKind, focus_coverage_probe, load_example, open_file};
 use messages::receive;
 pub(crate) use recording_response::{
-    Acceptance as RecordingObservationAcceptance, observe_recording_response,
+    Acceptance as RecordingObservationAcceptance, investigate_recording,
 };
 
 use crate::{

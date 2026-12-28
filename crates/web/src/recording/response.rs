@@ -1,10 +1,14 @@
 //! Present finite response observations separately from the saved check result.
 
+mod fair;
+
 use std::sync::Arc;
 
 use leptos::prelude::*;
 use model_workbench_protocol::{
-    Binding, recording::RecordingResponse, strict_json::binding_shapes,
+    Binding,
+    recording::{RecordingResponse, RecordingResponseKind},
+    strict_json::binding_shapes,
 };
 use serde_json::json;
 
@@ -42,6 +46,8 @@ pub(super) fn ResponseObservation(
     let selected = RwSignal::new(String::new());
     let grounding = RwSignal::new("[]".to_owned());
     let result = RwSignal::new(None::<(String, ObservationResult)>);
+    let current_budget =
+        Memo::new(move |_| state.with(|current| current.inputs.work_limit.clone()));
     view! {
         {move || {
             let names = choices.get();
@@ -102,14 +108,19 @@ pub(super) fn ResponseObservation(
                             let scenario = investigation.recording.scenario.clone();
                             let path_property = investigation.recording.property.clone();
                             result.set(None);
-                            runtime::observe_recording_response(request, Box::new(move |response| {
+                            runtime::investigate_recording(
+                                request,
+                                "recording_response",
+                                "Replaying the model path and observing responses…",
+                                move |response: Result<RecordingResponse, String>| {
                                 if !pair.is_current() || selected.get_untracked() != property
                                     || grounding.get_untracked() != text
                                 {
                                     return Acceptance::Obsolete;
                                 }
                                 let checked = response.and_then(|observation| {
-                                    if observation.recording_report_sha256 == report_digest
+                                    if observation.kind == RecordingResponseKind::RecordingResponse
+                                        && observation.recording_report_sha256 == report_digest
                                         && observation.source_sha256 == source_digest
                                         && observation.scenario == scenario && observation.path_property == path_property
                                         && observation.property == property
@@ -131,11 +142,15 @@ pub(super) fn ResponseObservation(
                                 };
                                 result.set(Some((work_limit, checked)));
                                 acceptance
-                            }));
+                            });
                         }>"Observe response"</button>
                     {move || result.get().and_then(|(work_limit, observation)| {
-                        state.with(|current| current.inputs.work_limit == work_limit).then(|| match observation {
-                            Ok(observation) => display(&observation).into_any(),
+                        (current_budget.get() == work_limit).then(|| match observation {
+                            Ok(observation) => {
+                                let summary = display(&observation);
+                                let futures = fair::controls(observation, work_limit, state, pair, result);
+                                view! { {summary}{futures} }.into_any()
+                            },
                             Err(error) => view! { <p id="recording-response-result" role="status">{error}</p> }.into_any(),
                         })
                     })}
