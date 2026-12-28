@@ -5,7 +5,7 @@ use serde_json::{Error, Value};
 
 use super::{
     ArtifactPublication, Basis, Check, CheckResultV2, DiagnosticKind, DiagnosticReport, Envelope,
-    Evidence, Judgement, ProofPublication, Report, RequestedOptions, SolverMode,
+    Evidence, Judgement, ProofPublication, QueryKind, Report, RequestedOptions, SolverMode,
     SolverSelectionReason, Totals, Verdict,
     decode::{instance_shape, result_shape, unique_bindings, valid_digest},
 };
@@ -57,6 +57,10 @@ impl Report<'_> {
                         };
                         result.solver.reason == SolverSelectionReason::PinnedConfiguration
                             && result.selection.scope == supplied.scope
+                            && (result.verdict == Verdict::Cutoff
+                                || result.selection.bindings.iter().all(|binding| {
+                                    bindings.get(binding.name.as_str()) == Some(&&binding.value)
+                                }))
                             && result.instance.as_ref().is_none_or(|actual| {
                                 unique_bindings(&actual.bindings).as_ref() == Some(&bindings)
                             })
@@ -168,6 +172,7 @@ impl Envelope<'_> {
                 result.is_none_or(|item| {
                     item.selection.model == *model
                         && item.expectation == row.query.expectation
+                        && query_matches(row.query.kind, item)
                         && item.solver.reason != SolverSelectionReason::PinnedConfiguration
                 }),
                 "batch result disagrees with its declared query",
@@ -183,6 +188,33 @@ impl Envelope<'_> {
             self.totals == expected,
             "batch totals disagree with its rows",
         )
+    }
+}
+
+fn query_matches(kind: QueryKind, result: &CheckResultV2<'_>) -> bool {
+    use QueryKind::{
+        Invariant, Reachable, Structural, StructuralInvariant, Temporal, TransitionInvariant,
+    };
+    use Verdict::{
+        Cutoff, Found, Holds, InstanceFound, InstanceNotFound, NoAdmissibleConfiguration,
+        Unreachable, Unsupported, Violation,
+    };
+
+    if matches!(result.evidence, Evidence::StructuralSat(_))
+        && !matches!(kind, Structural | StructuralInvariant)
+    {
+        return false;
+    }
+    match (kind, result.verdict) {
+        (_, Cutoff | NoAdmissibleConfiguration | Unsupported)
+        | (Structural, InstanceFound | InstanceNotFound)
+        | (Reachable, Found | Unreachable)
+        | (Invariant | StructuralInvariant | Temporal | TransitionInvariant, Holds)
+        | (Invariant | StructuralInvariant | TransitionInvariant, Violation) => true,
+        (Temporal, Violation) => {
+            matches!(result.evidence, Evidence::Exhaustive { lasso: Some(_), .. })
+        }
+        _ => false,
     }
 }
 

@@ -113,6 +113,7 @@ fn rejects_detached_receipts_and_mixed_report_status() {
 fn rejects_rows_with_wrong_query_work_allowance_or_totals() {
     for (path, replacement) in [
         ("/rows/0/query/expectation", json!("violation")),
+        ("/rows/0/query/kind", json!("reachable")),
         ("/rows/0/result/selection/property", json!("Different")),
         ("/rows/0/result/work_limit", json!("51")),
         ("/totals/completed", json!("2")),
@@ -129,4 +130,20 @@ fn rejects_rows_with_wrong_query_work_allowance_or_totals() {
     let mut input = batch();
     input["request"]["save_traces"] = json!(true);
     assert!(Envelope::decode(&serde_json::to_vec(&input).unwrap()).is_err());
+}
+
+#[test]
+fn completed_pinned_report_preserves_fixed_source_bindings() {
+    let mut input = single();
+    input["result"]["solver"]["reason"] = json!("pinned_configuration");
+    input["result"]["evidence"]["generation"] = json!("pinned");
+    input["result"]["expectation"] = Value::Null;
+    input["result"]["judgement"] = Value::Null;
+    let fixed = json!({"name": "published", "value": {"kind": "bool", "value": true}});
+    input["result"]["selection"]["bindings"] = json!([fixed.clone()]);
+    input["request"]["pinned"] = json!({"instance": {"scope": {}, "bindings": [fixed]}});
+    Report::decode(&serde_json::to_vec(&input).unwrap()).unwrap();
+
+    input["request"]["pinned"]["instance"]["bindings"][0]["value"]["value"] = json!(false);
+    assert!(Report::decode(&serde_json::to_vec(&input).unwrap()).is_err());
 }
