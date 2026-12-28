@@ -10,6 +10,10 @@ mod replay;
 mod safety_orbits;
 mod seeds;
 mod session;
+#[cfg(feature = "shared-safety-study")]
+mod shared_safety;
+#[cfg(feature = "shared-safety-study")]
+pub use shared_safety::{SharedSafetyBatch, SharedSafetyResult};
 mod states;
 mod transitions;
 pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, StateChoice};
@@ -517,17 +521,18 @@ impl Bound<'_> {
     }
 
     fn search_fixed(&self, query: &Query, run: &mut Run<'_>) -> Result<Verdict, Verdict> {
-        self.template
-            .check_query_metered(query, Some(run.meter))
-            .map_err(invalid)?;
-        self.template
-            .execution
-            .charge(run.meter)
-            .map_err(evaluation)?;
-        if !self.admissible_instance(run.meter).map_err(evaluation)? {
+        if !self.preflight_fixed(query, run.meter)? {
             return Ok(Verdict::NoInstance);
         }
         self.search(query, run)
+    }
+
+    fn preflight_fixed(&self, query: &Query, meter: &Meter) -> Result<bool, Verdict> {
+        self.template
+            .check_query_metered(query, Some(meter))
+            .map_err(invalid)?;
+        self.template.execution.charge(meter).map_err(evaluation)?;
+        self.admissible_instance(meter).map_err(evaluation)
     }
 
     fn search(&self, query: &Query, run: &mut Run<'_>) -> Result<Verdict, Verdict> {

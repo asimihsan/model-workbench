@@ -64,6 +64,12 @@ jobs:
         env:
           CARGO_GIT_READ_TOKEN: ${{ secrets.CARGO_GIT_READ_TOKEN }}
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise exec -- bash scripts/forgejo/fetch-dependencies.sh
+      - name: Qualify shared safety traversal against isolated searches
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/shared-safety-core'
+        env:
+          CARGO_NET_OFFLINE: "true"
+          PROPTEST_RNG_SEED: "901811"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run study:shared-safety
       - name: Install browser tooling
         if: matrix.lane == 'checks'
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run setup:browser

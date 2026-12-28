@@ -8,7 +8,10 @@ use crate::{ActionActivity, State};
 
 /// Counts work shared across phases of one finite check or replay.
 pub struct Meter {
+    #[cfg(not(feature = "shared-safety-study"))]
     limit: Option<u64>,
+    #[cfg(feature = "shared-safety-study")]
+    limit: Cell<Option<u64>>,
     work: Cell<u64>,
     #[cfg(feature = "branch-observation-study")]
     branches: Cell<u64>,
@@ -21,7 +24,10 @@ pub struct Meter {
 impl Meter {
     pub fn new(limit: Option<u64>) -> Self {
         Self {
+            #[cfg(not(feature = "shared-safety-study"))]
             limit,
+            #[cfg(feature = "shared-safety-study")]
+            limit: Cell::new(limit),
             work: Cell::new(0),
             #[cfg(feature = "branch-observation-study")]
             branches: Cell::new(0),
@@ -30,6 +36,27 @@ impl Meter {
             #[cfg(feature = "branch-observation-study")]
             action_activity: Vec::new(),
         }
+    }
+
+    fn limit(&self) -> Option<u64> {
+        #[cfg(not(feature = "shared-safety-study"))]
+        {
+            self.limit
+        }
+        #[cfg(feature = "shared-safety-study")]
+        {
+            self.limit.get()
+        }
+    }
+
+    #[cfg(feature = "shared-safety-study")]
+    pub(crate) fn remaining(&self) -> u64 {
+        self.limit().expect("finite search meter") - self.work()
+    }
+
+    #[cfg(feature = "shared-safety-study")]
+    pub(crate) fn bound_remaining(&self, remaining: u64) {
+        self.limit.set(Some(self.work().saturating_add(remaining)));
     }
 
     pub fn work(&self) -> u64 {
@@ -95,15 +122,30 @@ impl Meter {
         let Some(next) = self.work().checked_add(cost) else {
             return false;
         };
-        if self.limit.is_some_and(|limit| next > limit) {
+        if self.limit().is_some_and(|limit| next > limit) {
             return false;
         }
         self.work.set(next);
         true
     }
 
+    /// Charge a prefix of recorded unit operations. A failed charge retains the
+    /// affordable units, as repeated calls to `charge` would.
+    #[cfg(feature = "shared-safety-study")]
+    pub(crate) fn charge_unit_prefix(&self, cost: u64) -> bool {
+        let work = self.work();
+        if let Some(limit) = self.limit()
+            && cost > limit.saturating_sub(work)
+        {
+            self.work.set(limit);
+            return false;
+        }
+        self.work.set(work.saturating_add(cost));
+        true
+    }
+
     pub fn charge(&self) -> Result<(), Diagnostic> {
-        let (admitted, next_work) = step::charge_step!(self.work(), self.limit);
+        let (admitted, next_work) = step::charge_step!(self.work(), self.limit());
         if admitted {
             self.work.set(next_work);
             Ok(())

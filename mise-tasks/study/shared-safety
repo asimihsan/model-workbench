@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Check experimental shared safety traversal against isolated search"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+cargo test --locked --offline -p model-workbench-core --features shared-safety-study --test shared_safety
+cargo clippy --locked --offline -p model-workbench-core --features shared-safety-study --test shared_safety -- -D warnings
