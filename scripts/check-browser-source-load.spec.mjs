@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
 const { test, expect } = require("@playwright/test");
@@ -237,4 +239,56 @@ test("inspect a saved mismatch, reject another recording, and show a capture int
   await expect(panel).toContainText("Saved check unresolved at position 2");
   await expect(panel).toContainText("Capture ended before the next command");
   await expect(panel.getByRole("button", { name: "Next observation" })).toBeDisabled();
+});
+
+test("inspect the independently recorded Durable Inbox delivery", async ({ page }) => {
+  const fixture = process.env.WORKBENCH_BROWSER_RECORDING_FIXTURE;
+  test.skip(!fixture, "Supply the recording exports from mise run conformance:inbox");
+
+  await page.goto("?example=rollback");
+  await expect(page.locator("#run")).toBeEnabled();
+  const model = new URL("../examples/durable-inbox/durable_inbox.model", import.meta.url);
+  const source = page.locator("#source-file");
+  const recording = page.locator("#conformance-recording-file");
+  const report = page.locator("#recording-check-file");
+  const panel = page.getByRole("region", { name: "Implementation recording" });
+  const previous = panel.getByRole("button", { name: "Previous observation" });
+  const next = panel.getByRole("button", { name: "Next observation" });
+  const loadRecording = (name) => recording.setInputFiles(join(fixture, name + ".recording.json"));
+  const loadReport = (name) => report.setInputFiles(join(fixture, name + ".check.json"));
+  await source.setInputFiles(fileURLToPath(model));
+  await expect(page.locator("#property")).toHaveValue("AtMostOnce");
+
+  const split = "same_split_recording_against_atomic";
+  await loadRecording(split);
+  await loadReport(split);
+  await expect(panel).toContainText("Saved check found a mismatch at command 2");
+  await expect(panel).toContainText("Command 2 · deliver");
+  await expect(panel).toContainText("Observed reply · effect_committed");
+  await expect(panel).toContainText("Expected reply · applied");
+  await previous.click();
+  await expect(panel).toContainText("Command 1 · submit");
+  await expect(panel).not.toContainText("Expected reply · applied");
+
+  await loadRecording("atomic");
+  await expect(panel).toContainText("does not match the selected recording");
+  await loadReport("atomic");
+  await expect(panel).toContainText("Saved check matched 7 commands");
+  await expect(panel).toContainText("Initial observation");
+  await next.click();
+  await expect(panel).toContainText("Command 1 · submit");
+
+  await loadRecording("observation_timeout");
+  await loadReport("observation_timeout");
+  await expect(panel).toContainText("Saved check unresolved at position 2");
+  await expect(panel).toContainText("Capture ended before the next command");
+  await expect(next).toBeDisabled();
+
+  await source.setInputFiles({
+    name: "edited-inbox.model",
+    mimeType: "text/plain",
+    buffer: Buffer.concat([await readFile(model), Buffer.from("\n// new source\n")]),
+  });
+  await expect(panel).toContainText("different model source");
+  await expect(next).toHaveCount(0);
 });

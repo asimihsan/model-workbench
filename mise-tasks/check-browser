@@ -11,6 +11,14 @@ if [[ -z ${WORKBENCH_BROWSER_BASE_URL:-} && -z ${WORKBENCH_WEB_DIST:-} && ! -f t
   echo 'Run mise run web:build first, or run mise run web:test for the full browser workflow.' >&2
   exit 2
 fi
+if [[ -n ${WORKBENCH_BROWSER_RECORDING_FIXTURE:-} ]]; then
+  fixture=$(cd -- "$WORKBENCH_BROWSER_RECORDING_FIXTURE" && pwd -P)
+  for case in same_split_recording_against_atomic atomic observation_timeout; do
+    test -s "$fixture/$case.recording.json"
+    test -s "$fixture/$case.check.json"
+  done
+  export WORKBENCH_BROWSER_RECORDING_FIXTURE="$fixture"
+fi
 mkdir -p target
 cargo run --locked --quiet -p model-workbench-wasm \
   --example parity_fixtures > target/browser-native-fixtures.json

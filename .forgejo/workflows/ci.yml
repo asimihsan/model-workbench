@@ -108,21 +108,26 @@ jobs:
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:rollback-diagram
       - name: Verify Durable Inbox and SQLite conformance
         if: matrix.lane == 'checks'
+        id: inbox
         env:
           CARGO_NET_OFFLINE: "true"
-        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run conformance:inbox -- "$GITHUB_SHA"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          evidence=$(mktemp -d "${RUNNER_TEMP:?}/inbox-conformance.XXXXXXXX")
+          mise run conformance:inbox -- "$GITHUB_SHA" "$evidence"
+          printf 'directory=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
       - name: Retain Durable Inbox recording evidence
         if: matrix.lane == 'checks'
         uses: actions/upload-artifact@v3
         with:
           name: inbox-recordings-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            target/inbox-sqlite-recordings.json
-            target/inbox-rust-recordings.json
-            target/inbox-observation-controls.json
-            target/inbox-process-conformance.json
-            target/inbox-recording-exports/
-            target/inbox-recording-rerun.*/
+            ${{ steps.inbox.outputs.directory }}/inbox-sqlite-recordings.json
+            ${{ steps.inbox.outputs.directory }}/inbox-rust-recordings.json
+            ${{ steps.inbox.outputs.directory }}/inbox-observation-controls.json
+            ${{ steps.inbox.outputs.directory }}/inbox-process-conformance.json
+            ${{ steps.inbox.outputs.directory }}/inbox-recording-exports/
           if-no-files-found: error
           retention-days: 14
       - name: Compare observed and ordinary invariant checks
@@ -149,7 +154,12 @@ jobs:
         if: matrix.lane == 'checks'
         env:
           CARGO_NET_OFFLINE: "true"
-        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:browser -- 148
+          INBOX_EVIDENCE: ${{ steps.inbox.outputs.directory }}
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          export WORKBENCH_BROWSER_RECORDING_FIXTURE="${INBOX_EVIDENCE:?}/inbox-recording-exports"
+          mise run check:browser -- 148
       - name: Verify the Cargo lockfile
         if: matrix.lane == 'checks'
         run: git diff --exit-code HEAD -- Cargo.lock
