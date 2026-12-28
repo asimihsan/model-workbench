@@ -14,6 +14,73 @@ fn schema() -> Value {
     serde_json::to_value(schema).expect("serialize the check schema")
 }
 
+pub(super) fn pinned_requires_exhaustive() -> Value {
+    let requested_pin = json!({
+        "required": ["request"],
+        "properties": {"request": {"required": ["pinned"]}}
+    });
+    let marker = |field: &str, name: &str, value: &str| {
+        json!({
+            "required": ["result"],
+            "properties": {"result": {
+                "required": [field],
+                "properties": {(field): {
+                    "required": [name],
+                    "properties": {(name): {"const": value}}
+                }}
+            }}
+        })
+    };
+    json!({
+        "allOf": [
+            {
+                "if": requested_pin,
+                "then": {
+                    "not": {"required": ["proof"]},
+                    "properties": {"request": {"properties": {
+                        "solver": {"not": {"const": "owned"}}
+                    }}},
+                    "if": {"properties": {"status": {"const": "checked"}}},
+                    "then": {
+                        "properties": {
+                            "request": {"properties": {"pinned": {
+                                "properties": {"instance": {"type": "object"}},
+                                "required": ["instance"]
+                            }}},
+                            "result": {
+                                "properties": {
+                                    "expectation": {"type": "null"},
+                                    "judgement": {"type": "null"},
+                                    "evidence": {
+                                        "required": ["generation"],
+                                        "properties": {
+                                            "kind": {"const": "exhaustive"},
+                                            "generation": {"const": "pinned"}
+                                        }
+                                    },
+                                    "solver": {
+                                        "properties": {
+                                            "selected": {"const": "exhaustive"},
+                                            "reason": {"const": "pinned_configuration"}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            {
+                "if": {"anyOf": [
+                    marker("solver", "reason", "pinned_configuration"),
+                    marker("evidence", "generation", "pinned")
+                ]},
+                "then": requested_pin
+            }
+        ]
+    })
+}
+
 #[test]
 #[ignore = "writes the schema requested by the schemas:generate task"]
 fn write_single_check_schema() {
@@ -49,6 +116,7 @@ fn schema_distinguishes_a_check_result_from_an_input_diagnostic() {
             options: Default::default(),
             proof_out: None,
             trace: None,
+            instance: None,
             instance_out: None,
         };
         let mut out = Vec::new();
@@ -115,6 +183,7 @@ fn schema_ties_trace_publication_to_a_checked_witness() {
                 options: Default::default(),
                 proof_out: None,
                 trace: Some(trace.clone()),
+                instance: None,
                 instance_out: None,
             },
         );
@@ -135,6 +204,71 @@ fn schema_ties_trace_publication_to_a_checked_witness() {
     assert!(!validator.is_valid(&wrong_verdict));
 }
 
+#[test]
+fn checked_pinned_schema_requires_decoded_input_and_suppresses_the_scenario_expectation() {
+    let temporary = tempfile::tempdir().unwrap();
+    let model = temporary.path().join("flags.model");
+    fs::write(
+        &model,
+        "model Flags {
+        const flag: Bool
+        predicate Ready = flag
+        scenario S {}
+        find instance Ready in S expect found
+    }",
+    )
+    .unwrap();
+    let artifact = temporary.path().join("instance.json");
+    let run_check = |input: Option<std::path::PathBuf>, output, code| {
+        let mut out = Vec::new();
+        let status = run(
+            &mut out,
+            Request {
+                model: model.clone(),
+                scenario: "S".into(),
+                property: "Ready".into(),
+                solver: None,
+                options: Default::default(),
+                proof_out: None,
+                trace: None,
+                instance: input,
+                instance_out: output,
+            },
+        );
+        match status {
+            Ok(actual) => assert_eq!(actual, code),
+            Err(error) => assert_eq!(code, 2, "{error:?}"),
+        }
+        serde_json::from_slice::<Value>(&out).unwrap()
+    };
+    let validator = jsonschema::draft202012::new(&schema()).unwrap();
+    let saved = run_check(None, Some(artifact.clone()), 0);
+    validator.validate(&saved).unwrap();
+    let pinned = run_check(Some(artifact), None, 0);
+    validator.validate(&pinned).unwrap();
+    let unreadable = run_check(Some(temporary.path().join("missing.json")), None, 2);
+    validator.validate(&unreadable).unwrap();
+
+    let mut stripped = pinned.clone();
+    stripped["request"]
+        .as_object_mut()
+        .unwrap()
+        .remove("pinned");
+    assert!(!validator.is_valid(&stripped));
+    let mut invalid = pinned.clone();
+    invalid["result"]["evidence"]["generation"] = json!("generic");
+    assert!(!validator.is_valid(&invalid));
+    let mut invalid = pinned.clone();
+    invalid["request"]["pinned"]["instance"] = Value::Null;
+    assert!(!validator.is_valid(&invalid));
+    let mut invalid = pinned.clone();
+    invalid["result"]["expectation"] = json!("instance_found");
+    assert!(!validator.is_valid(&invalid));
+    let mut invalid = pinned;
+    invalid["result"]["solver"]["selected"] = json!("owned");
+    assert!(!validator.is_valid(&invalid));
+}
+
 #[cfg(feature = "owned-structural-solver")]
 #[test]
 fn schema_accepts_the_checked_owned_result_and_requires_its_proof_phase() {
@@ -150,6 +284,7 @@ fn schema_accepts_the_checked_owned_result_and_requires_its_proof_phase() {
         options: Default::default(),
         proof_out: Some(proof_path.clone()),
         trace: None,
+        instance: None,
         instance_out: Some(configuration.clone()),
     };
     let mut out = Vec::new();

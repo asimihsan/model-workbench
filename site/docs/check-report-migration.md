@@ -102,8 +102,8 @@ An exhaustive v1 check with no admissible configuration returns a
 `no_instance` diagnostic. In v2, read the checked
 `no_admissible_configuration` verdict with evidence kind
 `exhaustive_no_instance` and no statistics. The CLI returns exit
-status 2 in both cases. Use the legacy `--json-v1` interface when supplying
-`--instance` or exporting diagrams or batch traces.
+status 2 in both cases. Use the legacy `--json-v1` interface when
+exporting diagrams or batch traces.
 
 Add `--trace PATH` to a single check using `--json` or `--json-v2`.
 The `trace` receipt records `saved` with the trace SHA-256, `unavailable`
@@ -115,8 +115,12 @@ Add `--instance-out PATH` to a single v2 check to save its typed
 configuration. The `configuration` receipt uses the same publication
 statuses. For a checked absence, the saved configuration can demonstrate
 that the facts admit a configuration. The contradiction proof establishes
-absence separately. To check the saved configuration against a declared
-query, use `--json-v1 --instance PATH` or omit JSON output.
+absence separately. Pass `--instance PATH` to check that configuration
+against a declared query. The v2 request records the decoded
+configuration under `request.pinned.instance`. A pinned check uses the
+typed evaluator and makes a claim about that configuration alone.
+It does not judge the scenario's overall expectation. Pinned checks
+cannot use `--solver owned` or `--proof-out`.
 
 In the publishing example, the owned solver proves that publishing
 requires staging. To save its checked target contradiction, add

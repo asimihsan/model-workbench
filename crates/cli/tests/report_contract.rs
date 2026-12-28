@@ -5,6 +5,9 @@ use sha2::{Digest, Sha256};
 #[path = "report_contract/configuration.rs"]
 mod configuration;
 
+#[path = "report_contract/pinned.rs"]
+mod pinned;
+
 #[path = "report_contract/trace.rs"]
 mod trace;
 

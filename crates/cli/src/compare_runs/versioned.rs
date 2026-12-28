@@ -3,6 +3,8 @@
 use model_workbench::{Expectation, Witness};
 use serde::{Deserialize, Deserializer};
 
+mod pinned;
+
 use super::{
     BatchRequest, BatchRow, Engine, Instance, Query, RecordedDiagnostic, Report, ResultRow,
     RowStatus, Selection, Selector, SingleRequest, StoredOptions, Totals, Verdict,
@@ -20,6 +22,7 @@ pub(super) enum Solver {
 struct SolverChoice {
     requested: Option<Solver>,
     selected: EngineKind,
+    reason: Option<pinned::Reason>,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -55,9 +58,14 @@ enum Phase {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Evidence {
-    Exhaustive { witness: Option<Witness> },
+    Exhaustive {
+        witness: Option<Witness>,
+        generation: Option<pinned::Generation>,
+    },
     ExhaustiveNoInstance,
-    StructuralSat { basis: Basis },
+    StructuralSat {
+        basis: Basis,
+    },
 }
 
 #[derive(Deserialize)]
@@ -145,6 +153,7 @@ struct ResultV2 {
     solver: SolverChoice,
     verdict: VersionedVerdict,
     expectation: Option<Expectation>,
+    judgement: Option<serde::de::IgnoredAny>,
     instance: Option<Instance>,
     work_limit: String,
     evidence: Evidence,
@@ -155,12 +164,25 @@ impl ResultV2 {
         self,
         source_sha256: Option<&str>,
         options: &StoredOptions,
+        pinned_request: bool,
     ) -> Result<ResultRow, &'static str> {
         if source_sha256 != Some(self.source_sha256.as_str())
             || !self.solver.matches(options.solver, &self.evidence)
             || self.work_limit != options.work_limit
         {
             return Err("v2 result identity or solver options disagree with the request");
+        }
+        if pinned_request != (self.solver.reason == Some(pinned::Reason::PinnedConfiguration))
+            || pinned_request
+                != matches!(
+                    self.evidence,
+                    Evidence::Exhaustive {
+                        generation: Some(pinned::Generation::Pinned),
+                        ..
+                    }
+                )
+        {
+            return Err("v2 pinned result markers disagree with the request");
         }
         let verdict = self.verdict.into();
         if !self.evidence.supports(verdict) {
@@ -178,7 +200,13 @@ impl ResultV2 {
         matches!(
             self.verdict,
             VersionedVerdict::Found | VersionedVerdict::Violation
-        ) && matches!(self.evidence, Evidence::Exhaustive { witness: Some(_) })
+        ) && matches!(
+            self.evidence,
+            Evidence::Exhaustive {
+                witness: Some(_),
+                ..
+            }
+        )
     }
 
     fn has_configuration(&self) -> bool {
@@ -228,11 +256,13 @@ impl Check {
         self,
         source_sha256: Option<&str>,
         options: &StoredOptions,
+        pinned: bool,
     ) -> Result<(Option<ResultRow>, Option<RecordedDiagnostic>), &'static str> {
         match (self.status, self.result, self.diagnostic) {
-            (Status::Checked, Some(result), None) => {
-                Ok((Some(result.normalize(source_sha256, options)?), None))
-            }
+            (Status::Checked, Some(result), None) => Ok((
+                Some(result.normalize(source_sha256, options, pinned)?),
+                None,
+            )),
             (Status::Error, None, Some(diagnostic)) => Ok((None, Some(diagnostic))),
             _ => Err("v2 status disagrees with its result or diagnostic"),
         }
@@ -311,6 +341,8 @@ struct SelectionRequest {
     selector: Selector,
     #[serde(flatten)]
     options: StoredOptions,
+    #[serde(default, deserialize_with = "present")]
+    pinned: Option<Box<pinned::Request>>,
 }
 
 #[derive(Deserialize)]
@@ -330,6 +362,13 @@ pub(super) struct Single {
 
 impl Single {
     pub(super) fn normalize(self) -> Result<Report, &'static str> {
+        if let Some(pinned) = &self.request.pinned {
+            pinned.validate(
+                self.request.options.solver,
+                self.proof.is_some(),
+                self.check.result.as_ref(),
+            )?;
+        }
         let proof_error = self
             .proof
             .map(|proof| {
@@ -357,16 +396,18 @@ impl Single {
             })
             .transpose()?
             .flatten();
-        let (result, diagnostic) = self
-            .check
-            .normalize(self.source_sha256.as_deref(), &self.request.options)?;
+        let (result, diagnostic) = self.check.normalize(
+            self.source_sha256.as_deref(),
+            &self.request.options,
+            self.request.pinned.is_some(),
+        )?;
         Ok(Report::Single {
             engine: self.engine,
             source_sha256: self.source_sha256,
             request: SingleRequest {
                 selector: self.request.selector,
                 options: self.request.options,
-                instance: None,
+                instance: self.request.pinned.and_then(|pinned| pinned.instance),
             },
             result,
             diagnostic: diagnostic
@@ -417,9 +458,11 @@ impl Batch {
             .rows
             .into_iter()
             .map(|row| {
-                let (result, diagnostic) = row
-                    .check
-                    .normalize(self.source_sha256.as_deref(), &self.request.options)?;
+                let (result, diagnostic) = row.check.normalize(
+                    self.source_sha256.as_deref(),
+                    &self.request.options,
+                    false,
+                )?;
                 Ok(BatchRow {
                     query: Query {
                         selector: Selector {

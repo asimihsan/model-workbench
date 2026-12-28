@@ -44,6 +44,7 @@ pub enum SolverSelectionReason {
     Default,
     Explicit,
     ExistingCheckOptions,
+    PinnedConfiguration,
     BehavioralQuery,
     TemporalQuery,
     SolverUnavailable,
@@ -221,6 +222,36 @@ pub fn check_with_verified_solver(
             retain_proof: false,
         },
     )
+}
+
+/// Check one supplied configuration through the original typed evaluator.
+/// The selected solver cannot replace the supplied configuration.
+pub fn check_pinned_with_solver(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    instance: &Instance,
+    options: &CheckOptions,
+    requested: Option<SolverMode>,
+) -> Result<SolverCheckReport, Diagnostic> {
+    if requested == Some(SolverMode::Owned) {
+        return Err(Diagnostic::new(
+            crate::DiagnosticKind::Unsupported,
+            "the owned solver cannot check a pinned configuration",
+        ));
+    }
+    let report =
+        crate::check_instance_with_options(document, scenario, property, instance, options)?;
+    Ok(SolverCheckReport {
+        source_sha256: report.source_sha256.clone(),
+        solver: SolverSelection {
+            requested,
+            selected: SolverEngine::Exhaustive,
+            reason: SolverSelectionReason::PinnedConfiguration,
+        },
+        work_limit: options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
+        evidence: SolverEvidence::Exhaustive(Box::new(report)),
+    })
 }
 
 /// Check a declared query and retain the checked transcript when the owned

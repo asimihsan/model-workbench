@@ -4,12 +4,13 @@ use std::{io::Write, path::PathBuf};
 
 use model_workbench::{
     CanonicalRows, CheckOptions, CheckResultV2, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind,
-    ExecutionMode, GenerationMode, SolverCheckReport, SolverMode, SolverVerdict, WorkUnits,
-    check_with_retained_proof, check_with_verified_solver,
+    ExecutionMode, GenerationMode, Instance, SolverCheckReport, SolverMode, SolverVerdict,
+    WorkUnits, check_pinned_with_solver, check_with_retained_proof, check_with_verified_solver,
+    decode_instance,
 };
 use serde::Serialize;
 
-use crate::{exit::Status, output_error, result_json};
+use crate::{exit::Status, files, output_error, result_json};
 
 mod artifact;
 pub(crate) mod batch;
@@ -23,6 +24,7 @@ pub(crate) struct Request {
     pub(crate) options: CheckOptions,
     pub(crate) proof_out: Option<PathBuf>,
     pub(crate) trace: Option<PathBuf>,
+    pub(crate) instance: Option<PathBuf>,
     pub(crate) instance_out: Option<PathBuf>,
 }
 
@@ -54,8 +56,16 @@ impl Engine {
 struct SelectionRequest<'a> {
     scenario: &'a str,
     property: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pinned: Option<PinnedRequest<'a>>,
     #[serde(flatten)]
     options: RequestedOptions<'a>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+struct PinnedRequest<'a> {
+    instance: Option<&'a Instance>,
 }
 
 #[derive(Serialize)]
@@ -86,7 +96,7 @@ impl<'a> RequestedOptions<'a> {
     "not" = serde_json::json!({"required": ["result", "diagnostic"]}),
     "if" = proof::receipt_requires_result(),
     "then" = proof::matching_checked_phase(),
-    "allOf" = [artifact::trace_requires_witness(), artifact::configuration_requires_instance()]
+    "allOf" = [artifact::trace_requires_witness(), artifact::configuration_requires_instance(), schema::pinned_requires_exhaustive()]
 )))]
 struct Report<'a> {
     schema: Schema,
@@ -154,7 +164,20 @@ struct Span {
 
 pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnostic> {
     let mut source_sha256 = None;
+    let mut pinned = None;
     let result = result_json::source(&request.model, Some(&mut source_sha256)).and_then(|doc| {
+        if let Some(path) = request.instance.as_deref() {
+            let instance = decode_instance(&doc, &files::instance(path)?)?;
+            let instance = pinned.insert(instance);
+            return check_pinned_with_solver(
+                &doc,
+                &request.scenario,
+                &request.property,
+                instance,
+                &request.options,
+                request.solver,
+            );
+        }
         let run = if request.proof_out.is_some() {
             check_with_retained_proof
         } else {
@@ -187,6 +210,9 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         request: SelectionRequest {
             scenario: &request.scenario,
             property: &request.property,
+            pinned: request.instance.as_ref().map(|_| PinnedRequest {
+                instance: pinned.as_ref(),
+            }),
             options: RequestedOptions::new(request.solver, &request.options),
         },
         check: (&result).into(),

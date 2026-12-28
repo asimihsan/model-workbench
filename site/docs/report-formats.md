@@ -26,10 +26,13 @@ A check's verdict and its exit code answer different questions. A
 violation can satisfy an explicit `expect violation` and exit 0. A
 publication error can exit 2 after a checker already produced a result.
 A cutoff leaves the property unresolved even if the output contains
-states, transitions or partial evidence. With `--trace PATH`, a single
-v2 check includes a `trace` receipt with the publication status and,
+states, transitions or partial evidence.
+
+With `--trace PATH`, a single v2 check includes a `trace` receipt with the publication status and,
 when saved, the SHA-256 of the replay file. With `--instance-out PATH`,
-read the `configuration` receipt for the saved instance file.
+read the `configuration` receipt for the saved instance file. With
+`--instance PATH`, read `request.pinned.instance` for the supplied
+configuration. If it could not be decoded, this field is null.
 
 [Check migration and exit details](check-report-migration.md).
 

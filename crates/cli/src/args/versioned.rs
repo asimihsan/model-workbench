@@ -14,6 +14,7 @@ pub(super) struct Selection {
     pub(super) options: CheckOptions,
     pub(super) proof_out: Option<PathBuf>,
     pub(super) trace: Option<PathBuf>,
+    pub(super) instance: Option<PathBuf>,
     pub(super) instance_out: Option<PathBuf>,
 }
 
@@ -43,9 +44,13 @@ pub(super) fn select(
         options,
         proof_out,
         trace,
+        instance,
         instance_out,
     } = selection;
     if all {
+        if instance.is_some() {
+            return Err(input("--instance requires a single check"));
+        }
         if trace.is_some() {
             return Err(input("--trace requires a single check"));
         }
@@ -68,6 +73,11 @@ pub(super) fn select(
             options,
         }))
     } else {
+        if instance.is_some() && (solver == Some(SolverMode::Owned) || proof_out.is_some()) {
+            return Err(input(
+                "--instance cannot be combined with --solver owned or --proof-out",
+            ));
+        }
         if proof_out.is_some() && !matches!(solver, Some(SolverMode::Auto | SolverMode::Owned)) {
             return Err(input(
                 "--proof-out with --json-v2 requires --solver auto or owned",
@@ -81,6 +91,7 @@ pub(super) fn select(
             options,
             proof_out,
             trace,
+            instance,
             instance_out,
         }))
     }
