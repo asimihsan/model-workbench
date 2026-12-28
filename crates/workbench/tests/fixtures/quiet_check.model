@@ -1,0 +1,24 @@
+// A check that holds because its question never comes up.
+//
+// `Arrives` asks about a device that has started. Nothing in this scenario starts one, so it holds,
+// and it would hold without the only rule too.
+model QuietCheck {
+  const asksOnStart: Bool
+  const canStart: Bool
+  var on: Bool
+  var upToDate: Bool
+  init { on == false and upToDate == false }
+  action starts() when canStart and not on { on := true }
+  action asks() when asksOnStart and on and not upToDate { upToDate := true }
+  temporal Arrives = always(on implies eventually(upToDate))
+  scenario NeverStarts {
+    bind asksOnStart = true
+    bind canStart = false
+    assume Asks: weak_fair(asks())
+  }
+  scenario NeverStartsWithoutRule extends NeverStarts { bind asksOnStart = false }
+  scenario StartsWithoutRule extends NeverStartsWithoutRule { bind canStart = true }
+  check Arrives in NeverStarts expect holds
+  check Arrives in NeverStartsWithoutRule expect holds
+  check Arrives in StartsWithoutRule expect violation
+}

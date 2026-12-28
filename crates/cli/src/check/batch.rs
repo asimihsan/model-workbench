@@ -1,5 +1,7 @@
 //! Stream checks for the declared queries in source order.
 
+mod quality;
+
 use std::{
     io::{self, Write},
     path::PathBuf,
@@ -19,6 +21,7 @@ pub(crate) struct BatchRequest {
     pub(crate) trace_dir: Option<PathBuf>,
     pub(crate) json: bool,
     pub(crate) verdict_words: bool,
+    pub(crate) quality: bool,
 }
 
 pub(crate) fn run_batch(
@@ -31,6 +34,7 @@ pub(crate) fn run_batch(
         trace_dir,
         json,
         verdict_words,
+        quality,
     } = request;
     let model = model.as_path();
     let options = &options;
@@ -86,7 +90,23 @@ pub(crate) fn run_batch(
     }
     for query in &description.queries {
         let label = render::query(query);
-        match workbench::check_with_options(&document, &query.scenario, &query.property, options) {
+        let (checked, observation) = if quality && query.kind == workbench::QueryKind::Temporal {
+            let observed = workbench::check_with_trigger_coverage(
+                &document,
+                &query.scenario,
+                &query.property,
+                None,
+                options,
+            );
+            let finding = observed.trigger_finding();
+            (observed.result, Some((finding, observed.trigger_coverage)))
+        } else {
+            (
+                workbench::check_with_options(&document, &query.scenario, &query.property, options),
+                None,
+            )
+        };
+        match checked {
             Ok(report) => {
                 let status = Status::of(&report);
                 if report.outcome == workbench::Outcome::Cutoff {
@@ -164,6 +184,9 @@ pub(crate) fn run_batch(
                 tally.errors += 1;
                 tally.check_diagnostics += 1;
             }
+        }
+        if let Some((finding, coverage)) = observation {
+            quality::render(&mut out, &label, finding, &coverage).map_err(output_error)?;
         }
     }
     if let Some(batch) = batch {

@@ -317,6 +317,19 @@ and typed `arguments`. An optional `instance` path pins a probe. These
 paths are relative to the manifest. The report identifies the scope and
 evidence behind each finding. A missing call applies only to that witness.
 
+### See progress triggers during an ordinary check
+
+```sh
+model-workbench check crates/workbench/tests/fixtures/quiet_check.model --all --quality
+```
+
+The property in `NeverStarts` holds, and the quality row reports an absent
+trigger. The model never starts the device, so there is no pending request
+to resolve. In `StartsWithoutRule`, the device can start and the property
+fails. The quality rows summarize the temporal check's own trigger scan.
+They leave the verification verdict and its work allowance unchanged.
+Use an explicit quality manifest to enforce a coverage expectation in CI.
+
 ### Require an invariant branch in CI
 
 Use a source-bound branch manifest when a safety property depends on a

@@ -9,7 +9,7 @@ use model_workbench::{
 };
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2] [--ad-hoc [--derived-model PATH]]\n\
-     model-workbench check MODEL --all [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words]\n\
+     model-workbench check MODEL --all [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE] [--out-dir DIR] [--work-limit N]\n\
      model-workbench check-recording MODEL --scenario S --mapping FILE --recording FILE [--work-limit N] [--json]\n\
@@ -140,6 +140,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut json = false;
     let mut json_v2 = false;
     let mut verdict_words = false;
+    let mut quality = false;
     let mut ad_hoc = false;
     let mut derived_model = None;
     let mut trace_dir: Option<PathBuf> = None;
@@ -222,6 +223,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             Some("--derived-model") if command == "check" && derived_model.is_none() => {
                 derived_model = Some(required(&mut args, "--derived-model")?.into());
             }
+            Some("--quality") if command == "check" && !quality => quality = true,
             Some("--verdict-words") if command == "check" && !verdict_words => {
                 verdict_words = true;
             }
@@ -265,6 +267,11 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             }
             _ => return Err(input(format!("unexpected or repeated argument {:?}", flag))),
         }
+    }
+    if quality && (!all || json || json_v2 || verdict_words || solver == Some(SolverMode::Owned)) {
+        return Err(input(
+            "--quality requires an exhaustive text batch with --all",
+        ));
     }
     if json_v2 {
         let incompatible = [
@@ -412,6 +419,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             trace_dir,
             json,
             verdict_words,
+            quality,
         }));
     }
     if trace_dir.is_some() {
