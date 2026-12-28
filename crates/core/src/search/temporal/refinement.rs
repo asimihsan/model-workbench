@@ -119,8 +119,11 @@ pub fn check_refinement(
                     error.into()
                 }
             })?;
-        bound.check_replay_instance(input.invariant, meter)?;
     }
+    let concrete = concrete_template.bind(concrete_input.constants);
+    let abstraction = abstract_template.bind(abstract_input.constants);
+    concrete.check_replay_instance(concrete_input.invariant, meter)?;
+    abstraction.check_replay_instance(abstract_input.invariant, meter)?;
 
     concrete_template.execution.charge(meter)?;
     let mut run = Run::new(meter);
