@@ -219,6 +219,25 @@ These are deterministic in-memory controls. The separate SQLite experiment
 reads durable rows and markers through another connection and tests the
 same stale and misidentified count failures.
 
+### Recheck a saved SQLite recording
+
+From the repository root, run the experiments and export the observations.
+
+```sh
+mise run conformance:inbox -- "$(git rev-parse HEAD)" target/inbox-recorded
+target/debug/model-workbench check-recording \
+  examples/durable-inbox/durable_inbox.model --scenario Split \
+  --mapping target/inbox-recorded/inbox-recording-exports/mapping.json \
+  --recording target/inbox-recorded/inbox-recording-exports/split_schedule.recording.json
+```
+
+The Split policy explains the recording, including the second application
+of the same request. The at-most-once check still reports a violation for
+Split. To compare the same capture against Safe, use the
+`same_split_recording_against_atomic.recording.json` file and select
+`--scenario Safe`. The comparison disagrees at the first effect because
+the expected durable marker is absent.
+
 ### Keep several possible histories
 
 A partial observation can match several model states. Keep all compatible

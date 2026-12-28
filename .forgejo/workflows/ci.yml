@@ -105,6 +105,8 @@ jobs:
             target/inbox-sqlite-recordings.json
             target/inbox-rust-recordings.json
             target/inbox-observation-controls.json
+            target/inbox-recording-exports/
+            target/inbox-recording-rerun.*/
           if-no-files-found: error
           retention-days: 14
       - name: Compare observed and ordinary invariant checks

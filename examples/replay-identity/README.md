@@ -83,3 +83,18 @@ accept that acknowledgment and advance the cursor.
 The terminal reply is checked separately from the eleven modeled steps.
 A missing durable observation or terminal reply leaves the result
 unresolved. The result covers this recording and its observed fields.
+
+The same task exports normalized inputs and CLI receipts into
+`target/replay-identity-recorded/recording-exports`. You can recheck the
+Unbound comparison directly.
+
+```sh
+target/debug/model-workbench check-recording \
+  target/replay-identity-recorded/replay_identity.model --scenario Unbound \
+  --mapping target/replay-identity-recorded/recording-exports/mapping.json \
+  --recording target/replay-identity-recorded/recording-exports/unbound_contrast.recording.json
+```
+
+The command reports a mismatch and exits with code 1. The export manifest
+binds the normalized input to the original Bound capture and its separate
+process and terminal evidence.
