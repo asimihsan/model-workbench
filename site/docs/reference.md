@@ -326,13 +326,29 @@ shortest concrete prefix for each failed obligation. Each file uses
 scenarios, invariants and the mapping. `replay-refinement` checks the
 concrete prefix and recomputes the selected obligation against both sources.
 
-## Rust initialization reports
+## Initialization reports
 
 Rust callers can inspect `CheckReport::initialization_fallback` after an
 ordinary check. The Core `ExecutionInfo` also includes this field. Add
 `initialization_fallback: None` or `..Default::default()` when constructing
 a Core execution report. Add `..` to destructuring patterns that do not
-use the field. The CLI JSON report versions retain their existing fields.
+use the field.
+
+The check and batch v2 JSON reports include an optional
+`result.evidence.execution.initialization_fallback` field. It identifies
+requested enumeration, unproven expression totality, or insufficient
+definitions for a unique initial state. The field is absent when direct
+initialization applies or a reason is unavailable. Rust callers who
+construct the v2 protocol `ExecutionInfo` can set the field to `None`
+when they have no fallback reason. The v1 output keeps its original
+fields.
+
+For a total-map initializer, use an explicit mapping with one distinct
+literal key per entry or define the entries with `all k in Key`.
+Computed keys can use enumeration when the direct initialization
+analysis cannot establish that the map is complete. Run the
+[ten-key example](https://github.com/asimihsan/model-workbench/blob/main/examples/map-initialization/map_initialization.model)
+with `model-workbench check examples/map-initialization/map_initialization.model --all`.
 
 ## Enums with payloads
 

@@ -4,9 +4,9 @@ use serde::de::Error as _;
 use serde_json::{Error, Value};
 
 use super::{
-    Basis, Budget, CheckResultV2, Evidence, Expectation, GenerationEngine, Judgement, SolverEngine,
-    SolverMode, SolverSelectionReason, StructuralProofPhase, VERIFIED_STRUCTURAL_WORK_VERSION,
-    Verdict, Work,
+    Basis, Budget, CheckResultV2, Evidence, ExecutionMode, Expectation, GenerationEngine,
+    InitializationFallback, Judgement, SolverEngine, SolverMode, SolverSelectionReason,
+    StructuralProofPhase, VERIFIED_STRUCTURAL_WORK_VERSION, Verdict, Work,
 };
 use crate::{
     Binding,
@@ -87,16 +87,24 @@ impl CheckResultV2<'_> {
             (
                 SolverEngine::Exhaustive,
                 Evidence::Exhaustive {
+                    execution,
                     stats,
                     witness,
                     lasso,
                     ..
                 },
             ) => {
-                !matches!(
-                    self.verdict,
-                    Verdict::Unsupported | Verdict::NoAdmissibleConfiguration
-                ) && stats.work.0 <= self.work_limit.0
+                let valid_execution = execution.initialization_fallback.is_none_or(|reason| {
+                    !execution.direct_initialization
+                        && (execution.mode == ExecutionMode::Enumerate)
+                            == (reason == InitializationFallback::RequestedEnumeration)
+                });
+                valid_execution
+                    && !matches!(
+                        self.verdict,
+                        Verdict::Unsupported | Verdict::NoAdmissibleConfiguration
+                    )
+                    && stats.work.0 <= self.work_limit.0
                     && stats.structural_work.0.checked_add(stats.transition_work.0)
                         == Some(stats.work.0)
                     && (witness.is_none()

@@ -19,6 +19,17 @@ pub struct ExecutionInfo {
     pub mode: ExecutionMode,
     pub direct_initialization: bool,
     pub direct_actions: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub initialization_fallback: Option<InitializationFallback>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum InitializationFallback {
+    RequestedEnumeration,
+    UnprovenTotality,
+    UncertifiedDefinitions,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

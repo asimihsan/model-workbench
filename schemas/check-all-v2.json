@@ -470,6 +470,16 @@
         "direct_initialization": {
           "type": "boolean"
         },
+        "initialization_fallback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InitializationFallback"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "mode": {
           "$ref": "#/$defs/ExecutionMode"
         }
@@ -546,6 +556,14 @@
           "type": "string"
         }
       ]
+    },
+    "InitializationFallback": {
+      "enum": [
+        "requested_enumeration",
+        "unproven_totality",
+        "uncertified_definitions"
+      ],
+      "type": "string"
     },
     "Instance": {
       "additionalProperties": false,

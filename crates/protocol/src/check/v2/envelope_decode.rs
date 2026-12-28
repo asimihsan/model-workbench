@@ -223,6 +223,12 @@ fn validate_check<'a>(
                 digest == Some(result.source_sha256.as_ref())
                     && options.solver == result.solver.requested
                     && options.work_limit.0 == result.work_limit.0
+                    && !matches!(
+                        &result.evidence,
+                        Evidence::Exhaustive { execution, .. }
+                            if execution.initialization_fallback.is_some()
+                                && execution.mode != options.execution
+                    )
                     && result.selection.scenario == scenario
                     && result.selection.property == property,
                 "check result disagrees with request or source identity",

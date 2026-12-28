@@ -6,9 +6,9 @@ use model_workbench_protocol::check::v2::{self as wire, Evidence, Verdict};
 pub use model_workbench_protocol::check::v2::{CheckResultV2, CheckStatistics};
 
 use crate::{
-    Coverage, ExecutionInfo, ExecutionMode, Expectation, GenerationEngine, Judgement, Outcome,
-    SolverCheckReport, SolverEngine, SolverEvidence, SolverMode, SolverSelection,
-    SolverSelectionReason, SolverVerdict, Stats, WorkUnits,
+    Coverage, ExecutionInfo, ExecutionMode, Expectation, GenerationEngine, InitializationFallback,
+    Judgement, Outcome, SolverCheckReport, SolverEngine, SolverEvidence, SolverMode,
+    SolverSelection, SolverSelectionReason, SolverVerdict, Stats, WorkUnits,
 };
 
 #[cfg(feature = "owned-structural-solver")]
@@ -57,7 +57,12 @@ impl<'a> From<&'a SolverEvidence> for Evidence<'a> {
             SolverEvidence::Exhaustive(report) => Self::Exhaustive {
                 generation: report.engine.into(),
                 coverage: report.coverage.into(),
-                execution: report.execution.into(),
+                execution: wire::ExecutionInfo {
+                    initialization_fallback: report
+                        .initialization_fallback
+                        .map(initialization_fallback),
+                    ..report.execution.into()
+                },
                 stats: report.stats.into(),
                 witness: report.witness.as_ref().map(Cow::Borrowed),
                 lasso: report.lasso.as_ref().map(Cow::Borrowed),
@@ -91,6 +96,19 @@ impl From<ExecutionInfo> for wire::ExecutionInfo {
             mode: info.mode.into(),
             direct_initialization: info.direct_initialization,
             direct_actions: info.direct_actions,
+            initialization_fallback: None,
+        }
+    }
+}
+
+fn initialization_fallback(fallback: InitializationFallback) -> wire::InitializationFallback {
+    match fallback {
+        InitializationFallback::RequestedEnumeration => {
+            wire::InitializationFallback::RequestedEnumeration
+        }
+        InitializationFallback::UnprovenTotality => wire::InitializationFallback::UnprovenTotality,
+        InitializationFallback::UncertifiedDefinitions => {
+            wire::InitializationFallback::UncertifiedDefinitions
         }
     }
 }
