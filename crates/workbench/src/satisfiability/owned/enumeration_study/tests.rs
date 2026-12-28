@@ -1,3 +1,5 @@
+mod solution_sets;
+
 use super::*;
 use crate::{Value, check_instance, decode_instance, enumerate_instances, prepare};
 use proptest::prelude::*;
