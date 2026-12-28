@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 
 from generate import LEVELS, Scope, axes
 from measure_process import run_process
+from repaired_counts import repaired_counts
 
 TLC_SHA256 = "660e7b331afbf57249801377f8352d12d953c838bf94e1dedd6b4c42bc6766c8"
 MODEL = Path(__file__).with_name("tla") / "WorkspaceAccess.tla"
@@ -179,6 +180,12 @@ def run(
         steps = int(trace_states[-1]) - 1
     else:
         raise ValueError(f"TLC did not complete a verification in {directory} (exit {exit_code})")
+    if query == QUERIES[0] and outcome == "holds":
+        expected_states, expected_edges = repaired_counts(scope)
+        if (states, generations) != (expected_states, expected_edges + 1):
+            raise ValueError(
+                f"TLC disagrees with the independent repaired graph count in {directory}"
+            )
     return {
         "policy": query.policy,
         "invariant": query.invariant,
@@ -240,11 +247,6 @@ def main() -> None:
                 row["outcome"] != expected or row["witness_steps"] != expected_depth
             ):
                 raise ValueError(f"Unexpected result for {query.policy}/{query.invariant}: {row}")
-            if query == QUERIES[0] and definitive:
-                reference = {"tiny": (93, 145), "small": (40325, 96427)}
-                counts = (row["distinct_states"], row["states_generated"])
-                if args.scope in reference and counts != reference[args.scope]:
-                    raise ValueError(f"TLC changed the repaired state graph: {row}")
 
 
 if __name__ == "__main__":

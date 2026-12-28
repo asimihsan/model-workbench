@@ -17,13 +17,7 @@ from check_tlc import MODEL, QUERIES, TLC_SHA256
 from check_tlc import run as run_tlc
 from generate import LEVELS, axes, source_for
 from measure_process import run_process
-
-REFERENCE_GRAPHS = {
-    "tiny": (93, 144),
-    "users-3": (4113, 9696),
-    "workspaces-2": (515, 1100),
-    "small": (40325, 96426),
-}
+from repaired_counts import repaired_counts
 
 
 def sha256(path: Path) -> str:
@@ -162,7 +156,7 @@ def main() -> None:
     preflight = run_workbench(
         cli, args.revision, preflight_source, output / "preflight", 5_000_000, 20, 768 * 1024
     )
-    if graph("workbench", preflight) != REFERENCE_GRAPHS["tiny"]:
+    if graph("workbench", preflight) != repaired_counts(LEVELS["tiny"]):
         raise ValueError("Workbench preflight did not exhaust the Tiny reference graph")
     receipt = {
         "workbench_revision": args.revision,
@@ -180,7 +174,7 @@ def main() -> None:
         "rss_basis": "sampled_child_high_water_and_wait4_upper_bound",
     }
     (output / "benchmark.json").write_text(json.dumps(receipt, indent=2) + "\n")
-    completed = REFERENCE_GRAPHS.copy()
+    expected_graphs = {name: repaired_counts(scopes[name]) for name in scope_names}
     for name in scope_names:
         source = output / f"{name}.model"
         source.write_text(source_for(scopes[name]), encoding="utf-8")
@@ -230,8 +224,11 @@ def main() -> None:
                         flush=True,
                     )
                     counts = graph(arm, result)
-                    if counts is not None and completed.setdefault(name, counts) != counts:
-                        raise ValueError(f"Exhausted graph disagrees for {name}, {arm}: {counts}")
+                    if counts is not None and expected_graphs[name] != counts:
+                        raise ValueError(
+                            f"Exhausted graph disagrees for {name}, {arm}: "
+                            f"expected {expected_graphs[name]}, observed {counts}"
+                        )
 
 
 if __name__ == "__main__":

@@ -35,6 +35,16 @@ combined scope. The harness limits Java heap size and elapsed time.
 Each completed run reports the total generated states and distinct
 states. The generated count includes the initial state.
 
+For `Repaired`, the comparison also checks an independent count of the
+complete graph. The oracle counts ordered invitation patterns and the
+grants and endorsements they can admit. It predicts 379,771 states and
+909,696 named transitions for Medium. The larger counts are predictions
+until a checker exhausts those scopes.
+
+The count can reject a wrong reported graph size. Matching totals alone
+cannot establish exhaustion. Inspect the outcome to see whether the
+checker finished or reached a limit.
+
 The same module type-checks in Apalache. Use the TLC-generated
 `JointPromotion-NoUnexpectedAdmin/WorkspaceAccess.cfg` configuration
 and run Apalache from the checkout with this command.

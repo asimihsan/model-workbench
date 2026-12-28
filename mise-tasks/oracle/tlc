@@ -39,7 +39,7 @@ done
 
 if [[ -n "$authorization" ]]; then
   mkdir -p -- "$(dirname -- "$authorization")"
-  python -B examples/authorization-scale/test_measure_process.py
+  python -B -m unittest discover -s examples/authorization-scale
   python -B examples/authorization-scale/check_tlc.py \
     --java "$(command -v java)" --jar "$jar" --output "$authorization"
   python -B examples/authorization-scale/compare_tlc.py "$authorization" "$cli" "$revision"
