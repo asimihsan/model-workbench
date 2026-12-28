@@ -251,7 +251,7 @@ mod tests {
             }
             next += 1;
         }
-        queue.into_iter().map(|(history, _, _)| history).collect()
+        queue.into_iter().map(|(history, _)| history).collect()
     }
 
     #[test]
