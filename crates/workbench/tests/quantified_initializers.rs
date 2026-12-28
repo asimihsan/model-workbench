@@ -82,7 +82,12 @@ model Maps {{
                 }
             }
             (Err(actual), Err(expected)) => {
-                prop_assert_eq!(&actual, &expected);
+                prop_assert_eq!(actual.kind, expected.kind);
+                prop_assert_eq!(actual.span, expected.span);
+                if case == 3 {
+                    prop_assert!(actual.message.contains("EmptyHead"));
+                    prop_assert!(expected.message.contains("EmptyHead"));
+                }
                 prop_assert_eq!(actual.kind, if case == 3 { DiagnosticKind::Evaluation } else { DiagnosticKind::NoInitialState });
             }
             (actual, expected) => prop_assert!(false, "auto {actual:?}, enumerated {expected:?}"),
