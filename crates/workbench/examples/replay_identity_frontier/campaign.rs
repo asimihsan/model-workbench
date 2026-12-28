@@ -416,6 +416,20 @@ mod tests {
         );
         assert_eq!(path.steps.len(), 8);
         assert!(target(&path));
+
+        // This certifies the selected model path. The process-backed
+        // campaign separately verifies the stale receipt and the repair.
+        use model_workbench_conformance::subsequences::{Outcome, shortest};
+        let checked = shortest(&reduced, (1 << reduced.len()) - 1, |candidate| {
+            let trial = rebuild(&instance, candidate)?.map_or(
+                deletions::Trial::<_, ()>::Rejected,
+                deletions::Trial::SameFailure,
+            );
+            Ok::<_, SessionError>(trial)
+        })
+        .unwrap();
+        assert_eq!(checked.attempts, 255);
+        assert!(matches!(checked.outcome, Outcome::OriginalIsShortest));
     }
 
     #[test]
