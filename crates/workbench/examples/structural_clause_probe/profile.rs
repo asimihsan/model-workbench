@@ -36,16 +36,6 @@ fn measure(
     let checked = Instant::now();
     let (answer, evidence, timings) = check_owned_profiled(&document, scenario, property, work)?;
     let check = checked.elapsed();
-    let outcome = match answer {
-        OwnedStructuralAnswer::Match { .. } => "instance_found",
-        OwnedStructuralAnswer::NoMatch => "instance_not_found",
-        OwnedStructuralAnswer::Violation { .. } => "violation",
-        OwnedStructuralAnswer::Holds => "holds",
-        OwnedStructuralAnswer::NoAdmissibleConfiguration => "no_admissible_configuration",
-        OwnedStructuralAnswer::Cutoff => "cutoff",
-        OwnedStructuralAnswer::LearnedStorageCutoff => "learned_storage_cutoff",
-        OwnedStructuralAnswer::Unsupported => "unsupported",
-    };
     Ok(json!({
         "schema": "model-workbench/owned-structural-phase-profile/v1",
         "revision": option_env!("MODEL_WORKBENCH_REVISION"),
@@ -53,7 +43,7 @@ fn measure(
         "scenario": scenario,
         "property": property,
         "work_limit": work.to_string(),
-        "outcome": outcome,
+        "outcome": outcome_name(&answer),
         "instance": evidence.instance,
         "work": {
             "target": evidence.target,
@@ -64,6 +54,19 @@ fn measure(
         "check_ns": check.as_nanos().to_string(),
         "phase_ns": timings,
     }))
+}
+
+pub(super) fn outcome_name(answer: &OwnedStructuralAnswer) -> &'static str {
+    match answer {
+        OwnedStructuralAnswer::Match { .. } => "instance_found",
+        OwnedStructuralAnswer::NoMatch => "instance_not_found",
+        OwnedStructuralAnswer::Violation { .. } => "violation",
+        OwnedStructuralAnswer::Holds => "holds",
+        OwnedStructuralAnswer::NoAdmissibleConfiguration => "no_admissible_configuration",
+        OwnedStructuralAnswer::Cutoff => "cutoff",
+        OwnedStructuralAnswer::LearnedStorageCutoff => "learned_storage_cutoff",
+        OwnedStructuralAnswer::Unsupported => "unsupported",
+    }
 }
 
 #[cfg(test)]

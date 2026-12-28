@@ -15,7 +15,8 @@ use timing::{Phase, Timer};
 pub use {
     owned::{
         OwnedEnumerationCursor, OwnedEnumerationCutoff, OwnedEnumerationPage,
-        OwnedEnumerationStudy, check_owned_profiled, enumerate_owned_page, enumerate_owned_study,
+        OwnedEnumerationStudy, check_owned_profiled, check_owned_verified_profiled,
+        enumerate_owned_page, enumerate_owned_study,
     },
     timing::PhaseTimings,
 };

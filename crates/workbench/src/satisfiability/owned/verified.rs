@@ -13,14 +13,15 @@ use super::{
     OwnedStructuralAnswer as Answer, StructuralFormula, StructuralPhaseWork, compile,
     proof::{checker_limits, record_search},
 };
-use crate::satisfiability::StructuralProofPhase as Phase;
+use crate::satisfiability::{Phase as TimingPhase, StructuralProofPhase as Phase, Timer};
 
 /// Work contract for one verified run. Each phase gets the unspent work
 /// from the same allowance. Compilation and artifact encoding have
 /// independent fixed size bounds.
 pub const VERIFIED_STRUCTURAL_WORK_VERSION: u32 = 1;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(tag = "stage", content = "phase", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum VerifiedStructuralCutoff {
     Search(Phase),
@@ -94,6 +95,7 @@ struct Check<'a> {
     formula: StructuralFormula,
     retain_proof: bool,
     result: VerifiedStructuralCheck,
+    timer: Timer,
 }
 
 impl Check<'_> {
@@ -103,8 +105,16 @@ impl Check<'_> {
                 self.result.stop(VerifiedStructuralCutoff::Search(phase)),
             ));
         };
-        let formula = self.formula.proof_phase(phase)?;
-        let recorded = record_search(&formula, limit)?;
+        let (prepare, solve) = match phase {
+            Phase::Target => (TimingPhase::TargetPrepare, TimingPhase::TargetSolve),
+            Phase::Facts => (TimingPhase::FactsPrepare, TimingPhase::FactsSolve),
+        };
+        let formula = self
+            .timer
+            .measure(prepare, || self.formula.proof_phase(phase))?;
+        let recorded = self
+            .timer
+            .measure(solve, || record_search(&formula, limit))?;
         let search = measure(limit.get(), recorded.answer.work.work)?;
         match phase {
             Phase::Target => self.result.target = Some(search),
@@ -140,9 +150,13 @@ impl Check<'_> {
         target: bool,
     ) -> Result<Option<(Outcome, Instance)>, Diagnostic> {
         let limit = self.result.remaining();
-        let checked =
-            self.formula
-                .verify_configuration(self.document, assignment, Some(limit), target)?;
+        let (checked, _) = self.formula.verify_configuration_with_timer(
+            self.document,
+            assignment,
+            Some(limit),
+            target,
+            &mut self.timer,
+        )?;
         self.result.verification = Some(measure(limit, checked.work)?);
         match (checked.outcome, checked.instance, target) {
             (Outcome::InstanceFound | Outcome::Violation, Some(instance), true)
@@ -178,7 +192,10 @@ impl Check<'_> {
             Err(error) => return Err(evaluation(error.to_string())),
         };
         let limit = self.result.remaining();
-        let checker = match formula.check_rup(&clauses, checker_limits(limit)) {
+        let checked = self.timer.measure(TimingPhase::ProofCheck, || {
+            formula.check_rup(&clauses, checker_limits(limit))
+        });
+        let checker = match checked {
             Ok(checked) => measure(limit, checked.work)?,
             Err(ProofError::Cutoff { work }) => {
                 self.result.proof_verification = Some(measure(limit, work)?);
@@ -195,10 +212,10 @@ impl Check<'_> {
             artifact_error: None,
         };
         if self.retain_proof {
-            match self
-                .formula
-                .encode_checked_transcript(phase, clauses, search, checker)
-            {
+            match self.timer.measure(TimingPhase::ProofEncode, || {
+                self.formula
+                    .encode_checked_transcript(phase, clauses, search, checker)
+            }) {
                 Ok(artifact) => contradiction.artifact = Some(artifact),
                 Err(error) => contradiction.artifact_error = Some(error),
             }
@@ -287,10 +304,56 @@ pub(crate) fn check_verified_formula(
     work_limit: u64,
     retain_proof: bool,
 ) -> Result<VerifiedStructuralCheck, Diagnostic> {
+    check_verified_with_timer(
+        document,
+        formula,
+        work_limit,
+        retain_proof,
+        Timer::default(),
+    )
+    .map(|(result, _)| result)
+}
+
+#[cfg(all(feature = "instrumentation", not(target_family = "wasm")))]
+/// Measure the same verified owned check used by the solver selector.
+/// Search includes transcript capture. Checking and optional encoding are separate.
+pub fn check_owned_verified_profiled(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work_limit: u64,
+    retain_proof: bool,
+) -> Result<(VerifiedStructuralCheck, crate::satisfiability::PhaseTimings), Diagnostic> {
+    let mut timer = Timer::enabled();
+    let selected = timer.measure(TimingPhase::ElaborateQuery, || {
+        crate::elaborate::elaborate_with_storage(
+            document.tree.root(),
+            scenario,
+            property,
+            Default::default(),
+        )
+    })?;
+    let formula = timer.measure(TimingPhase::Compile, || {
+        crate::satisfiability::compile_selected(document, scenario, property, &selected)
+    })?;
+    drop(selected);
+    let (result, timer) =
+        check_verified_with_timer(document, formula, work_limit, retain_proof, timer)?;
+    Ok((result, timer.finish()))
+}
+
+fn check_verified_with_timer(
+    document: &Document,
+    formula: StructuralFormula,
+    work_limit: u64,
+    retain_proof: bool,
+    timer: Timer,
+) -> Result<(VerifiedStructuralCheck, Timer), Diagnostic> {
     let mut check = Check {
         document,
         formula,
         retain_proof,
+        timer,
         result: VerifiedStructuralCheck {
             answer: Answer::Cutoff,
             instance: None,
@@ -304,5 +367,5 @@ pub(crate) fn check_verified_formula(
         },
     };
     check.result.answer = check.run()?;
-    Ok(check.result)
+    Ok((check.result, check.timer))
 }

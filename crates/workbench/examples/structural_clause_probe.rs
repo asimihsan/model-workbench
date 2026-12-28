@@ -22,6 +22,14 @@ mod profile;
 #[path = "structural_clause_probe/enumeration.rs"]
 mod enumeration;
 
+#[cfg(all(
+    feature = "owned-structural-solver",
+    feature = "instrumentation",
+    not(target_family = "wasm")
+))]
+#[path = "structural_clause_probe/verified_profile.rs"]
+mod verified_profile;
+
 fn target_fits(
     clauses: usize,
     occurrences: usize,
@@ -140,7 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [path, scenario, property, mode, options @ ..] = args.as_slice() else {
         return Err(
-            "usage: structural_clause_probe MODEL SCENARIO PROPERTY facts|target|verify|owned|profile-owned [WORK [MODE]]".into(),
+            "usage: structural_clause_probe MODEL SCENARIO PROPERTY facts|target|verify|owned|profile-owned|profile-verified|enumerate-owned-study [OPTIONS]".into(),
         );
     };
     let scenario = scenario.to_str().ok_or("scenario must be UTF-8")?;
@@ -215,7 +223,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (Some("enumerate-owned-study"), [work, limit, after]) => enumeration::run(
             &source, scenario, property, work, limit, Some(after), BufWriter::new(io::stdout().lock()),
         ),
-        _ => Err("expected facts, target, verify, owned WORK [MODE], profile-owned WORK, or enumerate-owned-study WORK LIMIT [CURSOR|-]".into()),
+        #[cfg(all(
+            feature = "owned-structural-solver",
+            feature = "instrumentation",
+            not(target_family = "wasm")
+        ))]
+        (Some("profile-verified"), [work, trials]) => verified_profile::run(
+            &source, scenario, property, work, trials, BufWriter::new(io::stdout().lock()),
+        ),
+        _ => Err("expected facts, target, verify, owned WORK [MODE], profile-owned WORK, profile-verified WORK TRIALS, or enumerate-owned-study WORK LIMIT [CURSOR|-]".into()),
     }
 }
 

@@ -336,7 +336,8 @@ jobs:
       - name: Measure automatic structural solver selection
         if: >-
           matrix.lane == 'checks' &&
-          github.ref == 'refs/heads/validation/roadmap/structural-selection-campaign-bounded-prefix'
+          (github.ref == 'refs/heads/validation/roadmap/structural-selection-campaign-bounded-prefix' ||
+          github.ref == 'refs/heads/validation/roadmap/verified-structural-phases')
         id: structural_selection
         env:
           CARGO_NET_OFFLINE: "true"
@@ -344,8 +345,13 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
           evidence_dir=$(mktemp -d)/evidence
-          mise run bench:structural-selection-native -- "$GITHUB_SHA" "$evidence_dir"
-          test -s "$evidence_dir/comparison.json"
+          if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/verified-structural-phases ]]; then
+            mise run bench:structural-selection-native -- "$GITHUB_SHA" "$evidence_dir" verified-phases
+            test -s "$evidence_dir/verified-phases.jsonl"
+          else
+            mise run bench:structural-selection-native -- "$GITHUB_SHA" "$evidence_dir"
+            test -s "$evidence_dir/comparison.json"
+          fi
           printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
       - name: Upload the structural solver selection comparison
         if: steps.structural_selection.outputs.evidence_dir != ''

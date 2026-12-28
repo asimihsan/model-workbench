@@ -25,6 +25,8 @@ pub use enumeration_study::{
 mod proof;
 pub use proof::CheckedStructuralProof;
 mod verified;
+#[cfg(all(feature = "instrumentation", not(target_family = "wasm")))]
+pub use verified::check_owned_verified_profiled;
 pub(crate) use verified::check_verified_formula;
 pub use verified::{
     VERIFIED_STRUCTURAL_WORK_VERSION, VerifiedContradiction, VerifiedStructuralCheck,
@@ -152,7 +154,7 @@ pub fn solve_owned_with_mode(
 }
 
 /// Work allowed and consumed by one executed phase.
-#[derive(Clone, Copy, Debug, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct StructuralPhaseWork {
     pub limit: u64,
     pub used: u64,

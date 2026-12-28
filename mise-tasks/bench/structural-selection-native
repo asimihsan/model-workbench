@@ -15,6 +15,15 @@ mkdir -p -- "$(dirname -- "$evidence")"
 mkdir -- "$evidence"
 MODEL_WORKBENCH_REVISION="$revision" cargo build --release --locked --offline \
   -p model-workbench-cli --features owned-structural-solver
-python -I -B scripts/forgejo/compare-structural-selection.py \
-  "${CARGO_TARGET_DIR:-target}/release/model-workbench" "$revision" "$evidence/comparison.json" \
-  --campaign-wall-seconds 1500
+build=${CARGO_TARGET_DIR:-target}/release
+if [[ ${3:-} == verified-phases ]]; then
+  MODEL_WORKBENCH_REVISION="$revision" cargo build --release --locked --offline -p model-workbench \
+    --features owned-structural-solver,instrumentation --example structural_clause_probe
+  python -I -B scripts/forgejo/profile-verified-structural-phases.py \
+    "$build/model-workbench" "$build/examples/structural_clause_probe" "$revision" \
+    | tee "$evidence/verified-phases.jsonl"
+else
+  python -I -B scripts/forgejo/compare-structural-selection.py \
+    "$build/model-workbench" "$revision" "$evidence/comparison.json" \
+    --campaign-wall-seconds 1500
+fi
