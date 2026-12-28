@@ -60,7 +60,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
         Command::Compare(request) => scenario_compare::run(&mut out, request),
         Command::CompareRuns { before, after } => compare_runs::run(&mut out, &before, &after),
         Command::Check(request) => check::run(&mut out, request),
-        Command::CheckV2(request) => check::versioned::run(&mut out, request),
+        Command::VerifiedCheck(request) => check::versioned::run(&mut out, request),
         Command::CheckAll(request) => check::run_batch(&mut out, request),
         Command::CheckAllV2(request) => check::versioned::batch::run(&mut out, request),
         Command::Fairness(request) => fairness::run(&mut out, request),

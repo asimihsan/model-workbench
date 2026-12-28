@@ -15,9 +15,11 @@ use crate::{exit::Status, files, output_error, result_json};
 mod artifact;
 pub(crate) mod batch;
 mod proof;
+mod text;
 
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
+    pub(crate) json: bool,
     pub(crate) scenario: String,
     pub(crate) property: String,
     pub(crate) solver: Option<SolverMode>,
@@ -220,8 +222,13 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         trace: trace.as_ref().map(artifact::Publication::from),
         configuration: configuration.as_ref().map(artifact::Publication::from),
     };
-    serde_json::to_writer(&mut out, &report).map_err(|error| output_error(error.into()))?;
-    writeln!(out).map_err(output_error)?;
+    if request.json {
+        serde_json::to_writer(&mut out, &report).map_err(|error| output_error(error.into()))?;
+        writeln!(out).map_err(output_error)?;
+    } else if let Ok(checked) = &result {
+        text::check(&mut out, checked).map_err(output_error)?;
+        text::artifacts(&mut out, &report).map_err(output_error)?;
+    }
     if matches!(publication, Some(Err(_)))
         || matches!(trace, Some(Err(_)))
         || matches!(configuration, Some(Err(_)))

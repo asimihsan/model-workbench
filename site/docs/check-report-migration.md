@@ -14,14 +14,16 @@ field instead of `result.verdict`.
 
 For check commands, `--json` requests the latest report schema,
 currently v2. Use `--json-v2` to pin v2 and `--json-v1` to pin the legacy
-format. Exhaustive remains the default solver. Automatic solver selection
-and owned batch checks require a v2 report.
+format. Exhaustive remains the default solver. A single declared check
+with `--solver auto` can print its evidence as text. Automatic and owned
+batch checks require a v2 report.
 
 | Option | Supported output |
 | --- | --- |
 | Single exhaustive check with diagram export, `--progress` or `--ad-hoc` | Text or `--json-v1` |
 | Batch with `--verdict-words` | Text |
-| Single auto or owned check with `--proof-out` | V2, with proof checking within `--work-limit` |
+| Single auto check with `--proof-out` | Text or v2, with proof checking within `--work-limit` |
+| Single owned check with `--proof-out` and v2 output | Proof checking within `--work-limit` |
 | Legacy single owned check with `--proof-out` | Text or `--json-v1`, with optional `--proof-work-limit` |
 
 ## Generate the field reference

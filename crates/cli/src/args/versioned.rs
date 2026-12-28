@@ -8,6 +8,7 @@ use crate::check::versioned;
 pub(super) struct Selection {
     pub(super) model: PathBuf,
     pub(super) all: bool,
+    pub(super) json: bool,
     pub(super) scenario: Option<String>,
     pub(super) property: Option<String>,
     pub(super) solver: Option<SolverMode>,
@@ -33,13 +34,19 @@ pub(super) fn select(
         } else {
             ""
         };
+        let format = if selection.json {
+            "v2 check reports"
+        } else {
+            "automatic text checks"
+        };
         return Err(input(format!(
-            "v2 check reports cannot be combined with {flag}{legacy}"
+            "{format} cannot be combined with {flag}{legacy}"
         )));
     }
     let Selection {
         model,
         all,
+        json,
         scenario,
         property,
         solver,
@@ -90,8 +97,9 @@ pub(super) fn select(
                 "--proof-out with --json-v2 requires --solver auto or owned",
             ));
         }
-        Ok(Command::CheckV2(versioned::Request {
+        Ok(Command::VerifiedCheck(versioned::Request {
             model,
+            json,
             scenario: scenario.ok_or_else(|| input("missing --scenario"))?,
             property: property.ok_or_else(|| input("missing --property"))?,
             solver,

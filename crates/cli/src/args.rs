@@ -28,7 +28,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        The --scenario and --setting comparisons accept --reuse-graph within one request.\n\
      A single exhaustive check with text or v1 output accepts --progress, --ad-hoc and diagram options\n\
      Check --json uses the latest report schema. Use --json-v1 or --json-v2 to pin a version\n\
-     Use --json or --json-v2 with --solver auto or an owned batch. Exhaustive is the default solver.\n\
+     Use --json or --json-v2 for an automatic or owned batch. Exhaustive is the default solver.\n\
      Single v2 checks with --solver auto or owned accept --proof-out PATH within --work-limit.\n\
      model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
@@ -52,7 +52,7 @@ pub(crate) enum Command {
     },
     Bundle(crate::bundle::Request),
     Check(crate::check::Request),
-    CheckV2(crate::check::versioned::Request),
+    VerifiedCheck(crate::check::versioned::Request),
     /// Every declared query, in source order.
     CheckAll(crate::check::BatchRequest),
     CheckAllV2(crate::check::versioned::batch::Request),
@@ -284,7 +284,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             "--quality requires an exhaustive text batch with --all",
         ));
     }
-    if json_v2 {
+    let automatic_text = command == "check" && solver == Some(SolverMode::Auto) && !all && !json;
+    if json_v2 || automatic_text {
         let incompatible = [
             (json, "--json-v1"),
             (ad_hoc || derived_model.is_some(), "ad hoc queries"),
@@ -307,6 +308,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             versioned::Selection {
                 model,
                 all,
+                json: json_v2,
                 scenario,
                 property,
                 solver,
@@ -327,7 +329,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         );
     }
     if solver == Some(SolverMode::Auto) {
-        return Err(input("--solver auto requires --json or --json-v2"));
+        return Err(input(
+            "--solver auto cannot use --json-v1 and requires --json or --json-v2 with --all",
+        ));
     }
     if proof_out.is_some() && solver != Some(SolverMode::Owned) {
         return Err(input("--proof-out requires --solver owned"));

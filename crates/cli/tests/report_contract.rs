@@ -17,6 +17,9 @@ mod schema_artifacts;
 #[path = "report_contract/trace.rs"]
 mod trace;
 
+#[path = "report_contract/automatic_text.rs"]
+mod automatic_text;
+
 const SOURCE: &str = "model Flags {
     const flag: Bool
     fact Legal = flag
@@ -261,8 +264,8 @@ fn v2_reports_exhaustive_results_and_typed_errors_without_changing_v1() {
             "--proof-work-limit (proof checking uses --work-limit)",
         ),
         (
-            &["--solver", "auto"],
-            "--solver auto requires --json or --json-v2",
+            &["--solver", "auto", "--json-v1"],
+            "--solver auto cannot use --json-v1",
         ),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))

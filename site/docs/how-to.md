@@ -17,6 +17,17 @@ Leave a finite constant unbound and declare `find instance`. Save a selected res
 See [Check whether publishing requires staging](structural-evidence.md)
 for a worked example with the owned structural solver.
 
+Use `--solver auto` with a single declared check to see the selected
+solver and its evidence in the terminal.
+
+```sh
+model-workbench check examples/structural-proof/publishing.model \
+  --scenario S --property Valid --solver auto
+```
+
+Add `--json` for the current machine-readable report. An automatic
+batch uses `check --all --solver auto --json`.
+
 ## Compare execution strategies
 
 `--execution auto` constructs certified unique successors and initial states directly. `--execution enumerate` retains the original valuation enumerator. This choice is independent of structural generation and representative coverage. Replay always validates the original predicates.

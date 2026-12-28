@@ -321,7 +321,7 @@ pub(crate) fn replay_guards(
     Ok(())
 }
 
-fn selection(out: &mut impl Write, info: &SelectionInfo) -> io::Result<()> {
+pub(crate) fn selection(out: &mut impl Write, info: &SelectionInfo) -> io::Result<()> {
     writeln!(
         out,
         "model={} scenario={} property={}",
