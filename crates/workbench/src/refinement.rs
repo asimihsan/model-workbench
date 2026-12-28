@@ -6,17 +6,18 @@ pub use evidence::{
     RefinementEvidence, RefinementEvidenceSide, RefinementObligation, replay_refinement,
 };
 
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::{
-    Diagnostic, DiagnosticKind, Document, SelectionInfo, Witness, WorkUnits,
+    Diagnostic, DiagnosticKind, Document, WorkUnits,
     elaborate::{SelectedQuery, Selection, elaborate_with_storage},
     report,
     trace::replay_error,
 };
 use model_workbench_core as core;
+use model_workbench_protocol::refinement::{Report, Schema};
 
 #[derive(Clone, Copy)]
 pub struct RefinementSelection<'a> {
@@ -25,84 +26,31 @@ pub struct RefinementSelection<'a> {
     pub property: &'a str,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RefinementMapping {
-    pub fields: Vec<RefinementField>,
-    pub actions: Vec<RefinementAction>,
-}
+pub use model_workbench_protocol::refinement::{
+    RefinementAction, RefinementArgument, RefinementFailures, RefinementField, RefinementMapping,
+    RefinementSide, RefinementTarget,
+};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RefinementField {
-    pub concrete: String,
-    pub abstract_field: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RefinementAction {
-    pub concrete: String,
-    pub target: RefinementTarget,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum RefinementTarget {
-    Stutter {},
-    Named {
-        action: String,
-        arguments: Vec<RefinementArgument>,
-        allow_stutter: bool,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    content = "name",
-    rename_all = "snake_case",
-    deny_unknown_fields
-)]
-pub enum RefinementArgument {
-    SourceField(String),
-    TargetField(String),
-    ActionArgument(String),
-}
-
-#[derive(Debug, Serialize)]
-pub struct RefinementSide {
-    pub source_sha256: String,
-    pub selection: SelectionInfo,
-}
-
+/// A completed refinement check with the portable v1 report as its payload.
 #[derive(Serialize)]
-pub struct RefinementReport<'a> {
-    pub schema: &'static str,
-    pub concrete: RefinementSide,
-    pub abstraction: RefinementSide,
-    pub mapping: &'a RefinementMapping,
-    pub states: WorkUnits,
-    pub named_edges: WorkUnits,
-    pub initial: RefinementFailures,
-    pub transitions: RefinementFailures,
-    pub safety: RefinementFailures,
-    pub work: WorkUnits,
-    pub work_limit: WorkUnits,
-}
+#[serde(transparent)]
+pub struct RefinementReport<'a>(Report<'a>);
 
-#[derive(Serialize)]
-pub struct RefinementFailures {
-    pub count: WorkUnits,
-    /// The verifier checked that this prefix is legal in the concrete model.
-    pub first: Option<Witness>,
-}
-
-impl RefinementReport<'_> {
+impl<'a> RefinementReport<'a> {
     pub fn rejects(&self) -> bool {
-        [&self.initial, &self.transitions, &self.safety]
-            .iter()
-            .any(|finding| finding.count.0 != 0)
+        self.0.rejects()
+    }
+
+    pub fn into_protocol(self) -> Report<'a> {
+        self.0
+    }
+}
+
+impl<'a> std::ops::Deref for RefinementReport<'a> {
+    type Target = Report<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 
@@ -133,11 +81,11 @@ pub fn check_refinement<'a>(
         selection: report::selection(selected, request.scenario, request.property),
     };
 
-    Ok(RefinementReport {
-        schema: "model-workbench/refinement/v1",
+    Ok(RefinementReport(Report {
+        schema: Schema::V1,
         concrete: side(concrete, &left.selected),
         abstraction: side(abstraction, &right.selected),
-        mapping,
+        mapping: Cow::Borrowed(mapping),
         states: WorkUnits(result.states as u64),
         named_edges: WorkUnits(result.named_edges),
         initial: failures(result.initial),
@@ -145,7 +93,7 @@ pub fn check_refinement<'a>(
         safety: failures(result.safety),
         work: WorkUnits(result.work),
         work_limit: WorkUnits(work_limit),
-    })
+    }))
 }
 
 struct Prepared {

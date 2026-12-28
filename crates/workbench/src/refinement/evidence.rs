@@ -69,7 +69,7 @@ impl RefinementReport<'_> {
             schema: SCHEMA.to_owned(),
             concrete: (&self.concrete).into(),
             abstraction: (&self.abstraction).into(),
-            mapping: self.mapping.clone(),
+            mapping: self.mapping.as_ref().clone(),
             obligation,
             prefix: failure.first.clone()?,
         })

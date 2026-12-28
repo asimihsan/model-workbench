@@ -10,6 +10,7 @@ pub mod owned_enumeration;
 pub mod proof_replay;
 pub mod quality;
 pub mod recording;
+pub mod refinement;
 #[doc(hidden)]
 pub mod strict_json;
 mod values;

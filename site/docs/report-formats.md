@@ -99,9 +99,23 @@ with `mise run schemas:generate -- OUTPUT.json FORMAT`.
 | Single contrast | `contrast::v1::Report::decode` | `contrast-v1` |
 | Batch contrast | `contrast::v1::BatchReport::decode` | `contrast-batch-v1` |
 | Exhaustive enumeration | `enumeration::Report::decode` | `enumeration-v1` |
+| Refinement report | `refinement::Report::decode` | `refinement-v1` |
+| Refinement mapping | `refinement::MappingDocument::decode` | `refinement-mapping-v1` |
 
-The repository keeps all four schemas in `schemas/`. CI compares each
-file with a fresh export.
+The refinement reader checks counts, source digest formats, and
+failure prefix shapes. Replay against the original two models
+with `replay-refinement` to verify the claimed failure.
+
+The Rust engine's `RefinementReport` still exposes the report fields,
+`rejects`, and `evidence`. Use `into_protocol()` before moving fields
+or destructuring the portable report. Read a mapping with
+`report.mapping.as_ref()` and match `refinement::Schema::V1` for
+the version. The v1 JSON fields and command exits are unchanged.
+
+The repository keeps the fairness, single contrast, batch contrast,
+and exhaustive enumeration schemas in `schemas/`. CI compares each
+with a fresh export. Generate the refinement report and mapping
+schemas using the formats in the table.
 
 The contrast reader checks that the assessment agrees with the reported
 replay and stage status. For batch contrast it also checks the shared

@@ -206,3 +206,18 @@ fn write_exhaustive_enumeration_schema() {
 fn write_proof_replay_schema() {
     export(model_workbench_protocol::proof_replay::schema(), false);
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_refinement_schema() {
+    export(model_workbench_protocol::refinement::schema(), false);
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_refinement_mapping_schema() {
+    export(
+        model_workbench_protocol::refinement::mapping_schema(),
+        false,
+    );
+}

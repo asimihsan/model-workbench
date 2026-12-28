@@ -1,10 +1,10 @@
 use std::{ffi::OsString, io::Write, path::PathBuf};
 
 use model_workbench::{
-    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, RefinementEvidence, RefinementMapping,
-    RefinementObligation, RefinementSelection, check_refinement, replay_refinement,
+    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, RefinementEvidence, RefinementObligation,
+    RefinementSelection, check_refinement, replay_refinement,
 };
-use serde::Deserialize;
+use model_workbench_protocol::refinement::MappingDocument;
 
 use crate::{args, files, output_error};
 
@@ -28,21 +28,6 @@ pub(crate) struct ReplayRequest {
     abstraction: PathBuf,
     evidence: PathBuf,
     work_limit: u64,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum MappingSchema {
-    #[serde(rename = "model-workbench/refinement-mapping/v1")]
-    V1,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MappingDocument {
-    #[serde(rename = "schema")]
-    _schema: MappingSchema,
-    mapping: RefinementMapping,
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
@@ -128,7 +113,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     let concrete = files::source(&request.concrete)?;
     let abstraction = files::source(&request.abstraction)?;
     let bytes = files::read(&request.mapping, MAPPING_BYTE_LIMIT, DiagnosticKind::Input)?;
-    let mapping: MappingDocument = serde_json::from_slice(&bytes)
+    let mapping = MappingDocument::decode(&bytes)
         .map_err(|error| args::input(format!("invalid refinement mapping: {error}")))?;
     let result = check_refinement(
         RefinementSelection {

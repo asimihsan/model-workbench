@@ -41,8 +41,15 @@ fn device_log_distinguishes_projection_failure_from_lost_safety_information() {
         assert_eq!(report.safety.count.0, lost_bad_states);
         assert_eq!(report.transitions.first.is_some(), unmatched_edges != 0);
         assert_eq!(report.safety.first.is_some(), lost_bad_states != 0);
-        assert_eq!(report.rejects(), scenario != "Proposed");
+        assert_eq!(
+            model_workbench::RefinementReport::rejects(&report),
+            scenario != "Proposed"
+        );
         assert_eq!((report.states.0, report.named_edges.0), graph);
+        let raw = serde_json::to_vec(&report).unwrap();
+        let portable = model_workbench_protocol::refinement::Report::decode(&raw).unwrap();
+        assert_eq!(portable.rejects(), report.rejects());
+        assert_eq!(serde_json::to_vec(&portable).unwrap(), raw);
         for (obligation, depth) in [
             (RefinementObligation::Transition, 10),
             (RefinementObligation::Safety, 5),
