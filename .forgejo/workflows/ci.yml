@@ -525,13 +525,19 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Compare native solvers on Worker Capacity clauses
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/worker-capacity-same-clauses'
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/worker-capacity-same-clauses' ||
+           github.ref == 'refs/heads/validation/roadmap/refinement-and-worker-capacity')
         timeout-minutes: 20
         env:
           CARGO_NET_OFFLINE: "false"
         run: mise run bench:worker-capacity-solvers -- "$GITHUB_SHA" target/worker-capacity-solvers
       - name: Retain the Worker Capacity solver comparison
-        if: always() && matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/worker-capacity-same-clauses'
+        if: >-
+          always() && matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/worker-capacity-same-clauses' ||
+           github.ref == 'refs/heads/validation/roadmap/refinement-and-worker-capacity')
         uses: actions/upload-artifact@v3
         with:
           name: worker-capacity-solvers-${{ github.run_id }}-${{ github.run_attempt }}
