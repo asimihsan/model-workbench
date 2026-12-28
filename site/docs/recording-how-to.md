@@ -105,9 +105,10 @@ states Workbench could observe.
 
 If an obligation is still pending after the whole path, select its
 **Check fair futures** button. The check uses the recorded scenario’s
-fairness assumptions. You can save a modeled failure as a trace and
-validate it with `model-workbench replay` against the same model source.
-The saved recording check continues to describe the original evidence.
+fairness assumptions. Select **Replay modeled failure** to verify the
+hypothetical trace in the browser. You can also save it and run
+`model-workbench replay` against the same model source. The saved
+recording check continues to describe the original evidence.
 
 A comparison test uses a handwritten Proptest reference machine for the
 same Inbox commands. It must encode which commands are legal and what

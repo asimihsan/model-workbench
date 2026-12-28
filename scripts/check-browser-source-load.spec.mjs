@@ -409,7 +409,10 @@ test("observe pending and discharged responses on a replayed Inbox recording", a
   await page.goto("?example=rollback");
   await expect(page.locator("#run")).toBeEnabled();
   await page.locator("#source-file").setInputFiles(sourceFile);
-  await expect(page.locator("#run")).toBeEnabled();
+  await page.locator("#scenario").selectOption("Safe");
+  await page.locator("#property").selectOption("AtMostOnce");
+  await page.locator("#run").click();
+  await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "holds");
   const panel = page.getByRole("region", { name: "Implementation recording" });
   const observe = panel.getByRole("button", { name: "Observe response" });
   const result = panel.locator("#recording-response-result");
@@ -429,6 +432,10 @@ test("observe pending and discharged responses on a replayed Inbox recording", a
     if (through === 1) {
       await fair.click();
       await expect(panel.locator("#recording-fair-result")).toContainText("can leave this obligation pending forever");
+      await panel.getByRole("button", { name: "Replay modeled failure" }).click();
+      await expect(panel.locator("#recording-fair-replay-result")).toContainText("Modeled failure replay verified");
+      await expect(panel).toContainText("Saved check matched 1 commands");
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "holds");
       const downloading = page.waitForEvent("download");
       await panel.getByRole("button", { name: "Save modeled failure trace" }).click();
       const tracePath = await (await downloading).path();
@@ -438,6 +445,16 @@ test("observe pending and discharged responses on a replayed Inbox recording", a
       expect(replay.status, replay.stderr).toBe(0);
       expect(replay.stdout).toContain("verdict=valid-replay");
       await expect(panel).toContainText("Saved check matched 1 commands");
+      await page.evaluate(() => window.recordingResponse.hold("replay"));
+      await panel.getByRole("button", { name: "Replay modeled failure" }).click();
+      await expect(page.locator("#cancel")).toBeEnabled();
+      await panel.getByLabel("Quantified bindings (JSON)").fill("[]");
+      await page.evaluate(() => window.recordingResponse.release());
+      await expect(page.locator("#transport-status")).toContainText("selected recording observation changed");
+      await expect(panel.locator("#recording-fair-replay-result")).toHaveCount(0);
+      await panel.getByLabel("Quantified bindings (JSON)").fill(JSON.stringify(queryBinding));
+      await observe.click();
+      await expect(result).toContainText(obligation);
       await page.evaluate(() => window.recordingResponse.hold("recording_continuation"));
       await fair.click();
       await expect(page.locator("#cancel")).toBeEnabled();

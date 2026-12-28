@@ -1,5 +1,7 @@
 //! Explore fair futures from a selected pending obligation.
 
+mod replay;
+
 use std::sync::Arc;
 
 use leptos::prelude::*;
@@ -10,9 +12,31 @@ use model_workbench_protocol::recording::{
 use serde_json::json;
 
 use super::{Acceptance, AppState, LoadedPair, ObservationResult, runtime, sha256};
-use crate::bridge;
 
 type FairResult = Result<Arc<RecordingContinuation>, String>;
+
+#[derive(Clone)]
+struct ActiveObservation {
+    pair: LoadedPair,
+    slot: RwSignal<Option<(String, ObservationResult)>>,
+    expected: Arc<RecordingResponse>,
+}
+
+impl ActiveObservation {
+    fn is_current(&self) -> bool {
+        self.pair.is_current()
+            && self
+                .slot
+                .try_with_untracked(|current| {
+                    current.as_ref().is_some_and(|(_, value)| {
+                        value
+                            .as_ref()
+                            .is_ok_and(|value| Arc::ptr_eq(value, &self.expected))
+                    })
+                })
+                .unwrap_or(false)
+    }
+}
 
 pub(super) fn controls(
     observed: Arc<RecordingResponse>,
@@ -30,15 +54,21 @@ pub(super) fn controls(
         return ().into_any();
     }
     let result = RwSignal::new(None::<FairResult>);
+    let active = ActiveObservation {
+        pair,
+        slot: observation,
+        expected: Arc::clone(&observed),
+    };
     let choices = observed.obligations.iter().filter(|entry| entry.responded_at.is_none()).map(|entry| {
         let trigger = entry.triggered_at;
         let expected = Arc::clone(&observed);
+        let choice = active.clone();
         let work_limit = work_limit.clone();
         view! {
             <li><button disabled=move || state.with(|current| current.busy)
                 on:click=move |_| {
                     let snapshot = state.get_untracked();
-                    if snapshot.busy || snapshot.inputs.work_limit != work_limit || !pair.is_current() {
+                    if snapshot.busy || snapshot.inputs.work_limit != work_limit || !choice.is_current() {
                         return;
                     }
                     let Some(report) = pair.report.with_untracked(|slot| slot.content.clone().and_then(Result::ok))
@@ -54,13 +84,12 @@ pub(super) fn controls(
                         "grounding": expected.grounding, "trigger": trigger, "work_limit": work_limit,
                     });
                     let expected = Arc::clone(&expected);
+                    let choice = choice.clone();
                     result.set(None);
                     runtime::investigate_recording(
                         request, "recording_continuation", "Checking fair futures of the modeled path…",
                         move |response: Result<RecordingContinuation, String>| {
-                            if !pair.is_current() || !observation.try_with_untracked(|current| {
-                                current.as_ref().is_some_and(|(_, value)| value.as_ref().is_ok_and(|value| Arc::ptr_eq(value, &expected)))
-                            }).unwrap_or(false) {
+                            if !choice.is_current() {
                                 return Acceptance::Obsolete;
                             }
                             let checked = response.and_then(|future| {
@@ -94,14 +123,19 @@ pub(super) fn controls(
             <p>"These alternatives start at the end of the saved model path and use the recorded scenario’s fairness assumptions."</p>
             <ul>{choices}</ul>
             {move || result.get().map(|value| match value {
-                Ok(future) => display(&future).into_any(),
+                Ok(future) => display(future, state, active.clone(), result).into_any(),
                 Err(error) => view! { <p id="recording-fair-result" role="status">{error}</p> }.into_any(),
             })}
         </div>
     }.into_any()
 }
 
-fn display(future: &RecordingContinuation) -> impl IntoView + use<> {
+fn display(
+    future: Arc<RecordingContinuation>,
+    state: RwSignal<AppState>,
+    active: ActiveObservation,
+    result: RwSignal<Option<FairResult>>,
+) -> impl IntoView + use<> {
     let label = match &future.outcome {
         Outcome::NotYetTriggered | Outcome::Discharged => {
             "The selected obligation is no longer pending."
@@ -112,20 +146,13 @@ fn display(future: &RecordingContinuation) -> impl IntoView + use<> {
         }
         Outcome::Cutoff => "The fair continuation check reached its work limit.",
     };
-    let trace = match &future.outcome {
-        Outcome::FairFailure { trace } => Some(trace.clone()),
-        _ => None,
-    };
-    let error = RwSignal::new(false);
+    let trigger = future.trigger;
+    let actions = matches!(future.outcome, Outcome::FairFailure { .. })
+        .then(|| replay::actions(future, state, active, result));
     view! {
         <div id="recording-fair-result" role="status">
-            <p>{format!("Trigger at state {}. {label}", future.trigger)}</p>
-            {trace.map(|trace| view! {
-                <button on:click=move |_| error.set(bridge::download("modeled-fair-failure.json", &trace).is_err())>
-                    "Save modeled failure trace"
-                </button>
-            })}
-            {move || error.get().then(|| view! { <p>"Could not save the modeled failure trace."</p> })}
+            <p>{format!("Trigger at state {trigger}. {label}")}</p>
+            {actions}
         </div>
     }
 }
