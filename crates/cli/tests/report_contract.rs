@@ -47,7 +47,7 @@ fn legacy_check_reports_keep_their_required_fields_and_exact_integers() {
                 .arg("check")
                 .arg(&path)
                 .args(selection)
-                .args(["--json", "--work-limit", limit])
+                .args(["--json-v1", "--work-limit", limit])
                 .output()
                 .unwrap();
             assert_eq!(output.status.code(), Some(exit), "{output:?}");
@@ -111,7 +111,7 @@ fn legacy_owned_text_and_json_share_the_verdict_and_evidence_spelling() {
                 "owned",
             ])
             .args(["--work-limit", "18446744073709551615"])
-            .args(json.then_some("--json"))
+            .args(json.then_some("--json-v1"))
             .output()
             .unwrap()
     };
@@ -218,20 +218,38 @@ fn v2_reports_exhaustive_results_and_typed_errors_without_changing_v1() {
     assert_eq!(invalid["source_sha256"].as_str().unwrap().len(), 64);
     assert!(invalid.get("result").is_none());
 
-    for args in [
-        ["--json-v2", "--json"].as_slice(),
-        &["--json-v2", "--all", "--scenario", "S"],
-        &["--json-v2", "--instance", "missing.json"],
-        &[
-            "--json-v2",
-            "--all",
-            "--solver",
-            "auto",
-            "--proof-out",
-            "unused.json",
-        ],
-        &["--json-v2", "--proof-work-limit", "20"],
-        &["--solver", "auto"],
+    for (args, diagnostic) in [
+        (
+            ["--json-v2", "--json"].as_slice(),
+            "unexpected or repeated argument",
+        ),
+        (
+            &["--json-v2", "--all", "--scenario", "S"],
+            "--all cannot be combined with --scenario or --property",
+        ),
+        (
+            &["--json-v2", "--instance", "missing.json"],
+            "cannot be combined with --instance. Use --json-v1",
+        ),
+        (
+            &[
+                "--json-v2",
+                "--all",
+                "--solver",
+                "auto",
+                "--proof-out",
+                "unused.json",
+            ],
+            "--all cannot be combined with --proof-out",
+        ),
+        (
+            &["--json-v2", "--proof-work-limit", "20"],
+            "--proof-work-limit (proof checking uses --work-limit)",
+        ),
+        (
+            &["--solver", "auto"],
+            "--solver auto requires --json or --json-v2",
+        ),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
             .arg("check")
@@ -241,7 +259,10 @@ fn v2_reports_exhaustive_results_and_typed_errors_without_changing_v1() {
             .unwrap();
         assert_eq!(output.status.code(), Some(2), "{output:?}");
         assert!(output.stdout.is_empty(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("--json-v2"));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(diagnostic),
+            "{output:?}"
+        );
     }
 }
 

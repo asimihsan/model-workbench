@@ -105,7 +105,7 @@ fn orders_can_wait_even_though_ordinary_verdicts_do_not_measure_waiting() {
         let document = prepare(&source).unwrap();
         fs::write(&model, &source).unwrap();
         let batch: Value =
-            serde_json::from_slice(&run("check", &model, &["--all", "--json"], 0)).unwrap();
+            serde_json::from_slice(&run("check", &model, &["--all", "--json-v1"], 0)).unwrap();
         assert_eq!(batch["source_sha256"], document.source_sha256());
         checked_rows(&batch, false);
 
@@ -157,7 +157,7 @@ fn an_inspection_fault_exposes_a_formula_that_checks_poster_twice() {
     );
     fs::write(&model, &broken).unwrap();
     let batch: Value =
-        serde_json::from_slice(&run("check", &model, &["--all", "--json"], 1)).unwrap();
+        serde_json::from_slice(&run("check", &model, &["--all", "--json-v1"], 1)).unwrap();
     checked_rows(&batch, true);
     let trace_path = trace.to_str().unwrap();
     let result: Value = serde_json::from_slice(&run(
@@ -168,7 +168,7 @@ fn an_inspection_fault_exposes_a_formula_that_checks_poster_twice() {
             SCENARIO,
             "--property",
             PROPERTY,
-            "--json",
+            "--json-v1",
             "--trace",
             trace_path,
         ],
@@ -189,7 +189,7 @@ fn an_inspection_fault_exposes_a_formula_that_checks_poster_twice() {
 
     fs::write(&model, replace_one(&broken, PROGRESS, DUPLICATED)).unwrap();
     let batch: Value =
-        serde_json::from_slice(&run("check", &model, &["--all", "--json"], 0)).unwrap();
+        serde_json::from_slice(&run("check", &model, &["--all", "--json-v1"], 0)).unwrap();
     checked_rows(&batch, false);
 }
 
@@ -223,7 +223,7 @@ fn fair_lock_coverage_detects_excluding_bob_without_changing_the_verdicts() {
         fs::write(&model, source).unwrap();
         let document = prepare(source).unwrap();
         let batch: Value =
-            serde_json::from_slice(&run("check", &model, &["--all", "--json"], 1)).unwrap();
+            serde_json::from_slice(&run("check", &model, &["--all", "--json-v1"], 1)).unwrap();
         let verdicts: Vec<_> = batch["rows"]
             .as_array()
             .unwrap()

@@ -56,7 +56,7 @@ fn legacy_result_schema_accepts_command_output_and_rejects_contract_drift() {
 
     let model =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/fair-lock/fair_lock.model");
-    let batch = command_report(&model, &["--all", "--json"], 1);
+    let batch = command_report(&model, &["--all", "--json-v1"], 1);
     let rows = batch["rows"].as_array().unwrap();
     assert!(rows.iter().any(|row| {
         row["query"]["scenario"] == "Weak"
@@ -72,7 +72,13 @@ fn legacy_result_schema_accepts_command_output_and_rejects_contract_drift() {
         .join("../../examples/two-phase-commit/two_phase_commit.model");
     let complete = command_report(
         &model,
-        &["--scenario", "Safe", "--property", "Consistent", "--json"],
+        &[
+            "--scenario",
+            "Safe",
+            "--property",
+            "Consistent",
+            "--json-v1",
+        ],
         0,
     );
     let work: u64 = complete["result"]["stats"]["work"]
@@ -87,7 +93,7 @@ fn legacy_result_schema_accepts_command_output_and_rejects_contract_drift() {
             "Safe",
             "--property",
             "Consistent",
-            "--json",
+            "--json-v1",
             "--work-limit",
             &(work / 2).to_string(),
             "--progress",

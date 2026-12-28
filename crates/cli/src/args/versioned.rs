@@ -20,7 +20,17 @@ pub(super) fn select(
     flags: impl IntoIterator<Item = (bool, &'static str)>,
 ) -> Result<Command, Diagnostic> {
     if let Some((_, flag)) = flags.into_iter().find(|(present, _)| *present) {
-        return Err(input(format!("--json-v2 cannot be combined with {flag}")));
+        let legacy = if matches!(selection.solver, None | Some(SolverMode::Exhaustive))
+            && !matches!(flag, "--json-v1" | "--verdict-words")
+            && !flag.starts_with("--proof-work-limit")
+        {
+            ". Use --json-v1 for a legacy JSON report with those options"
+        } else {
+            ""
+        };
+        return Err(input(format!(
+            "v2 check reports cannot be combined with {flag}{legacy}"
+        )));
     }
     let Selection {
         model,

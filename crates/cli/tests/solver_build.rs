@@ -29,16 +29,15 @@ fn available_owned_solver_does_not_change_the_exhaustive_default() {
             .unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&output.stderr)));
         (output.status.code(), report)
     };
-    let (status, ordinary) = check(&["--json"]);
+    let (status, ordinary) = check(&["--json-v1"]);
     assert_eq!(status, Some(0));
     assert_eq!(ordinary["schema"], "model-workbench/check/v1");
     assert_eq!(ordinary["result"]["verdict"], "holds");
 
-    let (status, owned) = check(&["--solver", "owned", "--json"]);
-    assert_eq!(
-        check(&["--solver", "owned", "--json-v1"]),
-        (status, owned.clone())
-    );
+    let (status, owned) = check(&["--solver", "owned", "--json-v1"]);
+    let (latest_status, latest) = check(&["--solver", "owned", "--json"]);
+    assert_eq!(latest_status, status);
+    assert_eq!(latest["schema"], "model-workbench/check/v2");
     assert_eq!(owned["schema"], "model-workbench/owned-structural-check/v1");
     if enabled {
         assert_eq!(status, Some(0));
@@ -59,7 +58,7 @@ fn explicit_exhaustive_uses_the_ordinary_check_contract() {
             .arg("check")
             .arg(&file)
             .args(selection)
-            .args(["--json"])
+            .args(["--json-v1"])
             .args(extra)
             .output()
             .unwrap()
@@ -99,7 +98,7 @@ fn explicit_exhaustive_uses_the_ordinary_check_contract() {
 }
 
 #[test]
-fn legacy_spelling_pins_single_and_batch_reports() {
+fn latest_json_matches_explicit_v2_for_single_and_batch_checks() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("flags.model");
     fs::write(&file, SOURCE).unwrap();
@@ -123,15 +122,38 @@ fn legacy_spelling_pins_single_and_batch_reports() {
                     .chain(rest.iter().copied())
                     .collect::<Vec<_>>()
             };
-            let ordinary = check(selection, &args("--json"));
-            let pinned = check(selection, &args("--json-v1"));
-            assert_eq!(ordinary.status.code(), Some(code));
-            assert_eq!(pinned.status, ordinary.status);
-            assert_eq!(pinned.stdout, ordinary.stdout);
+            let latest = check(selection, &args("--json"));
+            let explicit = check(selection, &args("--json-v2"));
+            let legacy = check(selection, &args("--json-v1"));
+            assert_eq!(latest.status.code(), Some(code));
+            assert_eq!(explicit.status, latest.status);
+            assert_eq!(explicit.stdout, latest.stdout);
+            assert_eq!(legacy.status, latest.status);
+            let versioned: serde_json::Value = serde_json::from_slice(&latest.stdout).unwrap();
+            let pinned: serde_json::Value = serde_json::from_slice(&legacy.stdout).unwrap();
+            let prefix = if selection == ["--all"] {
+                "check-all"
+            } else {
+                "check"
+            };
+            assert_eq!(versioned["schema"], format!("model-workbench/{prefix}/v2"));
+            assert_eq!(pinned["schema"], format!("model-workbench/{prefix}/v1"));
         }
         for incompatible in ["--json", "--json-v1", "--json-v2"] {
             let failed = check(selection, &["--json-v1", incompatible]);
             assert_eq!(failed.status.code(), Some(2));
         }
     }
+    let artifact = directory.path().join("unsupported.trace.json");
+    let failed = check(
+        &["--scenario", "S", "--property", "Valid"],
+        &["--json", "--trace", artifact.to_str().unwrap()],
+    );
+    assert_eq!(failed.status.code(), Some(2));
+    assert!(
+        String::from_utf8(failed.stderr)
+            .unwrap()
+            .contains("Use --json-v1")
+    );
+    assert!(!artifact.exists());
 }

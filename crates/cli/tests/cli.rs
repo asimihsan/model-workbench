@@ -1026,7 +1026,7 @@ fn json_check_shares_verdict_and_work_with_text_at_each_limit() {
         ];
         let text = run(&args);
         let json = json_check(
-            &[&args[..], &["--json"]].concat(),
+            &[&args[..], &["--json-v1"]].concat(),
             text.status.code().unwrap(),
         );
         let result = &json["result"];
@@ -1069,7 +1069,7 @@ fn json_check_preserves_expected_violation_and_distinguishes_saved_evidence() {
         "ConvergedWhenQuiescent",
         "--trace",
         trace.to_str().unwrap(),
-        "--json",
+        "--json-v1",
     ];
     let first = json_check(&args, 0);
     assert_eq!(first["result"]["verdict"], "violation");
@@ -1101,7 +1101,7 @@ fn json_check_distinguishes_input_resource_diagnostic_from_search_cutoff() {
             "Weak",
             "--property",
             "MutualExclusion",
-            "--json",
+            "--json-v1",
         ],
         3,
     );
@@ -1135,7 +1135,7 @@ fn json_check_binds_diagnostic_to_invalid_utf8_source() {
             "Weak",
             "--property",
             "MutualExclusion",
-            "--json",
+            "--json-v1",
         ],
         2,
     );
@@ -1158,7 +1158,7 @@ fn json_check_reports_a_pinned_instance_and_an_unavailable_trace() {
             "BothWaiting",
             "--instance-out",
             path.to_str().unwrap(),
-            "--json",
+            "--json-v1",
         ],
         0,
     );
@@ -1176,7 +1176,7 @@ fn json_check_reports_a_pinned_instance_and_an_unavailable_trace() {
             path.to_str().unwrap(),
             "--trace",
             trace.to_str().unwrap(),
-            "--json",
+            "--json-v1",
         ],
         0,
     );
@@ -1218,7 +1218,7 @@ fn temporal_cutoff_progress_does_not_change_the_verdict_or_report_prefix() {
         &observed.stdout[ordinary.stdout.len()..],
         b"progress=temporal-cutoff phase=witness graph_complete=true\n"
     );
-    args.push("--json");
+    args.push("--json-v1");
     let observed = json_check(&args, 3);
     assert_eq!(
         observed["result"]["progress"],
@@ -1234,7 +1234,7 @@ fn temporal_cutoff_progress_does_not_change_the_verdict_or_report_prefix() {
 
 fn batch_json(args: &[&str], expected: i32) -> serde_json::Value {
     let text = run(args);
-    let output = run(&[args, &["--json"]].concat());
+    let output = run(&[args, &["--json-v1"]].concat());
     assert_eq!(text.status.code(), Some(expected));
     assert_eq!(output.status.code(), text.status.code());
     assert_eq!(output.stderr, text.stderr);
@@ -1375,11 +1375,11 @@ fn compare_runs_aligns_single_and_batch_checks_independently_of_row_order() {
             "Weak",
             "--property",
             "MutualExclusion",
-            "--json",
+            "--json-v1",
         ],
         0,
     );
-    let after = run(&["check", LOCK, "--all", "--json"]);
+    let after = run(&["check", LOCK, "--all", "--json-v1"]);
     fs::write(&before_path, serde_json::to_vec(&before).unwrap()).unwrap();
     fs::write(&after_path, &after.stdout).unwrap();
     let args = [
@@ -1424,7 +1424,7 @@ fn compare_runs_distinguishes_cutoff_diagnostic_and_unknown_inventory() {
         "Weak",
         "--property",
         "MutualExclusion",
-        "--json",
+        "--json-v1",
     ];
     fs::write(&completed, run(&args).stdout).unwrap();
     fs::write(
@@ -1435,7 +1435,7 @@ fn compare_runs_distinguishes_cutoff_diagnostic_and_unknown_inventory() {
     fs::write(&malformed, "broken").unwrap();
     fs::write(
         &unknown,
-        run(&["check", malformed.to_str().unwrap(), "--all", "--json"]).stdout,
+        run(&["check", malformed.to_str().unwrap(), "--all", "--json-v1"]).stdout,
     )
     .unwrap();
     let completed = completed.to_str().unwrap();
@@ -1492,7 +1492,7 @@ fn compare_runs_rejects_bad_projection_and_keeps_unknown_expectation_distinct() 
     let good = dir.path().join("good.json");
     let bad = dir.path().join("bad.json");
     let missing = dir.path().join("missing.model");
-    let selector = ["--scenario", "S", "--property", "IsTrue", "--json"];
+    let selector = ["--scenario", "S", "--property", "IsTrue", "--json-v1"];
     let checked = json_check(&[&["check", &model][..], &selector].concat(), 0);
     let failed = json_check(
         &[&["check", missing.to_str().unwrap()][..], &selector].concat(),
@@ -1621,9 +1621,9 @@ fn neutral_batch_words_reject_inapplicable_or_repeated_arguments() {
         &["--verdict-words requires --all"],
     );
     assert_run(
-        &["check", &model, "--all", "--json", "--verdict-words"],
+        &["check", &model, "--all", "--json-v1", "--verdict-words"],
         2,
-        &["--verdict-words cannot be combined with --json"],
+        &["--verdict-words cannot be combined with --json-v1"],
     );
     assert_eq!(
         run(&[

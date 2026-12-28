@@ -41,7 +41,7 @@ fn owned_check_reports_typed_configuration_and_bounded_phase_work() {
                     "owned",
                     "--work-limit",
                     limit,
-                    "--json",
+                    "--json-v1",
                 ])
                 .output()
                 .unwrap();
@@ -81,7 +81,7 @@ fn accepted_json_request_reports_diagnostic_and_exact_limit() {
             "owned",
             "--work-limit",
             "18446744073709551615",
-            "--json",
+            "--json-v1",
         ])
         .output()
         .unwrap();
@@ -149,7 +149,7 @@ fn check_solves_larger_access_tables_and_matches_the_small_oracle() {
             .arg(&file)
             .args(["--scenario", "S", "--property", "Valid"]);
         let report = command
-            .args(["--solver", "owned", "--json"])
+            .args(["--solver", "owned", "--json-v1"])
             .output()
             .unwrap();
         assert_eq!(report.status.code(), Some(code), "{report:?}");
@@ -254,7 +254,7 @@ fn checked_proof_export_and_replay_keep_the_two_phases_distinct() {
                     "--proof-out",
                 ])
                 .arg(&artifact)
-                .arg("--json")
+                .arg("--json-v1")
                 .output()
                 .unwrap()
         };
@@ -380,7 +380,7 @@ fn large_access_table_hold_retains_a_replayable_target_proof() {
             "--proof-out",
         ])
         .arg(&artifact)
-        .arg("--json")
+        .arg("--json-v1")
         .output()
         .unwrap();
     assert!(checked.status.success(), "{checked:?}");
@@ -445,7 +445,7 @@ fn proof_output_is_unavailable_for_a_witness_or_incomplete_search() {
                 "--proof-out",
             ])
             .arg(&artifact)
-            .arg("--json")
+            .arg("--json-v1")
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(code), "{output:?}");

@@ -26,9 +26,9 @@ for version in json-v1 json-v2; do
 done
 
 model=examples/structural-proof/publishing.model
-"$cli" check "$model" --scenario S --property Valid --solver auto --json-v2 > "$output/owned.json"
+"$cli" check "$model" --scenario S --property Valid --solver auto --json > "$output/owned.json"
 status=0
-"$cli" check "$model" --scenario S --property Valid --solver auto --json-v2 \
+"$cli" check "$model" --scenario S --property Valid --solver auto --json \
   --work-limit 0 > "$output/cutoff.json" || status=$?
 test "$status" -eq 3
 python -B "$reader" "$output/owned.json" > "$output/owned-summary.json"

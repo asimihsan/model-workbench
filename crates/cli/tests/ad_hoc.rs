@@ -39,7 +39,7 @@ fn ad_hoc_evidence_replays_only_against_the_exact_derived_source() {
             &selection[..],
             &[
                 "--ad-hoc",
-                "--json",
+                "--json-v1",
                 "--derived-model",
                 derived.to_str().unwrap(),
                 "--trace",

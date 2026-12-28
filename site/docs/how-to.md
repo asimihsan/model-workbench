@@ -395,9 +395,12 @@ query. Replay a saved trace against that derived file.
 
 ## Save a machine-readable check result
 
-Use `--json` for a single check or a batch. The command writes one versioned
-record to standard output after it accepts the command arguments.
-It uses the same exit codes as text mode.
+Use `--json` for the latest report schema in a single check or batch.
+The command writes one versioned record to standard output after it
+accepts the arguments. Use `--json-v2` to pin the current schema.
+For saved traces, instance options and the legacy `compare-runs` reader,
+use `--json-v1`. See the [migration guide](check-report-migration.md)
+for the differences and exit codes.
 
 ```sh
 model-workbench check examples/fair-lock/fair_lock.model \
@@ -412,7 +415,7 @@ are decimal strings so readers can recover their exact values.
 A diagnostic can prevent a verdict, and an output error can occur
 after a verdict. A trace marked `saved` can be checked with `replay`.
 
-With `--all --json`, the `model-workbench/check-all/v1` report lists
+With `--all --json-v1`, the `model-workbench/check-all/v1` report lists
 declared queries in source order. Each query gets the full work limit.
 The totals separate completed checks, work cutoffs, diagnostics and
 unstarted queries. A failed trace write leaves the verdict in its row.

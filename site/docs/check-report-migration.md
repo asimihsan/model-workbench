@@ -12,9 +12,10 @@ with `--solver owned --json-v1` has its own legacy
 `model-workbench/owned-structural-check/v1` format, with an `outcome`
 field instead of `result.verdict`.
 
-For check commands, the planned default is for `--json` to request the
-latest report schema. During the transition, use explicit version flags
-in scripts. Use `--json-v2` to pin v2 while trying the following examples.
+For check commands, `--json` requests the latest report schema,
+currently v2. Use `--json-v2` to pin v2 and `--json-v1` to pin the legacy
+format. Exhaustive remains the default solver. Automatic solver selection
+and owned batch checks require a v2 report.
 
 ## Try v2 with the same algorithm
 
@@ -59,7 +60,7 @@ reported `"0"` is a measured zero.
 ```sh
 model=examples/structural-proof/publishing.model
 "$cli" check "$model" --scenario S --property Valid \
-  --solver auto --json-v2 > "$evidence/auto.json"
+  --solver auto --json > "$evidence/auto.json"
 python3 "$reader" "$evidence/auto.json"
 ```
 
