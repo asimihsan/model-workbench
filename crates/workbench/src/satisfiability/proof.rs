@@ -16,14 +16,7 @@ const CHECKER: &str = "constraint-solver/rup/v1";
 const VERSION: u32 = 1;
 const WIDTH_LIMIT: usize = 512;
 
-/// Formula phase to which a proof applies.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum StructuralProofPhase {
-    Target,
-    Facts,
-}
+pub use model_workbench_protocol::check::v2::StructuralProofPhase;
 
 /// Identity-checked proof data awaiting independent clause replay.
 #[derive(Debug, PartialEq, Eq)]

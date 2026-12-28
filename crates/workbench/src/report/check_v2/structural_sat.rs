@@ -1,65 +1,10 @@
-use serde::Serialize;
+use model_workbench_protocol::check::v2::{Basis, Budget, PhaseWork, Stop, StructuralSat, Work};
 
 use crate::satisfiability::{
     OwnedStructuralAnswer as Answer, StructuralPhaseWork, StructuralProofPhase as Phase,
     VERIFIED_STRUCTURAL_WORK_VERSION, VerifiedStructuralCutoff,
 };
 use crate::{OwnedCheckReport, VerifiedOwnedReport, WorkUnits};
-
-#[derive(Serialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-pub(super) struct StructuralSat {
-    basis: Basis,
-    work: Work,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum Basis {
-    TypedTargetWitness,
-    ReportedContradiction { phase: Phase },
-    CheckedContradiction { phase: Phase },
-    Incomplete { reason: Stop },
-    Unsupported,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(tag = "stage", rename_all = "snake_case")]
-enum Stop {
-    Search { phase: Phase },
-    TypedVerification,
-    ProofRecording { phase: Phase },
-    ProofChecking { phase: Phase },
-    LearnedStorage { phase: Option<Phase> },
-    UnspecifiedLimit,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-struct Work {
-    budget: Budget,
-    target: Option<PhaseWork>,
-    facts: Option<PhaseWork>,
-    typed_verification: Option<PhaseWork>,
-    proof_verification: Option<PhaseWork>,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum Budget {
-    LegacySplit,
-    Verified { version: u32, used: WorkUnits },
-}
-
-#[derive(Serialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-struct PhaseWork {
-    limit: WorkUnits,
-    used: WorkUnits,
-}
 
 impl From<StructuralPhaseWork> for PhaseWork {
     fn from(work: StructuralPhaseWork) -> Self {

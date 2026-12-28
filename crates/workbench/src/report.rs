@@ -1,5 +1,4 @@
 use model_workbench_core as core;
-use serde::{Deserialize, Serialize};
 
 use crate::elaborate::Selection;
 
@@ -7,18 +6,8 @@ mod check_v2;
 
 pub use check_v2::{CheckResultV2, CheckStatistics};
 pub use model_workbench_protocol::{
-    Atom, Binding, Instance, Scope, State, Step, Value, Witness, WorkUnits,
+    Atom, Binding, Instance, Lasso, Scope, SelectionInfo, State, Step, Value, Witness, WorkUnits,
 };
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-pub struct SelectionInfo {
-    pub model: String,
-    pub scenario: String,
-    pub property: String,
-    pub scope: Scope,
-    pub bindings: Vec<Binding>,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -40,16 +29,6 @@ pub struct Stats {
     pub admissible_instances: u64,
     pub states: u64,
     pub named_edges: u64,
-}
-
-/// Indices in the witness state sequence, starting at its initial state.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Lasso {
-    pub grounding: Vec<Binding>,
-    pub trigger: u32,
-    pub loop_start: u32,
 }
 
 /// Reserved action label for an implicit stutter in a temporal trace.

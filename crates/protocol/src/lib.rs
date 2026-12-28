@@ -1,6 +1,7 @@
 //! Portable types for Model Workbench evidence. A decoded report describes
 //! an evidence claim. The model checker establishes whether the claim holds.
 
+pub mod check;
 pub mod quality;
 pub mod recording;
 #[doc(hidden)]
@@ -9,6 +10,7 @@ mod values;
 mod work_units;
 
 pub use values::{
-    Atom, Binding, GroundedAction, Instance, Scope, State, Step, Value, Witness, state_field,
+    Atom, Binding, GroundedAction, Instance, Lasso, Scope, SelectionInfo, State, Step, Value,
+    Witness, state_field,
 };
 pub use work_units::WorkUnits;

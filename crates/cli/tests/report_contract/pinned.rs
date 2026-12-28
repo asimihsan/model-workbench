@@ -69,6 +69,10 @@ fn v2_pinned_checks_keep_input_and_scope_separate_from_unpinned_results() {
     );
     assert_eq!(cutoff["result"]["verdict"], "cutoff");
     assert_eq!(cutoff["request"]["pinned"], latest["request"]["pinned"]);
+    for checked in [&latest, &cutoff] {
+        let payload = serde_json::to_vec(&checked["result"]).unwrap();
+        model_workbench_protocol::check::v2::CheckResultV2::decode(&payload).unwrap();
+    }
     let conflict = check(
         &model,
         "Denied",

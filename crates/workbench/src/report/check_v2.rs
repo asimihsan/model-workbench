@@ -1,66 +1,38 @@
 //! Producer representation for a declared v2 check result.
 
-use serde::Serialize;
+use std::borrow::Cow;
+
+use model_workbench_protocol::check::v2::{self as wire, Evidence, Verdict};
+pub use model_workbench_protocol::check::v2::{CheckResultV2, CheckStatistics};
 
 use crate::{
-    Coverage, ExecutionInfo, Expectation, GenerationEngine, Instance, Judgement, Lasso, Outcome,
-    SelectionInfo, SolverCheckReport, SolverEvidence, SolverSelection, SolverVerdict, Stats,
-    Witness, WorkUnits,
+    Coverage, ExecutionInfo, ExecutionMode, Expectation, GenerationEngine, Instance, Judgement,
+    Lasso, Outcome, SolverCheckReport, SolverEngine, SolverEvidence, SolverMode, SolverSelection,
+    SolverSelectionReason, SolverVerdict, Stats, WorkUnits,
 };
 
 #[cfg(feature = "owned-structural-solver")]
 mod structural_sat;
-
-/// Portable result of a completed or interrupted check. This type serializes a
-/// report and does not verify evidence received from another process.
-#[derive(Serialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-pub struct CheckResultV2<'a> {
-    source_sha256: &'a str,
-    selection: &'a SelectionInfo,
-    solver: SolverSelection,
-    verdict: Verdict,
-    expectation: Option<Expectation>,
-    judgement: Option<Judgement>,
-    instance: Option<&'a Instance>,
-    work_limit: WorkUnits,
-    evidence: Evidence<'a>,
-}
 
 impl<'a> From<&'a SolverCheckReport> for CheckResultV2<'a> {
     fn from(report: &'a SolverCheckReport) -> Self {
         let expectation = report.expectation();
         let verdict = report.verdict();
         Self {
-            source_sha256: &report.source_sha256,
-            selection: report.selection(),
-            solver: report.solver,
+            source_sha256: Cow::Borrowed(&report.source_sha256),
+            selection: Cow::Borrowed(report.selection()),
+            solver: report.solver.into(),
             verdict: verdict.into(),
-            expectation,
+            expectation: expectation.map(Into::into),
             judgement: match verdict {
-                SolverVerdict::Query(outcome) => expectation.map(|item| item.judge(outcome)),
+                SolverVerdict::Query(outcome) => expectation.map(|item| item.judge(outcome).into()),
                 SolverVerdict::NoAdmissibleConfiguration | SolverVerdict::Unsupported => None,
             },
-            instance: report.instance(),
+            instance: report.instance().map(Cow::Borrowed),
             work_limit: WorkUnits(report.work_limit),
             evidence: Evidence::from(&report.evidence),
         }
     }
-}
-
-#[derive(Serialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-enum Verdict {
-    Holds,
-    Found,
-    Violation,
-    Unreachable,
-    InstanceFound,
-    InstanceNotFound,
-    NoAdmissibleConfiguration,
-    Cutoff,
-    Unsupported,
 }
 
 impl From<SolverVerdict> for Verdict {
@@ -79,33 +51,16 @@ impl From<SolverVerdict> for Verdict {
     }
 }
 
-#[derive(Serialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum Evidence<'a> {
-    Exhaustive {
-        generation: GenerationEngine,
-        coverage: Coverage,
-        execution: ExecutionInfo,
-        stats: CheckStatistics,
-        witness: Option<&'a Witness>,
-        lasso: Option<&'a Lasso>,
-    },
-    ExhaustiveNoInstance,
-    #[cfg(feature = "owned-structural-solver")]
-    StructuralSat(structural_sat::StructuralSat),
-}
-
 impl<'a> From<&'a SolverEvidence> for Evidence<'a> {
     fn from(evidence: &'a SolverEvidence) -> Self {
         match evidence {
             SolverEvidence::Exhaustive(report) => Self::Exhaustive {
-                generation: report.engine,
-                coverage: report.coverage,
-                execution: report.execution,
+                generation: report.engine.into(),
+                coverage: report.coverage.into(),
+                execution: report.execution.into(),
                 stats: report.stats.into(),
-                witness: report.witness.as_ref(),
-                lasso: report.lasso.as_ref(),
+                witness: report.witness.as_ref().map(Cow::Borrowed),
+                lasso: report.lasso.as_ref().map(Cow::Borrowed),
             },
             SolverEvidence::ExhaustiveNoInstance(_) => Self::ExhaustiveNoInstance,
             #[cfg(feature = "owned-structural-solver")]
@@ -114,18 +69,6 @@ impl<'a> From<&'a SolverEvidence> for Evidence<'a> {
             SolverEvidence::VerifiedOwned(report) => Self::StructuralSat(report.as_ref().into()),
         }
     }
-}
-
-#[derive(Serialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-pub struct CheckStatistics {
-    work: WorkUnits,
-    structural_work: WorkUnits,
-    transition_work: WorkUnits,
-    candidates_started: WorkUnits,
-    admissible_instances: WorkUnits,
-    states: WorkUnits,
-    named_edges: WorkUnits,
 }
 
 impl From<Stats> for CheckStatistics {
@@ -138,6 +81,115 @@ impl From<Stats> for CheckStatistics {
             admissible_instances: WorkUnits(stats.admissible_instances),
             states: WorkUnits(stats.states),
             named_edges: WorkUnits(stats.named_edges),
+        }
+    }
+}
+
+impl From<ExecutionInfo> for wire::ExecutionInfo {
+    fn from(info: ExecutionInfo) -> Self {
+        Self {
+            mode: info.mode.into(),
+            direct_initialization: info.direct_initialization,
+            direct_actions: info.direct_actions,
+        }
+    }
+}
+
+impl From<SolverSelection> for wire::SolverSelection {
+    fn from(selection: SolverSelection) -> Self {
+        Self {
+            requested: selection.requested.map(Into::into),
+            selected: selection.selected.into(),
+            reason: selection.reason.into(),
+        }
+    }
+}
+
+impl From<ExecutionMode> for wire::ExecutionMode {
+    fn from(value: ExecutionMode) -> Self {
+        match value {
+            ExecutionMode::Auto => Self::Auto,
+            ExecutionMode::Enumerate => Self::Enumerate,
+        }
+    }
+}
+
+impl From<GenerationEngine> for wire::GenerationEngine {
+    fn from(value: GenerationEngine) -> Self {
+        match value {
+            GenerationEngine::Generic => Self::Generic,
+            GenerationEngine::Structured => Self::Structured,
+            GenerationEngine::Pinned => Self::Pinned,
+        }
+    }
+}
+
+impl From<Coverage> for wire::Coverage {
+    fn from(value: Coverage) -> Self {
+        match value {
+            Coverage::Labeled => Self::Labeled,
+            Coverage::Representatives => Self::Representatives,
+            Coverage::Projected => Self::Projected,
+        }
+    }
+}
+
+impl From<SolverMode> for wire::SolverMode {
+    fn from(value: SolverMode) -> Self {
+        match value {
+            SolverMode::Auto => Self::Auto,
+            SolverMode::Exhaustive => Self::Exhaustive,
+            SolverMode::Owned => Self::Owned,
+        }
+    }
+}
+
+impl From<SolverEngine> for wire::SolverEngine {
+    fn from(value: SolverEngine) -> Self {
+        match value {
+            SolverEngine::Exhaustive => Self::Exhaustive,
+            SolverEngine::Owned => Self::Owned,
+        }
+    }
+}
+
+impl From<SolverSelectionReason> for wire::SolverSelectionReason {
+    fn from(value: SolverSelectionReason) -> Self {
+        match value {
+            SolverSelectionReason::Default => Self::Default,
+            SolverSelectionReason::Explicit => Self::Explicit,
+            SolverSelectionReason::ExistingCheckOptions => Self::ExistingCheckOptions,
+            SolverSelectionReason::PinnedConfiguration => Self::PinnedConfiguration,
+            SolverSelectionReason::BehavioralQuery => Self::BehavioralQuery,
+            SolverSelectionReason::TemporalQuery => Self::TemporalQuery,
+            SolverSelectionReason::SolverUnavailable => Self::SolverUnavailable,
+            SolverSelectionReason::SmallSearchSpace => Self::SmallSearchSpace,
+            SolverSelectionReason::UnsupportedExpression => Self::UnsupportedExpression,
+            SolverSelectionReason::CompilationBounds => Self::CompilationBounds,
+            SolverSelectionReason::SupportedStructuralQuery => Self::SupportedStructuralQuery,
+        }
+    }
+}
+
+impl From<Expectation> for wire::Expectation {
+    fn from(value: Expectation) -> Self {
+        match value {
+            Expectation::Holds => Self::Holds,
+            Expectation::Violation => Self::Violation,
+            Expectation::Found => Self::Found,
+            Expectation::Unreachable => Self::Unreachable,
+            Expectation::InstanceFound => Self::InstanceFound,
+            Expectation::InstanceNotFound => Self::InstanceNotFound,
+        }
+    }
+}
+
+impl From<Judgement> for wire::Judgement {
+    fn from(value: Judgement) -> Self {
+        match value {
+            Judgement::Met => Self::Met,
+            Judgement::Unmet => Self::Unmet,
+            Judgement::Unresolved => Self::Unresolved,
         }
     }
 }

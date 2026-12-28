@@ -17,6 +17,8 @@ fn report(source: &str, solver: SolverMode, work_limit: u64) -> Value {
     };
     let result = check_with_solver(&document, "S", "Valid", &options, Some(solver)).unwrap();
     let value = serde_json::to_value(CheckResultV2::from(&result)).unwrap();
+    let decoded = CheckResultV2::decode(&serde_json::to_vec(&value).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), value);
     assert_eq!(value["source_sha256"], document.source_sha256());
     assert_eq!(value["selection"]["scenario"], "S");
     assert_eq!(value["selection"]["property"], "Valid");

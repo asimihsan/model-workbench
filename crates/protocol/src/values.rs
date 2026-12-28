@@ -170,3 +170,23 @@ pub struct GroundedAction {
     pub name: String,
     pub arguments: Vec<Binding>,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct SelectionInfo {
+    pub model: String,
+    pub scenario: String,
+    pub property: String,
+    pub scope: Scope,
+    pub bindings: Vec<Binding>,
+}
+
+/// Indices in the witness state sequence, starting at its initial state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Lasso {
+    pub grounding: Vec<Binding>,
+    pub trigger: u32,
+    pub loop_start: u32,
+}

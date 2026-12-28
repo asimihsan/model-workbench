@@ -15,10 +15,7 @@ use super::{
 };
 use crate::satisfiability::{Phase as TimingPhase, StructuralProofPhase as Phase, Timer};
 
-/// Work contract for one verified run. Each phase gets the unspent work
-/// from the same allowance. Compilation and artifact encoding have
-/// independent fixed size bounds.
-pub const VERIFIED_STRUCTURAL_WORK_VERSION: u32 = 1;
+pub use model_workbench_protocol::check::v2::VERIFIED_STRUCTURAL_WORK_VERSION;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 #[serde(tag = "stage", content = "phase", rename_all = "snake_case")]

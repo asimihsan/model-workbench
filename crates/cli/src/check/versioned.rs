@@ -122,7 +122,7 @@ struct Report<'a> {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum Check<'a> {
-    Checked { result: CheckResultV2<'a> },
+    Checked { result: Box<CheckResultV2<'a>> },
     Error { diagnostic: DiagnosticReport<'a> },
 }
 
@@ -130,7 +130,7 @@ impl<'a> From<&'a Result<SolverCheckReport, Diagnostic>> for Check<'a> {
     fn from(result: &'a Result<SolverCheckReport, Diagnostic>) -> Self {
         match result {
             Ok(result) => Self::Checked {
-                result: result.into(),
+                result: Box::new(result.into()),
             },
             Err(error) => Self::Error {
                 diagnostic: error.into(),

@@ -123,6 +123,8 @@ fn v2_exports_a_fair_counterexample_with_its_lasso() {
     assert_eq!(report["trace"]["status"], "saved");
     assert_eq!(report["result"]["verdict"], "violation");
     assert!(report["result"]["evidence"]["lasso"].is_object());
+    let payload = serde_json::to_vec(&report["result"]).unwrap();
+    model_workbench_protocol::check::v2::CheckResultV2::decode(&payload).unwrap();
     let replay = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
         .arg("replay")
         .arg(&model)
