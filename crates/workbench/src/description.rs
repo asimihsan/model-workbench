@@ -13,6 +13,7 @@ pub struct ModelDescription {
 
 /// One valid scenario/property selection, not a Cartesian product of names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct QueryDescription {
     pub scenario: String,
@@ -25,6 +26,7 @@ pub struct QueryDescription {
 
 /// The operation declared by this particular scenario/property association.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum QueryKind {
     Structural,

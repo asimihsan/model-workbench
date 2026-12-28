@@ -53,6 +53,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
         Command::Check(request) => check::run(&mut out, request),
         Command::CheckV2(request) => check::versioned::run(&mut out, request),
         Command::CheckAll(request) => check::run_batch(&mut out, request),
+        Command::CheckAllV2(request) => check::versioned::batch::run(&mut out, request),
         Command::Fairness(request) => fairness::run(&mut out, request),
         Command::Replay {
             model,

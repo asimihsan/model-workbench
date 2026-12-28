@@ -1,4 +1,5 @@
 mod fairness;
+mod versioned;
 
 use std::{ffi::OsString, path::PathBuf};
 
@@ -8,7 +9,7 @@ use model_workbench::{
 };
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver exhaustive|owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json] [--ad-hoc [--derived-model PATH]]\n\
-     model-workbench check MODEL --all [--solver exhaustive] [--trace-dir DIR] [--work-limit N] [--json | --verdict-words]\n\
+     model-workbench check MODEL --all [--solver exhaustive] [--trace-dir DIR] [--work-limit N] [--json | --json-v2 | --verdict-words]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE] [--out-dir DIR] [--work-limit N]\n\
      model-workbench quality MODEL MANIFEST [--work-limit N]\n\
@@ -21,7 +22,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
        The --scenario and --setting comparisons accept --reuse-graph within one request.\n\
      A single check accepts --progress to describe an invariant or temporal cutoff\n\
-     A single declared check accepts --json-v2 with --solver auto|exhaustive|owned and no artifact options\n\
+     Declared checks accept --json-v2 with --solver auto|exhaustive|owned and no artifact options\n\
      model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
      Check also accepts --execution auto|enumerate\n\
@@ -45,6 +46,7 @@ pub(crate) enum Command {
     CheckV2(crate::check::versioned::Request),
     /// Every declared query, in source order.
     CheckAll(crate::check::BatchRequest),
+    CheckAllV2(crate::check::versioned::batch::Request),
     OwnedCheck(crate::owned_check::Request),
     ReplayProof(crate::proof_replay::Request),
     Fairness(crate::fairness::Request),
@@ -266,7 +268,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     if json_v2 {
         let incompatible = [
             (json, "--json"),
-            (all, "--all"),
             (ad_hoc || derived_model.is_some(), "ad hoc queries"),
             (progress, "--progress"),
             (verdict_words, "--verdict-words"),
@@ -288,22 +289,21 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 "diagram options",
             ),
         ];
-        if let Some((_, flag)) = incompatible.into_iter().find(|(present, _)| *present) {
-            return Err(input(format!("--json-v2 cannot be combined with {flag}")));
-        }
-        return Ok(Command::CheckV2(crate::check::versioned::Request {
+        return versioned::select(
             model,
-            scenario: scenario.ok_or_else(|| input("missing --scenario"))?,
-            property: property.ok_or_else(|| input("missing --property"))?,
+            all,
+            scenario,
+            property,
             solver,
-            options: CheckOptions {
+            CheckOptions {
                 storage: Default::default(),
                 work_limit,
                 generation: generation.unwrap_or_default(),
                 symmetry,
                 execution: execution.unwrap_or_default(),
             },
-        }));
+            incompatible,
+        );
     }
     if solver == Some(SolverMode::Auto) {
         return Err(input("--solver auto requires --json-v2"));

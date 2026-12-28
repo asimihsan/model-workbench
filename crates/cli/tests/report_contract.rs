@@ -211,7 +211,7 @@ fn v2_reports_exhaustive_results_and_typed_errors_without_changing_v1() {
 
     for args in [
         ["--json-v2", "--json"].as_slice(),
-        &["--json-v2", "--all"],
+        &["--json-v2", "--all", "--scenario", "S"],
         &["--json-v2", "--instance", "missing.json"],
         &["--solver", "auto"],
     ] {
@@ -286,4 +286,116 @@ fn v2_owned_modes_check_proofs_and_preserve_failed_and_incomplete_results() {
     assert_eq!(cutoff["result"]["verdict"], "cutoff");
     assert_eq!(cutoff["result"]["evidence"]["basis"]["kind"], "incomplete");
     assert!(cutoff["result"]["evidence"]["work"]["proof_verification"].is_null());
+}
+
+fn run_batch_v2(path: &std::path::Path, flags: &[&str], exit: i32) -> Value {
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("check")
+        .arg(path)
+        .args(["--all", "--json-v2"])
+        .args(flags)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(exit), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["schema"], "model-workbench/check-all/v2");
+    report
+}
+
+#[test]
+fn v2_batch_preserves_source_order_and_per_query_engines_and_limits() {
+    use std::fmt::Write as _;
+
+    let mut constants = "const flag: Bool\n".to_owned();
+    let mut bindings = "bind flag = true\n".to_owned();
+    for index in 0..12 {
+        writeln!(constants, "const option{index}: Bool").unwrap();
+        writeln!(bindings, "bind option{index} = false").unwrap();
+    }
+    let source = format!(
+        "model Mixed {{
+        {constants}
+        fact Legal = flag
+        var done: Bool
+        init {{ done == false }}
+        action finish() when not done {{ done := true }}
+        predicate Allowed = flag
+        predicate Impossible = false
+        invariant Safe = done or not done
+        temporal EventuallyDone = always((not done) implies eventually(done))
+        scenario Free {{}}
+        scenario Fixed {{ {bindings} assume weak_fair(finish()) }}
+        find instance Allowed in Free expect found
+        check Safe in Fixed expect holds
+        check EventuallyDone in Fixed expect holds
+        find instance Impossible in Free expect not_found
+    }}"
+    );
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("mixed.model");
+    fs::write(&path, &source).unwrap();
+    let checked = run_batch_v2(&path, &["--solver", "auto", "--work-limit", "10000000"], 0);
+    assert_eq!(checked["request"]["work_limit_scope"], "per_query");
+    assert_eq!(checked["request"]["work_limit"], "10000000");
+    assert_eq!(checked["totals"]["queries"], "4");
+    assert_eq!(checked["totals"]["completed"], "4");
+    assert_eq!(checked["totals"]["passed"], "4");
+    assert!(checked["diagnostic"].is_null());
+    let rows = checked["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    let structural_engine = if cfg!(feature = "owned-structural-solver") {
+        "owned"
+    } else {
+        "exhaustive"
+    };
+    for (row, (property, engine, verdict)) in rows.iter().zip([
+        ("Allowed", structural_engine, "instance_found"),
+        ("Safe", "exhaustive", "holds"),
+        ("EventuallyDone", "exhaustive", "holds"),
+        ("Impossible", structural_engine, "instance_not_found"),
+    ]) {
+        assert_eq!(row["query"]["property"], property);
+        assert_eq!(row["status"], "checked");
+        assert_eq!(row["result"]["solver"]["selected"], engine);
+        assert_eq!(row["result"]["verdict"], verdict);
+        assert_eq!(row["result"]["work_limit"], "10000000");
+    }
+    let cutoff = run_batch_v2(&path, &["--solver", "auto", "--work-limit", "0"], 3);
+    assert_eq!(cutoff["totals"]["cutoffs"], "4");
+    assert_eq!(cutoff["totals"]["completed"], "0");
+    for row in cutoff["rows"].as_array().unwrap() {
+        assert_eq!(row["result"]["verdict"], "cutoff");
+    }
+
+    let strict = run_batch_v2(&path, &["--solver", "owned"], 2);
+    let strict_rows = strict["rows"].as_array().unwrap();
+    assert_eq!(strict_rows.len(), 4);
+    if cfg!(feature = "owned-structural-solver") {
+        let rows = strict_rows;
+        assert_eq!(rows[0]["result"]["verdict"], "instance_found");
+        assert_eq!(rows[1]["diagnostic"]["kind"], "unsupported");
+        assert_eq!(rows[2]["diagnostic"]["kind"], "unsupported");
+        assert_eq!(
+            rows[3]["result"]["evidence"]["basis"]["kind"],
+            "checked_contradiction"
+        );
+        assert_eq!(strict["totals"]["diagnostics"], "2");
+        assert_eq!(strict["totals"]["completed"], "2");
+    } else {
+        for row in strict_rows {
+            assert_eq!(row["diagnostic"]["kind"], "unsupported");
+            assert!(row.get("result").is_none());
+        }
+        assert_eq!(strict["totals"]["diagnostics"], "4");
+        assert_eq!(strict["totals"]["completed"], "0");
+    }
+
+    fs::write(&path, source.replace("expect not_found", "expect found")).unwrap();
+    let violation = run_batch_v2(&path, &[], 1);
+    assert_eq!(violation["totals"]["failed"], "1");
+    assert_eq!(
+        violation["rows"][3]["result"]["verdict"],
+        "instance_not_found"
+    );
+    assert_eq!(violation["rows"][3]["result"]["judgement"], "unmet");
 }

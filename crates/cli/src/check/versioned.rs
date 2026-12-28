@@ -1,4 +1,4 @@
-//! Versioned output for declared single checks.
+//! Versioned output for declared single checks and batches.
 
 use std::{io::Write, path::PathBuf};
 
@@ -10,6 +10,8 @@ use model_workbench::{
 use serde::Serialize;
 
 use crate::{exit::Status, output_error, result_json};
+
+pub(crate) mod batch;
 
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
@@ -33,16 +35,44 @@ struct Engine {
     revision: Option<&'static str>,
 }
 
+impl Engine {
+    fn current() -> Self {
+        Self {
+            version: env!("CARGO_PKG_VERSION"),
+            revision: option_env!("MODEL_WORKBENCH_REVISION"),
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 struct SelectionRequest<'a> {
     scenario: &'a str,
     property: &'a str,
+    #[serde(flatten)]
+    options: RequestedOptions<'a>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+struct RequestedOptions<'a> {
     solver: Option<SolverMode>,
     work_limit: WorkUnits,
     generation: GenerationMode,
     execution: ExecutionMode,
     symmetry: Option<&'a CanonicalRows>,
+}
+
+impl<'a> RequestedOptions<'a> {
+    fn new(solver: Option<SolverMode>, options: &'a CheckOptions) -> Self {
+        Self {
+            solver,
+            work_limit: WorkUnits(options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT)),
+            generation: options.generation,
+            execution: options.execution,
+            symmetry: options.symmetry.as_ref(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -65,12 +95,38 @@ enum Check<'a> {
     Error { diagnostic: DiagnosticReport<'a> },
 }
 
+impl<'a> From<&'a Result<SolverCheckReport, Diagnostic>> for Check<'a> {
+    fn from(result: &'a Result<SolverCheckReport, Diagnostic>) -> Self {
+        match result {
+            Ok(result) => Self::Checked {
+                result: result.into(),
+            },
+            Err(error) => Self::Error {
+                diagnostic: error.into(),
+            },
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 struct DiagnosticReport<'a> {
     kind: DiagnosticKind,
     message: &'a str,
     span: Option<Span>,
+}
+
+impl<'a> From<&'a Diagnostic> for DiagnosticReport<'a> {
+    fn from(error: &'a Diagnostic) -> Self {
+        Self {
+            kind: error.kind,
+            message: &error.message,
+            span: error.span.as_ref().map(|span| Span {
+                start: WorkUnits(span.start as u64),
+                end: WorkUnits(span.end as u64),
+            }),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -91,53 +147,31 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             request.solver,
         )
     });
-    let check = match &result {
-        Ok(result) => Check::Checked {
-            result: CheckResultV2::from(result),
-        },
-        Err(error) => Check::Error {
-            diagnostic: DiagnosticReport {
-                kind: error.kind,
-                message: &error.message,
-                span: error.span.as_ref().map(|span| Span {
-                    start: WorkUnits(span.start as u64),
-                    end: WorkUnits(span.end as u64),
-                }),
-            },
-        },
-    };
     let report = Report {
         schema: Schema::CheckV2,
-        engine: Engine {
-            version: env!("CARGO_PKG_VERSION"),
-            revision: option_env!("MODEL_WORKBENCH_REVISION"),
-        },
+        engine: Engine::current(),
         source_sha256: source_sha256.as_deref(),
         request: SelectionRequest {
             scenario: &request.scenario,
             property: &request.property,
-            solver: request.solver,
-            work_limit: WorkUnits(request.options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT)),
-            generation: request.options.generation,
-            execution: request.options.execution,
-            symmetry: request.options.symmetry.as_ref(),
+            options: RequestedOptions::new(request.solver, &request.options),
         },
-        check,
+        check: (&result).into(),
     };
     serde_json::to_writer(&mut out, &report).map_err(|error| output_error(error.into()))?;
     writeln!(out).map_err(output_error)?;
-    result.map(|report| exit_code(&report))
+    result.map(|report| check_status(&report).map_or(2, Status::code))
 }
 
 #[cfg(test)]
 mod schema;
 
-fn exit_code(report: &SolverCheckReport) -> u8 {
+fn check_status(report: &SolverCheckReport) -> Option<Status> {
     match report.verdict() {
         SolverVerdict::Query(outcome) => {
             let judgement = report.expectation().map(|expected| expected.judge(outcome));
-            Status::from_verdict(outcome, judgement).code()
+            Some(Status::from_verdict(outcome, judgement))
         }
-        _ => 2,
+        _ => None,
     }
 }

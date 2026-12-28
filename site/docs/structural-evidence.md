@@ -62,9 +62,12 @@ that Workbench checked against the source model. Automatic selection
 chooses the engine before search and uses that engine through completion
 or cutoff.
 
-`--json-v2` currently covers single declared queries. Use the existing
-`--json` interface for batches, pinned checks, and saved evidence. A plain
-check and a v2 check without `--solver` both use exhaustive search.
+For all declared queries, use `check --all --solver auto --json-v2`.
+The report lists results in declaration order and applies the work limit
+to each query. If one query encounters an error, subsequent queries can
+still run. Each result includes its own solver selection and evidence.
+Use the existing `--json` interface for pinned checks and saved evidence.
+A plain check and a v2 check without `--solver` both use exhaustive search.
 
 ## Check that both rules matter
 
