@@ -7,6 +7,7 @@ mod branch_observation;
 pub(crate) mod dependencies;
 mod evaluation;
 mod join;
+mod membership;
 mod queue;
 mod relations;
 mod storage;

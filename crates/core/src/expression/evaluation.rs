@@ -386,40 +386,7 @@ impl Expr {
                 Value::from_map(values)
             }
             Contains(collection, value) => {
-                let value = value.eval(cx)?;
-                let collection = collection.as_ref();
-                #[cfg(feature = "branch-observation-study")]
-                let collection = collection.enter_observed_branches(cx);
-                // Peek only at immutable set slots. Failed peeks retain the eager
-                // path; member evaluation still precedes every collection error.
-                if let Read(
-                    read @ (crate::Read::Constant(_)
-                    | crate::Read::Current(_)
-                    | crate::Read::Next(_)),
-                ) = collection
-                    && let Ok(slot) = cx.read(*read)
-                    && let ValueRef::Set(items) = slot.kind()
-                {
-                    cx.charge()?;
-                    slot.account_nodes(&mut 0, cx.meter)?;
-                    Value::Bool(items.contains(&value))
-                } else {
-                    Value::Bool(match collection.eval(cx)?.into_kind() {
-                        ValueKind::Set(items) => items.contains(&value),
-                        ValueKind::Seq(items) => {
-                            let mut found = false;
-                            for item in items {
-                                cx.charge()?;
-                                if item == value {
-                                    found = true;
-                                    break;
-                                }
-                            }
-                            found
-                        }
-                        _ => return Err(mismatch),
-                    })
-                }
+                Value::Bool(super::membership::contains(collection, value, cx)?)
             }
             Insert(set, value) => {
                 let ValueKind::Set(mut values) = set.eval(cx)?.into_kind() else {

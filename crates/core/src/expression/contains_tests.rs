@@ -88,8 +88,9 @@ proptest! {
     #![proptest_config(ProptestConfig {cases:64,failure_persistence:None,rng_seed:proptest::test_runner::RngSeed::Fixed(0xc017_a175),..ProptestConfig::default()})]
     #[test]
     fn borrowed_contains_preserves_every_budget_and_error_order(
-        kind in 0u8..7, read in 0u8..5, member_kind in 0u8..5,
+        kind in 0u8..8, read in 0u8..5, member_kind in 0u8..5,
         dense in any::<bool>(), flag in any::<bool>(),
+        queue in proptest::collection::vec(any::<bool>(), 0..8),
     ) {
         let storage = StorageContext::candidate(StorageMode::Auto);
         let map_sort = Sort::Map(Box::new(Sort::Bool),Box::new(Sort::Bool));
@@ -106,6 +107,10 @@ proptest! {
             3 => (Value::Set([Value::Atom("Foreign".into(),usize::MAX)].into()),Sort::Set(Box::new(Sort::Bool))),
             4 => (Value::Seq(vec![Value::Bool(false),Value::Bool(true)]),Sort::Seq(Box::new(Sort::Bool),2)),
             5 => (Value::Bool(false),Sort::Set(Box::new(Sort::Bool))),
+            6 => (Value::Seq(queue.iter().map(|&item| {
+                if item { map.clone() } else { other_map.clone() }
+            }).collect()),Sort::Seq(Box::new(map_sort.clone()),7)),
+
             _ => (Value::Set([Value::Record(vec![map.clone()])].into()),Sort::Set(Box::new(Sort::Record(vec![map_sort.clone()])))),
         };
         let input = if dense { storage.pack(raw,&sort) } else { raw };
@@ -157,4 +162,84 @@ fn oversized_set_keeps_member_error_and_accounting_precedence() {
             compare(&input, &sort, &Expr::Read(read), &member, &limits);
         }
     }
+}
+
+#[test]
+fn borrowed_sequence_preserves_nested_match_and_exact_work() {
+    let storage = StorageContext::candidate(StorageMode::Auto);
+    let element = Sort::Map(Box::new(Sort::Bool), Box::new(Sort::Bool));
+    let first = Value::Map(
+        [
+            (Value::Bool(false), Value::Bool(false)),
+            (Value::Bool(true), Value::Bool(true)),
+        ]
+        .into(),
+    );
+    let last = Value::Map(
+        [
+            (Value::Bool(false), Value::Bool(true)),
+            (Value::Bool(true), Value::Bool(false)),
+        ]
+        .into(),
+    );
+    let absent = Value::Map(
+        [
+            (Value::Bool(false), Value::Bool(false)),
+            (Value::Bool(true), Value::Bool(false)),
+        ]
+        .into(),
+    );
+    let sort = Sort::Seq(Box::new(element.clone()), 2);
+    let input = Value::Seq(vec![
+        storage.pack(first.clone(), &element),
+        storage.pack(last.clone(), &element),
+    ]);
+    for read in [Read::Constant(0), Read::Current(0), Read::Next(0)] {
+        let collection = Expr::Read(read);
+        for member in [&first, &last, &absent] {
+            let member = literal(element.clone(), member.clone());
+            let (_, work) = run(
+                &input,
+                &sort,
+                &collection,
+                &member,
+                (StorageMode::Generic, false),
+                None,
+                true,
+            );
+            let limits: Vec<_> = std::iter::once(None).chain((0..=work).map(Some)).collect();
+            compare(&input, &sort, &collection, &member, &limits);
+        }
+    }
+}
+
+#[test]
+fn a_first_position_match_does_not_skip_sequence_accounting() {
+    let cap = crate::domain::MAX_VALUE_NODES;
+    let sequence = Value::Seq(vec![Value::Bool(true); cap]);
+    let sort = Sort::Seq(Box::new(Sort::Bool), cap);
+    let collection = Expr::Read(Read::Current(0));
+    let member = literal(Sort::Bool, Value::Bool(true));
+    let prior = run(
+        &sequence,
+        &sort,
+        &collection,
+        &member,
+        (StorageMode::Generic, false),
+        None,
+        true,
+    );
+    assert!(matches!(
+        prior.0,
+        Err(Diagnostic::Domain(
+            crate::domain::DomainError::MaterializationLimit
+        ))
+    ));
+    compare(
+        &sequence,
+        &sort,
+        &collection,
+        &member,
+        &[None, Some(0), Some(prior.1 - 1), Some(prior.1)],
+    );
 }

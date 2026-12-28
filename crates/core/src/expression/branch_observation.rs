@@ -81,41 +81,44 @@ mod tests {
 
     #[test]
     fn contains_enters_the_collection_only_after_evaluating_the_member() {
-        let state = [Value::Set([Value::Bool(true)].into()), Value::Bool(true)];
-        let collection = Expr::Read(Read::Current(0));
-        let member = Expr::Read(Read::Current(1));
-        for limit in [Some(1), None] {
-            let evaluate = |collection| {
-                let meter = Meter::new(limit);
-                let mut context = Context {
-                    constants: &[],
-                    current: super::super::Current::Slice(&state),
-                    next: &[],
-                    bindings: Vec::new(),
-                    scope: Default::default(),
-                    meter: Some(&meter),
-                    typing: None,
-                    runtime: Default::default(),
-                    storage: None,
+        for input in [
+            Value::Set([Value::Bool(true)].into()),
+            Value::Seq(vec![Value::Bool(true)]),
+        ] {
+            let state = [input, Value::Bool(true)];
+            let collection = Expr::Read(Read::Current(0));
+            let member = Expr::Read(Read::Current(1));
+            for limit in [Some(1), Some(3), None] {
+                let evaluate = |collection| {
+                    let meter = Meter::new(limit);
+                    let mut context = Context {
+                        constants: &[],
+                        current: super::super::Current::Slice(&state),
+                        next: &[],
+                        bindings: Vec::new(),
+                        scope: Default::default(),
+                        meter: Some(&meter),
+                        typing: None,
+                        runtime: Default::default(),
+                        storage: None,
+                    };
+                    let expr = Expr::Contains(Box::new(collection), Box::new(member.clone()));
+                    (
+                        expr.eval(&mut context),
+                        meter.work(),
+                        meter.observed_branches(),
+                    )
                 };
-                let expr = Expr::Contains(Box::new(collection), Box::new(member.clone()));
-                (
-                    expr.eval(&mut context),
-                    meter.work(),
-                    meter.observed_branches(),
-                )
-            };
-            let (expected, work, _) = evaluate(collection.clone());
-            let (observed, measured_work, entered) =
-                evaluate(Expr::ObserveBranch(0, Box::new(collection.clone())));
-            assert_eq!(observed, expected);
-            assert_eq!(measured_work, work);
-            if limit.is_some() {
-                assert_eq!(observed, Err(Diagnostic::WorkLimit));
-                assert_eq!(entered, 0);
-            } else {
-                assert_eq!(observed, Ok(Value::Bool(true)));
-                assert_eq!(entered, 1);
+                let (expected, work, _) = evaluate(collection.clone());
+                let (observed, measured_work, entered) =
+                    evaluate(Expr::ObserveBranch(0, Box::new(collection.clone())));
+                assert_eq!(observed, expected);
+                assert_eq!(measured_work, work);
+                assert_eq!(
+                    observed,
+                    limit.map_or(Ok(Value::Bool(true)), |_| Err(Diagnostic::WorkLimit)),
+                );
+                assert_eq!(entered, u64::from(limit != Some(1)));
             }
         }
     }
