@@ -138,7 +138,10 @@ impl PinnedExecution<'_> {
             .check_query_metered(query, Some(meter))
             .map_err(ReplayError::invalid_query)?;
         self.validate_state(state, meter)?;
-        let (Query::Invariant(predicate) | Query::Reachable(predicate)) = query;
+        if query.is_transition() {
+            return Err(ReplayError::InvalidQuery(Diagnostic::InvalidRead));
+        }
+        let predicate = query.expression();
         Ok(predicate.predicate(&mut self.bound.context(state, &[], &[], Some(meter)))?)
     }
 

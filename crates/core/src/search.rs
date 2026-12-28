@@ -119,6 +119,25 @@ struct Bound<'a> {
 pub enum Query {
     Reachable(Expr),
     Invariant(Expr),
+    /// Check every reachable named edge, including a named self-loop.
+    /// Current reads refer to its source, and next reads to its target.
+    TransitionInvariant(Expr),
+}
+
+impl Query {
+    fn expression(&self) -> &Expr {
+        match self {
+            Self::Reachable(expr) | Self::Invariant(expr) | Self::TransitionInvariant(expr) => expr,
+        }
+    }
+
+    fn is_invariant(&self) -> bool {
+        !matches!(self, Self::Reachable(_))
+    }
+
+    fn is_transition(&self) -> bool {
+        matches!(self, Self::TransitionInvariant(_))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -323,12 +342,15 @@ impl CheckedTemplate {
     }
 
     fn check_query_metered(&self, query: &Query, meter: Option<&Meter>) -> Result<(), Diagnostic> {
-        let (Query::Invariant(expr) | Query::Reachable(expr)) = query;
         let typing = StaticTypeBudget::new();
         let mut context = Context {
             constants: &self.static_part.sorts,
             current: crate::expression::Current::Slice(&self.variables),
-            next: &[],
+            next: if query.is_transition() {
+                &self.variables
+            } else {
+                &[]
+            },
             bindings: vec![],
             scope: self.scope.clone(),
             meter,
@@ -336,7 +358,7 @@ impl CheckedTemplate {
             runtime: Default::default(),
             storage: None,
         };
-        require(expr.sort(&mut context)?, &Sort::Bool)
+        require(query.expression().sort(&mut context)?, &Sort::Bool)
     }
 
     fn bind<'a>(&'a self, constants: &'a [Value]) -> Bound<'a> {
@@ -517,16 +539,23 @@ impl Bound<'_> {
         mut observer: Option<&mut ProgressObserver>,
         mut visit_edge: impl FnMut(&State, &Edge),
     ) -> Result<Verdict, Verdict> {
-        let (Query::Invariant(expr) | Query::Reachable(expr)) = query;
-        let invariant = matches!(query, Query::Invariant(_));
+        enum Hit {
+            State(usize),
+            Edge(Edge),
+        }
+
+        let expr = query.expression();
+        let invariant = query.is_invariant();
+        let transition = query.is_transition();
         let seed = self
             .visit_initial(run.meter, |state| {
                 run.initialized = true;
                 if !admit(&state, run.meter)? {
                     return Ok(ControlFlow::Continue(()));
                 }
-                let found = expr.predicate(&mut self.context(&state, &[], &[], Some(run.meter)))?
-                    != invariant;
+                let found = !transition
+                    && expr.predicate(&mut self.context(&state, &[], &[], Some(run.meter)))?
+                        != invariant;
                 let row = run.states.row(&state)?;
                 run.insert(row, None)?;
                 if found {
@@ -562,24 +591,45 @@ impl Bound<'_> {
                     if !admit(&edge.target, run.meter)? {
                         return Ok(ControlFlow::Continue(()));
                     }
+                    if transition
+                        && !expr.predicate(&mut self.context(
+                            &state,
+                            &edge.target,
+                            &[],
+                            Some(run.meter),
+                        ))?
+                    {
+                        return Ok(ControlFlow::Break(Hit::Edge(edge)));
+                    }
                     let row = run.states.row(&edge.target)?;
                     if run.states.contains(&row) {
                         return Ok(ControlFlow::Continue(()));
                     }
-                    let found =
-                        expr.predicate(&mut self.context(&edge.target, &[], &[], Some(run.meter)))?
-                            != invariant;
+                    let found = !transition
+                        && expr.predicate(&mut self.context(
+                            &edge.target,
+                            &[],
+                            &[],
+                            Some(run.meter),
+                        ))? != invariant;
                     let taken = run.ground(edge.action, edge.bindings);
                     run.insert(row, Some((index, taken)))?;
                     Ok(if found {
-                        ControlFlow::Break(run.states.len() - 1)
+                        ControlFlow::Break(Hit::State(run.states.len() - 1))
                     } else {
                         ControlFlow::Continue(())
                     })
                 })
                 .map_err(evaluation)?;
             if let ControlFlow::Break(found) = result {
-                let witness = run.witness(found, &self.template.actions);
+                let witness = match found {
+                    Hit::State(found) => run.witness(found, &self.template.actions),
+                    Hit::Edge(edge) => {
+                        let mut witness = run.witness(index, &self.template.actions);
+                        witness.edges.push(edge);
+                        witness
+                    }
+                };
                 return Ok(if invariant {
                     Verdict::Violation(witness)
                 } else {

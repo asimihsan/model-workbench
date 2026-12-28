@@ -213,6 +213,7 @@ impl Bound<'_> {
     ) -> Result<(), ReplayFailure<E>> {
         self.replay_initial(query, initial, meter)?;
         let mut previous: Option<T> = None;
+        let mut penultimate: Option<T> = None;
         for (ordinal, edge) in edges.into_iter().enumerate() {
             let edge = edge.map_err(ReplayFailure::Decode)?;
             let source = previous
@@ -224,17 +225,30 @@ impl Bound<'_> {
             {
                 return Err(ReplayError::BadEdge(ordinal).into());
             }
+            if query.is_transition() {
+                penultimate = previous.take();
+            }
             previous = Some(edge);
         }
-        let source = previous
+        let target = previous
             .as_ref()
             .map_or(initial, |edge| &edge.borrow().target);
-        let (Query::Invariant(expr) | Query::Reachable(expr)) = query;
-        let expected = matches!(query, Query::Reachable(_));
-        if expr
-            .predicate(&mut self.context(source, &[], &[], Some(meter)))
+        let (source, next) = if query.is_transition() {
+            if previous.is_none() {
+                return Err(ReplayError::BadEndpoint.into());
+            }
+            let source = penultimate
+                .as_ref()
+                .map_or(initial, |edge| &edge.borrow().target);
+            (source, target.as_slice())
+        } else {
+            (target, &[][..])
+        };
+        if query
+            .expression()
+            .predicate(&mut self.context(source, next, &[], Some(meter)))
             .map_err(ReplayError::from)?
-            == expected
+            == !query.is_invariant()
         {
             Ok(())
         } else {

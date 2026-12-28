@@ -116,7 +116,7 @@ impl CheckedTemplate {
         let mut instances = InstanceStats::default();
         let mut stats = Stats::default();
         let mut evidence = None;
-        let invariant = matches!(query, Query::Invariant(_));
+        let invariant = query.is_invariant();
         let verdict = if let Err(error) = self
             .check_query_metered(query, Some(meter))
             .and_then(|()| self.static_part.check_generation(pinned.is_none()))
