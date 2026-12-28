@@ -8,7 +8,9 @@ use model_workbench::{SessionInstance, SessionModel, prepare};
 use serde::{Deserialize, Serialize};
 
 use super::{Stop, Walk, verify_walk, walk};
-use crate::matcher::{Assessment, Field, Identity, Policy, Projection, Recording, recheck};
+use crate::matcher::{
+    Assessment, Field, Policy, Projection, Recording, recheck, validate_recording,
+};
 use crate::receiver::{Command, Phase, Request, Variant};
 
 const FORMAT: &str = "model-workbench/inbox-choice-regression/v1";
@@ -100,9 +102,9 @@ fn replay(
 ) -> Result<ChoiceReplay, Box<dyn Error>> {
     if saved.format != FORMAT
         || !(1..=crate::LIMIT).contains(&saved.work_limit)
-        || saved.recording.identity != Identity::for_session(instance, PROJECTION)?
         || saved.recording.receiver != Variant::Volatile
         || saved.commands.len() != saved.choices.len()
+        || saved.recording.steps.len() != saved.commands.len()
     {
         return Err("choice regression version, model identity or limits disagree".into());
     }
