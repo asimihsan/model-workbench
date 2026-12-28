@@ -238,6 +238,47 @@ impl<H> ObservationFrontier<'_, H> {
         })
     }
 
+    /// Check a caller command before executing it against an implementation.
+    ///
+    /// Every compatible history must admit at least one of the mapped calls.
+    /// The check charges the shared work meter and leaves the path unchanged.
+    /// A cutoff or an evaluation error prevents the caller from dispatching.
+    pub fn command_enabled(&self, calls: &[FrontierCall]) -> Result<bool, SessionError> {
+        if self.compatible.is_empty() {
+            return Ok(false);
+        }
+        if self.step == MAX_STEPS {
+            return Err(cutoff("command preflight exceeds the step limit"));
+        }
+        validate_call_inventory(calls)?;
+        let decoded_calls = self.decode_calls(calls)?;
+        let mut enabled = true;
+        for track in &self.compatible {
+            let mut has_destination = false;
+            for (call, decoded) in calls.iter().zip(&decoded_calls) {
+                crate::bindings::charge_decode(&self.session.meter)?;
+                if let Some(decoded) = decoded {
+                    self.session
+                        .execution
+                        .scan_grounded::<SessionError>(
+                            &track.current,
+                            decoded,
+                            &self.session.meter,
+                            |_| {
+                                has_destination = true;
+                                Ok(())
+                            },
+                        )
+                        .map_err(|error| scan_error(error, Some(call), &self.session.meter))?;
+                } else {
+                    has_destination = true;
+                }
+            }
+            enabled &= has_destination;
+        }
+        Ok(enabled)
+    }
+
     /// Match one observation against successors of the current compatible paths.
     ///
     /// The observer receives source, mapped call, destination, and prior history.
@@ -254,13 +295,7 @@ impl<H> ObservationFrontier<'_, H> {
         if self.compatible.is_empty() {
             return Ok(self.status());
         }
-        if calls.is_empty() || calls.len() > MAX_CALLS {
-            return Err(Diagnostic::new(
-                DiagnosticKind::Input,
-                format!("observation needs 1 to {MAX_CALLS} call alternatives"),
-            )
-            .into());
-        }
+        validate_call_inventory(calls)?;
         let next_step = self.step + 1;
         if next_step > MAX_STEPS {
             return Ok(FrontierStatus::Unresolved { step: next_step });
@@ -279,11 +314,10 @@ impl<H> ObservationFrontier<'_, H> {
         }
     }
 
-    fn next_paths(
+    fn decode_calls(
         &self,
         calls: &[FrontierCall],
-        mut observe: impl FnMut(&State, &FrontierCall, &State, &H) -> Result<Option<H>, Diagnostic>,
-    ) -> Result<Vec<Track<H>>, SessionError> {
+    ) -> Result<Vec<Option<core::GroundedUpdate>>, SessionError> {
         let decoded = calls
             .iter()
             .map(|call| match call {
@@ -302,6 +336,15 @@ impl<H> ObservationFrontier<'_, H> {
                 .into());
             }
         }
+        Ok(decoded)
+    }
+
+    fn next_paths(
+        &self,
+        calls: &[FrontierCall],
+        mut observe: impl FnMut(&State, &FrontierCall, &State, &H) -> Result<Option<H>, Diagnostic>,
+    ) -> Result<Vec<Track<H>>, SessionError> {
+        let decoded = self.decode_calls(calls)?;
         let mut next = Vec::new();
         for track in &self.compatible {
             for (call, decoded) in calls.iter().zip(&decoded) {
@@ -356,6 +399,17 @@ impl FrontierCall {
             },
         }
     }
+}
+
+fn validate_call_inventory(calls: &[FrontierCall]) -> Result<(), SessionError> {
+    if calls.is_empty() || calls.len() > MAX_CALLS {
+        return Err(Diagnostic::new(
+            DiagnosticKind::Input,
+            format!("observation needs 1 to {MAX_CALLS} call alternatives"),
+        )
+        .into());
+    }
+    Ok(())
 }
 
 fn cutoff(message: &str) -> SessionError {

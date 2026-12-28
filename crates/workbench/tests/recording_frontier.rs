@@ -218,6 +218,11 @@ fn partial_evaluation_and_invalid_arguments_preserve_the_old_frontier() {
         Err(SessionError::InvalidCall(_))
     ));
     assert!(matches!(
+        frontier.command_enabled(&[FrontierCall::named("idle", []), FrontierCall::named("expose", [])]),
+        Err(SessionError::Diagnostic(error)) if error.kind == DiagnosticKind::Evaluation
+            && error.message.contains("EmptyHead")
+    ));
+    assert!(matches!(
         frontier.advance(&[FrontierCall::named("expose", [])], |_, _, _, _| Ok(Some(()))),
         Err(SessionError::Diagnostic(error)) if error.kind == DiagnosticKind::Evaluation
             && error.message.contains("EmptyHead")
@@ -275,6 +280,10 @@ proptest! {
                 2 => FrontierCall::named("choose", []),
                 _ => FrontierCall::Stutter,
             }];
+            prop_assert_eq!(
+                frontier.command_enabled(&calls).unwrap(),
+                reference.iter().all(|(src, _)| !destinations(*src, call).is_empty()),
+            );
             reference = reference.into_iter().flat_map(|(src, history)|
                 destinations(src, call).into_iter().filter(|dest| allowed(*dest, hidden, ready))
                     .map(move |dest| (dest, history))
@@ -352,4 +361,38 @@ fn initial_observations_can_filter_more_rows_than_the_session_listing_cap() {
             .verify_compatible_path(&frontier.example_path().unwrap(), LIMIT)
             .is_ok()
     );
+}
+
+#[test]
+fn preflight_requires_a_complete_result_before_dispatch() {
+    let document = prepare(MODEL).unwrap();
+    let model = SessionModel::prepare(&document, "S", "Safe").unwrap();
+    let instance = model.bind(None, LIMIT).unwrap();
+    let expose = FrontierCall::named("expose", []);
+    let alternatives = [expose.clone(), FrontierCall::named("idle", [])];
+    let open = |limit| {
+        instance
+            .observation_frontier(limit, 16, |_| Ok(Some(())))
+            .unwrap()
+    };
+    let full = open(LIMIT);
+    assert!(!full.command_enabled(std::slice::from_ref(&expose)).unwrap());
+    let complete = open(LIMIT);
+    assert!(complete.command_enabled(&alternatives).unwrap());
+    let required = complete.work();
+    let one_short = open(required - 1);
+    assert!(matches!(
+        one_short.command_enabled(&alternatives),
+        Err(SessionError::Diagnostic(error)) if error.kind == DiagnosticKind::Cutoff
+    ));
+    assert_eq!(
+        one_short.status(),
+        FrontierStatus::Compatible { step: 0, paths: 2 }
+    );
+    assert!(open(required).command_enabled(&alternatives).unwrap());
+
+    let no_history = instance
+        .observation_frontier(LIMIT, 16, |_| Ok(None::<()>))
+        .unwrap();
+    assert!(!no_history.command_enabled(&alternatives).unwrap());
 }
