@@ -83,8 +83,12 @@ use `SessionInstance::observe_compatible_response` to inspect a declared
 response property along that path. Supply the same configuration and
 grounded request identity. Workbench replays the path before evaluating
 its response obligations. A request can remain pending at the end of the
-finite path. Other compatible paths may have different obligations, and
-fair continuations require a separate investigation.
+finite path. Other compatible paths may have different obligations.
+
+A Rust test can pass the trigger position and the same binding to
+`SessionInstance::continue_compatible_response` to check fair futures
+from the end of that path. A reported counterexample extends the modeled
+path and can be replayed as a temporal trace.
 
 In the browser, open the matching recording and check report, then choose
 a response property declared for the recorded scenario. Enter `[]` for

@@ -1,4 +1,6 @@
 mod choices;
+#[cfg(feature = "model-session-study")]
+mod recorded;
 
 pub use choices::{
     CONTINUATION_CHOICE_LIMIT, ChoiceCompleteness, TemporalBranchPoint, TemporalChoicesReport,

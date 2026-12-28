@@ -86,6 +86,9 @@ fn observes_response_on_a_freshly_checked_recording_path() {
                 responded_at: response
             }]
         );
+        if matches!(steps, 1 | 7 | 8) {
+            check_continuation(&document, &instance, &path, request, trigger, response);
+        }
         if steps == 8 {
             assert_eq!(path.steps[4].action, STUTTER_ACTION);
             assert!(state_field(&path.steps[4].destination, "applications").is_some());
@@ -124,6 +127,52 @@ fn observes_response_on_a_freshly_checked_recording_path() {
                 Err(SessionError::Diagnostic(error)) if error.kind == DiagnosticKind::InvalidReplay));
         }
     }
+}
+
+fn check_continuation(
+    document: &model_workbench::Document,
+    instance: &SessionInstance<'_>,
+    path: &CompatiblePath,
+    request: &str,
+    trigger: usize,
+    response: Option<usize>,
+) {
+    use model_workbench::{ContinuationOutcome, ReplayOptions, replay_with_options};
+
+    let grounding = [Binding::new("r", ModelValue::atom("Request", request))];
+    let check = |work_limit| {
+        instance
+            .continue_compatible_response(
+                document,
+                path,
+                "AppliedAfterSubmit",
+                (trigger, &grounding),
+                &ReplayOptions {
+                    work_limit: Some(work_limit),
+                    ..ReplayOptions::default()
+                },
+            )
+            .unwrap()
+    };
+    let result = check(LIMIT);
+    assert_eq!(check(result.work), result);
+    assert_eq!(check(result.work - 1).outcome, ContinuationOutcome::Cutoff);
+    if response.is_some() {
+        assert_eq!(result.outcome, ContinuationOutcome::Discharged);
+        return;
+    }
+    let ContinuationOutcome::FairFailure { trace } = result.outcome else {
+        panic!("no declared fairness prevents waiting on the pending request");
+    };
+    let replay = replay_with_options(document, &trace, &ReplayOptions::default()).unwrap();
+    assert_eq!(replay.instance, path.instance);
+    assert_eq!(replay.selection.scenario, path.scenario);
+    assert_eq!(replay.selection.property, "AppliedAfterSubmit");
+    assert_eq!(replay.witness.initial, path.initial);
+    assert!(replay.witness.steps.starts_with(&path.steps));
+    let lasso = replay.lasso.unwrap();
+    assert_eq!(lasso.trigger as usize, trigger);
+    assert_eq!(lasso.grounding, grounding);
 }
 
 fn check_wire(source: &str, checked: &RecordingCheck) {
