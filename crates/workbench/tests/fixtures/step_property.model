@@ -9,8 +9,8 @@ model StepProperty {
     position := N1
     highest := N1
   }
-  action late() where {
-    permitsBackward and position == N1 and position' == N0 and highest' == highest
+  action late(accepted: Bool) where {
+    permitsBackward and accepted and position == N1 and position' == N0 and highest' == highest
   }
   action repeat() when true { position := position }
 

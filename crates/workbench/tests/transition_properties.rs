@@ -1,5 +1,6 @@
 use model_workbench::{
-    DiagnosticKind, Judgement, Outcome, QueryKind, check, describe, encode_trace, prepare, replay,
+    DiagnosticKind, Judgement, Outcome, QueryKind, Value, check, describe, encode_trace, prepare,
+    replay,
 };
 
 const SOURCE: &str = include_str!("fixtures/step_property.model");
@@ -28,6 +29,21 @@ fn one_step_and_history_properties_agree_and_the_regression_revisits_a_position(
             );
         }
     }
+    let mut wrong_binding = check(&document, "Broken", "NeverBack", None).unwrap();
+    let final_edge = wrong_binding
+        .witness
+        .as_mut()
+        .unwrap()
+        .steps
+        .last_mut()
+        .unwrap();
+    assert_eq!(final_edge.arguments[0].value, Value::Bool(true));
+    final_edge.arguments[0].value = Value::Bool(false);
+    let forged = encode_trace(&wrong_binding).unwrap();
+    assert_eq!(
+        replay(&document, &forged, None).unwrap_err().kind,
+        DiagnosticKind::InvalidReplay
+    );
     let state_only = SOURCE.replace("action invariant NeverBack", "invariant NeverBack");
     let error = check(&prepare(&state_only).unwrap(), "Safe", "NeverBack", None).unwrap_err();
     assert_eq!(error.kind, DiagnosticKind::Input);
@@ -59,4 +75,13 @@ model Partial {
     assert!(error.message.contains("EmptyHead"));
     let start = source.find(EXPRESSION).unwrap();
     assert_eq!(error.span, Some(start..start + EXPRESSION.len()));
+
+    let broken_guard = source.replace("when enabled", "when head(queue)");
+    let document = prepare(&broken_guard).unwrap();
+    let error = check(&document, "Named", "Safe", None).unwrap_err();
+    assert_eq!(error.kind, DiagnosticKind::Evaluation);
+    assert!(
+        error.span.is_none(),
+        "an action error must not point to the property"
+    );
 }

@@ -563,6 +563,9 @@ fn run_selected(
                 }
                 core::Verdict::Invalid(error) => return Err(invalid(error)),
                 core::Verdict::EvaluationError(error) => {
+                    return Err(evaluation(error, meter.work()));
+                }
+                core::Verdict::TransitionPredicateError(error) => {
                     let mut diagnostic = evaluation(error, meter.work());
                     diagnostic.span = selected.transition_span.clone();
                     return Err(diagnostic);

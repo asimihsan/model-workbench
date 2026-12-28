@@ -117,7 +117,9 @@ pub fn check_action_order(
                 core::Verdict::EvaluationError(error) => {
                     return Err(evaluation(error, meter.work()));
                 }
-                core::Verdict::Found(_) | core::Verdict::Unreachable => {
+                core::Verdict::Found(_)
+                | core::Verdict::Unreachable
+                | core::Verdict::TransitionPredicateError(_) => {
                     unreachable!("an action-order check returns safety verdicts")
                 }
             };

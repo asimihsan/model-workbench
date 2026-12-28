@@ -171,6 +171,7 @@ pub enum Verdict {
     NoInitialState,
     Invalid(Diagnostic),
     EvaluationError(Diagnostic),
+    TransitionPredicateError(Diagnostic),
     Cutoff,
 }
 
@@ -542,6 +543,7 @@ impl Bound<'_> {
         enum Hit {
             State(usize),
             Edge(Edge),
+            PredicateError(Diagnostic),
         }
 
         let expr = query.expression();
@@ -591,15 +593,16 @@ impl Bound<'_> {
                     if !admit(&edge.target, run.meter)? {
                         return Ok(ControlFlow::Continue(()));
                     }
-                    if transition
-                        && !expr.predicate(&mut self.context(
-                            &state,
-                            &edge.target,
-                            &[],
-                            Some(run.meter),
-                        ))?
-                    {
-                        return Ok(ControlFlow::Break(Hit::Edge(edge)));
+                    if transition {
+                        let context = &mut self.context(&state, &edge.target, &[], Some(run.meter));
+                        match expr.predicate(context) {
+                            Ok(true) => {}
+                            Ok(false) => return Ok(ControlFlow::Break(Hit::Edge(edge))),
+                            Err(Diagnostic::WorkLimit) => return Err(Diagnostic::WorkLimit),
+                            Err(error) => {
+                                return Ok(ControlFlow::Break(Hit::PredicateError(error)));
+                            }
+                        }
                     }
                     let row = run.states.row(&edge.target)?;
                     if run.states.contains(&row) {
@@ -628,6 +631,9 @@ impl Bound<'_> {
                         let mut witness = run.witness(index, &self.template.actions);
                         witness.edges.push(edge);
                         witness
+                    }
+                    Hit::PredicateError(error) => {
+                        return Ok(Verdict::TransitionPredicateError(error));
                     }
                 };
                 return Ok(if invariant {
