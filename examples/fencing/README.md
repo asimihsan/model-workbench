@@ -44,3 +44,29 @@ acknowledge the fence before it applies any write. Bob's write can install
 the token itself, so observing a successful new-owner write alone would
 miss a broken persistence step. Disabling `persistFence` makes the
 dedicated control unreachable while `NewOwnerWrote` still succeeds.
+
+## Exercise the paused worker in a Rust simulation
+
+Run the conformance tests and save the corresponding model paths and
+observed receipts.
+
+```sh
+mise run conformance:fencing
+cargo run --quiet --locked -p model-workbench --features model-session-study \
+  --example fence_controlled > fencing-receipts.json
+```
+
+The simulator advances a virtual clock to just before expiry and then to
+the exact deadline. A restart replaces the device's staged state while
+preserving the simulated disk. The test campaign orders the worker's
+resume, publish, and delivery around the fence acknowledgement,
+persistence, and restart boundaries. It checks the receipt history
+against an independent acceptance rule and replays every model path.
+
+The faulty schedule first accepts one write from Alice, then accepts a
+second write carrying the same token after the fence acknowledgement.
+The stored application state can have the same value after both writes.
+The separate acceptance receipt makes the stale write observable. The
+atomic variant also permits legitimate writes before acknowledgement.
+The simulation covers one delayed worker, one restart, and the listed
+boundaries. Its disk models persistence across restarts in memory.

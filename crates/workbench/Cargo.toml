@@ -42,3 +42,8 @@ test = true
 [[example]]
 name = "process_conformance"
 required-features = ["model-session-study"]
+
+[[example]]
+name = "fence_controlled"
+required-features = ["model-session-study"]
+test = true

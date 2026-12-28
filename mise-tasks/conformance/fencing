@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Check the controlled clock and restart schedules for lease fencing"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+cargo test --locked --offline -p model-workbench --features model-session-study --example fence_controlled
