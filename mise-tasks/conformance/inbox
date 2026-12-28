@@ -13,7 +13,8 @@ mkdir -p -- "$output"
 capture_root="$output"
 for artifact in inbox-sqlite-recordings.json inbox-generated-recordings.json \
   inbox-exhaustive-recordings.json inbox-minimized-recording.json inbox-recording-exports \
-  inbox-process-conformance.json inbox-proptest-regression.json inbox-proptest-replay.json; do
+  inbox-process-conformance.json inbox-proptest-regression.json inbox-proptest-replay.json \
+  inbox-guidance-comparison.json; do
   if [[ -e "$output/$artifact" || -L "$output/$artifact" ]]; then
     capture_root=$(mktemp -d "$output/inbox-recording-rerun.XXXXXXXX")
     break
@@ -55,3 +56,5 @@ cargo run --locked --offline --quiet -p model-workbench --features model-session
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
   --example inbox_sessions -- --replay-choice-regression "$capture_root/inbox-proptest-regression.json" \
   > "$capture_root/inbox-proptest-replay.json"
+cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
+  --example inbox_sessions -- --guidance-controls > "$capture_root/inbox-guidance-comparison.json"
