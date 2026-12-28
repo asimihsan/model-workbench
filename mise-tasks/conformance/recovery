@@ -12,10 +12,9 @@ output=${2:-target/replay-identity-case}
 mkdir -p -- "$(dirname -- "$output")"
 MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --offline -p model-workbench-cli
 python -B -m unittest discover -s examples/replay-identity/conformance
-python -B examples/replay-identity/conformance/run.py \
-  --workbench "${CARGO_TARGET_DIR:-target}/debug/model-workbench" --revision "$revision" --output "$output"
+cargo build --locked --offline -p model-workbench --features model-session-study \
+  --example replay_identity_frontier
+bin_root=${CARGO_TARGET_DIR:-target}/debug
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
-  --example replay_identity_frontier -- "$output" "$revision" > "$output/frontier.json"
-python -B scripts/export_recordings.py replay-identity --revision "$revision" \
-  --source "$output/replay_identity.model" --capture "$output/recording.json" \
-  --output "$output/recording-exports" --workbench "${CARGO_TARGET_DIR:-target}/debug/model-workbench"
+  --example process_conformance -- replay-identity "$revision" "$bin_root/model-workbench" \
+  "$output" "$bin_root/examples/replay_identity_frontier"

@@ -4,6 +4,8 @@ import argparse
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 from contextlib import closing
 from dataclasses import asdict
@@ -221,6 +223,10 @@ def verify_handoff(case: ModelReceipt, output: Path) -> str:
     return digest(expected_case)
 
 
+class UnresolvedRecording(ValueError):
+    """A recording lacks enough observations to decide conformance."""
+
+
 def compare(cli: Path, revision: str, output: Path) -> Comparison:
     if os.name != "posix":
         raise ValueError("This conformance case requires POSIX process death")
@@ -251,8 +257,10 @@ def compare(cli: Path, revision: str, output: Path) -> Comparison:
     (output / "recording.json").write_text(
         json.dumps(recording_receipt, indent=2) + "\n", encoding="utf-8"
     )
+    detail = f" ({recording.interruption})" if recording.interruption else ""
+    if finding.outcome == "unresolved":
+        raise UnresolvedRecording(f"Recorded SQLite execution: {finding}{detail}")
     if finding.outcome != "matched":
-        detail = f" ({recording.interruption})" if recording.interruption else ""
         raise ValueError(f"Recorded SQLite execution: {finding}{detail}")
     first_difference = next(
         (
@@ -296,13 +304,17 @@ def compare(cli: Path, revision: str, output: Path) -> Comparison:
     return receipt
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workbench", required=True, type=Path)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", required=True, type=Path)
     options = parser.parse_args()
-    result = compare(options.workbench.resolve(strict=True), options.revision, options.output)
+    try:
+        result = compare(options.workbench.resolve(strict=True), options.revision, options.output)
+    except (TimeoutError, subprocess.TimeoutExpired, UnresolvedRecording) as error:
+        print(f"Replay Identity conformance unresolved: {error}", file=sys.stderr)
+        return 3
     print(
         json.dumps(
             {
@@ -313,3 +325,4 @@ def main() -> None:
             }
         )
     )
+    return 0

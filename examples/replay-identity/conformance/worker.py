@@ -44,6 +44,8 @@ class Worker:
             raise ValueError("SQLite receiver is not parked at the crash boundary")
         self.process.kill()
         self.process.join(self.deadline)
+        if self.process.exitcode is None:
+            raise TimeoutError("SQLite receiver did not exit after SIGKILL")
         if self.process.exitcode != -signal.SIGKILL:
             raise ValueError("The operating system did not confirm SIGKILL")
         self.exitcode = self.process.exitcode
@@ -66,5 +68,7 @@ class Worker:
         if self.call("stop") != ("stopped",):
             raise ValueError("Wrong stop barrier")
         self.process.join(self.deadline)
+        if self.process.exitcode is None:
+            raise TimeoutError("SQLite receiver did not finish before the deadline")
         if self.process.exitcode != 0:
             raise ValueError("SQLite receiver did not finish cleanly")

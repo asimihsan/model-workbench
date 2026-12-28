@@ -1,16 +1,60 @@
 """Check real recorded input and output against the independent fixture schedule."""
 
 import os
+import subprocess
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from recording import Finding, Identity, Recording, Sample, capture, verify
-from replay_conformance import observed_storage
+from replay_conformance import UnresolvedRecording, main, observed_storage
 from replay_records import StoredState
 from schedule import BOUND, project
 from test_schedule import witness_for
+
+
+class RecordingExitTest(unittest.TestCase):
+    def test_incomplete_capture_and_deadlines_report_unresolved(self) -> None:
+        argv = [
+            "run.py",
+            "--workbench",
+            __file__,
+            "--revision",
+            "revision",
+            "--output",
+            "capture",
+        ]
+        for error in [
+            UnresolvedRecording("missing observation"),
+            TimeoutError("receiver did not reach its barrier"),
+            subprocess.TimeoutExpired("model-workbench", 60),
+        ]:
+            with (
+                self.subTest(error=error),
+                patch("sys.argv", argv),
+                patch("sys.stderr"),
+                patch("replay_conformance.compare", side_effect=error),
+            ):
+                self.assertEqual(main(), 3)
+
+    def test_semantic_failure_remains_distinct(self) -> None:
+        argv = [
+            "run.py",
+            "--workbench",
+            __file__,
+            "--revision",
+            "revision",
+            "--output",
+            "capture",
+        ]
+        with (
+            patch("sys.argv", argv),
+            patch("replay_conformance.compare", side_effect=ValueError("mismatch")),
+            self.assertRaisesRegex(ValueError, "mismatch"),
+        ):
+            main()
 
 
 @unittest.skipUnless(os.name == "posix", "requires SIGKILL")
@@ -60,7 +104,7 @@ class RecordedExecutionTest(unittest.TestCase):
         missing = self.replace_step(8, replace(sample, durable=None))
         self.assertEqual(self.audit(missing), Finding("unresolved", 8, "generation"))
         unknown_event = self.replace_step(7, replace(self.recording.steps[6], reply=("event",)))
-        self.assertEqual(self.audit(unknown_event), Finding("unresolved", 7, "command"))
+        self.assertEqual(self.audit(unknown_event), Finding("unresolved", 7, "reply"))
 
     def test_wrong_identity_and_missing_crash_confirmation(self) -> None:
         changed = replace(self.recording.identity, scenario="Unbound")
@@ -71,6 +115,14 @@ class RecordedExecutionTest(unittest.TestCase):
         crash = self.recording.steps[3]
         recording = self.replace_step(4, replace(crash, exitcode=None))
         self.assertEqual(self.audit(recording), Finding("mismatch", 4, "process"))
+
+    def test_partial_ack_and_complete_end_have_distinct_outcomes(self) -> None:
+        ack = self.recording.steps[7]
+        next_event = self.recording.steps[6]
+        partial = self.replace_step(8, replace(ack, reply=("ack",)))
+        ended = self.replace_step(7, replace(next_event, reply=("end",)))
+        self.assertEqual(self.audit(partial), Finding("unresolved", 8, "reply"))
+        self.assertEqual(self.audit(ended), Finding("mismatch", 7, "reply"))
 
     def test_wrong_ack_disposition_without_storage_divergence_is_detected(self) -> None:
         stale_ack = self.recording.steps[7]

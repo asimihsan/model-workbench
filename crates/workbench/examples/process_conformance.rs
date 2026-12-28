@@ -16,7 +16,6 @@ use model_workbench::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-const INBOX: &str = "examples/durable-inbox/durable_inbox.model";
 // Case name, scenario, outcome and matched length or first disagreement.
 const INBOX_CASES: [(&str, &str, &str, usize); 7] = [
     ("split_schedule", "Split", "matched", 5),
@@ -27,6 +26,21 @@ const INBOX_CASES: [(&str, &str, &str, usize); 7] = [
     ("volatile_after_restart", "Safe", "mismatch", 2),
     ("observation_timeout", "Safe", "unresolved", 2),
 ];
+
+const REPLAY_IDENTITY_CASES: [(&str, &str, &str, usize); 2] = [
+    ("bound", "Bound", "matched", 11),
+    ("unbound_contrast", "Unbound", "mismatch", 8),
+];
+
+struct Capture {
+    kind: &'static str,
+    property: &'static str,
+    cases: &'static [(&'static str, &'static str, &'static str, usize)],
+    model: PathBuf,
+    recording: PathBuf,
+    exports: PathBuf,
+    receipt: PathBuf,
+}
 
 #[derive(Debug)]
 struct InterruptedAdapter(String);
@@ -98,9 +112,15 @@ fn digest(bytes: &[u8]) -> String {
 }
 
 fn run_python(script: &str, arguments: &[&str], stdout: Stdio) -> Result<(), Box<dyn Error>> {
-    let status = Command::new("python")
+    let mut command = Command::new("python");
+    command
         .args(["-B", "scripts/run_conformance_process.py", "120", script])
-        .args(arguments)
+        .args(arguments);
+    run_process(command, script, stdout)
+}
+
+fn run_process(mut command: Command, name: &str, stdout: Stdio) -> Result<(), Box<dyn Error>> {
+    let status = command
         .env_remove("GITHUB_TOKEN")
         .env_remove("FORGEJO_TOKEN")
         .env_remove("GITEA_TOKEN")
@@ -110,29 +130,25 @@ fn run_python(script: &str, arguments: &[&str], stdout: Stdio) -> Result<(), Box
         .status()?;
     match status.code() {
         Some(0) => Ok(()),
-        Some(3) => Err(InterruptedAdapter(script.into()).into()),
-        _ => Err(format!("process conformance adapter failed in {script}: {status}").into()),
+        Some(3) => Err(InterruptedAdapter(name.into()).into()),
+        _ => Err(format!("process conformance adapter failed in {name}: {status}").into()),
     }
 }
 
-fn verify_exports(
-    model: &Path,
-    capture: &Path,
-    directory: &Path,
-    revision: &str,
-) -> Result<Vec<CheckedCase>, Box<dyn Error>> {
+fn verify_exports(capture: &Capture, revision: &str) -> Result<Vec<CheckedCase>, Box<dyn Error>> {
+    let directory = &capture.exports;
     let manifest: ExportManifest = serde_json::from_slice(&read(
         &directory.join("manifest.json"),
         RECORDING_BYTE_LIMIT,
     )?)?;
-    let source = read(model, model_workbench::SOURCE_BYTE_LIMIT)?;
+    let source = read(&capture.model, model_workbench::SOURCE_BYTE_LIMIT)?;
     let mapping = read(
         &directory.join("mapping.json"),
         OBSERVATION_MAPPING_BYTE_LIMIT,
     )?;
-    let raw = read(capture, 1024 * 1024)?;
+    let raw = read(&capture.recording, 1024 * 1024)?;
     if manifest.status != "verified"
-        || manifest.kind != "inbox"
+        || manifest.kind != capture.kind
         || manifest.revision != revision
         || manifest.engine.revision != revision
         || manifest.capture_sha256 != digest(&raw)
@@ -149,7 +165,7 @@ fn verify_exports(
                     case.expected_position,
                 )
             })
-            .eq(INBOX_CASES)
+            .eq(capture.cases.iter().copied())
     {
         return Err("process conformance export identity differs from the capture".into());
     }
@@ -187,8 +203,8 @@ fn verify_exports(
                 );
             }
         };
-        if case.property != "AtMostOnce"
-            || result.property != "AtMostOnce"
+        if case.property != capture.property
+            || result.property != capture.property
             || result.implementation_revision != revision
             || (outcome, position) != (case.expected_outcome.as_str(), case.expected_position)
             || serde_json::to_value(&result)?
@@ -206,12 +222,72 @@ fn verify_exports(
     Ok(results)
 }
 
+fn capture_inbox(output: &Path, revision: &str) -> Result<Capture, Box<dyn Error>> {
+    let recording = output.join("inbox-sqlite-recordings.json");
+    run_python(
+        "examples/durable-inbox/conformance/recording_cases.py",
+        &["--revision", revision],
+        Stdio::from(File::create_new(&recording)?),
+    )?;
+    Ok(Capture {
+        kind: "inbox",
+        property: "AtMostOnce",
+        cases: &INBOX_CASES,
+        model: "examples/durable-inbox/durable_inbox.model".into(),
+        recording,
+        exports: output.join("inbox-recording-exports"),
+        receipt: output.join("inbox-process-conformance.json"),
+    })
+}
+
+fn capture_replay_identity(
+    output: &Path,
+    revision: &str,
+    cli: &str,
+    frontier: &str,
+) -> Result<Capture, Box<dyn Error>> {
+    run_python(
+        "examples/replay-identity/conformance/run.py",
+        &[
+            "--revision",
+            revision,
+            "--workbench",
+            cli,
+            "--output",
+            path_arg(output)?,
+        ],
+        Stdio::inherit(),
+    )?;
+    let mut command = Command::new(frontier);
+    command.arg(output).arg(revision);
+    run_process(
+        command,
+        "Replay Identity frontier controls",
+        Stdio::from(File::create_new(output.join("frontier.json"))?),
+    )?;
+    Ok(Capture {
+        kind: "replay-identity",
+        property: "CursorWithinReplay",
+        cases: &REPLAY_IDENTITY_CASES,
+        model: output.join("replay_identity.model"),
+        recording: output.join("recording.json"),
+        exports: output.join("recording-exports"),
+        receipt: output.join("process-conformance.json"),
+    })
+}
+
+fn path_arg(path: &Path) -> Result<&str, Box<dyn Error>> {
+    path.to_str().ok_or("conformance path must be UTF-8".into())
+}
+
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
-    let (Some(revision), Some(cli), Some(output), None) =
+    let (Some(kind), Some(revision), Some(cli), Some(output)) =
         (args.next(), args.next(), args.next(), args.next())
     else {
-        return Err("usage: process_conformance REVISION WORKBENCH_CLI OUTPUT".into());
+        return Err(
+            "usage: process_conformance KIND REVISION WORKBENCH_CLI OUTPUT [FRONTIER]".into(),
+        );
     };
     if revision.len() != 40
         || !revision
@@ -220,38 +296,38 @@ fn run() -> Result<(), Box<dyn Error>> {
     {
         return Err("process conformance requires an exact lowercase engine revision".into());
     }
-    let output = PathBuf::from(output);
-    let capture = output.join("inbox-sqlite-recordings.json");
-    let exports = output.join("inbox-recording-exports");
-    let receipt = output.join("inbox-process-conformance.json");
-    run_python(
-        "examples/durable-inbox/conformance/recording_cases.py",
-        &["--revision", &revision],
-        Stdio::from(File::create_new(&capture)?),
-    )?;
+    let output = Path::new(&output);
+    let capture = match (kind.as_str(), args.next(), args.next()) {
+        ("inbox", None, None) => capture_inbox(output, &revision)?,
+        ("replay-identity", Some(frontier), None) => {
+            capture_replay_identity(output, &revision, &cli, &frontier)?
+        }
+        _ => return Err("expected inbox or replay-identity with its frontier executable".into()),
+    };
     run_python(
         "scripts/export_recordings.py",
         &[
-            "inbox",
+            capture.kind,
             "--revision",
             &revision,
             "--source",
-            INBOX,
+            path_arg(&capture.model)?,
             "--capture",
-            capture.to_str().ok_or("capture path must be UTF-8")?,
+            path_arg(&capture.recording)?,
             "--output",
-            exports.to_str().ok_or("export path must be UTF-8")?,
+            path_arg(&capture.exports)?,
             "--workbench",
             &cli,
         ],
         Stdio::null(),
     )?;
-    let checked = verify_exports(Path::new(INBOX), &capture, &exports, &revision)?;
-    let file = File::create_new(receipt)?;
+    let checked = verify_exports(&capture, &revision)?;
+    let file = File::create_new(capture.receipt)?;
     serde_json::to_writer_pretty(file, &checked)?;
     println!(
-        "Rust process runner verified {} SQLite cases",
-        checked.len()
+        "Rust process runner verified {} {} cases",
+        checked.len(),
+        capture.kind
     );
     Ok(())
 }

@@ -36,7 +36,7 @@ fi
 printf 'Recording evidence: %s\n' "$capture_root"
 MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --offline -p model-workbench-cli
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
-  --example process_conformance -- "$revision" "${CARGO_TARGET_DIR:-target}/debug/model-workbench" "$capture_root"
+  --example process_conformance -- inbox "$revision" "${CARGO_TARGET_DIR:-target}/debug/model-workbench" "$capture_root"
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
   --example inbox_sessions > "$capture_root/inbox-rust-recordings.json"
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \

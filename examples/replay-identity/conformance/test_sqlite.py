@@ -8,12 +8,13 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from replay_conformance import Control, execute, observed_storage, verify_handoff
 from replay_records import Execution, ModelReceipt, Oracle
 from schedule import BOUND, MODEL, UNBOUND, digest, project
 from test_schedule import witness_for
+from worker import Worker
 
 
 @unittest.skipUnless(os.name == "posix", "requires SIGKILL")
@@ -22,6 +23,26 @@ class SqliteRecoveryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "delivery.sqlite"
             return execute(path, variant, project(witness_for(oracle), oracle))
+
+    def test_join_deadlines_are_distinct_from_wrong_exit_status(self) -> None:
+        worker = object.__new__(Worker)
+        worker.process = Mock()
+        worker.channel = Mock()
+        worker.deadline = 1
+        worker.process.is_alive.return_value = True
+        worker.channel.poll.return_value = False
+        worker.exitcode = None
+        for method in [worker.crash, worker.stop]:
+            with (
+                self.subTest(method=method.__name__),
+                patch.object(Worker, "call", return_value=("stopped",)),
+            ):
+                worker.process.exitcode = None
+                with self.assertRaises(TimeoutError):
+                    method()
+                worker.process.exitcode = 9
+                with self.assertRaises(ValueError):
+                    method()
 
     def test_reset_survives_and_old_confirmation_diverges(self) -> None:
         bound = self.run_schedule("bound", BOUND)

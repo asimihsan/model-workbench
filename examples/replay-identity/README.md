@@ -84,9 +84,11 @@ The terminal reply is checked separately from the eleven modeled steps.
 A missing durable observation or terminal reply leaves the result
 unresolved. The result covers this recording and its observed fields.
 
-The same task exports normalized inputs and CLI receipts into
-`target/replay-identity-recorded/recording-exports`. You can recheck the
-Unbound comparison directly.
+The process runner shared with Durable Inbox compares each CLI report
+with the Rust library result. It writes their outcomes and report
+digests to `process-conformance.json`. The normalized inputs and CLI
+receipts are in `target/replay-identity-recorded/recording-exports`.
+You can recheck the Unbound comparison directly.
 
 ```sh
 target/debug/model-workbench check-recording \

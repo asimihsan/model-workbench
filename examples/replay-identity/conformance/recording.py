@@ -164,8 +164,15 @@ def verify(recording: Recording, identity: Identity, schedule: Schedule) -> Find
     for position, (sample, step) in enumerate(
         zip(recording.steps, schedule["steps"], strict=False), 1
     ):
+        reply = sample.reply
+        partial_reply = reply is None or (
+            isinstance(reply, tuple)
+            and (not reply or (reply[0] == "event" and len(reply) < 3) or reply == ("ack",))
+        )
         action = action_of(sample)
         if action is None:
+            if sample.command == ("next",):
+                return Finding("unresolved" if partial_reply else "mismatch", position, "reply")
             match sample.command:
                 case ("confirm", generation, event) if (
                     type(generation) is int
@@ -188,7 +195,7 @@ def verify(recording: Recording, identity: Identity, schedule: Schedule) -> Find
         difference = durable_difference(sample.durable, step["state"], position)
         if difference is not None:
             return difference
-        if sample.reply is None:
+        if partial_reply:
             return Finding("unresolved", position, "reply")
         if sample.command[0] == "confirm":
             last_ack = next(item for item in step["state"] if item["name"] == "lastAck")
