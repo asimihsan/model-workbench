@@ -1,0 +1,223 @@
+use model_workbench_protocol::quality::v3::{ProbeStatus, QualityReport, ReportSchema};
+use serde_json::{Value, json};
+
+fn report() -> Value {
+    json!({
+        "schema":"model-workbench/quality/v3",
+        "engine":{"version":"0.1.0","revision":null},
+        "source_sha256":"a".repeat(64),
+        "status":"cutoff", "work":"12", "work_limit":"12", "work_is_lower_bound":false,
+        "probes":[
+            {
+                "id":"first", "kind":"branch", "scenario":"S", "property":"Safe", "status":"cutoff",
+                "evidence":{
+                    "work":"12","work_is_lower_bound":false,
+                    "selection":{"model":"M","scenario":"S","property":"Safe","scope":{},"bindings":[]},
+                    "result":{"verdict":"cutoff","states":"3"},
+                    "branches":{"start":1,"end":5,"arm_count":2,"entered_arms":[0],"exhaustive":false}
+                },
+                "diagnostic":{"kind":"cutoff","message":"Work limit reached","span":null},
+                "expect":{"kind":"holds_with_visited_arms","arms":[0,1]},
+                "judgement":"unresolved","reason":"cutoff"
+            },
+            {
+                "id":"second", "kind":"trigger", "scenario":"S", "property":"Progress", "status":"unstarted",
+                "evidence":null, "diagnostic":null,
+                "expect":null, "judgement":null, "reason":null
+            }
+        ],
+    })
+}
+
+fn read(value: &Value) -> Result<QualityReport, serde_json::Error> {
+    QualityReport::decode(value.to_string().as_bytes())
+}
+
+#[test]
+fn historic_cutoff_and_unstarted_rows_round_trip_without_losing_their_scope() {
+    let original = report();
+    let decoded = read(&original).unwrap();
+    assert_eq!(decoded.schema, ReportSchema::V3);
+    assert_eq!(decoded.probes[0].status, ProbeStatus::Cutoff);
+    assert_eq!(decoded.probes[1].status, ProbeStatus::Unstarted);
+    assert_eq!(serde_json::to_value(decoded).unwrap(), original);
+
+    let mut legacy = report();
+    legacy["schema"] = json!("model-workbench/quality/v1");
+    legacy["probes"].as_array_mut().unwrap().remove(0);
+    legacy["work"] = json!("0");
+    let second = legacy["probes"][0].as_object_mut().unwrap();
+    for key in ["expect", "judgement", "reason"] {
+        second.remove(key);
+    }
+    assert_eq!(
+        serde_json::to_value(read(&legacy).unwrap()).unwrap(),
+        legacy
+    );
+}
+
+#[test]
+fn rejects_invented_work_scope_assertions_and_absence() {
+    let mut different_scope = report();
+    different_scope["probes"][0]["evidence"]["selection"]["scenario"] = json!("Other");
+    assert!(read(&different_scope).is_err());
+    let mut wrong_work = report();
+    wrong_work["work"] = json!("10");
+    assert!(read(&wrong_work).is_err());
+    let mut wrong_status = report();
+    wrong_status["status"] = json!("complete");
+    assert!(read(&wrong_status).is_err());
+    let mut absent_proof = report();
+    absent_proof["probes"][0]["evidence"]["branches"]["exhaustive"] = json!(true);
+    assert!(read(&absent_proof).is_err());
+    let mut missing_expectation = report();
+    missing_expectation["probes"][0]["expect"] = Value::Null;
+    assert!(read(&missing_expectation).is_err());
+    let mut unknown_judgement = report();
+    unknown_judgement["probes"][0]["judgement"] = json!("unknown");
+    assert!(read(&unknown_judgement).is_err());
+}
+
+#[test]
+fn rejects_incomplete_judgements_lower_bounds_and_positional_branches() {
+    let mut claimed = report();
+    claimed["probes"][0]["judgement"] = json!("met");
+    assert!(read(&claimed).is_err());
+
+    let mut claimed = report();
+    claimed["work_is_lower_bound"] = json!(true);
+    assert!(read(&claimed).is_err());
+
+    let mut claimed = report();
+    claimed["probes"][0]["evidence"]["branches"] = json!([1, 5, 2, [0], false]);
+    assert!(read(&claimed).is_err());
+
+    let mut claimed = report();
+    claimed["probes"][1]["expect"] = json!({"kind":"holds_with_visited_arms","arms":[0]});
+    claimed["probes"][1]["judgement"] = json!("unresolved");
+    assert!(read(&claimed).is_err());
+
+    let mut claimed = report();
+    claimed["probes"][0]["expect"] = Value::Null;
+    claimed["probes"][0]["judgement"] = Value::Null;
+    claimed["probes"][0]["reason"] = Value::Null;
+    assert!(read(&claimed).is_err());
+}
+
+#[test]
+fn a_complete_action_probe_requires_action_activity_evidence() {
+    let mut original = report();
+    original["work_limit"] = json!("20");
+    original["probes"][1] = json!({
+        "id":"actions","kind":"actions","scenario":"S","property":"Safe","status":"complete",
+        "diagnostic":null,"expect":null,"judgement":null,"reason":null,
+        "evidence":{
+            "finding":"unknown","work":"1","work_is_lower_bound":false,
+            "selection":{"model":"M","scenario":"S","property":"Safe","scope":{},"bindings":[]},
+            "action_activity":{
+                "exhaustive":true,"initialized_instances":"1",
+                "rows":[{"action":"deliver","named":"0","changing":"0","finding":"disabled"}]
+            },
+        }
+    });
+    original["work"] = json!("13");
+    assert!(read(&original).is_ok());
+    let mut wrong = original.clone();
+    wrong["probes"][1]["kind"] = json!("fault");
+    assert!(read(&wrong).is_err());
+    let mut wrong = original;
+    wrong["probes"][1]["evidence"]
+        .as_object_mut()
+        .unwrap()
+        .remove("action_activity");
+    assert!(read(&wrong).is_err());
+}
+
+#[test]
+fn completed_branch_expectations_cannot_claim_unentered_arms() {
+    let mut result = report();
+    result["probes"].as_array_mut().unwrap().pop();
+    result["status"] = json!("complete");
+    result["probes"][0]["status"] = json!("complete");
+    result["probes"][0]["diagnostic"] = Value::Null;
+    result["probes"][0]["evidence"]["result"]["verdict"] = json!("holds");
+    result["probes"][0]["evidence"]["branches"]["exhaustive"] = json!(true);
+    result["probes"][0]["judgement"] = json!("unmet");
+    result["probes"][0]["reason"] = json!("branch_missing");
+    assert!(read(&result).is_ok());
+    result["probes"][0]["judgement"] = json!("met");
+    result["probes"][0]["reason"] = Value::Null;
+    assert!(read(&result).is_err());
+}
+
+#[test]
+fn an_unreachable_fault_finding_requires_an_unreachable_result() {
+    let mut result = report();
+    result["work_limit"] = json!("20");
+    result["work"] = json!("13");
+    result["probes"][1] = json!({
+        "id":"fault","kind":"fault","scenario":"S","property":"Bad","status":"complete",
+        "diagnostic":null,"expect":null,"judgement":null,"reason":null,
+        "evidence":{
+            "finding":"fault_unreachable","work":"1","work_is_lower_bound":false,
+            "selection":{"model":"M","scenario":"S","property":"Bad","scope":{},"bindings":[]},
+            "result":{"verdict":"unreachable","states":"1","named_edges":"0","has_witness":false}
+        }
+    });
+    assert!(read(&result).is_ok());
+    result["probes"][1]["evidence"]["result"]["verdict"] = json!("found");
+    assert!(read(&result).is_err());
+}
+
+#[test]
+fn retains_a_completed_trigger_scan_when_the_expectation_cannot_be_judged() {
+    let mut data = report();
+    data["status"] = json!("error");
+    data["work"] = json!("2");
+    data["probes"] = json!([{
+        "id":"trigger","kind":"trigger","scenario":"S","property":"Progress","status":"error",
+        "diagnostic":{"kind":"input","message":"Expected one response","span":null},
+        "expect":{"kind":"holds_with_all_pending","bindings":"1"},
+        "judgement":"unresolved","reason":"error",
+        "evidence":{
+            "finding":"trigger_absent","work":"2","work_is_lower_bound":false,
+            "selection":{"model":"M","scenario":"S","property":"Progress","scope":{},"bindings":[]},
+            "result":{"verdict":"holds","states":"1","named_edges":"0","has_witness":false},
+            "trigger_coverage":{
+                "status":"observed","exhaustive":true,"admissible_instances":"1","initialized_instances":"1",
+                "responses":[
+                    {"no_trigger":"1","immediate":"0","pending":"0","pending_seeds":"0"},
+                    {"no_trigger":"1","immediate":"0","pending":"0","pending_seeds":"0"}
+                ]
+            }
+        }
+    }]);
+    assert!(read(&data).is_ok());
+    data["probes"][0]["evidence"]["trigger_coverage"]["exhaustive"] = json!(false);
+    assert!(read(&data).is_err());
+}
+
+#[test]
+fn a_met_pending_expectation_requires_the_declared_pending_count() {
+    let mut data = report();
+    data["status"] = json!("complete");
+    data["work"] = json!("2");
+    data["probes"] = json!([{
+        "id":"trigger","kind":"trigger","scenario":"S","property":"Progress","status":"complete",
+        "diagnostic":null,
+        "expect":{"kind":"holds_with_all_pending","bindings":"1"},
+        "judgement":"met","reason":null,
+        "evidence":{
+            "finding":"trigger_present","work":"2","work_is_lower_bound":false,
+            "selection":{"model":"M","scenario":"S","property":"Progress","scope":{},"bindings":[]},
+            "result":{"verdict":"holds","states":"1","named_edges":"0","has_witness":false},
+            "trigger_coverage":{
+                "status":"observed","exhaustive":true,"admissible_instances":"1","initialized_instances":"1",
+                "responses":[{"no_trigger":"0","immediate":"0","pending":"1","pending_seeds":"1"}]
+            }
+        }
+    }]);
+    assert!(read(&data).is_ok());
+    data["probes"][0]["expect"]["bindings"] = json!("2");
+    assert!(read(&data).is_err());
+}

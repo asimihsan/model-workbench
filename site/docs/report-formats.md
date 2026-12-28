@@ -64,6 +64,13 @@ status and each probe's judgment before treating a quality run as a
 pass. Enumeration can return configurations with status `more` or
 `cutoff`. A page of configurations alone does not establish exhaustion.
 
+Rust readers can use `model_workbench_protocol::quality::v3::QualityReport::decode`
+for all three quality report versions. The reader checks consistency between
+the verdict, probe status, and evidence. To verify the underlying result,
+run the corresponding check in Workbench with the original model. Run
+`mise run schemas:generate -- quality.json quality-report` to export the
+Draft 2020-12 schema for independent validation.
+
 [Contrast details](reference.md#fairness-contrast-json) ·
 [Quality report details](reference.md#model-quality-reports) ·
 [Recording report details](reference.md#recording-checks).

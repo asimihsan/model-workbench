@@ -40,7 +40,7 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                 } else {
                     let probes = report.probes.iter().enumerate().map(|(index, probe)| {
                         let title = format!("{} in {} · {}", probe.property, probe.scenario, probe.id);
-                        let status = probe.status.description();
+                        let status = crate::quality_report::status_description(probe.status);
                         let observation = probe.coverage.as_ref().map(|coverage| {
                             let entered = arms(&coverage.entered_arms);
                             let unentered = arms(&coverage.unentered_arms);

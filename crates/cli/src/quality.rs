@@ -11,13 +11,17 @@ use model_workbench::{
 use model_workbench_protocol::{
     WorkUnits,
     quality::manifest::{MANIFEST_BYTE_LIMIT, Manifest, Operation, Probe},
-    quality::v3::{ActionActivity, ActionActivityRow},
+    quality::v3::{
+        ActionActivity, ActionActivityRow, Assertion, CheckResult, Evidence,
+        ProbeReport as WireProbe, ProbeStatus, ReportCompletion, ReportEngine, ReportSchema,
+        ReportStatus, StandardEvidence,
+    },
 };
-use serde_json::{Value, json};
 
-use crate::{args, files, output_error, render, result_json};
+use crate::{args, files, output_error};
 
 mod branch;
+mod convert;
 mod expectation;
 
 pub(crate) struct Request {
@@ -66,12 +70,16 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     let mut error = false;
     let mut cutoff = false;
     let mut unmet = false;
-    write!(
-        out,
-        "{{\"schema\":\"model-workbench/quality/v{version}\",\"engine\":"
-    )
-    .map_err(output_error)?;
-    write_json(&mut out, &result_json::engine())?;
+    write!(out, "{{\"schema\":").map_err(output_error)?;
+    write_json(&mut out, &ReportSchema::from(manifest.schema))?;
+    write!(out, ",\"engine\":").map_err(output_error)?;
+    write_json(
+        &mut out,
+        &ReportEngine {
+            version: env!("CARGO_PKG_VERSION").into(),
+            revision: option_env!("MODEL_WORKBENCH_REVISION").map(str::to_owned),
+        },
+    )?;
     write!(out, ",\"source_sha256\":").map_err(output_error)?;
     write_json(&mut out, document.source_sha256())?;
     write!(out, ",\"probes\":[").map_err(output_error)?;
@@ -79,16 +87,23 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         if index != 0 {
             write!(out, ",").map_err(output_error)?;
         }
-        let mut row = json!({
-            "id": probe.id, "kind": probe.probe.name(),
-            "scenario": probe.scenario, "property": probe.property,
-            "status": "unstarted", "evidence": null, "diagnostic": null,
-        });
-        if version >= 2 {
-            row["expect"] = json!(probe.expect);
-            row["judgement"] = json!(probe.expect.as_ref().map(|_| "unresolved"));
-            row["reason"] = json!(probe.expect.as_ref().map(|_| "unstarted"));
-        }
+        let mut row = WireProbe {
+            id: probe.id.clone(),
+            kind: (&probe.probe).into(),
+            scenario: probe.scenario.clone(),
+            property: probe.property.clone(),
+            status: ProbeStatus::Unstarted,
+            evidence: None,
+            diagnostic: None,
+            assertion: (version >= 2).then(|| Assertion {
+                expect: probe.expect.clone(),
+                judgement: probe
+                    .expect
+                    .as_ref()
+                    .map(|_| model_workbench_protocol::quality::v3::Judgement::Unresolved),
+                reason: probe.expect.as_ref().map(|_| "unstarted".into()),
+            }),
+        };
         if lower_bound || work == request.work_limit {
             cutoff |= !lower_bound;
         } else {
@@ -97,52 +112,58 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                 Ok(report) => report.diagnostic(),
                 Err(error) => Some(error),
             };
-            row["status"] = match diagnostic {
+            row.status = match diagnostic {
                 Some(diagnostic) if diagnostic.kind == DiagnosticKind::Cutoff => {
                     cutoff = true;
-                    json!("cutoff")
+                    ProbeStatus::Cutoff
                 }
                 Some(_) => {
                     error = true;
-                    json!("error")
+                    ProbeStatus::Error
                 }
-                None => json!("complete"),
+                None => ProbeStatus::Complete,
             };
-            row["diagnostic"] = json!(diagnostic.map(result_json::diagnostic));
-            if let Some(expectation) = &probe.expect {
+            row.diagnostic = diagnostic.map(convert::diagnostic);
+            if let Some(assertion) = &mut row.assertion
+                && let Some(expectation) = &assertion.expect
+            {
                 match expectation::judge(expectation, &report) {
                     Ok((judgement, reason)) => {
                         unmet |= judgement == Judgement::Unmet;
-                        row["judgement"] = json!(render::judgement(judgement));
-                        row["reason"] = json!(reason);
+                        assertion.judgement = Some(convert::judgement(judgement));
+                        assertion.reason = reason.map(str::to_owned);
                     }
                     Err(diagnostic) => {
                         error = true;
-                        row["status"] = json!("error");
-                        row["reason"] = json!("error");
-                        row["diagnostic"] = result_json::diagnostic(&diagnostic);
+                        row.status = ProbeStatus::Error;
+                        assertion.reason = Some("error".into());
+                        row.diagnostic = Some(convert::diagnostic(&diagnostic));
                     }
                 }
             }
             if let Ok(report) = report {
                 work += report.work();
                 lower_bound |= report.work_is_lower_bound();
-                row["evidence"] = report.evidence()?;
+                row.evidence = Some(report.evidence()?);
             }
         }
         write_json(&mut out, &row)?;
     }
     let (status, code) = if error {
-        ("error", 2)
+        (ReportStatus::Error, 2)
     } else if cutoff {
-        ("cutoff", if unmet { 1 } else { 3 })
+        (ReportStatus::Cutoff, if unmet { 1 } else { 3 })
     } else {
-        ("complete", u8::from(unmet))
+        (ReportStatus::Complete, u8::from(unmet))
     };
-    writeln!(out,
-        "],\"status\":\"{status}\",\"work\":\"{work}\",\"work_limit\":\"{}\",\"work_is_lower_bound\":{lower_bound}}}",
-        request.work_limit,
-    ).map_err(output_error)?;
+    let footer = serde_json::to_string(&ReportCompletion {
+        status,
+        work: WorkUnits(work),
+        work_limit: WorkUnits(request.work_limit),
+        work_is_lower_bound: lower_bound,
+    })
+    .map_err(|error| output_error(error.into()))?;
+    writeln!(out, "],{}", footer.trim_start_matches('{')).map_err(output_error)?;
     Ok(code)
 }
 
@@ -249,58 +270,55 @@ impl ProbeReport {
         matches!(self, Self::Standard(report) if report.work_is_lower_bound)
     }
 
-    fn evidence(&self) -> Result<Value, Diagnostic> {
+    fn evidence(&self) -> Result<Evidence, Diagnostic> {
         match self {
             Self::Standard(report) => evidence(report),
-            Self::Branch(report) => Ok(report.evidence()),
+            Self::Branch(report) => Ok(Evidence::Branch(report.evidence())),
         }
     }
 }
 
-fn evidence(report: &QualityReport) -> Result<Value, Diagnostic> {
+fn evidence(report: &QualityReport) -> Result<Evidence, Diagnostic> {
     let check = report.check.as_ref();
-    let mut evidence = json!({
-        "finding": report.finding,
-        "work": report.work.to_string(),
-        "work_is_lower_bound": report.work_is_lower_bound,
-        "selection": {
-            "model": report.selection.model,
-            "scenario": report.selection.scenario,
-            "property": report.selection.property,
-            "scope": report.selection.scope,
-            "bindings": report.selection.bindings,
-        },
-        "requested_instance": report.requested_instance,
-        "result": check.and_then(|check| check.result.as_ref().ok()).map(|result| json!({
-            "verdict": render::verdict(result.outcome),
-            "states": result.stats.states.to_string(),
-            "named_edges": result.stats.named_edges.to_string(),
-            "has_witness": result.witness.is_some(),
-        })),
-        "trigger_coverage": check.map(|check| result_json::trigger_coverage(&check.trigger_coverage)),
-        "verified_witness": report.witness,
-    });
-    if let Some(projection) = &report.entity_projection {
-        evidence["entity_projection"] = json!(projection);
-    }
-    if let Some(activity) = &report.action_activity {
-        let rows = activity
-            .rows
-            .iter()
-            .map(|row| ActionActivityRow {
-                action: row.action.clone(),
-                named: WorkUnits(row.named),
-                changing: WorkUnits(row.changing),
-                finding: row.finding,
-            })
-            .collect();
-        let activity = ActionActivity::new(
-            activity.exhaustive,
-            WorkUnits(activity.initialized_instances),
-            rows,
-        )
-        .map_err(|error| output_error(std::io::Error::other(error)))?;
-        evidence["action_activity"] = json!(activity);
-    }
-    Ok(evidence)
+    let action_activity = report
+        .action_activity
+        .as_ref()
+        .map(|activity| {
+            let rows = activity
+                .rows
+                .iter()
+                .map(|row| ActionActivityRow {
+                    action: row.action.clone(),
+                    named: WorkUnits(row.named),
+                    changing: WorkUnits(row.changing),
+                    finding: row.finding,
+                })
+                .collect();
+            ActionActivity::new(
+                activity.exhaustive,
+                WorkUnits(activity.initialized_instances),
+                rows,
+            )
+            .map_err(|error| output_error(std::io::Error::other(error)))
+        })
+        .transpose()?;
+    Ok(Evidence::Standard(Box::new(StandardEvidence {
+        finding: report.finding,
+        work: WorkUnits(report.work),
+        work_is_lower_bound: report.work_is_lower_bound,
+        selection: convert::selection(&report.selection),
+        requested_instance: report.requested_instance.clone(),
+        result: check
+            .and_then(|check| check.result.as_ref().ok())
+            .map(|result| CheckResult {
+                verdict: convert::verdict(result.outcome),
+                states: WorkUnits(result.stats.states),
+                named_edges: WorkUnits(result.stats.named_edges),
+                has_witness: result.witness.is_some(),
+            }),
+        trigger_coverage: check.map(|check| convert::trigger_coverage(&check.trigger_coverage)),
+        verified_witness: report.witness.clone(),
+        entity_projection: report.entity_projection.clone(),
+        action_activity,
+    })))
 }

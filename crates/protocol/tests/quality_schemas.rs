@@ -2,7 +2,10 @@
 
 use std::{fs::OpenOptions, io::Write};
 
-use model_workbench_protocol::quality::{manifest::Manifest, v3::ActionActivity};
+use model_workbench_protocol::quality::{
+    manifest::Manifest,
+    v3::{ActionActivity, QualityReport},
+};
 use schemars::{JsonSchema, generate::SchemaSettings};
 
 fn export<T: JsonSchema>() {
@@ -29,4 +32,10 @@ fn write_manifest_schema() {
 #[ignore = "schema export via Mise"]
 fn write_action_activity_schema() {
     export::<ActionActivity>();
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_quality_report_schema() {
+    export::<QualityReport>();
 }

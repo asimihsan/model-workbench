@@ -46,6 +46,8 @@ fn quality_distinguishes_an_absent_trigger_unreachable_fault_and_missing_witness
     };
     let output = run(&[]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
+    model_workbench_protocol::quality::v3::QualityReport::decode(&output.stdout)
+        .expect("CLI must emit a valid portable quality report");
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["schema"], "model-workbench/quality/v1");
     assert_eq!(report["status"], "complete");
@@ -128,6 +130,8 @@ fn a_failed_replay_with_an_unknown_charge_leaves_later_probes_unstarted() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2), "{output:?}");
+    model_workbench_protocol::quality::v3::QualityReport::decode(&output.stdout)
+        .expect("CLI must emit a valid portable quality report");
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["status"], "error");
     assert_eq!(report["work_is_lower_bound"], true);
@@ -176,6 +180,8 @@ model Activity {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
+    model_workbench_protocol::quality::v3::QualityReport::decode(&output.stdout)
+        .expect("CLI must emit a valid portable quality report");
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     {
         use model_workbench_protocol::quality::v3::ActionActivity;

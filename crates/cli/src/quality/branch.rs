@@ -3,9 +3,13 @@
 use std::ops::Range;
 
 use model_workbench::{Diagnostic, DiagnosticKind, Document, Judgement, Outcome, SelectionInfo};
-use serde_json::{Value, json};
+use model_workbench_protocol::{
+    WorkUnits,
+    quality::v3::{BranchEvidence, BranchResult, Branches},
+};
 
-use crate::{args, render};
+use super::convert;
+use crate::args;
 
 pub(super) struct Report {
     observed: Option<Observation>,
@@ -94,30 +98,26 @@ pub(super) fn inspect(
 }
 
 impl Report {
-    pub(super) fn evidence(&self) -> Value {
+    pub(super) fn evidence(&self) -> BranchEvidence {
         let branch = self.observed.as_ref();
-        json!({
-            "work": self.work.to_string(),
-            "work_is_lower_bound": false,
-            "selection": branch.map(|branch| &branch.selection),
-            "result": branch.map(|branch| {
-                json!({
-                    "verdict": render::verdict(branch.outcome),
-                    "states": branch.states.to_string(),
-                })
+        BranchEvidence {
+            work: WorkUnits(self.work),
+            work_is_lower_bound: false,
+            selection: branch.map(|branch| convert::selection(&branch.selection)),
+            result: branch.map(|branch| BranchResult {
+                verdict: convert::verdict(branch.outcome),
+                states: WorkUnits(branch.states),
             }),
-            "branches": branch.map(|branch| {
-                json!({
-                    "start": branch.span.start,
-                    "end": branch.span.end,
-                    "arm_count": branch.arms,
-                    "entered_arms": (0..branch.arms)
-                        .filter(|arm| branch.entered & (1 << arm) != 0)
-                        .collect::<Vec<_>>(),
-                    "exhaustive": branch.exhaustive,
-                })
+            branches: branch.map(|branch| Branches {
+                start: branch.span.start,
+                end: branch.span.end,
+                arm_count: branch.arms,
+                entered_arms: (0..branch.arms)
+                    .filter(|arm| branch.entered & (1 << arm) != 0)
+                    .collect(),
+                exhaustive: branch.exhaustive,
             }),
-        })
+        }
     }
 
     pub(super) fn judge(

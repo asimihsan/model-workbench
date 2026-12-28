@@ -114,11 +114,16 @@ test("quality report selects its exact source range and becomes stale after edit
   const report = {
     schema: "model-workbench/quality/v3",
     source_sha256: createHash("sha256").update(source).digest("hex"),
+    engine: { version: "0.1.0", revision: null },
+    status: "cutoff", work: "2", work_limit: "2", work_is_lower_bound: false,
     probes: [{
       id: "antecedent", kind: "branch", scenario: "S", property: "Safe",
       status: "cutoff",
+      diagnostic: { kind: "cutoff", message: "Work limit reached", span: null },
+      expect: { kind: "holds_with_visited_arms", arms: [1] }, judgement: "unresolved", reason: "cutoff",
       evidence: {
-        selection: { scenario: "S", property: "Safe" },
+        work: "2", work_is_lower_bound: false,
+        selection: { model: "Branches", scenario: "S", property: "Safe", scope: {}, bindings: [] },
         result: { verdict: "cutoff", states: "1" },
         branches: { start, end: start + Buffer.byteLength(condition), arm_count: 2, entered_arms: [1], exhaustive: false },
       },
@@ -138,13 +143,19 @@ test("quality report selects its exact source range and becomes stale after edit
   await expect(page.locator("#stale-result")).toHaveCount(0);
   await expect(coverage.getByRole("button", { name: "Show condition in source" })).toHaveCount(0);
 
+  report.status = "complete";
   report.probes[0].status = "complete";
+  report.probes[0].diagnostic = null;
+  report.probes[0].judgement = "unmet";
+  report.probes[0].reason = "violation";
   report.probes[0].evidence.result.verdict = "violation";
   await upload(report);
   await expect(coverage).toContainText("Saved verdict · violation");
   await expect(coverage).not.toContainText("Reported unreachable arms");
   report.probes[0].evidence.result.verdict = "holds";
   report.probes[0].evidence.branches.exhaustive = true;
+  report.probes[0].judgement = "met";
+  report.probes[0].reason = null;
   await upload(report);
   await expect(coverage).toContainText("Reported unreachable arms 0.");
   await expect(page.locator("#run")).toBeEnabled();

@@ -1,77 +1,20 @@
 //! Read source-bound branch observations from the native quality report.
 
-use std::{collections::HashSet, ops::Range};
+use std::ops::Range;
 
-use model_workbench_protocol::quality::v3::ActionActivity;
-use serde::Deserialize;
+use model_workbench_protocol::quality::v3::{
+    BranchEvidence, Evidence, ProbeKind, ProbeStatus as Status, QualityReport, ReportSchema,
+};
 
 use crate::artifact_digest::sha256;
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Status {
-    Complete,
-    Cutoff,
-    Error,
-    Unstarted,
-}
-
-impl Status {
-    pub(crate) fn description(self) -> &'static str {
-        match self {
-            Self::Complete => "Complete",
-            Self::Cutoff => "Work limit reached",
-            Self::Error => "Probe failed",
-            Self::Unstarted => "Probe did not run",
-        }
+pub(crate) fn status_description(status: Status) -> &'static str {
+    match status {
+        Status::Complete => "Complete",
+        Status::Cutoff => "Work limit reached",
+        Status::Error => "Probe failed",
+        Status::Unstarted => "Probe did not run",
     }
-}
-
-#[derive(Debug, Deserialize)]
-struct Report {
-    schema: String,
-    source_sha256: String,
-    probes: Vec<Probe>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Probe {
-    id: String,
-    kind: String,
-    scenario: String,
-    property: String,
-    status: Status,
-    evidence: Option<Evidence>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Evidence {
-    selection: Option<Selection>,
-    result: Option<CheckResult>,
-    branches: Option<Branches>,
-    #[serde(rename = "action_activity")]
-    _action_activity: Option<ActionActivity>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Selection {
-    scenario: String,
-    property: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct CheckResult {
-    verdict: String,
-    states: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct Branches {
-    start: usize,
-    end: usize,
-    arm_count: u8,
-    entered_arms: Vec<u8>,
-    exhaustive: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -100,34 +43,22 @@ pub(crate) struct Coverage {
 
 impl CoverageReport {
     pub(crate) fn read(text: &str, source: &str) -> Result<Self, String> {
-        let report: Report = serde_json::from_str(text)
+        let report = QualityReport::decode(text.as_bytes())
             .map_err(|error| format!("Invalid quality report: {error}"))?;
-        if report.schema != "model-workbench/quality/v3" {
+        if report.schema != ReportSchema::V3 {
             return Err("Expected a version 3 Workbench quality report.".into());
         }
         if report.source_sha256 != sha256(source.as_bytes()) {
             return Err("This quality report was produced from a different model source.".into());
         }
 
-        // Bound rendering by the same inventory limit as the native quality manifest.
-        const MAX_PROBES: usize = 128;
-        let mut ids = HashSet::new();
-        if report.probes.is_empty()
-            || report.probes.len() > MAX_PROBES
-            || report
-                .probes
-                .iter()
-                .any(|probe| probe.id.is_empty() || !ids.insert(&probe.id))
-        {
-            return Err("Expected 1 to 128 quality probes with unique, nonempty IDs.".into());
-        }
         let mut probes = Vec::new();
         for probe in report
             .probes
             .into_iter()
-            .filter(|probe| probe.kind == "branch")
+            .filter(|probe| probe.kind == ProbeKind::Branch)
         {
-            let coverage = probe.coverage(source)?;
+            let coverage = coverage(&probe, source)?;
             probes.push(CoverageProbe {
                 id: probe.id,
                 scenario: probe.scenario,
@@ -150,67 +81,31 @@ impl CoverageReport {
     }
 }
 
-impl Probe {
-    fn coverage(&self, source: &str) -> Result<Option<Coverage>, String> {
-        let invalid = || format!("Invalid branch evidence for probe {}.", self.id);
-        let observation = self
-            .evidence
-            .as_ref()
-            .map(|evidence| (&evidence.selection, &evidence.result, &evidence.branches));
-        let (selection, result, branches) = match observation {
-            Some((Some(selection), Some(result), Some(branches))) => (selection, result, branches),
-            None | Some((None, None, None))
-                if matches!(
-                    self.status,
-                    Status::Cutoff | Status::Error | Status::Unstarted
-                ) =>
-            {
-                return Ok(None);
-            }
-            _ => return Err(invalid()),
-        };
-        if selection.scenario != self.scenario
-            || selection.property != self.property
-            || self.status == Status::Unstarted
-        {
-            return Err(invalid());
-        }
-        let span = branches.start..branches.end;
-        if span.is_empty()
-            || source.get(span.clone()).is_none()
-            || !(1..=64).contains(&branches.arm_count)
-        {
-            return Err(invalid());
-        }
-        let mut seen = [false; 64];
-        for &arm in &branches.entered_arms {
-            if arm >= branches.arm_count || std::mem::replace(&mut seen[usize::from(arm)], true) {
-                return Err(invalid());
-            }
-        }
-        let states = result.states.parse::<u64>().map_err(|_| invalid())?;
-        if !matches!(result.verdict.as_str(), "holds" | "violation" | "cutoff")
-            || (branches.exhaustive && (result.verdict != "holds" || states == 0))
-            || (self.status == Status::Cutoff && result.verdict != "cutoff")
-            || (self.status == Status::Complete
-                && !matches!(
-                    (result.verdict.as_str(), branches.exhaustive),
-                    ("holds", true) | ("violation", false)
-                ))
-        {
-            return Err(invalid());
-        }
-
-        Ok(Some(Coverage {
-            verdict: result.verdict.clone(),
-            span,
-            entered_arms: branches.entered_arms.clone(),
-            unentered_arms: (0..branches.arm_count)
-                .filter(|arm| !seen[usize::from(*arm)])
-                .collect(),
-            absence_established: self.status == Status::Complete && branches.exhaustive,
-        }))
+fn coverage(
+    probe: &model_workbench_protocol::quality::v3::ProbeReport,
+    source: &str,
+) -> Result<Option<Coverage>, String> {
+    let Some(Evidence::Branch(BranchEvidence {
+        branches: Some(branches),
+        result: Some(result),
+        ..
+    })) = probe.evidence.as_ref()
+    else {
+        return Ok(None);
+    };
+    let span = branches.start..branches.end;
+    if source.get(span.clone()).is_none() {
+        return Err(format!("Invalid branch evidence for probe {}.", probe.id));
     }
+    Ok(Some(Coverage {
+        verdict: result.verdict.as_str().into(),
+        span,
+        entered_arms: branches.entered_arms.clone(),
+        unentered_arms: (0..branches.arm_count)
+            .filter(|arm| !branches.entered_arms.contains(arm))
+            .collect(),
+        absence_established: probe.status == Status::Complete && branches.exhaustive,
+    }))
 }
 
 #[cfg(test)]
@@ -222,14 +117,20 @@ mod tests {
         json!({
             "schema": "model-workbench/quality/v3",
             "source_sha256": sha256(source.as_bytes()),
+            "engine": {"version":"0.1.0", "revision":null},
+            "status":"complete", "work":"2", "work_limit":"100", "work_is_lower_bound":false,
             "probes": [{
                 "id": "site",
                 "kind": "branch",
                 "scenario": "S",
                 "property": "Safe",
                 "status": "complete",
+                "diagnostic": null,
+                "expect": {"kind":"holds_with_visited_arms","arms":[0]},
+                "judgement": "met", "reason": null,
                 "evidence": {
-                    "selection": {"scenario": "S", "property": "Safe"},
+                    "work":"2", "work_is_lower_bound":false,
+                    "selection": {"model":"M", "scenario": "S", "property": "Safe", "scope":{}, "bindings":[]},
                     "result": {"verdict": "holds", "states": "2"},
                     "branches": {"start": 4, "end": 8, "arm_count": 2, "entered_arms": [0], "exhaustive": true},
                 },
@@ -241,13 +142,22 @@ mod tests {
     fn rejects_an_absence_claim_from_incomplete_action_activity() {
         let source = "é\r\ntrue";
         let mut report = report(source);
-        let activity = &mut report["probes"][0]["evidence"]["action_activity"];
-        *activity = json!({
-            "exhaustive": false, "initialized_instances": "1",
-            "rows": [{"action":"deliver","named":"0","changing":"0","finding":"disabled"}]
-        });
+        report["probes"].as_array_mut().unwrap().push(json!({
+            "id":"actions", "kind":"actions", "scenario":"S", "property":"Safe", "status":"cutoff",
+            "diagnostic":{"kind":"cutoff","message":"Stopped","span":null},
+            "expect":null, "judgement":null, "reason":null,
+            "evidence":{
+                "finding":"unknown", "work":"0", "work_is_lower_bound":false,
+                "selection":{"model":"M","scenario":"S","property":"Safe","scope":{},"bindings":[]},
+                "action_activity":{
+                    "exhaustive": false, "initialized_instances": "1",
+                    "rows": [{"action":"deliver","named":"0","changing":"0","finding":"disabled"}]
+                }
+            }
+        }));
+        report["status"] = json!("cutoff");
         assert!(CoverageReport::read(&report.to_string(), source).is_err());
-        report["probes"][0]["evidence"]["action_activity"]["rows"][0]["finding"] = json!("unknown");
+        report["probes"][1]["evidence"]["action_activity"]["rows"][0]["finding"] = json!("unknown");
         assert!(CoverageReport::read(&report.to_string(), source).is_ok());
     }
 
@@ -264,7 +174,7 @@ mod tests {
             (&*probe.id, &*probe.scenario, &*probe.property),
             ("site", "S", "Safe")
         );
-        assert_eq!(probe.status.description(), "Complete");
+        assert_eq!(status_description(probe.status), "Complete");
         let coverage = probe.coverage.as_ref().unwrap();
         assert_eq!(coverage.verdict, "holds");
         assert_eq!(&source[coverage.span.clone()], "true");
@@ -277,10 +187,12 @@ mod tests {
     fn counts_all_probe_kinds_and_requires_unique_ids() {
         let source = "é\r\ntrue";
         let mut data = report(source);
+        data["status"] = json!("cutoff");
         let rows = data["probes"].as_array_mut().unwrap();
         let other = json!({
             "id": "site", "kind": "trigger", "scenario": "S",
             "property": "Progress", "status": "unstarted",
+            "expect":null,"judgement":null,"reason":null,
         });
         rows.push(other.clone());
         assert!(CoverageReport::read(&data.to_string(), source).is_err());
@@ -310,8 +222,12 @@ mod tests {
         let mut data = report(source);
         let probe = &mut data["probes"][0];
         probe["status"] = json!("cutoff");
+        probe["judgement"] = json!("unresolved");
+        probe["reason"] = json!("cutoff");
+        probe["diagnostic"] = json!({"kind":"cutoff","message":"Stopped","span":null});
         probe["evidence"]["result"]["verdict"] = json!("cutoff");
         probe["evidence"]["branches"]["exhaustive"] = json!(false);
+        data["status"] = json!("cutoff");
         let parsed = CoverageReport::read(&data.to_string(), source).unwrap();
         assert!(
             !parsed.probes[0]

@@ -9,7 +9,7 @@ use crate::{
     strict_json::{Strict, binding_shapes, value_shapes},
 };
 
-const MAX_PROBES: usize = 128;
+pub(super) const MAX_PROBES: usize = 128;
 pub const MANIFEST_BYTE_LIMIT: usize = 256 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,7 +153,9 @@ impl Manifest {
             ));
         }
         let manifest: Self = serde_json::from_value(raw)?;
-        manifest.validate().map_err(de::Error::custom)?;
+        manifest
+            .validate()
+            .map_err(<serde_json::Error as de::Error>::custom)?;
         Ok(manifest)
     }
 

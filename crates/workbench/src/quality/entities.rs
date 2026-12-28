@@ -3,10 +3,9 @@
 use std::collections::BTreeSet;
 
 use model_workbench_core::{Expr, Read, Sort};
-use serde::Serialize;
 
 use crate::{
-    Atom, Diagnostic, DiagnosticKind, Value,
+    Diagnostic, DiagnosticKind, Value,
     elaborate::{SelectedQuery, Selection},
     report::named,
 };
@@ -15,35 +14,10 @@ use super::input;
 
 pub use model_workbench_protocol::quality::manifest::EntityCoverageProjection;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EntityProjectionFinding {
-    Matches,
-    Mismatch,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum EntityProjectionKey {
-    BoundEntity,
-    Literal { entity: Atom },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct EntityProjectionComparison {
-    pub map: String,
-    pub key: EntityProjectionKey,
-    pub value: Value,
-    /// Named entities missing from this comparison, independent of pending scans.
-    pub missing_entities: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct EntityProjectionReport {
-    pub finding: EntityProjectionFinding,
-    pub trigger: EntityProjectionComparison,
-    pub response: EntityProjectionComparison,
-}
+pub use model_workbench_protocol::quality::v3::{
+    EntityProjectionComparison, EntityProjectionFinding, EntityProjectionKey,
+    EntityProjectionReport,
+};
 
 pub(super) fn inspect(
     selection: &Selection,

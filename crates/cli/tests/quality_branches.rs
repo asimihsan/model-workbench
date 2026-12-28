@@ -40,7 +40,24 @@ fn manifest(probes: Vec<Value>) -> Value {
 
 fn report(output: process::Output, exit: i32) -> Value {
     assert_eq!(output.status.code(), Some(exit), "{output:?}");
-    serde_json::from_slice(&output.stdout).unwrap()
+    use model_workbench_protocol::quality::v3::QualityReport;
+    let checked = QualityReport::decode(&output.stdout)
+        .expect("CLI must emit a valid portable quality report");
+    assert_eq!(
+        checked.schema,
+        model_workbench_protocol::quality::v3::ReportSchema::V3
+    );
+    let schema = schemars::generate::SchemaSettings::draft2020_12()
+        .into_generator()
+        .into_root_schema_for::<QualityReport>();
+    let schema = serde_json::to_value(schema).unwrap();
+    let decoded = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        jsonschema::validator_for(&schema)
+            .unwrap()
+            .is_valid(&decoded)
+    );
+    decoded
 }
 
 #[test]

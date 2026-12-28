@@ -55,7 +55,10 @@ fn execute(root: &Path, version: u8, probes: &[Value], limit: Option<u64>, code:
 }
 
 fn report(root: &Path, version: u8, probes: &[Value], limit: Option<u64>, code: i32) -> Value {
-    serde_json::from_slice(&execute(root, version, probes, limit, code)).unwrap()
+    let bytes = execute(root, version, probes, limit, code);
+    model_workbench_protocol::quality::v3::QualityReport::decode(&bytes)
+        .expect("native expectation report must satisfy the portable contract");
+    serde_json::from_slice(&bytes).unwrap()
 }
 
 #[test]

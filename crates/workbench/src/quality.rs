@@ -33,35 +33,7 @@ pub enum QualityProbe<'a> {
     },
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum QualityFinding {
-    #[default]
-    Unknown,
-    TriggerPresent,
-    TriggerAbsent,
-    FaultReachable,
-    FaultUnreachable,
-    WitnessRequirementsMet,
-    WitnessEventsMissing,
-}
-
-#[derive(Debug, Serialize)]
-pub struct QualityEvent {
-    pub required: GroundedAction,
-    /// One-based position of the first matching named call.
-    pub first_call: Option<usize>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct QualityWitness {
-    pub trace_sha256: String,
-    pub instance: Instance,
-    pub calls: usize,
-    /// If false, a missing first call is still unknown.
-    pub complete: bool,
-    pub events: Vec<QualityEvent>,
-}
+pub use model_workbench_protocol::quality::v3::{QualityEvent, QualityFinding, QualityWitness};
 
 #[derive(Debug)]
 pub struct QualityReport {
