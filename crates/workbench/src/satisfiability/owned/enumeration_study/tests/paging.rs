@@ -35,7 +35,13 @@ fn prefix_and_first_new_result_cutoffs_preserve_the_previous_cursor() {
     let first = enumerate_owned_page(&doc, "S", "P", None, cap(3), WORK).unwrap();
     let cursor = first.next_cursor.unwrap();
     let expected = enumerate_owned_page(&doc, "S", "P", Some(&cursor), cap(1), WORK).unwrap();
-    assert!(expected.prefix_work > 0);
+    let prefix = enumerate_owned_study(&doc, "S", "P", cap(2), WORK).unwrap();
+    assert_eq!(prefix.status, EnumerationStatus::More);
+    // The uninterrupted lookahead verifies the third value without emitting it.
+    assert_eq!(
+        expected.prefix_work,
+        prefix.search_work + prefix.verification_work
+    );
     for work in [0, expected.prefix_work - 1, expected.prefix_work] {
         let cutoff = enumerate_owned_page(&doc, "S", "P", Some(&cursor), cap(1), work).unwrap();
         assert_eq!(cutoff.report.status, EnumerationStatus::Cutoff);

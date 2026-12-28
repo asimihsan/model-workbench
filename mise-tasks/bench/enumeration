@@ -20,3 +20,8 @@ build=${CARGO_TARGET_DIR:-target}/release
 python -I -B scripts/forgejo/measure-owned-enumeration.py \
   "$build/model-workbench" "$build/examples/structural_clause_probe" "$revision" \
   | tee "$evidence/enumeration.jsonl"
+if [[ ${3:-} == paging ]]; then
+  python -I -B scripts/forgejo/measure-owned-enumeration.py \
+    "$build/model-workbench" "$build/examples/structural_clause_probe" "$revision" --compare-pages \
+    | tee "$evidence/paging.jsonl"
+fi

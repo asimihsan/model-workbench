@@ -205,9 +205,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             not(target_family = "wasm")
         ))]
         (Some("enumerate-owned-study"), [work, limit]) => enumeration::run(
-            &source, scenario, property, work, limit, BufWriter::new(io::stdout().lock()),
+            &source, scenario, property, work, limit, None, BufWriter::new(io::stdout().lock()),
         ),
-        _ => Err("expected facts, target, verify, owned WORK [MODE], profile-owned WORK, or enumerate-owned-study WORK LIMIT".into()),
+        #[cfg(all(
+            feature = "owned-structural-solver",
+            feature = "instrumentation",
+            not(target_family = "wasm")
+        ))]
+        (Some("enumerate-owned-study"), [work, limit, after]) => enumeration::run(
+            &source, scenario, property, work, limit, Some(after), BufWriter::new(io::stdout().lock()),
+        ),
+        _ => Err("expected facts, target, verify, owned WORK [MODE], profile-owned WORK, or enumerate-owned-study WORK LIMIT [CURSOR|-]".into()),
     }
 }
 

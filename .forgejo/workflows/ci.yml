@@ -413,7 +413,8 @@ jobs:
         if: >-
           matrix.lane == 'checks' &&
           (github.ref == 'refs/heads/validation/roadmap/s7b-projected-owned-enumeration' ||
-          github.ref == 'refs/heads/validation/roadmap/canonical-mise-specialized')
+          github.ref == 'refs/heads/validation/roadmap/canonical-mise-specialized' ||
+          github.ref == 'refs/heads/validation/roadmap/owned-enumeration-paging-measurements')
         id: owned_enum
         env:
           CARGO_NET_OFFLINE: "true"
@@ -422,7 +423,11 @@ jobs:
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           evidence_dir=$(mktemp -d)/evidence
           status=0
-          mise run bench:enumeration -- "$GITHUB_SHA" "$evidence_dir" || status=$?
+          local_args=()
+          if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/owned-enumeration-paging-measurements ]]; then
+            local_args+=(paging)
+          fi
+          mise run bench:enumeration -- "$GITHUB_SHA" "$evidence_dir" "${local_args[@]}" || status=$?
           if [[ -d "$evidence_dir" ]]; then
             printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
           fi

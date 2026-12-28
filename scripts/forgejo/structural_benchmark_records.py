@@ -28,11 +28,15 @@ class PhaseSample(TypedDict):
 
 
 class EnumerationEffort(TypedDict, total=False):
+    prefix_work: int
+    next_cursor: JsonObject | None
     solves: int
     blocking_literals: int
 
 
 class EnumerationSample(TypedDict):
+    prefix_work: NotRequired[int]
+    next_cursor: NotRequired[JsonObject | None]
     mode: str
     status: str
     solves: NotRequired[int]
