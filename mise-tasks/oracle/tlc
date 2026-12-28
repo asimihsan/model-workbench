@@ -44,8 +44,15 @@ if [[ -n "$authorization" ]]; then
     --java "$(command -v java)" --jar "$jar" --output "$authorization"
   python -B examples/authorization-scale/compare_tlc.py "$authorization" "$cli" "$revision"
   printf '%s\n' "$revision" > "$authorization/workbench-revision.txt"
-  if [[ ${WORKBENCH_AUTHORIZATION_BENCHMARK:-false} == true ]]; then
-    WORKBENCH_TLC_JAR="$jar" mise run bench:authorization-scale -- \
-      "$revision" "$authorization/paired" --scope tiny --scope small --scope medium --repeat 2
-  fi
+  case ${WORKBENCH_AUTHORIZATION_BENCHMARK:-false} in
+    true)
+      WORKBENCH_TLC_JAR="$jar" mise run bench:authorization-scale -- \
+        "$revision" "$authorization/paired" --scope tiny --scope small --scope medium --repeat 2
+      ;;
+    medium-completion)
+      WORKBENCH_TLC_JAR="$jar" mise run bench:authorization-scale -- \
+        "$revision" "$authorization/medium-completion" --scope medium --repeat 2 \
+        --work 7000000000 --seconds 180 --rss-mib 768 --heap-mib 512 --require-exhaustion
+      ;;
+  esac
 fi

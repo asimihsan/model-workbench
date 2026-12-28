@@ -126,6 +126,11 @@ def main() -> None:
     parser.add_argument("--heap-mib", type=int, default=512)
     parser.add_argument("--work", type=int, default=500_000_000)
     parser.add_argument("--cpu", type=int)
+    parser.add_argument(
+        "--require-exhaustion",
+        action="store_true",
+        help="fail after retaining all trials if either engine reaches a limit",
+    )
     args = parser.parse_args()
     if sys.platform != "linux":
         parser.error("the benchmark requires Linux resource accounting")
@@ -171,6 +176,7 @@ def main() -> None:
         "platform": platform.platform(),
         "cpu_affinity": cpu,
         "repeat": args.repeat,
+        "require_exhaustion": args.require_exhaustion,
         "wall_limit_seconds": args.seconds,
         "rss_limit_kib": args.rss_mib * 1024,
         "java_heap_mib": args.heap_mib,
@@ -182,6 +188,7 @@ def main() -> None:
     for name in scope_names:
         source = output / f"{name}.model"
         source.write_text(source_for(scopes[name]), encoding="utf-8")
+    incomplete = 0
     with (output / "trials.jsonl").open("w") as trials:
         for index in range(args.repeat):
             for offset, name in enumerate(scope_names):
@@ -228,11 +235,15 @@ def main() -> None:
                         flush=True,
                     )
                     counts = graph(arm, result)
-                    if counts is not None and expected_graphs[name] != counts:
+                    if counts is None:
+                        incomplete += 1
+                    elif expected_graphs[name] != counts:
                         raise ValueError(
                             f"Exhausted graph disagrees for {name}, {arm}: "
                             f"expected {expected_graphs[name]}, observed {counts}"
                         )
+    if args.require_exhaustion and incomplete:
+        raise SystemExit(f"{incomplete} authorization trials did not exhaust their graphs")
 
 
 if __name__ == "__main__":

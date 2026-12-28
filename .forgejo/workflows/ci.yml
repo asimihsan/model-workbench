@@ -259,6 +259,8 @@ jobs:
           export WORKBENCH_AUTHORIZATION_BENCHMARK=false
           if [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-scale ]; then
             WORKBENCH_AUTHORIZATION_BENCHMARK=true
+          elif [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-medium-completion ]; then
+            WORKBENCH_AUTHORIZATION_BENCHMARK=medium-completion
           fi
           evidence=$(mktemp -d)/two-phase-tlc
           write_skew=$(mktemp -d)/write-skew

@@ -117,3 +117,18 @@ Workbench also has a deterministic work limit. TLC uses a separate Java heap
 limit within the shared RSS ceiling. The output distinguishes both limits
 from the common elapsed-time cutoff. On exhaustion, the harness checks that
 both tools count the same reachable states and transitions.
+
+To compare completed Medium runs, give both tools a longer deadline and
+raise the Workbench work limit. Use this separate run to measure full
+exploration.
+
+```sh
+WORKBENCH_TLC_JAR="$TLC_JAR" mise run bench:authorization-scale -- \
+  "$(git rev-parse HEAD)" target/authorization-medium-completion \
+  --scope medium --repeat 2 --work 7000000000 --seconds 180 \
+  --rss-mib 768 --heap-mib 512 --require-exhaustion
+```
+
+The completion option saves every trial and fails if either tool reaches
+a resource limit. Completed runs must match the independent graph
+counts. The scope ladder above measures progress under smaller budgets.
