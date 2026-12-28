@@ -28,6 +28,11 @@ pub enum GroundedStepError {
     Evaluation(ReplayError),
 }
 
+pub enum ObservationScanError<E> {
+    Model(GroundedStepError),
+    Observer(E),
+}
+
 pub struct PinnedExecution<'a> {
     bound: Bound<'a>,
     invariant: &'a Expr,
@@ -107,25 +112,66 @@ impl PinnedExecution<'_> {
         call: &GroundedUpdate,
         meter: &Meter,
     ) -> Result<StateChoice, GroundedStepError> {
-        let failed = |error| GroundedStepError::Evaluation(ReplayError::from(error));
-        self.validate_state(state, meter)
-            .map_err(GroundedStepError::Evaluation)?;
-        if !self
-            .bound
-            .template
-            .accepts_call(call, meter)
-            .map_err(failed)?
-        {
-            return Err(GroundedStepError::InvalidCall);
-        }
+        self.validate_grounded_call(state, call, meter)?;
         let mut choice = StateChoice::None;
         let _ = self
             .bound
             .visit_targets(call.action, state, &call.bindings, meter, |target| {
                 Ok(choice.record(target))
             })
-            .map_err(failed)?;
+            .map_err(grounded_evaluation)?;
         Ok(choice)
+    }
+
+    /// Scan initial valuations without materializing rejected observations.
+    pub fn scan_initial<E>(
+        &self,
+        meter: &Meter,
+        mut observe: impl FnMut(State) -> Result<(), E>,
+    ) -> Result<(), ObservationScanError<E>> {
+        let flow = self
+            .bound
+            .visit_initial(meter, |state| Ok(observe_result(observe(state))))
+            .map_err(|error| ObservationScanError::Model(grounded_evaluation(error)))?;
+        scan_result(flow)
+    }
+
+    /// Scan one grounded call without evaluating unrelated actions.
+    pub fn scan_grounded<E>(
+        &self,
+        state: &State,
+        call: &GroundedUpdate,
+        meter: &Meter,
+        mut observe: impl FnMut(State) -> Result<(), E>,
+    ) -> Result<(), ObservationScanError<E>> {
+        self.validate_grounded_call(state, call, meter)
+            .map_err(ObservationScanError::Model)?;
+        let flow = self
+            .bound
+            .visit_targets(call.action, state, &call.bindings, meter, |target| {
+                Ok(observe_result(observe(target)))
+            })
+            .map_err(|error| ObservationScanError::Model(grounded_evaluation(error)))?;
+        scan_result(flow)
+    }
+
+    fn validate_grounded_call(
+        &self,
+        state: &State,
+        call: &GroundedUpdate,
+        meter: &Meter,
+    ) -> Result<(), GroundedStepError> {
+        self.validate_state(state, meter)
+            .map_err(GroundedStepError::Evaluation)?;
+        if !self
+            .bound
+            .template
+            .accepts_call(call, meter)
+            .map_err(grounded_evaluation)?
+        {
+            return Err(GroundedStepError::InvalidCall);
+        }
+        Ok(())
     }
 
     /// Confirm a chosen destination against the original action predicate.
@@ -150,4 +196,22 @@ fn collect_row<T>(rows: &mut Vec<T>, row: T) -> Result<(), Diagnostic> {
     }
     rows.push(row);
     Ok(())
+}
+
+fn grounded_evaluation(error: Diagnostic) -> GroundedStepError {
+    GroundedStepError::Evaluation(error.into())
+}
+
+fn observe_result<E>(observed: Result<(), E>) -> ControlFlow<E> {
+    match observed {
+        Ok(()) => ControlFlow::Continue(()),
+        Err(error) => ControlFlow::Break(error),
+    }
+}
+
+fn scan_result<E>(flow: ControlFlow<E>) -> Result<(), ObservationScanError<E>> {
+    match flow {
+        ControlFlow::Continue(()) => Ok(()),
+        ControlFlow::Break(error) => Err(ObservationScanError::Observer(error)),
+    }
 }

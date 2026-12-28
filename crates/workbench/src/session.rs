@@ -1,7 +1,9 @@
 //! Experimental bounded stepping for a selected model instance.
+mod frontier;
 mod sequence;
 mod values;
 
+pub use frontier::{CompatiblePath, FrontierCall, FrontierStatus, ObservationFrontier};
 pub use sequence::{
     SessionCall, SessionCheckpoint, SessionPrefix, SessionRun, SessionRunFailure,
     SessionStartFailure,

@@ -111,8 +111,9 @@ pub use report::{
 };
 #[cfg(feature = "model-session-study")]
 pub use session::{
-    ModelSession, SessionCall, SessionCheckpoint, SessionError, SessionInstance, SessionModel,
-    SessionPrefix, SessionRun, SessionRunFailure, SessionStartFailure, state_field,
+    CompatiblePath, FrontierCall, FrontierStatus, ModelSession, ObservationFrontier, SessionCall,
+    SessionCheckpoint, SessionError, SessionInstance, SessionModel, SessionPrefix, SessionRun,
+    SessionRunFailure, SessionStartFailure, state_field,
 };
 pub use solver_check::{
     ExhaustiveNoInstance, SolverCheckReport, SolverEngine, SolverEvidence, SolverMode,

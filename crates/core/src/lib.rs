@@ -24,8 +24,8 @@ pub use search::{
 pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
 pub use search::{
-    GroundedStepError, PinnedExecution, PinnedInvariant, ScheduleFailure, ScheduleOutcome,
-    ScheduleReport, StateChoice,
+    GroundedStepError, ObservationScanError, PinnedExecution, PinnedInvariant, ScheduleFailure,
+    ScheduleOutcome, ScheduleReport, StateChoice,
 };
 pub use search::{
     LassoSchedule, TemporalCall, TemporalScheduleObservations, TemporalScheduleReport,

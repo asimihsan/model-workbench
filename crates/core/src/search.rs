@@ -12,7 +12,7 @@ mod seeds;
 mod session;
 mod states;
 mod transitions;
-pub use session::{GroundedStepError, PinnedExecution, StateChoice};
+pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, StateChoice};
 mod temporal;
 pub use contrast::{PinnedInvariant, ScheduleFailure, ScheduleOutcome, ScheduleReport};
 pub use execution::{ExecutionInfo, ExecutionMode};

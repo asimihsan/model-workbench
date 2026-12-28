@@ -219,6 +219,23 @@ These are deterministic in-memory controls. The separate SQLite experiment
 reads durable rows and markers through another connection and tests the
 same stale and misidentified count failures.
 
+### Keep several possible histories
+
+A partial observation can match several model states. Keep all compatible
+histories until a later observation distinguishes them. A checker that
+chooses just one can reject a valid recording.
+
+The experimental Rust matcher checks the initial observation against
+initial states. At each later step, the adapter lists permitted grounded
+calls and compares their destinations with the recorded observation. It
+can leave a missing field unconstrained or reject it as required input.
+The adapter chooses explicitly whether a step allows the state to stay
+the same without a named action.
+
+An empty history set establishes disagreement after the scan completes.
+If a work or storage limit interrupts the scan, the result is unresolved
+and the matcher retains the last fully checked prefix.
+
 ## Read the executable source
 
 ```{workbench-examples} durable-inbox

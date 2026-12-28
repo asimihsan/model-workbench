@@ -47,6 +47,10 @@ fn prefix_recheck_distinguishes_mismatch_truncation_cutoff_and_changed_identity(
         recheck(&instance, projection, &faulty, &commands, LIMIT).unwrap(),
         expected
     );
+    assert_eq!(
+        verify_with_frontier(&instance, projection, &faulty, &commands, LIMIT).unwrap(),
+        FrontierStatus::Mismatch { step: 5 }
+    );
     faulty.steps.truncate(4);
     assert_eq!(
         recheck(&instance, projection, &faulty, &commands, LIMIT).unwrap(),
@@ -68,6 +72,10 @@ fn prefix_recheck_distinguishes_mismatch_truncation_cutoff_and_changed_identity(
     );
 
     // Changing the first request still leaves the initial state and effect counts equal.
+    assert_eq!(
+        verify_with_frontier(&instance, projection, &faulty, &commands, LIMIT).unwrap(),
+        FrontierStatus::Unresolved { step: 5 }
+    );
     faulty.steps[0].command = Command::Submit(Request::Second);
     assert!(recheck(&instance, projection, &faulty, &commands, LIMIT).is_err());
 

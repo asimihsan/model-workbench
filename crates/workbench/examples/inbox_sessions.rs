@@ -2,8 +2,10 @@
 
 use std::error::Error;
 
-use matcher::{Assessment, Field, Policy, Projection, Recording, execute, recheck};
-use model_workbench::{DEFAULT_WORK_LIMIT, SessionModel, prepare};
+use matcher::{
+    Assessment, Field, Policy, Projection, Recording, execute, recheck, verify_with_frontier,
+};
+use model_workbench::{DEFAULT_WORK_LIMIT, FrontierStatus, SessionModel, prepare};
 use receiver::{Command, Reply, Request, Variant};
 use serde::Serialize;
 
@@ -47,6 +49,20 @@ fn compare_case(
         return Err("saved recording changed its observations or receiver identity".into());
     }
     let offline = recheck(&instance, projection, &decoded, commands, LIMIT)?;
+    let frontier = verify_with_frontier(&instance, projection, &decoded, commands, LIMIT)?;
+    let agrees = match (&offline, frontier) {
+        (Assessment::Matched, FrontierStatus::Compatible { step, .. }) => step == commands.len(),
+        (Assessment::Mismatch { step, .. }, FrontierStatus::Mismatch { step: checked }) => {
+            *step == checked
+        }
+        (Assessment::Unresolved { step }, FrontierStatus::Unresolved { step: checked }) => {
+            *step == checked
+        }
+        _ => false,
+    };
+    if !agrees {
+        return Err("deterministic and compatible-history matchers differ".into());
+    }
     if online != offline {
         return Err("online and offline conformance differ".into());
     }

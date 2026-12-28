@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use super::receiver::{Command, Observation, Phase, Receiver, Reply, Request, Variant};
 
+#[path = "matcher/frontier.rs"]
+mod frontier;
+pub(crate) use frontier::verify_with_frontier;
+
 const VERSION: u32 = 1;
 const MAX_COMMANDS: usize = 64;
 
@@ -207,19 +211,13 @@ impl<'a> Matcher<'a> {
         let expected = observe_model(&self.session.state()?)?;
         let observed_reply = checkpoint.map(|row| row.reply);
         let compared_applications = self.projection.application_counts(observed);
-        let field = if expected.phase != observed.phase {
-            Field::Phase
-        } else if compared_applications
-            .into_iter()
-            .zip(expected.applications)
-            .any(|(observed, expected)| observed.is_some_and(|count| count != expected))
-        {
-            Field::Applications
-        } else if self.projection.checks_markers() && expected.markers != observed.markers {
-            Field::Markers
-        } else if expected_reply != observed_reply {
-            Field::Reply
-        } else {
+        let Some(field) = difference(
+            self.projection,
+            expected,
+            observed,
+            expected_reply,
+            observed_reply,
+        ) else {
             return Ok(None);
         };
         Ok(Some(Assessment::Mismatch {
@@ -291,6 +289,34 @@ pub(crate) fn recheck(
     commands: &[Command],
     limit: u64,
 ) -> Result<Assessment, Box<dyn Error>> {
+    let identity = validate_recording(instance, projection, recording, commands)?;
+    let mut matcher = match Matcher::start(instance, identity.policy, identity.projection, limit) {
+        Ok(matcher) => matcher,
+        Err(error) if is_cutoff(&error) => return Ok(Assessment::Unresolved { step: 0 }),
+        Err(error) => return Err(error.into()),
+    };
+    if let Some(assessment) = matcher.initial(recording.initial)? {
+        return Ok(assessment);
+    }
+    for (index, &checkpoint) in recording.steps.iter().enumerate() {
+        if let Some(assessment) = matcher.observe(index + 1, checkpoint)? {
+            return Ok(assessment);
+        }
+    }
+    if recording.steps.len() < commands.len() {
+        return Ok(Assessment::Unresolved {
+            step: recording.steps.len() + 1,
+        });
+    }
+    Ok(Assessment::Matched)
+}
+
+fn validate_recording(
+    instance: &SessionInstance<'_>,
+    projection: Projection,
+    recording: &Recording,
+    commands: &[Command],
+) -> Result<Identity, Box<dyn Error>> {
     let identity = Identity::for_session(instance, projection)?;
     if recording.version != VERSION
         || recording.identity != identity
@@ -311,25 +337,7 @@ pub(crate) fn recheck(
         )
         .into());
     }
-    let mut matcher = match Matcher::start(instance, identity.policy, identity.projection, limit) {
-        Ok(matcher) => matcher,
-        Err(error) if is_cutoff(&error) => return Ok(Assessment::Unresolved { step: 0 }),
-        Err(error) => return Err(error.into()),
-    };
-    if let Some(assessment) = matcher.initial(recording.initial)? {
-        return Ok(assessment);
-    }
-    for (index, &checkpoint) in recording.steps.iter().enumerate() {
-        if let Some(assessment) = matcher.observe(index + 1, checkpoint)? {
-            return Ok(assessment);
-        }
-    }
-    if recording.steps.len() < commands.len() {
-        return Ok(Assessment::Unresolved {
-            step: recording.steps.len() + 1,
-        });
-    }
-    Ok(Assessment::Matched)
+    Ok(identity)
 }
 
 fn is_cutoff(error: &SessionError) -> bool {
@@ -380,4 +388,29 @@ fn observe_model(state: &State) -> Result<Observation, Box<dyn Error>> {
         applications,
         markers,
     })
+}
+
+fn difference(
+    projection: Projection,
+    expected: Observation,
+    observed: Observation,
+    expected_reply: Option<Reply>,
+    observed_reply: Option<Reply>,
+) -> Option<Field> {
+    if expected.phase != observed.phase {
+        Some(Field::Phase)
+    } else if projection
+        .application_counts(observed)
+        .into_iter()
+        .zip(expected.applications)
+        .any(|(observed, expected)| observed.is_some_and(|count| count != expected))
+    {
+        Some(Field::Applications)
+    } else if projection.checks_markers() && expected.markers != observed.markers {
+        Some(Field::Markers)
+    } else if expected_reply != observed_reply {
+        Some(Field::Reply)
+    } else {
+        None
+    }
 }
