@@ -210,6 +210,20 @@ hold while the pair fails. A masked violation means the baseline and pair
 hold while a single removal fails and the other single completed. A
 completed temporal check may also report that no trigger was observed.
 
+Use `--activation-invariant NAME` to check whether a specific fault was
+exercised. Write a state invariant that asserts the fault has yet to
+occur. For example, `FaultAbsent = not acceptedStaleRequest` detects
+a reachable state in which a stale request was accepted. Its violation
+reports an exercised fault, while a complete check that holds reports
+an unexercised fault. Cutoffs and unavailable checks cannot establish
+absence. The JSON cell reports this separately as `fault_activation`
+and includes ordinary replay evidence when available.
+
+Repeat the flag to check additional activation invariants. Each probe
+uses the same total and per-cell work limits as the guarantees. The combined property count and matrix limits apply.
+An exercised fault does not change the command's exit status to a
+guarantee failure. Evidence and work cutoffs still affect exit status.
+
 ## Shared source bundles
 
 `bundle MANIFEST ENTRY` emits a standalone model from

@@ -258,3 +258,121 @@ fn compares_joint_removals_and_operating_conditions_through_the_cli() {
         "verified"
     );
 }
+
+#[test]
+fn distinguishes_exercised_faults_from_guarantee_failures_and_missing_triggers() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = directory.path().join("activation.model");
+    fs::write(
+        &model,
+        r"
+model FaultActivation {
+    const safeguard: Bool
+    const traffic: Bool
+    enum Progress { Ready, Faulted, Ignored }
+    var progress: Progress
+    init { progress == Ready }
+    action miss() when not safeguard and traffic and progress == Ready { progress := Faulted }
+    invariant FaultAbsent = progress != Faulted
+    invariant Safe = true
+    temporal NeverTriggered = always((progress == Ignored) implies eventually(progress == Faulted))
+    temporal InvalidActivation = always((progress == Ready) implies eventually(progress == Ready))
+    scenario Active { bind safeguard = true bind traffic = true }
+    scenario Quiet { bind safeguard = true bind traffic = false }
+}",
+    )
+    .unwrap();
+    let invoke = |activation: &str, budget: &str, cell_budget: &str| {
+        Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("sensitivity")
+            .arg(&model)
+            .args([
+                "--scenario",
+                "Quiet",
+                "--scenario",
+                "Active",
+                "--rules",
+                "safeguard",
+                "--property",
+                "Safe",
+                "--property",
+                "NeverTriggered",
+                "--activation-invariant",
+                activation,
+                "--work-limit",
+                budget,
+                "--cell-work-limit",
+                cell_budget,
+                "--trace-dir",
+                directory.path().to_str().unwrap(),
+                "--json",
+            ])
+            .output()
+            .unwrap()
+    };
+
+    let full = invoke("FaultAbsent", "5000000", "1000000");
+    assert_eq!(full.status.code(), Some(0), "{full:?}");
+    let full: Value = serde_json::from_slice(&full.stdout).unwrap();
+    let rows = full["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    for (i, row) in rows.iter().enumerate() {
+        let cells = row["cells"].as_array().unwrap();
+        assert_eq!(cells.len(), 3);
+        assert_eq!(cells[0]["property"], "FaultAbsent");
+        assert_eq!(
+            cells[0]["fault_activation"],
+            if i == 1 { "exercised" } else { "unexercised" }
+        );
+        assert_eq!(
+            cells[0]["status"],
+            if i == 1 { "violation" } else { "holds" }
+        );
+        assert_eq!(cells[1]["property"], "NeverTriggered");
+        assert_eq!(cells[1]["status"], "holds");
+        assert_eq!(cells[1]["trigger"], "absent");
+        assert_eq!(cells[2]["property"], "Safe");
+        assert_eq!(cells[2]["status"], "holds");
+        assert!(cells[2].get("fault_activation").is_none());
+    }
+    let exercised = &rows[1];
+    assert_eq!(exercised["identity"]["scenario"], "Active");
+    assert_eq!(rows[3]["identity"]["scenario"], "Quiet");
+    assert_eq!(
+        exercised["identity"]["removed"],
+        serde_json::json!(["safeguard"])
+    );
+    let witness = &exercised["cells"][0]["evidence"];
+    assert_eq!(witness["status"], "verified");
+    let replay = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("replay")
+        .arg(
+            directory
+                .path()
+                .join(witness["model_file"].as_str().unwrap()),
+        )
+        .arg(
+            directory
+                .path()
+                .join(witness["trace_file"].as_str().unwrap()),
+        )
+        .output()
+        .unwrap();
+    assert!(replay.status.success(), "{replay:?}");
+
+    let rejected = invoke("InvalidActivation", "5000000", "1000000");
+    assert_eq!(rejected.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("requires a state invariant"));
+
+    for (budget, cell_budget, status) in
+        [("0", "1000000", "unstarted"), ("5000000", "1", "unknown")]
+    {
+        let incomplete = invoke("FaultAbsent", budget, cell_budget);
+        assert_eq!(incomplete.status.code(), Some(3), "{incomplete:?}");
+        let incomplete: Value = serde_json::from_slice(&incomplete.stdout).unwrap();
+        assert_eq!(
+            incomplete["rows"][1]["cells"][0]["fault_activation"],
+            status
+        );
+    }
+}

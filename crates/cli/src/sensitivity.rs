@@ -1,9 +1,9 @@
 use std::{ffi::OsString, io::Write, path::PathBuf};
 
 use model_workbench::{
-    Diagnostic, DiagnosticKind, Outcome, QualityFinding, RuleInteraction, RuleSensitivityCell,
-    RuleSensitivityEvidence, RuleSensitivityOptions, RuleSettingIdentity, SelectionInfo, WorkUnits,
-    compare_rule_sensitivity, derive_rule_setting,
+    Diagnostic, DiagnosticKind, FaultActivation, Outcome, QualityFinding, RuleInteraction,
+    RuleSensitivityCell, RuleSensitivityEvidence, RuleSensitivityOptions, RuleSettingIdentity,
+    SelectionInfo, WorkUnits, compare_rule_sensitivity_with_activations, derive_rule_setting,
 };
 use serde::Serialize;
 
@@ -13,6 +13,7 @@ pub(crate) struct Request {
     model: PathBuf,
     scenarios: Vec<String>,
     properties: Vec<String>,
+    activations: Vec<String>,
     rules: String,
     limits: RuleSensitivityOptions,
     trace_dir: Option<PathBuf>,
@@ -25,12 +26,16 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let mut scenarios = Vec::new();
     let mut pairs = false;
     let mut properties = Vec::new();
+    let mut activations = Vec::new();
     let mut json = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--scenario") => scenarios.push(args::text(&mut args, "--scenario")?),
             Some("--pairs") if !pairs => pairs = true,
             Some("--property") => properties.push(args::text(&mut args, "--property")?),
+            Some("--activation-invariant") => {
+                activations.push(args::text(&mut args, "--activation-invariant")?);
+            }
             Some("--rules") if rules.is_none() => rules = Some(args::text(&mut args, "--rules")?),
             Some("--trace-dir") if trace_dir.is_none() => {
                 trace_dir = Some(args::required(&mut args, "--trace-dir")?.into());
@@ -58,6 +63,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         scenarios,
         rules: rules.ok_or_else(|| args::input("missing --rules"))?,
         properties,
+        activations,
         limits: RuleSensitivityOptions {
             total_work_limit: total.unwrap_or(defaults.total_work_limit),
             cell_work_limit: cell.unwrap_or(defaults.cell_work_limit),
@@ -99,6 +105,8 @@ struct Cell<'a> {
     evidence: Evidence,
     interaction: Option<RuleInteraction>,
     trigger: Trigger,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fault_activation: Option<FaultActivation>,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -193,8 +201,15 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     let properties: Vec<_> = request.properties.iter().map(String::as_str).collect();
     let rules: Vec<_> = request.rules.split(',').map(str::trim).collect();
     let scenarios: Vec<_> = request.scenarios.iter().map(String::as_str).collect();
-    let checked =
-        compare_rule_sensitivity(&document, &scenarios, &properties, &rules, request.limits)?;
+    let activations: Vec<_> = request.activations.iter().map(String::as_str).collect();
+    let checked = compare_rule_sensitivity_with_activations(
+        &document,
+        &scenarios,
+        &properties,
+        &activations,
+        &rules,
+        request.limits,
+    )?;
     let mut report = Report {
         schema: "model-workbench/rule-sensitivity/v1",
         work_limit: WorkUnits(request.limits.total_work_limit),
@@ -209,8 +224,9 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         for (cell_index, cell) in row.cells.iter().enumerate() {
             let (status, selection, diagnostic) = result(cell);
             match status {
-                Status::Holds => tally.passed += 1,
-                Status::Violation => tally.failed += 1,
+                Status::Holds if cell.activation.is_none() => tally.passed += 1,
+                Status::Violation if cell.activation.is_none() => tally.failed += 1,
+                Status::Holds | Status::Violation => {}
                 Status::Cutoff | Status::Unstarted => tally.cutoff += 1,
                 Status::NoAdmissibleConfiguration | Status::Error => tally.errors += 1,
             }
@@ -222,10 +238,12 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                         let model = model_file.get_or_insert_with(|| {
                             let removed: Vec<_> =
                                 row.identity.removed.iter().map(String::as_str).collect();
+                            let checked_properties: Vec<_> =
+                                row.identity.properties.iter().map(String::as_str).collect();
                             let derived = derive_rule_setting(
                                 &document,
                                 &row.identity.scenario,
-                                &properties,
+                                &checked_properties,
                                 &removed,
                             )?;
                             let name = format!("{row_index:03}.model");
@@ -277,6 +295,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 evidence,
                 interaction: cell.interaction,
                 trigger: trigger(cell),
+                fault_activation: cell.activation,
             });
         }
         report.rows.push(Row {
@@ -310,7 +329,15 @@ fn text(out: &mut impl Write, report: &Report<'_>) -> Result<(), Diagnostic> {
         };
         write!(out, "{}\t{label}", row.identity.scenario).map_err(output_error)?;
         for cell in &row.cells {
-            write!(out, "\t{}", cell.status.label()).map_err(output_error)?;
+            let label = match cell.fault_activation {
+                Some(FaultActivation::Exercised) => "Fault exercised",
+                Some(FaultActivation::Unexercised) => "Fault unexercised",
+                _ => cell.status.label(),
+            };
+            write!(out, "\t{label}").map_err(output_error)?;
+            if cell.fault_activation == Some(FaultActivation::Unknown) {
+                write!(out, " (fault activation unknown)").map_err(output_error)?;
+            }
             if matches!(cell.evidence, Evidence::Incomplete { .. }) {
                 write!(out, " (evidence incomplete)").map_err(output_error)?;
             }

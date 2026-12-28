@@ -1,7 +1,10 @@
 use crate::{
-    CheckOptions, CheckReport, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
-    ObservedCheck, Outcome, check_with_trigger_coverage, encode_trace, replay,
+    CheckOptions, CheckReport, Coverage, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
+    ObservedCheck, Outcome, StorageMode, check_with_trigger_coverage, encode_trace, replay,
 };
+
+use crate::elaborate::{SelectedQuery, elaborate_with_storage};
+use model_workbench_core::Query;
 
 use super::{
     MAX_PROPERTIES, MAX_REMOVALS, RuleSettingIdentity, derive_rule_setting, invalid, unique_sorted,
@@ -44,6 +47,8 @@ pub struct RuleSensitivityCell {
     pub check: Option<ObservedCheck>,
     pub evidence: RuleSensitivityEvidence,
     pub interaction: Option<RuleInteraction>,
+    /// Present for a selected negative invariant that probes fault activation.
+    pub activation: Option<FaultActivation>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -51,6 +56,15 @@ pub struct RuleSensitivityCell {
 pub enum RuleInteraction {
     JointViolation,
     MaskedViolation,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FaultActivation {
+    Exercised,
+    Unexercised,
+    Unknown,
+    Unstarted,
 }
 
 #[derive(Debug)]
@@ -88,14 +102,33 @@ pub fn compare_rule_sensitivity(
     rules: &[&str],
     options: RuleSensitivityOptions,
 ) -> Result<RuleSensitivityReport, Diagnostic> {
+    compare_rule_sensitivity_with_activations(document, scenarios, properties, &[], rules, options)
+}
+
+/// Probe fault activation with explicitly authored state invariants. A probe
+/// must assert that the fault has not occurred. Its violation witnesses
+/// exercise of the fault and is distinct from a failed design guarantee.
+pub fn compare_rule_sensitivity_with_activations(
+    document: &Document,
+    scenarios: &[&str],
+    properties: &[&str],
+    activations: &[&str],
+    rules: &[&str],
+    options: RuleSensitivityOptions,
+) -> Result<RuleSensitivityReport, Diagnostic> {
     const MAX_ENVIRONMENTS: usize = 8;
     const MAX_CELLS: usize = 512;
     if scenarios.is_empty() || scenarios.len() > MAX_ENVIRONMENTS {
         return Err(invalid(format!("select 1 to {MAX_ENVIRONMENTS} scenarios")));
     }
-    if properties.is_empty() || properties.len() > MAX_PROPERTIES {
-        return Err(invalid(format!("select 1 to {MAX_PROPERTIES} properties")));
+    if properties.is_empty() || properties.len().saturating_add(activations.len()) > MAX_PROPERTIES
+    {
+        return Err(invalid(format!(
+            "select at least one guarantee and at most {MAX_PROPERTIES} guarantees and activation invariants in total"
+        )));
     }
+    let properties = [properties, activations].concat();
+    let properties = unique_sorted(&properties, "property")?;
     if rules.is_empty() || rules.len() > MAX_REMOVALS {
         return Err(invalid(format!("select 1 to {MAX_REMOVALS} rules")));
     }
@@ -126,14 +159,33 @@ pub fn compare_rule_sensitivity(
     }
     // Validate all requested names and fairness dependencies before doing any search.
     for &scenario in &scenarios {
-        derive_rule_setting(document, scenario, properties, &rules)?;
+        let validation = derive_rule_setting(document, scenario, &properties, &rules)?;
+        for &property in activations {
+            let selected = elaborate_with_storage(
+                validation.document.tree.root(),
+                &validation.identity.derived_scenario,
+                property,
+                StorageMode::Auto,
+            )?;
+            if !matches!(
+                selected.plan,
+                SelectedQuery::Behavior {
+                    query: Query::Invariant(_),
+                    ..
+                }
+            ) {
+                return Err(invalid(format!(
+                    "activation probe {property} requires a state invariant"
+                )));
+            }
+        }
     }
     let mut charged_work = 0;
     let mut rows = Vec::with_capacity(rows_per_scenario * scenarios.len());
     for scenario in scenarios {
         let start = rows.len();
         for removed in &removals {
-            let setting = derive_rule_setting(document, scenario, properties, removed)?;
+            let setting = derive_rule_setting(document, scenario, &properties, removed)?;
             let mut cells = Vec::with_capacity(properties.len());
             for property in &setting.identity.properties {
                 let allowance = options
@@ -144,6 +196,9 @@ pub fn compare_rule_sensitivity(
                     check: None,
                     evidence: RuleSensitivityEvidence::NotApplicable,
                     interaction: None,
+                    activation: activations
+                        .contains(&property.as_str())
+                        .then_some(FaultActivation::Unstarted),
                 };
                 if allowance != 0 {
                     let observed = check_with_trigger_coverage(
@@ -165,6 +220,21 @@ pub fn compare_rule_sensitivity(
                         cell.evidence = evidence;
                         charged_work += charge;
                     }
+                    if cell.activation.is_some() {
+                        cell.activation = Some(match &observed.result {
+                            Ok(report) if report.outcome == Outcome::Violation => {
+                                FaultActivation::Exercised
+                            }
+                            Ok(report)
+                                if report.outcome == Outcome::Holds
+                                    && report.coverage == Coverage::Labeled
+                                    && report.stats.states != 0 =>
+                            {
+                                FaultActivation::Unexercised
+                            }
+                            _ => FaultActivation::Unknown,
+                        });
+                    }
                     cell.check = Some(observed);
                 }
                 cells.push(cell);
@@ -183,7 +253,9 @@ fn classify_pairs(rows: &mut [RuleSensitivityRow], singles_len: usize, pairs: &[
     let (singles, combined) = rows.split_at_mut(singles_len);
     for (row, &(a, b)) in combined.iter_mut().zip(pairs) {
         for (index, cell) in row.cells.iter_mut().enumerate() {
-            if outcome(&singles[0].cells[index]) != Some(Outcome::Holds) {
+            if cell.activation.is_some()
+                || outcome(&singles[0].cells[index]) != Some(Outcome::Holds)
+            {
                 continue;
             }
             let a = outcome(&singles[a].cells[index]);
