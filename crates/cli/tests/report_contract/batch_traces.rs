@@ -163,6 +163,104 @@ fn run_batch_v2(path: &std::path::Path, flags: &[&str], exit: i32) -> Value {
 }
 
 #[test]
+fn v2_auto_batch_preserves_diagnostics_and_inconsistent_facts_before_later_results() {
+    // The free set crosses the automatic selector's cutoff for small
+    // searches. The flag fact makes the partial branch deterministic.
+    let source = r#"
+model MixedStructural {
+    sig Worker
+    const choices: Set<Worker>
+    const flag: Bool
+    const empty: Seq<Bool, 1>
+    fact Legal = flag
+    predicate Explodes = head(empty)
+    predicate ShortCircuit = if flag then true else head(empty)
+    invariant NeverFlag = not flag
+    predicate Present = flag
+    scenario Free {
+        scope Worker = {A, B, C, D, E, F, G, H, I, J, K, L, M}
+        bind empty = []
+    }
+    scenario Contradictory extends Free {
+        bind flag = false
+    }
+    find instance Explodes in Free
+    check NeverFlag in Free
+    find instance Present in Contradictory
+    find instance ShortCircuit in Free expect found
+    find instance Present in Free expect found
+}
+"#;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("mixed-structural.model");
+    fs::write(&path, source).unwrap();
+    let options = ["--solver", "auto", "--work-limit", "10000000"];
+    let checked = run_batch_v2(&path, &options, 2);
+    let rows = checked["rows"].as_array().unwrap();
+    assert_eq!(checked["request"]["work_limit_scope"], "per_query");
+    assert_eq!(checked["totals"]["queries"], "5");
+    assert_eq!(checked["totals"]["diagnostics"], "1");
+    assert_eq!(checked["totals"]["failed"], "1");
+    assert_eq!(checked["totals"]["no_admissible_configuration"], "1");
+    assert_eq!(checked["totals"]["passed"], "2");
+
+    for (row, (scenario, property, status, field)) in rows.iter().zip([
+        ("Free", "Explodes", 2, "diagnostic"),
+        ("Free", "NeverFlag", 1, "result"),
+        ("Contradictory", "Present", 2, "result"),
+        ("Free", "ShortCircuit", 0, "result"),
+        ("Free", "Present", 0, "result"),
+    ]) {
+        assert_eq!(row["query"]["scenario"], scenario);
+        assert_eq!(row["query"]["property"], property);
+        let single = cli()
+            .arg("check")
+            .arg(&path)
+            .args(["--scenario", scenario, "--property", property, "--json-v2"])
+            .args(options)
+            .output()
+            .unwrap();
+        assert_eq!(single.status.code(), Some(status), "{single:?}");
+        let single: Value = serde_json::from_slice(&single.stdout).unwrap();
+        assert_eq!(row["status"], single["status"]);
+        assert_eq!(row[field], single[field]);
+    }
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[0]["diagnostic"]["kind"], "evaluation");
+    assert!(
+        rows[0]["diagnostic"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("EmptyHead")
+    );
+    assert!(rows[0].get("result").is_none());
+    assert_eq!(rows[1]["result"]["verdict"], "violation");
+    assert_eq!(rows[2]["result"]["verdict"], "no_admissible_configuration");
+    assert!(rows[2]["result"]["instance"].is_null());
+    assert_eq!(rows[3]["result"]["solver"]["selected"], "exhaustive");
+    assert_eq!(rows[3]["result"]["verdict"], "instance_found");
+    assert_eq!(rows[4]["result"]["verdict"], "instance_found");
+    if cfg!(feature = "owned-structural-solver") {
+        assert_eq!(
+            rows[2]["result"]["evidence"]["basis"]["kind"],
+            "checked_contradiction"
+        );
+        assert_eq!(rows[2]["result"]["evidence"]["basis"]["phase"], "facts");
+        assert_eq!(
+            rows[3]["result"]["solver"]["reason"],
+            "unsupported_expression"
+        );
+        assert_eq!(rows[4]["result"]["solver"]["selected"], "owned");
+    } else {
+        assert_eq!(
+            rows[2]["result"]["evidence"]["kind"],
+            "exhaustive_no_instance"
+        );
+        assert_eq!(rows[3]["result"]["solver"]["reason"], "solver_unavailable");
+    }
+}
+
+#[test]
 fn v2_batch_preserves_source_order_and_per_query_engines_and_limits() {
     use std::fmt::Write as _;
 
