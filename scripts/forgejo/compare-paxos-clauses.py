@@ -31,6 +31,7 @@ class Formula:
     variables: int
     clauses: tuple[tuple[int, ...], ...]
     expected: str
+    input_schema: str = "model-workbench/paxos-dimacs/v1"
 
 
 def require(condition: object, message: str) -> None:
@@ -47,26 +48,35 @@ def read_inputs(root: Path, revision: str, expected_sha: str) -> list[Formula]:
     raw = path.read_bytes()
     require(hashlib.sha256(raw).hexdigest() == expected_sha, "wrong clause manifest digest")
     manifest = json.loads(raw)
+    schema = manifest["schema"]
+    if schema == PROFILE["PAXOS_SCHEMA"]:
+        source = STUDY["SOURCE"]
+        controls = tuple(
+            PROFILE["ClauseControl"](scenario, prop, "sat", "sat" if witnesses else "unsat")
+            for (scenario, prop), witnesses in zip(STUDY["QUERIES"], STUDY["oracle"](), strict=True)
+        )
+    elif schema == PROFILE["CAPACITY_SCHEMA"]:
+        source = PROFILE["CAPACITY_SOURCE"]
+        controls = PROFILE["capacity_controls"]()
+    else:
+        raise ValueError("unsupported public clause inventory")
     require(
-        manifest["schema"] == "model-workbench/paxos-dimacs/v1"
-        and manifest["engine_revision"] == revision
-        and manifest["source_sha256"] == PROFILE["digest"](STUDY["SOURCE"]),
+        manifest["engine_revision"] == revision
+        and manifest["source_sha256"] == PROFILE["digest"](source),
         "wrong clause producer or source",
     )
     rows = manifest["inputs"]
-    queries = STUDY["QUERIES"]
-    require(len(rows) == 2 * len(queries), "wrong formula inventory")
+    require(len(rows) == 2 * len(controls), "wrong formula inventory")
     names = {
-        f"{index}-{phase}.cnf" for index in range(len(queries)) for phase in ("facts", "target")
+        f"{index}-{phase}.cnf" for index in range(len(controls)) for phase in ("facts", "target")
     }
     require(
         {entry.name for entry in root.iterdir()} == names | {"manifest.json"},
         "wrong archive members",
     )
     formulas = []
-    for index, ((scenario, prop), witnesses) in enumerate(
-        zip(queries, STUDY["oracle"](), strict=True)
-    ):
+    for index, control in enumerate(controls):
+        scenario, prop = control.scenario, control.property
         for offset, phase in enumerate(("facts", "target")):
             name = f"{index}-{phase}.cnf"
             row = rows[2 * index + offset]
@@ -81,7 +91,7 @@ def read_inputs(root: Path, revision: str, expected_sha: str) -> list[Formula]:
             digest = hashlib.sha256(data).hexdigest()
             variables, clauses = PROFILE["dimacs_body"](data)
             parsed = tuple(tuple(map(int, clause.split()[:-1])) for clause in clauses)
-            expected = "sat" if phase == "facts" or witnesses else "unsat"
+            expected = control.facts if phase == "facts" else control.target
             require(
                 row
                 == {
@@ -106,7 +116,7 @@ def read_inputs(root: Path, revision: str, expected_sha: str) -> list[Formula]:
                     "target does not append an exact unit to the facts formula",
                 )
             formulas.append(
-                Formula(path, digest, scenario, prop, phase, variables, parsed, expected)
+                Formula(path, digest, scenario, prop, phase, variables, parsed, expected, schema)
             )
     return formulas
 
@@ -366,7 +376,11 @@ def compare(args: argparse.Namespace) -> None:
         "solver or proof-checker executable changed during the benchmark",
     )
     report = {
-        "schema": "model-workbench/paxos-same-clause-comparison/v1",
+        "schema": (
+            "model-workbench/worker-capacity-same-clause-comparison/v1"
+            if formulas[0].input_schema == PROFILE["CAPACITY_SCHEMA"]
+            else "model-workbench/paxos-same-clause-comparison/v1"
+        ),
         "engine_revision": args.revision,
         "clause_manifest_sha256": args.manifest_sha256,
         "platform": platform.platform(),

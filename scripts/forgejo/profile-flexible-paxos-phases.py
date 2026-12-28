@@ -7,6 +7,8 @@ import hashlib
 import json
 import statistics
 import subprocess
+from dataclasses import dataclass
+from itertools import permutations
 from pathlib import Path
 from runpy import run_path
 from typing import TYPE_CHECKING, cast
@@ -28,6 +30,50 @@ PHASES = {
 }
 FACTS = {"facts_prepare", "facts_solve"}
 LIMIT = STUDY["OWNED_LIMIT"]
+
+
+CAPACITY_SOURCE = (
+    Path(__file__).resolve().parents[2] / "examples/worker-capacity/worker_capacity.model"
+)
+PAXOS_SCHEMA = "model-workbench/paxos-dimacs/v1"
+CAPACITY_SCHEMA = "model-workbench/worker-capacity-dimacs/v1"
+
+
+@dataclass(frozen=True)
+class ClauseControl:
+    scenario: str
+    property: str
+    facts: str
+    target: str
+
+
+def capacity_controls() -> tuple[ClauseControl, ...]:
+    """Derive query polarity from an independent one-slot assignment oracle."""
+    controls = []
+    for scenario, local, eligible, witness in (
+        ("BorrowAllowed", 6, 8, "Feasible"),
+        ("LocalOnly", 6, 6, "Feasible"),
+        ("EnoughCapacity", 7, 8, "LocalPlan"),
+        ("AddCapacity", 7, 7, "Feasible"),
+    ):
+        legal = entirely_local = 0
+        for allocation in permutations(range(eligible), 7):
+            legal += 1
+            entirely_local += max(allocation) < local
+        facts = "sat" if legal else "unsat"
+        witness_count = entirely_local if witness == "LocalPlan" else legal
+        controls.extend(
+            (
+                ClauseControl(scenario, witness, facts, "sat" if witness_count else "unsat"),
+                ClauseControl(
+                    scenario,
+                    "NoBorrowedWorker",
+                    facts,
+                    "sat" if legal > entirely_local else "unsat",
+                ),
+            )
+        )
+    return tuple(controls)
 
 
 def require(condition: object, message: str) -> None:
@@ -121,10 +167,28 @@ def retain_clauses(
     identities: dict[str, str],
     references: dict[int, PaxosSample],
 ) -> None:
+    controls = tuple(
+        ClauseControl(
+            scenario, prop, "sat", "sat" if references[index]["exit_code"] == 0 else "unsat"
+        )
+        for index, (scenario, prop) in enumerate(STUDY["QUERIES"])
+    )
+    export_clauses(probe, directory, revision, identities, STUDY["SOURCE"], PAXOS_SCHEMA, controls)
+
+
+def export_clauses(
+    probe: Path,
+    directory: Path,
+    revision: str,
+    identities: dict[str, str],
+    source: Path,
+    schema: str,
+    controls: tuple[ClauseControl, ...],
+) -> None:
     directory.mkdir()
     records = []
-    source = STUDY["SOURCE"]
-    for index, (scenario, prop) in enumerate(STUDY["QUERIES"]):
+    for index, control in enumerate(controls):
+        scenario, prop = control.scenario, control.property
         pair = {
             phase: subprocess.check_output([probe, source, scenario, prop, phase], timeout=60)
             for phase in ("facts", "target")
@@ -151,9 +215,7 @@ def retain_clauses(
                     "variables": variables,
                     "clauses": len(facts if phase == "facts" else target),
                     "sha256": digest(path),
-                    "expected": "sat"
-                    if phase == "facts" or references[index]["exit_code"] == 0
-                    else "unsat",
+                    "expected": control.facts if phase == "facts" else control.target,
                 }
             )
     require(
@@ -162,7 +224,7 @@ def retain_clauses(
         "source or executable changed during DIMACS export",
     )
     manifest = {
-        "schema": "model-workbench/paxos-dimacs/v1",
+        "schema": schema,
         "engine_revision": revision,
         **identities,
         "inputs": records,
@@ -258,12 +320,25 @@ if __name__ == "__main__":
     parser.add_argument("probe", type=Path)
     parser.add_argument("revision")
     parser.add_argument("--trials", type=int, default=30, choices=range(1, 31))
-    parser.add_argument("--clauses", type=Path)
+    exports = parser.add_mutually_exclusive_group()
+    exports.add_argument("--clauses", type=Path)
+    exports.add_argument("--worker-capacity-clauses", type=Path)
     args = parser.parse_args()
-    study(
-        args.cli.resolve(strict=True),
-        args.probe.resolve(strict=True),
-        args.revision,
-        args.trials,
-        args.clauses,
-    )
+    cli, probe = args.cli.resolve(strict=True), args.probe.resolve(strict=True)
+    if args.worker_capacity_clauses is None:
+        study(cli, probe, args.revision, args.trials, args.clauses)
+    else:
+        identities = {
+            "source_sha256": digest(CAPACITY_SOURCE),
+            "cli_sha256": digest(cli),
+            "probe_sha256": digest(probe),
+        }
+        export_clauses(
+            probe,
+            args.worker_capacity_clauses,
+            args.revision,
+            identities,
+            CAPACITY_SOURCE,
+            CAPACITY_SCHEMA,
+            capacity_controls(),
+        )

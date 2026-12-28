@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-#MISE description="Build the pinned native solvers and compare exact public Flexible Paxos clauses"
+#MISE description="Build the pinned native solvers and compare exact public clauses"
 set -euo pipefail
-if [[ $# -ne 3 ]]; then
-  echo 'Usage: mise run bench:flexible-paxos-native-comparison -- REVISION CLAUSES OUTPUT' >&2
+if [[ $# -lt 3 || $# -gt 4 ]]; then
+  echo 'Usage: mise run bench:flexible-paxos-native-comparison -- REVISION CLAUSES OUTPUT [WORK]' >&2
   exit 2
 fi
 revision=$1
+work=${4:-5000000}
 clauses=$(cd -- "$2" && pwd -P)
 case $3 in
   /*) output=$3 ;;
@@ -99,7 +100,7 @@ manifest_sha=$(sha256 "$clauses/manifest.json")
 mise run bench:flexible-paxos-solvers -- "$clauses" "$revision" \
   "$manifest_sha" "$owned" "$(sha256 "$owned")" "$cadical" \
   "$drat_trim" "$output/measurement" --cadical-sha256 "$(sha256 "$cadical")" \
-  --drat-trim-sha256 "$(sha256 "$drat_trim")"
+  --drat-trim-sha256 "$(sha256 "$drat_trim")" --work "$work"
 
 if [[ ! -s "$output/measurement/comparison.json" ]]; then
   echo 'The comparator finished without a comparison receipt.' >&2

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import runpy
 import subprocess
 import unittest
@@ -62,6 +63,63 @@ class ClauseExportTests(unittest.TestCase):
                 self.assertEqual(
                     row["expected"], "unsat" if phase == "target" and index >= 3 else "sat"
                 )
+
+    def test_capacity_receipts_distinguish_inconsistent_facts_and_unreachable_targets(self) -> None:
+        comparator = runpy.run_path(
+            str(Path(__file__).resolve().parent / "forgejo/compare-paxos-clauses.py")
+        )
+        source = PROFILE["CAPACITY_SOURCE"]
+        identities = self.identities | {"source_sha256": PROFILE["digest"](source)}
+        controls = PROFILE["capacity_controls"]()
+        declarations = re.findall(
+            r"^  (?:find instance|check) (\w+) in (\w+)",
+            source.read_text(encoding="utf-8"),
+            re.MULTILINE,
+        )
+        self.assertEqual(len(declarations), 8)
+        self.assertEqual([(case.property, case.scenario) for case in controls], declarations)
+        expected = {
+            "BorrowAllowed": (("sat", "sat"), ("sat", "sat")),
+            "LocalOnly": (("unsat", "unsat"), ("unsat", "unsat")),
+            "EnoughCapacity": (("sat", "sat"), ("sat", "sat")),
+            "AddCapacity": (("sat", "sat"), ("sat", "unsat")),
+        }
+        observed = {}
+        for index in range(0, len(controls), 2):
+            facts, invariant = controls[index : index + 2]
+            self.assertEqual(invariant.property, "NoBorrowedWorker")
+            self.assertEqual(invariant.scenario, facts.scenario)
+            observed[facts.scenario] = (
+                (facts.facts, facts.target),
+                (invariant.facts, invariant.target),
+            )
+        self.assertEqual(observed, expected)
+
+        out = self.root / "capacity"
+        with patch.object(
+            subprocess,
+            "check_output",
+            side_effect=([FACTS, b"p cnf 1 2\n1 0\n1 0\n"] * len(controls)),
+        ) as emitted:
+            PROFILE["export_clauses"](
+                self.probe,
+                out,
+                self.revision,
+                identities,
+                source,
+                PROFILE["CAPACITY_SCHEMA"],
+                controls,
+            )
+        self.assertTrue(all(call.args[0][1] == source for call in emitted.call_args_list))
+        path = out / "manifest.json"
+        formulas = comparator["read_inputs"](out, self.revision, PROFILE["digest"](path))
+        self.assertEqual(len(formulas), 16)
+        self.assertEqual([entry.expected for entry in formulas].count("unsat"), 5)
+        receipt = json.loads(path.read_bytes())
+        receipt["inputs"][2]["expected"] = "unsat"
+        path.write_text(json.dumps(receipt), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "expected scope"):
+            comparator["read_inputs"](out, self.revision, PROFILE["digest"](path))
 
     def test_rejects_cutoff_target_or_modified_facts_without_a_manifest(self) -> None:
         for ordinal, target in enumerate(

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#MISE description="Compare native solvers on exact seven-job Worker Capacity clauses"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+revision=${1:?expected the exact Workbench revision}
+output=${2:?expected a new evidence directory}
+if [[ $(git rev-parse HEAD) != "$revision" ]]; then
+  echo 'The requested revision must match the checkout HEAD.' >&2
+  exit 2
+fi
+mkdir -p -- "$(dirname -- "$output")"
+mkdir -- "$output"
+unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+export MODEL_WORKBENCH_REVISION="$revision"
+python -B -m unittest discover -s scripts -p "*paxos*test.py"
+cargo test --locked --offline -p model-workbench --features owned-structural-solver --test worker_capacity
+cargo build --release --locked --offline -p model-workbench-cli
+cargo build --release --locked --offline -p model-workbench --example structural_clause_probe
+bin_root=${CARGO_TARGET_DIR:-target}/release
+python -I -B scripts/forgejo/profile-flexible-paxos-phases.py \
+  "$bin_root/model-workbench" "$bin_root/examples/structural_clause_probe" "$revision" \
+  --worker-capacity-clauses "$output/dimacs"
+mise run bench:flexible-paxos-native-comparison -- "$revision" "$output/dimacs" "$output/native" 50000000
