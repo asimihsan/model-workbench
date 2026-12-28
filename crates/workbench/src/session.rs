@@ -2,12 +2,14 @@
 mod frontier;
 mod history;
 mod recording;
+mod safety;
 mod sequence;
 mod values;
 
 pub use frontier::{CompatiblePath, FrontierCall, FrontierStatus, ObservationFrontier};
 pub use history::{HistoryObservation, HistoryStatus, HistoryUpdate};
 pub use recording::*;
+pub use safety::{AcknowledgementGeneration, AtMostOnce, FencingOrder, RequestSlot, ResponseOrder};
 pub use sequence::{
     SessionCall, SessionCheckpoint, SessionPrefix, SessionRun, SessionRunFailure,
     SessionStartFailure,

@@ -2,6 +2,8 @@
 
 #[path = "model_sessions/history.rs"]
 mod history;
+#[path = "model_sessions/safety.rs"]
+mod safety;
 
 use model_workbench::{
     Binding, DiagnosticKind, SessionCall, SessionError, SessionModel, SessionPrefix, Value, check,

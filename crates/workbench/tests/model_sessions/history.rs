@@ -1,8 +1,8 @@
 use std::{cell::Cell, collections::BTreeSet};
 
 use model_workbench::{
-    Binding, HistoryStatus, HistoryUpdate, SessionCall, SessionModel, SessionPrefix, State, Step,
-    Value, prepare, state_field,
+    AtMostOnce, Binding, HistoryStatus, HistoryUpdate, RequestSlot, SessionCall, SessionModel,
+    SessionPrefix, State, Step, Value, prepare, state_field,
 };
 
 use super::LIMIT;
@@ -273,19 +273,29 @@ fn inbox_observer_keeps_committed_request_history_across_restart() {
                 &run.prefix,
                 LIMIT,
                 calls.len(),
-                |_| false,
-                |committed, _, step| {
+                |_| AtMostOnce::default(),
+                |history, _, step| {
                     let effect = step.action == "commit"
                         && step.arguments.iter().any(|arg| arg.value == request);
-                    HistoryUpdate {
-                        history: committed || effect,
-                        alarm: committed && effect,
+                    if effect {
+                        history.applied(RequestSlot::new(0).unwrap())
+                    } else {
+                        HistoryUpdate {
+                            history,
+                            alarm: false,
+                        }
                     }
                 },
             )
             .unwrap();
         assert_eq!(observed.status, HistoryStatus::Complete);
-        assert_eq!(observed.history.as_deref(), Some(&true));
+        assert!(
+            observed
+                .history
+                .unwrap()
+                .applied(RequestSlot::new(0).unwrap())
+                .alarm
+        );
         assert_eq!(observed.first_alarm, expected_alarm);
     }
 }
