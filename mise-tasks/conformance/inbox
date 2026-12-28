@@ -15,7 +15,7 @@ for artifact in inbox-sqlite-recordings.json inbox-generated-recordings.json \
   inbox-exhaustive-recordings.json inbox-minimized-recording.json inbox-recording-exports \
   inbox-sqlite-minimization.json \
   inbox-process-conformance.json inbox-proptest-regression.json inbox-proptest-replay.json \
-  inbox-guidance-comparison.json; do
+  inbox-guidance-comparison.json inbox-live-retry-guidance.json; do
   if [[ -e "$output/$artifact" || -L "$output/$artifact" ]]; then
     capture_root=$(mktemp -d "$output/inbox-recording-rerun.XXXXXXXX")
     break
@@ -73,3 +73,5 @@ cargo run --locked --offline --quiet -p model-workbench --features model-session
   > "$capture_root/inbox-proptest-replay.json"
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
   --example inbox_sessions -- --guidance-controls > "$capture_root/inbox-guidance-comparison.json"
+cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
+  --example inbox_sessions -- --live-retry-controls > "$capture_root/inbox-live-retry-guidance.json"

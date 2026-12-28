@@ -216,6 +216,23 @@ cargo test --locked -p model-workbench --features model-session-study \
   --example inbox_sessions the_seeded_duplicate_has_no_shorter_reproducing_subsequence
 ```
 
+### Target a same-process retry
+
+Run the seeded and directed campaigns with the same three-command
+allowance.
+
+```sh
+cargo run --locked -p model-workbench --features model-session-study \
+  --example inbox_sessions -- --live-retry-controls
+```
+
+The directed campaign submits, delivers, and retries each request
+identity while the receiver stays online. Its defective receiver replies
+that it deduplicated the retry while recording a second effect. The
+atomic and volatile-marker controls each retain one effect from the
+same calls. The report includes the observed reply, application count,
+and independently checked mismatch for each failing identity.
+
 (inbox-observation-controls)=
 ### Check what your observations can detect
 

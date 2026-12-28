@@ -20,6 +20,7 @@ pub(crate) use exhaustive::run_exhaustive_controls;
 mod generated;
 pub(crate) use generated::{
     replay_choice_regression, run_generated_controls, run_guidance_controls,
+    run_live_retry_controls,
 };
 
 #[path = "frontier/minimize.rs"]

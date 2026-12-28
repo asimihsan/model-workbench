@@ -133,6 +133,7 @@ jobs:
             ${{ steps.inbox.outputs.directory }}/inbox-proptest-regression.json
             ${{ steps.inbox.outputs.directory }}/inbox-proptest-replay.json
             ${{ steps.inbox.outputs.directory }}/inbox-guidance-comparison.json
+            ${{ steps.inbox.outputs.directory }}/inbox-live-retry-guidance.json
             ${{ steps.inbox.outputs.directory }}/inbox-process-conformance.json
             ${{ steps.inbox.outputs.directory }}/inbox-recording-exports/
           if-no-files-found: error

@@ -15,7 +15,7 @@ use crate::receiver::{Receiver, Variant};
 mod guided;
 #[path = "generated/replay.rs"]
 mod replay;
-pub(crate) use guided::run_guidance_controls;
+pub(crate) use guided::{run_guidance_controls, run_live_retry_controls};
 pub(crate) use replay::replay_choice_regression;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -173,7 +173,7 @@ fn verify_walk(instance: &SessionInstance<'_>, case: &Walk) -> Result<(), Box<dy
             Ok(())
         }
         (
-            Variant::Volatile | Variant::SecondVolatile,
+            Variant::Volatile | Variant::SecondVolatile | Variant::DuplicateEffect,
             Stop::Mismatch,
             Assessment::Mismatch { step, .. },
         ) if step == case.commands.len() && step == case.recording.steps.len() => Ok(()),

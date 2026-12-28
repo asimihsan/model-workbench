@@ -5,7 +5,7 @@ use std::error::Error;
 use matcher::{
     Assessment, Field, Policy, Projection, Recording, execute, recheck, replay_choice_regression,
     run_exhaustive_controls, run_generated_controls, run_guidance_controls,
-    run_minimization_control, verify_with_frontier,
+    run_live_retry_controls, run_minimization_control, verify_with_frontier,
 };
 use model_workbench::{DEFAULT_WORK_LIMIT, FrontierStatus, SessionModel, prepare};
 use model_workbench_conformance::{choices, deletions};
@@ -219,11 +219,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string_pretty(&run_guidance_controls()?)?);
             Ok(())
         }
+        (Some("--live-retry-controls"), None) => {
+            println!("{}", serde_json::to_string_pretty(&run_live_retry_controls()?)?);
+            Ok(())
+        }
         (Some("--replay-choice-regression"), Some(path)) if args.next().is_none() => {
             let report = replay_choice_regression(std::path::Path::new(&path))?;
             println!("{}", serde_json::to_string_pretty(&report)?);
             Ok(())
         }
-        _ => Err("usage: inbox_sessions [--observation-controls | --generated-controls | --exhaustive-controls | --minimization-control | --guidance-controls | --replay-choice-regression FILE]".into()),
+        _ => Err("usage: inbox_sessions [--observation-controls | --generated-controls | --exhaustive-controls | --minimization-control | --guidance-controls | --live-retry-controls | --replay-choice-regression FILE]".into()),
     }
 }

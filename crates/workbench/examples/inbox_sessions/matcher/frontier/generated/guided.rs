@@ -8,6 +8,10 @@ use super::super::super::{Policy, Recording};
 use super::{ALPHABET, Checkpoint, Command, Stop, Walk, verify_walk, walk};
 use crate::receiver::{Phase, Reply, Request, Variant};
 
+#[path = "guided/live.rs"]
+mod live;
+pub(crate) use live::run_live_retry_controls;
+
 const SEEDS: u64 = 32;
 const COMMAND_LIMIT: usize = 16;
 
@@ -16,6 +20,12 @@ const COMMAND_LIMIT: usize = 16;
 enum Selection {
     Seeded,
     RecoveryWindow,
+}
+
+#[derive(Clone, Copy)]
+enum Target {
+    Recovery(Option<Request>),
+    LiveDuplicate(Request),
 }
 
 #[derive(Default)]
@@ -61,14 +71,26 @@ impl Coverage {
         }
     }
 
-    fn score(&self, phase: Phase, command: Command, target: Option<Request>) -> (u8, bool) {
+    fn score(&self, phase: Phase, command: Command, target: Target) -> (u8, bool) {
+        let requested = match target {
+            Target::Recovery(request) => request,
+            Target::LiveDuplicate(request) => Some(request),
+        };
         if let (Some(target), Command::Submit(request) | Command::Deliver(request)) =
-            (target, command)
+            (requested, command)
             && target != request
         {
             return (0, false);
         }
-        let committed = match target {
+        if matches!(target, Target::LiveDuplicate(_)) {
+            let progress = match (phase, command) {
+                (Phase::Running, Command::Submit(_)) => 1,
+                (Phase::Running, Command::Deliver(_)) => 2,
+                _ => 0,
+            };
+            return (progress, !self.commands[slot(command)]);
+        }
+        let committed = match requested {
             Some(request) => self.applied_before_crash[request.index()],
             None => self.applied_before_crash.contains(&true),
         };
@@ -88,12 +110,7 @@ impl Coverage {
     }
 }
 
-fn guided_index(
-    history: &[Checkpoint],
-    menu: &[Command],
-    random: u64,
-    target: Option<Request>,
-) -> usize {
+fn guided_index(history: &[Checkpoint], menu: &[Command], random: u64, target: Target) -> usize {
     let mut coverage = Coverage::default();
     for step in history {
         coverage.observe(step);
@@ -172,7 +189,9 @@ fn compare(
                 let random = crate::choices::word(&mut rng);
                 match selection {
                     Selection::Seeded => (random % menu.len() as u64) as usize,
-                    Selection::RecoveryWindow => guided_index(history, menu, random, None),
+                    Selection::RecoveryWindow => {
+                        guided_index(history, menu, random, Target::Recovery(None))
+                    }
                 }
             },
         )?;
@@ -317,7 +336,7 @@ mod tests {
                                 history,
                                 menu,
                                 crate::choices::word(&mut rng),
-                                Some(request),
+                                Target::Recovery(Some(request)),
                             )
                         },
                     )

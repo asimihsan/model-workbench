@@ -13,7 +13,7 @@ use super::receiver::{Command, Observation, Phase, Receiver, Reply, Request, Var
 mod frontier;
 pub(crate) use frontier::{
     replay_choice_regression, run_exhaustive_controls, run_generated_controls,
-    run_guidance_controls, run_minimization_control, verify_with_frontier,
+    run_guidance_controls, run_live_retry_controls, run_minimization_control, verify_with_frontier,
 };
 
 const VERSION: u32 = 1;
