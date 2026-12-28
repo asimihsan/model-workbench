@@ -574,7 +574,7 @@ init {
 
 The checker certifies the candidate and evaluates the original initializer
 against it. The check output shows whether it used direct initialization.
-If the checker falls back to enumeration, the text output gives the reason.
+If a single check falls back to enumeration, its text output gives the reason.
 Partial expressions can prevent a totality proof. Repeated definitions and
 values that depend on the current state can prevent certification of a
 unique start state.

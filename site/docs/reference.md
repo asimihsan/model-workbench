@@ -189,6 +189,14 @@ hold while the pair fails. A masked violation means the baseline and pair
 hold while a single removal fails and the other single completed. A
 completed temporal check may also report that no trigger was observed.
 
+## Rust initialization reports
+
+Rust callers can inspect `CheckReport::initialization_fallback` after an
+ordinary check. The Core `ExecutionInfo` also includes this field. Add
+`initialization_fallback: None` or `..Default::default()` when constructing
+a Core execution report. Add `..` to destructuring patterns that do not
+use the field. The CLI JSON report versions retain their existing fields.
+
 ## Enums with payloads
 
 | Form | Meaning |
