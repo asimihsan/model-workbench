@@ -226,12 +226,12 @@ mod tests {
             ]
         );
         let paired = first
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .find(|pair| pair[1].stop == Stop::Mismatch)
             .unwrap();
-        let [repaired, mismatch] = paired else {
-            unreachable!("each seed has a pair of receivers");
-        };
+        let [repaired, mismatch] = paired;
         let failure = &mismatch.commands;
         assert_eq!(mismatch.seed, 0);
         assert_eq!(
