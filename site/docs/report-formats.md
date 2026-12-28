@@ -38,6 +38,12 @@ A v2 batch with `--trace-dir DIRECTORY` includes a `trace` receipt on
 each query row. The report keeps write failures separate from the check
 verdicts and counts.
 
+Forgejo retains the Draft 2020-12 check schemas, field reference, and
+sample CLI reports in the `check-report-contracts` artifact. Use its
+`build-identity.txt` and `SHA256SUMS` to match the files to the tested
+revision. To regenerate the material locally, run
+`mise run check:examples -- NEW_DIRECTORY`.
+
 [Check migration and exit details](check-report-migration.md).
 
 ## Investigation reports

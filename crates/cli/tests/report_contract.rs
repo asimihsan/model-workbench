@@ -11,6 +11,9 @@ mod configuration;
 #[path = "report_contract/pinned.rs"]
 mod pinned;
 
+#[path = "report_contract/schema_artifacts.rs"]
+mod schema_artifacts;
+
 #[path = "report_contract/trace.rs"]
 mod trace;
 

@@ -3,6 +3,13 @@
 #MISE alias=["check:examples"]
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
+if [[ $# -gt 1 ]]; then
+  echo 'Usage: mise run check:examples -- [NEW_REPORT_EVIDENCE_DIRECTORY]' >&2
+  exit 2
+fi
+if [[ $# -eq 1 ]]; then
+  export MODEL_WORKBENCH_REVISION="${MODEL_WORKBENCH_REVISION:-$(git rev-parse HEAD)}"
+fi
 python -I -B examples/tombstone-repair/check_tombstone_repair.py
 python -I -B examples/retry-backlog/check_retry_backlog.py
 mise run check:rust
@@ -10,4 +17,4 @@ mise run check:rollback-coverage -- "${CARGO_TARGET_DIR:-target}/debug/model-wor
 cargo test --locked --offline -p model-workbench --example mutation_matrix
 cargo test --locked --offline -p model-workbench --example policy_sweep
 mise run check:order-delivery-review -- "${CARGO_TARGET_DIR:-target}/debug/model-workbench"
-mise run check:report-migration -- "${CARGO_TARGET_DIR:-target}/debug/model-workbench"
+mise run check:report-migration -- "${CARGO_TARGET_DIR:-target}/debug/model-workbench" "$@"

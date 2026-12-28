@@ -69,9 +69,24 @@ jobs:
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run setup:browser
       - name: Check Rust and reference examples
         if: matrix.lane == 'checks'
+        id: check_examples
         env:
           CARGO_NET_OFFLINE: "true"
-        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:examples
+          MODEL_WORKBENCH_REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          evidence_dir=$(mktemp -d)/report-contracts
+          mise run check:examples -- "$evidence_dir"
+          printf 'report_contracts=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
+      - name: Retain native check report schemas and examples
+        if: steps.check_examples.outputs.report_contracts != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: check-report-contracts-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.check_examples.outputs.report_contracts }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Check the structural solver
         if: matrix.lane == 'checks'
         env:

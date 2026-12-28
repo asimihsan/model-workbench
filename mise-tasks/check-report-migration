@@ -3,10 +3,33 @@
 #MISE alias=["check:report-migration"]
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
-cli=${1:?"Usage: mise run check:report-migration -- WORKBENCH_CLI"}
+if [[ $# -lt 1 || $# -gt 2 || -z $1 ]]; then
+  echo 'Usage: mise run check:report-migration -- WORKBENCH_CLI [NEW_EVIDENCE_DIRECTORY]' >&2
+  exit 2
+fi
+cli=$(command -v -- "$1")
+temporary=$(mktemp -d)
+trap 'rm -rf -- "$temporary"' EXIT
+output=$temporary
+revision=$(git rev-parse HEAD)
+retained_revision=
+cli_digest=
+if [[ $# -eq 2 ]]; then
+  if [[ "${MODEL_WORKBENCH_REVISION:-}" != "$revision" ]]; then
+    echo 'Retained evidence requires MODEL_WORKBENCH_REVISION to match the checkout.' >&2
+    exit 2
+  fi
+  case $2 in
+    /*) output=$2 ;;
+    ?*) output="$PWD/$2" ;;
+    *) echo 'The evidence directory cannot be empty.' >&2; exit 2 ;;
+  esac
+  retained_revision=$revision
+  cli_digest=$(sha256sum -- "$cli")
+  umask 077
+  mkdir -- "$output"
+fi
 reader=examples/structural-proof/read_check.py
-output=$(mktemp -d)
-trap 'rm -rf -- "$output"' EXIT
 
 python -B -m unittest discover -s examples/structural-proof -p test_read_check.py
 fair_lock=examples/fair-lock/fair_lock.model
@@ -31,14 +54,24 @@ status=0
 "$cli" check "$model" --scenario S --property Valid --solver auto --json \
   --work-limit 0 > "$output/cutoff.json" || status=$?
 test "$status" -eq 3
+if [[ -n $retained_revision && $(sha256sum -- "$cli") != "$cli_digest" ]]; then
+  echo 'The Workbench executable changed during report capture.' >&2
+  exit 1
+fi
 python -B "$reader" "$output/owned.json" > "$output/owned-summary.json"
 python -B "$reader" "$output/cutoff.json" > "$output/cutoff-summary.json"
-python -B - "$output" <<'PY'
+python -B - "$output" "$retained_revision" <<'PY'
 import json
 from pathlib import Path
 import sys
 
 path = Path(sys.argv[1])
+revision = sys.argv[2]
+if revision:
+    for name in ("legacy", "typed", "owned", "cutoff", "batch-json-v1", "batch-json-v2"):
+        report = json.loads((path / f"{name}.json").read_text())
+        if report["engine"]["revision"] != revision:
+            raise SystemExit(f"{name} came from a different CLI revision")
 for version, suffix in (("json-v1", "v1"), ("json-v2", "v2")):
     report = json.loads((path / f"batch-{version}.json").read_text())
     if report["schema"] != f"model-workbench/check-all/{suffix}":
@@ -72,3 +105,26 @@ PY
 
 python -B -m unittest discover -s scripts -p test_render_report_schema.py
 mise run schemas:reference -- "$output/schema-evidence/reference"
+if [[ $# -eq 2 ]]; then
+  mise run schemas:reference -- "$temporary/fresh-reference"
+  diff -r -- "$output/schema-evidence/reference" "$temporary/fresh-reference"
+fi
+MODEL_WORKBENCH_REPORT_EVIDENCE="$output" cargo test --locked --offline \
+  -p model-workbench-cli --test report_contract schema_artifacts::validate_cli_reports \
+  -- --ignored --exact
+test -s "$output/schema-validation.txt"
+
+if [[ $# -eq 2 ]]; then
+  {
+    printf 'revision %s\n' "$revision"
+    printf 'cli_sha256 %s\n' "${cli_digest%% *}"
+  } > "$output/build-identity.txt"
+  (
+    cd "$output"
+    sha256sum -- build-identity.txt schema-validation.txt legacy.json typed.json owned.json cutoff.json \
+      legacy-summary.json typed-summary.json owned-summary.json cutoff-summary.json \
+      batch-json-v1.json batch-json-v2.json \
+      schema-evidence/reference/check-v2.{json,md} \
+      schema-evidence/reference/check-all-v2.{json,md}
+  ) > "$output/SHA256SUMS"
+fi
