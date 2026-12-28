@@ -1,7 +1,9 @@
 #[cfg(feature = "branch-observation-study")]
 mod branch_observation;
 #[cfg(feature = "branch-observation-study")]
-pub(crate) use branch_observation::{BranchSite, elaborate_invariant_branches};
+pub use branch_observation::BranchKind;
+#[cfg(feature = "branch-observation-study")]
+pub(crate) use branch_observation::{BranchSites, elaborate_invariant_branches};
 
 mod declarations;
 mod rule_sensitivity;
@@ -226,7 +228,7 @@ fn lower_selected_inner(
     declarations: &Declarations<'_>,
     selected: SelectedScenario<'_>,
     storage: core::StorageMode,
-    #[cfg(feature = "branch-observation-study")] branch: Option<&mut BranchSite>,
+    #[cfg(feature = "branch-observation-study")] branch: Option<&mut BranchSites>,
 ) -> Result<Selection, Diagnostic> {
     let SelectedScenario {
         atoms,
@@ -381,8 +383,8 @@ fn lower_selected_inner(
         }
         QueryKind::Reachable | QueryKind::Invariant | QueryKind::TransitionInvariant => {
             #[cfg(feature = "branch-observation-study")]
-            if let Some(site) = branch.as_deref() {
-                lower.branch_site = Some(site.clone());
+            if let Some(sites) = branch.as_deref() {
+                lower.branch_sites = Some(sites.clone());
             }
             let phase = if matches!(query_kind, QueryKind::TransitionInvariant) {
                 Phase::Relation
@@ -391,9 +393,12 @@ fn lower_selected_inner(
             };
             let property_expr = lower.in_phase(phase, &[], property_body, &Ty::Bool)?;
             #[cfg(feature = "branch-observation-study")]
-            if let Some(site) = branch {
-                site.arms = lower.branch_site.take().and_then(|marked| marked.arms);
-                if site.arms.is_none() {
+            if let Some(sites) = branch {
+                *sites = lower
+                    .branch_sites
+                    .take()
+                    .expect("branch sites were enabled");
+                if sites.target.is_some() && sites.sites.is_empty() {
                     return Err(unsupported(
                         property_body,
                         "select an entire conditional, match, or implication",

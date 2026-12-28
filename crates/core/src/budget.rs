@@ -10,6 +10,8 @@ pub struct Meter {
     work: Cell<u64>,
     #[cfg(feature = "branch-observation-study")]
     branches: Cell<u64>,
+    #[cfg(feature = "branch-observation-study")]
+    additional_branches: Vec<Cell<u64>>,
 }
 
 impl Meter {
@@ -19,6 +21,8 @@ impl Meter {
             work: Cell::new(0),
             #[cfg(feature = "branch-observation-study")]
             branches: Cell::new(0),
+            #[cfg(feature = "branch-observation-study")]
+            additional_branches: Vec::new(),
         }
     }
 
@@ -27,15 +31,31 @@ impl Meter {
     }
 
     #[cfg(feature = "branch-observation-study")]
-    pub(crate) fn enter_branch(&self, index: u8) {
-        if let Some(bit) = 1u64.checked_shl(index.into()) {
-            self.branches.set(self.branches.get() | bit);
+    pub fn with_branch_sites(mut self, count: usize) -> Self {
+        self.additional_branches
+            .resize_with(count.saturating_sub(1), Cell::default);
+        self
+    }
+
+    #[cfg(feature = "branch-observation-study")]
+    fn branch_bits(&self, site: usize) -> Option<&Cell<u64>> {
+        if site == 0 {
+            Some(&self.branches)
+        } else {
+            self.additional_branches.get(site - 1)
         }
     }
 
     #[cfg(feature = "branch-observation-study")]
-    pub fn observed_branches(&self) -> u64 {
-        self.branches.get()
+    pub(crate) fn enter_branch(&self, site: usize, arm: u8) {
+        if let (Some(bits), Some(bit)) = (self.branch_bits(site), 1u64.checked_shl(arm.into())) {
+            bits.set(bits.get() | bit);
+        }
+    }
+
+    #[cfg(feature = "branch-observation-study")]
+    pub fn observed_branches(&self, site: usize) -> u64 {
+        self.branch_bits(site).map_or(0, Cell::get)
     }
 
     /// Pay an entire recorded cost or leave the meter untouched.
@@ -108,4 +128,18 @@ impl Drop for TypeFrame<'_> {
     fn drop(&mut self) {
         self.0.set(self.0.get() - 1);
     }
+}
+
+#[cfg(all(test, feature = "branch-observation-study"))]
+#[test]
+fn branch_sites_keep_separate_masks_and_ignore_invalid_marks() {
+    let meter = Meter::new(Some(0)).with_branch_sites(2);
+    meter.enter_branch(0, 0);
+    meter.enter_branch(1, 63);
+    meter.enter_branch(1, 64);
+    meter.enter_branch(2, 4);
+    assert_eq!(meter.observed_branches(0), 1);
+    assert_eq!(meter.observed_branches(1), 1 << 63);
+    assert_eq!(meter.observed_branches(2), 0);
+    assert_eq!(meter.work(), 0);
 }

@@ -3,12 +3,15 @@
 use std::ops::Range;
 
 use model_workbench::{
-    CheckOptions, DiagnosticKind, Outcome, check_with_options, observe_invariant_branches, prepare,
+    BranchKind, CheckOptions, DiagnosticKind, InvariantBranchCoverage, Outcome,
+    check_with_branch_coverage, check_with_options, observe_invariant_branches, prepare,
 };
 use proptest::prelude::*;
 
 #[path = "invariant_branch_observation/device_log.rs"]
 mod device_log;
+#[path = "invariant_branch_observation/discovery.rs"]
+mod discovery;
 mod implication;
 
 fn range(source: &str, expression: &str) -> Range<usize> {
@@ -241,6 +244,12 @@ fn folded_literal_operands_cannot_create_observed_runtime_work() {
             error.message,
             "branch study cannot observe a folded operand"
         );
+        let (checked, coverage) =
+            check_with_branch_coverage(&document, "S", "Safe", &CheckOptions::default());
+        let checked = checked.unwrap();
+        assert_eq!(checked.outcome, ordinary.outcome);
+        assert_eq!(checked.stats, ordinary.stats);
+        assert!(matches!(coverage, InvariantBranchCoverage::Unsupported(_)));
     }
 }
 
@@ -409,7 +418,22 @@ proptest! {
         let document = prepare(&source).unwrap();
         let budget = limited.then_some(budget);
         let baseline = check_with_options(&document, "S", "Safe", &ordinary(budget)).unwrap();
-        let report = observe_invariant_branches(&document, "S", "Safe", range(&source, expression), budget).unwrap();
+        let span = range(&source, expression);
+        let report = observe_invariant_branches(&document, "S", "Safe", span.clone(), budget).unwrap();
+        let (checked, coverage) = check_with_branch_coverage(&document, "S", "Safe", &ordinary(budget));
+        let checked = checked.unwrap();
+        prop_assert_eq!(checked.stats, baseline.stats);
+        prop_assert_eq!(checked.outcome, baseline.outcome);
+        prop_assert_eq!(checked.execution, baseline.execution);
+        prop_assert_eq!(checked.witness.as_ref(), baseline.witness.as_ref());
+        let InvariantBranchCoverage::Observed { branches, exhaustive } = coverage else {
+            return Err(TestCaseError::fail("missing branch observations"));
+        };
+        prop_assert_eq!(branches.len(), 1);
+        prop_assert_eq!(&branches[0].span, &span);
+        prop_assert_eq!(branches[0].kind, BranchKind::Conditional);
+        prop_assert_eq!(branches[0].entered, report.entered);
+        prop_assert_eq!(exhaustive, report.exhaustive);
         prop_assert_eq!(report.check.outcome, baseline.outcome);
         prop_assert_eq!(report.check.stats, baseline.stats);
         prop_assert_eq!(report.check.execution, baseline.execution);

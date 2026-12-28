@@ -4,7 +4,8 @@ mod branch_observation;
 mod policy;
 #[cfg(feature = "branch-observation-study")]
 pub use branch_observation::{
-    InvariantBranchReport, ObservedInvariantBranches, observe_invariant_branch_attempt,
+    BranchKind, DiscoveredBranch, InvariantBranchCoverage, InvariantBranchReport,
+    ObservedInvariantBranches, check_with_branch_coverage, observe_invariant_branch_attempt,
     observe_invariant_branches,
 };
 pub(crate) use policy::{axis_limit, configure};

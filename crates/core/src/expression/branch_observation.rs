@@ -3,11 +3,12 @@ use super::{Context, Diagnostic, Expr, Value};
 impl Expr {
     pub(super) fn observe_condition(
         &self,
+        site: usize,
         cx: &mut Context<'_, Value>,
     ) -> Result<Value, Diagnostic> {
         let value = self.predicate(cx)?;
         if let Some(meter) = cx.meter {
-            meter.enter_branch(u8::from(value));
+            meter.enter_branch(site, u8::from(value));
         }
         Ok(Value::Bool(value))
     }
@@ -16,9 +17,9 @@ impl Expr {
     /// do not call `eval` on their operand.
     pub(super) fn enter_observed_branches(&self, cx: &Context<'_, Value>) -> &Self {
         let mut expression = self;
-        while let Self::ObserveBranch(arm, inner) = expression {
+        while let Self::ObserveBranch(site, arm, inner) = expression {
             if let Some(meter) = cx.meter {
-                meter.enter_branch(*arm);
+                meter.enter_branch(*site, *arm);
             }
             expression = inner;
         }
@@ -44,13 +45,13 @@ mod tests {
             runtime: Default::default(),
             storage: None,
         };
-        (expr.eval(&mut context), meter.observed_branches())
+        (expr.eval(&mut context), meter.observed_branches(0))
     }
 
     #[test]
     fn condition_evidence_requires_a_completed_boolean() {
         let literal = |value| Expr::Literal(Sort::Bool, Value::Bool(value));
-        let condition = |expr| Expr::ObserveCondition(Box::new(expr));
+        let condition = |expr| Expr::ObserveCondition(0, Box::new(expr));
         let active = condition(literal(true));
         assert_eq!(evaluate(&active, 0), (Err(Diagnostic::WorkLimit), 0));
         assert_eq!(evaluate(&active, 1), (Err(Diagnostic::WorkLimit), 0));
@@ -63,7 +64,7 @@ mod tests {
 
     #[test]
     fn validation_requires_a_boolean_condition() {
-        let expr = Expr::ObserveCondition(Box::new(Expr::Read(Read::Current(0))));
+        let expr = Expr::ObserveCondition(0, Box::new(Expr::Read(Read::Current(0))));
         let sorts = [Sort::Nat];
         let mut context = Context {
             constants: &[],
@@ -106,12 +107,12 @@ mod tests {
                     (
                         expr.eval(&mut context),
                         meter.work(),
-                        meter.observed_branches(),
+                        meter.observed_branches(0),
                     )
                 };
                 let (expected, work, _) = evaluate(collection.clone());
                 let (observed, measured_work, entered) =
-                    evaluate(Expr::ObserveBranch(0, Box::new(collection.clone())));
+                    evaluate(Expr::ObserveBranch(0, 0, Box::new(collection.clone())));
                 assert_eq!(observed, expected);
                 assert_eq!(measured_work, work);
                 assert_eq!(

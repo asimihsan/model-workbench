@@ -34,7 +34,8 @@ impl Analysis {
 
     pub fn prove(&mut self, expr: &Expr, cx: &mut Context<'_, Sort>) -> Option<Reads> {
         #[cfg(feature = "branch-observation-study")]
-        if let Expr::ObserveBranch(_, expression) | Expr::ObserveCondition(expression) = expr {
+        if let Expr::ObserveBranch(_, _, expression) | Expr::ObserveCondition(_, expression) = expr
+        {
             return self.prove(expression, cx);
         }
         if self.depth >= 32 {

@@ -1,9 +1,10 @@
-//! One source-bound invariant branch site in a labeled exhaustive check.
+//! Source-bound invariant branch observations collected during a check.
 
 use std::ops::Range;
 
-use super::{check_meter, run_selected};
-use crate::elaborate::{BranchSite, elaborate_invariant_branches};
+use super::{check_meter, check_with_options, run_selected};
+pub use crate::elaborate::BranchKind;
+use crate::elaborate::{BranchSites, elaborate_invariant_branches};
 use crate::{CheckOptions, CheckReport, Coverage, Diagnostic, Document, Outcome, report};
 
 /// Evidence of arm entry, indexed by source order at the selected site.
@@ -49,7 +50,7 @@ pub fn observe_invariant_branch_attempt(
         work_limit,
         ..Default::default()
     };
-    let mut site = BranchSite { span, arms: None };
+    let mut sites = BranchSites::explicit(span);
     let meter = check_meter(&options);
     let result = (|| {
         let selected = elaborate_invariant_branches(
@@ -57,18 +58,20 @@ pub fn observe_invariant_branch_attempt(
             scenario,
             property,
             options.storage,
-            &mut site,
+            &mut sites,
         )?;
         let selection = report::selection(&selected, scenario, property);
         let check = run_selected(document, selected, selection, None, &options, &meter, None)?;
-        let exhaustive = check.outcome == Outcome::Holds
-            && check.coverage == Coverage::Labeled
-            && check.stats.states > 0;
+        let exhaustive = establishes_absence(&check);
+        let site = sites
+            .sites
+            .pop()
+            .expect("the selected expression was marked");
         Ok(InvariantBranchReport {
             check,
             span: site.span,
-            arms: site.arms.expect("the selected expression was marked"),
-            entered: meter.observed_branches(),
+            arms: site.arms,
+            entered: meter.observed_branches(0),
             exhaustive,
         })
     })();
@@ -76,4 +79,78 @@ pub fn observe_invariant_branch_attempt(
         result,
         work: meter.work(),
     }
+}
+
+/// A discovered branch site within the invariant body, in source order.
+#[derive(Debug)]
+pub struct DiscoveredBranch {
+    pub span: Range<usize>,
+    pub kind: BranchKind,
+    pub arms: u8,
+    pub entered: u64,
+}
+
+/// Branch evidence from the same execution as the ordinary check.
+#[derive(Debug)]
+pub enum InvariantBranchCoverage {
+    Observed {
+        branches: Vec<DiscoveredBranch>,
+        exhaustive: bool,
+    },
+    Unsupported(String),
+}
+
+/// Discover and observe source-level conditionals, matches and implications in
+/// a declared invariant body. Helpers and transition guards are outside its scope.
+pub fn check_with_branch_coverage(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    options: &CheckOptions,
+) -> (Result<CheckReport, Diagnostic>, InvariantBranchCoverage) {
+    let mut sites = BranchSites::default();
+    let selected = match elaborate_invariant_branches(
+        document.tree.root(),
+        scenario,
+        property,
+        options.storage,
+        &mut sites,
+    ) {
+        Ok(selected) => selected,
+        Err(error) => {
+            // Some markers would change lowered evaluation, such as a marker on a
+            // folded constructor operand. Retain the ordinary result in that case.
+            return (
+                check_with_options(document, scenario, property, options),
+                InvariantBranchCoverage::Unsupported(error.message),
+            );
+        }
+    };
+    let meter = check_meter(options).with_branch_sites(sites.sites.len());
+    let selection = report::selection(&selected, scenario, property);
+    let result = run_selected(document, selected, selection, None, options, &meter, None);
+    let exhaustive = result.as_ref().is_ok_and(establishes_absence);
+    let mut branches: Vec<_> = sites
+        .sites
+        .into_iter()
+        .enumerate()
+        .map(|(index, site)| DiscoveredBranch {
+            span: site.span,
+            kind: site.kind,
+            arms: site.arms,
+            entered: meter.observed_branches(index),
+        })
+        .collect();
+    branches.sort_by_key(|branch| (branch.span.start, branch.span.end));
+    (
+        result,
+        InvariantBranchCoverage::Observed {
+            branches,
+            exhaustive,
+        },
+    )
+}
+
+fn establishes_absence(check: &CheckReport) -> bool {
+    check.outcome == Outcome::Holds && check.coverage == Coverage::Labeled && check.stats.states > 0
 }

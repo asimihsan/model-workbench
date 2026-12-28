@@ -341,6 +341,24 @@ fails. The quality rows summarize the temporal check's own trigger scan.
 They leave the verification verdict and its work allowance unchanged.
 Use an explicit quality manifest to enforce a coverage expectation in CI.
 
+### See which invariant conditions were exercised
+
+```sh
+model-workbench check examples/rollback/rollback.model --all --quality
+```
+
+Find the implication in the quality row for `ConvergedWhenQuiescent` in
+`fifo`. Its antecedent is true once both deployment commands have been
+delivered. With ordinary delivery, the checker observes both values.
+If you block delivery as in the [Rollback example](models/rollback.md#block-delivery-and-check-again),
+the invariant still holds and the true antecedent is absent.
+
+The quality rows identify conditionals, matches, and implications by byte
+range in the invariant body. An arm is absent only after complete labeled
+exploration. If checking stops early, an arm the checker did not enter is
+unknown. A folded operand can make observation unsupported. Use a manifest
+to turn an important observation into a CI requirement.
+
 ### Require an invariant branch in CI
 
 Use a source-bound branch manifest when a safety property depends on a

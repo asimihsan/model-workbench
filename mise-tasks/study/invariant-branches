@@ -3,6 +3,6 @@
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
 cargo test --locked --offline -p model-workbench-core \
-  --features branch-observation-study expression::branch_observation
+  --features branch-observation-study branch_
 cargo test --locked --offline -p model-workbench \
   --features branch-observation-study --test invariant_branch_observation -- --show-output

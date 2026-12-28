@@ -457,7 +457,8 @@ impl Lowerer<'_, '_> {
         self.charge(domain, node)?;
         let mut cases = Vec::new();
         #[cfg(feature = "branch-observation-study")]
-        let observe = self.select_branch_arms(node, plans.len())?;
+        let observe =
+            self.select_branch_arms(node, super::super::BranchKind::Match, plans.len())?;
         for (arm, (body, binders, fields, first, count)) in (0..).zip(&plans) {
             #[cfg(not(feature = "branch-observation-study"))]
             let _: usize = arm;
@@ -465,8 +466,8 @@ impl Lowerer<'_, '_> {
                 let nested = arm_context(self, binders, fields, atom);
                 let (lowered, _) = self.lower(*body, Some(&result_ty), &nested)?;
                 #[cfg(feature = "branch-observation-study")]
-                let lowered = if observe {
-                    core::Expr::ObserveBranch(arm as u8, Box::new(lowered))
+                let lowered = if let Some(site) = observe {
+                    core::Expr::ObserveBranch(site, arm as u8, Box::new(lowered))
                 } else {
                     lowered
                 };

@@ -90,16 +90,8 @@ pub(crate) fn run_batch(
     }
     for query in &description.queries {
         let label = render::query(query);
-        let (checked, observation) = if quality && query.kind == workbench::QueryKind::Temporal {
-            let observed = workbench::check_with_trigger_coverage(
-                &document,
-                &query.scenario,
-                &query.property,
-                None,
-                options,
-            );
-            let finding = observed.trigger_finding();
-            (observed.result, Some((finding, observed.trigger_coverage)))
+        let (checked, observation) = if quality {
+            quality::check(&document, query, options)
         } else {
             (
                 workbench::check_with_options(&document, &query.scenario, &query.property, options),
@@ -171,8 +163,8 @@ pub(crate) fn run_batch(
                 tally.check_diagnostics += 1;
             }
         }
-        if let Some((finding, coverage)) = observation {
-            quality::render(&mut out, &label, finding, &coverage).map_err(output_error)?;
+        if let Some(observation) = observation {
+            observation.render(&mut out, &label).map_err(output_error)?;
         }
     }
     if let Some(batch) = batch {

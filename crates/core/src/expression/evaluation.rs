@@ -95,8 +95,8 @@ impl Expr {
             return self.enter_observed_branches(cx).eval(cx);
         }
         #[cfg(feature = "branch-observation-study")]
-        if let ObserveCondition(condition) = self {
-            return condition.observe_condition(cx);
+        if let ObserveCondition(site, condition) = self {
+            return condition.observe_condition(*site, cx);
         }
         cx.charge()?;
         let mismatch = Diagnostic::TypeMismatch;

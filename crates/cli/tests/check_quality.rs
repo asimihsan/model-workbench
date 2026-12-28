@@ -18,7 +18,7 @@ fn ordinary_batch_can_explain_a_holding_property_with_an_absent_trigger() {
             .output()
             .unwrap()
     };
-    let ordinary = invoke(&[]);
+    let ordinary = invoke(&["--solver", "exhaustive"]);
     let observed = invoke(&["--quality"]);
     assert!(ordinary.status.success());
     assert!(
@@ -50,4 +50,57 @@ fn ordinary_batch_can_explain_a_holding_property_with_an_absent_trigger() {
             .any(|line| line.starts_with("quality") && line.contains("trigger=unknown"))
     );
     assert!(!cutoff.contains("trigger=absent"));
+}
+
+#[test]
+fn ordinary_batch_identifies_the_unexercised_rollback_guarantee() {
+    let source = include_str!("../../../examples/rollback/rollback.model");
+    let broken = source.replacen("when queueCanTake", "when false and queueCanTake", 1);
+    assert_ne!(broken, source);
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("rollback.model");
+    let invoke = |source: &str, flags: &[&str]| {
+        fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .args(["check"])
+            .arg(&path)
+            .args(["--all", "--quality"])
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    let render = |output: std::process::Output| String::from_utf8(output.stdout).unwrap();
+    let broken_report = render(invoke(&broken, &[]));
+    assert!(
+        broken_report.lines().any(|row| {
+            !row.starts_with("quality")
+                && row.contains("ConvergedWhenQuiescent in fifo")
+                && row.contains("holds")
+        }),
+        "{broken_report}"
+    );
+    if cfg!(not(feature = "branch-coverage")) {
+        assert!(
+            broken_report.contains("branches=unsupported"),
+            "{broken_report}"
+        );
+        return;
+    }
+    let normal = render(invoke(source, &[]));
+    assert!(
+        normal.contains("antecedent_false=observed antecedent_true=observed"),
+        "{normal}"
+    );
+    assert!(
+        broken_report.contains("antecedent_false=observed antecedent_true=absent"),
+        "{broken_report}"
+    );
+    let cutoff = invoke(&broken, &["--work-limit", "0"]);
+    assert_eq!(cutoff.status.code(), Some(3), "{cutoff:?}");
+    let cutoff = render(cutoff);
+    assert!(
+        cutoff.contains("antecedent_false=unknown antecedent_true=unknown"),
+        "{cutoff}"
+    );
+    assert!(!cutoff.contains("=absent"), "{cutoff}");
 }

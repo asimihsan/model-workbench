@@ -5,11 +5,11 @@ impl Expr {
     pub(crate) fn sort(&self, cx: &mut Context<'_, Sort>) -> Result<Sort, Diagnostic> {
         use Expr::*;
         #[cfg(feature = "branch-observation-study")]
-        if let ObserveBranch(_, expression) = self {
+        if let ObserveBranch(_, _, expression) = self {
             return expression.sort(cx);
         }
         #[cfg(feature = "branch-observation-study")]
-        if let ObserveCondition(expression) = self {
+        if let ObserveCondition(_, expression) = self {
             require(expression.sort(cx)?, &Sort::Bool)?;
             return Ok(Sort::Bool);
         }

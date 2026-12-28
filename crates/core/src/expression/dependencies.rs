@@ -63,7 +63,7 @@ impl Walk<'_> {
     fn expr(&mut self, expression: &Expr) -> Option<()> {
         use Expr::*;
         #[cfg(feature = "branch-observation-study")]
-        if let ObserveBranch(_, expression) | ObserveCondition(expression) = expression {
+        if let ObserveBranch(_, _, expression) | ObserveCondition(_, expression) = expression {
             return self.expr(expression);
         }
         self.remaining = self.remaining.checked_sub(1)?;

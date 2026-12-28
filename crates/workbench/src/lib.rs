@@ -83,14 +83,15 @@ pub use quality::{
 };
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;
+#[cfg(feature = "branch-observation-study")]
+pub use queries::{
+    BranchKind, DiscoveredBranch, InvariantBranchCoverage, InvariantBranchReport,
+    ObservedInvariantBranches, check_with_branch_coverage, observe_invariant_branch_attempt,
+    observe_invariant_branches,
+};
 pub use queries::{
     CutoffProgress, ObservedCutoffCheck, ObservedProgressCheck, check_with_cutoff_progress,
     check_with_progress,
-};
-#[cfg(feature = "branch-observation-study")]
-pub use queries::{
-    InvariantBranchReport, ObservedInvariantBranches, observe_invariant_branch_attempt,
-    observe_invariant_branches,
 };
 pub use queries::{
     ScenarioCheck, ScenarioSelection, check, check_instance, check_instance_with_options,
