@@ -174,8 +174,12 @@ fn encode(version: u32, payload: impl Serialize) -> Result<Vec<u8>, Diagnostic> 
         sha256: digest(&payload).map_err(encode_error)?,
         payload,
     };
+    encode_bounded_json(&envelope)
+}
+
+pub(crate) fn encode_bounded_json(value: &impl Serialize) -> Result<Vec<u8>, Diagnostic> {
     let mut output = Capped::new(Vec::new());
-    serde_json::to_writer(&mut output, &envelope).map_err(encode_error)?;
+    serde_json::to_writer(&mut output, value).map_err(encode_error)?;
     Ok(output.writer)
 }
 

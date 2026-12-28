@@ -210,6 +210,46 @@ hold while the pair fails. A masked violation means the baseline and pair
 hold while a single removal fails and the other single completed. A
 completed temporal check may also report that no trigger was observed.
 
+## Bounded refinement
+
+`refine CONCRETE ABSTRACT MAPPING` compares two selected scenarios. Each
+scenario must bind every constant. Select one state invariant on each side
+with `--property` and `--abstract-property`.
+
+The command checks every reachable concrete initial state and named
+transition. The projected initial state must be a legal abstract initial
+state. Each concrete transition must map to the declared abstract action
+or an allowed step that leaves the projection unchanged. Finally, wherever
+the abstract invariant holds on a projected reachable state, the concrete
+invariant must hold on the corresponding concrete state.
+
+The mapping document has schema `model-workbench/refinement-mapping/v1`
+and a `mapping` object.
+
+- `fields` maps each abstract variable once using `concrete` and
+  `abstract_field`. Sorts must match, including atom names and their order.
+  Record and tuple components map by position.
+- `actions` maps each concrete action once. A target with `kind` equal to
+  `stutter` permits only an unchanged projection. A `named` target specifies
+  the abstract `action`, its `arguments` in declaration order, and whether
+  `allow_stutter` permits an unchanged projection instead.
+- Each argument has a `kind` and a `name`. The kinds `source_field` and
+  `target_field` read concrete state variables. The kind `action_argument`
+  reads a concrete action parameter.
+
+`--json` and `--json-v1` emit `model-workbench/refinement/v1`. Exit 0 means
+all three obligations hold within scope. Exit 1 means at least one fails.
+Exit 2 means a diagnostic. Exit 3 means a work or evidence size limit.
+Check the abstract invariant independently to establish that it holds.
+These obligations cover safety transfer and leave progress and fairness
+unresolved.
+
+When `--evidence-dir` names an existing directory, the command saves a
+shortest concrete prefix for each failed obligation. Each file uses
+`model-workbench/refinement-prefix/v1` and binds both model sources, selected
+scenarios, invariants and the mapping. `replay-refinement` checks the
+concrete prefix and recomputes the selected obligation against both sources.
+
 ## Rust initialization reports
 
 Rust callers can inspect `CheckReport::initialization_fallback` after an

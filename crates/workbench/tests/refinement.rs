@@ -1,6 +1,6 @@
 use model_workbench::{
-    DiagnosticKind, RefinementMapping, RefinementObligation, RefinementSelection, check_refinement,
-    prepare, prepare_ad_hoc, replay_refinement,
+    DiagnosticKind, RefinementEvidence, RefinementMapping, RefinementObligation,
+    RefinementSelection, check_refinement, prepare, prepare_ad_hoc, replay_refinement,
 };
 
 const DEVICE: &str = include_str!("fixtures/device_log.model");
@@ -50,6 +50,23 @@ fn device_log_distinguishes_projection_failure_from_lost_safety_information() {
             if let Some(mut evidence) = report.evidence(obligation) {
                 assert_eq!(evidence.prefix.steps.len(), depth);
                 replay_refinement(document, &abstract_document, &evidence, 100_000_000).unwrap();
+                let encoded = evidence.encode().unwrap();
+                let mut malformed: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
+                malformed["mapping"]["actions"][3]["target"]["action"] = "catchesUp".into();
+                assert!(serde_json::from_value::<RefinementEvidence>(malformed).is_err());
+
+                for (concrete, abstraction) in [
+                    (
+                        &prepare(&format!("{DEVICE}\n")).unwrap(),
+                        &abstract_document,
+                    ),
+                    (document, &prepare(&format!("{ABSTRACT}\n")).unwrap()),
+                ] {
+                    let error = replay_refinement(concrete, abstraction, &evidence, 100_000_000)
+                        .unwrap_err();
+                    assert_eq!(error.kind, DiagnosticKind::InvalidReplay);
+                    assert!(error.message.contains("source digest"));
+                }
                 evidence.prefix.steps.pop();
                 assert_eq!(
                     replay_refinement(document, &abstract_document, &evidence, 100_000_000)
@@ -94,4 +111,28 @@ fn equal_width_enum_domains_with_different_atom_order_cannot_be_mapped() {
     .unwrap();
     assert_eq!(error.kind, DiagnosticKind::Input);
     assert!(error.message.contains("atom order for Num"));
+}
+
+#[test]
+fn oversized_refinement_evidence_is_refused_during_encoding() {
+    let mut evidence: RefinementEvidence = serde_json::from_value(serde_json::json!({
+        "schema": "model-workbench/refinement-prefix/v1",
+        "concrete": {"source_sha256": "concrete", "scenario": "S", "property": "P"},
+        "abstraction": {"source_sha256": "abstract", "scenario": "S", "property": "P"},
+        "mapping": {"fields": [], "actions": []},
+        "obligation": "initial",
+        "prefix": {"initial": [], "steps": []},
+    }))
+    .unwrap();
+    evidence.concrete.scenario = "x".repeat(model_workbench::TRACE_BYTE_LIMIT);
+    assert_eq!(evidence.encode().unwrap_err().kind, DiagnosticKind::Cutoff);
+}
+
+#[test]
+fn stutter_mapping_rejects_fields_from_a_named_target() {
+    let source: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/log_refinement.json")).unwrap();
+    let mut mapping = source["mapping"].clone();
+    mapping["actions"][3]["target"]["allow_stutter"] = false.into();
+    assert!(serde_json::from_value::<RefinementMapping>(mapping).is_err());
 }

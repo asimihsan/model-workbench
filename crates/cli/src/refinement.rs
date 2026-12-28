@@ -102,9 +102,9 @@ pub(crate) fn parse_replay(
     let concrete = args::required(&mut args, "CONCRETE")?.into();
     let abstraction = args::required(&mut args, "ABSTRACT")?.into();
     let evidence = args::required(&mut args, "EVIDENCE")?.into();
-    let work_limit = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+    let work_limit = match args.next() {
         None => DEFAULT_WORK_LIMIT,
-        Some("--work-limit") => parse_limit(&mut args)?,
+        Some(flag) if flag == "--work-limit" => parse_limit(&mut args)?,
         _ => return Err(args::input("replay-refinement accepts --work-limit")),
     };
     if args.next().is_some() {
@@ -180,16 +180,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             (RefinementObligation::Safety, "safety.refinement.json"),
         ] {
             if let Some(evidence) = result.evidence(obligation) {
-                let bytes = serde_json::to_vec(&evidence).map_err(|error| {
-                    args::input(format!("could not encode refinement evidence: {error}"))
-                })?;
-                if bytes.len() > model_workbench::TRACE_BYTE_LIMIT {
-                    return Err(Diagnostic {
-                        kind: DiagnosticKind::Cutoff,
-                        message: "refinement evidence exceeds the trace size limit".to_owned(),
-                        span: None,
-                    });
-                }
+                let bytes = evidence.encode()?;
                 files::publish(&dir.join(name), &bytes)?;
             }
         }

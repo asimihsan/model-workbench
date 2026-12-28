@@ -81,3 +81,17 @@ fn an_abstraction_can_match_every_step_and_still_lose_a_safety_fact() {
     fs::write(&evidence, serde_json::to_vec(&contents).unwrap()).unwrap();
     assert_eq!(replay().status.code(), Some(2));
 }
+
+#[cfg(unix)]
+#[test]
+fn replay_refinement_rejects_a_non_utf8_option() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .args(["replay-refinement", "concrete", "abstract", "evidence"])
+        .arg(OsString::from_vec(vec![0xff]))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("accepts --work-limit"));
+}

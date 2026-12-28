@@ -392,6 +392,39 @@ Repeat `--scenario` to see how a result depends on its environment. Compare
 Removing the start-time request breaks progress in `Rival`. The start-time
 notification in `RivalGreeted` covers that case.
 
+## Check what a smaller model preserves
+
+The Device Log model records how a device downloads and stores entries.
+Its smaller model, Log In Short, tracks only the head of the log and the
+device's position. Before relying on the smaller model, check whether it
+can represent the detailed model's steps and detect the same safety failures.
+
+```sh
+fixtures=crates/workbench/tests/fixtures
+mkdir refinement-evidence
+model-workbench refine "$fixtures/device_log.model" \
+  "$fixtures/log_in_short.model" "$fixtures/log_refinement.json" \
+  --scenario PositionFirst --property NothingSkipped \
+  --abstract-scenario Fair --abstract-property NeverAhead \
+  --work-limit 100000000 --evidence-dir refinement-evidence
+```
+
+The command exits 1. Every step has an explanation in the smaller model,
+but 37 reachable
+states violate `NothingSkipped` while their projected states satisfy
+`NeverAhead`. The saved prefix shows how advancing the position before
+storing an entry hides the failure. Replay verifies the five-step example.
+
+```sh
+model-workbench replay-refinement "$fixtures/device_log.model" \
+  "$fixtures/log_in_short.model" refinement-evidence/safety.refinement.json
+```
+
+Repeat the check with `--scenario Proposed` to see the mapping satisfy all
+three obligations in that scenario. See the
+[refinement reference](reference.md#bounded-refinement) for the scope of
+the result.
+
 ## Try one fairness relaxation at a time
 
 With a labeled temporal scenario, run the baseline and try each assumption

@@ -49,7 +49,7 @@ pub struct RefinementAction {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RefinementTarget {
-    Stutter,
+    Stutter {},
     Named {
         action: String,
         arguments: Vec<RefinementArgument>,
@@ -248,7 +248,7 @@ fn resolve(
             .get(concrete.name.as_str())
             .ok_or_else(|| input(format!("missing action mapping for {}", concrete.name)))?;
         let resolved = match &row.target {
-            RefinementTarget::Stutter => core::RefinementAction::Stutter,
+            RefinementTarget::Stutter {} => core::RefinementAction::Stutter,
             RefinementTarget::Named {
                 action,
                 arguments,

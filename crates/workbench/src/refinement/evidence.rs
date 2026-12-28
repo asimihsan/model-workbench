@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    RefinementMapping, RefinementReport, RefinementSelection, RefinementSide, input, prepare,
-    refinement_error, resolve,
+    RefinementMapping, RefinementReport, RefinementSelection, RefinementSide, charge, input,
+    prepare, refinement_error, resolve,
 };
 use crate::{
     Diagnostic, DiagnosticKind, Document, Witness,
@@ -38,6 +38,13 @@ pub struct RefinementEvidenceSide {
     pub source_sha256: String,
     pub scenario: String,
     pub property: String,
+}
+
+impl RefinementEvidence {
+    /// Serialize the evidence within the replay byte limit.
+    pub fn encode(&self) -> Result<Vec<u8>, Diagnostic> {
+        crate::trace::encode_bounded_json(self)
+    }
 }
 
 impl From<&RefinementSide> for RefinementEvidenceSide {
@@ -108,7 +115,10 @@ pub fn replay_refinement(
         .prefix
         .steps
         .iter()
-        .map(|edge| decode_edge(&concrete.selected, edge, &meter).map_err(replay_input))
+        .map(|edge| {
+            charge(&meter)?;
+            decode_edge(&concrete.selected, edge, &meter).map_err(replay_input)
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let obligation = match evidence.obligation {
         RefinementObligation::Initial => core::RefinementObligation::Initial,

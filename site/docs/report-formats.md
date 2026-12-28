@@ -55,6 +55,7 @@ revision. To regenerate the material locally, run
 | `fairness --scenario … --json` or `--setting … --json` | `fairness/v1` | Ordered rows, comparison status and replay evidence status |
 | `quality` | `quality/v1`, `quality/v2` or `quality/v3` | Per-probe evidence and any declared expectation judgment |
 | `enumerate` | `enumeration/v1` | `status` and ordered `configurations` |
+| `refine --json` | `refinement/v1` | Initial-state, named-transition and safety transfer failures with concrete prefixes |
 | `check-recording --json` | `recording-check/v1` | `result.status` and its matching path, mismatch or unresolved step |
 | `replay-proof --json` | `structural-proof-replay/v1` | `status`, checked phase, work and any diagnostic |
 
