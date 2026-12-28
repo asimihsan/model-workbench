@@ -4,6 +4,8 @@ mod branch_observation;
 mod policy;
 #[cfg(feature = "branch-observation-study")]
 mod quality_observation;
+#[cfg(feature = "shared-safety-study")]
+pub(crate) mod shared_safety;
 #[cfg(feature = "branch-observation-study")]
 pub use branch_observation::{
     BranchKind, DiscoveredBranch, InvariantBranchCoverage, InvariantBranchReport,

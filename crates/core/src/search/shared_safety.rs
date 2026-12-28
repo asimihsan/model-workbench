@@ -146,10 +146,72 @@ impl CheckedModel {
     /// Each request keeps its own allowance and the ordinary search's witness
     /// order, work and prefix counters. Reachability queries are unsupported.
     pub fn run_shared_safety(&self, requests: &[(&Query, u64)]) -> Option<SharedSafetyBatch> {
-        if requests.iter().any(|(query, _)| !query.is_invariant()) {
+        compatible(requests).then(|| self.bound().shared_safety(requests))
+    }
+}
+
+fn compatible(requests: &[(&Query, u64)]) -> bool {
+    requests.iter().all(|(query, _)| query.is_invariant())
+}
+
+impl CheckedTemplate {
+    /// Study safety checks only when every declared constant is fixed.
+    pub fn study_fixed_safety(
+        &self,
+        requests: &[(&Query, u64)],
+        share: bool,
+    ) -> Option<(Vec<SharedSafetyResult>, Option<SharedTraversal>)> {
+        if !compatible(requests) {
             return None;
         }
-        let bound = self.bound();
+        let constants = self
+            .static_part
+            .fixed
+            .iter()
+            .cloned()
+            .collect::<Option<Vec<_>>>()?;
+        let bound = self.bind(&constants);
+        if share {
+            let batch = bound.shared_safety(requests);
+            Some((
+                batch.results,
+                Some(SharedTraversal {
+                    work: batch.traversal_work,
+                    named_edges: batch.generated_edges,
+                }),
+            ))
+        } else {
+            let results = requests
+                .iter()
+                .map(|&(query, limit)| {
+                    let meter = Meter::new(Some(limit));
+                    let mut run = Run::new(&meter);
+                    let verdict = bound
+                        .search_fixed(query, &mut run)
+                        .unwrap_or_else(|verdict| verdict);
+                    SharedSafetyResult {
+                        verdict,
+                        stats: Stats {
+                            work: meter.work(),
+                            states: run.states.len(),
+                            named_edges: run.stats.named_edges,
+                        },
+                    }
+                })
+                .collect();
+            Some((results, None))
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct SharedTraversal {
+    pub work: u64,
+    pub named_edges: u64,
+}
+
+impl Bound<'_> {
+    fn shared_safety(&self, requests: &[(&Query, u64)]) -> SharedSafetyBatch {
         let mut batch = Batch {
             slots: requests
                 .iter()
@@ -163,7 +225,7 @@ impl CheckedModel {
             charged_traversal: 0,
         };
         for slot in &mut batch.slots {
-            match bound.preflight_fixed(slot.query, &slot.meter) {
+            match self.preflight_fixed(slot.query, &slot.meter) {
                 Ok(true) => {}
                 Ok(false) => slot.finish(Verdict::NoInstance, 0, 0),
                 Err(verdict) => slot.finish(verdict, 0, 0),
@@ -172,10 +234,10 @@ impl CheckedModel {
         let meter = Meter::new(Some(0));
         let mut run = Run::new(&meter);
         if batch.next_generation(&meter).is_continue() {
-            let result = bound.shared_walk(&mut run, &mut batch);
+            let result = self.shared_walk(&mut run, &mut batch);
             batch.finish_remaining(&run, result.unwrap_or_else(evaluation));
         }
-        Some(SharedSafetyBatch {
+        SharedSafetyBatch {
             results: batch
                 .slots
                 .into_iter()
@@ -183,11 +245,9 @@ impl CheckedModel {
                 .collect(),
             traversal_work: meter.work(),
             generated_edges: run.stats.named_edges,
-        })
+        }
     }
-}
 
-impl Bound<'_> {
     fn shared_walk(&self, run: &mut Run<'_>, batch: &mut Batch<'_>) -> Result<Verdict, Diagnostic> {
         let seeds = self.visit_initial(run.meter, |state| {
             batch.synchronize(run, run.stats.named_edges);

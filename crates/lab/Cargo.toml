@@ -9,6 +9,7 @@ publish.workspace = true
 [features]
 default = []
 phase-events = ["model-workbench/instrumentation"]
+shared-safety-study = ["model-workbench/shared-safety-study"]
 dhat-heap-profiler = ["dep:dhat", "phase-events"]
 jemalloc-heap-profiler = ["dep:tikv-jemallocator", "dep:jemalloc_pprof", "phase-events"]
 

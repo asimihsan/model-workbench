@@ -83,6 +83,8 @@ pub use quality::{
 };
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;
+#[cfg(feature = "shared-safety-study")]
+pub use queries::shared_safety::{FixedSafetyBatch, FixedSafetyCheck, study_fixed_safety};
 #[cfg(feature = "branch-observation-study")]
 pub use queries::{
     BranchKind, DiscoveredBranch, InvariantBranchCoverage, InvariantBranchReport,

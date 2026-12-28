@@ -2,6 +2,8 @@
 #[cfg(target_arch = "wasm32")]
 compile_error!("model-workbench-lab is a native diagnostic tool");
 mod batch_baseline;
+#[cfg(feature = "shared-safety-study")]
+mod batch_fixed;
 mod buffers;
 mod heap;
 mod identity;
@@ -157,6 +159,11 @@ fn args(command: String, mut arguments: impl Iterator<Item = String>) -> Result<
 fn run() -> Result<(), String> {
     let mut arguments = std::env::args().skip(1);
     let command = arguments.next().unwrap_or_else(|| "list".into());
+    #[cfg(feature = "shared-safety-study")]
+    if command == "batch-fixed" {
+        println!("{}", batch_fixed::run(arguments)?);
+        return Ok(());
+    }
     if command == "batch-baseline" {
         let value = batch_baseline::run(arguments)
             .map_err(|error| format!("{error} (usage: {})", batch_baseline::USAGE))?;

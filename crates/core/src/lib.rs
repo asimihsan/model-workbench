@@ -36,7 +36,7 @@ pub use search::{
     replay_refinement_prefix,
 };
 #[cfg(feature = "shared-safety-study")]
-pub use search::{SharedSafetyBatch, SharedSafetyResult};
+pub use search::{SharedSafetyBatch, SharedSafetyResult, SharedTraversal};
 pub use value::{MapRef, MapValue, SetRef, SetValue, ValueKind, ValueRef};
 
 /// Physical collection storage policy, independent of search algorithms.

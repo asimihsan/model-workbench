@@ -93,3 +93,69 @@ class SafetyBatchTests(TestCase):
             self.assertEqual(
                 validate_report(report, campaign, arm, "digest", (prop,), (93, 144)), {prop: stats}
             )
+
+    def test_fixed_arm_rejects_repeated_expansions_and_bad_physical_counts(self) -> None:
+        campaign = Campaign(Path("."), "revision", 100, 10, 100)
+        arm = Arm(Path("lab"), True, "shared")
+        phase = {"calls": "1", "inclusive_ns": "50", "exclusive_ns": "25"}
+        properties = PROPERTIES[:2]
+        stats = {
+            "outcome": "holds",
+            "witness": None,
+            "work": "100",
+            "states": "93",
+            "named_edges": "144",
+        }
+        phases = {
+            "Elaborate": phase | {"calls": "2"},
+            "Initialization": phase,
+            "Successors": phase | {"calls": "93"},
+        }
+        report = {
+            "schema": "model-workbench-lab/fixed-safety-batch/v1",
+            "mode": "shared",
+            "build_revision": "revision",
+            "source_sha256": "digest",
+            "phase_events": True,
+            "work_limit": "100",
+            "setup_ns": "100",
+            "preparation": {
+                "enabled": True,
+                "balanced": True,
+                "errors": [],
+                "phases": {"Parse": phase},
+            },
+            "check_ns": "500",
+            "phases": {"enabled": True, "balanced": True, "errors": [], "phases": phases},
+            "traversal": {"work": "80", "named_edges": "144"},
+            "rows": [
+                {
+                    "query": {
+                        "scenario": "Repaired",
+                        "kind": "invariant",
+                        "expectation": "holds",
+                        "property": prop,
+                    },
+                    "result": stats,
+                }
+                for prop in properties
+            ],
+        }
+        self.assertEqual(
+            validate_report(report, campaign, arm, "digest", properties, (93, 144)),
+            dict.fromkeys(properties, stats),
+        )
+        report["mode"] = "isolated"
+        with self.assertRaisesRegex(ValueError, "different execution mode"):
+            validate_report(report, campaign, arm, "digest", properties, (93, 144))
+        report["mode"] = "shared"
+        report["traversal"] = {"work": "0", "named_edges": "144"}
+        with self.assertRaisesRegex(ValueError, "inconsistent exhausted work"):
+            validate_report(report, campaign, arm, "digest", properties, (93, 144))
+        report["traversal"] = {"work": "101", "named_edges": "144"}
+        with self.assertRaisesRegex(ValueError, "physical traversal"):
+            validate_report(report, campaign, arm, "digest", properties, (93, 144))
+        report["traversal"] = {"work": "80", "named_edges": "144"}
+        phases["Successors"]["calls"] = "186"
+        with self.assertRaisesRegex(ValueError, "visited a different number"):
+            validate_report(report, campaign, arm, "digest", properties, (93, 144))

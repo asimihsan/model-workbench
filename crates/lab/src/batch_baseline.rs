@@ -19,7 +19,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     measure(&source, &scenario, &names, limit)
 }
 
-fn selected(
+pub(super) fn selected(
     document: &Document,
     scenario: &str,
     properties: &[String],
@@ -117,7 +117,7 @@ fn measure(
     }))
 }
 
-fn diagnostic(error: Diagnostic) -> Value {
+pub(super) fn diagnostic(error: Diagnostic) -> Value {
     json!({"kind": error.kind, "message": error.message, "span": error.span})
 }
 

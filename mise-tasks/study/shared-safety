@@ -5,3 +5,5 @@ cd "${MISE_PROJECT_ROOT:?}"
 cargo test --locked --offline -p model-workbench-core --features shared-safety-study --test shared_safety
 cargo test --locked --offline -p model-workbench-core --features shared-safety-study --lib search::shared_safety::tests
 cargo clippy --locked --offline -p model-workbench-core --features shared-safety-study --lib --test shared_safety -- -D warnings
+cargo test --locked --offline -p model-workbench --features shared-safety-study --test shared_safety_study
+cargo clippy --locked --offline -p model-workbench-lab --features shared-safety-study,phase-events --all-targets -- -D warnings

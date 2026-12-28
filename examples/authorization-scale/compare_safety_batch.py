@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Measure the cost of independent safety queries after one model preparation."""
+"""Measure safety queries after one model preparation."""
 
 import argparse
 import hashlib
@@ -21,16 +21,19 @@ PROPERTIES = ("NoUnexpectedAdmin", "NoRevokedAcceptance", "AccessIsLocal")
 CONJUNCTION = ("AuthorizationSafe",)
 SCENARIO = "Repaired"
 SCHEMA = "model-workbench-lab/independent-safety-batch/v1"
+FIXED_SCHEMA = "model-workbench-lab/fixed-safety-batch/v1"
 
 
 @dataclass(frozen=True)
 class Arm:
     executable: Path
     instrumented: bool
+    fixed_mode: str | None = None
 
     @property
     def name(self) -> str:
-        return "phases" if self.instrumented else "timing"
+        measurement = "phases" if self.instrumented else "timing"
+        return f"{self.fixed_mode}-{measurement}" if self.fixed_mode else measurement
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,8 @@ def build_identity(arm: Arm, revision: str) -> dict[str, Any]:
     identity: dict[str, Any] = json.loads(result.stdout)
     features = set(identity["build_features"].split(",")) - {"", "DEFAULT"}
     expected_features = {"PHASE_EVENTS"} if arm.instrumented else set()
+    if arm.fixed_mode:
+        expected_features.add("SHARED_SAFETY_STUDY")
     if (
         identity["build_revision"] != revision
         or identity["build_profile"] != "release"
@@ -94,12 +99,14 @@ def decimal(value: object) -> int:
     return int(value)
 
 
-def validate_phases(phases: dict[str, Any], required: str, elapsed_ns: int) -> None:
+def validate_phases(
+    phases: dict[str, Any], required: str, elapsed_ns: int, expected_calls: int = 1
+) -> None:
     if (
         phases["enabled"] is not True
         or phases["balanced"] is not True
         or phases["errors"]
-        or phases["phases"][required]["calls"] != "1"
+        or decimal(phases["phases"][required]["calls"]) != expected_calls
     ):
         raise ValueError("phase evidence is incomplete")
     for phase in phases["phases"].values():
@@ -107,6 +114,60 @@ def validate_phases(phases: dict[str, Any], required: str, elapsed_ns: int) -> N
             0 <= decimal(phase["exclusive_ns"]) <= decimal(phase["inclusive_ns"]) <= elapsed_ns
         ):
             raise ValueError("phase time exceeds its enclosing observation")
+
+
+def validate_fixed_results(
+    report: dict[str, Any], arm: Arm, graph: tuple[int, int], work_limit: int
+) -> dict[str, dict[str, Any]]:
+    rows = report["rows"]
+    if report["mode"] != arm.fixed_mode:
+        raise ValueError("fixed safety batch used a different execution mode")
+    check_ns = decimal(report["check_ns"])
+    if arm.instrumented:
+        validate_phases(report["phases"], "Elaborate", check_ns, len(rows))
+    traversal = report["traversal"]
+    if (traversal is not None) != (arm.fixed_mode == "shared"):
+        raise ValueError("shared traversal evidence is missing or unexpected")
+    results: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        query, result = row["query"], row["result"]
+        validate_query(query)
+        if result.get("outcome") not in {"holds", "cutoff"} or result["witness"] is not None:
+            raise ValueError("expected a repaired safety result or work cutoff")
+        counts = (decimal(result["states"]), decimal(result["named_edges"]))
+        work = decimal(result["work"])
+        if work > work_limit or (result["outcome"] == "holds" and (work == 0 or counts != graph)):
+            raise ValueError(
+                "fixed check exceeded work allowance or disagreed with the graph oracle"
+            )
+        results[query["property"]] = result
+    exhausted = all(result["outcome"] == "holds" for result in results.values())
+    if traversal is not None:
+        physical_work = decimal(traversal["work"])
+        if physical_work > max(decimal(result["work"]) for result in results.values()):
+            raise ValueError("shared physical traversal exceeded every logical budget")
+        if exhausted and (
+            decimal(traversal["named_edges"]) != graph[1] or (graph[0] > 0 and physical_work == 0)
+        ):
+            raise ValueError("shared traversal has inconsistent exhausted work or graph counters")
+    if arm.instrumented and exhausted:
+        visits = 1 if arm.fixed_mode == "shared" else len(results)
+        phase = report["phases"]["phases"]
+        if (
+            decimal(phase["Initialization"]["calls"]) != visits
+            or decimal(phase["Successors"]["calls"]) != visits * graph[0]
+        ):
+            raise ValueError("fixed checks visited a different number of graphs")
+    return results
+
+
+def validate_query(query: dict[str, Any]) -> None:
+    if (query["scenario"], query["kind"], query["expectation"]) != (
+        SCENARIO,
+        "invariant",
+        "holds",
+    ):
+        raise ValueError("batch sample changed the expected safety query")
 
 
 def validate_report(
@@ -118,7 +179,7 @@ def validate_report(
     graph: tuple[int, int],
 ) -> dict[str, dict[str, Any]]:
     if (
-        report["schema"] != SCHEMA
+        report["schema"] != (FIXED_SCHEMA if arm.fixed_mode else SCHEMA)
         or report["build_revision"] != campaign.revision
         or report["source_sha256"] != digest
         or report["phase_events"] is not arm.instrumented
@@ -131,15 +192,12 @@ def validate_report(
     setup_ns = decimal(report["setup_ns"])
     if arm.instrumented:
         validate_phases(report["preparation"], "Parse", setup_ns)
+    if arm.fixed_mode:
+        return validate_fixed_results(report, arm, graph, campaign.work)
     results = {}
     for row in rows:
         query, result = row["query"], row["result"]
-        if (query["scenario"], query["kind"], query["expectation"]) != (
-            SCENARIO,
-            "invariant",
-            "holds",
-        ):
-            raise ValueError("batch sample changed the expected safety query")
+        validate_query(query)
         check_ns = decimal(row["check_ns"])
         if result.get("outcome") not in {"holds", "cutoff"} or result["trace"] is not None:
             raise ValueError("expected a repaired safety result or work cutoff")
@@ -175,9 +233,10 @@ def sample(
     properties: tuple[str, ...],
 ) -> dict[str, Any]:
     directory.mkdir()
+    entry = ["batch-fixed", arm.fixed_mode] if arm.fixed_mode else ["batch-baseline"]
     command = [
         str(arm.executable),
-        "batch-baseline",
+        *entry,
         str(source),
         SCENARIO,
         str(campaign.work),
@@ -197,7 +256,7 @@ def sample(
     return evidence
 
 
-def run_scope(campaign: Campaign, arms: tuple[Arm, Arm], scope: str, repeat: int) -> bool:
+def run_scope(campaign: Campaign, arms: tuple[Arm, ...], scope: str, repeat: int) -> bool:
     graph = repaired_counts(LEVELS[scope])
     root = campaign.output / scope
     root.mkdir()
@@ -246,6 +305,7 @@ def main() -> None:
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--rss-mib", type=int, default=768)
     parser.add_argument("--work", type=int, default=500_000_000)
+    parser.add_argument("--compare-shared", action="store_true")
     args = parser.parse_args()
     if sys.platform != "linux":
         parser.error("the campaign requires Linux process accounting")
@@ -255,16 +315,20 @@ def main() -> None:
         parser.error("expected a full Workbench revision")
     cpu = min(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {cpu})
-    arms = (
-        Arm(args.lab.resolve(strict=True), False),
-        Arm(args.phase_lab.resolve(strict=True), True),
+    lab = args.lab.resolve(strict=True)
+    phase_lab = args.phase_lab.resolve(strict=True)
+    modes = ("isolated", "shared") if args.compare_shared else (None,)
+    arms = tuple(
+        Arm(binary, instrumented, mode)
+        for binary, instrumented in ((lab, False), (phase_lab, True))
+        for mode in modes
     )
     campaign = Campaign(
         args.output.resolve(), args.revision, args.work, args.seconds, args.rss_mib * 1024
     )
     builds = {arm.name: build_identity(arm, args.revision) for arm in arms}
     for key in ("build_source_sha256", "build_target", "build_rustc", "build_rustflags"):
-        if builds["timing"][key] != builds["phases"][key]:
+        if any(build[key] != builds[arms[0].name][key] for build in builds.values()):
             raise ValueError(f"lab builds differ in {key}")
     campaign.output.mkdir()
     (campaign.output / "campaign.json").write_text(
@@ -277,6 +341,7 @@ def main() -> None:
                 "cpu": cpu,
                 "scope": args.scope,
                 "repeat": args.repeat,
+                "compare_shared": args.compare_shared,
                 "binaries": builds,
             },
             indent=2,

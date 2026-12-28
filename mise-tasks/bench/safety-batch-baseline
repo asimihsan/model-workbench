@@ -9,6 +9,14 @@ if [[ "$(git rev-parse HEAD)" != "$revision" ]]; then
   echo 'The requested revision must match the checkout HEAD.' >&2
   exit 2
 fi
+native_features=()
+phase_features=phase-events
+for arg in "$@"; do
+  if [[ "$arg" == --compare-shared ]]; then
+    native_features=(--features shared-safety-study)
+    phase_features+=,shared-safety-study
+  fi
+done
 lab=${WORKBENCH_BATCH_LAB:-}
 phase_lab=${WORKBENCH_BATCH_PHASE_LAB:-}
 if [[ -z "$lab" || -z "$phase_lab" ]]; then
@@ -17,12 +25,12 @@ if [[ -z "$lab" || -z "$phase_lab" ]]; then
     exit 2
   fi
   export WORKBENCH_SOURCE_REVISION="$revision"
-  native="$(cargo build --release --locked --offline -p model-workbench-lab --message-format=json-render-diagnostics | uv run --locked python scripts/cargo_binary.py --from-build)"
+  native="$(cargo build --release --locked --offline -p model-workbench-lab "${native_features[@]}" --message-format=json-render-diagnostics | uv run --locked python scripts/cargo_binary.py --from-build)"
   lab="$(mktemp "${TMPDIR:-/tmp}/workbench-batch-lab.XXXXXXXX")"
   trap 'rm -f -- "$lab"' EXIT
   cp -- "$native" "$lab"
   chmod u+x "$lab"
-  phase_lab="$(cargo build --release --locked --offline -p model-workbench-lab --features phase-events --message-format=json-render-diagnostics | uv run --locked python scripts/cargo_binary.py --from-build)"
+  phase_lab="$(cargo build --release --locked --offline -p model-workbench-lab --features "$phase_features" --message-format=json-render-diagnostics | uv run --locked python scripts/cargo_binary.py --from-build)"
 fi
 mkdir -p -- "$(dirname -- "$evidence")"
 python -B examples/authorization-scale/compare_safety_batch.py \

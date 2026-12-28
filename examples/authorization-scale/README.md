@@ -158,3 +158,11 @@ cutoffs separately when comparing completed trials.
 On utility-host, set `WORKBENCH_BATCH_LAB` and `WORKBENCH_BATCH_PHASE_LAB`
 to the matching revision's release lab binaries. Build the second with
 `phase-events`.
+
+Pass `--compare-shared` to compare the experimental fixed-model
+safety arms. Both lower the same declared queries and use the same
+Core work allowance for each check. The shared arm runs one search
+and reports physical traversal work alongside the individual logical
+counters. Fixed-model results exclude configuration generation, so
+compare their work totals within this experiment. For prebuilt labs,
+enable `shared-safety-study` in both binaries.

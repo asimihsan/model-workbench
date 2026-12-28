@@ -9,6 +9,7 @@ publish.workspace = true
 [features]
 owned-structural-solver = ["dep:constraint-solver-conflict-graph-backend"]
 safety-orbit-study = ["model-workbench-core/safety-orbit-study"]
+shared-safety-study = ["model-workbench-core/shared-safety-study"]
 instrumentation = ["model-workbench-core/instrumentation"]
 branch-observation-study = ["model-workbench-core/branch-observation-study"]
 model-session-study = []
