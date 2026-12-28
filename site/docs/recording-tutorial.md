@@ -131,6 +131,13 @@ The model check reports a violation. A recording match establishes that
 the model permits a particular run. The invariant check looks for a
 modeled execution that applies a request twice.
 
+Open the atomic recording and its report in the browser. Move to the
+submit command and select **Save observations through this position**.
+Run `check-recording` with `Safe` and the original mapping on the new
+file. The prefix matches after one command. It ends before delivery,
+so it establishes that the model permits the observed submission.
+The original report still describes all seven commands.
+
 Keep the raw capture, mapping and reports with the regression. To
 instrument another receiver, follow the
 [SQLite adapter guide](recording-how-to.md).

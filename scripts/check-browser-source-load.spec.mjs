@@ -280,17 +280,15 @@ test("inspect the independently recorded Durable Inbox delivery", async ({ page 
   await expect(panel).toContainText("Expected reply · applied");
   const cli = process.env.WORKBENCH_BROWSER_RECORDING_CLI;
   expect(cli).toBeTruthy();
-  for (const [button, steps, status, exit] of [
-    ["Save observations before mismatch", 1, "matched", 0],
-    ["Save observations through mismatch", 2, "mismatch", 1],
-  ]) {
+  const recheckPrefix = async (original, button, steps, status, exit) => {
     const downloading = page.waitForEvent("download");
     await panel.getByRole("button", { name: button }).click();
     const download = await downloading;
     const file = await download.path();
     expect(file).toBeTruthy();
     const bytes = await readFile(file);
-    expect(JSON.parse(bytes).steps).toHaveLength(steps);
+    const saved = JSON.parse(await readFile(join(fixture, original + ".recording.json"), "utf8"));
+    expect(JSON.parse(bytes)).toEqual({ ...saved, completion: "complete", steps: saved.steps.slice(0, steps) });
     const checked = spawnSync(cli, [
       "check-recording", fileURLToPath(model), "--scenario", "Safe", "--json",
       "--recording", file, "--mapping", join(fixture, "mapping.json"),
@@ -302,7 +300,9 @@ test("inspect the independently recorded Durable Inbox delivery", async ({ page 
     expect(rechecked.result.status).toBe(status);
     if (status === "matched") expect(rechecked.result.steps).toBe(steps);
     else expect(rechecked.result.step).toBe(steps);
-  }
+  };
+  await recheckPrefix(split, "Save observations before mismatch", 1, "matched", 0);
+  await recheckPrefix(split, "Save observations through mismatch", 2, "mismatch", 1);
   await previous.click();
   await expect(panel).toContainText("Command 1 · submit");
   await expect(panel).not.toContainText("Expected reply · applied");
@@ -333,12 +333,17 @@ test("inspect the independently recorded Durable Inbox delivery", async ({ page 
   await next.click();
   await expect(panel).toContainText("Command 1 · submit");
   await expect(panel).toContainText("Saved model path · submit");
+  await recheckPrefix("atomic", "Save observations through this position", 1, "matched", 0);
+  await previous.click();
+  await recheckPrefix("atomic", "Save observations through this position", 0, "matched", 0);
+  await expect(panel).toContainText("Saved check matched 7 commands");
 
   await loadRecording("observation_timeout");
   await loadReport("observation_timeout");
   await expect(panel).toContainText("Saved check unresolved at position 2");
   await expect(panel).toContainText("Capture ended before the next command");
   await expect(panel.getByRole("button", { name: "Save observations through mismatch" })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Save observations through this position" })).toHaveCount(0);
   await expect(next).toBeDisabled();
 
   await source.setInputFiles({

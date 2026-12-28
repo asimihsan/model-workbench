@@ -281,19 +281,29 @@ fn show_recording(
             <div class="button-row">
                 <button disabled=*step == 0 on:click=move |_| {
                     if pair.is_current() && state.with_untracked(|current| before.matches_source(&current.inputs.source)) {
-                        save_prefix(&before, true, action_error);
+                        save_prefix(before.mismatch_prefix(true), action_error);
                     }
                 }>
                     "Save observations before mismatch"
                 </button>
                 <button on:click=move |_| {
                     if pair.is_current() && state.with_untracked(|current| through.matches_source(&current.inputs.source)) {
-                        save_prefix(&through, false, action_error);
+                        save_prefix(through.mismatch_prefix(false), action_error);
                     }
                 }>
                     "Save observations through mismatch"
                 </button>
             </div>
+        }.into_any()
+    } else if matches!(investigation.outcome, Outcome::Matched { .. }) && current < last {
+        let selected = Arc::clone(&investigation);
+        view! {
+            <p>"Recheck a saved prefix with the same model and observation mapping. The original report applies to the full recording."</p>
+            <button on:click=move |_| {
+                if pair.is_current() && state.with_untracked(|current| selected.matches_source(&current.inputs.source)) {
+                    save_prefix(selected.observed_prefix(current), action_error);
+                }
+            }>"Save observations through this position"</button>
         }.into_any()
     } else {
         ().into_any()
@@ -349,16 +359,10 @@ fn show_recording(
     }
 }
 
-fn save_prefix(
-    investigation: &RecordingInvestigation,
-    before: bool,
-    error: RwSignal<Option<String>>,
-) {
-    let result = investigation
-        .mismatch_prefix(before)
-        .and_then(|(name, bytes)| {
-            bridge::download(&name, &bytes)
-                .map_err(|_| "Could not save the recording prefix.".to_owned())
-        });
+fn save_prefix(prefix: Result<(String, String), String>, error: RwSignal<Option<String>>) {
+    let result = prefix.and_then(|(name, bytes)| {
+        bridge::download(&name, &bytes)
+            .map_err(|_| "Could not save the recording prefix.".to_owned())
+    });
     error.set(result.err());
 }

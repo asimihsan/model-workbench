@@ -69,6 +69,13 @@ impl RecordingInvestigation {
         } else {
             step
         };
+        self.observed_prefix(steps)
+    }
+
+    pub(crate) fn observed_prefix(&self, steps: usize) -> Result<(String, String), String> {
+        if !prefix_observed(&self.recording, steps) {
+            return Err("The selected prefix contains missing observations.".into());
+        }
         let mut prefix = self.recording.clone();
         prefix.steps.truncate(steps);
         prefix.completion = RecordingCompletion::Complete;
@@ -99,16 +106,18 @@ fn same_identity(report: &RecordingCheck, recording: &ExternalRecording) -> bool
         && report.completion == recording.completion
 }
 
+fn prefix_observed(recording: &ExternalRecording, steps: usize) -> bool {
+    recording.initial.is_some()
+        && recording.steps.get(..steps).is_some_and(|prefix| {
+            prefix
+                .iter()
+                .all(|step| step.reply.is_some() && step.destination.is_some())
+        })
+}
+
 fn matches_recording(outcome: &Outcome, recording: &ExternalRecording) -> bool {
     let len = recording.steps.len();
-    let prefix_observed = |steps: usize| {
-        recording.initial.is_some()
-            && recording.steps.get(..steps).is_some_and(|prefix| {
-                prefix
-                    .iter()
-                    .all(|step| step.reply.is_some() && step.destination.is_some())
-            })
-    };
+    let prefix_observed = |steps| prefix_observed(recording, steps);
     match outcome {
         Outcome::Matched { steps, path } => {
             recording.completion == RecordingCompletion::Complete
@@ -300,6 +309,8 @@ mod tests {
             );
             assert!(RecordingInvestigation::read(source, &bytes, &report).is_err());
         }
+        assert!(view.observed_prefix(2).is_err());
+        assert!(view.observed_prefix(3).is_err());
         assert_eq!(view.recording.steps.len(), 2);
         assert_eq!(view.recording.completion, RecordingCompletion::Interrupted);
     }
