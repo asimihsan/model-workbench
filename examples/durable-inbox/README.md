@@ -64,3 +64,16 @@ That control skips the duplicate when the request is retried.
 Follow the [recording tutorial](../../site/docs/recording-tutorial.md)
 to save these observations and identify the first disagreement with
 the atomic model.
+
+## Replay a shortened failure against SQLite
+
+Run `mise run conformance:inbox` to generate a crash-and-retry schedule
+and reduce it by deleting commands. The task runs both the original
+and reduced schedules against fresh SQLite databases for both
+receivers. It compares each persisted effect, marker, process phase,
+and delivery reply with the generated recording.
+
+The shortened schedule still applies the same request twice when the
+deduplication record disappears on restart. The atomic receiver applies
+it once under each schedule. The task retains the independent observations
+in `inbox-sqlite-minimization.json`.

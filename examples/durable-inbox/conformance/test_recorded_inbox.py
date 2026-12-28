@@ -8,9 +8,11 @@ from unittest.mock import patch
 
 import receiver
 from inbox_records import Disposition, Storage
+from plan import SAFE_SCOPE, sha256
 from record_inbox import Command, record
 from recorded_policy import compare
 from recording_cases import CRASH_AND_RETRY, RETRY_BEFORE_AND_AFTER_CRASH, SOURCE, evidence
+from replay_minimization import observed_fields, schedule, unique_object
 from split_run import observed_storage
 
 
@@ -28,6 +30,45 @@ def wrong_marker_disposition(path: Path, variant: str, port: Connection) -> None
 
 
 class InboxRecordingTests(TestCase):
+    def test_reducer_replay_rejects_changed_instance_before_running_sqlite(self) -> None:
+        command = {"action": "submit", "request": "second"}
+        initial = {"phase": "running", "applications": [0, 0], "markers": [False, False]}
+        binding = {"kind": "atom", "value": {"sort": "Policy", "name": "Atomic"}}
+        digest = sha256(SOURCE)
+        report = {
+            "commands": [command],
+            "recording": {
+                "version": 1,
+                "receiver": "volatile",
+                "initial": initial,
+                "steps": [{"command": command, "observed": initial}],
+                "identity": {
+                    "policy": "safe",
+                    "property": "AtMostOnce",
+                    "source_sha256": digest,
+                    "projection": "effects_and_replies",
+                    "instance": {
+                        "scope": SAFE_SCOPE,
+                        "bindings": [{"name": "policy", "value": binding}],
+                    },
+                },
+            },
+        }
+        self.assertEqual(
+            schedule(report, digest, "volatile").commands, (Command("submit", "Second"),)
+        )
+        binding["value"] = {"sort": "Policy", "name": "VolatileDedup"}
+        with self.assertRaisesRegex(ValueError, "wrong Safe instance"):
+            schedule(report, digest, "volatile")
+
+    def test_reducer_replay_rejects_coerced_storage_fields(self) -> None:
+        with self.assertRaisesRegex(ValueError, "integer application counts"):
+            observed_fields({"applications": [False, 1], "markers": [False, False]})
+        with self.assertRaisesRegex(ValueError, "Boolean durable markers"):
+            observed_fields({"applications": [0, 1], "markers": [0, False]})
+        with self.assertRaisesRegex(ValueError, "duplicate field"):
+            unique_object([("target", "first"), ("target", "second")])
+
     def test_independent_schedules_exercise_both_policies_and_restart(self) -> None:
         report, code = evidence("test")
         self.assertEqual((report["status"], code), ("controls_confirmed", 0))

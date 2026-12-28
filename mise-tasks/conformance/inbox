@@ -13,6 +13,7 @@ mkdir -p -- "$output"
 capture_root="$output"
 for artifact in inbox-sqlite-recordings.json inbox-generated-recordings.json \
   inbox-exhaustive-recordings.json inbox-minimized-recording.json inbox-recording-exports \
+  inbox-sqlite-minimization.json \
   inbox-process-conformance.json inbox-proptest-regression.json inbox-proptest-replay.json \
   inbox-guidance-comparison.json; do
   if [[ -e "$output/$artifact" || -L "$output/$artifact" ]]; then
@@ -53,6 +54,10 @@ cargo run --locked --offline --quiet -p model-workbench --features model-session
   --example inbox_sessions -- --exhaustive-controls > "$capture_root/inbox-exhaustive-recordings.json"
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
   --example inbox_sessions -- --minimization-control > "$capture_root/inbox-minimized-recording.json"
+python -B scripts/run_conformance_process.py 120 \
+  examples/durable-inbox/conformance/replay_minimization.py \
+  "$capture_root/inbox-minimized-recording.json" --revision "$revision" \
+  > "$capture_root/inbox-sqlite-minimization.json"
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
   --example inbox_sessions -- --replay-choice-regression "$capture_root/inbox-proptest-regression.json" \
   > "$capture_root/inbox-proptest-replay.json"
