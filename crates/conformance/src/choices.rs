@@ -1,10 +1,14 @@
 //! Stable choices from an ordered, nonempty menu of enabled commands.
 
-pub(crate) fn position(state: &mut u64, count: usize) -> usize {
-    (word(state) % count as u64) as usize
+use std::num::NonZeroUsize;
+
+/// Choose an index from an enabled menu without changing its order.
+pub fn position(state: &mut u64, count: NonZeroUsize) -> usize {
+    (word(state) % count.get() as u64) as usize
 }
 
-pub(crate) fn word(state: &mut u64) -> u64 {
+/// Advance the deterministic generator and return its next word.
+pub fn word(state: &mut u64) -> u64 {
     // SplitMix64 with explicit wrapping and a fixed input order.
     *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let mut word = *state;

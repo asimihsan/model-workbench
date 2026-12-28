@@ -6,7 +6,9 @@ mod response;
 mod safety;
 mod sequence;
 
-pub use frontier::{CompatiblePath, FrontierCall, FrontierStatus, ObservationFrontier};
+pub use frontier::{
+    CommandPlan, CompatiblePath, FrontierCall, FrontierStatus, ObservationFrontier,
+};
 pub use history::{HistoryObservation, HistoryStatus, HistoryUpdate};
 pub use model_workbench_protocol::state_field;
 pub use recording::*;

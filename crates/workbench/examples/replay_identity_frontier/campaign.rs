@@ -4,8 +4,8 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use model_workbench::{
-    CompatiblePath, DiagnosticKind, FrontierCall, FrontierStatus, SessionError, SessionInstance,
-    SessionModel, State, Value, prepare, state_field,
+    CommandPlan, CompatiblePath, DiagnosticKind, FrontierCall, FrontierStatus, SessionError,
+    SessionInstance, SessionModel, State, Value, prepare, state_field,
 };
 use serde::Serialize;
 use serde_json::Value as Json;
@@ -92,7 +92,10 @@ fn generate(instance: &SessionInstance<'_>, seed: u64) -> Result<Vec<&'static st
         if enabled.is_empty() {
             break;
         }
-        let selected = enabled[choices::position(&mut random, enabled.len())];
+        let selected = enabled[choices::position(
+            &mut random,
+            enabled.len().try_into().expect("nonempty enabled menu"),
+        )];
         commands.push(selected);
         let status = frontier.advance(&[call(selected)], |_, _, _, _| Ok(Some(())))?;
         match status {
@@ -131,13 +134,10 @@ fn rebuild(
         .map_err(|failure| failure.error)?;
     for command in commands {
         let calls = [call(command)];
-        if !frontier.command_enabled(&calls)? {
-            return Ok(None);
-        }
-        match frontier.advance(&calls, |_, _, _, _| Ok(Some(())))? {
-            FrontierStatus::Compatible { .. } => {}
-            FrontierStatus::Mismatch { .. } => return Ok(None),
-            FrontierStatus::Unresolved { .. } => return Err(work_limit()),
+        match frontier.plan_command(&calls)? {
+            CommandPlan::Advanced => {}
+            CommandPlan::Disabled => return Ok(None),
+            CommandPlan::Cutoff => return Err(work_limit()),
         }
     }
     let path = frontier.example_path().filter(target);
@@ -370,6 +370,53 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn seed_three_reproduces_the_model_schedule_and_reduction() {
+        let document = prepare(SOURCE).unwrap();
+        let model = SessionModel::prepare(&document, "Bound", "CursorWithinReplay").unwrap();
+        let instance = model.bind(None, LIMIT).unwrap();
+        let expected = [
+            "sendOriginalSecond",
+            READ,
+            READ,
+            READ,
+            "requestReset",
+            READ,
+            "acceptReset",
+            "crash",
+            "restart",
+            "reconnect",
+            "replayFirst",
+            STALE,
+        ];
+        let commands = generate(&instance, 3).unwrap();
+        assert_eq!(commands, expected);
+        assert_eq!(generate(&instance, 3).unwrap(), expected);
+        let original = rebuild(&instance, &commands).unwrap().unwrap();
+        assert_eq!(original.steps.len(), 12);
+
+        let result = deletions::reduce(&commands, ATTEMPT_LIMIT, |candidate| {
+            let trial = rebuild(&instance, candidate)?.map_or(
+                deletions::Trial::<_, ()>::Rejected,
+                deletions::Trial::SameFailure,
+            );
+            Ok::<_, SessionError>(trial)
+        })
+        .unwrap();
+        assert_eq!(result.stop, deletions::Stop::NoFurtherDeletion);
+        assert_eq!(result.attempts, 122);
+        let (reduced, path) = result.reduced.unwrap();
+        assert_eq!(
+            reduced,
+            expected
+                .into_iter()
+                .filter(|command| *command != READ)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(path.steps.len(), 8);
+        assert!(target(&path));
+    }
 
     #[test]
     fn rejects_incomplete_or_reordered_repair_evidence() {

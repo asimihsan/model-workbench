@@ -64,6 +64,20 @@ same commands. The report identifies the exact saved input by digest.
 Keep the original model and regression file together so the replay
 can validate their identity.
 
+Durable Inbox and Replay Identity share the seeded command chooser and
+deletion reducer in `model-workbench-conformance`. You can use the crate
+as a Rust dev dependency from the same checkout. Keep your adapter
+responsible for resetting the implementation and observing the result.
+For each candidate, confirm command legality and check that it reproduces
+the same failure before accepting the reduction.
+
+A session instance opens an observation frontier. The frontier's
+`plan_command` checks that every compatible history permits a command
+and advances through its modeled outcomes. Use it when rebuilding
+the model portion of a recorded test recipe.
+For an implementation run, compare the actual reply and observations
+with the model frontier.
+
 A comparison test uses a handwritten Proptest reference machine for the
 same Inbox commands. It must encode which commands are legal and what
 they do. The Workbench test reuses the model for those decisions. Both

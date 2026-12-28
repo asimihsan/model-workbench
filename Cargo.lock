@@ -1566,6 +1566,7 @@ version = "0.1.0"
 dependencies = [
  "constraint-solver-conflict-graph-backend",
  "constraint-solver-finite-search",
+ "model-workbench-conformance",
  "model-workbench-core",
  "model-workbench-protocol",
  "model-workbench-syntax",
@@ -1588,6 +1589,13 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
+]
+
+[[package]]
+name = "model-workbench-conformance"
+version = "0.1.0"
+dependencies = [
+ "proptest",
 ]
 
 [[package]]

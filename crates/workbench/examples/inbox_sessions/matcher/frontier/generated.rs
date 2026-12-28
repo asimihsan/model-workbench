@@ -55,7 +55,10 @@ fn generate(
 ) -> Result<GeneratedCase, Box<dyn Error>> {
     let mut rng = seed;
     let walk = walk(instance, variant, max_commands, work_limit, |_, menu| {
-        crate::choices::position(&mut rng, menu.len())
+        crate::choices::position(
+            &mut rng,
+            menu.len().try_into().expect("nonempty enabled menu"),
+        )
     })?;
     Ok(GeneratedCase {
         generator: "inbox-command-walk/v1",

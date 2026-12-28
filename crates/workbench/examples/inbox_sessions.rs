@@ -8,13 +8,10 @@ use matcher::{
     run_minimization_control, verify_with_frontier,
 };
 use model_workbench::{DEFAULT_WORK_LIMIT, FrontierStatus, SessionModel, prepare};
+use model_workbench_conformance::{choices, deletions};
 use receiver::{Command, Reply, Request, Variant};
 use serde::Serialize;
 
-#[path = "conformance/choices.rs"]
-mod choices;
-#[path = "conformance/deletions.rs"]
-mod deletions;
 #[path = "inbox_sessions/mapping_controls.rs"]
 mod mapping_controls;
 #[path = "inbox_sessions/matcher.rs"]

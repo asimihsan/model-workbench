@@ -3,16 +3,13 @@ use std::error::Error;
 use std::path::Path;
 
 use model_workbench::{DEFAULT_WORK_LIMIT as LIMIT, SessionInstance, SessionModel, prepare};
+use model_workbench_conformance::{choices, deletions};
 use serde::Serialize;
 
 #[path = "replay_identity_frontier/adapter.rs"]
 mod adapter;
 #[path = "replay_identity_frontier/campaign.rs"]
 mod campaign;
-#[path = "conformance/choices.rs"]
-mod choices;
-#[path = "conformance/deletions.rs"]
-mod deletions;
 #[path = "replay_identity_frontier/evidence.rs"]
 mod evidence;
 

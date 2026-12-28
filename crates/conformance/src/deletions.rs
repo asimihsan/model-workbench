@@ -3,26 +3,34 @@
 //! The consumer verifies the original recording and supplies the legal and
 //! reproducible same-failure decision for each fresh trial.
 
-pub(crate) enum Trial<Evidence, Stop> {
+/// The adapter's assessment after a fresh attempt of a candidate schedule.
+pub enum Trial<Evidence, Stop> {
     Rejected,
     SameFailure(Evidence),
     Unresolved(Stop),
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Stop<Reason> {
+/// Why deletion stopped. Exhaustion is relative to contiguous deletion.
+pub enum Stop<Reason> {
     NoFurtherDeletion,
     AttemptLimit,
     Unresolved(Reason),
 }
 
-pub(crate) struct Reduction<Command, Evidence, Reason> {
-    pub(crate) stop: Stop<Reason>,
-    pub(crate) attempts: usize,
-    pub(crate) reduced: Option<(Vec<Command>, Evidence)>,
+/// Best reproduced result and attempt count, including incomplete reductions.
+pub struct Reduction<Command, Evidence, Reason> {
+    pub stop: Stop<Reason>,
+    pub attempts: usize,
+    pub reduced: Option<(Vec<Command>, Evidence)>,
 }
 
-pub(crate) fn reduce<Command: Clone, Evidence, Reason, Error>(
+/// Try contiguous deletions longest first, repeating after each accepted reduction.
+///
+/// The caller verifies the original failure before calling this function. Each
+/// trial must independently check legality and the same failure. Neither a
+/// rejected trial nor an unresolved one replaces the best reproduced schedule.
+pub fn reduce<Command: Clone, Evidence, Reason, Error>(
     original: &[Command],
     limit: usize,
     mut trial: impl FnMut(&[Command]) -> Result<Trial<Evidence, Reason>, Error>,

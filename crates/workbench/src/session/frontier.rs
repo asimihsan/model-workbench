@@ -42,6 +42,14 @@ pub enum FrontierStatus {
     Unresolved { step: usize },
 }
 
+/// Outcome of planning one mapped command without an implementation observation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandPlan {
+    Advanced,
+    Disabled,
+    Cutoff,
+}
+
 /// A checked frontier. Distinct histories remain distinct even at equal model states.
 pub struct ObservationFrontier<'a, H> {
     session: ModelSession<'a>,
@@ -383,6 +391,32 @@ impl<H> ObservationFrontier<'_, H> {
             }
         }
         Ok(next)
+    }
+}
+
+impl ObservationFrontier<'_, ()> {
+    /// Require the command to be enabled on every current history, then
+    /// advance through all its modeled outcomes without filtering on a reply.
+    /// A disabled command or cutoff leaves the frontier at its previous step.
+    /// Replay or live conformance should use actual observations with advance.
+    pub fn plan_command(&mut self, calls: &[FrontierCall]) -> Result<CommandPlan, SessionError> {
+        match self.command_enabled(calls) {
+            Ok(true) => {}
+            Ok(false) => return Ok(CommandPlan::Disabled),
+            Err(SessionError::Diagnostic(error)) if error.kind == DiagnosticKind::Cutoff => {
+                return Ok(CommandPlan::Cutoff);
+            }
+            Err(error) => return Err(error),
+        }
+        match self.advance(calls, |_, _, _, _| Ok(Some(())))? {
+            FrontierStatus::Compatible { .. } => Ok(CommandPlan::Advanced),
+            FrontierStatus::Unresolved { .. } => Ok(CommandPlan::Cutoff),
+            FrontierStatus::Mismatch { .. } => Err(Diagnostic::new(
+                DiagnosticKind::Evaluation,
+                "an enabled planned command produced no modeled outcome",
+            )
+            .into()),
+        }
     }
 }
 

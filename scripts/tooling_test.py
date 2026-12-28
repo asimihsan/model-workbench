@@ -28,6 +28,7 @@ class ToolingTests(unittest.TestCase):
             "model-workbench-cli": ["model-workbench", "model-workbench-protocol"],
             "model-workbench-wasm": ["model-workbench"],
             "model-workbench-lab": ["model-workbench"],
+            "model-workbench-conformance": [],
             "model-workbench-web": ["leptos", "model-workbench-protocol"],
         }
         return {
@@ -54,6 +55,17 @@ class ToolingTests(unittest.TestCase):
                 broken["packages"][0]["dependencies"].append({"name": "extra", "kind": None})
             with self.subTest(fault=fault), self.assertRaises(ValueError):
                 validate(broken)
+
+    def test_conformance_toolkit_remains_engine_free(self) -> None:
+        metadata = self.metadata()
+        toolkit = next(
+            p for p in metadata["packages"] if p["name"] == "model-workbench-conformance"
+        )
+        toolkit["dependencies"].append({"name": "proptest", "kind": "dev"})
+        validate(metadata)
+        toolkit["dependencies"][0]["kind"] = None
+        with self.assertRaisesRegex(ValueError, "unexpected conformance dependencies"):
+            validate(metadata)
 
     def test_mutation_requires_unique_anchor_and_preserves_source(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -23,13 +23,15 @@ class Metadata(TypedDict):
 def validate(metadata: Metadata) -> None:
     """Reject unexpected members/edges without constraining third-party UI dependencies."""
     facade = "model-workbench"
-    core, syntax, cli, wasm, lab, web, protocol = (
-        f"{facade}-{name}" for name in ("core", "syntax", "cli", "wasm", "lab", "web", "protocol")
+    core, syntax, cli, wasm, lab, web, protocol, conformance = (
+        f"{facade}-{name}"
+        for name in ("core", "syntax", "cli", "wasm", "lab", "web", "protocol", "conformance")
     )
     edges: Mapping[str, set[str]] = {
         core: set(),
         syntax: set(),
         protocol: set(),
+        conformance: set(),
         facade: {core, syntax, protocol},
         cli: {facade, protocol},
         wasm: {facade},
@@ -43,6 +45,8 @@ def validate(metadata: Metadata) -> None:
         normal = {dep["name"] for dep in package["dependencies"] if dep["kind"] is None}
         if normal & packages.keys() != edges[name]:
             raise ValueError(f"unexpected workspace dependencies for {name}: {sorted(normal)}")
+        if name == conformance and normal:
+            raise ValueError(f"unexpected conformance dependencies: {sorted(normal)}")
         if name == core and normal != {"constraint-solver-finite-search"}:
             raise ValueError(f"unexpected core dependencies: {sorted(normal)}")
 

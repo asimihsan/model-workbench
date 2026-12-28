@@ -1,7 +1,7 @@
 //! Reduce a reproducible caller schedule while preserving the selected defect.
 use std::error::Error;
 
-use model_workbench::{FrontierStatus, SessionInstance, SessionModel, prepare};
+use model_workbench::{CommandPlan, SessionInstance, SessionModel, prepare};
 use serde::Serialize;
 
 use super::super::{Assessment, Field, Policy, Projection, Recording, execute, recheck};
@@ -78,16 +78,10 @@ fn trial(
             .into_iter()
             .map(|(call, _)| call)
             .collect::<Vec<_>>();
-        match frontier.command_enabled(&calls) {
-            Ok(true) => {}
-            Ok(false) => return Ok(Trial::Rejected),
-            Err(error) if is_cutoff(&error) => return Ok(Trial::Unresolved(Stop::WorkLimit)),
-            Err(error) => return Err(error.into()),
-        }
-        match frontier.advance(&calls, |_, _, _, _| Ok(Some(())))? {
-            FrontierStatus::Compatible { .. } => {}
-            FrontierStatus::Unresolved { .. } => return Ok(Trial::Unresolved(Stop::WorkLimit)),
-            FrontierStatus::Mismatch { .. } => return Ok(Trial::Rejected),
+        match frontier.plan_command(&calls)? {
+            CommandPlan::Advanced => {}
+            CommandPlan::Disabled => return Ok(Trial::Rejected),
+            CommandPlan::Cutoff => return Ok(Trial::Unresolved(Stop::WorkLimit)),
         }
     }
     let (recording, assessment) = execute(instance, PROJECTION, RECEIVER, commands, limit)?;

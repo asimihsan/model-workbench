@@ -6,6 +6,9 @@ use model_workbench::{
 };
 use proptest::prelude::*;
 
+#[path = "recording_frontier/planning.rs"]
+mod planning;
+
 const LIMIT: u64 = 5_000_000;
 const MODEL: &str = r#"
 model Replies {
