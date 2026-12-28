@@ -232,40 +232,22 @@ fn duplicate_failure(failure: &Failure, request: Request) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::reference::ReferenceInbox;
     use super::*;
 
     fn enumerate_reference(depth: usize) -> Vec<Vec<Command>> {
-        #[derive(Clone, Copy)]
-        enum Phase {
-            Running,
-            Down,
-            Restarted,
-        }
-
-        // Durable Inbox Safe only needs submitted requests and the process
-        // phase for input eligibility. This oracle never calls Workbench.
-        let mut queue = vec![(Vec::new(), [false; 2], Phase::Running)];
+        let mut queue = vec![(Vec::new(), ReferenceInbox::new())];
         let mut next = 0;
-        while let Some((history, submitted, phase)) = queue.get(next).cloned() {
+        while let Some((history, state)) = queue.get(next).cloned() {
             if history.len() == depth {
                 break;
             }
             for command in ALPHABET {
-                let mut requests = submitted;
-                let mut phase = phase;
-                match command {
-                    Command::Submit(request) if !requests[request.index()] => {
-                        requests[request.index()] = true;
-                    }
-                    Command::Deliver(request)
-                        if requests[request.index()] && !matches!(phase, Phase::Down) => {}
-                    Command::Crash if matches!(phase, Phase::Running) => phase = Phase::Down,
-                    Command::Recover if matches!(phase, Phase::Down) => phase = Phase::Restarted,
-                    _ => continue,
+                if let Some((destination, _)) = state.transition(command) {
+                    let mut extended = history.clone();
+                    extended.push(command);
+                    queue.push((extended, destination));
                 }
-                let mut extended = history.clone();
-                extended.push(command);
-                queue.push((extended, requests, phase));
             }
             next += 1;
         }

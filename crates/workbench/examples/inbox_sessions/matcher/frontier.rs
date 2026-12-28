@@ -24,6 +24,10 @@ pub(crate) use generated::{replay_choice_regression, run_generated_controls};
 mod minimize;
 pub(crate) use minimize::run_minimization_control;
 
+#[cfg(test)]
+#[path = "frontier/reference.rs"]
+mod reference;
+
 const ALPHABET: [Command; 8] = [
     Command::Submit(Request::First),
     Command::Submit(Request::Second),

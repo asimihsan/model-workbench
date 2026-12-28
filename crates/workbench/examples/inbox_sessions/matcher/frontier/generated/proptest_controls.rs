@@ -11,6 +11,7 @@ use proptest::test_runner::{
     Config, MapFailurePersistence, RngAlgorithm, TestError, TestRng, TestRunner,
 };
 
+use super::super::reference::{commands_for_choices, first_disagreement};
 use super::replay::{ChoiceRegression, is_target, replay, run_choices};
 use super::{Stop, Walk, verify_walk, walk};
 use crate::matcher::{Assessment, Field, Projection, execute, recheck};
@@ -151,15 +152,24 @@ fn adaptive_choices_shrink_and_replay_the_same_fault() {
 proptest! {
     #![proptest_config(Config::with_cases(24))]
     #[test]
-    fn arbitrary_command_choices_remain_legal(
+    fn adaptive_choices_agree_with_a_handwritten_reference_machine(
         choices in proptest::collection::vec(any::<u8>(), 0..=16),
     ) {
         let document = prepare(crate::SOURCE).unwrap();
         let model = SessionModel::prepare(&document, "Safe", crate::PROPERTY).unwrap();
         let instance = model.bind(None, crate::LIMIT).unwrap();
-        let case = replay_choices(&instance, &choices, Variant::Atomic)?;
-        prop_assert_eq!(case.stop, Stop::CommandLimit);
-        prop_assert_eq!(case.commands.len(), choices.len());
+        let expected = commands_for_choices(&choices);
+        prop_assert_eq!(expected.len(), choices.len());
+        for variant in [Variant::Atomic, Variant::Volatile] {
+            let first = first_disagreement(&expected, variant);
+            let used = first.unwrap_or(expected.len());
+            let case = replay_choices(&instance, &choices, variant)?;
+            prop_assert_eq!(case.commands.as_slice(), &expected[..used]);
+            prop_assert_eq!(
+                case.stop,
+                if first.is_some() { Stop::Mismatch } else { Stop::CommandLimit }
+            );
+        }
     }
 
     #[test]
