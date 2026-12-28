@@ -94,3 +94,44 @@ model Maps {{
         }
     }
 }
+
+#[test]
+fn key_dependent_values_keep_their_binding_in_the_replayed_initial_state() {
+    use model_workbench::{Value, encode_trace, replay};
+
+    let document = prepare(
+        r"
+model Keyed {
+    enum Key { A, B }
+    var left: TotalMap<Key, Bool>
+    var right: TotalMap<Key, Bool>
+    init { all k in Key: ((k == A) == left[k] and right[k] == (k == B)) }
+    invariant Reversed = not left[A]
+    scenario S {}
+    check Reversed in S
+}",
+    )
+    .unwrap();
+    let observed = check(&document, "S", "Reversed", None).unwrap();
+    let enumerated = check_with_options(&document, "S", "Reversed", &enumerate(None)).unwrap();
+    assert!(observed.execution.direct_initialization);
+    assert_eq!(observed.outcome, Outcome::Violation);
+    assert_eq!(observed.witness, enumerated.witness);
+    let trace = encode_trace(&observed).unwrap();
+    let replayed = replay(&document, &trace, None).unwrap();
+    for binding in replayed.witness.initial {
+        let Value::Map(entries) = binding.value else {
+            panic!("expected a map");
+        };
+        for (key, value) in entries {
+            let Value::Atom(key) = key else {
+                panic!("expected an enumeration key");
+            };
+            let expected = matches!(
+                (binding.name.as_str(), key.name.as_str()),
+                ("left", "A") | ("right", "B")
+            );
+            assert_eq!(value, Value::Bool(expected));
+        }
+    }
+}
