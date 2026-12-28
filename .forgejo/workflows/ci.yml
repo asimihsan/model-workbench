@@ -69,7 +69,8 @@ jobs:
           matrix.lane == 'checks' &&
           (github.ref == 'refs/heads/validation/roadmap/shared-safety-core' ||
           github.ref == 'refs/heads/validation/roadmap/shared-safety-workbench' ||
-          github.ref == 'refs/heads/validation/roadmap/shared-safety-cli')
+          github.ref == 'refs/heads/validation/roadmap/shared-safety-cli' ||
+          github.ref == 'refs/heads/validation/roadmap/shared-safety-cli-repair')
         env:
           CARGO_NET_OFFLINE: "true"
           PROPTEST_RNG_SEED: "901811"

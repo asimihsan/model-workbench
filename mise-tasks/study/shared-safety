@@ -10,3 +10,4 @@ cargo clippy --locked --offline -p model-workbench-lab --features shared-safety-
 cargo test --locked --offline -p model-workbench-cli --features shared-safety-study --test shared_safety_batch
 cargo test --locked --offline -p model-workbench-cli --no-default-features --features shared-safety-study --test shared_safety_batch
 cargo clippy --locked --offline -p model-workbench-cli --features shared-safety-study --test shared_safety_batch -- -D warnings
+cargo test --locked --offline -p model-workbench-cli --features shared-safety-study --bin model-workbench interrupted_shared_output

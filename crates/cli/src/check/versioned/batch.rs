@@ -251,3 +251,6 @@ fn render_text_row(
 
 #[cfg(test)]
 mod schema;
+
+#[cfg(all(test, feature = "shared-safety-study"))]
+mod interruption;

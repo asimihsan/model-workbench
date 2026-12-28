@@ -24,6 +24,7 @@ fn schema_accepts_streamed_rows_and_an_unstarted_batch() {
             &mut out,
             Request {
                 json: true,
+                share_safety: false,
                 model: path.clone(),
                 solver: None,
                 options: Default::default(),
@@ -68,6 +69,7 @@ fn schema_keeps_batch_trace_receipts_bound_to_requested_witnesses() {
             &mut output,
             Request {
                 json: true,
+                share_safety: false,
                 model,
                 solver: None,
                 options: Default::default(),
