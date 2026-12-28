@@ -5,8 +5,10 @@ use std::{
 };
 
 use model_workbench_protocol::{
+    WorkUnits,
     check::v2::{Envelope, Report},
     owned_enumeration::{self, Completion, Cutoff},
+    proof_replay::{self, Status},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -98,11 +100,14 @@ fn validate_cli_reports() {
     validate_owned_enumeration(&root);
     checked_schemas += 1;
     verified += 3;
+    let (replay_reports, replay_mutations) = validate_proof_replays(&root);
+    checked_schemas += 1;
     let mut receipt = fs::File::create_new(root.join("schema-validation.txt")).unwrap();
     writeln!(
         receipt,
-        "Validated {checked_schemas} schemas, {verified} native reports and {} malformed controls.",
-        verified * 2 + 2
+        "Validated {checked_schemas} schemas, {} native reports and {} malformed controls.",
+        verified + replay_reports,
+        verified * 2 + 2 + replay_mutations
     )
     .unwrap();
 }
@@ -194,4 +199,75 @@ fn validate_owned_enumeration(root: &Path) {
             "{name}: accepted unknown status"
         );
     }
+}
+
+fn validate_proof_replays(root: &Path) -> (usize, usize) {
+    use model_workbench_protocol::check::v2::StructuralProofPhase::{Facts, Target};
+    let schema: Value = serde_json::from_slice(
+        &fs::read(root.join("schema-evidence/proof-replay-v1.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        schema["$schema"],
+        "https://json-schema.org/draft/2020-12/schema"
+    );
+    jsonschema::draft202012::meta::validate(&schema).unwrap();
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let folder = root.join("proof-replays");
+    let case_report: Value =
+        serde_json::from_slice(&fs::read(root.join("owned.json")).unwrap()).unwrap();
+    let cases = [
+        (
+            "publishing.replay.json",
+            "publishing",
+            Target,
+            Status::Verified,
+        ),
+        (
+            "inconsistent.replay.json",
+            "inconsistent",
+            Facts,
+            Status::Verified,
+        ),
+        (
+            "publishing.cutoff.json",
+            "publishing",
+            Target,
+            Status::Unverified,
+        ),
+    ];
+    for (name, case, phase, status) in cases {
+        let bytes = fs::read(folder.join(name)).unwrap();
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        let decoded = proof_replay::Report::decode(&bytes).unwrap();
+        validator
+            .validate(&value)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(decoded.phase, phase, "{name}");
+        assert_eq!(decoded.status, status, "{name}");
+        assert_eq!(value["engine"], case_report["engine"], "{name}");
+        assert_eq!(decoded.scenario, "S", "{name}");
+        assert_eq!(decoded.property, "Valid", "{name}");
+        for (field, suffix) in [("source_sha256", "model"), ("proof_sha256", "proof.json")] {
+            let data = fs::read(folder.join(format!("{case}.{suffix}"))).unwrap();
+            let expected: String = Sha256::digest(data)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            assert_eq!(value[field], expected, "{name}");
+        }
+        let mut invalid = serde_json::to_value(decoded).unwrap();
+        assert_eq!(invalid, value, "{name}");
+        match status {
+            Status::Verified => invalid["proof_sha256"] = Value::Null,
+            Status::Unverified => {
+                assert_eq!(invalid["diagnostic"]["kind"], "cutoff", "{name}");
+                assert_eq!(invalid["work_limit"], json!(WorkUnits(0)), "{name}");
+                invalid["work"] = json!(WorkUnits(1));
+            }
+        }
+        assert!(!validator.is_valid(&invalid), "{name}");
+        assert!(proof_replay::Report::decode(&serde_json::to_vec(&invalid).unwrap()).is_err());
+    }
+    (cases.len(), cases.len())
 }

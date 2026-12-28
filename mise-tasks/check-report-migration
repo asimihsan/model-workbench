@@ -67,6 +67,14 @@ status=0
   --work-limit 0 > "$output/cutoff.json" || status=$?
 test "$status" -eq 3
 
+proof_reports="$output/proof-replays"
+python -I -B scripts/forgejo/check-structural-proofs.py "$cli" "$proof_reports"
+status=0
+"$cli" replay-proof "$proof_reports/publishing.model" "$proof_reports/publishing.proof.json" \
+  --scenario S --property Valid --phase target --work-limit 0 --json \
+  > "$proof_reports/publishing.cutoff.json" || status=$?
+test "$status" -eq 3
+
 enumerate=("$cli" enumerate examples/flexible-paxos/quorums.model
   --scenario Safe --property SingleFailureAvailable --solver owned --limit 12)
 "${enumerate[@]}" --out-dir "$output/owned-enumeration-page" > "$output/owned-enumeration-first.json"
@@ -158,7 +166,7 @@ PY
 python -B -m unittest discover -s scripts -p test_render_report_schema.py
 mise run schemas:reference -- "$output/schema-evidence/reference"
 for schema in recording recording-mapping recording-report \
-  quality-manifest quality-action-activity quality-report owned-enumeration-v1 fairness-v1 contrast-v1 contrast-batch-v1 enumeration-v1; do
+  quality-manifest quality-action-activity quality-report owned-enumeration-v1 fairness-v1 contrast-v1 contrast-batch-v1 enumeration-v1 proof-replay-v1; do
   mise run schemas:generate -- "$output/schema-evidence/$schema.json" "$schema"
   if [[ $# -eq 2 ]]; then
     mise run schemas:check -- "$output/schema-evidence/$schema.json" "$schema"
@@ -210,7 +218,9 @@ if [[ $# -eq 2 ]]; then
       schema-evidence/recording{,-mapping,-report}.json \
       schema-evidence/quality-{manifest,action-activity,report}.json \
       schema-evidence/owned-enumeration-v1.json rust-enumeration-reader.txt \
-      schema-evidence/{fairness,contrast,contrast-batch,enumeration}-v1.json \
+      schema-evidence/{fairness,contrast,contrast-batch,enumeration,proof-replay}-v1.json \
+      proof-replays/{publishing,inconsistent}.{model,proof.json,check.json,replay.json} \
+      proof-replays/publishing.cutoff.json \
       owned-enumeration-{first,last,cutoff}.json owned-enumeration-page/{cursor,instance-*}.json
   ) > "$output/SHA256SUMS"
 fi
