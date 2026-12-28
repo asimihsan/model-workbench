@@ -1,7 +1,7 @@
 use std::{ffi::OsString, io::Write, path::PathBuf};
 
 use model_workbench::{
-    Diagnostic, DiagnosticKind, Outcome, RuleInteraction, RuleSensitivityCell,
+    Diagnostic, DiagnosticKind, Outcome, QualityFinding, RuleInteraction, RuleSensitivityCell,
     RuleSensitivityEvidence, RuleSensitivityOptions, RuleSettingIdentity, SelectionInfo, WorkUnits,
     compare_rule_sensitivity, derive_rule_setting,
 };
@@ -153,21 +153,14 @@ enum Trigger {
 
 fn trigger(cell: &RuleSensitivityCell) -> Trigger {
     use model_workbench::TriggerCoverage;
-    match cell.check.as_ref().map(|check| &check.trigger_coverage) {
-        Some(TriggerCoverage::NotApplicable) => Trigger::NotApplicable,
-        Some(TriggerCoverage::Observed { scans, .. })
-            if scans
-                .responses
-                .iter()
-                .any(|r| r.immediate != 0 || r.pending != 0) =>
-        {
-            Trigger::Observed
-        }
-        Some(TriggerCoverage::Observed {
-            scans,
-            initialized_instances,
-            ..
-        }) if *initialized_instances != 0 && scans.exhaustive => Trigger::Absent,
+
+    let Some(check) = &cell.check else {
+        return Trigger::Unknown;
+    };
+    match check.trigger_finding() {
+        QualityFinding::TriggerPresent => Trigger::Observed,
+        QualityFinding::TriggerAbsent => Trigger::Absent,
+        _ if check.trigger_coverage == TriggerCoverage::NotApplicable => Trigger::NotApplicable,
         _ => Trigger::Unknown,
     }
 }

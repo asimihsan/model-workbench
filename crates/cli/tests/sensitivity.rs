@@ -89,3 +89,50 @@ fn prints_a_scoped_single_removal_and_saves_replayable_evidence() {
     assert_eq!(report["rows"][0]["cells"][0]["status"], "unstarted");
     assert_eq!(report["rows"][1]["cells"][0]["status"], "unstarted");
 }
+
+#[test]
+fn empty_quantification_is_distinct_from_an_unreached_trigger() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = directory.path().join("coverage.model");
+    fs::write(
+        &model,
+        r"
+model TriggerCoverage {
+    sig Client
+    const rule: Bool
+    var ready: Bool
+    init { ready }
+    temporal Empty = all c in Client: always(true implies eventually(ready))
+    temporal Absent = always(not ready implies eventually(ready))
+    scenario S { scope Client = exactly 0 bind rule = true }
+}",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("sensitivity")
+        .arg(model)
+        .args([
+            "--scenario",
+            "S",
+            "--property",
+            "Empty",
+            "--property",
+            "Absent",
+            "--rules",
+            "rule",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let baseline = &report["rows"][0]["cells"];
+    assert_eq!(baseline[0]["status"], "holds");
+    assert_eq!(baseline[0]["trigger"], "absent");
+    assert_eq!(baseline[1]["status"], "holds");
+    assert_eq!(baseline[1]["trigger"], "unknown");
+}

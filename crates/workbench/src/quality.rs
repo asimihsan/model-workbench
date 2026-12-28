@@ -172,7 +172,7 @@ pub fn inspect_quality(
                 Err(error) => Some(error.clone()),
             };
             report.finding = match probe {
-                QualityProbe::Trigger | QualityProbe::EntityTrigger(_) => trigger_finding(&checked),
+                QualityProbe::Trigger | QualityProbe::EntityTrigger(_) => checked.trigger_finding(),
                 QualityProbe::Fault => match checked.result.as_ref().map(|result| result.outcome) {
                     Ok(Outcome::Found) => QualityFinding::FaultReachable,
                     Ok(Outcome::Unreachable) => QualityFinding::FaultUnreachable,
@@ -186,33 +186,36 @@ pub fn inspect_quality(
     Ok(report)
 }
 
-fn trigger_finding(checked: &ObservedCheck) -> QualityFinding {
-    let TriggerCoverage::Observed {
-        initialized_instances,
-        scans,
-        ..
-    } = &checked.trigger_coverage
-    else {
-        return QualityFinding::Unknown;
-    };
-    if scans
-        .responses
-        .iter()
-        .any(|row| row.immediate != 0 || row.pending != 0)
-    {
-        return QualityFinding::TriggerPresent;
+impl ObservedCheck {
+    /// Summarize whether a temporal trigger was observed within the explored scope.
+    pub fn trigger_finding(&self) -> QualityFinding {
+        let TriggerCoverage::Observed {
+            initialized_instances,
+            scans,
+            ..
+        } = &self.trigger_coverage
+        else {
+            return QualityFinding::Unknown;
+        };
+        if scans
+            .responses
+            .iter()
+            .any(|row| row.immediate != 0 || row.pending != 0)
+        {
+            return QualityFinding::TriggerPresent;
+        }
+        if *initialized_instances != 0
+            && scans.exhaustive
+            && scans.responses.iter().any(|row| row.no_trigger != 0)
+            && self
+                .result
+                .as_ref()
+                .is_ok_and(|result| result.outcome == Outcome::Holds)
+        {
+            return QualityFinding::TriggerAbsent;
+        }
+        QualityFinding::Unknown
     }
-    if *initialized_instances != 0
-        && scans.exhaustive
-        && scans.responses.iter().any(|row| row.no_trigger != 0)
-        && checked
-            .result
-            .as_ref()
-            .is_ok_and(|result| result.outcome == Outcome::Holds)
-    {
-        return QualityFinding::TriggerAbsent;
-    }
-    QualityFinding::Unknown
 }
 
 fn inspect_witness(
