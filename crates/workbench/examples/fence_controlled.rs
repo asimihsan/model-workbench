@@ -9,6 +9,9 @@ use model_workbench::{
 };
 use serde::Serialize;
 
+#[cfg(test)]
+#[path = "fence_controlled/clock_reduction.rs"]
+mod clock_reduction;
 #[path = "fence_controlled/device.rs"]
 mod device;
 #[path = "fence_controlled/schedules.rs"]
