@@ -224,6 +224,53 @@ pub fn check_with_verified_solver(
     )
 }
 
+/// Check a compatible group of fixed labeled safety queries on one traversal.
+/// Return `None` when the caller should use ordinary independent checks.
+#[cfg(feature = "shared-safety-study")]
+pub fn try_shared_verified_safety(
+    document: &Document,
+    queries: &[&crate::QueryDescription],
+    options: &CheckOptions,
+    requested: Option<SolverMode>,
+) -> Option<Vec<Result<SolverCheckReport, Diagnostic>>> {
+    if requested == Some(SolverMode::Owned) {
+        return None;
+    }
+    let reason = if requested == Some(SolverMode::Exhaustive) {
+        SolverSelectionReason::Explicit
+    } else {
+        #[cfg(feature = "owned-structural-solver")]
+        {
+            if owned_options(options) {
+                SolverSelectionReason::BehavioralQuery
+            } else {
+                SolverSelectionReason::ExistingCheckOptions
+            }
+        }
+        #[cfg(not(feature = "owned-structural-solver"))]
+        {
+            SolverSelectionReason::SolverUnavailable
+        }
+    };
+    let rows = crate::queries::shared_declared_safety(document, queries, options)?;
+    Some(
+        rows.into_iter()
+            .map(|row| {
+                row.map(|evidence| SolverCheckReport {
+                    source_sha256: document.source_sha256().to_owned(),
+                    solver: SolverSelection {
+                        requested,
+                        selected: SolverEngine::Exhaustive,
+                        reason,
+                    },
+                    work_limit: options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
+                    evidence,
+                })
+            })
+            .collect(),
+    )
+}
+
 /// Check one supplied configuration through the original typed evaluator.
 /// The selected solver cannot replace the supplied configuration.
 pub fn check_pinned_with_solver(

@@ -146,6 +146,8 @@ pub fn inspect_property(
 #[cfg(feature = "model-session-study")]
 pub use session::*;
 
+#[cfg(feature = "shared-safety-study")]
+pub use solver_check::try_shared_verified_safety;
 pub use solver_check::{
     ExhaustiveNoInstance, SolverCheckReport, SolverEngine, SolverEvidence, SolverMode,
     SolverSelection, SolverSelectionReason, SolverVerdict, check_pinned_with_solver,

@@ -102,3 +102,58 @@ fn fixed_arms_keep_declared_witnesses_diagnostics_and_mixed_limits() {
         DiagnosticKind::Unsupported
     );
 }
+
+#[test]
+fn ordinary_fixed_groups_are_eligible_only_under_compatible_batch_policy() {
+    use model_workbench::{
+        CheckOptions, GenerationMode, SolverMode, check_with_verified_solver, describe,
+        try_shared_verified_safety,
+    };
+
+    let document = prepare(SOURCE).unwrap();
+    let description = describe(&document).unwrap();
+    let queries = [&description.queries[0], &description.queries[3]];
+    let unbound = &description.queries[5];
+    for limit in [0, 16, 42, 10_000] {
+        let options = CheckOptions {
+            work_limit: Some(limit),
+            ..CheckOptions::default()
+        };
+        let actual = try_shared_verified_safety(&document, &queries, &options, None).unwrap();
+        for (query, checked) in queries.iter().zip(actual) {
+            let ordinary = check_with_verified_solver(
+                &document,
+                &query.scenario,
+                &query.property,
+                &options,
+                None,
+            )
+            .unwrap();
+            let checked = checked.unwrap();
+            assert_eq!(checked.verdict(), ordinary.verdict());
+            assert_eq!(checked.solver, ordinary.solver);
+            let model_workbench::SolverEvidence::Exhaustive(ordinary) = ordinary.evidence else {
+                panic!("expected exhaustive report");
+            };
+            let model_workbench::SolverEvidence::Exhaustive(checked) = checked.evidence else {
+                panic!("expected shared exhaustive report");
+            };
+            assert_eq!(checked.stats, ordinary.stats);
+            assert_eq!(checked.witness, ordinary.witness);
+        }
+    }
+    let options = CheckOptions::default();
+    assert!(
+        try_shared_verified_safety(&document, &[queries[0], unbound], &options, None).is_none()
+    );
+    assert!(try_shared_verified_safety(&document, &[unbound, unbound], &options, None).is_none());
+    assert!(
+        try_shared_verified_safety(&document, &queries, &options, Some(SolverMode::Owned))
+            .is_none()
+    );
+    let projected = CheckOptions {
+        generation: GenerationMode::Projected,
+        ..options
+    };
+    assert!(try_shared_verified_safety(&document, &queries, &projected, None).is_none());
+}

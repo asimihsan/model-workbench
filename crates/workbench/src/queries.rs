@@ -5,6 +5,8 @@ mod policy;
 #[cfg(feature = "branch-observation-study")]
 mod quality_observation;
 #[cfg(feature = "shared-safety-study")]
+mod shared_instances;
+#[cfg(feature = "shared-safety-study")]
 pub(crate) mod shared_safety;
 #[cfg(feature = "branch-observation-study")]
 pub use branch_observation::{
@@ -15,6 +17,8 @@ pub use branch_observation::{
 pub(crate) use policy::{axis_limit, configure};
 #[cfg(feature = "branch-observation-study")]
 pub use quality_observation::{QualityCheck, check_with_quality_coverage};
+#[cfg(feature = "shared-safety-study")]
+pub(crate) use shared_instances::shared_declared_safety;
 #[cfg(test)]
 mod flexible_paxos_tests;
 
@@ -447,56 +451,17 @@ fn run_selected(
     {
         *observation.trigger_coverage = TriggerCoverage::NotApplicable;
     }
-    let mut report = CheckReport {
-        execution: crate::ExecutionInfo {
-            mode: options.execution,
-            ..Default::default()
-        },
-        initialization_fallback: None,
-        source_sha256: document.source_sha256.clone(),
+    let mut report = match start_check(
+        document,
+        &mut selected,
         selection,
-        // An expect clause claims a verdict over every admissible instance; one
-        // pinned configuration may legitimately reach the other, so it is not judged.
-        expectation: selected.expectation.filter(|_| pinned.is_none()),
-        outcome: Outcome::Cutoff,
-        stats: Stats::default(),
-        engine: crate::GenerationEngine::Generic,
-        coverage: crate::Coverage::Labeled,
-        instance: None,
-        witness: None,
-        lasso: None,
+        options,
+        pinned.is_some(),
+        meter,
+    )? {
+        CheckStart::Ready(report) => report,
+        CheckStart::Cutoff(report) => return Ok(report),
     };
-    let execution_model = match &mut selected.plan {
-        SelectedQuery::Behavior { model, .. } => Some(model.as_mut()),
-        SelectedQuery::Temporal { model, .. } => {
-            Some(std::rc::Rc::get_mut(model).expect("new selection"))
-        }
-        SelectedQuery::Structural { .. } => None,
-    };
-    if let Some(model) = execution_model {
-        model.set_execution(match options.execution {
-            crate::ExecutionMode::Auto => core::ExecutionMode::Auto,
-            crate::ExecutionMode::Enumerate => core::ExecutionMode::Enumerate,
-        });
-        let execution = model.execution_info();
-        report.initialization_fallback = execution.initialization_fallback;
-        report.execution = execution.into();
-    }
-    match configure(&mut selected, options, pinned.is_some(), meter) {
-        Ok(engine) => report.engine = engine,
-        Err(error) if error.kind == DiagnosticKind::Cutoff => {
-            report.stats.work = meter.work();
-            report.stats.structural_work = meter.work();
-            return Ok(report);
-        }
-        Err(mut error) => {
-            error.span = document.tree.root().span();
-            return Err(error);
-        }
-    }
-    if options.symmetry.is_some() {
-        report.coverage = crate::Coverage::Representatives;
-    }
     let pinned = if let Some(instance) = pinned {
         if instance.scope != selected.atoms {
             return Err(Diagnostic::new(
@@ -580,34 +545,7 @@ fn run_selected(
             if let Some(initialized) = initialized {
                 *initialized = checked.instances.initialized;
             }
-            let (outcome, witness) = match checked.verdict {
-                core::Verdict::Found(witness) => (Outcome::Found, Some(witness)),
-                core::Verdict::Violation(witness) => (Outcome::Violation, Some(witness)),
-                core::Verdict::Holds => (Outcome::Holds, None),
-                core::Verdict::Unreachable => (Outcome::Unreachable, None),
-                core::Verdict::Cutoff => (Outcome::Cutoff, None),
-                core::Verdict::NoInstance => return Err(no_instance()),
-                core::Verdict::NoInitialState => {
-                    return Err(Diagnostic::new(
-                        DiagnosticKind::NoInitialState,
-                        "no initial state",
-                    ));
-                }
-                core::Verdict::Invalid(error) => return Err(invalid(error)),
-                core::Verdict::EvaluationError(error) => {
-                    return Err(evaluation(error, meter.work()));
-                }
-                core::Verdict::TransitionPredicateError(error) => {
-                    let mut diagnostic = evaluation(error, meter.work());
-                    diagnostic.span = selected.transition_span.clone();
-                    return Err(diagnostic);
-                }
-            };
-            report.outcome = outcome;
-            report.witness = witness.map(|witness| report::witness(&selected, witness));
-            report.stats.states = checked.stats.states as u64;
-            report.stats.named_edges = checked.stats.named_edges;
-            (checked.instances, checked.constants)
+            apply_behavior_result(&selected, &mut report, checked)?
         }
         SelectedQuery::Temporal {
             model,
@@ -684,13 +622,124 @@ fn run_selected(
             (checked.instances, checked.constants)
         }
     };
-    report.stats.work = meter.work();
+    finish_check(&selected, &mut report, instances, constants, meter.work());
+    Ok(report)
+}
+
+enum CheckStart {
+    Ready(CheckReport),
+    Cutoff(CheckReport),
+}
+
+fn start_check(
+    document: &Document,
+    selected: &mut Selection,
+    selection: crate::SelectionInfo,
+    options: &crate::CheckOptions,
+    pinned: bool,
+    meter: &core::Meter,
+) -> Result<CheckStart, Diagnostic> {
+    let mut report = CheckReport {
+        execution: crate::ExecutionInfo {
+            mode: options.execution,
+            ..Default::default()
+        },
+        initialization_fallback: None,
+        source_sha256: document.source_sha256.clone(),
+        selection,
+        // An expect clause claims a verdict over every admissible instance; one
+        // pinned configuration may legitimately reach the other, so it is not judged.
+        expectation: selected.expectation.filter(|_| !pinned),
+        outcome: Outcome::Cutoff,
+        stats: Stats::default(),
+        engine: crate::GenerationEngine::Generic,
+        coverage: crate::Coverage::Labeled,
+        instance: None,
+        witness: None,
+        lasso: None,
+    };
+    let execution_model = match &mut selected.plan {
+        SelectedQuery::Behavior { model, .. } => Some(model.as_mut()),
+        SelectedQuery::Temporal { model, .. } => {
+            Some(std::rc::Rc::get_mut(model).expect("new selection"))
+        }
+        SelectedQuery::Structural { .. } => None,
+    };
+    if let Some(model) = execution_model {
+        model.set_execution(match options.execution {
+            crate::ExecutionMode::Auto => core::ExecutionMode::Auto,
+            crate::ExecutionMode::Enumerate => core::ExecutionMode::Enumerate,
+        });
+        let execution = model.execution_info();
+        report.initialization_fallback = execution.initialization_fallback;
+        report.execution = execution.into();
+    }
+    match configure(selected, options, pinned, meter) {
+        Ok(engine) => report.engine = engine,
+        Err(error) if error.kind == DiagnosticKind::Cutoff => {
+            report.stats.work = meter.work();
+            report.stats.structural_work = meter.work();
+            return Ok(CheckStart::Cutoff(report));
+        }
+        Err(mut error) => {
+            error.span = document.tree.root().span();
+            return Err(error);
+        }
+    }
+    if options.symmetry.is_some() {
+        report.coverage = crate::Coverage::Representatives;
+    }
+    Ok(CheckStart::Ready(report))
+}
+
+fn apply_behavior_result(
+    selected: &Selection,
+    report: &mut CheckReport,
+    checked: core::InstanceReport,
+) -> Result<(core::InstanceStats, Option<Vec<core::Value>>), Diagnostic> {
+    let (outcome, witness) = match checked.verdict {
+        core::Verdict::Found(witness) => (Outcome::Found, Some(witness)),
+        core::Verdict::Violation(witness) => (Outcome::Violation, Some(witness)),
+        core::Verdict::Holds => (Outcome::Holds, None),
+        core::Verdict::Unreachable => (Outcome::Unreachable, None),
+        core::Verdict::Cutoff => (Outcome::Cutoff, None),
+        core::Verdict::NoInstance => return Err(no_instance()),
+        core::Verdict::NoInitialState => {
+            return Err(Diagnostic::new(
+                DiagnosticKind::NoInitialState,
+                "no initial state",
+            ));
+        }
+        core::Verdict::Invalid(error) => return Err(invalid(error)),
+        core::Verdict::EvaluationError(error) => {
+            return Err(evaluation(error, checked.stats.work));
+        }
+        core::Verdict::TransitionPredicateError(error) => {
+            let mut diagnostic = evaluation(error, checked.stats.work);
+            diagnostic.span = selected.transition_span.clone();
+            return Err(diagnostic);
+        }
+    };
+    report.outcome = outcome;
+    report.witness = witness.map(|witness| report::witness(selected, witness));
+    report.stats.states = checked.stats.states as u64;
+    report.stats.named_edges = checked.stats.named_edges;
+    Ok((checked.instances, checked.constants))
+}
+
+fn finish_check(
+    selected: &Selection,
+    report: &mut CheckReport,
+    instances: core::InstanceStats,
+    constants: Option<Vec<core::Value>>,
+    work: u64,
+) {
+    report.stats.work = work;
     report.stats.structural_work = instances.structural_work;
     report.stats.transition_work = instances.transition_work;
     report.stats.candidates_started = instances.candidates;
     report.stats.admissible_instances = instances.admissible;
-    report.instance = constants.map(|values| report::instance(&selected, values));
-    Ok(report)
+    report.instance = constants.map(|values| report::instance(selected, values));
 }
 
 pub(crate) fn no_instance() -> Diagnostic {
