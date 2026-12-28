@@ -212,3 +212,34 @@ fn the_current_check_compares_with_a_report_from_a_published_binary() {
     assert!(!comparison.contains("changed=source_sha256"));
     assert!(!comparison.contains("changed=options"));
 }
+
+#[test]
+fn trace_publication_failure_preserves_the_verdict_and_failure_in_comparisons() {
+    let model = Path::new(MODEL);
+    let selection = ["--scenario", "Weak", "--property", "NoStarvation"];
+    let directory = tempfile::tempdir().unwrap();
+    let destination = directory.path().join("trace.json");
+    let options = ["--json", "--trace", destination.to_str().unwrap()];
+    let saved = check(model, &selection, &options, 1);
+    let collision = check(model, &selection, &options, 2);
+    let text = compare(&saved, &collision, 0);
+    assert!(text.contains("comparison=matching_completed before=violation after=violation"));
+    assert!(text.contains("after_diagnostic="));
+    assert!(!text.contains("before_diagnostic="));
+
+    let mut invalid = saved.clone();
+    invalid["trace"] = Value::Null;
+    assert!(compare(&saved, &invalid, 2).contains("invalid result report"));
+
+    let mut invalid = saved.clone();
+    invalid["trace"]["sha256"] = Value::String("Z".repeat(64));
+    assert!(compare(&saved, &invalid, 2).contains("trace publication disagrees"));
+
+    let mut invalid = saved.clone();
+    invalid["result"]["evidence"]["witness"] = Value::Null;
+    assert!(compare(&saved, &invalid, 2).contains("trace publication disagrees"));
+
+    let mut invalid = saved.clone();
+    invalid["result"]["verdict"] = Value::String("cutoff".to_owned());
+    assert!(compare(&saved, &invalid, 2).contains("trace publication disagrees"));
+}

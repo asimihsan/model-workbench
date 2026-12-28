@@ -1,6 +1,6 @@
 //! Extract the comparable observations from the v2 report envelopes.
 
-use model_workbench::Expectation;
+use model_workbench::{Expectation, Witness};
 use serde::{Deserialize, Deserializer};
 
 use super::{
@@ -55,7 +55,7 @@ enum Phase {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Evidence {
-    Exhaustive,
+    Exhaustive { witness: Option<Witness> },
     ExhaustiveNoInstance,
     StructuralSat { basis: Basis },
 }
@@ -73,7 +73,7 @@ enum Basis {
 impl Evidence {
     fn supports(&self, verdict: Verdict) -> bool {
         match self {
-            Self::Exhaustive => !matches!(
+            Self::Exhaustive { .. } => !matches!(
                 verdict,
                 Verdict::Unsupported | Verdict::NoAdmissibleConfiguration
             ),
@@ -97,7 +97,7 @@ impl Evidence {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum VersionedVerdict {
     Holds,
@@ -174,6 +174,13 @@ impl ResultV2 {
             solver: Some(self.solver.selected),
         })
     }
+    fn has_trace(&self) -> bool {
+        matches!(
+            self.verdict,
+            VersionedVerdict::Found | VersionedVerdict::Violation
+        ) && matches!(self.evidence, Evidence::Exhaustive { witness: Some(_) })
+    }
+
     fn checked_phase(&self) -> Option<Phase> {
         match self.evidence {
             Evidence::StructuralSat {
@@ -245,11 +252,7 @@ impl ProofPublication {
     ) -> Result<Option<RecordedDiagnostic>, &'static str> {
         match self {
             Self::Saved { phase, sha256 }
-                if Some(phase) == checked_phase
-                    && sha256.len() == 64
-                    && sha256
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) =>
+                if Some(phase) == checked_phase && valid_sha256(&sha256) =>
             {
                 Ok(None)
             }
@@ -259,6 +262,34 @@ impl ProofPublication {
             Self::Unavailable => Ok(None),
             _ => Err(
                 "v2 proof publication disagrees with the checked proof or has an invalid digest",
+            ),
+        }
+    }
+}
+
+fn valid_sha256(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+enum TracePublication {
+    Saved { sha256: String },
+    Failed { diagnostic: RecordedDiagnostic },
+    Unavailable,
+}
+
+impl TracePublication {
+    fn diagnostic(self, has_trace: bool) -> Result<Option<RecordedDiagnostic>, &'static str> {
+        match self {
+            Self::Saved { sha256 } if has_trace && valid_sha256(&sha256) => Ok(None),
+            Self::Failed { diagnostic } if has_trace => Ok(Some(diagnostic)),
+            Self::Unavailable => Ok(None),
+            _ => Err(
+                "v2 trace publication disagrees with the checked witness or has an invalid digest",
             ),
         }
     }
@@ -281,14 +312,23 @@ pub(super) struct Single {
     check: Check,
     #[serde(default, deserialize_with = "present")]
     proof: Option<ProofPublication>,
+    #[serde(default, deserialize_with = "present")]
+    trace: Option<TracePublication>,
 }
 
 impl Single {
     pub(super) fn normalize(self) -> Result<Report, &'static str> {
-        let publication_error = self
+        let proof_error = self
             .proof
             .map(|proof| {
                 proof.diagnostic(self.check.result.as_ref().and_then(ResultV2::checked_phase))
+            })
+            .transpose()?
+            .flatten();
+        let trace_error = self
+            .trace
+            .map(|trace| {
+                trace.diagnostic(self.check.result.as_ref().is_some_and(ResultV2::has_trace))
             })
             .transpose()?
             .flatten();
@@ -304,7 +344,7 @@ impl Single {
                 instance: None,
             },
             result,
-            diagnostic: diagnostic.or(publication_error),
+            diagnostic: diagnostic.or(proof_error).or(trace_error),
         })
     }
 }

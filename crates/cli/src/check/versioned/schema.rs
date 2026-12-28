@@ -48,6 +48,7 @@ fn schema_distinguishes_a_check_result_from_an_input_diagnostic() {
             solver: None,
             options: Default::default(),
             proof_out: None,
+            trace: None,
         };
         let mut out = Vec::new();
         let status = run(&mut out, request);
@@ -73,6 +74,10 @@ fn schema_distinguishes_a_check_result_from_an_input_diagnostic() {
     invalid["status"] = json!("checked");
     assert!(!validator.is_valid(&invalid));
 
+    let mut fabricated_witness = checked.clone();
+    fabricated_witness["trace"] = json!({"status": "saved", "sha256": "a".repeat(64)});
+    assert!(!validator.is_valid(&fabricated_witness));
+
     let mut mixed = checked.clone();
     mixed["diagnostic"] = error["diagnostic"].clone();
     assert!(!validator.is_valid(&mixed));
@@ -82,6 +87,44 @@ fn schema_distinguishes_a_check_result_from_an_input_diagnostic() {
     let mut exhaustive = checked;
     exhaustive["proof"] = json!({"status": "saved", "phase": "target", "sha256": "a".repeat(64)});
     assert!(!validator.is_valid(&exhaustive));
+}
+
+#[test]
+fn schema_ties_trace_publication_to_a_checked_witness() {
+    let temporary = tempfile::tempdir().unwrap();
+    let trace = temporary.path().join("trace.json");
+    let model = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/rack-failover/rack_failover.model");
+    let validator = jsonschema::draft202012::new(&schema()).unwrap();
+    let check = |expected_status| {
+        let mut out = Vec::new();
+        let status = run(
+            &mut out,
+            Request {
+                model: model.clone(),
+                scenario: "permissive".into(),
+                property: "Available".into(),
+                solver: None,
+                options: Default::default(),
+                proof_out: None,
+                trace: Some(trace.clone()),
+            },
+        );
+        assert_eq!(status.unwrap(), expected_status);
+        let report: Value = serde_json::from_slice(&out).unwrap();
+        validator.validate(&report).unwrap();
+        report
+    };
+    let saved = check(1);
+    assert_eq!(saved["trace"]["status"], "saved");
+    let collision = check(2);
+    assert_eq!(collision["trace"]["status"], "failed");
+    let mut wrong_digest = saved.clone();
+    wrong_digest["trace"]["sha256"] = json!("invalid digest");
+    assert!(!validator.is_valid(&wrong_digest));
+    let mut wrong_verdict = saved;
+    wrong_verdict["result"]["verdict"] = json!("cutoff");
+    assert!(!validator.is_valid(&wrong_verdict));
 }
 
 #[cfg(feature = "owned-structural-solver")]
@@ -97,6 +140,7 @@ fn schema_accepts_the_checked_owned_result_and_requires_its_proof_phase() {
         solver: Some(model_workbench::SolverMode::Auto),
         options: Default::default(),
         proof_out: Some(proof_path.clone()),
+        trace: None,
     };
     let mut out = Vec::new();
     assert_eq!(run(&mut out, request).unwrap(), 0);

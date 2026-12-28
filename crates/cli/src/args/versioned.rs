@@ -13,6 +13,7 @@ pub(super) struct Selection {
     pub(super) solver: Option<SolverMode>,
     pub(super) options: CheckOptions,
     pub(super) proof_out: Option<PathBuf>,
+    pub(super) trace: Option<PathBuf>,
 }
 
 pub(super) fn select(
@@ -40,8 +41,12 @@ pub(super) fn select(
         solver,
         options,
         proof_out,
+        trace,
     } = selection;
     if all {
+        if trace.is_some() {
+            return Err(input("--trace requires a single check"));
+        }
         if proof_out.is_some() {
             return Err(input(
                 "--json-v2 with --all cannot be combined with --proof-out",
@@ -70,6 +75,7 @@ pub(super) fn select(
             solver,
             options,
             proof_out,
+            trace,
         }))
     }
 }

@@ -269,7 +269,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             (verdict_words, "--verdict-words"),
             (instance.is_some(), "--instance"),
             (
-                trace.is_some() || trace_dir.is_some() || instance_out.is_some(),
+                trace_dir.is_some() || instance_out.is_some(),
                 "trace or instance export",
             ),
             (
@@ -293,6 +293,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 property,
                 solver,
                 proof_out,
+                trace,
                 options: CheckOptions {
                     storage: Default::default(),
                     work_limit,

@@ -398,8 +398,9 @@ query. Replay a saved trace against that derived file.
 Use `--json` for the latest report schema in a single check or batch.
 The command writes one versioned record to standard output after it
 accepts the arguments. Use `--json-v2` to pin the current schema.
-For saved traces and instance options, use `--json-v1`. See the [migration guide](check-report-migration.md)
-for the differences and exit codes.
+Single checks support `--trace PATH`. Use `--json-v1` for batch traces
+and instance options. See the [migration guide](check-report-migration.md)
+for evidence receipts and exit codes.
 
 ```sh
 model-workbench check examples/fair-lock/fair_lock.model \

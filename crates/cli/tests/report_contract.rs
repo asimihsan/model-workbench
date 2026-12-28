@@ -2,6 +2,8 @@ use std::{fs, process::Command};
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+#[path = "report_contract/trace.rs"]
+mod trace;
 
 const SOURCE: &str = "model Flags {
     const flag: Bool
