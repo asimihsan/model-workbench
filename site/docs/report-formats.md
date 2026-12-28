@@ -76,6 +76,10 @@ The quality manifest selects its report version. Read both the report
 status and each probe's judgment before treating a quality run as a
 pass. Enumeration can return configurations with status `more` or
 `cutoff`. A page of configurations alone does not establish exhaustion.
+Rust consumers of exhaustive enumeration can use
+`model_workbench_protocol::enumeration::Report::decode` to check the page's
+counts and common provenance. Use the original model to check a saved
+configuration or resume the search.
 
 Rust readers can use `model_workbench_protocol::quality::v3::QualityReport::decode`
 for all three quality report versions. The reader checks consistency between

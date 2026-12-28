@@ -4,6 +4,7 @@
 pub mod check;
 pub mod configuration;
 pub mod contrast;
+pub mod enumeration;
 pub mod fairness;
 pub mod owned_enumeration;
 pub mod quality;

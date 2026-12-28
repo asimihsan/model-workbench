@@ -27,3 +27,11 @@ pub struct ConfigurationPayload {
     pub origin_scenario: String,
     pub instance: Instance,
 }
+
+// A configuration returned by enumeration and its optional published file.
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub struct Configuration {
+    pub artifact: ConfigurationArtifact,
+    pub file: Option<String>,
+}

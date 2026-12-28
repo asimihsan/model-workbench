@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{WorkUnits, configuration::ConfigurationArtifact};
+use crate::WorkUnits;
+pub use crate::configuration::Configuration;
 
 /// The two names come from a source capped at 256 KiB. Allow room for
 /// the names and the fixed-size metadata in the cursor object.
@@ -82,13 +83,6 @@ pub struct Work {
     pub used: WorkUnits,
     /// Included in used. Work charged while reconstructing the earlier boundary.
     pub prefix: WorkUnits,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-pub struct Configuration {
-    pub artifact: ConfigurationArtifact,
-    pub file: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

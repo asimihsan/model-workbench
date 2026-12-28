@@ -1,7 +1,7 @@
 use std::{num::NonZeroUsize, ops::ControlFlow};
 
 use model_workbench_core as core;
-use serde::Serialize;
+pub use model_workbench_protocol::enumeration::{INSTANCE_PAGE_LIMIT, Status as EnumerationStatus};
 
 use crate::{
     DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
@@ -10,17 +10,6 @@ use crate::{
     queries::{axis_limit, decode_constants, evaluation, invalid},
     report,
 };
-
-pub const INSTANCE_PAGE_LIMIT: usize = 128;
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EnumerationStatus {
-    Exhausted,
-    More,
-    Cutoff,
-    NoInstance,
-}
 
 #[derive(Debug)]
 pub struct EnumerationReport {

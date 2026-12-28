@@ -28,6 +28,7 @@ fn validate_cli_reports() {
         "fairness-v1",
         "contrast-v1",
         "contrast-batch-v1",
+        "enumeration-v1",
     ] {
         let path = root.join("schema-evidence").join(format!("{name}.json"));
         let schema: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();

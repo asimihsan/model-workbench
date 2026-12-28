@@ -174,3 +174,9 @@ fn write_contrast_schema() {
 fn write_contrast_batch_schema() {
     export(contrast::v1::batch_schema(), false);
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_exhaustive_enumeration_schema() {
+    export(model_workbench_protocol::enumeration::schema(), false);
+}

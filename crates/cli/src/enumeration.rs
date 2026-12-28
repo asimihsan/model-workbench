@@ -6,7 +6,11 @@ use std::{
 };
 
 use model_workbench::{Diagnostic, EnumerationStatus, enumerate_instances};
-use serde_json::{Value, json};
+use model_workbench_protocol::{
+    WorkUnits,
+    configuration::Configuration,
+    enumeration::{Coverage, Report, Schema},
+};
 
 use crate::{
     args::{input, required, text},
@@ -125,29 +129,26 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     }
     let mut artifacts = Vec::with_capacity(report.artifacts.len());
     for (index, bytes) in report.artifacts.iter().enumerate() {
-        let artifact: Value =
-            serde_json::from_slice(bytes).map_err(|error| output_error(error.into()))?;
+        let artifact = serde_json::from_slice(bytes).map_err(|error| output_error(error.into()))?;
         let file = publish_configuration(request.out_dir.as_deref(), index, bytes)?;
-        artifacts.push(json!({"artifact": artifact, "file": file}));
+        artifacts.push(Configuration { artifact, file });
     }
-    let document = json!({
-        "schema": "model-workbench/enumeration/v1",
-        "coverage": "labeled",
-        "scenario": request.scenario,
-        "property": request.property,
-        "status": report.status,
-        "work": report.work.to_string(),
-        "candidates_started": report.candidates_started.to_string(),
-        "admissible_instances": report.admissible_instances.to_string(),
-        "configurations": artifacts,
-    });
-    serde_json::to_writer(&mut out, &document).map_err(|error| output_error(error.into()))?;
+    let cutoff = report.status == EnumerationStatus::Cutoff;
+    let document = Report {
+        schema: Schema::V1,
+        coverage: Coverage::Labeled,
+        scenario: request.scenario,
+        property: request.property,
+        status: report.status,
+        work: WorkUnits(report.work),
+        candidates_started: WorkUnits(report.candidates_started),
+        admissible_instances: WorkUnits(report.admissible_instances),
+        configurations: artifacts,
+    };
+    let value = serde_json::to_value(document).map_err(|error| output_error(error.into()))?;
+    serde_json::to_writer(&mut out, &value).map_err(|error| output_error(error.into()))?;
     writeln!(out).map_err(output_error)?;
-    Ok(if report.status == EnumerationStatus::Cutoff {
-        3
-    } else {
-        0
-    })
+    Ok(if cutoff { 3 } else { 0 })
 }
 
 fn publish_configuration(
