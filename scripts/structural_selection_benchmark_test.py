@@ -9,6 +9,7 @@ from pathlib import Path
 from runpy import run_path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
+from unittest.mock import patch
 
 BENCH = run_path(str(Path(__file__).resolve().parent / "forgejo/compare-structural-selection.py"))
 
@@ -19,6 +20,15 @@ class StructuralSelectionBenchmarkTests(TestCase):
         self.assertEqual(len(set(orders)), 6)
         for mode in BENCH["MODES"]:
             self.assertEqual(sorted(row.index(mode) for row in orders), [0, 0, 1, 1, 2, 2])
+
+    def test_campaign_deadline_bounds_child_wait(self) -> None:
+        allowance = BENCH["child_wall_allowance"]
+        with patch("time.monotonic", return_value=25.25):
+            self.assertEqual(allowance(15, None), 15)
+            self.assertEqual(allowance(15, 50), 15)
+            self.assertEqual(allowance(15, 26), 0.75)
+            with self.assertRaisesRegex(TimeoutError, "campaign reached its wall limit"):
+                allowance(15, 25.25)
 
     def test_penalty_uses_paired_completions_and_reports_misses(self) -> None:
         sample = BENCH["Sample"]

@@ -41,7 +41,7 @@ def run_process(
     directory: Path,
     stdout: Path,
     stderr: Path,
-    seconds: int,
+    seconds: float,
     rss_kib: int | None = None,
 ) -> Measurement:
     supervisor_rss = rss_field(os.getpid(), "VmRSS")

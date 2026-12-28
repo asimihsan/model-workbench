@@ -333,6 +333,28 @@ jobs:
           path: ${{ steps.flexible_paxos.outputs.evidence_dir }}
           if-no-files-found: error
           retention-days: 14
+      - name: Measure automatic structural solver selection
+        if: >-
+          matrix.lane == 'checks' &&
+          github.ref == 'refs/heads/validation/roadmap/structural-selection-campaign-bounded-prefix'
+        id: structural_selection
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          evidence_dir=$(mktemp -d)/evidence
+          mise run bench:structural-selection-native -- "$GITHUB_SHA" "$evidence_dir"
+          test -s "$evidence_dir/comparison.json"
+          printf 'evidence_dir=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
+      - name: Upload the structural solver selection comparison
+        if: steps.structural_selection.outputs.evidence_dir != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: structural-selection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.structural_selection.outputs.evidence_dir }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Profile Flexible Paxos owned solver phases
         if: >-
           matrix.lane == 'checks' &&

@@ -7,6 +7,8 @@ import math
 import os
 import platform
 import statistics
+import sys
+import time
 from dataclasses import asdict, dataclass
 from itertools import permutations, product
 from pathlib import Path
@@ -90,7 +92,7 @@ def measure(
     mode: Mode,
     trial: int,
     work_limit: int,
-    seconds: int,
+    seconds: float,
     temporary: Path,
 ) -> Sample:
     output = temporary / "check.json"
@@ -318,6 +320,15 @@ def distribution(values: list[float]) -> JsonObject:
     }
 
 
+def child_wall_allowance(seconds: int, deadline: float | None) -> float:
+    if deadline is None:
+        return seconds
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("structural solver selection campaign reached its wall limit")
+    return min(seconds, remaining)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
@@ -326,6 +337,7 @@ def main() -> None:
     parser.add_argument("--trials", type=int, default=30)
     parser.add_argument("--work-limit", type=int, action="append", dest="work_limits")
     parser.add_argument("--wall-seconds", type=int, default=15)
+    parser.add_argument("--campaign-wall-seconds", type=int)
     args = parser.parse_args()
     limits = args.work_limits or [5_000_000, 500_000_000]
     if (
@@ -339,9 +351,10 @@ def main() -> None:
     if (
         args.trials < 1
         or args.wall_seconds < 1
+        or (args.campaign_wall_seconds is not None and args.campaign_wall_seconds < 1)
         or any(not 0 <= limit < 1 << 64 for limit in limits)
     ):
-        parser.error("use positive trials and wall time and unsigned 64-bit work limits")
+        parser.error("use positive trials and wall limits and unsigned 64-bit work limits")
     if args.output.exists() or args.output.is_symlink():
         parser.error("output must be a new file")
     executable = args.executable.resolve(strict=True)
@@ -350,6 +363,12 @@ def main() -> None:
     source_digests = {
         case.source: hashlib.sha256((ROOT / case.source).read_bytes()).hexdigest() for case in CASES
     }
+    deadline = (
+        None
+        if args.campaign_wall_seconds is None
+        else time.monotonic() + args.campaign_wall_seconds
+    )
+
     with TemporaryDirectory(dir=args.output.parent) as directory:
         temporary = Path(directory)
         capability = next(case for case in CASES if case.name == "tiny-inconsistent-facts")
@@ -362,9 +381,10 @@ def main() -> None:
             "owned",
             0,
             1_000_000,
-            15,
+            child_wall_allowance(args.wall_seconds, deadline),
             temporary,
         )
+        child_wall_allowance(args.wall_seconds, deadline)
         require(
             control.selected == "owned" and control.verdict == capability.verdict,
             "the binary did not demonstrate a checked owned contradiction on the capability control",
@@ -383,26 +403,29 @@ def main() -> None:
                 "memory_scope": "wait4 peak may include pre-exec RSS; sampled child peak is separate",
                 "trials_per_mode": args.trials,
                 "wall_seconds_limit": args.wall_seconds,
+                "campaign_wall_seconds_limit": args.campaign_wall_seconds,
                 "capability_control": asdict(control),
             }
             output.write(json.dumps(header)[:-1] + ',"measurements":[\n')
             for index, (case, limit) in enumerate(product(CASES, limits)):
                 digest = source_digests[case.source]
-                samples = [
-                    measure(
-                        executable,
-                        args.engine_revision,
-                        case,
-                        digest,
-                        mode,
-                        trial,
-                        limit,
-                        args.wall_seconds,
-                        temporary,
-                    )
-                    for trial in range(args.trials)
-                    for mode in trial_order(trial)
-                ]
+                print(f"Measuring {case.name} at {limit} work units", file=sys.stderr, flush=True)
+                samples = []
+                for trial in range(args.trials):
+                    for mode in trial_order(trial):
+                        samples.append(
+                            measure(
+                                executable,
+                                args.engine_revision,
+                                case,
+                                digest,
+                                mode,
+                                trial,
+                                limit,
+                                child_wall_allowance(args.wall_seconds, deadline),
+                                temporary,
+                            )
+                        )
                 require(
                     hashlib.sha256((ROOT / case.source).read_bytes()).hexdigest() == digest,
                     f"{case.name}: model changed during measurement",
@@ -425,6 +448,7 @@ def main() -> None:
                 hashlib.file_digest(binary, "sha256").hexdigest() == binary_digest,
                 "binary changed during measurement",
             )
+        child_wall_allowance(args.wall_seconds, deadline)
         os.link(staged, args.output)
 
 
