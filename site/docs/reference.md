@@ -300,7 +300,9 @@ invariant, typed configuration, implementation revision, and the mapping's
 revision and SHA-256 digest. Reformatting the mapping changes its digest.
 An omitted optional observation field places no constraint on the
 modeled state. An absent required field or reply leaves the comparison
-unresolved.
+unresolved. A mapping can list several valid replies for the same
+grounded action. Any of those replies can explain the recording when
+the other observed fields also match.
 
 | Exit code | Result |
 | --- | --- |

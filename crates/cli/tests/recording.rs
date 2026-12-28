@@ -172,6 +172,51 @@ fn recording_checks_an_alternate_order_and_an_exact_shared_budget() {
 }
 
 #[test]
+fn overlapping_reply_alternatives_share_one_grounded_transition() {
+    let dir = tempfile::tempdir().unwrap();
+    for replies in [["submitted", "accepted"], ["accepted", "submitted"]] {
+        let mut mapping = mapping();
+        mapping["commands"][0]["alternatives"] =
+            json!(replies.map(|reply| alternative("submit", reply, true)));
+        let bytes = serde_json::to_vec(&mapping).unwrap();
+        let mut capture = recording(&bytes);
+        for reply in ["submitted", "accepted", "rejected"] {
+            capture["steps"][0]["reply"] = json!(reply);
+            write_inputs(
+                dir.path(),
+                SOURCE,
+                &bytes,
+                &serde_json::to_vec(&capture).unwrap(),
+            );
+            let code = i32::from(reply == "rejected");
+            let checked = report(run(dir.path(), "Safe", &["--json"]), code);
+            if code == 0 {
+                assert_eq!(checked["result"]["steps"], 7);
+                assert_eq!(checked["result"]["path"]["steps"][0]["action"], "submit");
+            } else {
+                assert_eq!(checked["result"]["step"], 1);
+                let candidates = checked["result"]["expected_examples"].as_array().unwrap();
+                assert_eq!(candidates.len(), replies.len());
+                for (candidate, expected) in candidates.iter().zip(replies) {
+                    assert_eq!(candidate["reply"], expected);
+                }
+            }
+        }
+
+        capture["steps"][0]["reply"] = json!("accepted");
+        capture["steps"][0]["destination"] = state("Down", "Never", "Never");
+        write_inputs(
+            dir.path(),
+            SOURCE,
+            &bytes,
+            &serde_json::to_vec(&capture).unwrap(),
+        );
+        let mismatch = report(run(dir.path(), "Safe", &["--json"]), 1);
+        assert_eq!(mismatch["result"]["step"], 1);
+    }
+}
+
+#[test]
 fn recording_reports_first_disagreement_and_distinguishes_capture_interruption() {
     let dir = tempfile::tempdir().unwrap();
     let bytes = serde_json::to_vec(&mapping()).unwrap();

@@ -152,7 +152,7 @@ fn verify(
     }
     for (index, step) in recording.steps.iter().enumerate() {
         let index = index + 1;
-        let (choices, alternatives) = match calls(mapping, step) {
+        let (choices, replies) = match calls(mapping, step) {
             Ok(pair) => pair,
             Err(error) if error.kind == DiagnosticKind::Cutoff => {
                 return Ok((
@@ -175,21 +175,23 @@ fn verify(
         examples.clear();
         let matched = frontier
             .advance(&choices, |_, call, state, _| {
-                let action = choices
+                let index = choices
                     .iter()
-                    .zip(&alternatives)
-                    .find(|(choice, _)| *choice == call)
-                    .map(|(_, action)| *action)
+                    .position(|choice| choice == call)
                     .ok_or_else(|| input("unknown mapped frontier call"))?;
-                let expected_reply = reply_in(&action.reply, state)?;
                 let name = match call {
                     FrontierCall::Named { action, .. } => action.as_str(),
                     FrontierCall::Stutter => STUTTER_ACTION,
                 };
-                remember(&mut examples, || {
-                    candidate(state, mapping, Some(name), Some(expected_reply))
-                });
-                Ok((expected_reply == reply && fields_match(state, observed)).then_some(()))
+                let mut reply_matches = false;
+                for rule in &replies[index] {
+                    let expected_reply = reply_in(rule, state)?;
+                    remember(&mut examples, || {
+                        candidate(state, mapping, Some(name), Some(expected_reply))
+                    });
+                    reply_matches |= expected_reply == reply;
+                }
+                Ok((reply_matches && fields_match(state, observed)).then_some(()))
             })
             .map_err(session_error)?;
         match matched {

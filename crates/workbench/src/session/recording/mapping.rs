@@ -6,9 +6,7 @@ use crate::strict_json::unique;
 use crate::{Binding, Diagnostic, STUTTER_ACTION, State, Value};
 
 use super::super::{FrontierCall, SessionModel, state_field};
-use super::types::{
-    ActionMapping, ObservationCandidate, ObservationMapping, RecordedCommand, ReplyMapping,
-};
+use super::types::{ObservationCandidate, ObservationMapping, RecordedCommand, ReplyMapping};
 use super::{evaluation_error, input};
 
 const MAX_FIELDS: usize = 64;
@@ -182,7 +180,7 @@ fn field_index(model: &SessionModel, field: &str) -> Result<usize, Diagnostic> {
 pub(super) fn calls<'a>(
     mapping: &'a ObservationMapping,
     step: &RecordedCommand,
-) -> Result<(Vec<FrontierCall>, Vec<&'a ActionMapping>), Diagnostic> {
+) -> Result<(Vec<FrontierCall>, Vec<Vec<&'a ReplyMapping>>), Diagnostic> {
     let command = mapping
         .commands
         .iter()
@@ -227,27 +225,32 @@ pub(super) fn calls<'a>(
             "expanded recording calls exceed the size limit",
         ));
     }
-    let calls = alternatives
-        .iter()
-        .map(|alternative| {
-            if alternative.action == STUTTER_ACTION {
-                FrontierCall::Stutter
-            } else {
-                FrontierCall::named(
-                    &alternative.action,
-                    alternative.arguments.iter().map(|mapping| {
-                        Binding::new(
-                            &mapping.parameter,
-                            state_field(&step.arguments, &mapping.input)
-                                .expect("validated command parameter")
-                                .clone(),
-                        )
-                    }),
-                )
-            }
-        })
-        .collect();
-    Ok((calls, alternatives))
+    let mut calls = Vec::new();
+    let mut replies: Vec<Vec<_>> = Vec::new();
+    for alternative in alternatives {
+        let call = if alternative.action == STUTTER_ACTION {
+            FrontierCall::Stutter
+        } else {
+            FrontierCall::named(
+                &alternative.action,
+                alternative.arguments.iter().map(|mapping| {
+                    Binding::new(
+                        &mapping.parameter,
+                        state_field(&step.arguments, &mapping.input)
+                            .expect("validated command parameter")
+                            .clone(),
+                    )
+                }),
+            )
+        };
+        if let Some(index) = calls.iter().position(|existing| existing == &call) {
+            replies[index].push(&alternative.reply);
+        } else {
+            calls.push(call);
+            replies.push(vec![&alternative.reply]);
+        }
+    }
+    Ok((calls, replies))
 }
 
 fn value_units(value: &Value) -> usize {
