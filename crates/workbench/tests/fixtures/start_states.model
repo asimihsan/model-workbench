@@ -1,0 +1,12 @@
+// Two six-key maps are initialized together by a single universal quantifier.
+model StartStates {
+  enum Key { A, B, C, D, E, F }
+  enum Value { P, Q, R, S, T, U }
+  var one: TotalMap<Key, Value>
+  var two: TotalMap<Key, Value>
+  init { all k in Key: (one[k] == P and two[k] == P) }
+  action go(k: Key) when one[k] == P { one := put(one, k, Q) }
+  invariant NeverU = one[A] != U
+  scenario Only { }
+  check NeverU in Only expect holds
+}

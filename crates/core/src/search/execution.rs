@@ -138,11 +138,8 @@ fn candidate(
                 return None;
             }
         } else if initial {
-            if let Some((index, rhs)) = map_definition(part, variables, cx, analysis) {
-                let slot = writes.get_mut(index)?;
-                if slot.replace(rhs).is_some() {
-                    return None;
-                }
+            if let Expr::All(keys, body) = part {
+                collect_map_writes(keys, body, variables, cx, analysis, &mut writes)?;
             } else if let Expr::Read(Read::Current(index)) = part {
                 let slot = writes.get_mut(*index)?;
                 if slot
@@ -180,16 +177,37 @@ fn definition(expr: &Expr, initial: bool) -> Option<(usize, &Expr)> {
         .or_else(|| target(right).map(|i| (i, left.as_ref())))
 }
 
+// A universal conjunction still specifies every key of each selected map.
+// The original initializer remains the final check for residual constraints.
+fn collect_map_writes(
+    keys: &Sort,
+    expression: &Expr,
+    variables: &[Sort],
+    cx: &mut Context<'_, Sort>,
+    analysis: &mut Analysis,
+    writes: &mut [Option<Expr>],
+) -> Option<()> {
+    if let Expr::And(children) = expression {
+        for child in children {
+            collect_map_writes(keys, child, variables, cx, analysis, writes)?;
+        }
+    } else if let Some((index, rhs)) = map_definition(keys, expression, variables, cx, analysis) {
+        let slot = writes.get_mut(index)?;
+        if slot.replace(rhs).is_some() {
+            return None;
+        }
+    }
+    Some(())
+}
+
 fn map_definition(
-    expr: &Expr,
+    keys: &Sort,
+    body: &Expr,
     variables: &[Sort],
     cx: &mut Context<'_, Sort>,
     analysis: &mut Analysis,
 ) -> Option<(usize, Expr)> {
-    let Expr::All(keys, body) = expr else {
-        return None;
-    };
-    let Expr::Eq(left, right) = body.as_ref() else {
+    let Expr::Eq(left, right) = body else {
         return None;
     };
     let target = |expr: &Expr| {
