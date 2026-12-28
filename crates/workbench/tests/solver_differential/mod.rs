@@ -1,6 +1,7 @@
 //! Compare declared solver selection with a two-worker finite oracle.
 
 mod evidence;
+mod join_paths;
 mod partial;
 use std::fmt::Write as _;
 
