@@ -36,6 +36,26 @@ impl CheckResultV2<'static> {
 }
 
 impl CheckResultV2<'_> {
+    /// Check that this result describes the supplied pinned assignment.
+    /// An early cutoff can precede checking the fixed scenario bindings.
+    pub fn matches_pin(&self, supplied: &crate::Instance) -> bool {
+        let Some(bindings) = unique_bindings(&supplied.bindings) else {
+            return false;
+        };
+        self.solver.reason == SolverSelectionReason::PinnedConfiguration
+            && self.selection.scope == supplied.scope
+            && (self.verdict == Verdict::Cutoff
+                || self
+                    .selection
+                    .bindings
+                    .iter()
+                    .all(|binding| bindings.get(binding.name.as_str()) == Some(&&binding.value)))
+            && self.instance.as_ref().is_none_or(|actual| {
+                actual.scope == supplied.scope
+                    && unique_bindings(&actual.bindings).as_ref() == Some(&bindings)
+            })
+    }
+
     pub(super) fn validate(&self) -> Result<(), Error> {
         if !valid_digest(&self.source_sha256) {
             return Err(Error::custom("invalid check source digest"));

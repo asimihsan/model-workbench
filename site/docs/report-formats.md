@@ -125,5 +125,9 @@ Standard WebAssembly builds use exhaustive checking. An unpinned
 when the owned solver is absent. The optional `owned-structural-solver` build can
 use the owned engine for supported structural queries. Run
 `mise run check:wasm -- --owned-solver` to compare that build's results
-against the equivalent native calls. The existing browser check uses
-its ordinary worker operation.
+against the equivalent native calls. In the browser, the advanced
+verification engine setting opts into this operation. Automatic
+selection reports any fallback. Use `mise run web:build -- --owned-solver`
+to build the optional browser distribution in `target/web-owned-solver`.
+Run `mise run web:solver-test` to exercise the optional build in Chromium
+and WebKit.

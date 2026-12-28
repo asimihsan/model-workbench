@@ -1,6 +1,7 @@
 //! Portable UI protocol and input state; this module never evaluates a model.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
+use model_workbench_protocol::check::v2::SolverMode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -57,6 +58,7 @@ pub struct Inputs {
     pub contrast_mode: String,
     pub alternative: String,
     pub work_limit: String,
+    pub solver: Option<SolverMode>,
     pub generation: String,
     pub execution: String,
     pub canonical_keys: String,
@@ -73,6 +75,7 @@ impl Default for Inputs {
             contrast_mode: "behavior".into(),
             alternative: String::new(),
             work_limit: "5000000".into(),
+            solver: None,
             generation: "auto".into(),
             execution: "auto".into(),
             canonical_keys: String::new(),
@@ -156,8 +159,14 @@ impl Inputs {
             options["symmetry"] = json!({"keys":keys});
         }
         let mut request = json!({"operation":"check", "source":self.source, "scenario":self.scenario, "property":self.property, "options":options});
+        if let Some(solver) = self.solver {
+            request["operation"] = json!("check_verified");
+            request["solver"] = json!(solver);
+        }
         if let Some(pin) = &self.pin {
-            request["operation"] = json!("check_pinned");
+            if self.solver.is_none() {
+                request["operation"] = json!("check_pinned");
+            }
             request["instance"] = json!(pin.text.as_str());
         }
         Ok(request)

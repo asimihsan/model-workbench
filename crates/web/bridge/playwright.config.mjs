@@ -1,6 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 const external = process.env.WORKBENCH_BROWSER_BASE_URL;
 const port = process.env.WORKBENCH_WEB_PORT || "4791";
+const output = process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "1"
+  ? "../../../target/browser-owned" : "../../../target/browser";
 export default defineConfig({
   testDir: "../../../scripts",
   testMatch: ["check-browser-workbench.spec.mjs", "check-browser-source-load.spec.mjs"],
@@ -10,8 +12,8 @@ export default defineConfig({
   workers: 2,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  outputDir: "../../../target/browser-artifacts",
-  reporter: [["list"], ["json", { outputFile: "../../../target/browser-results.json" }]],
+  outputDir: `${output}-artifacts`,
+  reporter: [["list"], ["json", { outputFile: `${output}-results.json` }]],
   use: { baseURL: external || `http://127.0.0.1:${port}`, screenshot: "only-on-failure", trace: "retain-on-failure" },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },

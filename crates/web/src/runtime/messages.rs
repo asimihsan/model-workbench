@@ -64,7 +64,16 @@ pub(super) fn receive(text: &str) {
         let mut check_outcome = None;
         if operation == "check" && response["ok"] != false {
             if response["ok"] == true {
-                check_outcome = crate::results::CheckOutcome::read(&response["report"]);
+                if current.inputs.solver.is_some() {
+                    if let Some(report) =
+                        crate::verified_report::read(&response["report"], &current.inputs)
+                    {
+                        check_outcome = crate::results::CheckOutcome::read(&report);
+                        response["report"] = report;
+                    }
+                } else {
+                    check_outcome = crate::results::CheckOutcome::read(&response["report"]);
+                }
             }
             if check_outcome.is_none() {
                 response = serde_json::json!({
@@ -144,7 +153,11 @@ pub(super) fn receive(text: &str) {
                 state.status = if operation == "contrast" {
                     contrast_status(&response, false)
                 } else if matches!(check_outcome, Some(crate::results::CheckOutcome::Cutoff)) {
-                    "Work limit reached. The check is incomplete.".into()
+                    if current.inputs.solver.is_some() {
+                        "Resource limit reached. The check is incomplete.".into()
+                    } else {
+                        "Work limit reached. The check is incomplete.".into()
+                    }
                 } else if response["ok"] == true {
                     "Complete. Results apply to the current inputs.".into()
                 } else {

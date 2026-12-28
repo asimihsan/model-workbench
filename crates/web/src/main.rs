@@ -7,6 +7,8 @@ mod quality_report;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod recording_report;
 mod state;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod verified_report;
 
 #[cfg(target_arch = "wasm32")]
 mod app;

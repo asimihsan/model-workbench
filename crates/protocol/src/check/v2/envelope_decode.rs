@@ -7,7 +7,7 @@ use super::{
     ArtifactPublication, Basis, Check, CheckResultV2, DiagnosticKind, DiagnosticReport, Envelope,
     Evidence, Judgement, ProofPublication, QueryKind, Report, RequestedOptions, SolverMode,
     SolverSelectionReason, Totals, Verdict,
-    decode::{instance_shape, result_shape, unique_bindings, valid_digest},
+    decode::{instance_shape, result_shape, valid_digest},
 };
 use crate::{WorkUnits, strict_json::Strict};
 
@@ -49,21 +49,9 @@ impl Report<'_> {
                 self.proof.is_none()
                     && self.request.options.solver != Some(SolverMode::Owned)
                     && result.is_none_or(|result| {
-                        let Some(supplied) = &pin.instance else {
-                            return false;
-                        };
-                        let Some(bindings) = unique_bindings(&supplied.bindings) else {
-                            return false;
-                        };
-                        result.solver.reason == SolverSelectionReason::PinnedConfiguration
-                            && result.selection.scope == supplied.scope
-                            && (result.verdict == Verdict::Cutoff
-                                || result.selection.bindings.iter().all(|binding| {
-                                    bindings.get(binding.name.as_str()) == Some(&&binding.value)
-                                }))
-                            && result.instance.as_ref().is_none_or(|actual| {
-                                unique_bindings(&actual.bindings).as_ref() == Some(&bindings)
-                            })
+                        pin.instance
+                            .as_ref()
+                            .is_some_and(|supplied| result.matches_pin(supplied))
                     }),
                 "pinned request disagrees with check result",
             )?;

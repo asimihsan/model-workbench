@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 export function registerResultCases({test, expect, ready, example, run}) {
   test("unsupported check outcomes hide evidence and unavailable stats stay distinct from zero", async ({page}) => {
     await page.context().route("**/pkg/engine-worker.js", async (route) => {
@@ -51,4 +53,84 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(page.locator("#stat-work")).toHaveText("0");
     await expect(page.locator("#stat-states")).toHaveText("Unavailable");
   });
+
+  test("verified solver shows the selected engine and preserves its evidence", async ({page}) => {
+    const owned = process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "1";
+    const model = readFileSync(new URL("../examples/structural-proof/publishing.model", import.meta.url), "utf8");
+    await ready(page);
+    await page.locator("#source-file").setInputFiles({
+      name: "publishing.model", mimeType: "text/plain", buffer: Buffer.from(model),
+    });
+      await expect(page.locator("#property")).toHaveValue("Valid");
+      await expect(page.locator("#run")).toBeEnabled();
+    await page.locator(".advanced summary").click();
+
+    await page.locator("#solver").selectOption("auto");
+    await page.locator("#work-limit").fill("0");
+    await run(page, "cutoff");
+    await expect(page.locator("#selected-solver")).toContainText(
+      owned ? "Owned structural solver" : "Owned solver unavailable in this build",
+    );
+    await expect(page.locator("#save-configuration")).toBeDisabled();
+
+    if (owned) {
+      await page.locator("#work-limit").fill("5000000");
+      await run(page, "holds");
+      await expect(page.locator("#solver-evidence")).toContainText("Contradiction proof checked");
+      await expect(page.locator("#stat-work")).toHaveText(/^\d+$/);
+      await expect(page.locator("#stat-states")).toHaveCount(0);
+      await page.locator("#use-configuration").click();
+      await run(page, "holds");
+      await expect(page.locator("#selected-solver")).toContainText("Pinned configuration");
+    } else {
+      await page.locator("#solver").selectOption("owned");
+      await page.locator("#run").click();
+      await expect(page.locator("#engine-error")).toContainText("does not include the owned solver");
+      await expect(page.locator("#verdict")).toHaveCount(0);
+    }
+  });
+
+  test("verified solver keeps temporal replay available and invalidates it on edit", async ({page}) => {
+    await ready(page);
+    await example(page, "fair-lock");
+    await page.locator(".advanced summary").click();
+    await page.locator("#solver").selectOption("exhaustive");
+    await run(page, "violation");
+    await expect(page.locator("#save-trace")).toBeEnabled();
+    await page.locator("#replay").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
+    await page.locator("#work-limit").fill("1000000");
+    await expect(page.locator("#stale-result")).toBeVisible();
+  });
+
+  test("verified solver cancellation clears pending evidence and replaces the worker", async ({page}) => {
+    await page.context().route("**/pkg/engine-worker.js", async (route) => {
+      const response = await route.fetch();
+      const original = await response.text();
+      const execute = "const response = session.execute(request.request);";
+      expect(original).toContain(execute);
+      await route.fulfill({
+        response,
+        body: original.replace(execute, `
+          if (JSON.parse(request.request).operation === "check_verified") {
+            await new Promise(() => {});
+          }
+          ${execute}
+        `),
+      });
+    });
+    await ready(page);
+    await example(page, "fair-lock");
+    await page.locator(".advanced summary").click();
+    await page.locator("#solver").selectOption("auto");
+    await page.locator("#run").click();
+    await expect(page.locator("#cancel")).toBeEnabled();
+    await page.locator("#cancel").click();
+    await expect(page.locator("#transport-status")).toContainText("Cancelled");
+    await expect(page.locator("#verdict")).toHaveCount(0);
+    await expect(page.locator("#save-trace")).toBeDisabled();
+    await page.locator("#solver").selectOption("standard");
+    await run(page, "violation");
+  });
+
 }

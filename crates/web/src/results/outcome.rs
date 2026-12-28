@@ -11,6 +11,8 @@ pub(crate) enum CheckOutcome {
     InstanceFound,
     InstanceNotFound,
     Cutoff,
+    NoAdmissibleConfiguration,
+    Unsupported,
 }
 
 impl CheckOutcome {
@@ -25,6 +27,11 @@ impl CheckOutcome {
             return None;
         }
         let outcome = report["outcome"].as_str()?;
+        if matches!(outcome, "no_admissible_configuration" | "unsupported")
+            && !report["verification"].is_object()
+        {
+            return None;
+        }
         Self::deserialize(
             serde::de::value::StrDeserializer::<serde::de::value::Error>::new(outcome),
         )
@@ -40,6 +47,8 @@ impl CheckOutcome {
             Self::InstanceFound => "Configuration found",
             Self::InstanceNotFound => "No matching configuration",
             Self::Cutoff => "Cutoff — exploration incomplete",
+            Self::NoAdmissibleConfiguration => "No admissible configuration",
+            Self::Unsupported => "Unsupported check",
         }
     }
 }

@@ -2,6 +2,7 @@
 //! an evidence claim. The model checker establishes whether the claim holds.
 
 pub mod check;
+pub mod configuration;
 pub mod quality;
 pub mod recording;
 #[doc(hidden)]

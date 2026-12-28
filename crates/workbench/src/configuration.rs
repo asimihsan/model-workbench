@@ -1,26 +1,13 @@
 //! Source-bound, complete configuration artifacts, independent of witness traces.
 use crate::strict_json::{Strict, binding_shapes, unique};
 use crate::{CheckReport, Diagnostic, DiagnosticKind, Document, Instance, SolverCheckReport};
-use serde::{Deserialize, Serialize};
+pub use model_workbench_protocol::configuration::INSTANCE_BYTE_LIMIT;
+use model_workbench_protocol::configuration::{
+    ConfigurationArtifact as Envelope, ConfigurationPayload as Payload,
+};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::io::{self, Write};
-
-pub const INSTANCE_BYTE_LIMIT: usize = 16 * 1024 * 1024;
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Envelope {
-    version: u32,
-    sha256: String,
-    payload: Payload,
-}
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Payload {
-    source_sha256: String,
-    model: String,
-    origin_scenario: String,
-    instance: Instance,
-}
 
 /// Save the complete configuration selected by a successful check.
 pub fn encode_instance(report: &CheckReport) -> Result<Vec<u8>, Diagnostic> {

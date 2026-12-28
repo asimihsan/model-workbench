@@ -9,6 +9,7 @@ use crate::{
     state::{AppState, SOURCE_LIMIT},
 };
 use leptos::prelude::*;
+use model_workbench_protocol::check::v2::SolverMode;
 
 fn field(name: &'static str, value: String) {
     runtime::change_input(
@@ -16,6 +17,14 @@ fn field(name: &'static str, value: String) {
             "scenario" => state.select_scenario(value),
             "property" => state.inputs.property = value,
             "work" => state.inputs.work_limit = value,
+            "solver" => {
+                state.inputs.solver = match value.as_str() {
+                    "auto" => Some(SolverMode::Auto),
+                    "exhaustive" => Some(SolverMode::Exhaustive),
+                    "owned" => Some(SolverMode::Owned),
+                    _ => None,
+                }
+            }
             "generation" => state.inputs.generation = value,
             "execution" => state.inputs.execution = value,
             _ => state.inputs.canonical_keys = value,
@@ -62,6 +71,12 @@ pub(crate) fn App() -> impl IntoView {
             <ModelGuide state=state />
             <details class="advanced"><summary>"Advanced search options"</summary><div class="option-grid">
                 <label>"Work limit"<input id="work-limit" type="text" inputmode="numeric" spellcheck="false" prop:value=move || state.get().inputs.work_limit on:input=move |ev| field("work",event_target_value(&ev)) /></label>
+                <label>"Verification engine"<select id="solver" prop:value=move || match state.get().inputs.solver {
+                    None => "standard", Some(SolverMode::Auto) => "auto", Some(SolverMode::Exhaustive) => "exhaustive", Some(SolverMode::Owned) => "owned",
+                } on:change=move |ev| field("solver",event_target_value(&ev))>
+                    <option value="standard">"Standard"</option><option value="auto">"Automatic selection"</option>
+                    <option value="exhaustive">"Require exhaustive"</option><option value="owned">"Require owned solver"</option>
+                </select></label>
                 <label>"Structural generation"<select id="generation" prop:value=move || state.get().inputs.generation on:change=move |ev| field("generation",event_target_value(&ev))><option value="auto">"Automatic"</option><option value="generic">"Generic"</option><option value="structured">"Require structured"</option></select></label>
                 <label>"Execution"<select id="execution" prop:value=move || state.get().inputs.execution on:change=move |ev| field("execution",event_target_value(&ev))><option value="auto">"Automatic"</option><option value="enumerate">"Enumerate"</option></select></label>
                 <label>"Canonical keys"<input id="canonical-keys" type="text" placeholder="name,version" prop:value=move || state.get().inputs.canonical_keys on:input=move |ev| field("canonical",event_target_value(&ev)) /></label>
