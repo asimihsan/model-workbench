@@ -185,7 +185,7 @@ fn render_report(out: &mut impl Write, report: &ContrastReport) -> io::Result<()
         report.work, report.work_limit
     )?;
     for stage in &report.stages {
-        let stage_name = stage_name(stage.stage);
+        let stage_name = stage_name(stage.stage).as_str();
         if let Some(charged) = stage.charged {
             writeln!(out, "stage={stage_name} work={charged}")?;
         } else {
@@ -195,15 +195,17 @@ fn render_report(out: &mut impl Write, report: &ContrastReport) -> io::Result<()
     Ok(())
 }
 
-fn stage_name(stage: ContrastStage) -> &'static str {
+fn stage_name(stage: ContrastStage) -> model_workbench_protocol::contrast::v1::StageName {
+    use model_workbench_protocol::contrast::v1::StageName;
+
     match stage {
-        ContrastStage::BaselineCheck => "baseline_check",
-        ContrastStage::BaselineReplay => "baseline_replay",
-        ContrastStage::BaselineAssumptions => "baseline_assumptions",
-        ContrastStage::AlternativeAssumptions => "alternative_assumptions",
-        ContrastStage::Assessment => "assessment",
-        ContrastStage::AlternativeCheck => "alternative_check",
-        ContrastStage::AlternativeReplay => "alternative_replay",
+        ContrastStage::BaselineCheck => StageName::BaselineCheck,
+        ContrastStage::BaselineReplay => StageName::BaselineReplay,
+        ContrastStage::BaselineAssumptions => StageName::BaselineAssumptions,
+        ContrastStage::AlternativeAssumptions => StageName::AlternativeAssumptions,
+        ContrastStage::Assessment => StageName::Assessment,
+        ContrastStage::AlternativeCheck => StageName::AlternativeCheck,
+        ContrastStage::AlternativeReplay => StageName::AlternativeReplay,
     }
 }
 

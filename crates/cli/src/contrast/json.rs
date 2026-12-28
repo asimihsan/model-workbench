@@ -4,11 +4,15 @@ use model_workbench::{
     ContrastAssessment, ContrastMode, ContrastOrigin, ContrastReport, ContrastSide, ContrastStage,
     ContrastStatus, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Instance, Outcome,
 };
+use model_workbench_protocol::{
+    WorkUnits,
+    contrast::v1::{Stage, StageStatus},
+};
 use serde_json::{Value, json};
 
 use super::{Request, publication::Publication, stage_name};
 use crate::{output_error, result_json};
-use model_workbench::wire::{assumptions, contrast_assessment, incomplete_contrast_stage};
+use model_workbench::wire::{assumptions, contrast_assessment};
 
 pub(super) fn document(
     request: &Request,
@@ -104,18 +108,26 @@ fn origin(origin: ContrastOrigin) -> &'static str {
     }
 }
 
-fn checked_status(side: &ContrastSide) -> &'static str {
+fn checked_status(side: &ContrastSide) -> StageStatus {
     match side.check.as_ref().map(|check| &check.result) {
-        None if side.origin == ContrastOrigin::Supplied => "not_applicable",
-        None => "unstarted",
-        Some(Ok(result)) if result.outcome == Outcome::Cutoff => "cutoff",
-        Some(Ok(_)) => "complete",
-        Some(Err(error)) if error.kind == DiagnosticKind::Cutoff => "cutoff",
-        Some(Err(_)) => "error",
+        None if side.origin == ContrastOrigin::Supplied => StageStatus::NotApplicable,
+        None => StageStatus::Unstarted,
+        Some(Ok(result)) if result.outcome == Outcome::Cutoff => StageStatus::Cutoff,
+        Some(Ok(_)) => StageStatus::Complete,
+        Some(Err(error)) if error.kind == DiagnosticKind::Cutoff => StageStatus::Cutoff,
+        Some(Err(_)) => StageStatus::Error,
     }
 }
 
-fn stages(report: &ContrastReport) -> Vec<Value> {
+fn incomplete_status(status: &ContrastStatus) -> StageStatus {
+    match status {
+        ContrastStatus::Complete => unreachable!("incomplete attempted stage in complete report"),
+        ContrastStatus::Cutoff(_) => StageStatus::Cutoff,
+        ContrastStatus::Error(_) => StageStatus::Error,
+    }
+}
+
+fn stages(report: &ContrastReport) -> Vec<Stage> {
     use ContrastStage::*;
     [
         BaselineCheck,
@@ -134,29 +146,36 @@ fn stages(report: &ContrastReport) -> Vec<Value> {
             AlternativeCheck => checked_status(&report.alternative),
             BaselineReplay => replay_status(report, &report.baseline, stage),
             AlternativeReplay => replay_status(report, &report.alternative, stage),
-            BaselineAssumptions | AlternativeAssumptions if !report.temporal => "not_applicable",
-            BaselineAssumptions if report.baseline.assumptions.is_some() => "complete",
-            AlternativeAssumptions if report.alternative.assumptions.is_some() => "complete",
+            BaselineAssumptions | AlternativeAssumptions if !report.temporal => {
+                StageStatus::NotApplicable
+            }
+            BaselineAssumptions if report.baseline.assumptions.is_some() => StageStatus::Complete,
+            AlternativeAssumptions if report.alternative.assumptions.is_some() => {
+                StageStatus::Complete
+            }
             Assessment
                 if matches!(
                     report.assessment,
                     Some(ContrastAssessment::NoBaselineViolation)
                 ) =>
             {
-                "not_applicable"
+                StageStatus::NotApplicable
             }
             Assessment
                 if matches!(&report.assessment, Some(ContrastAssessment::Behavior(assessment))
                     if assessment.disposition().is_none()) =>
             {
-                incomplete_contrast_stage(&report.status)
+                incomplete_status(&report.status)
             }
-            Assessment if report.assessment.is_some() => "complete",
-            _ if charge.is_none() => "unstarted",
-            _ => incomplete_contrast_stage(&report.status),
+            Assessment if report.assessment.is_some() => StageStatus::Complete,
+            _ if charge.is_none() => StageStatus::Unstarted,
+            _ => incomplete_status(&report.status),
         };
-        json!({"name": stage_name(stage), "status": status,
-               "work": charge.and_then(|row| row.charged).map(|work| work.to_string())})
+        Stage {
+            name: stage_name(stage),
+            status,
+            work: charge.and_then(|row| row.charged).map(WorkUnits),
+        }
     })
     .collect()
 }
@@ -165,20 +184,20 @@ fn replay_status(
     report: &ContrastReport,
     side: &ContrastSide,
     stage: ContrastStage,
-) -> &'static str {
+) -> StageStatus {
     if side.trace.is_some() {
-        "verified"
+        StageStatus::Verified
     } else if report.stages.iter().any(|row| row.stage == stage) {
-        incomplete_contrast_stage(&report.status)
+        incomplete_status(&report.status)
     } else if side
         .check
         .as_ref()
         .and_then(|check| check.result.as_ref().ok())
         .is_some_and(|result| result.outcome == Outcome::Holds)
     {
-        "not_applicable"
+        StageStatus::NotApplicable
     } else {
-        "unstarted"
+        StageStatus::Unstarted
     }
 }
 
