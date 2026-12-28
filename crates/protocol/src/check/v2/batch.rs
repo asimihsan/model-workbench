@@ -1,6 +1,9 @@
 //! Streamable records and the complete batch report.
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
+use std::{
+    borrow::Cow,
+    io::{self, Write},
+};
 
 #[cfg(feature = "report-schema")]
 use super::envelope::trace_requires_witness;
@@ -83,6 +86,63 @@ pub struct Envelope<'a> {
     pub header: Header<'a>,
     pub rows: Vec<Row<'a>>,
     pub totals: Totals,
+}
+
+/// Stream a v2 batch without buffering rows or retaining the header.
+pub struct BatchWriter<W> {
+    out: W,
+    rows: RowState,
+}
+
+#[derive(Clone, Copy)]
+enum RowState {
+    Empty,
+    Written,
+    Failed,
+}
+
+impl<W: Write> BatchWriter<W> {
+    /// Write the batch header and open the row array.
+    pub fn begin(mut out: W, header: &Header<'_>) -> io::Result<Self> {
+        let bytes = serde_json::to_vec(header)?;
+        let prefix = bytes
+            .strip_suffix(b"}")
+            .expect("a batch header serializes to a JSON object");
+        out.write_all(prefix)?;
+        out.write_all(b",\"rows\":[")?;
+        Ok(Self {
+            out,
+            rows: RowState::Empty,
+        })
+    }
+
+    /// Write one complete row. If writing fails, the stream cannot be resumed.
+    pub fn write_row(&mut self, row: &Row<'_>) -> io::Result<()> {
+        let state = std::mem::replace(&mut self.rows, RowState::Failed);
+        match state {
+            RowState::Empty => {}
+            RowState::Written => self.out.write_all(b",")?,
+            RowState::Failed => return Err(failed_stream()),
+        }
+        serde_json::to_writer(&mut self.out, row)?;
+        self.rows = RowState::Written;
+        Ok(())
+    }
+
+    /// Close the report and return the writer. The caller owns flushing it.
+    pub fn finish(mut self, totals: &Totals) -> io::Result<W> {
+        if matches!(self.rows, RowState::Failed) {
+            return Err(failed_stream());
+        }
+        self.out.write_all(b"],\"totals\":")?;
+        serde_json::to_writer(&mut self.out, totals)?;
+        self.out.write_all(b"}")?;
+        Ok(self.out)
+    }
+}
+
+fn failed_stream() -> io::Error {
+    io::Error::other("the batch stream previously failed while writing a row")
 }
 
 #[cfg(feature = "report-schema")]

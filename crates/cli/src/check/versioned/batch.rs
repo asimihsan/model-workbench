@@ -10,7 +10,8 @@ use model_workbench::{
     SolverVerdict, WorkUnits, check_with_verified_solver, describe,
 };
 use model_workbench_protocol::check::v2::{
-    BatchRequest, BatchSchema, Header, QueryDescription as WireQuery, Row, Totals, WorkLimitScope,
+    BatchRequest, BatchSchema, BatchWriter, Header, QueryDescription as WireQuery, Row, Totals,
+    WorkLimitScope,
 };
 
 use super::{
@@ -30,7 +31,12 @@ pub(crate) struct Request {
     pub(crate) trace_dir: Option<PathBuf>,
 }
 
-pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnostic> {
+enum Output<W> {
+    Json(BatchWriter<W>),
+    Text(W),
+}
+
+pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
     let mut source_sha256 = None;
     let trace_dir = request.trace_dir.as_deref();
     let prepared = result_json::source(&request.model, Some(&mut source_sha256)).and_then(|doc| {
@@ -57,11 +63,14 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         },
         diagnostic: prepared.as_ref().err().map(diagnostic),
     };
-    if request.json {
-        begin(&mut out, &header)?;
-    } else if let Err(error) = prepared.as_ref() {
-        return Err(error.clone());
-    }
+    let mut output = if request.json {
+        Output::Json(BatchWriter::begin(out, &header).map_err(output_error)?)
+    } else {
+        if let Err(error) = prepared.as_ref() {
+            return Err(error.clone());
+        }
+        Output::Text(out)
+    };
 
     let mut tally = Tally::default();
     let mut no_admissible = 0;
@@ -71,7 +80,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         Err(_) => None,
     };
     if let Ok((document, info)) = &prepared {
-        for (index, query) in info.queries.iter().enumerate() {
+        for query in &info.queries {
             let result = check_with_verified_solver(
                 document,
                 &query.scenario,
@@ -119,13 +128,9 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                     }
                 }
             }
-            if request.json {
-                if index != 0 {
-                    out.write_all(b",").map_err(output_error)?;
-                }
-                serde_json::to_writer(
-                    &mut out,
-                    &Row {
+            match &mut output {
+                Output::Json(batch) => batch
+                    .write_row(&Row {
                         query: WireQuery {
                             scenario: query.scenario.as_str().into(),
                             property: query.property.as_str().into(),
@@ -134,18 +139,16 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                         },
                         check: check(&result),
                         trace: trace.as_ref().map(artifact::publication),
-                    },
-                )
-                .map_err(|error| output_error(error.into()))?;
-            } else {
-                render_text_row(
-                    &mut out,
+                    })
+                    .map_err(output_error)?,
+                Output::Text(out) => render_text_row(
+                    out,
                     query,
                     &result,
                     trace.as_ref().map(artifact::publication),
                     request.solver.is_some(),
                 )
-                .map_err(output_error)?;
+                .map_err(output_error)?,
             }
         }
     }
@@ -158,26 +161,28 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         diagnostics: WorkUnits(tally.check_diagnostics as u64),
         no_admissible_configuration: WorkUnits(no_admissible as u64),
     };
-    if request.json {
-        out.write_all(b"],\"totals\":").map_err(output_error)?;
-        serde_json::to_writer(&mut out, &totals).map_err(|error| output_error(error.into()))?;
-        writeln!(out, "}}").map_err(output_error)?;
-    } else {
-        write!(
-            out,
-            "queries={} ok={} failed={} cutoff={} errors={} with_expect={}",
-            query_count.map_or(0, |count| count.0),
-            tally.passed,
-            tally.failed,
-            tally.cutoff,
-            tally.errors,
-            tally.expected,
-        )
-        .map_err(output_error)?;
-        if trace_errors != 0 || request.solver.is_some() {
-            write!(out, " trace_errors={trace_errors}").map_err(output_error)?;
+    match output {
+        Output::Json(batch) => {
+            let mut out = batch.finish(&totals).map_err(output_error)?;
+            writeln!(out).map_err(output_error)?;
         }
-        writeln!(out).map_err(output_error)?;
+        Output::Text(mut out) => {
+            write!(
+                out,
+                "queries={} ok={} failed={} cutoff={} errors={} with_expect={}",
+                query_count.map_or(0, |count| count.0),
+                tally.passed,
+                tally.failed,
+                tally.cutoff,
+                tally.errors,
+                tally.expected,
+            )
+            .map_err(output_error)?;
+            if trace_errors != 0 || request.solver.is_some() {
+                write!(out, " trace_errors={trace_errors}").map_err(output_error)?;
+            }
+            writeln!(out).map_err(output_error)?;
+        }
     }
     prepared.map(|_| if trace_errors == 0 { tally.code() } else { 2 })
 }
@@ -223,15 +228,6 @@ fn render_text_row(
         Err(error) => writeln!(out, "diagnostic: {error}")?,
     }
     text::artifact(out, "trace", trace.as_ref())
-}
-
-fn begin(out: &mut impl Write, header: &Header<'_>) -> Result<(), Diagnostic> {
-    let bytes = serde_json::to_vec(header).map_err(|error| output_error(error.into()))?;
-    let prefix = bytes
-        .strip_suffix(b"}")
-        .expect("a header serializes to an object");
-    out.write_all(prefix).map_err(output_error)?;
-    out.write_all(b",\"rows\":[").map_err(output_error)
 }
 
 #[cfg(test)]

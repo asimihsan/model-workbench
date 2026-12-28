@@ -52,8 +52,9 @@ Rust applications can decode complete v2 reports with
 or `model_workbench_protocol::check::v2::Envelope::decode` for a batch.
 The readers check the reported request, results, evidence receipts, and
 batch totals. Use `CheckResultV2::decode` when you have only a result
-object. The protocol crate can read these contracts independently.
-Use Workbench to verify the model evidence.
+object. The protocol crate also provides `BatchWriter` to write a
+header, then each row, then the totals. It sends rows directly to the
+output writer as they arrive. Use Workbench to verify the model evidence.
 
 [Check migration and exit details](check-report-migration.md).
 

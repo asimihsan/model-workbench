@@ -1,4 +1,7 @@
-use model_workbench_protocol::check::v2::{Check, Envelope, Report, Verdict};
+use std::io::{self, Write};
+
+use model_workbench_protocol::check::v2::{BatchWriter, Check, Envelope, Report, Verdict};
+use proptest::prelude::*;
 use serde_json::{Value, json};
 
 fn controls() -> Value {
@@ -163,4 +166,135 @@ fn a_temporal_lasso_cannot_be_relabelled_as_an_invariant_witness() {
 
     input["rows"][0]["query"]["kind"] = json!("invariant");
     assert!(Envelope::decode(&serde_json::to_vec(&input).unwrap()).is_err());
+}
+
+fn streamed(envelope: &Envelope<'_>) -> Vec<u8> {
+    let mut stream = BatchWriter::begin(Vec::new(), &envelope.header).unwrap();
+    for row in &envelope.rows {
+        stream.write_row(row).unwrap();
+    }
+    stream.finish(&envelope.totals).unwrap()
+}
+
+fn generated_batch(outcomes: &[u8], save_traces: bool, suffix: &str) -> Value {
+    let mut header = batch();
+    let example = header["rows"][0].clone();
+    let diagnostic = header["rows"][1]["diagnostic"].clone();
+    let mut rows = Vec::with_capacity(outcomes.len());
+    let mut passed = 0usize;
+    let mut cutoffs = 0usize;
+    let mut diagnostics = 0usize;
+    for (index, disposition) in outcomes.iter().enumerate() {
+        let mut row = example.clone();
+        let property = format!("question {index} {suffix}");
+        row["query"]["property"] = json!(property);
+        row["result"]["selection"]["property"] = json!(property);
+        match disposition {
+            0 => passed += 1,
+            1 => {
+                row["result"]["verdict"] = json!("cutoff");
+                row["result"]["judgement"] = json!("unresolved");
+                cutoffs += 1;
+            }
+            _ => {
+                row.as_object_mut().unwrap().remove("result");
+                row["status"] = json!("error");
+                row["diagnostic"] = diagnostic.clone();
+                if *disposition == 2 {
+                    row["diagnostic"]["kind"] = json!("evaluation");
+                } else {
+                    cutoffs += 1;
+                }
+                diagnostics += 1;
+            }
+        }
+        if save_traces {
+            row["trace"] = json!({"status": "unavailable"});
+        }
+        rows.push(row);
+    }
+    if save_traces {
+        header["request"]["save_traces"] = json!(true);
+    }
+    header["rows"] = json!(rows);
+    header["totals"] = json!({
+        "queries": outcomes.len().to_string(),
+        "completed": passed.to_string(), "passed": passed.to_string(), "failed": "0",
+        "cutoffs": cutoffs.to_string(), "diagnostics": diagnostics.to_string(),
+        "no_admissible_configuration": "0"
+    });
+    header
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn streaming_matches_a_materialized_envelope(
+        outcomes in prop::collection::vec(0u8..4, 0..24),
+        save_traces in any::<bool>(),
+        label in prop::collection::vec(any::<char>(), 0..24),
+    ) {
+        let label: String = label.into_iter().collect();
+        let input = generated_batch(&outcomes, save_traces, &label);
+        let envelope = Envelope::decode(&serde_json::to_vec(&input).unwrap()).unwrap();
+        let bytes = streamed(&envelope);
+        prop_assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), input);
+        prop_assert_eq!(bytes, serde_json::to_vec(&envelope).unwrap());
+    }
+}
+
+#[test]
+fn streaming_keeps_empty_and_unstarted_reports_distinct() {
+    let empty = generated_batch(&[], false, "");
+    let mut unstarted = empty.clone();
+    unstarted["model"] = Value::Null;
+    unstarted["source_sha256"] = Value::Null;
+    unstarted["diagnostic"] = json!({
+        "kind": "input", "message": "source could not be read", "span": null
+    });
+    unstarted["totals"]["queries"] = Value::Null;
+
+    for input in [empty, unstarted] {
+        let envelope = Envelope::decode(&serde_json::to_vec(&input).unwrap()).unwrap();
+        let bytes = streamed(&envelope);
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), input);
+        assert_eq!(bytes, serde_json::to_vec(&envelope).unwrap());
+    }
+}
+
+#[test]
+fn a_partial_row_write_cannot_be_retried_or_finished() {
+    struct FailsOnce(Option<usize>);
+    impl Write for FailsOnce {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let Some(remaining) = self.0 else {
+                return Ok(bytes.len());
+            };
+            if remaining == 0 {
+                self.0 = None;
+                return Err(io::Error::other("injected write failure"));
+            }
+            let used = remaining.min(bytes.len());
+            self.0 = Some(remaining - used);
+            Ok(used)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let input = batch();
+    let envelope = Envelope::decode(&serde_json::to_vec(&input).unwrap()).unwrap();
+    let bytes_before_rows = BatchWriter::begin(Vec::new(), &envelope.header)
+        .unwrap()
+        .finish(&envelope.totals)
+        .unwrap()
+        .len();
+    let mut writer =
+        BatchWriter::begin(FailsOnce(Some(bytes_before_rows)), &envelope.header).unwrap();
+    assert!(writer.write_row(&envelope.rows[0]).is_err());
+    assert!(writer.write_row(&envelope.rows[1]).is_err());
+    assert!(writer.finish(&envelope.totals).is_err());
 }
