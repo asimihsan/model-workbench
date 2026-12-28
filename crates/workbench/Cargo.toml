@@ -12,11 +12,12 @@ safety-orbit-study = ["model-workbench-core/safety-orbit-study"]
 instrumentation = ["model-workbench-core/instrumentation"]
 branch-observation-study = ["model-workbench-core/branch-observation-study"]
 model-session-study = []
-report-schema = ["dep:schemars"]
+report-schema = ["dep:schemars", "model-workbench-protocol/report-schema"]
 
 [dependencies]
 constraint-solver-conflict-graph-backend = { workspace = true, optional = true }
 model-workbench-core = { path = "../core" }
+model-workbench-protocol = { path = "../protocol" }
 model-workbench-syntax = { path = "../syntax" }
 schemars = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"] }

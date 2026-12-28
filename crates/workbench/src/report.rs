@@ -1,101 +1,14 @@
-use std::collections::BTreeMap;
-
 use model_workbench_core as core;
 use serde::{Deserialize, Serialize};
 
 use crate::elaborate::Selection;
 
 mod check_v2;
-mod work_units;
 
 pub use check_v2::{CheckResultV2, CheckStatistics};
-pub use work_units::WorkUnits;
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(
-    tag = "kind",
-    content = "value",
-    rename_all = "snake_case",
-    deny_unknown_fields
-)]
-pub enum Value {
-    Bool(bool),
-    Atom(Atom),
-    Record(Vec<Value>),
-    Set(Vec<Value>),
-    Map(Vec<(Value, Value)>),
-    Seq(Vec<Value>),
-    Nat(u32),
-}
-
-/// The notation the CLI prints: sets and maps in braces, records in parentheses,
-/// sequences in brackets, atoms by name.
-impl std::fmt::Display for Value {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        fn collection(
-            f: &mut std::fmt::Formatter<'_>,
-            open: &str,
-            close: &str,
-            values: &[Value],
-        ) -> std::fmt::Result {
-            f.write_str(open)?;
-            for (index, value) in values.iter().enumerate() {
-                if index > 0 {
-                    f.write_str(", ")?;
-                }
-                write!(f, "{value}")?;
-            }
-            f.write_str(close)
-        }
-        match self {
-            Value::Bool(value) => write!(f, "{value}"),
-            Value::Nat(value) => write!(f, "{value}"),
-            Value::Atom(atom) => f.write_str(&atom.name),
-            Value::Record(fields) => collection(f, "(", ")", fields),
-            Value::Set(items) => collection(f, "{", "}", items),
-            Value::Seq(items) => collection(f, "[", "]", items),
-            Value::Map(entries) => {
-                f.write_str("{")?;
-                for (index, (key, value)) in entries.iter().enumerate() {
-                    if index > 0 {
-                        f.write_str(", ")?;
-                    }
-                    write!(f, "{key}: {value}")?;
-                }
-                f.write_str("}")
-            }
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Atom {
-    pub sort: String,
-    pub name: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Binding {
-    pub name: String,
-    pub value: Value,
-}
-
-pub type State = Vec<Binding>;
-pub type Scope = BTreeMap<String, Vec<String>>;
-
-/// A complete constant assignment in a resolved scope.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Instance {
-    pub scope: Scope,
-    pub bindings: Vec<Binding>,
-}
+pub use model_workbench_protocol::{
+    Atom, Binding, Instance, Scope, State, Step, Value, Witness, WorkUnits,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
@@ -127,32 +40,6 @@ pub struct Stats {
     pub admissible_instances: u64,
     pub states: u64,
     pub named_edges: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Step {
-    pub action: String,
-    pub arguments: Vec<Binding>,
-    pub destination: State,
-}
-
-impl Step {
-    /// Bindings whose values changed from the preceding state.
-    pub fn changes<'a>(&'a self, previous: &'a [Binding]) -> impl Iterator<Item = &'a Binding> {
-        self.destination
-            .iter()
-            .filter(|binding| !previous.contains(binding))
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct Witness {
-    pub initial: State,
-    pub steps: Vec<Step>,
 }
 
 /// Indices in the witness state sequence, starting at its initial state.

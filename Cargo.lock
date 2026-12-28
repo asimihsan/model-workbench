@@ -1567,6 +1567,7 @@ dependencies = [
  "constraint-solver-conflict-graph-backend",
  "constraint-solver-finite-search",
  "model-workbench-core",
+ "model-workbench-protocol",
  "model-workbench-syntax",
  "proptest",
  "schemars",
@@ -1607,6 +1608,14 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tikv-jemallocator",
+]
+
+[[package]]
+name = "model-workbench-protocol"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
 ]
 
 [[package]]

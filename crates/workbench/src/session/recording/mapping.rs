@@ -6,8 +6,10 @@ use crate::strict_json::unique;
 use crate::{Binding, Diagnostic, STUTTER_ACTION, State, Value};
 
 use super::super::{FrontierCall, SessionModel, state_field};
-use super::types::{ObservationCandidate, ObservationMapping, RecordedCommand, ReplyMapping};
-use super::{evaluation_error, input};
+use super::{
+    ObservationCandidate, ObservationMapping, RecordedCommand, ReplyMapping, evaluation_error,
+    input,
+};
 
 const MAX_FIELDS: usize = 64;
 const MAX_COMMANDS: usize = 64;

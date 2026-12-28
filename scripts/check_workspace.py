@@ -23,13 +23,14 @@ class Metadata(TypedDict):
 def validate(metadata: Metadata) -> None:
     """Reject unexpected members/edges without constraining third-party UI dependencies."""
     facade = "model-workbench"
-    core, syntax, cli, wasm, lab, web = (
-        f"{facade}-{name}" for name in ("core", "syntax", "cli", "wasm", "lab", "web")
+    core, syntax, cli, wasm, lab, web, protocol = (
+        f"{facade}-{name}" for name in ("core", "syntax", "cli", "wasm", "lab", "web", "protocol")
     )
     edges: Mapping[str, set[str]] = {
         core: set(),
         syntax: set(),
-        facade: {core, syntax},
+        protocol: set(),
+        facade: {core, syntax, protocol},
         cli: {facade},
         wasm: {facade},
         lab: {facade},

@@ -1,6 +1,5 @@
 //! Compare normalized external recordings against their exact model selection.
 mod mapping;
-mod types;
 
 use model_workbench_core as core;
 use serde::de::DeserializeOwned;
@@ -13,7 +12,7 @@ use mapping::{
     calls, candidate, fields_match, has_required, reply_in, validate_arguments, validate_mapping,
     validate_observation,
 };
-pub use types::*;
+pub use model_workbench_protocol::recording::*;
 
 pub const RECORDING_BYTE_LIMIT: usize = 256 * 1024;
 pub const OBSERVATION_MAPPING_BYTE_LIMIT: usize = 64 * 1024;

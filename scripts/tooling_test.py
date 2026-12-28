@@ -19,7 +19,12 @@ class ToolingTests(unittest.TestCase):
         edges = {
             "model-workbench-core": ["constraint-solver-finite-search"],
             "model-workbench-syntax": [],
-            "model-workbench": ["model-workbench-core", "model-workbench-syntax"],
+            "model-workbench-protocol": ["serde", "schemars"],
+            "model-workbench": [
+                "model-workbench-core",
+                "model-workbench-syntax",
+                "model-workbench-protocol",
+            ],
             "model-workbench-cli": ["model-workbench"],
             "model-workbench-wasm": ["model-workbench"],
             "model-workbench-lab": ["model-workbench"],
