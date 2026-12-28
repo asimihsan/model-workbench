@@ -67,7 +67,10 @@ pub(super) fn ResponseObservation(
                                 result.set(None);
                             }>
                             <option value="">"Choose a response property"</option>
-                            {names.into_iter().map(|name| view! { <option value=name.clone()>{name}</option> }).collect_view()}
+                            {names.into_iter().map(|name| {
+                                let label = name.clone();
+                                view! { <option value=name>{label}</option> }
+                            }).collect_view()}
                         </select>
                     </label>
                     <label>"Quantified bindings (JSON)"
