@@ -7,6 +7,7 @@ without an embedded revision prints `unknown`, while JSON uses `null`.
 Use this guide to read solver selection and checked evidence in a script
 that already consumes `model-workbench check --json`.
 
+(check-a-subset-of-declared-queries)=
 ## Check a subset of declared queries
 
 With `--all`, repeat `--scenario` or `--property` to filter the batch.
