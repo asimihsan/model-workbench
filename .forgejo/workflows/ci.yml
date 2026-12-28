@@ -126,6 +126,7 @@ jobs:
             ${{ steps.inbox.outputs.directory }}/inbox-sqlite-recordings.json
             ${{ steps.inbox.outputs.directory }}/inbox-rust-recordings.json
             ${{ steps.inbox.outputs.directory }}/inbox-observation-controls.json
+            ${{ steps.inbox.outputs.directory }}/inbox-generated-recordings.json
             ${{ steps.inbox.outputs.directory }}/inbox-process-conformance.json
             ${{ steps.inbox.outputs.directory }}/inbox-recording-exports/
           if-no-files-found: error

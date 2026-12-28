@@ -34,6 +34,7 @@ enum Stop {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct GeneratedCase {
     generator: &'static str,
+    adapter: &'static str,
     seed: u64,
     max_commands: usize,
     work_limit: u64,
@@ -67,6 +68,7 @@ fn generate(
     let mut receiver = Receiver::new(variant);
     let mut result = GeneratedCase {
         generator: "inbox-command-walk/v1",
+        adapter: "inbox-observation-frontier/v1",
         seed,
         max_commands,
         work_limit,
