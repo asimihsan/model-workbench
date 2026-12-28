@@ -12,7 +12,7 @@ use model_workbench::{
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH [--replace-trace]] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench --version\n\
-     model-workbench check MODEL --all [--scenario S ...] [--property P ...] [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]\n\
+     model-workbench check MODEL --all [--scenario S ...] [--property P ...] [--share-safety] [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE_OR_CURSOR] [--solver exhaustive|owned] [--out-dir DIR] [--work-limit N]\n\
      model-workbench check-recording MODEL --scenario S --mapping FILE --recording FILE [--work-limit N] [--json]\n\
@@ -163,6 +163,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut caption: Option<String> = None;
     let mut detail: Option<DiagramDetail> = None;
     let mut all = false;
+    let mut share_safety = false;
     let mut progress = false;
     let mut json = false;
     let mut json_v2 = false;
@@ -181,6 +182,14 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             }
             Some("--property") if command == "check" => {
                 filters.properties.push(text(&mut args, "--property")?);
+            }
+            Some("--share-safety") if command == "check" && !share_safety => {
+                if !cfg!(feature = "shared-safety-study") {
+                    return Err(input(
+                        "--share-safety requires a CLI build with the shared-safety-study feature",
+                    ));
+                }
+                share_safety = true;
             }
             Some("--solver") if command == "check" && solver.is_none() => {
                 solver = Some(match text(&mut args, "--solver")?.as_str() {
@@ -327,6 +336,16 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             "--quality requires an exhaustive text batch with --all",
         ));
     }
+    if share_safety && (!all || json || quality || solver == Some(SolverMode::Owned)) {
+        return Err(input(
+            "--share-safety requires --all with text or v2 JSON and automatic or exhaustive solver selection",
+        ));
+    }
+    if share_safety && !json_v2 && solver == Some(SolverMode::Exhaustive) {
+        return Err(input(
+            "--share-safety with --solver exhaustive requires --json",
+        ));
+    }
     let incompatible = [
         (json, "--json-v1"),
         (ad_hoc || derived_model.is_some(), "ad hoc queries"),
@@ -347,14 +366,16 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     ];
     let default_verified =
         solver.is_none() && !quality && !incompatible.iter().any(|(present, _)| *present);
-    let automatic_text =
-        command == "check" && !json && (default_verified || solver == Some(SolverMode::Auto));
+    let automatic_text = command == "check"
+        && !json
+        && (default_verified || solver == Some(SolverMode::Auto) || share_safety);
     if json_v2 || automatic_text {
         return versioned::select(
             versioned::Selection {
                 model,
                 all,
                 json: json_v2,
+                share_safety,
                 scenario,
                 property,
                 filters,

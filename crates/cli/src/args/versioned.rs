@@ -10,6 +10,7 @@ pub(super) struct Selection {
     pub(super) model: PathBuf,
     pub(super) all: bool,
     pub(super) json: bool,
+    pub(super) share_safety: bool,
     pub(super) scenario: Option<String>,
     pub(super) property: Option<String>,
     pub(super) filters: BatchFilters,
@@ -50,6 +51,7 @@ pub(super) fn select(
         model,
         all,
         json,
+        share_safety,
         scenario,
         property,
         filters,
@@ -90,6 +92,7 @@ pub(super) fn select(
         Ok(Command::VerifiedBatch(versioned::batch::Request {
             model,
             json,
+            share_safety,
             solver,
             options,
             trace_dir,

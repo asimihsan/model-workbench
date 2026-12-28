@@ -480,6 +480,13 @@ queries. Use text or unpinned `--json` for filtered batches. Use a single
 check for `--trace`, `--instance`, or `--instance-out`.
 See [Check a subset of declared queries](check-report-migration.md#check-a-subset-of-declared-queries).
 
+A CLI built with the experimental `shared-safety-study` feature accepts
+`check --all --share-safety` with automatic text or v2 JSON output. It shares
+exploration within consecutive groups of up to eight state or action
+invariants in the same fully bound scenario. Every row keeps the
+ordinary work budget and trace format. Other queries run independently.
+
+
 `describe` and the JSON `check` report carry `expectation`, the declared outcome spelled like `outcome`; `describe` omits it for a query without a clause, and `check` reports `null`.
 
 To inspect several results from a structural existence query, use

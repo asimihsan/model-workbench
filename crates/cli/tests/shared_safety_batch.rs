@@ -1,0 +1,156 @@
+#![cfg(feature = "shared-safety-study")]
+
+use std::{fs, path::Path, process::Command};
+
+const SOURCE: &str = r"
+model Delivery {
+    enum Vertex { A, B }
+    const routes: Rel<Vertex, Vertex>
+    fact RoutesAcyclic = acyclic(routes)
+    var ready: Bool
+    init { not ready }
+    action set() when true { ready := true }
+    invariant NeverReady = not ready
+    action invariant OnlyChanges = ready != ready'
+    invariant AlwaysBoolean = ready or not ready
+    predicate Structural = acyclic(routes)
+    scenario S { bind routes = {(A, B)} }
+    scenario Contradiction { bind routes = {(A, A)} }
+    scenario Free {}
+    check NeverReady in S expect violation
+    check OnlyChanges in S expect violation
+    check AlwaysBoolean in S expect holds
+    find instance Structural in S expect found
+    check NeverReady in Contradiction
+    check AlwaysBoolean in Contradiction
+    check NeverReady in Free expect violation
+    check AlwaysBoolean in Free expect holds
+}
+";
+
+fn trace_bytes(directory: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut traces: Vec<_> = fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            (
+                entry.file_name().into_string().unwrap(),
+                fs::read(entry.path()).unwrap(),
+            )
+        })
+        .collect();
+    traces.sort_by(|left, right| left.0.cmp(&right.0));
+    traces
+}
+
+#[test]
+fn shared_cli_preserves_versioned_rows_traces_fallback_and_cutoff_evidence() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("delivery.model");
+    fs::write(&source, SOURCE).unwrap();
+
+    for (index, extra) in [
+        &[][..],
+        &["--solver", "exhaustive"],
+        &["--scenario", "S"],
+        &[
+            "--scenario",
+            "S",
+            "--property",
+            "OnlyChanges",
+            "--property",
+            "NeverReady",
+        ],
+        &["--work-limit", "0"],
+        &["--work-limit", "31"],
+        &["--execution", "enumerate", "--generation", "generic"],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let run = |shared: bool, directory: &Path| {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_model-workbench"));
+            command
+                .args(["check"])
+                .arg(&source)
+                .args(["--all", "--json", "--trace-dir"])
+                .arg(directory)
+                .args(extra);
+            if shared {
+                command.arg("--share-safety");
+            }
+            command.output().unwrap()
+        };
+        let ordinary_dir = root.path().join(format!("ordinary-{index}"));
+        let shared_dir = root.path().join(format!("shared-{index}"));
+        let ordinary = run(false, &ordinary_dir);
+        let shared = run(true, &shared_dir);
+        assert_eq!(shared.status.code(), ordinary.status.code(), "{extra:?}");
+        assert_eq!(shared.stdout, ordinary.stdout, "{extra:?}");
+        assert_eq!(shared.stderr, ordinary.stderr, "{extra:?}");
+        let report: serde_json::Value = serde_json::from_slice(&shared.stdout).unwrap();
+        assert!(report["rows"].is_array(), "{report:?}");
+        let traces = trace_bytes(&shared_dir);
+        assert_eq!(traces, trace_bytes(&ordinary_dir), "{extra:?}");
+        if index == 0 {
+            assert_eq!(report["rows"].as_array().unwrap().len(), 8);
+            assert!(traces.len() >= 2);
+            for (name, _) in traces {
+                let replay = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+                    .arg("replay")
+                    .arg(&source)
+                    .arg(shared_dir.join(name))
+                    .output()
+                    .unwrap();
+                assert!(replay.status.success(), "{replay:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn ordinary_automatic_text_keeps_its_output_when_the_traversal_is_shared() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("delivery.model");
+    fs::write(&source, SOURCE).unwrap();
+
+    for selection in [&[][..], &["--solver", "auto"]] {
+        let run = |shared: bool| {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_model-workbench"));
+            command
+                .arg("check")
+                .arg(&source)
+                .arg("--all")
+                .args(selection);
+            if shared {
+                command.arg("--share-safety");
+            }
+            command.output().unwrap()
+        };
+        let before = run(false);
+        let after = run(true);
+        assert_eq!(before.status, after.status);
+        assert_eq!(before.stdout, after.stdout);
+        assert_eq!(before.stderr, after.stderr);
+        assert!(String::from_utf8_lossy(&after.stdout).contains("queries=8"));
+    }
+}
+
+#[test]
+fn the_opt_in_requires_a_supported_batch_format() {
+    for flags in [
+        &["--scenario", "S", "--property", "P"][..],
+        &["--all", "--json-v1"],
+        &["--all", "--quality"],
+        &["--all", "--solver", "owned"],
+        &["--all", "--solver", "exhaustive"],
+    ] {
+        let checked = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .args(["check", "unused.model", "--share-safety"])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert_eq!(checked.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&checked.stderr).contains("--share-safety"));
+    }
+}

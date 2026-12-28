@@ -10,6 +10,7 @@ publish.workspace = true
 default = ["owned-structural-solver", "branch-coverage"]
 owned-structural-solver = ["model-workbench/owned-structural-solver"]
 branch-coverage = ["model-workbench/branch-observation-study"]
+shared-safety-study = ["model-workbench/shared-safety-study"]
 
 [dependencies]
 model-workbench = { path = "../workbench", features = ["model-session-study"] }

@@ -1,5 +1,7 @@
 //! Stream a typed v2 result for each declared query.
 
+mod stream;
+
 use std::{
     io::{self, Write},
     path::PathBuf,
@@ -7,7 +9,7 @@ use std::{
 
 use model_workbench::{
     CheckOptions, Diagnostic, DiagnosticKind, QueryDescription, SolverEvidence, SolverMode,
-    SolverVerdict, WorkUnits, check_with_verified_solver, describe,
+    SolverVerdict, WorkUnits, describe,
 };
 use model_workbench_protocol::check::v2::{
     BatchFilters, BatchRequest, BatchSchema, BatchWriter, Header, QueryDescription as WireQuery,
@@ -27,6 +29,7 @@ use crate::{
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
     pub(crate) json: bool,
+    pub(crate) share_safety: bool,
     pub(crate) solver: Option<SolverMode>,
     pub(crate) options: CheckOptions,
     pub(crate) trace_dir: Option<PathBuf>,
@@ -92,15 +95,14 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
         Err(_) => None,
     };
     if let Ok((document, info, queries)) = &prepared {
-        for &index in &queries.indices {
-            let query = &info.queries[index];
-            let result = check_with_verified_solver(
-                document,
-                &query.scenario,
-                &query.property,
-                &request.options,
-                request.solver,
-            );
+        for (query, result) in stream::Checks::new(
+            document,
+            &info.queries,
+            &queries.indices,
+            &request.options,
+            request.solver,
+            request.share_safety,
+        ) {
             let trace = trace_dir.map(|directory| {
                 artifact::batch_trace(directory, query, result.as_ref().ok(), &request.model)
             });

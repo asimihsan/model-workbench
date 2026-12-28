@@ -7,3 +7,6 @@ cargo test --locked --offline -p model-workbench-core --features shared-safety-s
 cargo clippy --locked --offline -p model-workbench-core --features shared-safety-study --lib --test shared_safety -- -D warnings
 cargo test --locked --offline -p model-workbench --features shared-safety-study --test shared_safety_study
 cargo clippy --locked --offline -p model-workbench-lab --features shared-safety-study,phase-events --all-targets -- -D warnings
+cargo test --locked --offline -p model-workbench-cli --features shared-safety-study --test shared_safety_batch
+cargo test --locked --offline -p model-workbench-cli --no-default-features --features shared-safety-study --test shared_safety_batch
+cargo clippy --locked --offline -p model-workbench-cli --features shared-safety-study --test shared_safety_batch -- -D warnings
