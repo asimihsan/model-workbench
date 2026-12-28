@@ -173,19 +173,24 @@ jobs:
           CARGO_NET_OFFLINE: "true"
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run web:solver-test
       - name: Measure opt-in structural solving in browser Workers
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/browser-solver-benchmark'
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/browser-solver-benchmark' ||
+          github.ref == 'refs/heads/validation/roadmap/portable-structural-workflows')
+        id: browser_solver
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           evidence="${RUNNER_TEMP:?}/browser-solver-evidence"
           mkdir -p "$evidence"
           mise run web:solver-benchmark -- "$GITHUB_SHA" target/web target/web-owned-solver > "$evidence/measurements.json"
+          printf 'report=%s/measurements.json\n' "$evidence" >> "$GITHUB_OUTPUT"
       - name: Retain browser solver measurements
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/browser-solver-benchmark'
+        if: steps.browser_solver.outputs.report != ''
         uses: actions/upload-artifact@v3
         with:
           name: browser-solver-measurements-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/browser-solver-evidence/measurements.json
+          path: ${{ steps.browser_solver.outputs.report }}
           if-no-files-found: error
           retention-days: 14
       - name: Compare authorization sequence membership on one runner
@@ -522,6 +527,7 @@ jobs:
           (github.ref == 'refs/heads/validation/roadmap/s7b-projected-owned-enumeration' ||
           github.ref == 'refs/heads/validation/roadmap/canonical-mise-specialized' ||
           github.ref == 'refs/heads/validation/roadmap/owned-enumeration-paging-measurements' ||
+          github.ref == 'refs/heads/validation/roadmap/portable-structural-workflows' ||
           github.ref == 'refs/heads/validation/roadmap/combined-reviewed-release')
         id: owned_enum
         env:
@@ -533,6 +539,7 @@ jobs:
           status=0
           local_args=()
           if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/owned-enumeration-paging-measurements ||
+                "$GITHUB_REF" == refs/heads/validation/roadmap/portable-structural-workflows ||
                 "$GITHUB_REF" == refs/heads/validation/roadmap/combined-reviewed-release ]]; then
             local_args+=(paging)
           fi
