@@ -238,6 +238,34 @@ jobs:
           path: ${{ steps.two_phase_tlc.outputs.write_skew }}apalache/
           if-no-files-found: error
           retention-days: 14
+      - name: Qualify bounded authorization checks with pinned Apalache
+        if: >-
+          matrix.lane == 'checks' &&
+          github.ref == 'refs/heads/validation/roadmap/authorization-apalache'
+        id: authorization_apalache
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          evidence=$(mktemp -d)/authorization-apalache
+          status=0
+          mise run bench:authorization-apalache -- "$evidence" --scope tiny --seconds 45 --require-complete \
+            --expected-revision "$GITHUB_SHA" || status=$?
+          if [[ -s "$evidence/benchmark.json" && -s "$evidence/results.jsonl" ]]; then
+            printf 'evidence=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
+          elif [[ "$status" -eq 0 ]]; then
+            echo "The Apalache check did not retain its result files." >&2
+            exit 1
+          fi
+          exit "$status"
+      - name: Retain bounded authorization Apalache evidence
+        if: always() && steps.authorization_apalache.outputs.evidence != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: authorization-apalache-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.authorization_apalache.outputs.evidence }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Measure public admission and behavioral work
         if: >-
           matrix.lane == 'checks' &&

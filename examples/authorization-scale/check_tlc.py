@@ -80,20 +80,24 @@ QUERIES = (
 )
 
 
-def configuration(scope: Scope, query: Query) -> str:
+def constant_bindings(scope: Scope, query: Query) -> dict[str, int | str | bool]:
     policy = POLICIES[query.policy]
-    values = {
+    return {
         "UserCount": scope.users,
         "WorkspaceCount": scope.workspaces,
         "ChannelCount": scope.channels,
         "RoleCount": scope.roles,
-        "AccessPolicy": json.dumps(policy.access),
-        "SelfGrant": str(policy.self_grant).upper(),
-        "TrustRevoked": str(policy.trust_revoked).upper(),
-        "OrdinaryGrant": str(policy.ordinary_grant).upper(),
-        "DelegatePromotion": str(policy.delegate).upper(),
-        "ReviewPromotion": str(policy.review).upper(),
+        "AccessPolicy": policy.access,
+        "SelfGrant": policy.self_grant,
+        "TrustRevoked": policy.trust_revoked,
+        "OrdinaryGrant": policy.ordinary_grant,
+        "DelegatePromotion": policy.delegate,
+        "ReviewPromotion": policy.review,
     }
+
+
+def configuration(scope: Scope, query: Query) -> str:
+    values = constant_bindings(scope, query)
     return "\n".join(
         (
             "INIT Init",
@@ -101,7 +105,10 @@ def configuration(scope: Scope, query: Query) -> str:
             "CHECK_DEADLOCK FALSE",
             f"INVARIANT {query.invariant}",
             "CONSTANTS",
-            *(f"{name} = {value}" for name, value in values.items()),
+            *(
+                f"{name} = {json.dumps(value) if isinstance(value, str) else str(value).upper()}"
+                for name, value in values.items()
+            ),
             "",
         )
     )

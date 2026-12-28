@@ -58,6 +58,26 @@ mise exec -- apalache-mc check \
 The two approvals first permit an administrator grant at depth five.
 Depth four checks only the executions up to that bound.
 
+Run the same bounded comparisons at larger scopes with pinned Apalache.
+
+```sh
+mise run bench:authorization-apalache -- target/authorization-apalache \
+  --scope small --scope medium --scope large --seconds 10 --rss-mib 768
+```
+
+Each scope checks the repaired policy at depths two through five. It compares
+the cross-workspace violation at depths two and three and joint promotion
+at depths four and five. The harness verifies every expected violation's
+trace against its scope, membership and grant changes. A result without a
+counterexample covers only the stated action bound.
+
+For the shorter qualification run, use `--scope tiny --seconds 45
+--require-complete`. It rejects resource cutoffs and retains the
+completed and cutoff counts with hashes for the tool, model and harness.
+Set `--expected-revision SHA` to require the matching committed inputs.
+The Tiny scope uses one workspace, so it cannot exercise the
+cross-workspace failure. Use Small or larger for that check.
+
 ## Measure native completion
 
 Use a revision-stamped release build of the Workbench CLI on the same Linux

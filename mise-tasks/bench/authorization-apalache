@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#MISE description="Measure bounded Apalache checks on the public authorization scope ladder"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+evidence=${1:?expected new evidence directory}
+shift
+distribution=$(mise where 'github:apalache-mc/apalache')
+mkdir -p -- "$(dirname -- "$evidence")"
+python -B examples/authorization-scale/check_apalache.py "$@" \
+  --java "$(command -v java)" --jar "$distribution/lib/apalache.jar" --output "$evidence"
