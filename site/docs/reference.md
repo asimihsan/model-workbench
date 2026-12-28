@@ -12,6 +12,9 @@ the endpoints for account `a`. A record on the left still selects its field.
 
 The [worked examples](examples.md) supply executable syntax. The repository's `semantics.md` is the authoritative semantic specification; `crates/syntax/src/model.grammar` is the grammar. Rustdoc documents the public library API.
 
+See [model syntax](model-language.md) for declarations, expression
+precedence, scenarios, action forms, and executable ordering checks.
+
 ## Built-in types and functions
 
 See the [built-in reference](built-in-functions.md) for collection

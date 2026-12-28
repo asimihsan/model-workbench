@@ -35,6 +35,7 @@ check-report-migration
 :maxdepth: 2
 
 reference
+model-language
 built-in-functions
 report-formats
 examples
