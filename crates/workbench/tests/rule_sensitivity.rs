@@ -127,3 +127,28 @@ fn derived_recipe_is_canonical_and_validates_requested_rules() {
         );
     }
 }
+
+#[test]
+fn refuses_removals_that_can_change_the_grounded_fairness_call() {
+    let source = SOURCE
+        .replace("send() when retry", "send(flag: Bool) when flag")
+        .replace("weak_fair(send())", "weak_fair(send(retry))");
+    let document = prepare(&source).unwrap();
+    assert_eq!(
+        derive_rule_setting(&document, "Enabled", &["EventuallySent"], &["retry"])
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::Unsupported
+    );
+    derive_rule_setting(&document, "Enabled", &["EventuallySent"], &["audit"]).unwrap();
+}
+
+#[test]
+fn unrelated_query_with_invalid_expression_does_not_block_selected_checks() {
+    let source = SOURCE.replace(
+        "    check EventuallySent in Enabled expect holds",
+        "    invariant Invalid = missingName\n    check Invalid in Disabled\n    check EventuallySent in Enabled expect holds",
+    );
+    let document = prepare(&source).unwrap();
+    derive_rule_setting(&document, "Enabled", &["EventuallySent"], &["retry"]).unwrap();
+}

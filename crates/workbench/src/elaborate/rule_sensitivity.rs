@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
-use crate::{Diagnostic, DiagnosticKind, Document, QueryKind};
+use crate::{Diagnostic, DiagnosticKind, Document};
 
-use super::{Declarations, kids, list, word};
+use super::{Declarations, QueryKind, kids, list, word};
 
 pub(crate) struct RuleQueryNames<'a> {
     pub missing: Vec<(&'a str, &'a str)>,
@@ -16,22 +16,18 @@ pub(crate) fn rule_query_names<'a>(
 ) -> Result<RuleQueryNames<'a>, Diagnostic> {
     let root = document.tree.root();
     let declarations = Declarations::read(root)?;
-    let description = declarations.describe(root)?;
     let mut missing = Vec::new();
     for &property in properties {
-        match description
-            .queries
-            .iter()
-            .find(|query| query.scenario == scenario && query.property == property)
-        {
-            Some(query) if matches!(query.kind, QueryKind::Invariant | QueryKind::Temporal) => {}
-            Some(_) => {
+        if declarations.declared_query(scenario, property).is_some() {
+            let query = declarations.select(scenario, property, None)?;
+            if !matches!(query.query_kind, QueryKind::Invariant | QueryKind::Temporal) {
                 return Err(Diagnostic::new(
                     DiagnosticKind::Input,
                     "select invariants or temporal properties",
                 ));
             }
-            None => missing.push(declarations.ad_hoc_names(scenario, property)?),
+        } else {
+            missing.push(declarations.ad_hoc_names(scenario, property)?);
         }
     }
 

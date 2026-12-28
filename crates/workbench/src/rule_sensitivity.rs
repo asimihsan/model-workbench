@@ -149,6 +149,21 @@ fn select_setting(
         if selected.constants.iter().any(|(_, value)| value.is_none()) {
             return Err(invalid("sensitivity requires a fully bound scenario"));
         }
+        if !removed.is_empty()
+            && let SelectedQuery::Temporal { query, .. } = &selected.plan
+        {
+            let changed: Vec<_> = selected
+                .constants
+                .iter()
+                .map(|(name, _)| removed.contains(&name.as_str()))
+                .collect();
+            if !query.fairness_ignores_constants(&changed) {
+                return Err(Diagnostic::new(
+                    DiagnosticKind::Unsupported,
+                    format!("cannot certify unchanged fairness arguments for {property}"),
+                ));
+            }
+        }
         if effective.is_none() {
             effective = Some(selection(&selected, scenario, property));
         }

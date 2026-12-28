@@ -10,3 +10,14 @@ macro_rules! fair_on_loop {
     }};
 }
 pub(crate) use fair_on_loop;
+
+impl super::TemporalQuery {
+    /// Certify that the selected constants cannot change grounded action arguments.
+    /// Action enabledness can still change when a selected constant changes.
+    pub fn fairness_ignores_constants(&self, selected: &[bool]) -> bool {
+        crate::expression::dependencies::excludes_axes(
+            self.fairness.iter().flat_map(|rule| &rule.arguments),
+            selected,
+        )
+    }
+}
