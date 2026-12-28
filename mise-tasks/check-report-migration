@@ -66,6 +66,17 @@ status=0
 "$cli" check "$model" --scenario S --property Valid --solver auto --json \
   --work-limit 0 > "$output/cutoff.json" || status=$?
 test "$status" -eq 3
+
+enumerate=("$cli" enumerate examples/flexible-paxos/quorums.model
+  --scenario Safe --property SingleFailureAvailable --solver owned --limit 12)
+"${enumerate[@]}" --out-dir "$output/owned-enumeration-page" > "$output/owned-enumeration-first.json"
+cursor="$output/owned-enumeration-page/cursor.json"
+"${enumerate[@]}" --after "$cursor" > "$output/owned-enumeration-last.json"
+status=0
+"${enumerate[@]}" --after "$cursor" --work-limit 0 \
+  > "$output/owned-enumeration-cutoff.json" || status=$?
+test "$status" -eq 3
+
 if [[ -n $retained_revision && $(sha256sum -- "$cli") != "$cli_digest" ]]; then
   echo 'The Workbench executable changed during report capture.' >&2
   exit 1
@@ -88,6 +99,10 @@ if revision:
         report = json.loads((path / f"{name}.json").read_text())
         if report["engine"]["revision"] != revision:
             raise SystemExit(f"{name} came from a different CLI revision")
+    for name in ("first", "last", "cutoff"):
+        report = json.loads((path / f"owned-enumeration-{name}.json").read_text())
+        if report["revision"] != revision:
+            raise SystemExit(f"owned-enumeration-{name} came from a different CLI revision")
 for version, suffix in (("json-v1", "v1"), ("json-v2", "v2")):
     report = json.loads((path / f"batch-{version}.json").read_text())
     if report["schema"] != f"model-workbench/check-all/{suffix}":
@@ -143,7 +158,7 @@ PY
 python -B -m unittest discover -s scripts -p test_render_report_schema.py
 mise run schemas:reference -- "$output/schema-evidence/reference"
 for schema in recording recording-mapping recording-report \
-  quality-manifest quality-action-activity quality-report; do
+  quality-manifest quality-action-activity quality-report owned-enumeration-v1; do
   mise run schemas:generate -- "$output/schema-evidence/$schema.json" "$schema"
   if [[ $# -eq 2 ]]; then
     mise run schemas:check -- "$output/schema-evidence/$schema.json" "$schema"
@@ -172,6 +187,11 @@ grep -Fx -- 'Strong / NoStarvation: Holds [pinned configuration]' "$output/rust-
 grep -Fx -- 'Weak / NoStarvation: Violation' "$output/rust-batch-reader.txt"
 grep -Fx -- 'Completed 5 checks.' "$output/rust-batch-reader.txt"
 
+cargo run --quiet --locked --offline -p model-workbench-protocol \
+  --example read_owned_enumeration -- "$output/owned-enumeration-last.json" \
+  > "$output/rust-enumeration-reader.txt"
+grep -Fx -- 'Safe / SingleFailureAvailable: Exhausted, 12 results after position 12' \
+  "$output/rust-enumeration-reader.txt"
 
 if [[ $# -eq 2 ]]; then
   {
@@ -188,6 +208,8 @@ if [[ $# -eq 2 ]]; then
       schema-evidence/reference/check-v2.{json,md} \
       schema-evidence/reference/check-all-v2.{json,md} \
       schema-evidence/recording{,-mapping,-report}.json \
-      schema-evidence/quality-{manifest,action-activity,report}.json
+      schema-evidence/quality-{manifest,action-activity,report}.json \
+      schema-evidence/owned-enumeration-v1.json rust-enumeration-reader.txt \
+      owned-enumeration-{first,last,cutoff}.json owned-enumeration-page/{cursor,instance-*}.json
   ) > "$output/SHA256SUMS"
 fi

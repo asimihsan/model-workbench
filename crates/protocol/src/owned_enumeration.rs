@@ -95,6 +95,7 @@ pub struct Configuration {
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct Report {
     pub schema: Schema,
+    pub revision: Option<String>,
     pub source_sha256: String,
     pub scenario: String,
     pub property: String,
@@ -143,9 +144,9 @@ impl Report {
             .checked_add(rows)
             .ok_or_else(|| serde::de::Error::custom("SAT enumeration position overflow"))?;
         let needs_cursor = match report.completion {
-            Completion::More if rows == report.limit => true,
-            Completion::Exhausted => false,
-            Completion::NoInstance if position == 0 => false,
+            Completion::More if rows == report.limit && work.proof_verification.0 == 0 => true,
+            Completion::Exhausted if work.proof_verification.0 > 0 => false,
+            Completion::NoInstance if position == 0 && work.proof_verification.0 > 0 => false,
             Completion::Cutoff { reason } => {
                 position != 0
                     && matches!(
@@ -172,6 +173,15 @@ impl Report {
         {
             return Err(serde::de::Error::custom(
                 "inconsistent SAT enumeration cursor",
+            ));
+        }
+        if report.configurations.iter().any(|configuration| {
+            let payload = &configuration.artifact.payload;
+            payload.source_sha256 != report.source_sha256
+                || payload.origin_scenario != report.scenario
+        }) {
+            return Err(serde::de::Error::custom(
+                "SAT enumeration configuration has different provenance",
             ));
         }
         Ok(report)

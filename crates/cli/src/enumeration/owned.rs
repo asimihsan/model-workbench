@@ -87,6 +87,7 @@ pub(super) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     };
     let report = Report {
         schema: Schema::V1,
+        revision: option_env!("MODEL_WORKBENCH_REVISION").map(str::to_owned),
         source_sha256: document.source_sha256().to_owned(),
         scenario: request.scenario,
         property: request.property,

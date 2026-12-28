@@ -1,7 +1,15 @@
-use std::{fs, io::Write, path::PathBuf};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
-use model_workbench_protocol::check::v2::{Envelope, Report};
+use model_workbench_protocol::{
+    check::v2::{Envelope, Report},
+    owned_enumeration::{self, Completion, Cutoff},
+};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 #[test]
 #[ignore = "validates native CLI output retained by check:report-migration"]
@@ -83,11 +91,103 @@ fn validate_cli_reports() {
             verified += 1;
         }
     }
+    validate_owned_enumeration(&root);
+    checked_schemas += 1;
+    verified += 3;
     let mut receipt = fs::File::create_new(root.join("schema-validation.txt")).unwrap();
     writeln!(
         receipt,
         "Validated {checked_schemas} schemas, {verified} native reports and {} malformed controls.",
-        verified * 2
+        verified * 2 + 2
     )
     .unwrap();
+}
+
+fn validate_owned_enumeration(root: &Path) {
+    let schema: Value = serde_json::from_slice(
+        &fs::read(root.join("schema-evidence/owned-enumeration-v1.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        schema["$schema"],
+        "https://json-schema.org/draft/2020-12/schema"
+    );
+    jsonschema::draft202012::meta::validate(&schema).unwrap();
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let source = include_bytes!("../../../../examples/flexible-paxos/quorums.model");
+    let source_sha256: String = Sha256::digest(source)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let directory = root.join("owned-enumeration-page");
+    let saved_cursor = fs::read(directory.join("cursor.json")).unwrap();
+    let cursor = owned_enumeration::Cursor::decode(&saved_cursor).unwrap();
+    for (name, outcome, rows, start, has_cursor) in [
+        ("first", Completion::More, 12, 0, true),
+        ("last", Completion::Exhausted, 12, 12, false),
+        (
+            "cutoff",
+            Completion::Cutoff {
+                reason: Cutoff::Work,
+            },
+            0,
+            12,
+            true,
+        ),
+    ] {
+        let bytes = fs::read(root.join(format!("owned-enumeration-{name}.json"))).unwrap();
+        let report: Value = serde_json::from_slice(&bytes).unwrap();
+        let decoded = owned_enumeration::Report::decode(&bytes).unwrap();
+        assert_eq!(decoded.source_sha256, source_sha256);
+        assert_eq!(decoded.scenario, "Safe");
+        assert_eq!(decoded.property, "SingleFailureAvailable");
+        assert_eq!(decoded.completion, outcome);
+        assert_eq!(decoded.configurations.len(), rows);
+        assert_eq!(decoded.start_position, start);
+        assert_eq!(decoded.next_cursor.as_ref(), has_cursor.then_some(&cursor));
+        if name == "first" {
+            for (index, configuration) in decoded.configurations.iter().enumerate() {
+                let expected = format!("instance-{:03}.json", index + 1);
+                assert_eq!(configuration.file.as_deref(), Some(expected.as_str()));
+                let saved: Value =
+                    serde_json::from_slice(&fs::read(directory.join(expected)).unwrap()).unwrap();
+                assert_eq!(
+                    saved,
+                    serde_json::to_value(&configuration.artifact).unwrap()
+                );
+            }
+            let mut different_source = report.clone();
+            different_source["configurations"][0]["artifact"]["payload"]["source_sha256"] =
+                json!("a".repeat(64));
+            assert!(
+                owned_enumeration::Report::decode(&serde_json::to_vec(&different_source).unwrap())
+                    .is_err()
+            );
+        }
+        if name == "cutoff" {
+            let mut false_exhaustion = report.clone();
+            false_exhaustion["completion"] = json!({"status": "exhausted"});
+            false_exhaustion["next_cursor"] = Value::Null;
+            assert!(
+                owned_enumeration::Report::decode(&serde_json::to_vec(&false_exhaustion).unwrap())
+                    .is_err()
+            );
+        }
+        assert_eq!(serde_json::to_value(decoded).unwrap(), report, "{name}");
+        validator
+            .validate(&report)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut invalid = report.clone();
+        invalid.as_object_mut().unwrap().remove("schema");
+        assert!(
+            !validator.is_valid(&invalid),
+            "{name}: accepted missing schema"
+        );
+        let mut invalid = report;
+        invalid["completion"]["status"] = json!("unknown");
+        assert!(
+            !validator.is_valid(&invalid),
+            "{name}: accepted unknown status"
+        );
+    }
 }

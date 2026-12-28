@@ -384,6 +384,15 @@ it with a larger work allowance. A terminal retry can finish without
 returning another configuration. Fixed bounds can stop paging without
 a cursor.
 
+Generate the report's Draft 2020-12 JSON Schema and read a saved page
+with the engine-free protocol crate.
+
+```sh
+mise run schemas:generate -- owned-enumeration.json owned-enumeration-v1
+cargo run --locked -p model-workbench-protocol \
+  --example read_owned_enumeration -- page-report.json
+```
+
 
 ## Limits and coverage
 

@@ -4,6 +4,7 @@ use std::{io::Write, path::Path};
 
 use model_workbench_protocol::{
     check::v2::{batch_schema, single_schema},
+    owned_enumeration,
     quality::{
         manifest::Manifest,
         v3::{ActionActivity, QualityReport},
@@ -143,4 +144,10 @@ fn check_schemas_match_the_checked_in_artifacts() {
         schema_bytes(&batch_schema(), true) == include_bytes!("../../../schemas/check-all-v2.json"),
         "checked-in check-all/v2 schema differs from the current protocol export",
     );
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_owned_enumeration_schema() {
+    export(owned_enumeration::schema(), false);
 }
