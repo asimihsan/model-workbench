@@ -57,8 +57,8 @@ pub(super) fn run_choices(
     variant: Variant,
     limit: u64,
 ) -> Result<Walk, Box<dyn Error>> {
-    let result = walk(instance, variant, choices.len(), limit, |index, size| {
-        usize::from(choices[index]) % size
+    let result = walk(instance, variant, choices.len(), limit, |history, menu| {
+        usize::from(choices[history.len()]) % menu.len()
     })?;
     verify_walk(instance, &result)?;
     Ok(result)

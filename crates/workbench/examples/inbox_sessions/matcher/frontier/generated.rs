@@ -11,8 +11,11 @@ use super::{
 };
 use crate::receiver::{Receiver, Variant};
 
+#[path = "generated/guided.rs"]
+mod guided;
 #[path = "generated/replay.rs"]
 mod replay;
+pub(crate) use guided::run_guidance_controls;
 pub(crate) use replay::replay_choice_regression;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -60,8 +63,8 @@ fn generate(
     work_limit: u64,
 ) -> Result<GeneratedCase, Box<dyn Error>> {
     let mut rng = seed;
-    let walk = walk(instance, variant, max_commands, work_limit, |_, size| {
-        (random_word(&mut rng) % size as u64) as usize
+    let walk = walk(instance, variant, max_commands, work_limit, |_, menu| {
+        (random_word(&mut rng) % menu.len() as u64) as usize
     })?;
     Ok(GeneratedCase {
         generator: "inbox-command-walk/v1",
@@ -76,7 +79,7 @@ fn walk(
     variant: Variant,
     max_commands: usize,
     work_limit: u64,
-    mut choose: impl FnMut(usize, usize) -> usize,
+    mut choose: impl FnMut(&[Checkpoint], &[Command]) -> usize,
 ) -> Result<Walk, Box<dyn Error>> {
     if max_commands > MAX_COMMANDS {
         return Err("generated campaign exceeds the command limit".into());
@@ -112,7 +115,8 @@ fn walk(
         result.stop = Stop::Mismatch;
     } else {
         let mut eligible = Vec::with_capacity(ALPHABET.len());
-        'campaign: for step in 0..max_commands {
+        let mut menu = Vec::with_capacity(ALPHABET.len());
+        'campaign: for _ in 0..max_commands {
             eligible.clear();
             for command in ALPHABET {
                 let candidates = candidate_calls(command);
@@ -134,8 +138,10 @@ fn walk(
                 result.stop = Stop::NoEnabledCommand;
                 break;
             }
+            menu.clear();
+            menu.extend(eligible.iter().map(|(command, _)| *command));
             let (command, candidates) = eligible
-                .get(choose(step, eligible.len()))
+                .get(choose(&result.recording.steps, &menu))
                 .ok_or("input strategy selected an invalid command index")?;
             result.commands.push(*command);
             let reply = receiver.execute(*command)?;
