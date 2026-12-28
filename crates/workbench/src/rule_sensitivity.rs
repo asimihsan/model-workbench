@@ -5,7 +5,7 @@ mod matrix;
 pub use matrix::{
     FaultActivation, RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence,
     RuleSensitivityOptions, RuleSensitivityReport, RuleSensitivityRow, check_rule_sensitivity,
-    compare_rule_sensitivity, compare_rule_sensitivity_with_activations,
+    compare_rule_sensitivity, compare_rule_sensitivity_with_activations, sweep_rule_parameter,
 };
 
 use std::{collections::BTreeSet, fmt::Write as _};
@@ -14,9 +14,9 @@ use model_workbench_core as core;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Diagnostic, DiagnosticKind, Document, ReplayReport, SelectionInfo, StorageMode, Value,
-    append_checks, append_model_declarations,
-    elaborate::{Elaboration, SelectedQuery, rule_query_names},
+    Binding, Diagnostic, DiagnosticKind, Document, Instance, ReplayReport, SelectionInfo,
+    StorageMode, Value, append_checks, append_model_declarations,
+    elaborate::{Elaboration, SelectedQuery, parameter_values, rule_query_names},
     prepare, replay,
     report::selection,
 };
@@ -35,6 +35,8 @@ pub struct RuleSettingIdentity {
     pub derived_scenario: String,
     pub properties: Vec<String>,
     pub removed: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameter: Option<Binding>,
 }
 
 #[derive(Debug)]
@@ -43,10 +45,20 @@ pub struct DerivedRuleSetting {
     pub source: String,
     pub document: Document,
     pub identity: RuleSettingIdentity,
+    effective: Option<Instance>,
 }
 
 fn invalid(message: impl Into<String>) -> Diagnostic {
     Diagnostic::new(DiagnosticKind::Input, message)
+}
+
+#[derive(Clone, Copy)]
+enum Changes<'a> {
+    Rules(&'a [&'a str]),
+    Parameter {
+        name: &'a str,
+        value: Option<&'a Value>,
+    },
 }
 
 /// Derive an isolated child scenario for an explicitly selected set of enabled
@@ -57,14 +69,23 @@ pub fn derive_rule_setting(
     properties: &[&str],
     removed: &[&str],
 ) -> Result<DerivedRuleSetting, Diagnostic> {
-    if properties.is_empty() || properties.len() > MAX_PROPERTIES {
-        return Err(invalid(format!("select 1 to {MAX_PROPERTIES} properties")));
-    }
     if removed.len() > MAX_REMOVALS {
         return Err(invalid(format!("select at most {MAX_REMOVALS} rules")));
     }
-    let properties = unique_sorted(properties, "property")?;
     let removed = unique_sorted(removed, "rule")?;
+    derive_setting(document, scenario, properties, Changes::Rules(&removed))
+}
+
+fn derive_setting(
+    document: &Document,
+    scenario: &str,
+    properties: &[&str],
+    changes: Changes<'_>,
+) -> Result<DerivedRuleSetting, Diagnostic> {
+    if properties.is_empty() || properties.len() > MAX_PROPERTIES {
+        return Err(invalid(format!("select 1 to {MAX_PROPERTIES} properties")));
+    }
+    let properties = unique_sorted(properties, "property")?;
     let names = rule_query_names(document, scenario, &properties)?;
     let original = document.tree.source();
     let baseline = if names.missing.is_empty() {
@@ -74,8 +95,16 @@ pub fn derive_rule_setting(
     };
     let baseline_document = baseline.as_ref().map_or(document, |(_, prepared)| prepared);
     let base = Elaboration::read(baseline_document.tree.root())?;
-    let expected = select_setting(&base, scenario, &properties, &removed)?;
-    let (derived_scenario, source, derived) = if removed.is_empty() {
+    let (expected, changed) = select_setting(&base, scenario, &properties, changes)?;
+    let parameter = match changes {
+        Changes::Parameter { name, .. } => expected
+            .bindings
+            .iter()
+            .find(|binding| binding.name == name)
+            .cloned(),
+        Changes::Rules(_) => None,
+    };
+    let (derived_scenario, source, derived) = if changed.is_empty() {
         let (source, prepared) = match baseline {
             Some(pair) => pair,
             None => (original.to_owned(), prepare(original)?),
@@ -89,8 +118,20 @@ pub fn derive_rule_setting(
                 newline,
                 format_args!("  scenario {child} extends {scenario} {{"),
             );
-            for rule in &removed {
-                writeln_with(output, newline, format_args!("    bind {rule} = false"));
+            match changes {
+                Changes::Rules(removed) => {
+                    for rule in removed {
+                        writeln_with(output, newline, format_args!("    bind {rule} = false"));
+                    }
+                }
+                Changes::Parameter { .. } => {
+                    let binding = parameter.as_ref().expect("validated parameter binding");
+                    writeln_with(
+                        output,
+                        newline,
+                        format_args!("    bind {} = {}", binding.name, binding.value),
+                    );
+                }
             }
             writeln_with(output, newline, format_args!("  }}"));
             for property in &properties {
@@ -103,25 +144,35 @@ pub fn derive_rule_setting(
         })?;
         let derived = prepare(&source)?;
         let elaboration = Elaboration::read(derived.tree.root())?;
-        let mut derived_selection = select_setting(&elaboration, &child, &properties, &[])?;
+        let (mut derived_selection, _) =
+            select_setting(&elaboration, &child, &properties, Changes::Rules(&[]))?;
         derived_selection.scenario = scenario.to_owned();
         if derived_selection != expected {
             return Err(invalid(
-                "derived scenario changed bindings or scope outside the selected rules",
+                "derived scenario changed bindings or scope outside the selected setting",
             ));
         }
         (child, source, derived)
     };
 
+    let effective = parameter.as_ref().map(|_| Instance {
+        scope: expected.scope,
+        bindings: expected.bindings,
+    });
     Ok(DerivedRuleSetting {
+        effective,
         identity: RuleSettingIdentity {
-            version: 1,
+            version: if parameter.is_some() { 2 } else { 1 },
             source_sha256: document.source_sha256().to_owned(),
             derived_source_sha256: derived.source_sha256().to_owned(),
             scenario: scenario.to_owned(),
             derived_scenario,
             properties: properties.into_iter().map(str::to_owned).collect(),
-            removed: removed.into_iter().map(str::to_owned).collect(),
+            removed: match changes {
+                Changes::Rules(rules) => rules.iter().map(|&rule| rule.to_owned()).collect(),
+                Changes::Parameter { .. } => Vec::new(),
+            },
+            parameter,
         },
         document: derived,
         source,
@@ -138,13 +189,14 @@ fn unique_sorted<'a>(names: &[&'a str], kind: &str) -> Result<Vec<&'a str>, Diag
     Ok(seen.into_iter().collect())
 }
 
-fn select_setting(
+fn select_setting<'a>(
     elaboration: &Elaboration<'_>,
     scenario: &str,
     properties: &[&str],
-    removed: &[&str],
-) -> Result<SelectionInfo, Diagnostic> {
+    changes: Changes<'a>,
+) -> Result<(SelectionInfo, Vec<&'a str>), Diagnostic> {
     let mut effective = None;
+    let mut changed_names = Vec::new();
     for &property in properties {
         let selected = elaboration.select(scenario, property, StorageMode::Auto)?;
         if !matches!(
@@ -161,13 +213,18 @@ fn select_setting(
         if selected.constants.iter().any(|(_, value)| value.is_none()) {
             return Err(invalid("sensitivity requires a fully bound scenario"));
         }
-        if !removed.is_empty()
+        if effective.is_none() {
+            let mut chosen = selection(&selected, scenario, property);
+            changed_names = apply_changes(&mut chosen, changes)?;
+            effective = Some(chosen);
+        }
+        if !changed_names.is_empty()
             && let SelectedQuery::Temporal { query, .. } = &selected.plan
         {
             let changed: Vec<_> = selected
                 .constants
                 .iter()
-                .map(|(name, _)| removed.contains(&name.as_str()))
+                .map(|(name, _)| changed_names.contains(&name.as_str()))
                 .collect();
             if !query.fairness_ignores_constants(&changed) {
                 return Err(Diagnostic::new(
@@ -176,28 +233,106 @@ fn select_setting(
                 ));
             }
         }
-        if effective.is_none() {
-            effective = Some(selection(&selected, scenario, property));
+    }
+    Ok((
+        effective.expect("at least one property was validated"),
+        changed_names,
+    ))
+}
+
+fn apply_changes<'a>(
+    effective: &mut SelectionInfo,
+    changes: Changes<'a>,
+) -> Result<Vec<&'a str>, Diagnostic> {
+    match changes {
+        Changes::Rules(removed) => {
+            for &rule in removed {
+                let binding = effective
+                    .bindings
+                    .iter_mut()
+                    .find(|binding| binding.name == rule)
+                    .ok_or_else(|| invalid(format!("unknown rule {rule}")))?;
+                match binding.value {
+                    Value::Bool(true) => binding.value = Value::Bool(false),
+                    Value::Bool(false) => {
+                        return Err(invalid(format!("rule {rule} is already disabled")));
+                    }
+                    _ => return Err(invalid(format!("rule {rule} must be Boolean"))),
+                }
+            }
+            Ok(removed.to_vec())
+        }
+        Changes::Parameter { name, value } => {
+            let binding = effective
+                .bindings
+                .iter_mut()
+                .find(|binding| binding.name == name)
+                .ok_or_else(|| invalid(format!("parameter {name} must be bound")))?;
+            if let Some(value) = value
+                && binding.value != *value
+            {
+                binding.value = value.clone();
+                return Ok(vec![name]);
+            }
+            Ok(Vec::new())
         }
     }
-    let mut effective = effective.expect("at least one property was validated");
-    for &rule in removed {
-        let binding = effective
-            .bindings
-            .iter_mut()
-            .find(|binding| binding.name == rule)
-            .ok_or_else(|| invalid(format!("unknown rule {rule}")))?;
-        match binding.value {
-            Value::Bool(true) => binding.value = Value::Bool(false),
-            Value::Bool(false) => return Err(invalid(format!("rule {rule} is already disabled"))),
-            _ => return Err(invalid(format!("rule {rule} must be Boolean"))),
-        }
-    }
-    Ok(effective)
 }
 
 fn writeln_with(output: &mut String, newline: &str, line: std::fmt::Arguments<'_>) {
     write!(output, "{line}{newline}").expect("infallible String write");
+}
+
+fn mismatch() -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticKind::InvalidReplay,
+        "rule setting identity does not match",
+    )
+}
+
+/// Recreate a setting, verifying its version and exact source identities.
+pub fn recreate_rule_setting(
+    document: &Document,
+    identity: &RuleSettingIdentity,
+) -> Result<DerivedRuleSetting, Diagnostic> {
+    if identity.source_sha256 != document.source_sha256() {
+        return Err(mismatch());
+    }
+    let properties: Vec<_> = identity.properties.iter().map(String::as_str).collect();
+    let derived = match (identity.version, &identity.parameter) {
+        (1, None) => {
+            let removed: Vec<_> = identity.removed.iter().map(String::as_str).collect();
+            derive_rule_setting(document, &identity.scenario, &properties, &removed)
+        }
+        (2, Some(parameter)) if identity.removed.is_empty() => {
+            let label = match &parameter.value {
+                Value::Bool(true) => "true",
+                Value::Bool(false) => "false",
+                Value::Atom(atom) => atom.name.as_str(),
+                _ => return Err(mismatch()),
+            };
+            let values =
+                parameter_values(document, &parameter.name, &[label]).map_err(|_| mismatch())?;
+            if values.as_slice() != std::slice::from_ref(&parameter.value) {
+                return Err(mismatch());
+            }
+            derive_setting(
+                document,
+                &identity.scenario,
+                &properties,
+                Changes::Parameter {
+                    name: &parameter.name,
+                    value: Some(&parameter.value),
+                },
+            )
+        }
+        _ => return Err(mismatch()),
+    }
+    .map_err(|_| mismatch())?;
+    if &derived.identity != identity {
+        return Err(mismatch());
+    }
+    Ok(derived)
 }
 
 /// Reconstruct the setting and replay only evidence of a selected query.
@@ -207,22 +342,7 @@ pub fn replay_rule_setting(
     trace: &[u8],
     limit: Option<u64>,
 ) -> Result<ReplayReport, Diagnostic> {
-    let mismatch = || {
-        Diagnostic::new(
-            DiagnosticKind::InvalidReplay,
-            "rule setting identity does not match",
-        )
-    };
-    if identity.version != 1 || identity.source_sha256 != document.source_sha256() {
-        return Err(mismatch());
-    }
-    let properties: Vec<_> = identity.properties.iter().map(String::as_str).collect();
-    let removed: Vec<_> = identity.removed.iter().map(String::as_str).collect();
-    let derived = derive_rule_setting(document, &identity.scenario, &properties, &removed)
-        .map_err(|_| mismatch())?;
-    if &derived.identity != identity {
-        return Err(mismatch());
-    }
+    let derived = recreate_rule_setting(document, identity)?;
     let result = replay(&derived.document, trace, limit)?;
     if result.selection.scenario != identity.derived_scenario
         || !identity.properties.contains(&result.selection.property)

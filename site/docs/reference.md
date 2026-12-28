@@ -205,7 +205,8 @@ cutoff or incomplete evidence. A diagnostic takes precedence over a
 violation, and a violation takes precedence over a cutoff. An unchecked
 cell is reported as unstarted.
 
-`--json` and `--json-v1` emit `model-workbench/rule-sensitivity/v1`. Each row
+For rule removals, `--json` and `--json-v1` emit
+`model-workbench/rule-sensitivity/v1`. Each row
 identifies the original and derived sources and the selected overrides.
 When `--trace-dir` names an existing directory, verified witnesses are
 saved with their exact derived model. Use that model for ordinary replay.
@@ -258,6 +259,37 @@ Use `compare` to check the authored scenarios independently.
 model-workbench compare examples/ordered-notices/ordered_notices.model \
   --property NeverShowOlder --scenario TwoCarriers --scenario Unguarded
 ```
+
+### Sweep a scenario parameter
+
+Use `--sweep NAME` with one or more `--value VALUE` arguments to
+compare settings of one bound Boolean or fieldless enum constant.
+Each scenario contributes its baseline once, then the remaining
+values in the requested order. Other bindings, scope and grounded
+fairness arguments stay fixed. If the selected constant can change
+a fairness argument, the sweep rejects the change.
+
+```sh
+model-workbench sensitivity examples/packing-receipt/packing_receipt.model \
+  --scenario CleanOne --scenario MixedOne \
+  --sweep capacity --value One --value Two --value Three \
+  --property ReceiptAfterPacking --property BatchReceiptAfterPacking \
+  --activation-invariant BatchNeverOpened --json
+```
+
+The stray-receipt fault makes the overall packing guarantee fail at
+every capacity in `MixedOne`. The batch-specific action invariant
+isolates a separate defect at `Two`. At `One`, the batch activation
+probe is unexercised because the model uses serial packing.
+
+Sweep JSON uses `model-workbench/rule-sensitivity/v2`. Each row carries
+the typed parameter, the effective configuration and a recipe bound
+to its source. With
+`--trace-dir`, replay a saved witness using its corresponding derived
+model. Sweep and rule-removal runs use the same total and per-cell
+work allowances. Run them separately. Rust callers constructing a
+removal-only `RuleSensitivityRow` set `effective: None`. Destructuring
+with `..` keeps patterns independent of additional report fields.
 
 ## Shared source bundles
 

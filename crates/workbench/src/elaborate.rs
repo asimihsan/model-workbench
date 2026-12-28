@@ -8,7 +8,7 @@ pub(crate) use branch_observation::{BranchSites, elaborate_invariant_branches};
 mod declarations;
 mod rule_sensitivity;
 
-pub(crate) use rule_sensitivity::rule_query_names;
+pub(crate) use rule_sensitivity::{parameter_values, rule_query_names};
 mod enums;
 mod expressions;
 #[cfg(feature = "model-session-study")]

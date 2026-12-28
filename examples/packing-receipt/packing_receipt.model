@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MPL-2.0
+model PackingReceipt {
+  enum Capacity { One, Two, Three }
+  enum Receipt { NoReceipt, Serial, Batch, Stray }
+  const capacity: Capacity
+  const allowStrayReceipt: Bool
+  var batchOpened: Bool
+  var firstPacked: Bool
+  var secondPacked: Bool
+  var receipt: Receipt
+
+  init { not batchOpened and not firstPacked and not secondPacked and receipt == NoReceipt }
+
+  action serial() when capacity == One and receipt == NoReceipt {
+    firstPacked := true
+    secondPacked := true
+    receipt := Serial
+  }
+  action openBatch() when capacity != One and not batchOpened and receipt == NoReceipt {
+    batchOpened := true
+  }
+  action finishBatch() when batchOpened and receipt == NoReceipt {
+    firstPacked := true
+    secondPacked := capacity == Three
+    receipt := Batch
+  }
+  action acceptStray() when allowStrayReceipt and receipt == NoReceipt {
+    receipt := Stray
+  }
+
+  invariant ReceiptAfterPacking = (receipt != NoReceipt) implies (firstPacked and secondPacked)
+  invariant BatchNeverOpened = not batchOpened
+  action invariant BatchReceiptAfterPacking =
+    (receipt == NoReceipt and receipt' == Batch) implies (firstPacked' and secondPacked')
+  action invariant NeverAcceptStray = receipt' != Stray
+
+  scenario CleanOne { bind capacity = One bind allowStrayReceipt = false }
+  scenario CleanTwo extends CleanOne { bind capacity = Two }
+  scenario CleanThree extends CleanOne { bind capacity = Three }
+  scenario MixedOne extends CleanOne { bind allowStrayReceipt = true }
+  scenario MixedTwo extends MixedOne { bind capacity = Two }
+  scenario MixedThree extends MixedOne { bind capacity = Three }
+
+  check ReceiptAfterPacking in CleanOne expect holds
+  check ReceiptAfterPacking in CleanTwo expect violation
+  check ReceiptAfterPacking in CleanThree expect holds
+  check ReceiptAfterPacking in MixedOne expect violation
+  check ReceiptAfterPacking in MixedTwo expect violation
+  check ReceiptAfterPacking in MixedThree expect violation
+
+  check BatchNeverOpened in CleanOne expect holds
+  check BatchNeverOpened in CleanTwo expect violation
+  check BatchNeverOpened in CleanThree expect violation
+  check BatchNeverOpened in MixedOne expect holds
+  check BatchNeverOpened in MixedTwo expect violation
+  check BatchNeverOpened in MixedThree expect violation
+
+  check BatchReceiptAfterPacking in CleanOne expect holds
+  check BatchReceiptAfterPacking in CleanTwo expect violation
+  check BatchReceiptAfterPacking in CleanThree expect holds
+  check BatchReceiptAfterPacking in MixedOne expect holds
+  check BatchReceiptAfterPacking in MixedTwo expect violation
+  check BatchReceiptAfterPacking in MixedThree expect holds
+
+  check NeverAcceptStray in CleanOne expect holds
+  check NeverAcceptStray in CleanTwo expect holds
+  check NeverAcceptStray in CleanThree expect holds
+  check NeverAcceptStray in MixedOne expect violation
+  check NeverAcceptStray in MixedTwo expect violation
+  check NeverAcceptStray in MixedThree expect violation
+}

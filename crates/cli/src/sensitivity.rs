@@ -1,9 +1,10 @@
 use std::{ffi::OsString, io::Write, path::PathBuf};
 
 use model_workbench::{
-    Diagnostic, DiagnosticKind, FaultActivation, Outcome, QualityFinding, RuleInteraction,
-    RuleSensitivityCell, RuleSensitivityEvidence, RuleSensitivityOptions, RuleSettingIdentity,
-    SelectionInfo, WorkUnits, compare_rule_sensitivity_with_activations, derive_rule_setting,
+    Diagnostic, DiagnosticKind, FaultActivation, Instance, Outcome, QualityFinding,
+    RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence, RuleSensitivityOptions,
+    RuleSettingIdentity, SelectionInfo, WorkUnits, compare_rule_sensitivity_with_activations,
+    recreate_rule_setting, sweep_rule_parameter,
 };
 use serde::Serialize;
 
@@ -14,20 +15,31 @@ pub(crate) struct Request {
     scenarios: Vec<String>,
     properties: Vec<String>,
     activations: Vec<String>,
-    rules: String,
+    experiment: Experiment,
     limits: RuleSensitivityOptions,
     trace_dir: Option<PathBuf>,
     json: bool,
 }
 
+enum Experiment {
+    Rules(String),
+    Sweep {
+        constant: String,
+        values: Vec<String>,
+    },
+}
+
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
     let model = args::required(&mut args, "MODEL")?.into();
     let (mut rules, mut total, mut cell, mut trace_dir) = (None, None, None, None);
+    let mut parameter = None;
+    let mut values = Vec::new();
     let mut scenarios = Vec::new();
     let mut pairs = false;
     let mut properties = Vec::new();
     let mut activations = Vec::new();
     let mut json = false;
+    let mut legacy = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--scenario") => scenarios.push(args::text(&mut args, "--scenario")?),
@@ -37,6 +49,10 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                 activations.push(args::text(&mut args, "--activation-invariant")?);
             }
             Some("--rules") if rules.is_none() => rules = Some(args::text(&mut args, "--rules")?),
+            Some("--sweep") if parameter.is_none() => {
+                parameter = Some(args::text(&mut args, "--sweep")?)
+            }
+            Some("--value") => values.push(args::text(&mut args, "--value")?),
             Some("--trace-dir") if trace_dir.is_none() => {
                 trace_dir = Some(args::required(&mut args, "--trace-dir")?.into());
             }
@@ -46,7 +62,10 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             Some("--cell-work-limit") if cell.is_none() => {
                 cell = Some(parse_limit(&mut args, "--cell-work-limit")?);
             }
-            Some("--json" | "--json-v1") if !json => json = true,
+            Some("--json" | "--json-v1") if !json => {
+                json = true;
+                legacy = flag == "--json-v1";
+            }
             _ => {
                 return Err(args::input(format!(
                     "unknown or repeated sensitivity option {flag:?}"
@@ -57,11 +76,24 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     if properties.is_empty() {
         return Err(args::input("sensitivity requires at least one --property"));
     }
+    let experiment = match (rules, parameter) {
+        (Some(rules), None) if values.is_empty() => Experiment::Rules(rules),
+        (None, Some(constant)) if !pairs && !legacy && !values.is_empty() => {
+            Experiment::Sweep { constant, values }
+        }
+        (_, Some(_)) => {
+            return Err(args::input(
+                "--sweep requires one or more --value flags and cannot use --rules, --pairs, or --json-v1",
+            ));
+        }
+        _ if !values.is_empty() => return Err(args::input("--value requires --sweep")),
+        _ => return Err(args::input("sensitivity requires --rules or --sweep")),
+    };
     let defaults = RuleSensitivityOptions::default();
     Ok(Request {
         model,
         scenarios,
-        rules: rules.ok_or_else(|| args::input("missing --rules"))?,
+        experiment,
         properties,
         activations,
         limits: RuleSensitivityOptions {
@@ -92,6 +124,8 @@ struct Report<'a> {
 #[derive(Serialize)]
 struct Row<'a> {
     identity: &'a RuleSettingIdentity,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effective: Option<&'a Instance>,
     cells: Vec<Cell<'a>>,
 }
 
@@ -199,19 +233,41 @@ fn result(cell: &RuleSensitivityCell) -> (Status, Option<&SelectionInfo>, Option
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
     let document = files::source(&request.model)?;
     let properties: Vec<_> = request.properties.iter().map(String::as_str).collect();
-    let rules: Vec<_> = request.rules.split(',').map(str::trim).collect();
     let scenarios: Vec<_> = request.scenarios.iter().map(String::as_str).collect();
     let activations: Vec<_> = request.activations.iter().map(String::as_str).collect();
-    let checked = compare_rule_sensitivity_with_activations(
-        &document,
-        &scenarios,
-        &properties,
-        &activations,
-        &rules,
-        request.limits,
-    )?;
+    let (checked, schema) = match &request.experiment {
+        Experiment::Rules(rules) => {
+            let rules: Vec<_> = rules.split(',').map(str::trim).collect();
+            (
+                compare_rule_sensitivity_with_activations(
+                    &document,
+                    &scenarios,
+                    &properties,
+                    &activations,
+                    &rules,
+                    request.limits,
+                )?,
+                "model-workbench/rule-sensitivity/v1",
+            )
+        }
+        Experiment::Sweep { constant, values } => {
+            let values: Vec<_> = values.iter().map(String::as_str).collect();
+            (
+                sweep_rule_parameter(
+                    &document,
+                    &scenarios,
+                    &properties,
+                    &activations,
+                    constant,
+                    &values,
+                    request.limits,
+                )?,
+                "model-workbench/rule-sensitivity/v2",
+            )
+        }
+    };
     let mut report = Report {
-        schema: "model-workbench/rule-sensitivity/v1",
+        schema,
         work_limit: WorkUnits(request.limits.total_work_limit),
         cell_work_limit: WorkUnits(request.limits.cell_work_limit),
         charged_work: WorkUnits(checked.charged_work),
@@ -236,16 +292,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                     let (mut trace_file, mut artifact_error) = (None, None);
                     if let Some(dir) = &request.trace_dir {
                         let model = model_file.get_or_insert_with(|| {
-                            let removed: Vec<_> =
-                                row.identity.removed.iter().map(String::as_str).collect();
-                            let checked_properties: Vec<_> =
-                                row.identity.properties.iter().map(String::as_str).collect();
-                            let derived = derive_rule_setting(
-                                &document,
-                                &row.identity.scenario,
-                                &checked_properties,
-                                &removed,
-                            )?;
+                            let derived = recreate_rule_setting(&document, &row.identity)?;
                             let name = format!("{row_index:03}.model");
                             files::publish(&dir.join(&name), derived.source.as_bytes())?;
                             Ok::<_, Diagnostic>(name)
@@ -300,6 +347,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         }
         report.rows.push(Row {
             identity: &row.identity,
+            effective: row.effective.as_ref(),
             cells,
         });
     }
@@ -315,14 +363,26 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
 }
 
 fn text(out: &mut impl Write, report: &Report<'_>) -> Result<(), Diagnostic> {
-    write!(out, "Scenario\tDisabled").map_err(output_error)?;
+    let column = if report.rows[0].identity.parameter.is_some() {
+        "Setting"
+    } else {
+        "Disabled"
+    };
+    write!(out, "Scenario\t{column}").map_err(output_error)?;
     for cell in &report.rows[0].cells {
         write!(out, "\t{}", cell.property).map_err(output_error)?;
     }
     writeln!(out).map_err(output_error)?;
     for row in &report.rows {
         let removed = &row.identity.removed;
-        let label = if removed.is_empty() {
+        let label = if let Some(parameter) = &row.identity.parameter {
+            let baseline = if row.identity.scenario == row.identity.derived_scenario {
+                " (baseline)"
+            } else {
+                ""
+            };
+            format!("{}={}{baseline}", parameter.name, parameter.value)
+        } else if removed.is_empty() {
             "Baseline".to_owned()
         } else {
             removed.join(", ")

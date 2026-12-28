@@ -128,7 +128,8 @@ pub use rule_sensitivity::{
     DerivedRuleSetting, FaultActivation, RuleInteraction, RuleSensitivityCell,
     RuleSensitivityEvidence, RuleSensitivityOptions, RuleSensitivityReport, RuleSensitivityRow,
     RuleSettingIdentity, check_rule_sensitivity, compare_rule_sensitivity,
-    compare_rule_sensitivity_with_activations, derive_rule_setting, replay_rule_setting,
+    compare_rule_sensitivity_with_activations, derive_rule_setting, recreate_rule_setting,
+    replay_rule_setting, sweep_rule_parameter,
 };
 #[cfg(feature = "model-session-study")]
 pub use session::*;
