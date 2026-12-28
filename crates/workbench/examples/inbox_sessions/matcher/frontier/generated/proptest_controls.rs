@@ -11,7 +11,7 @@ use proptest::test_runner::{
     Config, MapFailurePersistence, RngAlgorithm, TestError, TestRng, TestRunner,
 };
 
-use super::replay::{ChoiceRegression, is_target, run_choices};
+use super::replay::{ChoiceRegression, is_target, replay, run_choices};
 use super::{Stop, Walk, verify_walk, walk};
 use crate::matcher::{Assessment, Field, Projection, execute, recheck};
 use crate::receiver::{Command, Request, Variant};
@@ -92,12 +92,10 @@ fn adaptive_choices_shrink_and_replay_the_same_fault() {
     assert_eq!(saved.commands.len(), 5);
     assert!(saved.commands.len() < first_failure.borrow().as_ref().unwrap().len());
     let json = serde_json::to_vec(&ChoiceRegression::from_shrink(reduced, &saved)).unwrap();
-    super::replay::recheck_saved(&instance, &json).unwrap();
+    let original_report = serde_json::to_value(replay(&instance, &json).unwrap()).unwrap();
     let mut altered: serde_json::Value = serde_json::from_slice(&json).unwrap();
     altered["recording"]["identity"]["source_sha256"] = serde_json::json!("older source");
-    assert!(
-        super::replay::recheck_saved(&instance, &serde_json::to_vec(&altered).unwrap()).is_err()
-    );
+    assert!(replay(&instance, &serde_json::to_vec(&altered).unwrap()).is_err());
     let mut altered: serde_json::Value = serde_json::from_slice(&json).unwrap();
     assert!(
         altered["recording"]["steps"]
@@ -106,8 +104,21 @@ fn adaptive_choices_shrink_and_replay_the_same_fault() {
             .pop()
             .is_some()
     );
-    assert!(
-        super::replay::recheck_saved(&instance, &serde_json::to_vec(&altered).unwrap()).is_err()
+    assert!(replay(&instance, &serde_json::to_vec(&altered).unwrap()).is_err());
+    let mut changed_rank: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    changed_rank["choices"][0] = serde_json::json!(0);
+    assert!(replay(&instance, &serde_json::to_vec(&changed_rank).unwrap()).is_err());
+
+    // Both ranks select the same command among the three initial choices.
+    // Their receipts still bind different original inputs.
+    changed_rank["choices"][0] = serde_json::json!(4);
+    let equivalent_bytes = serde_json::to_vec(&changed_rank).unwrap();
+    let equivalent_report =
+        serde_json::to_value(replay(&instance, &equivalent_bytes).unwrap()).unwrap();
+    assert_eq!(equivalent_report["commands"], original_report["commands"]);
+    assert_ne!(
+        equivalent_report["input_sha256"],
+        original_report["input_sha256"]
     );
     if let Some(path) = std::env::var_os("WORKBENCH_INBOX_CHOICE_REGRESSION") {
         OpenOptions::new()

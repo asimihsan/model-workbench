@@ -6,6 +6,7 @@ use std::path::Path;
 
 use model_workbench::{SessionInstance, SessionModel, prepare};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::{Stop, Walk, verify_walk, walk};
 use crate::matcher::{
@@ -13,7 +14,8 @@ use crate::matcher::{
 };
 use crate::receiver::{Command, Phase, Request, Variant};
 
-const FORMAT: &str = "model-workbench/inbox-choice-regression/v1";
+const INPUT_FORMAT: &str = "model-workbench/inbox-choice-regression/v1";
+const REPORT_FORMAT: &str = "model-workbench/inbox-choice-replay/v1";
 const PROJECTION: Projection = Projection::EffectsAndReplies;
 const MAX_BYTES: u64 = 64 * 1024;
 
@@ -31,7 +33,7 @@ impl ChoiceRegression {
     #[cfg(test)]
     pub(super) fn from_shrink(choices: &[u8], walk: &Walk) -> Self {
         Self {
-            format: FORMAT.to_owned(),
+            format: INPUT_FORMAT.to_owned(),
             choices: choices.to_vec(),
             work_limit: walk.work_limit,
             commands: walk.commands.clone(),
@@ -43,6 +45,7 @@ impl ChoiceRegression {
 #[derive(Serialize)]
 pub(crate) struct ChoiceReplay {
     format: &'static str,
+    input_sha256: String,
     commands: Vec<Command>,
     failing: Assessment,
     repaired: Assessment,
@@ -81,26 +84,18 @@ pub(crate) fn replay_choice_regression(path: &Path) -> Result<ChoiceReplay, Box<
     if bytes.len() as u64 > MAX_BYTES {
         return Err("choice regression exceeds the input size limit".into());
     }
-    let saved: ChoiceRegression = serde_json::from_slice(&bytes)?;
     let document = prepare(crate::SOURCE)?;
     let model = SessionModel::prepare(&document, Policy::Safe.scenario(), crate::PROPERTY)?;
     let instance = model.bind(None, crate::LIMIT)?;
-    replay(&instance, &saved)
+    replay(&instance, &bytes)
 }
 
-#[cfg(test)]
-pub(super) fn recheck_saved(
+pub(super) fn replay(
     instance: &SessionInstance<'_>,
-    bytes: &[u8],
+    saved_bytes: &[u8],
 ) -> Result<ChoiceReplay, Box<dyn Error>> {
-    replay(instance, &serde_json::from_slice(bytes)?)
-}
-
-fn replay(
-    instance: &SessionInstance<'_>,
-    saved: &ChoiceRegression,
-) -> Result<ChoiceReplay, Box<dyn Error>> {
-    if saved.format != FORMAT
+    let saved: ChoiceRegression = serde_json::from_slice(saved_bytes)?;
+    if saved.format != INPUT_FORMAT
         || !(1..=crate::LIMIT).contains(&saved.work_limit)
         || saved.recording.receiver != Variant::Volatile
         || saved.commands.len() != saved.choices.len()
@@ -146,8 +141,9 @@ fn replay(
         return Err("the repaired receiver failed the retained regression".into());
     }
     Ok(ChoiceReplay {
-        format: FORMAT,
-        commands: saved.commands.clone(),
+        format: REPORT_FORMAT,
+        input_sha256: format!("{:x}", Sha256::digest(saved_bytes)),
+        commands: saved.commands,
         failing,
         repaired,
     })
