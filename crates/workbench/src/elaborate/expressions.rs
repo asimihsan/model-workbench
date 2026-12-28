@@ -51,6 +51,18 @@ pub(in crate::elaborate) const BUILTIN_FUNCTIONS: [&str; 18] = [
 const EXPRESSION_FRAME_LIMIT: usize = 32;
 pub(super) const EXPRESSION_WORK_LIMIT: usize = 100_000;
 
+fn expression_limit(node: Node<'_>, message: &str) -> Diagnostic {
+    Diagnostic {
+        kind: DiagnosticKind::Cutoff,
+        message: message.to_owned(),
+        span: node.span(),
+    }
+}
+
+fn expression_work_limit(node: Node<'_>) -> Diagnostic {
+    expression_limit(node, "expression elaboration work limit exceeded")
+}
+
 type Typed = (core::Expr, Ty);
 type Bindings = Vec<(String, Ty)>;
 
@@ -186,15 +198,20 @@ impl<'a, 'source> Lowerer<'a, 'source> {
     ) -> Result<Typed, Diagnostic> {
         let mut depth = 0;
         loop {
-            if self.work_left == 0
-                || self.depth + depth == EXPRESSION_DEPTH_LIMIT
-                || self.frames == EXPRESSION_FRAME_LIMIT
-            {
-                return Err(Diagnostic {
-                    kind: DiagnosticKind::Cutoff,
-                    message: "expression elaboration limit exceeded".to_owned(),
-                    span: node.span(),
-                });
+            if self.work_left == 0 {
+                return Err(expression_work_limit(node));
+            }
+            if self.depth + depth == EXPRESSION_DEPTH_LIMIT {
+                return Err(expression_limit(
+                    node,
+                    "expression elaboration nesting depth limit exceeded",
+                ));
+            }
+            if self.frames == EXPRESSION_FRAME_LIMIT {
+                return Err(expression_limit(
+                    node,
+                    "expression elaboration active-frame limit exceeded",
+                ));
             }
             self.work_left -= 1;
             depth += 1;

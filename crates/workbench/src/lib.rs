@@ -336,6 +336,9 @@ fn syntax_error(source: &str, error: syntax::Diagnostic) -> Diagnostic {
                 write!(message, "\nexpected {}", expected.join(", "))
                     .expect("infallible String write");
             }
+            if syntax::existential_quantifier_hint(source, &span) {
+                message.push_str("\nUse `any x in T: ...` for an existential quantifier.");
+            }
             (DiagnosticKind::Input, message, Some(span))
         }
         ParseError::BoundedSyntax { source } => {

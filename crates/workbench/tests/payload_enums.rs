@@ -813,6 +813,7 @@ fn a_generated_choice_too_large_to_elaborate_cuts_off() {
     ));
     let (kind, message, _) = error(&source);
     assert_eq!(kind, DiagnosticKind::Cutoff, "{message}");
+    assert_eq!(message, "expression elaboration work limit exceeded");
 }
 
 #[test]

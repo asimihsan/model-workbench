@@ -26,6 +26,10 @@ describe a separate kind of question about what happens over time.
 | `atMostOne(s)` | True when set `s` is empty or has one element. |
 | `put(m, key, value)` | A total map with the given value at `key` and the old values at all other keys. Use an assignment such as `status := put(status, job, Done)` to change a state variable. |
 
+Use `any job in Job: status[job] == Failed` to ask whether at
+least one job in the finite `Job` scope failed. The quantifier is `any`. An identifier
+named `exists` is still valid.
+
 ## Relations and unique rows
 
 | Call | Result |

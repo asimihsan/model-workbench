@@ -324,6 +324,11 @@ reports unknown in place of a partial list. Exit 3 indicates a
 cutoff and exit 2 indicates an unsupported expression or invalid
 request.
 
+Expression analysis can also stop at a nesting depth or active-frame
+limit. Inspection names the limit and the affected section. An
+ordinary check also points to the expression in the source. Raising
+the inspection work allowance only helps a work cutoff.
+
 ## Shared source bundles
 
 `bundle MANIFEST ENTRY` emits a standalone model from

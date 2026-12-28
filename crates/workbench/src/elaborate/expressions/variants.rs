@@ -74,11 +74,7 @@ impl Lowerer<'_, '_> {
                 self.work_left = left;
                 Ok(())
             }
-            None => Err(Diagnostic {
-                kind: DiagnosticKind::Cutoff,
-                message: "expression elaboration limit exceeded".to_owned(),
-                span: node.span(),
-            }),
+            None => Err(super::expression_work_limit(node)),
         }
     }
 

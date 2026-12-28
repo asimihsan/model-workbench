@@ -1,6 +1,7 @@
 //! Bounded parsing for the Workbench model language.
 
 mod bounded;
+mod diagnostic_hint;
 mod grammar;
 mod lexer;
 mod tree;
@@ -18,6 +19,7 @@ use grammar::{Kind, Syntax};
 use lexer::Token;
 
 pub use bounded::{BoundedParse, Work};
+pub use diagnostic_hint::existential_quantifier_hint;
 use tree::TreeBuilder;
 pub use tree::{Children, Node, SyntaxNode, SyntaxTree};
 
