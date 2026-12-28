@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 pub use crate::quality::v3::Judgement;
@@ -98,4 +100,62 @@ pub enum Expectation {
     InstanceFound,
     /// `find instance P in S expect not_found`.
     InstanceNotFound,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum GenerationMode {
+    #[default]
+    Auto,
+    Generic,
+    Structured,
+    /// Search structural queries using one value for each unread constant.
+    Projected,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CanonicalRows {
+    pub keys: Vec<String>,
+}
+
+/// The operation declared by this particular scenario/property association.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum QueryKind {
+    Structural,
+    StructuralInvariant,
+    Reachable,
+    Invariant,
+    TransitionInvariant,
+    Temporal,
+}
+
+impl QueryKind {
+    /// The words that start a query of this kind in source.
+    pub fn keyword(self) -> &'static str {
+        match self {
+            Self::Structural => "find instance",
+            Self::Reachable => "find reachable",
+            Self::StructuralInvariant
+            | Self::Invariant
+            | Self::TransitionInvariant
+            | Self::Temporal => "check",
+        }
+    }
+}
+
+/// One valid scenario/property selection, not a Cartesian product of names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct QueryDescription<'a> {
+    pub scenario: Cow<'a, str>,
+    pub property: Cow<'a, str>,
+    pub kind: QueryKind,
+    /// The outcome the query declares with `expect`, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expectation: Option<Expectation>,
 }

@@ -6,8 +6,8 @@ use model_workbench_protocol::check::v2::{self as wire, Evidence, Verdict};
 pub use model_workbench_protocol::check::v2::{CheckResultV2, CheckStatistics};
 
 use crate::{
-    Coverage, ExecutionInfo, ExecutionMode, Expectation, GenerationEngine, Instance, Judgement,
-    Lasso, Outcome, SolverCheckReport, SolverEngine, SolverEvidence, SolverMode, SolverSelection,
+    Coverage, ExecutionInfo, ExecutionMode, Expectation, GenerationEngine, Judgement, Outcome,
+    SolverCheckReport, SolverEngine, SolverEvidence, SolverMode, SolverSelection,
     SolverSelectionReason, SolverVerdict, Stats, WorkUnits,
 };
 

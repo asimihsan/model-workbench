@@ -2,9 +2,15 @@
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
+mod batch;
 mod decode;
+mod envelope;
+mod envelope_decode;
 mod policy;
 mod structural_sat;
+pub use crate::quality::v3::DiagnosticKind;
+pub use batch::*;
+pub use envelope::*;
 pub use policy::*;
 pub use structural_sat::*;
 
@@ -67,4 +73,22 @@ pub struct CheckStatistics {
     pub admissible_instances: WorkUnits,
     pub states: WorkUnits,
     pub named_edges: WorkUnits,
+}
+
+/// Generate the version 2 single-check serialization schema.
+#[cfg(feature = "report-schema")]
+pub fn single_schema() -> schemars::Schema {
+    schemars::generate::SchemaSettings::draft2020_12()
+        .for_serialize()
+        .into_generator()
+        .into_root_schema_for::<Report<'static>>()
+}
+
+/// Generate the version 2 batch serialization schema.
+#[cfg(feature = "report-schema")]
+pub fn batch_schema() -> schemars::Schema {
+    schemars::generate::SchemaSettings::draft2020_12()
+        .for_serialize()
+        .into_generator()
+        .into_root_schema_for::<Envelope<'static>>()
 }

@@ -33,23 +33,7 @@ impl From<model_workbench_core::ExecutionInfo> for ExecutionInfo {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum GenerationMode {
-    #[default]
-    Auto,
-    Generic,
-    Structured,
-    /// Search structural queries using one value for each unread constant.
-    Projected,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
-pub struct CanonicalRows {
-    pub keys: Vec<String>,
-}
+pub use model_workbench_protocol::check::v2::{CanonicalRows, GenerationMode};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CheckOptions {
     pub storage: StorageMode,

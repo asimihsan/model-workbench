@@ -155,18 +155,7 @@ pub use source_bundle::{
 
 pub const DEFAULT_WORK_LIMIT: u64 = 5_000_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum DiagnosticKind {
-    Input,
-    Unsupported,
-    Evaluation,
-    Cutoff,
-    NoInstance,
-    NoInitialState,
-    InvalidReplay,
-}
+pub use model_workbench_protocol::check::v2::DiagnosticKind;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {

@@ -1,84 +1,13 @@
 use std::{fs, path::Path};
 
-use schemars::generate::SchemaSettings;
 use serde_json::{Value, json};
 
-use super::{Report, Request, run};
+use super::{Request, run};
 use crate::files;
 
 fn schema() -> Value {
-    let schema = SchemaSettings::draft2020_12()
-        .for_serialize()
-        .into_generator()
-        .into_root_schema_for::<Report<'static>>();
-    serde_json::to_value(schema).expect("serialize the check schema")
-}
-
-pub(super) fn pinned_requires_exhaustive() -> Value {
-    let requested_pin = json!({
-        "required": ["request"],
-        "properties": {"request": {"required": ["pinned"]}}
-    });
-    let marker = |field: &str, name: &str, value: &str| {
-        json!({
-            "required": ["result"],
-            "properties": {"result": {
-                "required": [field],
-                "properties": {(field): {
-                    "required": [name],
-                    "properties": {(name): {"const": value}}
-                }}
-            }}
-        })
-    };
-    json!({
-        "allOf": [
-            {
-                "if": requested_pin,
-                "then": {
-                    "not": {"required": ["proof"]},
-                    "properties": {"request": {"properties": {
-                        "solver": {"not": {"const": "owned"}}
-                    }}},
-                    "if": {"properties": {"status": {"const": "checked"}}},
-                    "then": {
-                        "properties": {
-                            "request": {"properties": {"pinned": {
-                                "properties": {"instance": {"type": "object"}},
-                                "required": ["instance"]
-                            }}},
-                            "result": {
-                                "properties": {
-                                    "expectation": {"type": "null"},
-                                    "judgement": {"type": "null"},
-                                    "evidence": {
-                                        "required": ["generation"],
-                                        "properties": {
-                                            "kind": {"const": "exhaustive"},
-                                            "generation": {"const": "pinned"}
-                                        }
-                                    },
-                                    "solver": {
-                                        "properties": {
-                                            "selected": {"const": "exhaustive"},
-                                            "reason": {"const": "pinned_configuration"}
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            {
-                "if": {"anyOf": [
-                    marker("solver", "reason", "pinned_configuration"),
-                    marker("evidence", "generation", "pinned")
-                ]},
-                "then": requested_pin
-            }
-        ]
-    })
+    serde_json::to_value(model_workbench_protocol::check::v2::single_schema())
+        .expect("serialize the check schema")
 }
 
 #[test]
@@ -300,6 +229,13 @@ fn schema_accepts_the_checked_owned_result_and_requires_its_proof_phase() {
     assert!(configuration.exists());
     assert_eq!(report["configuration"]["status"], "saved");
     assert_eq!(report["proof"]["status"], "saved");
+    let decode = |report: &Value| {
+        model_workbench_protocol::check::v2::Report::decode(&serde_json::to_vec(report).unwrap())
+    };
+    decode(&report).unwrap();
+    let mut unavailable = report.clone();
+    unavailable["proof"] = json!({"status": "unavailable"});
+    assert!(decode(&unavailable).is_err());
     for invalid_verdict in ["no_admissible_configuration", "unsupported"] {
         let mut contradictory = report.clone();
         contradictory.as_object_mut().unwrap().remove("proof");

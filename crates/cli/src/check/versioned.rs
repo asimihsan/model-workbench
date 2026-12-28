@@ -1,14 +1,16 @@
 //! Versioned output for declared single checks and batches.
 
-use std::{io::Write, path::PathBuf};
+use std::{borrow::Cow, io::Write, path::PathBuf};
 
 use model_workbench::{
-    CanonicalRows, CheckOptions, CheckResultV2, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind,
-    ExecutionMode, GenerationMode, Instance, SolverCheckReport, SolverMode, SolverVerdict,
+    CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic, SolverCheckReport, SolverMode, SolverVerdict,
     WorkUnits, check_pinned_with_solver, check_with_retained_proof, check_with_verified_solver,
     decode_instance,
 };
-use serde::Serialize;
+use model_workbench_protocol::check::v2::{
+    Check, DiagnosticReport, Engine, PinnedRequest, Report, RequestedOptions, SelectionRequest,
+    SingleSchema, Span,
+};
 
 use crate::{
     exit::{Status, note_expectation_failure},
@@ -33,138 +35,43 @@ pub(crate) struct Request {
     pub(crate) instance_out: Option<PathBuf>,
 }
 
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-enum Schema {
-    #[serde(rename = "model-workbench/check/v2")]
-    CheckV2,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct Engine {
-    version: &'static str,
-    revision: Option<&'static str>,
-}
-
-impl Engine {
-    fn current() -> Self {
-        Self {
-            version: env!("CARGO_PKG_VERSION"),
-            revision: option_env!("MODEL_WORKBENCH_REVISION"),
-        }
+fn engine() -> Engine<'static> {
+    Engine {
+        version: env!("CARGO_PKG_VERSION").into(),
+        revision: option_env!("MODEL_WORKBENCH_REVISION").map(Into::into),
     }
 }
 
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct SelectionRequest<'a> {
-    scenario: &'a str,
-    property: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pinned: Option<PinnedRequest<'a>>,
-    #[serde(flatten)]
-    options: RequestedOptions<'a>,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct PinnedRequest<'a> {
-    instance: Option<&'a Instance>,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct RequestedOptions<'a> {
-    solver: Option<SolverMode>,
-    work_limit: WorkUnits,
-    generation: GenerationMode,
-    execution: ExecutionMode,
-    symmetry: Option<&'a CanonicalRows>,
-}
-
-impl<'a> RequestedOptions<'a> {
-    fn new(solver: Option<SolverMode>, options: &'a CheckOptions) -> Self {
-        Self {
-            solver,
-            work_limit: WorkUnits(options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT)),
-            generation: options.generation,
-            execution: options.execution,
-            symmetry: options.symmetry.as_ref(),
-        }
+fn requested(solver: Option<SolverMode>, options: &CheckOptions) -> RequestedOptions<'_> {
+    RequestedOptions {
+        solver: solver.map(Into::into),
+        work_limit: WorkUnits(options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT)),
+        generation: options.generation,
+        execution: options.execution.into(),
+        symmetry: options.symmetry.as_ref().map(Cow::Borrowed),
     }
 }
 
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[cfg_attr(test, schemars(extend(
-    "not" = serde_json::json!({"required": ["result", "diagnostic"]}),
-    "if" = proof::receipt_requires_result(),
-    "then" = proof::matching_checked_phase(),
-    "allOf" = [artifact::trace_requires_witness(), artifact::configuration_requires_instance(), schema::pinned_requires_exhaustive()]
-)))]
-struct Report<'a> {
-    schema: Schema,
-    engine: Engine,
-    source_sha256: Option<&'a str>,
-    request: SelectionRequest<'a>,
-    #[serde(flatten)]
-    check: Check<'a>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    proof: Option<proof::Publication<'a>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    trace: Option<artifact::Publication<'a>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    configuration: Option<artifact::Publication<'a>>,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(tag = "status", rename_all = "snake_case")]
-enum Check<'a> {
-    Checked { result: Box<CheckResultV2<'a>> },
-    Error { diagnostic: DiagnosticReport<'a> },
-}
-
-impl<'a> From<&'a Result<SolverCheckReport, Diagnostic>> for Check<'a> {
-    fn from(result: &'a Result<SolverCheckReport, Diagnostic>) -> Self {
-        match result {
-            Ok(result) => Self::Checked {
-                result: Box::new(result.into()),
-            },
-            Err(error) => Self::Error {
-                diagnostic: error.into(),
-            },
-        }
+fn check(result: &Result<SolverCheckReport, Diagnostic>) -> Check<'_> {
+    match result {
+        Ok(result) => Check::Checked {
+            result: Box::new(result.into()),
+        },
+        Err(error) => Check::Error {
+            diagnostic: diagnostic(error),
+        },
     }
 }
 
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct DiagnosticReport<'a> {
-    kind: DiagnosticKind,
-    message: &'a str,
-    span: Option<Span>,
-}
-
-impl<'a> From<&'a Diagnostic> for DiagnosticReport<'a> {
-    fn from(error: &'a Diagnostic) -> Self {
-        Self {
-            kind: error.kind,
-            message: &error.message,
-            span: error.span.as_ref().map(|span| Span {
-                start: WorkUnits(span.start as u64),
-                end: WorkUnits(span.end as u64),
-            }),
-        }
+fn diagnostic(error: &Diagnostic) -> DiagnosticReport<'_> {
+    DiagnosticReport {
+        kind: error.kind,
+        message: error.message.as_str().into(),
+        span: error.span.as_ref().map(|span| Span {
+            start: WorkUnits(span.start as u64),
+            end: WorkUnits(span.end as u64),
+        }),
     }
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct Span {
-    start: WorkUnits,
-    end: WorkUnits,
 }
 
 pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnostic> {
@@ -209,21 +116,21 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         .as_deref()
         .map(|path| artifact::configuration(path, result.as_ref().ok()));
     let report = Report {
-        schema: Schema::CheckV2,
-        engine: Engine::current(),
-        source_sha256: source_sha256.as_deref(),
+        schema: SingleSchema::CheckV2,
+        engine: engine(),
+        source_sha256: source_sha256.as_deref().map(Into::into),
         request: SelectionRequest {
-            scenario: &request.scenario,
-            property: &request.property,
+            scenario: request.scenario.as_str().into(),
+            property: request.property.as_str().into(),
             pinned: request.instance.as_ref().map(|_| PinnedRequest {
-                instance: pinned.as_ref(),
+                instance: pinned.as_ref().map(Cow::Borrowed),
             }),
-            options: RequestedOptions::new(request.solver, &request.options),
+            options: requested(request.solver, &request.options),
         },
-        check: (&result).into(),
-        proof: publication.as_ref().map(proof::Publication::from),
-        trace: trace.as_ref().map(artifact::Publication::from),
-        configuration: configuration.as_ref().map(artifact::Publication::from),
+        check: check(&result),
+        proof: publication.as_ref().map(proof::publication),
+        trace: trace.as_ref().map(artifact::publication),
+        configuration: configuration.as_ref().map(artifact::publication),
     };
     if request.json {
         serde_json::to_writer(&mut out, &report).map_err(|error| output_error(error.into()))?;

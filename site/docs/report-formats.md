@@ -44,12 +44,13 @@ sample CLI reports in the `check-report-contracts` artifact. Use its
 revision. To regenerate the material locally, run
 `mise run check:examples -- NEW_DIRECTORY`.
 
-Rust applications can use
-`model_workbench_protocol::check::v2::CheckResultV2::decode` on the
-`result` object of a v2 check or batch row. The protocol crate has no
-dependency on the model checker. The decoder checks report consistency,
-including the relationship between solver work, the verdict, and the
-evidence it cites. Use Workbench to verify the model evidence.
+Rust applications can decode complete v2 reports with
+`model_workbench_protocol::check::v2::Report::decode` for a single check
+or `model_workbench_protocol::check::v2::Envelope::decode` for a batch.
+The readers check the reported request, results, evidence receipts, and
+batch totals. Use `CheckResultV2::decode` when you have only a result
+object. The protocol crate can read these contracts independently.
+Use Workbench to verify the model evidence.
 
 [Check migration and exit details](check-report-migration.md).
 

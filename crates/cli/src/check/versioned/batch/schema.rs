@@ -1,45 +1,13 @@
 use std::{fs, path::Path};
 
-use schemars::generate::SchemaSettings;
-use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Header, Request, Row, Totals, run};
+use super::{Request, run};
 use crate::files;
 
-#[derive(Serialize, schemars::JsonSchema)]
-#[schemars(extend(
-    "if" = json!({"required": ["diagnostic"], "properties": {"diagnostic": {"type": "object"}}}),
-    "then" = json!({"properties": {"rows": {"maxItems": 0}}}),
-    "allOf" = [trace_request_matches_rows()]
-))]
-struct Envelope<'a> {
-    #[serde(flatten)]
-    header: Header<'a>,
-    rows: Vec<Row<'a>>,
-    totals: Totals,
-}
-
-fn trace_request_matches_rows() -> Value {
-    json!({
-        "if": {
-            "required": ["request"],
-            "properties": {"request": {
-                "required": ["save_traces"],
-                "properties": {"save_traces": {"const": true}}
-            }}
-        },
-        "then": {"properties": {"rows": {"items": {"required": ["trace"]}}}},
-        "else": {"properties": {"rows": {"items": {"not": {"required": ["trace"]}}}}}
-    })
-}
-
 fn schema() -> Value {
-    let schema = SchemaSettings::draft2020_12()
-        .for_serialize()
-        .into_generator()
-        .into_root_schema_for::<Envelope<'static>>();
-    serde_json::to_value(schema).expect("serialize the batch schema")
+    serde_json::to_value(model_workbench_protocol::check::v2::batch_schema())
+        .expect("serialize the check schema")
 }
 
 #[test]
@@ -89,6 +57,10 @@ fn schema_accepts_streamed_rows_and_an_unstarted_batch() {
     let (status, mut error) = command();
     assert!(status.is_err());
     validator.validate(&error).unwrap();
+    for report in [&checked, &error] {
+        model_workbench_protocol::check::v2::Envelope::decode(&serde_json::to_vec(report).unwrap())
+            .unwrap();
+    }
     error["rows"] = checked["rows"].clone();
     assert!(
         !validator.is_valid(&error),

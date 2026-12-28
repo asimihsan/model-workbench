@@ -1,5 +1,6 @@
 use std::{fs, io::Write, path::PathBuf};
 
+use model_workbench_protocol::check::v2::{Envelope, Report};
 use serde_json::{Value, json};
 
 #[test]
@@ -29,8 +30,14 @@ fn validate_cli_reports() {
         jsonschema::draft202012::meta::validate(&schema).unwrap();
         let validator = jsonschema::draft202012::new(&schema).unwrap();
         for name in reports {
-            let report: Value =
-                serde_json::from_slice(&fs::read(root.join(name)).unwrap()).unwrap();
+            let bytes = fs::read(root.join(name)).unwrap();
+            let report: Value = serde_json::from_slice(&bytes).unwrap();
+            let decoded = if *name == "batch-json-v2.json" {
+                serde_json::to_value(Envelope::decode(&bytes).unwrap()).unwrap()
+            } else {
+                serde_json::to_value(Report::decode(&bytes).unwrap()).unwrap()
+            };
+            assert_eq!(decoded, report, "{name}");
             validator
                 .validate(&report)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

@@ -36,13 +36,8 @@ impl CheckResultV2<'static> {
 }
 
 impl CheckResultV2<'_> {
-    fn validate(&self) -> Result<(), Error> {
-        let digest = self.source_sha256.as_bytes();
-        if digest.len() != 64
-            || !digest
-                .iter()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
-        {
+    pub(super) fn validate(&self) -> Result<(), Error> {
+        if !valid_digest(&self.source_sha256) {
             return Err(Error::custom("invalid check source digest"));
         }
 
@@ -195,7 +190,7 @@ impl CheckResultV2<'_> {
     }
 }
 
-fn unique_bindings(bindings: &[Binding]) -> Option<BTreeMap<&str, &crate::Value>> {
+pub(super) fn unique_bindings(bindings: &[Binding]) -> Option<BTreeMap<&str, &crate::Value>> {
     let mut values = BTreeMap::new();
     for binding in bindings {
         if values
@@ -235,7 +230,7 @@ fn valid_sat_work(work: &Work, limit: u64) -> bool {
     }
 }
 
-fn result_shape(value: &Value) -> bool {
+pub(super) fn result_shape(value: &Value) -> bool {
     let selection = &value["selection"];
     let instance = &value["instance"];
     let evidence = &value["evidence"];
@@ -272,8 +267,9 @@ fn result_shape(value: &Value) -> bool {
         }
 }
 
-fn instance_shape(value: &Value) -> bool {
-    value.is_null() || (value.is_object() && binding_shapes(&value["bindings"]))
+pub(super) fn instance_shape(value: &Value) -> bool {
+    value.is_null()
+        || (value.is_object() && value["scope"].is_object() && binding_shapes(&value["bindings"]))
 }
 
 fn witness_shape(value: &Value) -> bool {
@@ -300,4 +296,11 @@ impl From<Expectation> for Verdict {
             Expectation::InstanceNotFound => Self::InstanceNotFound,
         }
     }
+}
+
+pub(super) fn valid_digest(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }

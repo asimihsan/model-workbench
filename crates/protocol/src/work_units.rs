@@ -1,7 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 /// Counts travel as decimal strings so JavaScript readers retain all 64 bits.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorkUnits(pub u64);
 
 impl Serialize for WorkUnits {

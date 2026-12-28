@@ -9,11 +9,12 @@ use model_workbench::{
     CheckOptions, Diagnostic, DiagnosticKind, QueryDescription, SolverEvidence, SolverMode,
     SolverVerdict, WorkUnits, check_with_verified_solver, describe,
 };
-use serde::Serialize;
+use model_workbench_protocol::check::v2::{
+    BatchRequest, BatchSchema, Header, QueryDescription as WireQuery, Row, Totals, WorkLimitScope,
+};
 
 use super::{
-    Check, DiagnosticReport, Engine, RequestedOptions, artifact, check_status,
-    note_failed_expectation, text,
+    artifact, check, check_status, diagnostic, engine, note_failed_expectation, requested, text,
 };
 use crate::{
     args,
@@ -29,67 +30,6 @@ pub(crate) struct Request {
     pub(crate) trace_dir: Option<PathBuf>,
 }
 
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-enum Schema {
-    #[serde(rename = "model-workbench/check-all/v2")]
-    CheckAllV2,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-enum WorkLimitScope {
-    #[serde(rename = "per_query")]
-    PerQuery,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct BatchRequest<'a> {
-    work_limit_scope: WorkLimitScope,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    save_traces: bool,
-    #[serde(flatten)]
-    options: RequestedOptions<'a>,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct Header<'a> {
-    schema: Schema,
-    engine: Engine,
-    source_sha256: Option<&'a str>,
-    model: Option<&'a str>,
-    request: BatchRequest<'a>,
-    diagnostic: Option<DiagnosticReport<'a>>,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[cfg_attr(test, schemars(extend(
-    "not" = serde_json::json!({"required": ["result", "diagnostic"]}),
-    "allOf" = [artifact::trace_requires_witness()]
-)))]
-struct Row<'a> {
-    query: &'a QueryDescription,
-    #[serde(flatten)]
-    check: Check<'a>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    trace: Option<artifact::Publication<'a>>,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-struct Totals {
-    queries: Option<WorkUnits>,
-    completed: WorkUnits,
-    passed: WorkUnits,
-    failed: WorkUnits,
-    cutoffs: WorkUnits,
-    diagnostics: WorkUnits,
-    no_admissible_configuration: WorkUnits,
-}
-
 pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnostic> {
     let mut source_sha256 = None;
     let trace_dir = request.trace_dir.as_deref();
@@ -103,16 +43,19 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         Ok((doc, description))
     });
     let header = Header {
-        schema: Schema::CheckAllV2,
-        engine: Engine::current(),
-        source_sha256: source_sha256.as_deref(),
-        model: prepared.as_ref().ok().map(|(_, info)| info.model.as_str()),
+        schema: BatchSchema::CheckAllV2,
+        engine: engine(),
+        source_sha256: source_sha256.as_deref().map(Into::into),
+        model: prepared
+            .as_ref()
+            .ok()
+            .map(|(_, info)| info.model.as_str().into()),
         request: BatchRequest {
             work_limit_scope: WorkLimitScope::PerQuery,
             save_traces: trace_dir.is_some(),
-            options: RequestedOptions::new(request.solver, &request.options),
+            options: requested(request.solver, &request.options),
         },
-        diagnostic: prepared.as_ref().err().map(DiagnosticReport::from),
+        diagnostic: prepared.as_ref().err().map(diagnostic),
     };
     if request.json {
         begin(&mut out, &header)?;
@@ -183,9 +126,14 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                 serde_json::to_writer(
                     &mut out,
                     &Row {
-                        query,
-                        check: (&result).into(),
-                        trace: trace.as_ref().map(artifact::Publication::from),
+                        query: WireQuery {
+                            scenario: query.scenario.as_str().into(),
+                            property: query.property.as_str().into(),
+                            kind: query.kind,
+                            expectation: query.expectation.map(Into::into),
+                        },
+                        check: check(&result),
+                        trace: trace.as_ref().map(artifact::publication),
                     },
                 )
                 .map_err(|error| output_error(error.into()))?;
@@ -194,7 +142,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                     &mut out,
                     query,
                     &result,
-                    trace.as_ref().map(artifact::Publication::from),
+                    trace.as_ref().map(artifact::publication),
                     request.solver.is_some(),
                 )
                 .map_err(output_error)?;
