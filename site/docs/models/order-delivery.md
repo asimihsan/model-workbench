@@ -31,5 +31,9 @@ that queues or delivers every accepted order, run `NeverForget`. This scenario
 removes the `Forgotten` outcome and keeps the scheduling rule. The whole
 bounded check now holds.
 
+See the [worked design review](../order-delivery-review.md) to save
+the retry failure, compare the exact loop, and replay the alternative
+failure from the command line.
+
 ```{workbench-examples} order-delivery
 ```

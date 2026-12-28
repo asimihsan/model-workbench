@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+#MISE description="Reproduce the saved retry failure and the independent alternative verdicts"
+#MISE alias=["check:order-delivery-review"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+cli=${1:?"Usage: mise run check:order-delivery-review -- WORKBENCH_CLI"}
+model=examples/delivery-policy/order_delivery.model
+evidence=$(mktemp -d)
+trap 'rm -rf -- "$evidence"' EXIT
+
+cargo test --locked --offline -p model-workbench --example order_retry_trace
+cargo run --locked --offline --quiet -p model-workbench --example order_retry_trace \
+  > "$evidence/queued.trace.json"
+"$cli" replay "$model" "$evidence/queued.trace.json" --mermaid "$evidence/queued.mmd"
+grep -q RetryQueued "$evidence/queued.mmd"
+"$cli" contrast "$model" --mode fairness --property DeliveredAfterAcceptance \
+  --baseline BestEffort --alternative ScheduledRetry \
+  --baseline-trace "$evidence/queued.trace.json" --trace-dir "$evidence/scheduled" \
+  | tee "$evidence/contrast.txt"
+cmp "$evidence/queued.trace.json" "$evidence/scheduled/01-baseline.trace.json"
+grep -Eq '^blocker .*retry.* occurrences=0 ' "$evidence/contrast.txt"
+grep -q '^alternative verdict=violation ' "$evidence/contrast.txt"
+"$cli" replay "$model" "$evidence/scheduled/02-alternative.trace.json" \
+  --mermaid "$evidence/forgotten.mmd"
+grep -q Forgotten "$evidence/forgotten.mmd"
+"$cli" check "$model" --scenario NeverForget --property DeliveredAfterAcceptance \
+  | tee "$evidence/never-forget.txt"
+grep -q '^verdict=holds ' "$evidence/never-forget.txt"
