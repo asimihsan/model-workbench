@@ -1,4 +1,6 @@
 //! Conservative totality and read-dependency analysis of already typed IR.
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::budget::StaticTypeBudget;
 
@@ -18,6 +20,7 @@ impl Reads {
 pub(super) struct Analysis {
     meter: Meter,
     depth: usize,
+    allow_map_literals: bool,
 }
 
 impl Analysis {
@@ -25,7 +28,12 @@ impl Analysis {
         Self {
             meter: Meter::new(Some(65_536)),
             depth: 0,
+            allow_map_literals: true,
         }
+    }
+
+    pub fn begin_action_analysis(&mut self) {
+        self.allow_map_literals = false;
     }
 
     pub fn work(&self) -> u64 {
@@ -63,6 +71,23 @@ impl Analysis {
             Literal(..) | Read(crate::Read::Constant(_) | crate::Read::Binding(_)) => {}
             Read(crate::Read::Current(_)) => reads.current = true,
             Read(crate::Read::Next(_)) => reads.next = true,
+            MakeMap(keys, _, entries) if self.allow_map_literals => {
+                if keys.width().ok()? != entries.len() {
+                    return None;
+                }
+                let mut used = BTreeSet::new();
+                for (key, value) in entries {
+                    let Literal(_, key_value) = key else {
+                        return None;
+                    };
+                    reads.join(self.prove(key, cx)?);
+                    // Distinct inhabitants covering the key cardinality make the map total.
+                    if !used.insert(key_value) {
+                        return None;
+                    }
+                    reads.join(self.prove(value, cx)?);
+                }
+            }
             Head(_) | Append(..) | RemoveFirst(..) | MakeMap(..) | Join(..) => return None,
             Not(a) | Field(a, _) | Length(a) | Acyclic(a) | QueueHasRoom(a, _) => {
                 reads.join(self.prove(a, cx)?);

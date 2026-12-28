@@ -59,6 +59,7 @@ impl Plans {
             storage: None,
         };
         let initial = candidate(init, variables, true, &mut cx, &mut analysis);
+        analysis.begin_action_analysis();
         let actions = actions
             .iter()
             .map(|action| {

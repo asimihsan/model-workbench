@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MPL-2.0
+model MapInitialization {
+  enum Section { A, B, C, D, E, F, G, H, I, J }
+  enum Status { Closed, Ready, Busy }
+
+  var status: TotalMap<Section, Status>
+
+  init {
+    status == {J: Closed, A: Ready, I: Closed, B: Closed, H: Closed,
+               C: Busy, G: Closed, D: Closed, F: Closed, E: Closed}
+  }
+
+  invariant ReadyA = status[A] == Ready
+  scenario Initial {}
+  check ReadyA in Initial expect holds
+}

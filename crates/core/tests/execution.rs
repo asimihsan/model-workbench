@@ -361,3 +361,44 @@ fn seed_residual_false_and_empty_state_product_keep_their_verdicts() {
     let (_, report) = compare(model(vec![empty], boolean(true), boolean(true), vec![]));
     assert_eq!(report.verdict, Verdict::NoInitialState);
 }
+
+#[test]
+fn oversized_intermediate_inside_a_map_value_prevents_direct_initialization() {
+    let wide = Sort::Record(vec![Sort::Bool; 2_048]);
+    let value = Value::Record(vec![Value::Bool(false); 2_048]);
+    let record = Expr::Record(vec![Expr::Read(Read::Constant(0)); 2]);
+    let map = |value| {
+        Expr::MakeMap(
+            Sort::Bool,
+            Sort::Bool,
+            vec![(boolean(false), value), (boolean(true), boolean(true))],
+        )
+    };
+    let mut input = model(
+        vec![
+            Sort::Bool,
+            Sort::Map(Box::new(Sort::Bool), Box::new(Sort::Bool)),
+        ],
+        Expr::And(vec![
+            Expr::If(
+                Box::new(current(0)),
+                Box::new(eq(current(1), map(eq(record.clone(), record)))),
+                Box::new(boolean(true)),
+            ),
+            no(current(0)),
+            eq(current(1), map(boolean(false))),
+        ]),
+        boolean(false),
+        vec![],
+    );
+    input.constants.push((wide, value));
+    let (checked, report) = compare(input);
+    assert_eq!(
+        checked.execution_info().initialization_fallback,
+        Some(InitializationFallback::UnprovenTotality)
+    );
+    assert_eq!(
+        report.verdict,
+        Verdict::EvaluationError(Diagnostic::Domain(DomainError::MaterializationLimit))
+    );
+}
