@@ -237,3 +237,74 @@ impl Bound<'_> {
         Ok(Verdict::Holds)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Read;
+
+    #[test]
+    fn transition_violation_precedes_insertion_failure_for_the_same_destination() {
+        let bit = |value| Expr::Literal(Sort::Bool, Value::Bool(value));
+        let model = Model {
+            constants: vec![],
+            variables: vec![Sort::Bool; 2],
+            facts: vec![],
+            init: Expr::And(
+                (0..2)
+                    .map(|index| Expr::Not(Box::new(Expr::Read(Read::Current(index)))))
+                    .collect(),
+            ),
+            actions: (0..2)
+                .map(|index| Action {
+                    name: if index == 0 { "left" } else { "right" }.into(),
+                    parameters: vec![],
+                    step: Step::Update {
+                        guard: bit(true),
+                        writes: vec![(index, bit(true))],
+                    },
+                })
+                .collect(),
+        }
+        .check()
+        .unwrap();
+        let state = Query::Invariant(Expr::Not(Box::new(Expr::Read(Read::Current(1)))));
+        let edge = Query::TransitionInvariant(Expr::Not(Box::new(Expr::Read(Read::Next(1)))));
+        let bound = model.bound();
+        let mut batch = Batch {
+            slots: [&state, &edge]
+                .into_iter()
+                .map(|query| Slot {
+                    query,
+                    meter: Meter::new(Some(1000)),
+                    finished: None,
+                    state_hit: false,
+                })
+                .collect(),
+            charged_traversal: 0,
+        };
+        let meter = Meter::new(Some(1000));
+        let mut run = Run {
+            states: States::numbered_to(1),
+            ..Run::new(&meter)
+        };
+        let result = bound.shared_walk(&mut run, &mut batch);
+        assert_eq!(result, Err(Diagnostic::StateLimit));
+        batch.finish_remaining(&run, result.unwrap_or_else(evaluation));
+        let state_result = batch.slots[0].finished.as_ref().unwrap();
+        assert_eq!(
+            state_result.verdict,
+            Verdict::EvaluationError(Diagnostic::StateLimit)
+        );
+        let edge_result = batch.slots[1].finished.as_ref().unwrap();
+        let Verdict::Violation(witness) = &edge_result.verdict else {
+            panic!("expected a transition violation on the second edge");
+        };
+        assert_eq!(witness.edges[0].name.as_ref(), "right");
+        assert!(model.validate_witness(&edge, witness, None).0.is_ok());
+        assert_eq!(state_result.stats.named_edges, 2);
+        assert_eq!(edge_result.stats.named_edges, 2);
+        assert_eq!(state_result.stats.states, 2);
+        assert_eq!(edge_result.stats.states, 2);
+    }
+}
