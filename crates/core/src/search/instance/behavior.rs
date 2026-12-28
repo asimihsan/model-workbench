@@ -105,6 +105,17 @@ impl CheckedTemplate {
         }))
     }
 
+    pub(in crate::search) fn preflight_behavior(
+        &self,
+        query: &Query,
+        generated: bool,
+        meter: &Meter,
+    ) -> Result<(), Diagnostic> {
+        self.check_query_metered(query, Some(meter))?;
+        self.static_part.check_generation(generated)?;
+        self.execution.charge(meter)
+    }
+
     pub(in crate::search) fn run_with(
         &self,
         query: &Query,
@@ -117,11 +128,7 @@ impl CheckedTemplate {
         let mut stats = Stats::default();
         let mut evidence = None;
         let invariant = query.is_invariant();
-        let verdict = if let Err(error) = self
-            .check_query_metered(query, Some(meter))
-            .and_then(|()| self.static_part.check_generation(pinned.is_none()))
-            .and_then(|()| self.execution.charge(meter))
-        {
+        let verdict = if let Err(error) = self.preflight_behavior(query, pinned.is_none(), meter) {
             invalid(error)
         } else {
             let result = self.static_part.visit(

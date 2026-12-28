@@ -1,4 +1,7 @@
 //! Experimental shared breadth-first safety search for a single fixed model.
+mod instances;
+pub use instances::SharedInstanceRequest;
+
 use super::*;
 
 #[derive(Debug)]
@@ -22,9 +25,20 @@ struct Slot<'a> {
     meter: Meter,
     finished: Option<SharedSafetyResult>,
     state_hit: bool,
+    initialized: bool,
 }
 
-impl Slot<'_> {
+impl<'query> Slot<'query> {
+    fn new(query: &'query Query, limit: u64) -> Self {
+        Self {
+            query,
+            meter: Meter::new(Some(limit)),
+            finished: None,
+            state_hit: false,
+            initialized: false,
+        }
+    }
+
     fn finish(&mut self, verdict: Verdict, states: usize, named_edges: u64) {
         self.finished = Some(SharedSafetyResult {
             verdict,
@@ -215,12 +229,7 @@ impl Bound<'_> {
         let mut batch = Batch {
             slots: requests
                 .iter()
-                .map(|&(query, limit)| Slot {
-                    query,
-                    meter: Meter::new(Some(limit)),
-                    finished: None,
-                    state_hit: false,
-                })
+                .map(|&(query, limit)| Slot::new(query, limit))
                 .collect(),
             charged_traversal: 0,
         };
@@ -231,26 +240,37 @@ impl Bound<'_> {
                 Err(verdict) => slot.finish(verdict, 0, 0),
             }
         }
-        let meter = Meter::new(Some(0));
-        let mut run = Run::new(&meter);
-        if batch.next_generation(&meter).is_continue() {
-            let result = self.shared_walk(&mut run, &mut batch);
-            batch.finish_remaining(&run, result.unwrap_or_else(evaluation));
-        }
+        let traversal = self.run_shared_walk(&mut batch);
         SharedSafetyBatch {
             results: batch
                 .slots
                 .into_iter()
                 .map(|slot| slot.finished.expect("every query has a result"))
                 .collect(),
-            traversal_work: meter.work(),
-            generated_edges: run.stats.named_edges,
+            traversal_work: traversal.work,
+            generated_edges: traversal.named_edges,
+        }
+    }
+
+    fn run_shared_walk(&self, batch: &mut Batch<'_>) -> SharedTraversal {
+        let meter = Meter::new(Some(0));
+        let mut run = Run::new(&meter);
+        if batch.next_generation(&meter).is_continue() {
+            let result = self.shared_walk(&mut run, batch);
+            batch.finish_remaining(&run, result.unwrap_or_else(evaluation));
+        }
+        SharedTraversal {
+            work: meter.work(),
+            named_edges: run.stats.named_edges,
         }
     }
 
     fn shared_walk(&self, run: &mut Run<'_>, batch: &mut Batch<'_>) -> Result<Verdict, Diagnostic> {
         let seeds = self.visit_initial(run.meter, |state| {
             batch.synchronize(run, run.stats.named_edges);
+            for slot in batch.active() {
+                slot.initialized = true;
+            }
             batch.examine_state(self, run, &state);
             if batch.live() {
                 let row = run.states.row(&state)?;
@@ -334,12 +354,7 @@ mod tests {
         let mut batch = Batch {
             slots: [&state, &edge]
                 .into_iter()
-                .map(|query| Slot {
-                    query,
-                    meter: Meter::new(Some(1000)),
-                    finished: None,
-                    state_hit: false,
-                })
+                .map(|query| Slot::new(query, 1000))
                 .collect(),
             charged_traversal: 0,
         };

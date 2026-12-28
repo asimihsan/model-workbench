@@ -13,7 +13,9 @@ mod session;
 #[cfg(feature = "shared-safety-study")]
 mod shared_safety;
 #[cfg(feature = "shared-safety-study")]
-pub use shared_safety::{SharedSafetyBatch, SharedSafetyResult, SharedTraversal};
+pub use shared_safety::{
+    SharedInstanceRequest, SharedSafetyBatch, SharedSafetyResult, SharedTraversal,
+};
 mod states;
 mod transitions;
 pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, StateChoice};

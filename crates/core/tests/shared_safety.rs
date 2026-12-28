@@ -219,3 +219,88 @@ fn the_physical_limit_stops_seed_enumeration_without_callbacks() {
     assert_eq!(shared.generated_edges, 0);
     assert!(shared.traversal_work < 64);
 }
+
+#[test]
+fn ordinary_admission_and_initialized_prefix_counts_match_at_every_cutoff() {
+    let vertex = Sort::Atom {
+        name: "Vertex".into(),
+        size: 2,
+    };
+    let edge_sort = Sort::Set(Box::new(Sort::Record(vec![vertex.clone(), vertex])));
+    let queries = [
+        Query::Invariant(partial()),
+        Query::Invariant(not(read(Read::Current(0)))),
+        Query::TransitionInvariant(not(read(Read::Next(0)))),
+        Query::Invariant(bit(true)),
+    ];
+    for cycle in [false, true] {
+        for initial in [false, true] {
+            let edges = if cycle {
+                vec![Value::Record(vec![Value::Atom("Vertex".into(), 0); 2])]
+            } else {
+                vec![]
+            };
+            let mut model = Template {
+                constants: vec![(
+                    edge_sort.clone(),
+                    Some(Value::Set(edges.into_iter().collect())),
+                )],
+                variables: vec![Sort::Bool],
+                facts: vec![Expr::Acyclic(Box::new(read(Read::Constant(0))))],
+                init: Expr::And(vec![bit(initial), not(read(Read::Current(0)))]),
+                actions: vec![Action {
+                    name: "set".into(),
+                    parameters: vec![],
+                    step: Step::Update {
+                        guard: bit(true),
+                        writes: vec![(0, bit(true))],
+                    },
+                }],
+            }
+            .check()
+            .unwrap();
+
+            for generation in [GenerationMode::Auto, GenerationMode::Generic] {
+                let setup = Meter::new(Some(10_000));
+                model.set_generation(generation, &setup).unwrap();
+                let max = queries
+                    .iter()
+                    .map(|query| model.run(query, &Meter::new(None)).stats.work)
+                    .max()
+                    .unwrap()
+                    + setup.work();
+                for limit in setup.work()..=max + 1 {
+                    let budgets = [limit, max, limit, max];
+                    let requests: Vec<_> = queries
+                        .iter()
+                        .zip(budgets)
+                        .map(|(query, limit)| SharedInstanceRequest {
+                            query,
+                            limit,
+                            setup_work: setup.work(),
+                        })
+                        .collect();
+                    let shared = model.run_shared_instances(&requests).unwrap();
+                    for ((query, limit), checked) in queries.iter().zip(budgets).zip(shared) {
+                        let ordinary_meter = Meter::new(Some(limit));
+                        model.set_generation(generation, &ordinary_meter).unwrap();
+                        let ordinary = model.run(query, &ordinary_meter);
+                        assert_eq!(
+                            checked.verdict, ordinary.verdict,
+                            "budget {limit}, {query:?}"
+                        );
+                        assert_eq!(checked.stats, ordinary.stats, "budget {limit}, {query:?}");
+                        assert_eq!(
+                            checked.instances, ordinary.instances,
+                            "budget {limit}, {query:?}"
+                        );
+                        assert_eq!(
+                            checked.constants, ordinary.constants,
+                            "budget {limit}, {query:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
