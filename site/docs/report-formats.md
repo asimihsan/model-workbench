@@ -81,6 +81,27 @@ Rust consumers of exhaustive enumeration can use
 counts and common provenance. Use the original model to check a saved
 configuration or resume the search.
 
+For comparison reports, pass the saved JSON bytes to the corresponding
+reader in `model_workbench_protocol`. Export the schema for other languages
+with `mise run schemas:generate -- OUTPUT.json FORMAT`.
+
+| Report | Rust reader | Schema format |
+| --- | --- | --- |
+| Fairness | `fairness::v1::Report::decode` | `fairness-v1` |
+| Single contrast | `contrast::v1::Report::decode` | `contrast-v1` |
+| Batch contrast | `contrast::v1::BatchReport::decode` | `contrast-batch-v1` |
+| Exhaustive enumeration | `enumeration::Report::decode` | `enumeration-v1` |
+
+The contrast reader checks that the assessment agrees with the reported
+replay and stage status. For batch contrast it also checks the shared
+budget and baseline trace digests across alternatives. Use Workbench with the
+original model and trace to verify an execution.
+
+For Rust code that indexed the contrast payload through `serde_json::Value`,
+use the typed `input_changes`, `assessment`, and `Side::assumptions` fields.
+Match `Assessment::Detailed` for path evidence. `Assessment::Summary`
+covers reports without path evidence, including cutoffs and errors.
+
 Rust readers can use `model_workbench_protocol::quality::v3::QualityReport::decode`
 for all three quality report versions. The reader checks consistency between
 the verdict, probe status, and evidence. To verify the underlying result,
