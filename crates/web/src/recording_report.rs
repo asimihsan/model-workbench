@@ -1,8 +1,10 @@
 //! Bind native conformance evidence to the exact source and recorded commands.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 pub(crate) use model_workbench_protocol::Binding as Field;
 use model_workbench_protocol::recording::{
-    ExternalRecording, RecordedCommand, RecordingCheck, RecordingCompletion, decode_recording,
+    ExternalRecording, RECORDING_BYTE_LIMIT, RecordingCheck, RecordingCompletion, decode_recording,
     decode_recording_check,
 };
 pub(crate) use model_workbench_protocol::recording::{
@@ -14,13 +16,8 @@ use crate::artifact_digest::sha256;
 #[derive(Debug)]
 pub(crate) struct RecordingInvestigation {
     source: String,
-    pub(crate) scenario: String,
-    pub(crate) property: String,
-    pub(crate) implementation_revision: String,
-    pub(crate) mapping_revision: String,
-    pub(crate) mapping_sha256: String,
-    pub(crate) initial: Option<Vec<Field>>,
-    pub(crate) steps: Vec<RecordedCommand>,
+    pub(crate) recording: ExternalRecording,
+    pub(crate) recording_sha256: String,
     pub(crate) outcome: Outcome,
 }
 
@@ -52,15 +49,36 @@ impl RecordingInvestigation {
 
         Ok(Self {
             source: source.into(),
-            scenario: normalized.scenario,
-            property: normalized.property,
-            implementation_revision: normalized.implementation_revision,
-            mapping_revision: normalized.mapping_revision,
-            mapping_sha256: normalized.mapping_sha256,
-            initial: normalized.initial,
-            steps: normalized.steps,
+            recording: normalized,
+            recording_sha256: native.recording_sha256,
             outcome: native.result,
         })
+    }
+
+    /// Produce a complete recording of just the selected observations
+    /// so the caller can check that prefix separately.
+    pub(crate) fn mismatch_prefix(&self, before: bool) -> Result<(String, String), String> {
+        let Outcome::Mismatch { step, .. } = self.outcome else {
+            return Err("A recording mismatch is required.".into());
+        };
+        let steps = if before {
+            step.checked_sub(1)
+                .ok_or("There is no observation before the initial mismatch.")?
+        } else {
+            step
+        };
+        let mut prefix = self.recording.clone();
+        prefix.steps.truncate(steps);
+        prefix.completion = RecordingCompletion::Complete;
+        let bytes = serde_json::to_string(&prefix).map_err(|error| error.to_string())?;
+        if bytes.len() > RECORDING_BYTE_LIMIT {
+            return Err("The recording prefix exceeds the recording byte limit.".into());
+        }
+        let name = format!(
+            "recording-{}-through-{steps}.json",
+            &self.recording_sha256[..12]
+        );
+        Ok((name, bytes))
     }
 
     pub(crate) fn matches_source(&self, source: &str) -> bool {
@@ -95,6 +113,20 @@ fn matches_recording(outcome: &Outcome, recording: &ExternalRecording) -> bool {
                 && *steps == len
                 && path.steps.len() == len
                 && prefix_observed(len)
+                && recording
+                    .initial
+                    .as_ref()
+                    .is_some_and(|initial| fields_agree(initial, &path.initial))
+                && recording
+                    .steps
+                    .iter()
+                    .zip(&path.steps)
+                    .all(|(observed, modeled)| {
+                        observed
+                            .destination
+                            .as_ref()
+                            .is_some_and(|fields| fields_agree(fields, &modeled.destination))
+                    })
         }
         Outcome::Mismatch {
             step,
@@ -131,6 +163,19 @@ fn matches_recording(outcome: &Outcome, recording: &ExternalRecording) -> bool {
             *step <= len && step.checked_sub(1).is_none_or(prefix_observed)
         }
     }
+}
+
+fn fields_agree(observed: &[Field], modeled: &[Field]) -> bool {
+    let by_name: BTreeMap<_, _> = modeled
+        .iter()
+        .map(|binding| (binding.name.as_str(), &binding.value))
+        .collect();
+    let mut names = BTreeSet::new();
+    by_name.len() == modeled.len()
+        && observed.iter().all(|binding| {
+            names.insert(binding.name.as_str())
+                && by_name.get(binding.name.as_str()) == Some(&&binding.value)
+        })
 }
 
 fn valid_digest(hex: &str) -> bool {
@@ -190,12 +235,12 @@ mod tests {
         let view = RecordingInvestigation::read(source, &recording, &report.to_string()).unwrap();
         assert!(view.matches_source(source));
         assert!(!view.matches_source("// résumé\n"));
-        assert_eq!(view.scenario, "S");
-        assert_eq!(view.property, "Safe");
-        assert_eq!(view.implementation_revision, "example-v1");
-        assert_eq!(view.mapping_revision, "inbox-v1");
-        assert_eq!(view.mapping_sha256, "a".repeat(64));
-        assert_eq!(view.initial, Some(vec![]));
+        assert_eq!(view.recording.scenario, "S");
+        assert_eq!(view.recording.property, "Safe");
+        assert_eq!(view.recording.implementation_revision, "example-v1");
+        assert_eq!(view.recording.mapping_revision, "inbox-v1");
+        assert_eq!(view.recording.mapping_sha256, "a".repeat(64));
+        assert_eq!(view.recording.initial, Some(vec![]));
         let Outcome::Mismatch {
             step,
             expected_examples,
@@ -218,6 +263,43 @@ mod tests {
         report["result"]["observed"]["reply"] = json!("applied");
         report["result"]["step"] = json!(2);
         assert!(RecordingInvestigation::read(source, &recording, &report.to_string()).is_err());
+    }
+
+    #[test]
+    fn mismatch_prefixes_preserve_observations_and_require_a_new_report() {
+        let source = "model X {}";
+        let (original, mut report) = pair(
+            source,
+            "interrupted",
+            json!({
+                "status": "mismatch",
+                "step": 1,
+                "observed": {"command": "deliver", "arguments": [], "reply": "applied", "fields": []},
+                "expected_examples": [],
+            }),
+        );
+        let mut original: Value = serde_json::from_str(&original).unwrap();
+        original["steps"].as_array_mut().unwrap().push(json!({
+            "command": "recover", "arguments": [], "reply": null, "destination": null,
+        }));
+        let original = original.to_string();
+        report["recording_sha256"] = json!(sha256(original.as_bytes()));
+        let report = report.to_string();
+        let view = RecordingInvestigation::read(source, &original, &report).unwrap();
+        for (before, steps) in [(true, 0), (false, 1)] {
+            let (name, bytes) = view.mismatch_prefix(before).unwrap();
+            assert!(name.ends_with(&format!("-through-{steps}.json")));
+            let mut expected = view.recording.clone();
+            expected.steps.truncate(steps);
+            expected.completion = RecordingCompletion::Complete;
+            assert_eq!(
+                serde_json::from_str::<Value>(&bytes).unwrap(),
+                serde_json::to_value(expected).unwrap(),
+            );
+            assert!(RecordingInvestigation::read(source, &bytes, &report).is_err());
+        }
+        assert_eq!(view.recording.steps.len(), 2);
+        assert_eq!(view.recording.completion, RecordingCompletion::Interrupted);
     }
 
     #[test]
@@ -253,6 +335,38 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_model_path_must_agree_with_observed_fields() {
+        let source = "model X {}";
+        let (recording, mut report) = pair(
+            source,
+            "complete",
+            json!({
+                "status": "matched",
+                "steps": 1,
+                "path": {"initial": [], "steps": [
+                    {"action": "differentModeledName", "arguments": [], "destination": []}
+                ]},
+            }),
+        );
+        let mut recording: Value = serde_json::from_str(&recording).unwrap();
+        let ready = json!([{"name": "ready", "value": {"kind": "bool", "value": true}}]);
+        recording["steps"][0]["destination"] = ready.clone();
+        let recording = recording.to_string();
+        report["recording_sha256"] = json!(sha256(recording.as_bytes()));
+        assert!(RecordingInvestigation::read(source, &recording, &report.to_string()).is_err());
+        report["result"]["path"]["steps"][0]["destination"] = ready.clone();
+        assert!(RecordingInvestigation::read(source, &recording, &report.to_string()).is_ok());
+        report["result"]["path"]["steps"][0]["destination"]
+            .as_array_mut()
+            .unwrap()
+            .insert(
+                0,
+                json!({"name": "ready", "value": {"kind": "bool", "value": false}}),
+            );
+        assert!(RecordingInvestigation::read(source, &recording, &report.to_string()).is_err());
+    }
+
+    #[test]
     fn interrupted_capture_has_no_command_at_its_final_position() {
         let source = "model X {}";
         let (recording, mut report) = pair(
@@ -270,7 +384,7 @@ mod tests {
                 reason: Stop::Interrupted
             }
         ));
-        assert_eq!(view.steps.len(), 1);
+        assert_eq!(view.recording.steps.len(), 1);
 
         report["result"]["reason"] = json!("budget");
         assert!(RecordingInvestigation::read(source, &recording, &report.to_string()).is_err());

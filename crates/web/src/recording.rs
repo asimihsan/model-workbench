@@ -9,6 +9,7 @@ use model_workbench_protocol::recording::{
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 use crate::{
+    bridge,
     recording_report::{Field, Outcome, RecordingInvestigation, Stop},
     state::AppState,
 };
@@ -62,6 +63,7 @@ pub(crate) fn RecordingPanel(state: RwSignal<AppState>) -> impl IntoView {
     let recording = RwSignal::new(FileSlot::default());
     let report = RwSignal::new(FileSlot::default());
     let position = RwSignal::new(0usize);
+    let download_error = RwSignal::new(None::<String>);
     let source = Memo::new(move |_| state.with(|s| s.inputs.source.clone()));
     let investigation = RwSignal::new(None::<Result<Arc<RecordingInvestigation>, String>>);
     Effect::new(move |_| {
@@ -80,6 +82,7 @@ pub(crate) fn RecordingPanel(state: RwSignal<AppState>) -> impl IntoView {
             .and_then(|result| result.as_ref().ok())
             .map_or(0, |result| outcome_step(&result.outcome));
         position.set(start);
+        download_error.set(None);
         investigation.set(result);
     });
     view! {
@@ -114,7 +117,7 @@ pub(crate) fn RecordingPanel(state: RwSignal<AppState>) -> impl IntoView {
             </div>
             {move || match investigation.get() {
                 Some(Ok(investigation)) if investigation.matches_source(&source.get()) =>
-                    show_recording(&investigation, position).into_any(),
+                    show_recording(investigation, position, download_error).into_any(),
                 Some(Ok(_)) => view! { <p role="status">"The editor source has changed."</p> }.into_any(),
                 Some(Err(message)) => view! { <p role="status">{message}</p> }.into_any(),
                 None => ().into_any(),
@@ -143,16 +146,18 @@ fn display_fields(fields: &[Field]) -> impl IntoView + use<> {
 }
 
 fn show_recording(
-    recording: &RecordingInvestigation,
+    investigation: Arc<RecordingInvestigation>,
     selection: RwSignal<usize>,
+    download_error: RwSignal<Option<String>>,
 ) -> impl IntoView + use<> {
+    let recording = &investigation.recording;
     let property = format!("{} in {}", recording.property, recording.scenario);
     let identity = format!(
         "Implementation {} · mapping {}",
         recording.implementation_revision, recording.mapping_revision
     );
     let mapping_digest = recording.mapping_sha256.clone();
-    let label = match &recording.outcome {
+    let label = match &investigation.outcome {
         Outcome::Matched { steps, .. } => format!("Saved check matched {steps} commands"),
         Outcome::Mismatch { step: 0, .. } => "Saved check found an initial mismatch".into(),
         Outcome::Mismatch { step, .. } => format!("Saved check found a mismatch at command {step}"),
@@ -165,7 +170,10 @@ fn show_recording(
             format!("Saved check unresolved at position {step} · {reason}")
         }
     };
-    let last = recording.steps.len().max(outcome_step(&recording.outcome));
+    let last = recording
+        .steps
+        .len()
+        .max(outcome_step(&investigation.outcome));
     let current = selection.get().min(last);
     let observation = if current == 0 {
         view! {
@@ -186,7 +194,7 @@ fn show_recording(
     } else {
         view! { <h4>"Capture ended before the next command"</h4> }.into_any()
     };
-    let expected = match &recording.outcome {
+    let expected = match &investigation.outcome {
         Outcome::Mismatch {
             step,
             expected_examples,
@@ -206,6 +214,41 @@ fn show_recording(
         }
         _ => ().into_any(),
     };
+    let modeled = match &investigation.outcome {
+        Outcome::Matched { path, .. } => {
+            if current == 0 {
+                view! { <h4>"Saved model path · initial state"</h4> {display_fields(&path.initial)} }.into_any()
+            } else if let Some(step) = path.steps.get(current - 1) {
+                view! {
+                    <h4>{format!("Saved model path · {}", step.action)}</h4>
+                    {display_fields(&step.arguments)}
+                    {display_fields(&step.destination)}
+                }
+                .into_any()
+            } else {
+                ().into_any()
+            }
+        }
+        _ => ().into_any(),
+    };
+    let exports = if let Outcome::Mismatch { step, .. } = &investigation.outcome {
+        let before = Arc::clone(&investigation);
+        let through = Arc::clone(&investigation);
+        view! {
+            <p>"Recheck a saved prefix with the same model and observation mapping. The original report applies to the full recording."</p>
+            <div class="button-row">
+                <button disabled=*step == 0 on:click=move |_| save_prefix(&before, true, download_error)>
+                    "Save observations before mismatch"
+                </button>
+                <button on:click=move |_| save_prefix(&through, false, download_error)>
+                    "Save observations through mismatch"
+                </button>
+            </div>
+            {move || download_error.get().map(|error| view! { <p role="status">{error}</p> })}
+        }.into_any()
+    } else {
+        ().into_any()
+    };
     view! {
         <h3>{property}</h3>
         <p>{label}</p>
@@ -216,6 +259,22 @@ fn show_recording(
             <button disabled=current == last on:click=move |_| selection.set((current + 1).min(last))>"Next observation"</button>
         </div>
         {observation}
+        {modeled}
         {expected}
+        {exports}
     }
+}
+
+fn save_prefix(
+    investigation: &RecordingInvestigation,
+    before: bool,
+    error: RwSignal<Option<String>>,
+) {
+    let result = investigation
+        .mismatch_prefix(before)
+        .and_then(|(name, bytes)| {
+            bridge::download(&name, &bytes)
+                .map_err(|_| "Could not save the recording prefix.".to_owned())
+        });
+    error.set(result.err());
 }

@@ -72,10 +72,28 @@ recording** and `same_split_recording_against_atomic.check.json` with
 the observed reply and an expected example. Choose **Previous
 observation** to see the submit command that led to it.
 
+Save the observations before the mismatch and through it as two
+separate recordings. Check each downloaded file with the same model,
+scenario, and mapping.
+
+```sh
+status=0
+"$cli" check-recording "$model" --scenario Safe --mapping "$mapping" \
+  --recording "$prefix_file" --json > "$prefix_file.check.json" || status=$?
+test "$status" -le 1
+```
+
+Set `prefix_file` to the download you want to verify. The first file
+ends after submit and matches. The second also includes the delivery
+and repeats the disagreement at command 2, returning exit code 1.
+Open the selected prefix and its new report together in the browser.
+Keep the original capture and report for the full investigation.
+
 The CLI and browser use the same recording format. The browser checks that
 the report belongs to the recording and model source you opened. It displays
-the saved result. To verify the recording again, run `check-recording` with
-the model and observation mapping.
+the saved result. For a match, step through one compatible model path
+alongside the implementation observations. To verify the recording
+again, use `check-recording` with the model and observation mapping.
 
 ## Check the repair and explain the old run
 
