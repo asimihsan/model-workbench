@@ -92,6 +92,16 @@ fn adaptive_choices_shrink_and_replay_the_same_fault() {
     let saved = replay_choices(&instance, reduced, Variant::Volatile).unwrap();
     assert_eq!(saved.commands.len(), 5);
     assert!(saved.commands.len() < first_failure.borrow().as_ref().unwrap().len());
+    let reference_commands = commands_for_choices(reduced);
+    assert_eq!(reference_commands, saved.commands);
+    assert_eq!(
+        first_disagreement(&reference_commands, Variant::Atomic),
+        None
+    );
+    assert_eq!(
+        first_disagreement(&reference_commands, Variant::Volatile),
+        Some(5)
+    );
     let json = serde_json::to_vec(&ChoiceRegression::from_shrink(reduced, &saved)).unwrap();
     let original_report = serde_json::to_value(replay(&instance, &json).unwrap()).unwrap();
     let mut altered: serde_json::Value = serde_json::from_slice(&json).unwrap();
