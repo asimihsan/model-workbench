@@ -16,6 +16,7 @@ mod options;
 mod quality;
 mod queries;
 mod report;
+mod rule_sensitivity;
 #[doc(hidden)]
 pub mod satisfiability;
 #[cfg(feature = "model-session-study")]
@@ -111,8 +112,12 @@ pub use report::{
     Outcome, ReplayReport, STUTTER_ACTION, Scope, SelectionInfo, State, Stats, Step,
     TriggerCoverage, Value, Witness, WorkUnits,
 };
+pub use rule_sensitivity::{
+    DerivedRuleSetting, RuleSettingIdentity, derive_rule_setting, replay_rule_setting,
+};
 #[cfg(feature = "model-session-study")]
 pub use session::*;
+
 pub use solver_check::{
     ExhaustiveNoInstance, SolverCheckReport, SolverEngine, SolverEvidence, SolverMode,
     SolverSelection, SolverSelectionReason, SolverVerdict, check_pinned_with_solver,
@@ -248,6 +253,32 @@ fn append_checks(
 ) -> Result<(String, Document), Diagnostic> {
     use std::fmt::Write as _;
 
+    let derived = append_model_declarations(source, baseline, |output, newline| {
+        for (scenario, property) in checks {
+            write!(output, "  check {property} in {scenario}{newline}")
+                .expect("infallible String write");
+        }
+    })?;
+    let document = prepare(&derived)?;
+    Ok((derived, document))
+}
+
+/// Lowercase hexadecimal for digest bytes; `sha2` 0.11 outputs no longer implement `LowerHex`.
+pub(crate) fn lower_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {
+            let _ = write!(text, "{byte:02x}");
+            text
+        })
+}
+
+fn append_model_declarations(
+    source: &str,
+    baseline: &Document,
+    append: impl FnOnce(&mut String, &str),
+) -> Result<String, Diagnostic> {
     let root = baseline.tree.root();
     // The parser omits punctuation children but includes their lexemes
     // in the model span. Trailing trivia is outside that span.
@@ -266,24 +297,9 @@ fn append_checks(
         "\n"
     };
     let mut derived = format!("{prefix}{newline}");
-    for (scenario, property) in checks {
-        write!(derived, "  check {property} in {scenario}{newline}")
-            .expect("infallible String write");
-    }
+    append(&mut derived, newline);
     derived.push_str(suffix);
-    let document = prepare(&derived)?;
-    Ok((derived, document))
-}
-
-/// Lowercase hexadecimal for digest bytes; `sha2` 0.11 outputs no longer implement `LowerHex`.
-pub(crate) fn lower_hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {
-            let _ = write!(text, "{byte:02x}");
-            text
-        })
+    Ok(derived)
 }
 
 fn syntax_error(error: syntax::Diagnostic) -> Diagnostic {

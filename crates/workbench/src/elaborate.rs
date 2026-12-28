@@ -4,6 +4,9 @@ mod branch_observation;
 pub(crate) use branch_observation::{BranchSite, elaborate_invariant_branches};
 
 mod declarations;
+mod rule_sensitivity;
+
+pub(crate) use rule_sensitivity::rule_query_names;
 mod enums;
 mod expressions;
 #[cfg(feature = "model-session-study")]
