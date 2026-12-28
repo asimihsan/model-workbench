@@ -40,6 +40,32 @@ Read the `evidence_basis` field to see what supports the verdict. The
 that ran. A work, storage, or evidence size limit can leave the check
 unresolved.
 
+## Ask Workbench to select an engine
+
+Use `--json-v2` to see which engine ran and what evidence it produced.
+
+```sh
+target/release/model-workbench check publishing.model \
+  --scenario S --property Valid --solver auto --json-v2
+```
+
+For this model, Workbench selects the owned solver. Read
+`result.solver.reason` for the selection and `result.verdict` for the
+outcome. A `checked_contradiction` for `target` means the independent
+checker verified the contradiction. The returned table in `result.instance`
+shows the rules still admit a legal arrangement. A `facts` contradiction
+means no arrangement satisfies the rules.
+
+`result.evidence.work` gives the work for each SAT phase. `cutoff` means
+the investigation remains unresolved. A `violation` carries the table
+that Workbench checked against the source model. Automatic selection
+chooses the engine before search and uses that engine through completion
+or cutoff.
+
+`--json-v2` currently covers single declared queries. Use the existing
+`--json` interface for batches, pinned checks, and saved evidence. A plain
+check and a v2 check without `--solver` both use exhaustive search.
+
 ## Check that both rules matter
 
 Remove `PublishRule` and run the same check. Expect `violation` and

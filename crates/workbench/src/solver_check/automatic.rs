@@ -9,6 +9,18 @@ use super::{SolverEngine, SolverEvidence, SolverSelectionReason as Reason};
 
 type SelectedCheck = (SolverEngine, Reason, SolverEvidence);
 
+pub(super) fn exhaustive_declared(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    options: &CheckOptions,
+    reason: Reason,
+) -> Result<SelectedCheck, Diagnostic> {
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, options.storage)?;
+    exhaustive(document, selected, scenario, property, options, reason)
+}
+
 fn exhaustive(
     document: &Document,
     selected: Selection,
@@ -40,9 +52,8 @@ pub(super) fn check(
     options: &CheckOptions,
     _work_limit: u64,
 ) -> Result<SelectedCheck, Diagnostic> {
-    exhaustive(
+    exhaustive_declared(
         document,
-        elaborate_with_storage(document.tree.root(), scenario, property, options.storage)?,
         scenario,
         property,
         options,
@@ -58,10 +69,7 @@ pub(super) fn check(
     options: &CheckOptions,
     work_limit: u64,
 ) -> Result<SelectedCheck, Diagnostic> {
-    use crate::{
-        elaborate::SelectedQuery,
-        satisfiability::{OwnedStructuralAnswer, check_verified_formula, compile_selected},
-    };
+    use crate::{elaborate::SelectedQuery, satisfiability::compile_selected};
 
     let selected =
         elaborate_with_storage(document.tree.root(), scenario, property, options.storage)?;
@@ -91,24 +99,12 @@ pub(super) fn check(
     };
     // Selection is final before the first solve. A solver or checker cutoff
     // returns its own evidence rather than starting exhaustive checking.
-    let evidence = check_verified_formula(document, formula, work_limit, false)?;
-    if evidence.answer == OwnedStructuralAnswer::Unsupported {
-        return Err(Diagnostic::new(
-            DiagnosticKind::Unsupported,
-            "the selected owned solver could not execute the compiled formula",
-        ));
-    }
     Ok((
         SolverEngine::Owned,
         Reason::SupportedStructuralQuery,
-        SolverEvidence::VerifiedOwned(Box::new(super::VerifiedOwnedReport {
-            selection: report::selection(&selected, scenario, property),
-            expectation: selected.expectation,
-            evidence,
-        })),
+        super::verified_owned_result(document, &selected, scenario, property, formula, work_limit)?,
     ))
 }
-
 #[cfg(feature = "owned-structural-solver")]
 fn small_search_space(model: &model_workbench_core::CheckedStaticTemplate) -> bool {
     // This deterministic screening threshold is provisional until measured

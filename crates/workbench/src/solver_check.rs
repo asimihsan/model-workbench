@@ -185,15 +185,43 @@ pub fn check_with_solver(
     options: &CheckOptions,
     requested: Option<SolverMode>,
 ) -> Result<SolverCheckReport, Diagnostic> {
+    check_solver(document, scenario, property, options, requested, false)
+}
+
+/// Check a declared query with checked contradictions for both explicit owned
+/// and automatic SAT selection. A completed exhaustive check with no
+/// admissible instance returns typed evidence.
+pub fn check_with_verified_solver(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    options: &CheckOptions,
+    requested: Option<SolverMode>,
+) -> Result<SolverCheckReport, Diagnostic> {
+    check_solver(document, scenario, property, options, requested, true)
+}
+
+fn check_solver(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    options: &CheckOptions,
+    requested: Option<SolverMode>,
+    require_verified: bool,
+) -> Result<SolverCheckReport, Diagnostic> {
     let work_limit = options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
+    let explicit = if requested.is_some() {
+        SolverSelectionReason::Explicit
+    } else {
+        SolverSelectionReason::Default
+    };
     let (selected, reason, evidence) = match requested {
+        None | Some(SolverMode::Exhaustive) if require_verified => {
+            automatic::exhaustive_declared(document, scenario, property, options, explicit)?
+        }
         None | Some(SolverMode::Exhaustive) => (
             SolverEngine::Exhaustive,
-            if requested.is_some() {
-                SolverSelectionReason::Explicit
-            } else {
-                SolverSelectionReason::Default
-            },
+            explicit,
             SolverEvidence::Exhaustive(Box::new(crate::check_with_options(
                 document, scenario, property, options,
             )?)),
@@ -201,7 +229,14 @@ pub fn check_with_solver(
         Some(SolverMode::Owned) => (
             SolverEngine::Owned,
             SolverSelectionReason::Explicit,
-            check_owned(document, scenario, property, options, work_limit)?,
+            check_owned(
+                document,
+                scenario,
+                property,
+                options,
+                work_limit,
+                require_verified,
+            )?,
         ),
         Some(SolverMode::Auto) => {
             automatic::check(document, scenario, property, options, work_limit)?
@@ -226,6 +261,7 @@ fn check_owned(
     property: &str,
     options: &CheckOptions,
     work_limit: u64,
+    require_verified: bool,
 ) -> Result<SolverEvidence, Diagnostic> {
     use crate::{DiagnosticKind, elaborate::elaborate_with_storage, report};
 
@@ -237,6 +273,11 @@ fn check_owned(
     }
     let selected =
         elaborate_with_storage(document.tree.root(), scenario, property, options.storage)?;
+    if require_verified {
+        let formula =
+            crate::satisfiability::compile_selected(document, scenario, property, &selected)?;
+        return verified_owned_result(document, &selected, scenario, property, formula, work_limit);
+    }
     let (answer, evidence) = crate::satisfiability::check_owned_selected(
         document, scenario, property, &selected, work_limit,
     )?;
@@ -255,6 +296,36 @@ fn check_owned(
 }
 
 #[cfg(feature = "owned-structural-solver")]
+fn verified_owned_result(
+    document: &Document,
+    selected: &crate::elaborate::Selection,
+    scenario: &str,
+    property: &str,
+    formula: crate::satisfiability::StructuralFormula,
+    work_limit: u64,
+) -> Result<SolverEvidence, Diagnostic> {
+    use crate::{
+        DiagnosticKind, report,
+        satisfiability::{OwnedStructuralAnswer, check_verified_formula},
+    };
+
+    let evidence = check_verified_formula(document, formula, work_limit, false)?;
+    if evidence.answer == OwnedStructuralAnswer::Unsupported {
+        return Err(Diagnostic::new(
+            DiagnosticKind::Unsupported,
+            "the selected owned solver could not execute the compiled formula",
+        ));
+    }
+    Ok(SolverEvidence::VerifiedOwned(Box::new(
+        VerifiedOwnedReport {
+            selection: report::selection(selected, scenario, property),
+            expectation: selected.expectation,
+            evidence,
+        },
+    )))
+}
+
+#[cfg(feature = "owned-structural-solver")]
 fn owned_options(options: &CheckOptions) -> bool {
     *options
         == (CheckOptions {
@@ -270,6 +341,7 @@ fn check_owned(
     _property: &str,
     _options: &CheckOptions,
     _work_limit: u64,
+    _require_verified: bool,
 ) -> Result<SolverEvidence, Diagnostic> {
     Err(Diagnostic::new(
         crate::DiagnosticKind::Unsupported,

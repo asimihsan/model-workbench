@@ -21,6 +21,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
        The --scenario and --setting comparisons accept --reuse-graph within one request.\n\
      A single check accepts --progress to describe an invariant or temporal cutoff\n\
+     A single declared check accepts --json-v2 with --solver auto|exhaustive|owned and no artifact options\n\
      model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
      Check also accepts --execution auto|enumerate\n\
@@ -41,6 +42,7 @@ pub(crate) enum Command {
         after: PathBuf,
     },
     Check(crate::check::Request),
+    CheckV2(crate::check::versioned::Request),
     /// Every declared query, in source order.
     CheckAll(crate::check::BatchRequest),
     OwnedCheck(crate::owned_check::Request),
@@ -133,6 +135,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut all = false;
     let mut progress = false;
     let mut json = false;
+    let mut json_v2 = false;
     let mut verdict_words = false;
     let mut ad_hoc = false;
     let mut derived_model = None;
@@ -151,7 +154,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 solver = Some(match text(&mut args, "--solver")?.as_str() {
                     "exhaustive" => SolverMode::Exhaustive,
                     "owned" => SolverMode::Owned,
-                    _ => return Err(input("--solver requires exhaustive or owned")),
+                    "auto" => SolverMode::Auto,
+                    _ => return Err(input("--solver requires exhaustive, owned or auto")),
                 });
             }
             Some("--proof-out") if command == "check" && proof_out.is_none() => {
@@ -219,6 +223,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 verdict_words = true;
             }
             Some("--json") if command == "check" && !json => json = true,
+            Some("--json-v2") if command == "check" && !json_v2 => json_v2 = true,
             Some("--all") if command == "check" && !all => all = true,
             Some("--trace-dir") if command == "check" && trace_dir.is_none() => {
                 trace_dir = Some(required(&mut args, "--trace-dir")?.into());
@@ -257,6 +262,51 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             }
             _ => return Err(input(format!("unexpected or repeated argument {:?}", flag))),
         }
+    }
+    if json_v2 {
+        let incompatible = [
+            (json, "--json"),
+            (all, "--all"),
+            (ad_hoc || derived_model.is_some(), "ad hoc queries"),
+            (progress, "--progress"),
+            (verdict_words, "--verdict-words"),
+            (instance.is_some(), "--instance"),
+            (
+                trace.is_some()
+                    || trace_dir.is_some()
+                    || instance_out.is_some()
+                    || proof_out.is_some()
+                    || proof_work_limit.is_some(),
+                "artifact options",
+            ),
+            (
+                mermaid.is_some()
+                    || style.is_some()
+                    || !lanes.is_empty()
+                    || caption.is_some()
+                    || detail.is_some(),
+                "diagram options",
+            ),
+        ];
+        if let Some((_, flag)) = incompatible.into_iter().find(|(present, _)| *present) {
+            return Err(input(format!("--json-v2 cannot be combined with {flag}")));
+        }
+        return Ok(Command::CheckV2(crate::check::versioned::Request {
+            model,
+            scenario: scenario.ok_or_else(|| input("missing --scenario"))?,
+            property: property.ok_or_else(|| input("missing --property"))?,
+            solver,
+            options: CheckOptions {
+                storage: Default::default(),
+                work_limit,
+                generation: generation.unwrap_or_default(),
+                symmetry,
+                execution: execution.unwrap_or_default(),
+            },
+        }));
+    }
+    if solver == Some(SolverMode::Auto) {
+        return Err(input("--solver auto requires --json-v2"));
     }
     if proof_out.is_some() && solver != Some(SolverMode::Owned) {
         return Err(input("--proof-out requires --solver owned"));

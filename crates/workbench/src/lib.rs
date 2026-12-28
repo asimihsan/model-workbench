@@ -107,6 +107,7 @@ pub use report::{
 pub use solver_check::{
     ExhaustiveNoInstance, SolverCheckReport, SolverEngine, SolverEvidence, SolverMode,
     SolverSelection, SolverSelectionReason, SolverVerdict, check_with_solver,
+    check_with_verified_solver,
 };
 #[cfg(feature = "owned-structural-solver")]
 pub use solver_check::{OwnedCheckReport, VerifiedOwnedReport};
@@ -122,7 +123,9 @@ pub use trace::{
 
 pub const DEFAULT_WORK_LIMIT: u64 = 5_000_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
 pub enum DiagnosticKind {
     Input,
     Unsupported,

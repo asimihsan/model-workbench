@@ -139,3 +139,151 @@ fn legacy_owned_text_and_json_share_the_verdict_and_evidence_spelling() {
         text.starts_with("holds (solver_unsat_and_typed_facts_witness)\nexpected holds (met)\n")
     );
 }
+
+fn run_v2(path: &std::path::Path, extra: &[&str], exit: i32) -> Value {
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("check")
+        .arg(path)
+        .args(["--scenario", "S", "--property", "Valid", "--json-v2"])
+        .args(extra)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(exit), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["schema"], "model-workbench/check/v2");
+    report
+}
+
+#[test]
+fn v2_reports_exhaustive_results_and_typed_errors_without_changing_v1() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("flags.model");
+    fs::write(&path, SOURCE).unwrap();
+    let checked = run_v2(&path, &["--work-limit", "9007199254740993"], 0);
+    assert_eq!(checked["status"], "checked");
+    assert_eq!(checked["request"]["work_limit"], "9007199254740993");
+    assert_eq!(checked["result"]["work_limit"], "9007199254740993");
+    assert_eq!(checked["result"]["solver"]["selected"], "exhaustive");
+    assert_eq!(checked["result"]["solver"]["reason"], "default");
+    assert_eq!(checked["result"]["verdict"], "holds");
+    assert_eq!(checked["result"]["judgement"], "met");
+    assert_eq!(checked["source_sha256"], checked["result"]["source_sha256"]);
+
+    let cutoff = run_v2(&path, &["--solver", "exhaustive", "--work-limit", "0"], 3);
+    assert_eq!(cutoff["status"], "checked");
+    assert_eq!(cutoff["result"]["verdict"], "cutoff");
+    assert_eq!(cutoff["result"]["judgement"], "unresolved");
+    assert_eq!(cutoff["result"]["solver"]["reason"], "explicit");
+
+    if !cfg!(feature = "owned-structural-solver") {
+        let explicit = run_v2(&path, &["--solver", "owned"], 2);
+        assert_eq!(explicit["status"], "error");
+        assert_eq!(explicit["diagnostic"]["kind"], "unsupported");
+        assert!(explicit.get("result").is_none());
+
+        let automatic = run_v2(&path, &["--solver", "auto"], 0);
+        assert_eq!(
+            automatic["result"]["solver"]["reason"],
+            "solver_unavailable"
+        );
+        assert_eq!(automatic["result"]["verdict"], "holds");
+    }
+
+    fs::write(
+        &path,
+        SOURCE.replace("fact Legal = flag", "fact Legal = false"),
+    )
+    .unwrap();
+    let inconsistent = run_v2(&path, &[], 2);
+    assert_eq!(inconsistent["status"], "checked");
+    assert_eq!(
+        inconsistent["result"]["verdict"],
+        "no_admissible_configuration"
+    );
+    assert!(inconsistent["result"]["evidence"].get("stats").is_none());
+
+    fs::write(&path, "new invalid model").unwrap();
+    let invalid = run_v2(&path, &[], 2);
+    assert_eq!(invalid["status"], "error");
+    assert_eq!(invalid["diagnostic"]["kind"], "input");
+    assert_eq!(invalid["source_sha256"].as_str().unwrap().len(), 64);
+    assert!(invalid.get("result").is_none());
+
+    for args in [
+        ["--json-v2", "--json"].as_slice(),
+        &["--json-v2", "--all"],
+        &["--json-v2", "--instance", "missing.json"],
+        &["--solver", "auto"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("check")
+            .arg(&path)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--json-v2"));
+    }
+}
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn v2_owned_modes_check_proofs_and_preserve_failed_and_incomplete_results() {
+    use std::path::PathBuf;
+
+    let examples =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/structural-proof");
+    let original = examples.join("publishing.model");
+    let safe = run_v2(&original, &["--solver", "auto"], 0);
+    let result = &safe["result"];
+    assert_eq!(result["verdict"], "holds");
+    assert_eq!(result["solver"]["selected"], "owned");
+    assert_eq!(result["evidence"]["basis"]["kind"], "checked_contradiction");
+    assert_eq!(result["evidence"]["basis"]["phase"], "target");
+    assert!(result["evidence"]["work"]["proof_verification"]["used"].is_string());
+    assert!(result["instance"]["bindings"].is_array());
+    assert!(result["evidence"].get("stats").is_none());
+
+    let inconsistent = run_v2(
+        &examples.join("inconsistent.model"),
+        &["--solver", "owned"],
+        2,
+    );
+    assert_eq!(inconsistent["status"], "checked");
+    assert_eq!(
+        inconsistent["result"]["verdict"],
+        "no_admissible_configuration"
+    );
+    assert_eq!(
+        inconsistent["result"]["evidence"]["basis"]["kind"],
+        "checked_contradiction"
+    );
+    assert_eq!(
+        inconsistent["result"]["evidence"]["basis"]["phase"],
+        "facts"
+    );
+    assert!(inconsistent["result"]["instance"].is_null());
+
+    let directory = tempfile::tempdir().unwrap();
+    let broken = directory.path().join("publishing.model");
+    let source = fs::read_to_string(&original).unwrap();
+    let weakened = source.replace(
+        "(Granted(t, Review) in grants) implies (Granted(t, Stage) in grants)",
+        "t == t",
+    );
+    assert_ne!(weakened, source);
+    fs::write(&broken, weakened).unwrap();
+    let violation = run_v2(&broken, &["--solver", "auto"], 1);
+    assert_eq!(violation["result"]["verdict"], "violation");
+    assert_eq!(
+        violation["result"]["evidence"]["basis"]["kind"],
+        "typed_target_witness"
+    );
+    assert!(violation["result"]["instance"]["bindings"].is_array());
+
+    let cutoff = run_v2(&original, &["--solver", "auto", "--work-limit", "0"], 3);
+    assert_eq!(cutoff["result"]["verdict"], "cutoff");
+    assert_eq!(cutoff["result"]["evidence"]["basis"]["kind"], "incomplete");
+    assert!(cutoff["result"]["evidence"]["work"]["proof_verification"].is_null());
+}
