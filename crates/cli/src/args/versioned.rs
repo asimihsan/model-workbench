@@ -68,17 +68,16 @@ pub(super) fn select(
             return Err(input("--instance-out requires a single check"));
         }
         if proof_out.is_some() {
-            return Err(input(
-                "--json-v2 with --all cannot be combined with --proof-out",
-            ));
+            return Err(input("--all cannot be combined with --proof-out"));
         }
         if scenario.is_some() || property.is_some() {
             return Err(input(
-                "--json-v2 with --all cannot be combined with --scenario or --property",
+                "--all cannot be combined with --scenario or --property",
             ));
         }
-        Ok(Command::CheckAllV2(versioned::batch::Request {
+        Ok(Command::VerifiedBatch(versioned::batch::Request {
             model,
+            json,
             solver,
             options,
             trace_dir,

@@ -134,22 +134,25 @@ pub(super) fn artifacts(out: &mut impl Write, report: &Report<'_>) -> io::Result
             proof::Publication::Unavailable => writeln!(out, "proof=unavailable")?,
         }
     }
-    for (name, publication) in [
-        ("trace", &report.trace),
-        ("instance", &report.configuration),
-    ] {
-        match publication {
-            Some(artifact::Publication::Saved { sha256 }) => {
-                writeln!(out, "{name}=saved sha256={sha256}")?;
-            }
-            Some(artifact::Publication::Failed { diagnostic }) => {
-                writeln!(out, "{name}=failed {}", diagnostic.message)?;
-            }
-            Some(artifact::Publication::Unavailable) => writeln!(out, "{name}=unavailable")?,
-            None => {}
+    artifact(out, "trace", report.trace.as_ref())?;
+    artifact(out, "instance", report.configuration.as_ref())
+}
+
+pub(super) fn artifact(
+    out: &mut impl Write,
+    name: &str,
+    publication: Option<&artifact::Publication<'_>>,
+) -> io::Result<()> {
+    match publication {
+        Some(artifact::Publication::Saved { sha256 }) => {
+            writeln!(out, "{name}=saved sha256={sha256}")
         }
+        Some(artifact::Publication::Failed { diagnostic }) => {
+            writeln!(out, "{name}=failed {}", diagnostic.message)
+        }
+        Some(artifact::Publication::Unavailable) => writeln!(out, "{name}=unavailable"),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 #[cfg(all(test, feature = "owned-structural-solver"))]

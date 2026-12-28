@@ -28,7 +28,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        The --scenario and --setting comparisons accept --reuse-graph within one request.\n\
      A single exhaustive check with text or v1 output accepts --progress, --ad-hoc and diagram options\n\
      Check --json uses the latest report schema. Use --json-v1 or --json-v2 to pin a version\n\
-     Use --json or --json-v2 for an automatic or owned batch. Exhaustive is the default solver.\n\
+     Use --json or --json-v2 for an owned batch. Exhaustive is the default solver.\n\
      Single v2 checks with --solver auto or owned accept --proof-out PATH within --work-limit.\n\
      model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
@@ -55,7 +55,7 @@ pub(crate) enum Command {
     VerifiedCheck(crate::check::versioned::Request),
     /// Every declared query, in source order.
     CheckAll(crate::check::BatchRequest),
-    CheckAllV2(crate::check::versioned::batch::Request),
+    VerifiedBatch(crate::check::versioned::batch::Request),
     OwnedCheck(crate::owned_check::Request),
     ReplayProof(crate::proof_replay::Request),
     Fairness(crate::fairness::Request),
@@ -279,12 +279,18 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             _ => return Err(input(format!("unexpected or repeated argument {:?}", flag))),
         }
     }
-    if quality && (!all || json || json_v2 || verdict_words || solver == Some(SolverMode::Owned)) {
+    if quality
+        && (!all
+            || json
+            || json_v2
+            || verdict_words
+            || matches!(solver, Some(SolverMode::Auto | SolverMode::Owned)))
+    {
         return Err(input(
             "--quality requires an exhaustive text batch with --all",
         ));
     }
-    let automatic_text = command == "check" && solver == Some(SolverMode::Auto) && !all && !json;
+    let automatic_text = command == "check" && solver == Some(SolverMode::Auto) && !json;
     if json_v2 || automatic_text {
         let incompatible = [
             (json, "--json-v1"),
@@ -329,9 +335,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         );
     }
     if solver == Some(SolverMode::Auto) {
-        return Err(input(
-            "--solver auto cannot use --json-v1 and requires --json or --json-v2 with --all",
-        ));
+        return Err(input("--solver auto cannot use --json-v1"));
     }
     if proof_out.is_some() && solver != Some(SolverMode::Owned) {
         return Err(input("--proof-out requires --solver owned"));

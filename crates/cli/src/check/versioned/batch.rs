@@ -1,6 +1,9 @@
 //! Stream a typed v2 result for each declared query.
 
-use std::{io::Write, path::PathBuf};
+use std::{
+    io::{self, Write},
+    path::PathBuf,
+};
 
 use model_workbench::{
     CheckOptions, Diagnostic, DiagnosticKind, QueryDescription, SolverMode, SolverVerdict,
@@ -8,15 +11,16 @@ use model_workbench::{
 };
 use serde::Serialize;
 
-use super::{Check, DiagnosticReport, Engine, RequestedOptions, artifact, check_status};
+use super::{Check, DiagnosticReport, Engine, RequestedOptions, artifact, check_status, text};
 use crate::{
     args,
     exit::{Status, Tally},
-    output_error, result_json,
+    output_error, render, result_json,
 };
 
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
+    pub(crate) json: bool,
     pub(crate) solver: Option<SolverMode>,
     pub(crate) options: CheckOptions,
     pub(crate) trace_dir: Option<PathBuf>,
@@ -107,7 +111,11 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         },
         diagnostic: prepared.as_ref().err().map(DiagnosticReport::from),
     };
-    begin(&mut out, &header)?;
+    if request.json {
+        begin(&mut out, &header)?;
+    } else if let Err(error) = prepared.as_ref() {
+        return Err(error.clone());
+    }
 
     let mut tally = Tally::default();
     let mut no_admissible = 0;
@@ -126,6 +134,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             );
             match &result {
                 Ok(report) => {
+                    tally.expected += usize::from(report.expectation().is_some());
                     if let Some(status) = check_status(report) {
                         if status != Status::Cutoff {
                             tally.completed += 1;
@@ -153,18 +162,28 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             if matches!(trace, Some(Err(_))) {
                 tally.errors += 1;
             }
-            if index != 0 {
-                out.write_all(b",").map_err(output_error)?;
-            }
-            serde_json::to_writer(
-                &mut out,
-                &Row {
+            if request.json {
+                if index != 0 {
+                    out.write_all(b",").map_err(output_error)?;
+                }
+                serde_json::to_writer(
+                    &mut out,
+                    &Row {
+                        query,
+                        check: (&result).into(),
+                        trace: trace.as_ref().map(artifact::Publication::from),
+                    },
+                )
+                .map_err(|error| output_error(error.into()))?;
+            } else {
+                render_text_row(
+                    &mut out,
                     query,
-                    check: (&result).into(),
-                    trace: trace.as_ref().map(artifact::Publication::from),
-                },
-            )
-            .map_err(|error| output_error(error.into()))?;
+                    &result,
+                    trace.as_ref().map(artifact::Publication::from),
+                )
+                .map_err(output_error)?;
+            }
         }
     }
     let totals = Totals {
@@ -176,10 +195,42 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         diagnostics: WorkUnits(tally.check_diagnostics as u64),
         no_admissible_configuration: WorkUnits(no_admissible as u64),
     };
-    out.write_all(b"],\"totals\":").map_err(output_error)?;
-    serde_json::to_writer(&mut out, &totals).map_err(|error| output_error(error.into()))?;
-    writeln!(out, "}}").map_err(output_error)?;
+    if request.json {
+        out.write_all(b"],\"totals\":").map_err(output_error)?;
+        serde_json::to_writer(&mut out, &totals).map_err(|error| output_error(error.into()))?;
+        writeln!(out, "}}").map_err(output_error)?;
+    } else {
+        writeln!(
+            out,
+            "queries={} ok={} failed={} cutoff={} errors={} with_expect={}",
+            query_count.map_or(0, |count| count.0),
+            tally.passed,
+            tally.failed,
+            tally.cutoff,
+            tally.errors,
+            tally.expected,
+        )
+        .map_err(output_error)?;
+    }
     prepared.map(|_| tally.code())
+}
+
+fn render_text_row(
+    out: &mut impl Write,
+    query: &QueryDescription,
+    result: &Result<model_workbench::SolverCheckReport, Diagnostic>,
+    trace: Option<artifact::Publication<'_>>,
+) -> io::Result<()> {
+    let label = render::query(query);
+    writeln!(out, "{label}")?;
+    match result {
+        Ok(report) => text::check(out, report)?,
+        Err(error) if error.kind == DiagnosticKind::Cutoff => {
+            writeln!(out, "verdict=cutoff {error}")?;
+        }
+        Err(error) => writeln!(out, "diagnostic: {error}")?,
+    }
+    text::artifact(out, "trace", trace.as_ref())
 }
 
 fn begin(out: &mut impl Write, header: &Header<'_>) -> Result<(), Diagnostic> {

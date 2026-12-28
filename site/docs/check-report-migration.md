@@ -14,9 +14,9 @@ field instead of `result.verdict`.
 
 For check commands, `--json` requests the latest report schema,
 currently v2. Use `--json-v2` to pin v2 and `--json-v1` to pin the legacy
-format. Exhaustive remains the default solver. A single declared check
-with `--solver auto` can print its evidence as text. Automatic and owned
-batch checks require a v2 report.
+format. Exhaustive remains the default solver. Declared checks and
+batches with `--solver auto` can print their evidence as text. An explicitly
+owned batch requires a v2 report.
 
 | Option | Supported output |
 | --- | --- |

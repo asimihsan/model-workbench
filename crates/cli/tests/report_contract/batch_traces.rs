@@ -195,6 +195,32 @@ model MixedStructural {
     let path = directory.path().join("mixed-structural.model");
     fs::write(&path, source).unwrap();
     let options = ["--solver", "auto", "--work-limit", "10000000"];
+    let terminal = cli()
+        .arg("check")
+        .arg(&path)
+        .arg("--all")
+        .args(options)
+        .output()
+        .unwrap();
+    assert_eq!(terminal.status.code(), Some(2), "{terminal:?}");
+    let text = String::from_utf8(terminal.stdout).unwrap();
+    let mut lines = text.lines();
+    for label in [
+        "find instance Explodes in Free",
+        "check NeverFlag in Free",
+        "find instance Present in Contradictory",
+        "find instance ShortCircuit in Free",
+        "find instance Present in Free",
+    ] {
+        assert!(
+            lines.any(|line| line == label),
+            "{label} missing in order: {text}"
+        );
+    }
+    assert!(text.contains("diagnostic: "));
+    assert!(text.contains("verdict=no-admissible-configuration"));
+    assert!(text.contains("queries=5 ok=2 failed=1 cutoff=0 errors=2 with_expect=2"));
+
     let checked = run_batch_v2(&path, &options, 2);
     let rows = checked["rows"].as_array().unwrap();
     assert_eq!(checked["request"]["work_limit_scope"], "per_query");

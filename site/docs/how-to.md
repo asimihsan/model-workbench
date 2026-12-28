@@ -26,7 +26,7 @@ model-workbench check examples/structural-proof/publishing.model \
 ```
 
 Add `--json` for the current machine-readable report. An automatic
-batch uses `check --all --solver auto --json`.
+batch uses `check --all --solver auto`. Add `--json` for a machine-readable report.
 
 ## Compare execution strategies
 
