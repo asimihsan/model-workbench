@@ -89,6 +89,12 @@ and repeats the disagreement at command 2, returning exit code 1.
 Open the selected prefix and its new report together in the browser.
 Keep the original capture and report for the full investigation.
 
+To ask what the design permits with the recorded assignment, select
+**Use recorded configuration**, then **Run check**. Workbench loads the
+recording's scenario and property and runs a pinned exhaustive check.
+For the atomic inbox model, the check holds for `Safe` even though the
+imported split-write recording disagrees with that design at command 2.
+
 The CLI and browser use the same recording format. The browser checks that
 the report belongs to the recording and model source you opened. It displays
 the saved result. For a match, step through one compatible model path

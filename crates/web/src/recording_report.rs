@@ -1,5 +1,7 @@
 //! Bind native conformance evidence to the exact source and recorded commands.
 
+mod configuration;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) use model_workbench_protocol::Binding as Field;
@@ -300,6 +302,57 @@ mod tests {
         }
         assert_eq!(view.recording.steps.len(), 2);
         assert_eq!(view.recording.completion, RecordingCompletion::Interrupted);
+    }
+
+    #[test]
+    fn recording_pin_requires_a_current_source_and_declared_check() {
+        use crate::state::{AppState, Description, Inputs, Query};
+        use model_workbench_protocol::configuration::ConfigurationArtifact;
+
+        let source = "model X {}";
+        let (recording, report) = pair(
+            source,
+            "complete",
+            json!({"status":"mismatch","step":1,
+                "observed":{"command":"deliver","arguments":[],"reply":"applied","fields":[]},
+                "expected_examples":[]}),
+        );
+        let view = RecordingInvestigation::read(source, &recording, &report.to_string()).unwrap();
+        let mut state = AppState {
+            inputs: Inputs {
+                source: source.into(),
+                ..Inputs::default()
+            },
+            ..AppState::default()
+        };
+        assert!(view.configuration_for(&state).is_err());
+        state.description = Some(Description {
+            model: "X".into(),
+            queries: vec![Query {
+                scenario: "S".into(),
+                property: "Safe".into(),
+                kind: "invariant".into(),
+            }],
+        });
+        let artifact = view.configuration_for(&state).unwrap();
+        let config: ConfigurationArtifact = serde_json::from_str(&artifact.text).unwrap();
+        assert_eq!(config.version, 1);
+        assert_eq!(config.payload.model, "X");
+        assert_eq!(config.payload.source_sha256, sha256(source.as_bytes()));
+        assert_eq!(config.payload.origin_scenario, "S");
+        assert_eq!(config.payload.instance, view.recording.instance);
+        assert_eq!(
+            config.sha256,
+            sha256(&serde_json::to_vec(&config.payload).unwrap())
+        );
+        state.description.as_mut().unwrap().queries[0].kind = "reachable".into();
+        assert!(view.configuration_for(&state).is_err());
+        state.description.as_mut().unwrap().queries[0].kind = "invariant".into();
+        state.busy = true;
+        assert!(view.configuration_for(&state).is_err());
+        state.busy = false;
+        state.inputs.source.push('\n');
+        assert!(view.configuration_for(&state).is_err());
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use leptos::prelude::*;
+use model_workbench_protocol::check::v2::SolverMode;
 use model_workbench_protocol::recording::{
     RECORDING_BYTE_LIMIT as RECORDING_LIMIT, RECORDING_CHECK_BYTE_LIMIT as REPORT_LIMIT,
 };
@@ -11,13 +12,32 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 use crate::{
     bridge,
     recording_report::{Field, Outcome, RecordingInvestigation, Stop},
-    state::AppState,
+    runtime,
+    state::{AppState, Inputs},
 };
 
 #[derive(Clone, Default)]
 struct FileSlot {
     ticket: u64,
     content: Option<Result<Arc<str>, String>>,
+}
+
+#[derive(Clone, Copy)]
+struct LoadedPair {
+    recording: RwSignal<FileSlot>,
+    report: RwSignal<FileSlot>,
+    recording_ticket: u64,
+    report_ticket: u64,
+}
+
+impl LoadedPair {
+    fn is_current(self) -> bool {
+        self.recording
+            .with_untracked(|slot| slot.ticket == self.recording_ticket)
+            && self
+                .report
+                .with_untracked(|slot| slot.ticket == self.report_ticket)
+    }
 }
 
 fn load(file: web_sys::File, limit: usize, slot: RwSignal<FileSlot>) {
@@ -63,26 +83,28 @@ pub(crate) fn RecordingPanel(state: RwSignal<AppState>) -> impl IntoView {
     let recording = RwSignal::new(FileSlot::default());
     let report = RwSignal::new(FileSlot::default());
     let position = RwSignal::new(0usize);
-    let download_error = RwSignal::new(None::<String>);
+    let action_error = RwSignal::new(None::<String>);
     let source = Memo::new(move |_| state.with(|s| s.inputs.source.clone()));
-    let investigation = RwSignal::new(None::<Result<Arc<RecordingInvestigation>, String>>);
+    let investigation =
+        RwSignal::new(None::<Result<(Arc<RecordingInvestigation>, u64, u64), String>>);
     Effect::new(move |_| {
-        let recording = recording.with(|slot| slot.content.clone());
-        let report = report.with(|slot| slot.content.clone());
+        let recording = recording.get();
+        let report = report.get();
         let source = source.get();
-        let result = match (recording, report) {
-            (Some(Ok(recording)), Some(Ok(report))) => {
-                Some(RecordingInvestigation::read(&source, &recording, &report).map(Arc::new))
-            }
+        let result = match (recording.content, report.content) {
+            (Some(Ok(recording_text)), Some(Ok(report_text))) => Some(
+                RecordingInvestigation::read(&source, &recording_text, &report_text)
+                    .map(|result| (Arc::new(result), recording.ticket, report.ticket)),
+            ),
             (Some(Err(error)), _) | (_, Some(Err(error))) => Some(Err(error)),
             _ => None,
         };
         let start = result
             .as_ref()
             .and_then(|result| result.as_ref().ok())
-            .map_or(0, |result| outcome_step(&result.outcome));
+            .map_or(0, |(result, _, _)| outcome_step(&result.outcome));
         position.set(start);
-        download_error.set(None);
+        action_error.set(None);
         investigation.set(result);
     });
     view! {
@@ -116,11 +138,17 @@ pub(crate) fn RecordingPanel(state: RwSignal<AppState>) -> impl IntoView {
                 </label>
             </div>
             {move || match investigation.get() {
-                Some(Ok(investigation)) if investigation.matches_source(&source.get()) =>
-                    show_recording(investigation, position, download_error).into_any(),
-                Some(Ok(_)) => view! { <p role="status">"The editor source has changed."</p> }.into_any(),
+                Some(Ok((investigation, recording_ticket, report_ticket)))
+                    if investigation.matches_source(&source.get())
+                        && recording.with(|slot| slot.ticket == recording_ticket)
+                        && report.with(|slot| slot.ticket == report_ticket) =>
+                    show_recording(investigation, state, position, action_error, LoadedPair {
+                        recording, report, recording_ticket, report_ticket,
+                    }).into_any(),
+                Some(Ok((investigation, _, _))) if !investigation.matches_source(&source.get()) =>
+                    view! { <p role="status">"The editor source has changed."</p> }.into_any(),
                 Some(Err(message)) => view! { <p role="status">{message}</p> }.into_any(),
-                None => ().into_any(),
+                Some(Ok(_)) | None => ().into_any(),
             }}
         </section>
     }
@@ -147,8 +175,10 @@ fn display_fields(fields: &[Field]) -> impl IntoView + use<> {
 
 fn show_recording(
     investigation: Arc<RecordingInvestigation>,
+    state: RwSignal<AppState>,
     selection: RwSignal<usize>,
-    download_error: RwSignal<Option<String>>,
+    action_error: RwSignal<Option<String>>,
+    pair: LoadedPair,
 ) -> impl IntoView + use<> {
     let recording = &investigation.recording;
     let property = format!("{} in {}", recording.property, recording.scenario);
@@ -237,18 +267,27 @@ fn show_recording(
         view! {
             <p>"Recheck a saved prefix with the same model and observation mapping. The original report applies to the full recording."</p>
             <div class="button-row">
-                <button disabled=*step == 0 on:click=move |_| save_prefix(&before, true, download_error)>
+                <button disabled=*step == 0 on:click=move |_| {
+                    if pair.is_current() && state.with_untracked(|current| before.matches_source(&current.inputs.source)) {
+                        save_prefix(&before, true, action_error);
+                    }
+                }>
                     "Save observations before mismatch"
                 </button>
-                <button on:click=move |_| save_prefix(&through, false, download_error)>
+                <button on:click=move |_| {
+                    if pair.is_current() && state.with_untracked(|current| through.matches_source(&current.inputs.source)) {
+                        save_prefix(&through, false, action_error);
+                    }
+                }>
                     "Save observations through mismatch"
                 </button>
             </div>
-            {move || download_error.get().map(|error| view! { <p role="status">{error}</p> })}
         }.into_any()
     } else {
         ().into_any()
     };
+    let available = Arc::clone(&investigation);
+    let selected = Arc::clone(&investigation);
     view! {
         <h3>{property}</h3>
         <p>{label}</p>
@@ -262,6 +301,39 @@ fn show_recording(
         {modeled}
         {expected}
         {exports}
+        <div class="button-row">
+            <button id="recording-use-configuration"
+                disabled=move || !state.with(|current| available.can_pin(current))
+                on:click=move |_| {
+                    if !pair.is_current() {
+                        return;
+                    }
+                    let result = state.with_untracked(|current| selected.configuration_for(current));
+                    match result {
+                        Ok(pin) => {
+                            let scenario = selected.recording.scenario.clone();
+                            let property = selected.recording.property.clone();
+                            runtime::change_input(move |state| {
+                                state.inputs = Inputs {
+                                    source: state.inputs.source.clone(),
+                                    scenario,
+                                    property,
+                                    work_limit: state.inputs.work_limit.clone(),
+                                    pin: Some(pin),
+                                    solver: Some(SolverMode::Exhaustive),
+                                    ..Inputs::default()
+                                };
+                            }, false);
+                            action_error.set(None);
+                        }
+                        Err(error) => action_error.set(Some(error)),
+                    }
+                }>
+                "Use recorded configuration"
+            </button>
+        </div>
+        <p>"Run check explores the model with this configuration. Use the recording check to assess the observed commands."</p>
+        {move || action_error.get().map(|error| view! { <p role="status">{error}</p> })}
     }
 }
 

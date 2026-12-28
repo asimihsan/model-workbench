@@ -307,8 +307,25 @@ test("inspect the independently recorded Durable Inbox delivery", async ({ page 
   await expect(panel).toContainText("Command 1 · submit");
   await expect(panel).not.toContainText("Expected reply · applied");
 
+  await page.locator("#scenario").selectOption("Forgotten");
+  await page.locator(".advanced summary").click();
+  await page.locator("#work-limit").fill("0");
+  const useRecorded = panel.getByRole("button", { name: "Use recorded configuration" });
+  await useRecorded.click();
+  await expect(page.locator("#scenario")).toHaveValue("Safe");
+  await expect(page.locator("#property")).toHaveValue("AtMostOnce");
+  await expect(page.locator("#pin-status")).toContainText("The next check uses this exact assignment");
+  await page.locator("#run").click();
+  await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "cutoff");
+  await page.locator("#work-limit").fill("5000000");
+  await page.locator("#run").click();
+  await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "holds");
+  await expect(page.locator("#selected-solver")).toContainText("Pinned configuration");
+  await expect(panel).toContainText("Saved check found a mismatch at command 2");
+
   await loadRecording("atomic");
   await expect(panel).toContainText("does not match the selected recording");
+  await expect(useRecorded).toHaveCount(0);
   await loadReport("atomic");
   await expect(panel).toContainText("Saved check matched 7 commands");
   await expect(panel).toContainText("Initial observation");
@@ -331,4 +348,5 @@ test("inspect the independently recorded Durable Inbox delivery", async ({ page 
   });
   await expect(panel).toContainText("different model source");
   await expect(next).toHaveCount(0);
+  await expect(useRecorded).toHaveCount(0);
 });
