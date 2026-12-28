@@ -1,5 +1,8 @@
 #![cfg(feature = "model-session-study")]
 
+#[path = "model_sessions/history.rs"]
+mod history;
+
 use model_workbench::{
     Binding, DiagnosticKind, SessionCall, SessionError, SessionModel, SessionPrefix, Value, check,
     encode_trace, prepare, replay, state_field,
