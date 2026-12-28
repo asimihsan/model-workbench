@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from generate import LEVELS, Scope, axes
+from generate import Scope, named_scopes
 from measure_process import run_process
 from repaired_counts import repaired_counts
 
@@ -85,6 +85,7 @@ def constant_bindings(scope: Scope, query: Query) -> dict[str, int | str | bool]
     return {
         "UserCount": scope.users,
         "WorkspaceCount": scope.workspaces,
+        "HomeWorkspaceCount": scope.home_workspace_count,
         "ChannelCount": scope.channels,
         "RoleCount": scope.roles,
         "AccessPolicy": policy.access,
@@ -208,7 +209,7 @@ def run(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    scopes = LEVELS | axes()
+    scopes = named_scopes()
     parser.add_argument("--scope", choices=scopes, default="tiny")
     parser.add_argument("--java", type=Path, required=True)
     parser.add_argument("--jar", type=Path, required=True)
@@ -227,7 +228,7 @@ def main() -> None:
             parser.error("TLC jar checksum does not match")
     args.output.mkdir()
     receipt = {
-        "scope": asdict(scope),
+        "scope": scope.record(),
         "jar_sha256": TLC_SHA256,
         "source_sha256": hashlib.sha256(MODEL.read_bytes()).hexdigest(),
         "wall_limit_seconds": args.seconds,

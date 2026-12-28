@@ -7,7 +7,7 @@ from typing import Any
 
 from check_apalache import CROSS, JOINT, Case, bounded_result
 from check_tlc import Query, constant_bindings
-from generate import LEVELS
+from generate import LEVELS, Scope, near_small
 from verify_apalache_trace import verify_witness
 
 
@@ -15,10 +15,10 @@ def ordinal(value: int) -> dict[str, str]:
     return {"#bigint": str(value)}
 
 
-def trace_for(query: Query) -> dict[str, Any]:
+def trace_for(query: Query, scope: Scope = LEVELS["small"]) -> dict[str, Any]:
     constants = {
         name: ordinal(value) if type(value) is int else value
-        for name, value in constant_bindings(LEVELS["small"], query).items()
+        for name, value in constant_bindings(scope, query).items()
     }
     empty: dict[str, Any] = {"invitations": [], "grants": [], "delegated": [], "reviewed": []}
     issue = empty | {"invitations": [{"#tup": [ordinal(1), ordinal(0), "pending"]}]}
@@ -73,6 +73,20 @@ class BoundedAuthorizationTests(unittest.TestCase):
         trace["states"][1]["OrdinaryGrant"] = 1
         with self.assertRaisesRegex(ValueError, "scope or policy"):
             verify_witness(trace, LEVELS["small"], CROSS)
+
+    def test_cross_workspace_is_checked_against_the_configured_channel_homes(self) -> None:
+        cases = near_small()
+        fixed = cases["small-plus-workspaces-fixed-homes"]
+        spread = cases["small-plus-workspaces-spread-homes"]
+        trace = trace_for(CROSS, spread)
+        trace["states"][-1]["grants"][0][1] = ordinal(2)
+        self.assertEqual(verify_witness(trace, spread, CROSS), ("issue", "accept", "grantOrdinary"))
+        with self.assertRaisesRegex(ValueError, "scope or policy"):
+            verify_witness(trace, fixed, CROSS)
+        for step in trace["states"]:
+            step["HomeWorkspaceCount"] = ordinal(2)
+        with self.assertRaisesRegex(ValueError, "outside the invitation workspace"):
+            verify_witness(trace, fixed, CROSS)
 
     def test_joint_witness_cannot_reuse_approval_for_another_channel(self) -> None:
         trace = trace_for(JOINT)

@@ -19,7 +19,7 @@ def repaired_counts(scope: Scope) -> tuple[int, int]:
     # Each non-owner has one ticket key per workspace. Repeated capacities
     # still represent distinct keys, even if those workspaces have no channels.
     channels = tuple(
-        sum(channel % scope.workspaces == workspace for channel in range(scope.channels))
+        sum(scope.home(channel) == workspace for channel in range(scope.channels))
         for workspace in range(scope.workspaces)
     )
     capacity_by_key = channels * (scope.users - 1)

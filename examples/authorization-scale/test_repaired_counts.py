@@ -3,23 +3,50 @@
 
 from unittest import TestCase
 
+from check_tlc import QUERIES, configuration
 from compare_performance import graph
-from generate import LEVELS, axes
+from generate import LEVELS, Scope, named_scopes, near_small, source_for
 from repaired_counts import repaired_counts
 
 
 class RepairedCountsTest(TestCase):
     def test_matches_completed_workbench_and_tlc_graphs(self) -> None:
-        scopes = LEVELS | axes()
+        scopes = named_scopes()
         for name, expected in (
             ("tiny", (93, 144)),
             ("users-3", (4113, 9696)),
             ("workspaces-2", (515, 1100)),
             ("small", (40325, 96426)),
             ("medium", (379771, 909696)),
+            ("small-plus-users", (102307, 245223)),
+            ("small-plus-channels", (89169, 214704)),
+            ("small-plus-roles", (88835, 213156)),
         ):
             with self.subTest(scope=name):
                 self.assertEqual(repaired_counts(scopes[name]), expected)
+
+    def test_workspace_growth_can_preserve_the_channel_assignments(self) -> None:
+        cases = near_small()
+        fixed = cases["small-plus-workspaces-fixed-homes"]
+        spread = cases["small-plus-workspaces-spread-homes"]
+        small = LEVELS["small"]
+        self.assertEqual(
+            source_for(fixed),
+            source_for(small).replace(
+                "enum Workspace { space0, space1 }", "enum Workspace { space0, space1, space2 }"
+            ),
+        )
+        self.assertEqual(
+            source_for(spread), source_for(fixed).replace("channel2: space0", "channel2: space2")
+        )
+        self.assertIn("HomeWorkspaceCount = 2\n", configuration(fixed, QUERIES[0]))
+        self.assertIn("HomeWorkspaceCount = 3\n", configuration(spread, QUERIES[0]))
+        self.assertEqual(fixed.record(), spread.record() | {"home_workspaces": 2})
+        self.assertEqual(repaired_counts(fixed), (51565, 124274))
+        self.assertEqual(repaired_counts(spread), (22453, 50814))
+        for invalid in (0, 4):
+            with self.assertRaises(ValueError):
+                Scope(3, 3, 3, 3, home_workspaces=invalid)
 
     def test_matching_counts_do_not_turn_a_cutoff_into_exhaustion(self) -> None:
         states, transitions = repaired_counts(LEVELS["medium"])

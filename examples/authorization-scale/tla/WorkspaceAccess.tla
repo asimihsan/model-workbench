@@ -7,6 +7,8 @@ CONSTANTS
     \* @type: Int;
     WorkspaceCount,
     \* @type: Int;
+    HomeWorkspaceCount,
+    \* @type: Int;
     ChannelCount,
     \* @type: Int;
     RoleCount,
@@ -41,7 +43,7 @@ Channels == 0..(ChannelCount - 1)
 Roles == 0..(RoleCount - 1)
 Viewer == 0
 Administrator == 1
-Home(channel) == channel % WorkspaceCount
+Home(channel) == channel % HomeWorkspaceCount
 
 Init ==
     /\ invitations = <<>>

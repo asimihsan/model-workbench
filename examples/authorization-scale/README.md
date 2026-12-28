@@ -15,15 +15,26 @@ node examples/authorization-scale/screen.cjs "$BUNDLE_DIR/engine.js" /tmp/author
 Each scenario fixes its configuration. The two-entry invitation and
 grant stores retain insertion order. Use a case such as `users-3` to grow
 one dimension from Tiny. The independent workspace sweep keeps two
-channels, so extra workspaces can issue invitations and have no home
-channel. A cutoff leaves the expected verdict unverified.
+channels. In scopes with more than two workspaces, a workspace can host
+invitations without having a home channel. A cutoff leaves the expected
+verdict unverified.
+
+To grow from Small, choose `small-plus-users`, `small-plus-channels`,
+or `small-plus-roles`. For another workspace, run both
+`small-plus-workspaces-fixed-homes` and `small-plus-workspaces-spread-homes`.
+The first preserves Small's channel assignments and leaves the new
+workspace without a home channel. The second spreads the same channels
+across all three workspaces. Both configurations retain the two-entry
+stores.
 
 ## Compare with TLC and Apalache
 
 Run the independent TLA+ model with the same TLC jar pinned by the
 Two-Phase Commit example. The Linux harness compares all Tiny verdicts,
 checks shortest witness lengths, and records one-process CPU and peak
-RSS alongside wall time.
+RSS alongside wall time. Use the same named scope in both tools.
+Regenerate old TLC configurations to supply the channel placement
+constant before running the updated TLA+ model.
 
 ```sh
 python3 examples/authorization-scale/check_tlc.py \

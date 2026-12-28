@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from check_tlc import MODEL, Query, configuration
-from generate import LEVELS, Scope
+from generate import LEVELS, Scope, near_small
 from measure_process import Measurement, run_process
 from verify_apalache_trace import verify_witness
 
@@ -54,7 +54,7 @@ class CaseReceipt:
 
     def record(self, scope_name: str) -> dict[str, object]:
         record: dict[str, object] = {
-            "scope": asdict(self.scope),
+            "scope": self.scope.record(),
             "scope_name": scope_name,
             "policy": self.query.policy,
             "invariant": self.query.invariant,
@@ -200,7 +200,8 @@ def main() -> None:
     parser.add_argument("--java", type=Path, required=True)
     parser.add_argument("--jar", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--scope", choices=LEVELS, action="append")
+    supported_scopes = LEVELS | near_small()
+    parser.add_argument("--scope", choices=supported_scopes, action="append")
     parser.add_argument("--seconds", type=int, default=10)
     parser.add_argument("--heap-mib", type=int, default=512)
     parser.add_argument("--rss-mib", type=int, default=768)
@@ -264,7 +265,9 @@ def main() -> None:
                 if name == "tiny" and case.query == CROSS:
                     continue
                 directory = output / f"{name}-{case.query.policy}-{case.length}"
-                receipt = run(args, LEVELS[name], case, directory, manifest["source_sha256"])
+                receipt = run(
+                    args, supported_scopes[name], case, directory, manifest["source_sha256"]
+                )
                 print(json.dumps(receipt.record(name)), file=results, flush=True)
                 if is_complete(receipt.outcome):
                     completed_count += 1

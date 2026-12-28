@@ -15,7 +15,7 @@ from typing import Any
 
 from check_tlc import MODEL, QUERIES, TLC_SHA256
 from check_tlc import run as run_tlc
-from generate import LEVELS, axes, source_for
+from generate import LEVELS, named_scopes, source_for
 from measure_process import run_process
 from repaired_counts import repaired_counts
 
@@ -109,7 +109,7 @@ def graph(arm: str, measurement: dict[str, Any]) -> tuple[int, int] | None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    scopes = LEVELS | axes()
+    scopes = named_scopes()
     parser.add_argument("--scope", action="append", choices=scopes)
     parser.add_argument("--java", type=Path, required=True)
     parser.add_argument("--jar", type=Path, required=True)
@@ -214,7 +214,7 @@ def main() -> None:
                             {
                                 "arm": arm,
                                 "case": name,
-                                "scope": asdict(scope),
+                                "scope": scope.record(),
                                 "trial": index,
                                 "workbench_source_sha256": sha256(source),
                                 **result,

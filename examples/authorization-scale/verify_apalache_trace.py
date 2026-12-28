@@ -102,7 +102,7 @@ def verify_witness(trace: dict[str, Any], scope: Scope, query: Query) -> tuple[s
     if query.policy == "CrossWorkspace":
         if (
             role == 1
-            or workspace == channel % scope.workspaces
+            or workspace == scope.home(channel)
             or graph[3] != replace(accepted, grants=(grant,))
         ):
             raise ValueError("Expected an ordinary grant outside the invitation workspace")
@@ -110,7 +110,7 @@ def verify_witness(trace: dict[str, Any], scope: Scope, query: Query) -> tuple[s
     approved = replace(accepted, delegated=(user, channel), reviewed=(user, channel))
     if (
         role != 1
-        or workspace != channel % scope.workspaces
+        or workspace != scope.home(channel)
         or graph[4:] != [approved, replace(approved, grants=(grant,))]
     ):
         raise ValueError("Expected two matching approvals followed by a local promotion")

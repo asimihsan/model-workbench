@@ -5,7 +5,7 @@ import argparse
 import hashlib
 import json
 import subprocess
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
 from check_tlc import MODEL, QUERIES, TLC_SHA256
@@ -29,7 +29,7 @@ def tlc_observations(directory: Path) -> dict[tuple[str, str], Observation]:
     for line in (directory / "screen.jsonl").read_text().splitlines():
         row = json.loads(line)
         if (
-            row["scope"] != asdict(LEVELS["tiny"])
+            row["scope"] != LEVELS["tiny"].record()
             or row["source_sha256"] != model_digest
             or row["jar_sha256"] != TLC_SHA256
         ):
