@@ -69,3 +69,6 @@ if (cutoff["verdict"], cutoff["solver"], cutoff["evidence"], cutoff["work"]) != 
 ):
     raise SystemExit("expected an inconclusive zero-budget SAT check")
 PY
+
+python -B -m unittest discover -s scripts -p test_render_report_schema.py
+mise run schemas:reference -- "$output/schema-evidence/reference"

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+#MISE description="Generate v2 check schemas and Markdown field reference"
+set -euo pipefail
+if [[ $# -ne 1 || -z $1 ]]; then
+  echo "Usage: mise run schemas:reference -- NEW_DIRECTORY" >&2
+  exit 2
+fi
+case $1 in
+  /*) output=$1 ;;
+  *) output="$PWD/$1" ;;
+esac
+mkdir -p -- "$(dirname -- "$output")"
+mkdir -- "$output"
+cd "${MISE_PROJECT_ROOT:?}"
+for schema in check-v2 check-all-v2; do
+  mise run schemas:generate -- "$output/$schema.json" "$schema"
+  python -B scripts/render_report_schema.py "$output/$schema.json" "$output/$schema.md"
+done

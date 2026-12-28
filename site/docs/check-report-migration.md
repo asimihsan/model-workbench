@@ -17,6 +17,21 @@ currently v2. Use `--json-v2` to pin v2 and `--json-v1` to pin the legacy
 format. Exhaustive remains the default solver. Automatic solver selection
 and owned batch checks require a v2 report.
 
+## Generate the field reference
+
+Use the source revision of the CLI your script calls. From the repository
+root, generate the single-check and batch schemas with their field
+reference into a new directory.
+
+```sh
+mise run schemas:reference -- target/check-schema-reference
+```
+
+Each Markdown table identifies the fields and their requiredness within
+the declaring object or union branch. Use the corresponding JSON Schema
+to validate a report, including conditional fields. Read the evidence
+fields to decide whether a check completed or reached a resource limit.
+
 ## Try v2 with the same algorithm
 
 From the repository root, build the [native CLI](getting-started.md).
