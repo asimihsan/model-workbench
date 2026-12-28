@@ -4,12 +4,12 @@ use std::path::Path;
 
 use model_workbench::{
     CheckReport, Diagnostic, QueryDescription, SolverCheckReport, SolverEvidence,
-    encode_solver_instance, encode_trace,
+    encode_solver_instance,
 };
 pub(super) use model_workbench_protocol::check::v2::ArtifactPublication as Publication;
 
 use super::diagnostic;
-use crate::{files, result_json};
+use crate::{check::trace_output, files, result_json};
 
 pub(super) type Export = Result<Option<String>, Diagnostic>;
 
@@ -25,25 +25,27 @@ pub(super) fn publication(export: &Export) -> Publication<'_> {
     }
 }
 
-pub(super) fn trace(path: &Path, report: Option<&SolverCheckReport>) -> Export {
-    let Some(report) = trace_report(report) else {
-        return Ok(None);
-    };
-    publish(path, encode_trace(report)?)
+pub(super) fn trace<'a>(
+    path: &Path,
+    report: Option<&SolverCheckReport>,
+    replace: bool,
+    protected: impl IntoIterator<Item = &'a Path>,
+) -> Export {
+    trace_output::write(path, trace_report(report), replace, protected)
 }
 
 pub(super) fn batch_trace(
     directory: &Path,
     query: &QueryDescription,
     report: Option<&SolverCheckReport>,
+    model: &Path,
 ) -> Export {
-    let Some(report) = trace_report(report) else {
-        return Ok(None);
-    };
-    let filename = format!("{}-{}.trace.json", query.scenario, query.property);
-    let bytes = encode_trace(report)?;
-    files::replace(&directory.join(filename), &bytes)?;
-    Ok(Some(result_json::sha256(&bytes)))
+    trace_output::write(
+        &trace_output::batch_path(directory, query),
+        trace_report(report),
+        true,
+        [model],
+    )
 }
 
 fn trace_report(report: Option<&SolverCheckReport>) -> Option<&CheckReport> {

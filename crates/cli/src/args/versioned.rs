@@ -17,6 +17,7 @@ pub(super) struct Selection {
     pub(super) options: CheckOptions,
     pub(super) proof_out: Option<PathBuf>,
     pub(super) trace: Option<PathBuf>,
+    pub(super) replace_trace: bool,
     pub(super) trace_dir: Option<PathBuf>,
     pub(super) instance: Option<PathBuf>,
     pub(super) instance_out: Option<PathBuf>,
@@ -56,6 +57,7 @@ pub(super) fn select(
         options,
         proof_out,
         trace,
+        replace_trace,
         trace_dir,
         instance,
         instance_out,
@@ -122,6 +124,7 @@ pub(super) fn select(
             options,
             proof_out,
             trace,
+            replace_trace,
             instance,
             instance_out,
         }))

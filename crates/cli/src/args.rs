@@ -10,7 +10,7 @@ use model_workbench::{
     ExecutionMode, GenerationMode, SolverMode,
 };
 
-pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2] [--ad-hoc [--derived-model PATH]]\n\
+pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH [--replace-trace]] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench --version\n\
      model-workbench check MODEL --all [--scenario S ...] [--property P ...] [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
@@ -85,6 +85,7 @@ pub(crate) enum Command {
 pub(crate) struct Diagram {
     pub(crate) path: PathBuf,
     pub(crate) style: model_workbench::DiagramStyle,
+    pub(crate) style_source: Option<PathBuf>,
     pub(crate) lanes: Vec<ActionLane>,
     pub(crate) caption: Option<String>,
     pub(crate) detail: DiagramDetail,
@@ -145,6 +146,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut proof_out = None;
     let mut proof_work_limit = None;
     let mut trace = None;
+    let mut replace_trace = false;
     let mut instance = None;
     let mut instance_out = None;
     let mut generation = None;
@@ -203,6 +205,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             Some("--trace") if command == "check" && trace.is_none() => {
                 trace = Some(required(&mut args, "--trace")?.into());
             }
+            Some("--replace-trace") if command == "check" && !replace_trace => replace_trace = true,
             Some("--instance") if command == "check" && instance.is_none() => {
                 instance = Some(required(&mut args, "--instance")?.into());
             }
@@ -292,6 +295,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             _ => return Err(input(format!("unexpected or repeated argument {:?}", flag))),
         }
     }
+    if replace_trace && trace.is_none() {
+        return Err(input("--replace-trace requires --trace"));
+    }
     let (scenario, property) = if all {
         if !filters.is_empty() && (json || pinned_v2) {
             return Err(input("batch filters require --json or text output"));
@@ -350,6 +356,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 solver,
                 proof_out,
                 trace,
+                replace_trace,
                 trace_dir,
                 instance,
                 instance_out,
@@ -420,13 +427,14 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         }
     }
     // Decoded here, so a broken style fails before the check runs, witness or not.
-    let style = match style {
-        Some(path) => model_workbench::decode_diagram_style(&crate::files::diagram_style(&path)?)?,
+    let decoded_style = match style.as_deref() {
+        Some(path) => model_workbench::decode_diagram_style(&crate::files::diagram_style(path)?)?,
         None => model_workbench::DiagramStyle::default(),
     };
     let diagram = mermaid.map(|path| Diagram {
         path,
-        style,
+        style: decoded_style,
+        style_source: style,
         lanes,
         caption,
         detail: detail.unwrap_or_default(),
@@ -505,6 +513,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             ad_hoc,
             derived_model,
             trace,
+            replace_trace,
             instance,
             instance_out,
             diagram,

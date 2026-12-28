@@ -401,7 +401,16 @@ state, the check reports an error.
 
 The run exits 2 if any query could not be checked or its witness could not be saved, otherwise 1 if any failed, otherwise 3 if any was cut off, otherwise 0.
 
-`--trace-dir DIR` writes each witness to `DIR/SCENARIO-PROPERTY.trace.json` for `replay`, replacing a file of that name and leaving other files alone. With `--all`, repeat `--scenario` or `--property` to select declared
+Use `--trace PATH` to save a witness for replay. An existing file is
+protected by default. Add `--replace-trace` to replace it atomically
+when this check has a witness. Paths that resolve to an input file or
+another requested output are rejected.
+
+`--trace-dir DIR` writes each batch witness to
+`DIR/SCENARIO-PROPERTY.trace.json`, replacing a previous trace at that
+path. If the new check has no witness, it reports an existing trace as
+retained on stderr, and the JSON receipt says `unavailable`. Use the
+current report's `saved` receipt and its digest to identify fresh evidence. With `--all`, repeat `--scenario` or `--property` to select declared
 queries. Use text or unpinned `--json` for filtered batches. Use a single
 check for `--trace`, `--instance`, or `--instance-out`.
 See [Check a subset of declared queries](check-report-migration.md#check-a-subset-of-declared-queries).

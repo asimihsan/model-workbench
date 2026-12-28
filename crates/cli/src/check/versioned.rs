@@ -31,6 +31,7 @@ pub(crate) struct Request {
     pub(crate) options: CheckOptions,
     pub(crate) proof_out: Option<PathBuf>,
     pub(crate) trace: Option<PathBuf>,
+    pub(crate) replace_trace: bool,
     pub(crate) instance: Option<PathBuf>,
     pub(crate) instance_out: Option<PathBuf>,
 }
@@ -78,6 +79,19 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     let mut source_sha256 = None;
     let mut pinned = None;
     let result = result_json::source(&request.model, Some(&mut source_sha256)).and_then(|doc| {
+        if request.replace_trace
+            && let Some(path) = request.trace.as_deref()
+        {
+            super::trace_output::check_aliases(
+                path,
+                [
+                    request.proof_out.as_deref(),
+                    request.instance_out.as_deref(),
+                ]
+                .into_iter()
+                .flatten(),
+            )?;
+        }
         if let Some(path) = request.instance.as_deref() {
             let instance = decode_instance(&doc, &files::instance(path)?)?;
             let instance = pinned.insert(instance);
@@ -107,10 +121,21 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         .proof_out
         .as_deref()
         .map(|path| proof::export(path, result.as_ref().ok()));
-    let trace = request
-        .trace
-        .as_deref()
-        .map(|path| artifact::trace(path, result.as_ref().ok()));
+    let trace = request.trace.as_deref().map(|path| {
+        artifact::trace(
+            path,
+            result.as_ref().ok(),
+            request.replace_trace,
+            [
+                Some(request.model.as_path()),
+                request.instance.as_deref(),
+                request.proof_out.as_deref(),
+                request.instance_out.as_deref(),
+            ]
+            .into_iter()
+            .flatten(),
+        )
+    });
     let configuration = request
         .instance_out
         .as_deref()

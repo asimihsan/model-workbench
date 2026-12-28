@@ -201,3 +201,36 @@ fn the_owned_solver_can_save_the_typed_facts_witness_separately_from_the_proof()
     );
     assert_eq!(pinned["result"]["verdict"], "holds");
 }
+
+#[test]
+fn replacement_cannot_share_an_output_path_with_a_configuration() {
+    let temporary = tempfile::tempdir().unwrap();
+    let model = temporary.path().join("assignment.model");
+    fs::write(&model, SOURCE).unwrap();
+    let output = temporary.path().join("artifact.json");
+    let same_output = temporary.path().join(".").join("artifact.json");
+    for format in ["--json-v1", "--json"] {
+        let (report, _) = check(
+            &model,
+            &[
+                "--property",
+                "Ready",
+                format,
+                "--trace",
+                output.to_str().unwrap(),
+                "--replace-trace",
+                "--instance-out",
+                same_output.to_str().unwrap(),
+            ],
+            2,
+        );
+        assert!(report["result"].is_null());
+        assert!(
+            report["diagnostic"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("aliases protected path")
+        );
+        assert!(!output.exists());
+    }
+}

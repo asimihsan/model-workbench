@@ -30,6 +30,11 @@ Use text or unpinned `--json` for filters. The pinned `--json-v1` and
 When comparing a subset with a full batch, `compare-runs` reports
 omitted rows as unchecked on the filtered side.
 
+Rust producers set `BatchRequest::selection` to `None` for full
+batches. `Envelope::decode` accepts both full and filtered reports.
+Consumers that require the complete declared inventory can require
+`BatchSchema::CheckAllV2`.
+
 ## Keep the current report during migration
 
 Use `--solver exhaustive --json-v1` to pin the legacy exhaustive

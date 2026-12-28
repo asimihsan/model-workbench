@@ -479,3 +479,109 @@ fn v2_batch_preserves_source_order_and_per_query_engines_and_limits() {
     );
     assert_eq!(violation["rows"][3]["result"]["judgement"], "unmet");
 }
+
+#[test]
+fn reruns_leave_prior_bytes_explicitly_outside_the_new_evidence() {
+    let temp = tempfile::tempdir().unwrap();
+    let traces = temp.path().join("traces");
+    let model = temp.path().join("fair_lock.model");
+    let source = fs::read_to_string(MODEL).unwrap();
+    fs::write(&model, &source).unwrap();
+
+    let run = |flags: &[&str], exit| {
+        let checked = cli()
+            .arg("check")
+            .arg(&model)
+            .args(["--all", "--scenario", "Weak", "--json", "--trace-dir"])
+            .arg(&traces)
+            .args(flags)
+            .output()
+            .unwrap();
+        assert_eq!(checked.status.code(), Some(exit), "{checked:?}");
+        model_workbench_protocol::check::v2::Envelope::decode(&checked.stdout).unwrap();
+        let report: Value = serde_json::from_slice(&checked.stdout).unwrap();
+        let row = report["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["query"]["property"] == "NoStarvation")
+            .unwrap()
+            .clone();
+        (row, String::from_utf8(checked.stderr).unwrap())
+    };
+    let (first, _) = run(&[], 1);
+    assert_eq!(first["trace"]["status"], "saved");
+    let previous = traces.join("Weak-NoStarvation.trace.json");
+    let previous_bytes = fs::read(&previous).unwrap();
+    let unrelated = traces.join("Other-Property.trace.json");
+    fs::write(&unrelated, b"unrelated trace").unwrap();
+
+    let check_unavailable = |row: &Value, stderr: &str, verdict| {
+        assert_eq!(row["result"]["verdict"], verdict);
+        assert_eq!(row["trace"], serde_json::json!({"status": "unavailable"}));
+        assert!(stderr.contains("no fresh trace for this check"), "{stderr}");
+        assert!(stderr.contains("Weak-NoStarvation.trace.json"), "{stderr}");
+        assert!(!stderr.contains("Other-Property.trace.json"), "{stderr}");
+        assert_eq!(fs::read(&previous).unwrap(), previous_bytes);
+        assert_eq!(fs::read(&unrelated).unwrap(), b"unrelated trace");
+    };
+    let (cutoff, stderr) = run(&["--work-limit", "0"], 3);
+    check_unavailable(&cutoff, &stderr, "cutoff");
+
+    let repaired = source.replace("weak_fair(acquire(c))", "strong_fair(acquire(c))");
+    assert_ne!(repaired, source);
+    fs::write(&model, repaired).unwrap();
+    let (holds, stderr) = run(&[], 0);
+    check_unavailable(&holds, &stderr, "holds");
+    let replay = cli()
+        .arg("replay")
+        .arg(&model)
+        .arg(&previous)
+        .output()
+        .unwrap();
+    assert_eq!(replay.status.code(), Some(2), "{replay:?}");
+}
+
+#[test]
+fn batch_cannot_replace_a_model_named_like_its_trace() {
+    let source = fs::read(MODEL).unwrap();
+    for flag in ["--json-v1", "--json"] {
+        let temp = tempfile::tempdir().unwrap();
+        let model = temp.path().join("Weak-NoStarvation.trace.json");
+        fs::write(&model, &source).unwrap();
+        let directory = if cfg!(unix) && flag == "--json" {
+            let directory = temp.path().join("alias");
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(temp.path(), &directory).unwrap();
+            directory
+        } else {
+            temp.path().to_owned()
+        };
+        let output = cli()
+            .arg("check")
+            .arg(&model)
+            .args(["--all", flag, "--trace-dir"])
+            .arg(directory)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let row = report["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| {
+                row["query"]["scenario"] == "Weak" && row["query"]["property"] == "NoStarvation"
+            })
+            .unwrap();
+        assert_eq!(row["result"]["verdict"], "violation");
+        assert_eq!(row["trace"]["status"], "failed");
+        assert!(
+            row["trace"]["diagnostic"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("aliases protected path")
+        );
+        assert_eq!(fs::read(&model).unwrap(), source);
+    }
+}

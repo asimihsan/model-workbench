@@ -10,12 +10,12 @@ use std::{
 use model_workbench as workbench;
 use model_workbench_protocol::check::v2::BatchFilters;
 
-use super::selection;
+use super::{selection, trace_output};
 
 use crate::{
     args,
     exit::{Status, Tally, note_failure},
-    files, output_error, render, result_json,
+    output_error, render, result_json,
 };
 
 pub(crate) struct BatchRequest {
@@ -117,19 +117,17 @@ pub(crate) fn run_batch(
                 }
                 tally.expected += usize::from(report.expectation.is_some());
                 // Save the witness first, so a failed write is the query's line.
-                let saved = match (trace_dir, &report.witness) {
-                    (Some(directory), Some(_)) => {
-                        let name = format!("{}-{}.trace.json", query.scenario, query.property);
-                        workbench::encode_trace(&report).and_then(|bytes| {
-                            files::replace(&directory.join(&name), &bytes)?;
-                            Ok(Some(result_json::SavedTrace {
+                let saved = trace_dir.map_or(Ok(None), |directory| {
+                    let name = trace_output::batch_name(query);
+                    trace_output::write(&directory.join(&name), Some(&report), true, [model]).map(
+                        |receipt| {
+                            receipt.map(|sha256| result_json::SavedTrace {
                                 name,
-                                sha256: json.then(|| result_json::sha256(&bytes)),
-                            }))
-                        })
-                    }
-                    _ => Ok(None),
-                };
+                                sha256: json.then_some(sha256),
+                            })
+                        },
+                    )
+                });
                 if let Some(batch) = &mut batch {
                     let trace = result_json::batch_trace(trace_dir.is_some(), &saved);
                     batch.row(
@@ -160,6 +158,9 @@ pub(crate) fn run_batch(
                 }
             }
             Err(error) => {
+                if let Some(directory) = trace_dir {
+                    trace_output::note_existing(&trace_output::batch_path(directory, query));
+                }
                 if let Some(batch) = &mut batch {
                     batch.row(&mut out, query, None, Some(&error), None)?;
                 } else if verdict_words {

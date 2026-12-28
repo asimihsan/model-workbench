@@ -12,6 +12,7 @@ use crate::{
 
 mod batch;
 pub(crate) mod selection;
+mod trace_output;
 pub(crate) mod versioned;
 pub(crate) use batch::{BatchRequest, run_batch};
 
@@ -25,6 +26,7 @@ pub(crate) struct Request {
     pub(crate) ad_hoc: bool,
     pub(crate) derived_model: Option<PathBuf>,
     pub(crate) trace: Option<PathBuf>,
+    pub(crate) replace_trace: bool,
     pub(crate) instance: Option<PathBuf>,
     pub(crate) instance_out: Option<PathBuf>,
     pub(crate) diagram: Option<Diagram>,
@@ -41,6 +43,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
         ad_hoc,
         derived_model,
         trace,
+        replace_trace,
         instance,
         instance_out,
         diagram,
@@ -52,6 +55,18 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
         record.ad_hoc = ad_hoc;
     }
     let checked = (|| {
+        if replace_trace && let Some(path) = trace.as_deref() {
+            trace_output::check_aliases(
+                path,
+                [
+                    derived_model.as_deref(),
+                    instance_out.as_deref(),
+                    diagram.as_ref().map(|diagram| diagram.path.as_path()),
+                ]
+                .into_iter()
+                .flatten(),
+            )?;
+        }
         let document = if ad_hoc {
             let bytes = files::source_bytes(&model)?;
             if let Some(record) = &mut record {
@@ -105,6 +120,9 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
     let (report, snapshot) = match checked {
         Ok(checked) => checked,
         Err(error) => {
+            if let Some(path) = trace.as_deref() {
+                trace_output::note_existing(path);
+            }
             if let Some(record) = record {
                 record.write(&mut out, None, Some(&error))?;
             }
@@ -118,15 +136,25 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
             workbench::encode_instance(&report).and_then(|bytes| files::publish(path, &bytes))
         })
         .transpose();
-    let publication = trace
-        .as_ref()
-        .filter(|_| report.witness.is_some())
-        .map(|path| {
-            let bytes = workbench::encode_trace(&report)?;
-            files::publish(path, &bytes)?;
-            Ok(json.then(|| result_json::sha256(&bytes)))
-        })
-        .transpose();
+    let publication = trace.as_deref().map_or(Ok(None), |path| {
+        trace_output::write(
+            path,
+            Some(&report),
+            replace_trace,
+            [
+                Some(model.as_path()),
+                instance.as_deref(),
+                derived_model.as_deref(),
+                instance_out.as_deref(),
+                diagram.as_ref().map(|diagram| diagram.path.as_path()),
+                diagram
+                    .as_ref()
+                    .and_then(|diagram| diagram.style_source.as_deref()),
+            ]
+            .into_iter()
+            .flatten(),
+        )
+    });
     let drawing = diagram
         .as_ref()
         .map(|diagram| {
@@ -155,7 +183,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
         .transpose();
     if let Some(mut record) = record {
         record.trace = result_json::evidence(trace.is_some(), &publication);
-        if let Ok(Some(Some(digest))) = &publication {
+        if let Ok(Some(digest)) = &publication {
             record.trace["sha256"] = serde_json::Value::String(digest.clone());
         }
         record.configuration = result_json::evidence(instance_out.is_some(), &configuration);

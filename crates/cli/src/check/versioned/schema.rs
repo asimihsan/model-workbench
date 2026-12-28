@@ -34,6 +34,7 @@ fn schema_distinguishes_a_check_result_from_an_input_diagnostic() {
             options: Default::default(),
             proof_out: None,
             trace: None,
+            replace_trace: false,
             instance: None,
             instance_out: None,
         };
@@ -102,6 +103,7 @@ fn schema_ties_trace_publication_to_a_checked_witness() {
                 options: Default::default(),
                 proof_out: None,
                 trace: Some(trace.clone()),
+                replace_trace: false,
                 instance: None,
                 instance_out: None,
             },
@@ -151,6 +153,7 @@ fn checked_pinned_schema_requires_decoded_input_and_suppresses_the_scenario_expe
                 options: Default::default(),
                 proof_out: None,
                 trace: None,
+                replace_trace: false,
                 instance: input,
                 instance_out: output,
             },
@@ -205,6 +208,7 @@ fn schema_accepts_the_checked_owned_result_and_requires_its_proof_phase() {
         options: Default::default(),
         proof_out: Some(proof_path.clone()),
         trace: None,
+        replace_trace: false,
         instance: None,
         instance_out: Some(configuration.clone()),
     };

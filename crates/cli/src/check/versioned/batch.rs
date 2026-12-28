@@ -101,8 +101,9 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                 &request.options,
                 request.solver,
             );
-            let trace = trace_dir
-                .map(|directory| artifact::batch_trace(directory, query, result.as_ref().ok()));
+            let trace = trace_dir.map(|directory| {
+                artifact::batch_trace(directory, query, result.as_ref().ok(), &request.model)
+            });
             let trace_failed = matches!(trace, Some(Err(_)));
             let legacy_trace_error = trace_failed
                 && !request.json

@@ -68,6 +68,55 @@ fn latest_json_saves_a_strictly_replayable_trace_and_preserves_the_verdict() {
     assert!(collision["trace"]["diagnostic"].is_object());
     assert_eq!(fs::read(&trace).unwrap(), bytes);
 
+    for format in ["--json-v1", "--json-v2"] {
+        fs::write(&trace, b"older bytes").unwrap();
+        let (code, replaced) = check("permissive", format, destination, &["--replace-trace"]);
+        assert_eq!(code, Some(1));
+        assert_eq!(replaced["result"]["verdict"], "violation");
+        // v1 nests the publication under evidence while v2 carries it on the envelope.
+        let receipt = if format == "--json-v1" {
+            &replaced["evidence"]["trace"]
+        } else {
+            &replaced["trace"]
+        };
+        assert_eq!(receipt["status"], "saved");
+        assert_eq!(receipt["sha256"], first["trace"]["sha256"]);
+        assert_eq!(fs::read(&trace).unwrap(), bytes);
+    }
+
+    // Use a copy so a broken implementation cannot modify the fixture.
+    let copy = temp.path().join("input.model");
+    let source = fs::read(model).unwrap();
+    fs::write(&copy, &source).unwrap();
+    let link = temp.path().join("hardlink.trace.json");
+    fs::hard_link(&copy, &link).unwrap();
+    for output in [&copy, &link] {
+        let checked = run(&[
+            "check",
+            copy.to_str().unwrap(),
+            "--scenario",
+            "permissive",
+            "--property",
+            "Available",
+            "--json",
+            "--trace",
+            output.to_str().unwrap(),
+            "--replace-trace",
+        ]);
+        assert_eq!(checked.status.code(), Some(2), "{checked:?}");
+        let receipt: Value = serde_json::from_slice(&checked.stdout).unwrap();
+        assert_eq!(receipt["result"]["verdict"], "violation");
+        assert_eq!(receipt["trace"]["status"], "failed");
+        assert!(
+            receipt["trace"]["diagnostic"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("aliases protected path")
+        );
+        assert_eq!(fs::read(output).unwrap(), source);
+        assert_eq!(fs::read(&copy).unwrap(), source);
+    }
+
     let absent = temp.path().join("absent.json");
     let (code, upheld) = check("guarded", "--json", absent.to_str().unwrap(), &[]);
     assert_eq!(code, Some(0));
