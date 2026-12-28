@@ -398,8 +398,8 @@ query. Replay a saved trace against that derived file.
 Use `--json` for the latest report schema in a single check or batch.
 The command writes one versioned record to standard output after it
 accepts the arguments. Use `--json-v2` to pin the current schema.
-Single checks support `--trace PATH`. Use `--json-v1` for batch traces
-and instance options. See the [migration guide](check-report-migration.md)
+Single checks support `--trace PATH` and `--instance-out PATH`. Use
+`--json-v1` for batch traces or to supply a saved instance. See the [migration guide](check-report-migration.md)
 for evidence receipts and exit codes.
 
 ```sh

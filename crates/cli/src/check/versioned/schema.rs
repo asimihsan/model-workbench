@@ -49,6 +49,7 @@ fn schema_distinguishes_a_check_result_from_an_input_diagnostic() {
             options: Default::default(),
             proof_out: None,
             trace: None,
+            instance_out: None,
         };
         let mut out = Vec::new();
         let status = run(&mut out, request);
@@ -77,6 +78,12 @@ fn schema_distinguishes_a_check_result_from_an_input_diagnostic() {
     let mut fabricated_witness = checked.clone();
     fabricated_witness["trace"] = json!({"status": "saved", "sha256": "a".repeat(64)});
     assert!(!validator.is_valid(&fabricated_witness));
+
+    let mut fabricated_configuration = checked.clone();
+    fabricated_configuration["result"]["instance"] = Value::Null;
+    fabricated_configuration["configuration"] =
+        json!({"status": "saved", "sha256": "a".repeat(64)});
+    assert!(!validator.is_valid(&fabricated_configuration));
 
     let mut mixed = checked.clone();
     mixed["diagnostic"] = error["diagnostic"].clone();
@@ -108,6 +115,7 @@ fn schema_ties_trace_publication_to_a_checked_witness() {
                 options: Default::default(),
                 proof_out: None,
                 trace: Some(trace.clone()),
+                instance_out: None,
             },
         );
         assert_eq!(status.unwrap(), expected_status);
@@ -132,6 +140,7 @@ fn schema_ties_trace_publication_to_a_checked_witness() {
 fn schema_accepts_the_checked_owned_result_and_requires_its_proof_phase() {
     let directory = tempfile::tempdir().unwrap();
     let proof_path = directory.path().join("target.proof.json");
+    let configuration = directory.path().join("facts.json");
     let request = Request {
         model: Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/structural-proof/publishing.model"),
@@ -141,6 +150,7 @@ fn schema_accepts_the_checked_owned_result_and_requires_its_proof_phase() {
         options: Default::default(),
         proof_out: Some(proof_path.clone()),
         trace: None,
+        instance_out: Some(configuration.clone()),
     };
     let mut out = Vec::new();
     assert_eq!(run(&mut out, request).unwrap(), 0);
@@ -148,7 +158,15 @@ fn schema_accepts_the_checked_owned_result_and_requires_its_proof_phase() {
     let validator = jsonschema::draft202012::new(&schema()).unwrap();
     validator.validate(&report).unwrap();
     assert!(proof_path.exists());
+    assert!(configuration.exists());
+    assert_eq!(report["configuration"]["status"], "saved");
     assert_eq!(report["proof"]["status"], "saved");
+    for invalid_verdict in ["no_admissible_configuration", "unsupported"] {
+        let mut contradictory = report.clone();
+        contradictory.as_object_mut().unwrap().remove("proof");
+        contradictory["result"]["verdict"] = json!(invalid_verdict);
+        assert!(!validator.is_valid(&contradictory));
+    }
     let mut malformed = report.clone();
     malformed["proof"].as_object_mut().unwrap().remove("sha256");
     assert!(!validator.is_valid(&malformed));

@@ -14,6 +14,7 @@ pub(super) struct Selection {
     pub(super) options: CheckOptions,
     pub(super) proof_out: Option<PathBuf>,
     pub(super) trace: Option<PathBuf>,
+    pub(super) instance_out: Option<PathBuf>,
 }
 
 pub(super) fn select(
@@ -42,10 +43,14 @@ pub(super) fn select(
         options,
         proof_out,
         trace,
+        instance_out,
     } = selection;
     if all {
         if trace.is_some() {
             return Err(input("--trace requires a single check"));
+        }
+        if instance_out.is_some() {
+            return Err(input("--instance-out requires a single check"));
         }
         if proof_out.is_some() {
             return Err(input(
@@ -76,6 +81,7 @@ pub(super) fn select(
             options,
             proof_out,
             trace,
+            instance_out,
         }))
     }
 }

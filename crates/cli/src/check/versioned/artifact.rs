@@ -1,8 +1,10 @@
-//! Publish a replayable trace from a completed check.
+//! Publish replayable artifacts from a completed check.
 
 use std::path::Path;
 
-use model_workbench::{Diagnostic, SolverCheckReport, SolverEvidence, encode_trace};
+use model_workbench::{
+    Diagnostic, SolverCheckReport, SolverEvidence, encode_solver_instance, encode_trace,
+};
 use serde::Serialize;
 
 use super::DiagnosticReport;
@@ -36,20 +38,53 @@ impl<'a> From<&'a Export> for Publication<'a> {
     }
 }
 
-pub(super) fn export(path: &Path, report: Option<&SolverCheckReport>) -> Export {
+pub(super) fn trace(path: &Path, report: Option<&SolverCheckReport>) -> Export {
     let Some(SolverEvidence::Exhaustive(report)) = report.map(|report| &report.evidence) else {
         return Ok(None);
     };
     if report.witness.is_none() {
         return Ok(None);
     }
-    let bytes = encode_trace(report)?;
+    publish(path, encode_trace(report)?)
+}
+
+pub(super) fn configuration(path: &Path, report: Option<&SolverCheckReport>) -> Export {
+    let Some(report) = report.filter(|report| report.instance().is_some()) else {
+        return Ok(None);
+    };
+    publish(path, encode_solver_instance(report)?)
+}
+
+fn publish(path: &Path, bytes: Vec<u8>) -> Export {
     files::publish(path, &bytes)?;
     Ok(Some(result_json::sha256(&bytes)))
 }
 
 #[cfg(test)]
-pub(super) fn receipt_requires_witness() -> serde_json::Value {
+pub(super) fn configuration_requires_instance() -> serde_json::Value {
+    serde_json::json!({
+        "if": {
+            "required": ["configuration"],
+            "properties": {"configuration": {"properties": {"status": {"enum": ["saved", "failed"]}}}}
+        },
+        "then": {
+            "required": ["result"],
+            "properties": {
+                "status": {"const": "checked"},
+                "result": {
+                    "required": ["instance", "verdict"],
+                    "properties": {
+                        "instance": {"type": "object"},
+                        "verdict": {"not": {"enum": ["no_admissible_configuration", "unsupported"]}}
+                    }
+                }
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+pub(super) fn trace_requires_witness() -> serde_json::Value {
     serde_json::json!({
         "if": {
             "required": ["trace"],

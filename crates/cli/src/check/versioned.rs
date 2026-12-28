@@ -11,9 +11,9 @@ use serde::Serialize;
 
 use crate::{exit::Status, output_error, result_json};
 
+mod artifact;
 pub(crate) mod batch;
 mod proof;
-mod trace;
 
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
@@ -23,6 +23,7 @@ pub(crate) struct Request {
     pub(crate) options: CheckOptions,
     pub(crate) proof_out: Option<PathBuf>,
     pub(crate) trace: Option<PathBuf>,
+    pub(crate) instance_out: Option<PathBuf>,
 }
 
 #[derive(Serialize)]
@@ -85,7 +86,7 @@ impl<'a> RequestedOptions<'a> {
     "not" = serde_json::json!({"required": ["result", "diagnostic"]}),
     "if" = proof::receipt_requires_result(),
     "then" = proof::matching_checked_phase(),
-    "allOf" = [trace::receipt_requires_witness()]
+    "allOf" = [artifact::trace_requires_witness(), artifact::configuration_requires_instance()]
 )))]
 struct Report<'a> {
     schema: Schema,
@@ -97,7 +98,9 @@ struct Report<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     proof: Option<proof::Publication<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    trace: Option<trace::Publication<'a>>,
+    trace: Option<artifact::Publication<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    configuration: Option<artifact::Publication<'a>>,
 }
 
 #[derive(Serialize)]
@@ -172,7 +175,11 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     let trace = request
         .trace
         .as_deref()
-        .map(|path| trace::export(path, result.as_ref().ok()));
+        .map(|path| artifact::trace(path, result.as_ref().ok()));
+    let configuration = request
+        .instance_out
+        .as_deref()
+        .map(|path| artifact::configuration(path, result.as_ref().ok()));
     let report = Report {
         schema: Schema::CheckV2,
         engine: Engine::current(),
@@ -184,11 +191,15 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
         },
         check: (&result).into(),
         proof: publication.as_ref().map(proof::Publication::from),
-        trace: trace.as_ref().map(trace::Publication::from),
+        trace: trace.as_ref().map(artifact::Publication::from),
+        configuration: configuration.as_ref().map(artifact::Publication::from),
     };
     serde_json::to_writer(&mut out, &report).map_err(|error| output_error(error.into()))?;
     writeln!(out).map_err(output_error)?;
-    if matches!(publication, Some(Err(_))) || matches!(trace, Some(Err(_))) {
+    if matches!(publication, Some(Err(_)))
+        || matches!(trace, Some(Err(_)))
+        || matches!(configuration, Some(Err(_)))
+    {
         return Ok(2);
     }
     result.map(|report| check_status(&report).map_or(2, Status::code))

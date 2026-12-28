@@ -1,6 +1,6 @@
 //! Source-bound, complete configuration artifacts, independent of witness traces.
 use crate::strict_json::{Strict, binding_shapes, unique};
-use crate::{CheckReport, Diagnostic, DiagnosticKind, Document, Instance};
+use crate::{CheckReport, Diagnostic, DiagnosticKind, Document, Instance, SolverCheckReport};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::{self, Write};
@@ -32,6 +32,22 @@ pub fn encode_instance(report: &CheckReport) -> Result<Vec<u8>, Diagnostic> {
         &report.source_sha256,
         &report.selection.model,
         &report.selection.scenario,
+        instance,
+    )
+}
+
+/// Save the typed configuration retained by an exhaustive or structural solver check.
+/// For a checked absence, this configuration can witness admissibility of the facts.
+pub fn encode_solver_instance(report: &SolverCheckReport) -> Result<Vec<u8>, Diagnostic> {
+    let instance = report
+        .instance()
+        .cloned()
+        .ok_or_else(|| bad("check produced no configuration"))?;
+    let selection = report.selection();
+    encode_configuration(
+        &report.source_sha256,
+        &selection.model,
+        &selection.scenario,
         instance,
     )
 }

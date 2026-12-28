@@ -181,6 +181,14 @@ impl ResultV2 {
         ) && matches!(self.evidence, Evidence::Exhaustive { witness: Some(_) })
     }
 
+    fn has_configuration(&self) -> bool {
+        self.instance.is_some()
+            && !matches!(
+                self.verdict,
+                VersionedVerdict::NoAdmissibleConfiguration | VersionedVerdict::Unsupported
+            )
+    }
+
     fn checked_phase(&self) -> Option<Phase> {
         match self.evidence {
             Evidence::StructuralSat {
@@ -276,21 +284,23 @@ fn valid_sha256(digest: &str) -> bool {
 
 #[derive(Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
-enum TracePublication {
+enum ArtifactPublication {
     Saved { sha256: String },
     Failed { diagnostic: RecordedDiagnostic },
     Unavailable,
 }
 
-impl TracePublication {
-    fn diagnostic(self, has_trace: bool) -> Result<Option<RecordedDiagnostic>, &'static str> {
+impl ArtifactPublication {
+    fn diagnostic(
+        self,
+        has_evidence: bool,
+        mismatch: &'static str,
+    ) -> Result<Option<RecordedDiagnostic>, &'static str> {
         match self {
-            Self::Saved { sha256 } if has_trace && valid_sha256(&sha256) => Ok(None),
-            Self::Failed { diagnostic } if has_trace => Ok(Some(diagnostic)),
+            Self::Saved { sha256 } if has_evidence && valid_sha256(&sha256) => Ok(None),
+            Self::Failed { diagnostic } if has_evidence => Ok(Some(diagnostic)),
             Self::Unavailable => Ok(None),
-            _ => Err(
-                "v2 trace publication disagrees with the checked witness or has an invalid digest",
-            ),
+            _ => Err(mismatch),
         }
     }
 }
@@ -313,7 +323,9 @@ pub(super) struct Single {
     #[serde(default, deserialize_with = "present")]
     proof: Option<ProofPublication>,
     #[serde(default, deserialize_with = "present")]
-    trace: Option<TracePublication>,
+    trace: Option<ArtifactPublication>,
+    #[serde(default, deserialize_with = "present")]
+    configuration: Option<Box<ArtifactPublication>>,
 }
 
 impl Single {
@@ -328,7 +340,20 @@ impl Single {
         let trace_error = self
             .trace
             .map(|trace| {
-                trace.diagnostic(self.check.result.as_ref().is_some_and(ResultV2::has_trace))
+                trace.diagnostic(
+                    self.check.result.as_ref().is_some_and(ResultV2::has_trace),
+                    "v2 trace publication disagrees with the checked witness or has an invalid digest",
+                )
+            })
+            .transpose()?
+            .flatten();
+        let configuration_error = self
+            .configuration
+            .map(|configuration| {
+                configuration.diagnostic(
+                    self.check.result.as_ref().is_some_and(ResultV2::has_configuration),
+                    "v2 configuration publication disagrees with the checked instance or has an invalid digest",
+                )
             })
             .transpose()?
             .flatten();
@@ -344,7 +369,10 @@ impl Single {
                 instance: None,
             },
             result,
-            diagnostic: diagnostic.or(proof_error).or(trace_error),
+            diagnostic: diagnostic
+                .or(proof_error)
+                .or(trace_error)
+                .or(configuration_error),
         })
     }
 }

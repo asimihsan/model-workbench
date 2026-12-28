@@ -94,7 +94,9 @@ pub use enumeration::{
     EnumerationReport, EnumerationStatus, INSTANCE_PAGE_LIMIT, enumerate_instances,
 };
 pub mod wire;
-pub use configuration::{INSTANCE_BYTE_LIMIT, decode_instance, encode_instance};
+pub use configuration::{
+    INSTANCE_BYTE_LIMIT, decode_instance, encode_instance, encode_solver_instance,
+};
 pub use mermaid::{
     ActionLane, ActionStyle, DIAGRAM_STYLE_BYTE_LIMIT, DiagramDetail, DiagramStyle,
     ENVIRONMENT_PARTICIPANT, MermaidDiagram, MermaidOptions, WitnessDiagramInput, WitnessEnding,
