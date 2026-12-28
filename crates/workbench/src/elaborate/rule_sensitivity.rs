@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crate::{Diagnostic, DiagnosticKind, Document};
+use crate::{Diagnostic, Document};
 
 use super::{Declarations, kids, list, word};
 
