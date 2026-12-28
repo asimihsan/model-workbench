@@ -4,7 +4,7 @@ use model_workbench_protocol::{WorkUnits, fairness::v1 as wire};
 
 use super::*;
 use crate::check::versioned::{diagnostic as wire_diagnostic, engine};
-use crate::result_json::report_json;
+use crate::result_json::embedded_report;
 
 fn scenario(ordinal: usize, name: &str) -> wire::Scenario<'_> {
     wire::Scenario {
@@ -90,7 +90,7 @@ pub(super) fn row(
     let (status, result, diagnostic) = match checked.map(|check| &check.result) {
         Some(Ok(report)) => (
             wire::RowStatus::Checked,
-            Some(report_json(report, None)),
+            Some(embedded_report(report)),
             None,
         ),
         Some(Err(error)) => (

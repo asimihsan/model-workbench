@@ -13,6 +13,10 @@ mod check_result;
 pub(crate) use check_result::report_json;
 pub(crate) use model_workbench::WorkUnits;
 
+pub(crate) fn embedded_report(report: &CheckReport) -> Value {
+    serde_json::to_value(report_json(report, None)).expect("serialize the legacy check result")
+}
+
 pub(crate) struct Check<'a> {
     scenario: &'a str,
     property: &'a str,

@@ -276,7 +276,7 @@ fn side<'a>(
         search_status: checked_status(side),
         result: check
             .and_then(|check| check.result.as_ref().ok())
-            .map(|result| result_json::report_json(result, None)),
+            .map(result_json::embedded_report),
         diagnostic: check
             .and_then(|check| check.result.as_ref().err())
             .map(versioned::diagnostic),
