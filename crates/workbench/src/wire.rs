@@ -79,6 +79,15 @@ enum Request {
         grounding: Json,
         work_limit: Option<String>,
     },
+    #[cfg(feature = "model-session-study")]
+    RecordingContinuation {
+        source: String,
+        recording_report: String,
+        property: String,
+        grounding: Json,
+        trigger: u32,
+        work_limit: Option<String>,
+    },
     Replay {
         source: String,
         trace: String,
@@ -310,6 +319,25 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             &property,
             grounding,
             limit(work_limit)?.unwrap_or(crate::DEFAULT_WORK_LIMIT),
+        ),
+        #[cfg(feature = "model-session-study")]
+        Request::RecordingContinuation {
+            source,
+            recording_report,
+            property,
+            grounding,
+            trigger,
+            work_limit,
+        } => recording_response::continue_response(
+            session.document(&source)?,
+            &recording_report,
+            &property,
+            grounding,
+            trigger,
+            &crate::ReplayOptions {
+                work_limit: limit(work_limit)?,
+                storage,
+            },
         ),
         Request::Replay {
             source,

@@ -56,6 +56,9 @@ fn observes_response_on_a_freshly_checked_recording_path() {
         let bytes = serde_json::to_vec(&prefix).unwrap();
         let checked = check_recording(&document, "Safe", &mapping, &bytes, LIMIT).unwrap();
         assert_eq!(checked.recording_sha256, digest(&bytes));
+        if steps == 7 {
+            check_fair_wire(&source, &checked);
+        }
         if steps == 8 {
             check_wire(&source, &checked);
         }
@@ -175,6 +178,46 @@ fn check_continuation(
     assert_eq!(lasso.grounding, grounding);
 }
 
+fn check_fair_wire(source: &str, checked: &RecordingCheck) {
+    let report_text = serde_json::to_string(checked).unwrap();
+    let mut request = json!({
+        "operation": "recording_continuation",
+        "source": source,
+        "recording_report": report_text,
+        "property": "AppliedAfterSubmit",
+        "grounding": [arg("r", atom("Request", "First"))],
+        "trigger": 7,
+        "work_limit": LIMIT.to_string()
+    });
+    let response = run_wire(&request);
+    assert_eq!(response["ok"], true, "{response}");
+    let report = &response["report"];
+    assert_eq!(report["kind"], "recording_continuation");
+    assert_eq!(
+        report["recording_report_sha256"],
+        digest(report_text.as_bytes())
+    );
+    assert_eq!(report["trigger"], 7);
+    assert_eq!(report["outcome"]["status"], "fair_failure");
+    let exact: u64 = ["setup_work", "continuation_work"]
+        .into_iter()
+        .map(|phase| report[phase].as_str().unwrap().parse::<u64>().unwrap())
+        .sum();
+    request["work_limit"] = json!(exact.to_string());
+    assert_eq!(run_wire(&request), response);
+    request["work_limit"] = json!((exact - 1).to_string());
+    let cutoff = run_wire(&request);
+    assert_eq!(cutoff["report"]["outcome"]["status"], "cutoff", "{cutoff}");
+    assert!(cutoff["report"]["outcome"].get("trace").is_none());
+    request["work_limit"] = json!(LIMIT.to_string());
+    request["trigger"] = json!(0);
+    assert_eq!(run_wire(&request)["error"]["kind"], "invalid_replay");
+}
+
+fn run_wire(request: &Value) -> Value {
+    serde_json::from_str(&model_workbench::wire::execute_json(&request.to_string())).unwrap()
+}
+
 fn check_wire(source: &str, checked: &RecordingCheck) {
     let report_text = serde_json::to_string(checked).unwrap();
     let mut request = json!({
@@ -185,10 +228,7 @@ fn check_wire(source: &str, checked: &RecordingCheck) {
         "grounding": [arg("r", atom("Request", "First"))],
         "work_limit": LIMIT.to_string()
     });
-    let run = |request: &Value| -> Value {
-        serde_json::from_str(&model_workbench::wire::execute_json(&request.to_string())).unwrap()
-    };
-    let response = run(&request);
+    let response = run_wire(&request);
     assert_eq!(response["ok"], true, "{response}");
     let report = &response["report"];
     assert_eq!(report["kind"], "recording_response");
@@ -208,20 +248,20 @@ fn check_wire(source: &str, checked: &RecordingCheck) {
         .map(|phase| report[phase].as_str().unwrap().parse::<u64>().unwrap())
         .sum();
     request["work_limit"] = json!(exact.to_string());
-    assert_eq!(run(&request), response);
+    assert_eq!(run_wire(&request), response);
     request["work_limit"] = json!((exact - 1).to_string());
-    let partial = run(&request);
+    let partial = run_wire(&request);
     assert_eq!(partial["report"]["cutoff"], true, "{partial}");
     assert_eq!(
         partial["report"]["obligations"],
         json!([{"triggered_at": 7, "responded_at": null}])
     );
     request["work_limit"] = json!("0");
-    assert_eq!(run(&request)["error"]["kind"], "cutoff");
+    assert_eq!(run_wire(&request)["error"]["kind"], "cutoff");
 
     request["work_limit"] = json!(LIMIT.to_string());
     request["source"] = json!(format!("{source}\n"));
-    assert_eq!(run(&request)["error"]["kind"], "invalid_replay");
+    assert_eq!(run_wire(&request)["error"]["kind"], "invalid_replay");
     request["source"] = json!(source);
     for (field, value) in [
         ("completion", "interrupted"),
@@ -230,9 +270,9 @@ fn check_wire(source: &str, checked: &RecordingCheck) {
         let mut tampered = serde_json::to_value(checked).unwrap();
         tampered[field] = json!(value);
         request["recording_report"] = json!(tampered.to_string());
-        assert_eq!(run(&request)["error"]["kind"], "input");
+        assert_eq!(run_wire(&request)["error"]["kind"], "input");
     }
     request["recording_report"] = json!(report_text);
     request["grounding"] = json!([["r", atom("Request", "First")]]);
-    assert_eq!(run(&request)["error"]["kind"], "input");
+    assert_eq!(run_wire(&request)["error"]["kind"], "input");
 }
