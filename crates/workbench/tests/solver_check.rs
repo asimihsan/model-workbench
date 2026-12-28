@@ -190,3 +190,7 @@ fn shared_entry_point_keeps_empty_facts_distinct_from_violations() {
         }
     }
 }
+
+#[cfg(feature = "owned-structural-solver")]
+#[path = "solver_differential/mod.rs"]
+mod solver_differential;
