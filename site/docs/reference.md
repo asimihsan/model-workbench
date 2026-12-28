@@ -508,3 +508,15 @@ one verified model path. Its observations cover this execution.
 Use `mise run schemas:generate` with a new output path and one of
 `recording`, `recording-mapping`, or `recording-report` to write the
 Draft 2020-12 schema for each format.
+
+A Rust application can read a saved report with
+`model_workbench_protocol::recording::decode_recording_check` using only
+the protocol crate. Try the reader example from the repository root.
+
+```sh
+cargo run --locked -p model-workbench-protocol --example read_recording_report -- report.json
+```
+
+The reader bounds its input and displays the saved outcome. To verify
+the result against the model and the actual observations, run
+`check-recording` with the original model, mapping and recording.
