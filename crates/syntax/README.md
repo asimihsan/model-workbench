@@ -4,7 +4,7 @@ The workspace locks the parser revision in Cargo.toml and uses Rust 1.101.0. Ear
 
 `model.grammar` supplies both Earley paths. The synchronous parser counts the forest before lowering and requires exactly one derivation. The bounded parser prepares the same grammar, recognizes a strict token lattice, and traverses the resulting forest. Its edges absorb trivia to form a continuous byte path from zero to EOF. The syntax tree uses the original lexer spans, including for primed names.
 
-The grammar excludes cycles that consume no tokens because bounded traversal can discard cyclic derivations. Synchronous rejection can identify expected terminals. The pinned bounded recognizer reports the source length for every syntax rejection, so the adapter returns the whole source range without an offending byte offset. Lexical failures still carry exact spans. The bounded path checks source length before hashing or lexing and reports resource limits separately.
+The grammar excludes cycles that consume no tokens because bounded traversal can discard cyclic derivations. Synchronous rejection can identify expected terminals. Bounded rejection points to the next token after the farthest chart position, or to the end of the source. Workbench reports the original token span and leaves the expected terminal list empty. Lexical failures still carry exact spans. The bounded path checks source length before hashing or lexing and reports resource limits separately.
 
 Run from the Workbench root with the pinned Rust toolchain (`rust-toolchain.toml`) selected:
 

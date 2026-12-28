@@ -30,7 +30,7 @@ pub enum Diagnostic {
         span: Range<usize>,
         expected: Vec<&'static str>,
     },
-    /// The bounded recognizer rejected the input without an offending offset.
+    /// Legacy form for a bounded rejection without an offending offset.
     BoundedSyntax {
         source: Range<usize>,
     },

@@ -30,3 +30,24 @@ fn points_to_the_unparenthesized_quantifier() {
     let start = nearby.find("First]").unwrap() + "First".len();
     assert_eq!(prepare(&nearby).unwrap_err().span, Some(start..start + 1));
 }
+
+#[test]
+fn bounds_the_excerpt_and_renders_control_characters_as_text() {
+    let source = format!("model Broken {{\n// {}\u{1b}[2J", "λ".repeat(140));
+    let invalid = prepare(&source).unwrap_err();
+    assert_eq!(invalid.span, Some(source.len()..source.len()));
+    assert!(invalid.message.contains("line 2, column 148"));
+    let excerpt = invalid.message.lines().nth(1).unwrap();
+    assert!(excerpt.starts_with("  …"));
+    assert!(excerpt.contains("�[2J"));
+    assert!(excerpt.chars().count() <= 51);
+}
+
+#[test]
+fn points_to_the_first_token_after_leading_trivia() {
+    let source = "// λ\n  mystery";
+    let start = source.find("mystery").unwrap();
+    let invalid = prepare(source).unwrap_err();
+    assert_eq!(invalid.span, Some(start..source.len()));
+    assert!(invalid.message.contains("line 2, column 3"));
+}

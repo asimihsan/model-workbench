@@ -19,9 +19,16 @@ pub(crate) fn at(source: &str, offset: usize, description: &str) -> String {
         .map_or(suffix.len(), |(index, _)| index);
     let leading = if start == 0 { "" } else { "…" };
     let trailing = if end == suffix.len() { "" } else { "…" };
-    let suffix = suffix[..end].trim_end_matches('\r');
-    format!(
-        "{description} at line {line}, column {column}\n  {leading}{}{suffix}{trailing}",
-        &prefix[start..],
-    )
+    let excerpt: String = prefix[start..]
+        .chars()
+        .chain(suffix[..end].trim_end_matches('\r').chars())
+        .map(|character| {
+            if character.is_control() && character != '\t' {
+                '�'
+            } else {
+                character
+            }
+        })
+        .collect();
+    format!("{description} at line {line}, column {column}\n  {leading}{excerpt}{trailing}")
 }
