@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use super::super::super::{Policy, Recording};
 use super::{ALPHABET, Checkpoint, Command, Stop, Walk, verify_walk, walk};
-use crate::receiver::{Phase, Reply, Variant};
+use crate::receiver::{Phase, Reply, Request, Variant};
 
 const SEEDS: u64 = 32;
 const COMMAND_LIMIT: usize = 16;
@@ -61,8 +61,17 @@ impl Coverage {
         }
     }
 
-    fn score(&self, phase: Phase, command: Command) -> (u8, bool) {
-        let committed = self.applied_before_crash.contains(&true);
+    fn score(&self, phase: Phase, command: Command, target: Option<Request>) -> (u8, bool) {
+        if let (Some(target), Command::Submit(request) | Command::Deliver(request)) =
+            (target, command)
+            && target != request
+        {
+            return (0, false);
+        }
+        let committed = match target {
+            Some(request) => self.applied_before_crash[request.index()],
+            None => self.applied_before_crash.contains(&true),
+        };
         let progress = match (phase, command) {
             (Phase::Running, Command::Submit(_)) if !committed => 1,
             (Phase::Running, Command::Deliver(_)) if !committed => 2,
@@ -79,7 +88,12 @@ impl Coverage {
     }
 }
 
-fn guided_index(history: &[Checkpoint], menu: &[Command], random: u64) -> usize {
+fn guided_index(
+    history: &[Checkpoint],
+    menu: &[Command],
+    random: u64,
+    target: Option<Request>,
+) -> usize {
     let mut coverage = Coverage::default();
     for step in history {
         coverage.observe(step);
@@ -91,7 +105,7 @@ fn guided_index(history: &[Checkpoint], menu: &[Command], random: u64) -> usize 
         .iter()
         .copied()
         .enumerate()
-        .map(|(index, command)| (index, coverage.score(phase, command)));
+        .map(|(index, command)| (index, coverage.score(phase, command, target)));
     let best = candidates
         .clone()
         .map(|(_, score)| score)
@@ -158,7 +172,7 @@ fn compare(
                 let random = crate::choices::word(&mut rng);
                 match selection {
                     Selection::Seeded => (random % menu.len() as u64) as usize,
-                    Selection::RecoveryWindow => guided_index(history, menu, random),
+                    Selection::RecoveryWindow => guided_index(history, menu, random, None),
                 }
             },
         )?;
@@ -274,5 +288,55 @@ mod tests {
         let guided_volatile = &campaigns[3];
         assert_eq!(guided_volatile.applied, [true; 2]);
         assert_eq!(guided_volatile.duplicate_reply, [false; 2]);
+    }
+
+    #[test]
+    fn a_completed_recovery_window_for_first_can_hide_a_fault_for_second() {
+        let document = prepare(crate::SOURCE).unwrap();
+        let model =
+            SessionModel::prepare(&document, Policy::Safe.scenario(), crate::PROPERTY).unwrap();
+        let instance = model.bind(None, crate::LIMIT).unwrap();
+        for receiver in [Variant::Atomic, Variant::SecondVolatile] {
+            for request in [Request::First, Request::Second] {
+                let expected = [
+                    Command::Submit(request),
+                    Command::Deliver(request),
+                    Command::Crash,
+                    Command::Recover,
+                    Command::Deliver(request),
+                ];
+                for seed in 0..SEEDS {
+                    let mut rng = seed;
+                    let case = walk(
+                        &instance,
+                        receiver,
+                        expected.len(),
+                        crate::LIMIT,
+                        |history, menu| {
+                            guided_index(
+                                history,
+                                menu,
+                                crate::choices::word(&mut rng),
+                                Some(request),
+                            )
+                        },
+                    )
+                    .unwrap();
+                    verify_walk(&instance, &case).unwrap();
+                    assert_eq!(case.commands, expected);
+                    let failure = receiver == Variant::SecondVolatile && request == Request::Second;
+                    let last = case.recording.steps.last().unwrap();
+                    if failure {
+                        assert_eq!(case.stop, Stop::Mismatch);
+                        assert_eq!(last.reply, Reply::Applied(request));
+                        assert_eq!(last.observed.applications[request.index()], 2);
+                    } else {
+                        assert_eq!(case.stop, Stop::CommandLimit);
+                        assert_eq!(last.reply, Reply::Duplicate(request));
+                        assert_eq!(last.observed.applications[request.index()], 1);
+                    }
+                }
+            }
+        }
     }
 }

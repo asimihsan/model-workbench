@@ -62,6 +62,7 @@ pub(crate) struct Observation {
 pub(crate) enum Variant {
     Atomic,
     Volatile,
+    SecondVolatile,
     Split,
     DuplicateEffect,
     WrongEffectIdentity,
@@ -108,6 +109,8 @@ impl Receiver {
                 self.pending = None;
                 if self.variant == Variant::Volatile {
                     self.markers = [false; 2];
+                } else if self.variant == Variant::SecondVolatile {
+                    self.markers[Request::Second.index()] = false;
                 }
                 self.phase = Phase::Down;
                 Ok(Reply::Crashed)

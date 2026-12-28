@@ -172,11 +172,11 @@ fn verify_walk(instance: &SessionInstance<'_>, case: &Walk) -> Result<(), Box<dy
         {
             Ok(())
         }
-        (Variant::Volatile, Stop::Mismatch, Assessment::Mismatch { step, .. })
-            if step == case.commands.len() && step == case.recording.steps.len() =>
-        {
-            Ok(())
-        }
+        (
+            Variant::Volatile | Variant::SecondVolatile,
+            Stop::Mismatch,
+            Assessment::Mismatch { step, .. },
+        ) if step == case.commands.len() && step == case.recording.steps.len() => Ok(()),
         _ => Err("generated execution disagrees with the offline checker".into()),
     }
 }
