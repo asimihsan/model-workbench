@@ -11,7 +11,10 @@ mod contrast;
 mod recording_response;
 mod session;
 mod verified_check;
-pub use contrast::{assumptions, behavior_status, contrast_assessment, incomplete_contrast_stage};
+pub use contrast::{
+    assumptions, behavior_status, contrast_assessment, contrast_assumptions,
+    incomplete_contrast_stage,
+};
 pub use session::Session;
 
 pub const WIRE_BYTE_LIMIT: usize = 64 * 1024 * 1024;

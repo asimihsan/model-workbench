@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::{Request, publication::Publication, stage_name};
 use crate::{check::versioned, output_error, result_json};
-use model_workbench::wire::{assumptions, contrast_assessment};
+use model_workbench::wire::{contrast_assessment, contrast_assumptions};
 
 pub(super) fn document(
     request: &Request,
@@ -283,6 +283,6 @@ fn side<'a>(
         trigger_coverage: check
             .map(|check| crate::quality::trigger_coverage(&check.trigger_coverage)),
         replay: wire::Replay { state, publication },
-        assumptions: side.assumptions.as_ref().map(assumptions),
+        assumptions: side.assumptions.as_ref().map(contrast_assumptions),
     }
 }

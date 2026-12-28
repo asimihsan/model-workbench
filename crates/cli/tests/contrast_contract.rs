@@ -1,7 +1,7 @@
 use std::{path::Path, process::Command};
 
 use model_workbench_protocol::contrast::v1::{self, Mode, Report, ReportStatus, StageStatus};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[test]
 fn native_contrast_reports_match_the_portable_reader_and_schema() {
@@ -42,6 +42,30 @@ fn native_contrast_reports_match_the_portable_reader_and_schema() {
             assert_eq!(report.stages[1].status, StageStatus::Verified);
             let mut unsound = raw.clone();
             unsound["baseline"]["replay"]["sha256"] = Value::Null;
+            assert!(Report::decode(&serde_json::to_vec(&unsound).unwrap()).is_err());
+            let assumptions = &raw["alternative"]["assumptions"];
+            let strong = assumptions["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|group| group["strength"] == "strong")
+                .expect("strong acquire directive");
+            for (field, replacement) in [
+                ("obligation_indices", json!([99999])),
+                ("obligation_indices", json!([])),
+                ("strength", json!("weak")),
+                ("span", json!({"start": "10", "end": "9"})),
+            ] {
+                let mut unsound = raw.clone();
+                unsound["alternative"]["assumptions"]["groups"][strong][field] = replacement;
+                assert!(Report::decode(&serde_json::to_vec(&unsound).unwrap()).is_err());
+            }
+            let mut unsound = raw.clone();
+            unsound["alternative"]["assumptions"]["work"] = json!("0");
+            assert!(Report::decode(&serde_json::to_vec(&unsound).unwrap()).is_err());
+            let mut unsound = raw.clone();
+            unsound["alternative"]["assumptions"] = Value::Null;
+            unsound["stages"][3]["status"] = json!("verified");
             assert!(Report::decode(&serde_json::to_vec(&unsound).unwrap()).is_err());
             for verdict in ["violation", "unknown"] {
                 let mut unsound = raw.clone();

@@ -3,6 +3,13 @@ use crate::{
     BehaviorAssessment, BehaviorPath, ContrastAssessment, ContrastReport, ContrastStage,
     ContrastStatus, FairnessKind, LassoAssessment,
 };
+use std::borrow::Cow;
+
+use model_workbench_protocol::{
+    WorkUnits,
+    check::v2::Span,
+    contrast::v1::{AssumptionGroup, Assumptions, Obligation, Strength},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -102,7 +109,7 @@ fn side(side: &crate::ContrastSide) -> Value {
         "search_status": status,
         "result": result,
         "diagnostic": diagnostic,
-        "assumptions": side.assumptions.as_ref().map(assumptions),
+        "assumptions": side.assumptions.as_ref().map(contrast_assumptions),
         "replay": side.trace.as_ref().map(|trace| {
             let bytes = trace.bytes();
             let replay = trace.replay();
@@ -120,22 +127,38 @@ fn side(side: &crate::ContrastSide) -> Value {
 }
 
 pub fn assumptions(inspection: &crate::FairnessAssumptions) -> Value {
-    json!({
-        "instance": inspection.instance,
-        "work": inspection.work.to_string(),
-        "obligations": inspection.obligations.iter().map(|obligation| json!({
-            "strength": fairness_strength(obligation.kind),
-            "action": obligation.action,
-            "arguments": obligation.arguments,
-        })).collect::<Vec<_>>(),
-        "groups": inspection.groups.iter().map(|group| json!({
-            "declaring_scenario": group.declaring_scenario,
-            "label": group.label(),
-            "strength": fairness_strength(group.kind),
-            "span": { "start": group.span.start.to_string(), "end": group.span.end.to_string() },
-            "obligation_indices": group.obligation_indices,
-        })).collect::<Vec<_>>(),
-    })
+    serde_json::to_value(contrast_assumptions(inspection))
+        .expect("serialize the fairness assumptions")
+}
+
+pub fn contrast_assumptions(inspection: &crate::FairnessAssumptions) -> Assumptions<'_> {
+    Assumptions {
+        instance: Cow::Borrowed(&inspection.instance),
+        work: WorkUnits(inspection.work),
+        obligations: inspection
+            .obligations
+            .iter()
+            .map(|obligation| Obligation {
+                strength: fairness_strength(obligation.kind),
+                action: obligation.action.as_str().into(),
+                arguments: Cow::Borrowed(&obligation.arguments),
+            })
+            .collect(),
+        groups: inspection
+            .groups
+            .iter()
+            .map(|group| AssumptionGroup {
+                declaring_scenario: group.declaring_scenario.as_str().into(),
+                label: group.label().map(Into::into),
+                strength: fairness_strength(group.kind),
+                span: Span {
+                    start: WorkUnits(group.span.start as u64),
+                    end: WorkUnits(group.span.end as u64),
+                },
+                obligation_indices: Cow::Borrowed(&group.obligation_indices),
+            })
+            .collect(),
+    }
 }
 
 pub fn incomplete_contrast_stage(status: &ContrastStatus) -> &'static str {
@@ -146,10 +169,10 @@ pub fn incomplete_contrast_stage(status: &ContrastStatus) -> &'static str {
     }
 }
 
-fn fairness_strength(kind: FairnessKind) -> &'static str {
+fn fairness_strength(kind: FairnessKind) -> Strength {
     match kind {
-        FairnessKind::Weak => "weak",
-        FairnessKind::Strong => "strong",
+        FairnessKind::Weak => Strength::Weak,
+        FairnessKind::Strong => Strength::Strong,
     }
 }
 

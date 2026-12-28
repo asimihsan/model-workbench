@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize, de};
 use serde_json::Value;
 
-use super::{Stage, StageName, StageStatus};
+use super::{Assumptions, Stage, StageName, StageStatus, assumptions};
 use crate::{
     Instance, Lasso, WorkUnits,
     check::v2::{DiagnosticReport, Engine},
@@ -135,7 +135,7 @@ pub struct Side<'a> {
     pub diagnostic: Option<DiagnosticReport<'a>>,
     pub trigger_coverage: Option<TriggerCoverage>,
     pub replay: Replay<'a>,
-    pub assumptions: Option<Value>,
+    pub assumptions: Option<Assumptions<'a>>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -203,6 +203,24 @@ impl Report<'static> {
                     && report.assessment.is_none()
             }
             (Some(baseline), Some(alternative), [bc, br, ba, aa, assessment, ac, ar]) => {
+                let paired_assumptions = match (ba.status, aa.status) {
+                    (StageStatus::NotApplicable, StageStatus::NotApplicable) => {
+                        report.request.mode == Mode::Behavior
+                            && report
+                                .input_changes
+                                .as_ref()
+                                .is_none_or(|changes| changes["fairness"].is_null())
+                            && [&baseline.replay.state, &alternative.replay.state]
+                                .iter()
+                                .all(|state| {
+                                    !matches!(state, ReplayState::Verified { lasso: Some(_), .. })
+                                })
+                    }
+                    (StageStatus::NotApplicable, _) | (_, StageStatus::NotApplicable) => false,
+                    (StageStatus::Complete, _) => !complete || aa.status == StageStatus::Complete,
+                    (_, StageStatus::Unstarted) => !complete,
+                    _ => false,
+                };
                 [
                     bc.name,
                     br.name,
@@ -224,6 +242,9 @@ impl Report<'static> {
                     && baseline.origin == report.request.baseline_origin
                     && baseline.coherent(bc, br, requested, complete)
                     && alternative.coherent(ac, ar, requested, complete)
+                    && paired_assumptions
+                    && assumptions::coherent(baseline.assumptions.as_ref(), ba)
+                    && assumptions::coherent(alternative.assumptions.as_ref(), aa)
                     && (!complete
                         || (report.diagnostic.is_none()
                             && ac.status == StageStatus::Complete
