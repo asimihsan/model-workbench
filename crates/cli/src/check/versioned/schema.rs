@@ -3,22 +3,10 @@ use std::{fs, path::Path};
 use serde_json::{Value, json};
 
 use super::{Request, run};
-use crate::files;
 
 fn schema() -> Value {
     serde_json::to_value(model_workbench_protocol::check::v2::single_schema())
         .expect("serialize the check schema")
-}
-
-#[test]
-#[ignore = "writes the schema requested by the schemas:generate task"]
-fn write_single_check_schema() {
-    let output = std::env::var_os("MODEL_WORKBENCH_SCHEMA_OUT").expect("schema output path");
-    let schema = schema();
-    jsonschema::draft202012::meta::validate(&schema).expect("valid Draft 2020-12 schema");
-    let mut bytes = serde_json::to_vec_pretty(&schema).expect("encode schema");
-    bytes.push(b'\n');
-    files::publish(Path::new(&output), &bytes).expect("publish schema output");
 }
 
 #[test]

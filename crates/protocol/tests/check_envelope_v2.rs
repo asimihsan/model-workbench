@@ -147,3 +147,20 @@ fn completed_pinned_report_preserves_fixed_source_bindings() {
     input["request"]["pinned"]["instance"]["bindings"][0]["value"]["value"] = json!(false);
     assert!(Report::decode(&serde_json::to_vec(&input).unwrap()).is_err());
 }
+
+#[test]
+fn a_temporal_lasso_cannot_be_relabelled_as_an_invariant_witness() {
+    let mut input = batch();
+    let row = &mut input["rows"][0];
+    row["query"]["kind"] = json!("temporal");
+    row["result"]["verdict"] = json!("violation");
+    row["result"]["judgement"] = json!("unmet");
+    row["result"]["evidence"]["witness"] = json!({"initial": [], "steps": [{"action": "@stutter", "arguments": [], "destination": []}]});
+    row["result"]["evidence"]["lasso"] = json!({"grounding": [], "trigger": 0, "loop_start": 0});
+    input["totals"]["passed"] = json!("0");
+    input["totals"]["failed"] = json!("1");
+    Envelope::decode(&serde_json::to_vec(&input).unwrap()).unwrap();
+
+    input["rows"][0]["query"]["kind"] = json!("invariant");
+    assert!(Envelope::decode(&serde_json::to_vec(&input).unwrap()).is_err());
+}

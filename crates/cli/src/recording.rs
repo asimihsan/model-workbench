@@ -138,37 +138,3 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         RecordingOutcome::Unresolved { .. } => 3,
     })
 }
-
-#[cfg(test)]
-mod schema {
-    use model_workbench::{ExternalRecording, ObservationMapping, RecordingCheck};
-    use schemars::{JsonSchema, SchemaGenerator, generate::SchemaSettings};
-
-    fn export<T: JsonSchema>() {
-        let Some(path) = std::env::var_os("MODEL_WORKBENCH_SCHEMA_OUT") else {
-            return;
-        };
-        let generator: SchemaGenerator = SchemaSettings::draft2020_12().into_generator();
-        let schema = generator.into_root_schema_for::<T>();
-        let bytes = serde_json::to_vec_pretty(&schema).unwrap();
-        crate::files::publish(std::path::Path::new(&path), &bytes).unwrap();
-    }
-
-    #[test]
-    #[ignore = "schema export via Mise"]
-    fn write_recording_schema() {
-        export::<ExternalRecording>();
-    }
-
-    #[test]
-    #[ignore = "schema export via Mise"]
-    fn write_mapping_schema() {
-        export::<ObservationMapping>();
-    }
-
-    #[test]
-    #[ignore = "schema export via Mise"]
-    fn write_recording_report_schema() {
-        export::<RecordingCheck>();
-    }
-}

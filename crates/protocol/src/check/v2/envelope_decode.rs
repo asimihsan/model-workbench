@@ -205,15 +205,16 @@ fn query_matches(kind: QueryKind, result: &CheckResultV2<'_>) -> bool {
     {
         return false;
     }
+    let lasso = matches!(result.evidence, Evidence::Exhaustive { lasso: Some(_), .. });
+    if lasso != (kind == Temporal && result.verdict == Violation) {
+        return false;
+    }
     match (kind, result.verdict) {
         (_, Cutoff | NoAdmissibleConfiguration | Unsupported)
         | (Structural, InstanceFound | InstanceNotFound)
         | (Reachable, Found | Unreachable)
         | (Invariant | StructuralInvariant | Temporal | TransitionInvariant, Holds)
-        | (Invariant | StructuralInvariant | TransitionInvariant, Violation) => true,
-        (Temporal, Violation) => {
-            matches!(result.evidence, Evidence::Exhaustive { lasso: Some(_), .. })
-        }
+        | (Invariant | StructuralInvariant | Temporal | TransitionInvariant, Violation) => true,
         _ => false,
     }
 }
