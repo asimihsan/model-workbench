@@ -32,7 +32,8 @@ pub use search::{
 };
 pub use search::{
     RefinementAction, RefinementArgument, RefinementError, RefinementFailures, RefinementMapping,
-    RefinementModel, RefinementReport, check_refinement,
+    RefinementModel, RefinementObligation, RefinementReport, check_refinement,
+    replay_refinement_prefix,
 };
 pub use value::{MapRef, MapValue, SetRef, SetValue, ValueKind, ValueRef};
 

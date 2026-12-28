@@ -379,9 +379,12 @@ fn compatible(
 }
 
 fn charge(meter: &core::Meter) -> Result<(), Diagnostic> {
-    meter
-        .charge()
-        .map_err(|error| crate::queries::evaluation(error, meter.work()))
+    meter.charge().map_err(|_| {
+        Diagnostic::new(
+            DiagnosticKind::Cutoff,
+            format!("refinement work cutoff after {}", meter.work()),
+        )
+    })
 }
 
 fn input(message: impl Into<String>) -> Diagnostic {

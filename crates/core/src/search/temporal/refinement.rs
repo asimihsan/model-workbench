@@ -2,7 +2,7 @@
 
 use std::{convert::Infallible, sync::Arc};
 
-use super::{Run, graph::Graph};
+use super::{Bound, Run, graph::Graph};
 use crate::{
     CheckedTemplate, Diagnostic, Edge, Expr, Meter, Query, ReplayError, ReplayFailure, Sort, State,
     Value, Witness,
@@ -70,6 +70,13 @@ pub struct RefinementReport {
     pub work: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefinementObligation {
+    Initial,
+    Transition,
+    Safety,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum RefinementError {
     InvalidMapping,
@@ -102,23 +109,7 @@ pub fn check_refinement(
     let abstract_safe = invariant(&abstract_input)?;
     let concrete_template = concrete_input.model;
     let abstract_template = abstract_input.model;
-    validate_mapping(concrete_template, abstract_template, mapping, meter)?;
-    for input in [&concrete_input, &abstract_input] {
-        input
-            .model
-            .validate_pinned_constants(input.constants, meter)
-            .map_err(|error| {
-                if error == Diagnostic::InvalidPinnedConstants {
-                    ReplayError::BadInstance
-                } else {
-                    error.into()
-                }
-            })?;
-    }
-    let concrete = concrete_template.bind(concrete_input.constants);
-    let abstraction = abstract_template.bind(abstract_input.constants);
-    concrete.check_replay_instance(concrete_input.invariant, meter)?;
-    abstraction.check_replay_instance(abstract_input.invariant, meter)?;
+    let (concrete, abstraction) = bind_pair(&concrete_input, &abstract_input, mapping, meter)?;
 
     concrete_template.execution.charge(meter)?;
     let mut run = Run::new(meter);
@@ -129,17 +120,7 @@ pub fn check_refinement(
     let projected = (0..run.states.len())
         .map(|index| {
             meter.charge()?;
-            let state = run.states.get(index);
-            mapping
-                .fields
-                .iter()
-                .map(|&field| {
-                    meter.charge()?;
-                    let value = &state[field];
-                    value.account_nodes(&mut 0, Some(meter))?;
-                    Ok(value.clone())
-                })
-                .collect::<Result<State, Diagnostic>>()
+            project(&run.states.get(index), mapping, meter)
         })
         .collect::<Result<Vec<_>, Diagnostic>>()?;
     let mut report = RefinementReport {
@@ -177,41 +158,15 @@ pub fn check_refinement(
             let target_index = link.target.index();
             let image_target = &projected[target_index];
             let action = &mapping.actions[call.action];
-            let allowed = match action {
-                RefinementAction::Stutter => image == image_target,
-                RefinementAction::Named {
-                    allow_stutter: true,
-                    ..
-                } if image == image_target => true,
-                RefinementAction::Named {
-                    action, arguments, ..
-                } => {
-                    let target = run.states.get(target_index);
-                    let mut bindings = Vec::with_capacity(arguments.len());
-                    for argument in arguments {
-                        meter.charge()?;
-                        let value = match *argument {
-                            RefinementArgument::SourceField(field) => &state[field],
-                            RefinementArgument::TargetField(field) => &target[field],
-                            RefinementArgument::ActionArgument(argument) => {
-                                &call.bindings[argument]
-                            }
-                        };
-                        value.account_nodes(&mut 0, Some(meter))?;
-                        bindings.push(value.clone());
-                    }
-                    abstraction.allows_metered(
-                        image,
-                        &Edge {
-                            action: *action,
-                            name: Arc::clone(&abstract_template.actions[*action].name),
-                            bindings,
-                            target: image_target.clone(),
-                        },
-                        Some(meter),
-                    )?
-                }
-            };
+            let allowed = maps_step(
+                &abstraction,
+                action,
+                &state,
+                || run.states.get(target_index),
+                &call.bindings,
+                (image, image_target),
+                meter,
+            )?;
             if !allowed {
                 report.transitions.record(|| {
                     let mut prefix = witness();
@@ -227,25 +182,175 @@ pub fn check_refinement(
         }
     }
 
-    let reachable = Query::Reachable(Expr::Literal(Sort::Bool, Value::Bool(true)));
     for failure in [&report.initial, &report.transitions, &report.safety] {
         if let Some(prefix) = &failure.first {
-            concrete_template
-                .validate_pinned_path(
-                    &reachable,
-                    concrete_input.constants,
-                    &prefix.initial,
-                    prefix.edges.iter().map(Ok::<_, Infallible>),
-                    meter,
-                )
-                .map_err(|error| match error {
-                    ReplayFailure::Validation(error) => error,
-                    ReplayFailure::Decode(never) => match never {},
-                })?;
+            validate_concrete_path(&concrete_input, prefix, meter)?;
         }
     }
     report.work = meter.work();
     Ok(report)
+}
+
+/// Validate an exact concrete prefix and re-evaluate its claimed failed
+/// obligation without searching for other reachable states.
+pub fn replay_refinement_prefix(
+    concrete_input: RefinementModel<'_>,
+    abstract_input: RefinementModel<'_>,
+    mapping: &RefinementMapping,
+    obligation: RefinementObligation,
+    prefix: &Witness,
+    meter: &Meter,
+) -> Result<(), RefinementError> {
+    let concrete_safe = invariant(&concrete_input)?;
+    let abstract_safe = invariant(&abstract_input)?;
+    let (concrete, abstraction) = bind_pair(&concrete_input, &abstract_input, mapping, meter)?;
+    validate_concrete_path(&concrete_input, prefix, meter)?;
+    let target = prefix
+        .edges
+        .last()
+        .map_or(&prefix.initial, |edge| &edge.target);
+    let image = project(target, mapping, meter)?;
+    let failed = match obligation {
+        RefinementObligation::Initial => {
+            prefix.edges.is_empty()
+                && !abstract_input
+                    .model
+                    .init
+                    .predicate(&mut abstraction.context(&image, &[], &[], Some(meter)))?
+        }
+        RefinementObligation::Transition => {
+            let Some((edge, before)) = prefix.edges.split_last() else {
+                return Err(ReplayError::BadEndpoint.into());
+            };
+            let source = before.last().map_or(&prefix.initial, |edge| &edge.target);
+            let source_image = project(source, mapping, meter)?;
+            !maps_step(
+                &abstraction,
+                &mapping.actions[edge.action],
+                source,
+                || target.clone(),
+                &edge.bindings,
+                (&source_image, &image),
+                meter,
+            )?
+        }
+        RefinementObligation::Safety => {
+            let concrete_holds =
+                concrete_safe.predicate(&mut concrete.context(target, &[], &[], Some(meter)))?;
+            let abstract_holds =
+                abstract_safe.predicate(&mut abstraction.context(&image, &[], &[], Some(meter)))?;
+            !concrete_holds && abstract_holds
+        }
+    };
+    if failed {
+        Ok(())
+    } else {
+        Err(ReplayError::BadEndpoint.into())
+    }
+}
+
+fn bind_pair<'a, 'b>(
+    concrete: &RefinementModel<'a>,
+    abstraction: &RefinementModel<'b>,
+    mapping: &RefinementMapping,
+    meter: &Meter,
+) -> Result<(Bound<'a>, Bound<'b>), RefinementError> {
+    validate_mapping(concrete.model, abstraction.model, mapping, meter)?;
+    for input in [concrete, abstraction] {
+        input
+            .model
+            .validate_pinned_constants(input.constants, meter)
+            .map_err(|error| {
+                if error == Diagnostic::InvalidPinnedConstants {
+                    ReplayError::BadInstance
+                } else {
+                    error.into()
+                }
+            })?;
+    }
+    let left = concrete.model.bind(concrete.constants);
+    let right = abstraction.model.bind(abstraction.constants);
+    left.check_replay_instance(concrete.invariant, meter)?;
+    right.check_replay_instance(abstraction.invariant, meter)?;
+    Ok((left, right))
+}
+
+fn project(state: &State, mapping: &RefinementMapping, meter: &Meter) -> Result<State, Diagnostic> {
+    mapping
+        .fields
+        .iter()
+        .map(|&field| {
+            meter.charge()?;
+            let value = &state[field];
+            value.account_nodes(&mut 0, Some(meter))?;
+            Ok(value.clone())
+        })
+        .collect()
+}
+
+fn maps_step(
+    abstraction: &Bound<'_>,
+    action: &RefinementAction,
+    source: &State,
+    target: impl FnOnce() -> State,
+    concrete_arguments: &[Value],
+    (image, destination): (&State, &State),
+    meter: &Meter,
+) -> Result<bool, Diagnostic> {
+    match action {
+        RefinementAction::Stutter => Ok(image == destination),
+        RefinementAction::Named {
+            allow_stutter: true,
+            ..
+        } if image == destination => Ok(true),
+        RefinementAction::Named {
+            action, arguments, ..
+        } => {
+            let target = target();
+            let mut bindings = Vec::with_capacity(arguments.len());
+            for argument in arguments {
+                meter.charge()?;
+                let value = match *argument {
+                    RefinementArgument::SourceField(field) => &source[field],
+                    RefinementArgument::TargetField(field) => &target[field],
+                    RefinementArgument::ActionArgument(argument) => &concrete_arguments[argument],
+                };
+                value.account_nodes(&mut 0, Some(meter))?;
+                bindings.push(value.clone());
+            }
+            abstraction.allows_metered(
+                image,
+                &Edge {
+                    action: *action,
+                    name: Arc::clone(&abstraction.template.actions[*action].name),
+                    bindings,
+                    target: destination.clone(),
+                },
+                Some(meter),
+            )
+        }
+    }
+}
+
+fn validate_concrete_path(
+    concrete: &RefinementModel<'_>,
+    prefix: &Witness,
+    meter: &Meter,
+) -> Result<(), ReplayError> {
+    let reachable = Query::Reachable(Expr::Literal(Sort::Bool, Value::Bool(true)));
+    concrete
+        .model
+        .validate_pinned_path(
+            &reachable,
+            concrete.constants,
+            &prefix.initial,
+            prefix.edges.iter().map(Ok::<_, Infallible>),
+            meter,
+        )
+        .map_err(|error| match error {
+            ReplayFailure::Validation(error) => error,
+            ReplayFailure::Decode(never) => match never {},
+        })
 }
 
 fn invariant<'a>(input: &RefinementModel<'a>) -> Result<&'a Expr, RefinementError> {

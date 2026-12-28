@@ -2,7 +2,7 @@
 // has. No notices, no answers, no restarts and no half-stored batch.
 //
 // QUESTION: is each step of device_log.model a step of this one, or no step here at all, if `have` is
-// read as `position`? We can say it in words, and can't ask the checker.
+// read as `position`? The refinement mapping associates both views.
 model LogInShort {
   enum Num { N0, N1, N2 }
   var head: Num

@@ -71,7 +71,7 @@ fn device_log_distinguishes_projection_failure_from_lost_safety_information() {
         ("NoBaseNotOnlyForward", 150, 0),
         ("PositionFirst", 0, 37),
     ] {
-        let ad_hoc = (scenario != "Proposed")
+        let ad_hoc = (scenario == "NoBaseNotOnlyForward")
             .then(|| prepare_ad_hoc(DEVICE, scenario, "NothingSkipped").unwrap());
         let document = ad_hoc.as_ref().map_or(&default, |(_, document)| document);
         let concrete = RefinementSelection {

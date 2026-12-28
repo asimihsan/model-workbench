@@ -42,7 +42,8 @@ pub use temporal::{
 };
 pub use temporal::{
     RefinementAction, RefinementArgument, RefinementError, RefinementFailures, RefinementMapping,
-    RefinementModel, RefinementReport, check_refinement,
+    RefinementModel, RefinementObligation, RefinementReport, check_refinement,
+    replay_refinement_prefix,
 };
 
 use std::borrow::Cow;
