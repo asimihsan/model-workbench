@@ -5,6 +5,9 @@ use model_workbench::{
     encode_instance, encode_trace, prepare, replay,
 };
 
+#[path = "fencing/fence_ack.rs"]
+mod fence_ack;
+
 const MODEL: &str = include_str!("../../../examples/fencing/fencing.model");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -13,6 +16,7 @@ struct State {
     paused: bool,
     pending: u8,
     stored: u8,
+    staged: bool,
     acknowledged: u8,
     applied: u8,
     stale: bool,
@@ -24,6 +28,7 @@ const INITIAL: State = State {
     paused: false,
     pending: 0,
     stored: 0,
+    staged: false,
     acknowledged: 0,
     applied: 0,
     stale: false,
@@ -32,9 +37,24 @@ const INITIAL: State = State {
 
 type Edge = (State, &'static str, Option<u8>, State);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Policy {
+    Safe,
+    LeaseOnly,
+    VolatileFence,
+    EarlyAck,
+    DurableAck,
+}
+
+impl Policy {
+    fn split(self) -> bool {
+        matches!(self, Self::EarlyAck | Self::DurableAck)
+    }
+}
+
 // A direct resource FSM, independent of the DSL evaluator and its values.
 // Client 0 holds epoch 1; client 1 can obtain epoch 2 after expiry.
-fn successors(source: State, policy: usize) -> Vec<Edge> {
+fn successors(source: State, policy: Policy) -> Vec<Edge> {
     let mut edges = Vec::new();
     let mut add = |name, client, destination| edges.push((source, name, client, destination));
     if source.lease == 0 {
@@ -81,7 +101,8 @@ fn successors(source: State, policy: usize) -> Vec<Edge> {
         }
         if source.pending & mask != 0 {
             let token = client + 1;
-            let accepted = policy == 1 || token >= source.stored;
+            let active_fence = if source.staged { 2 } else { source.stored };
+            let accepted = policy == Policy::LeaseOnly || token >= active_fence;
             add(
                 "deliver",
                 Some(client),
@@ -96,12 +117,48 @@ fn successors(source: State, policy: usize) -> Vec<Edge> {
         }
     }
     if source.lease == 2 {
+        if policy.split() {
+            if !source.staged && source.stored < 2 {
+                add(
+                    "stageFence",
+                    None,
+                    State {
+                        staged: true,
+                        ..source
+                    },
+                );
+            }
+            if source.acknowledged < 2
+                && (source.stored == 2 || (policy == Policy::EarlyAck && source.staged))
+            {
+                add(
+                    "acknowledgeFence",
+                    None,
+                    State {
+                        acknowledged: 2,
+                        ..source
+                    },
+                );
+            }
+        } else {
+            add(
+                "fence",
+                None,
+                State {
+                    stored: 2,
+                    acknowledged: 2,
+                    ..source
+                },
+            );
+        }
+    }
+    if source.staged {
         add(
-            "fence",
+            "persistFence",
             None,
             State {
+                staged: false,
                 stored: 2,
-                acknowledged: 2,
                 ..source
             },
         );
@@ -111,7 +168,12 @@ fn successors(source: State, policy: usize) -> Vec<Edge> {
             "restart",
             None,
             State {
-                stored: if policy == 2 { 0 } else { source.stored },
+                stored: if policy == Policy::VolatileFence {
+                    0
+                } else {
+                    source.stored
+                },
+                staged: false,
                 restarted: true,
                 ..source
             },
@@ -120,7 +182,7 @@ fn successors(source: State, policy: usize) -> Vec<Edge> {
     edges
 }
 
-fn graph(policy: usize) -> (BTreeMap<State, usize>, BTreeSet<Edge>) {
+fn graph(policy: Policy) -> (BTreeMap<State, usize>, BTreeSet<Edge>) {
     let mut states = BTreeMap::from([(INITIAL, 0)]);
     let mut queue = VecDeque::from([INITIAL]);
     let mut edges = BTreeSet::new();
@@ -168,6 +230,7 @@ fn decode(values: &NamedState) -> State {
         paused: boolean("paused"),
         pending,
         stored: ordinal("stored", &["Zero", "One", "Two"]),
+        staged: values.iter().any(|binding| binding.name == "staged") && boolean("staged"),
         acknowledged: ordinal("acknowledged", &["Zero", "One", "Two"]),
         applied: ordinal("applied", &["Zero", "One", "Two"]),
         stale: boolean("stale"),
@@ -175,7 +238,7 @@ fn decode(values: &NamedState) -> State {
     }
 }
 
-fn validate(witness: &Witness, policy: usize) -> State {
+fn validate(witness: &Witness, policy: Policy) -> State {
     let mut previous = decode(&witness.initial);
     assert_eq!(previous, INITIAL);
     for step in &witness.steps {
@@ -209,10 +272,11 @@ fn validate(witness: &Witness, policy: usize) -> State {
 fn fencing_verdicts_counts_and_shortest_failures_match_resource_oracle() {
     assert!(MODEL.len() <= model_workbench::SOURCE_BYTE_LIMIT);
     let doc = prepare(MODEL).unwrap();
-    for (policy, scenario) in ["Safe", "LeaseOnly", "VolatileFence"]
-        .into_iter()
-        .enumerate()
-    {
+    for (policy, scenario) in [
+        (Policy::Safe, "Safe"),
+        (Policy::LeaseOnly, "LeaseOnly"),
+        (Policy::VolatileFence, "VolatileFence"),
+    ] {
         let (states, edges) = graph(policy);
         let exhausted = check(&doc, scenario, "Defined", None).unwrap();
         assert_eq!(exhausted.outcome, Outcome::Holds);
@@ -240,7 +304,7 @@ fn fencing_verdicts_counts_and_shortest_failures_match_resource_oracle() {
             );
         } else {
             assert_eq!(report.outcome, Outcome::Holds);
-            assert_eq!(policy, 0);
+            assert_eq!(policy, Policy::Safe);
         }
         eprintln!(
             "fencing policy={scenario} states={} named_edges={} first_failure={first_failure:?}",
@@ -253,12 +317,12 @@ fn fencing_verdicts_counts_and_shortest_failures_match_resource_oracle() {
 #[test]
 fn newer_handoff_is_useful_but_a_lease_grant_alone_does_not_fence() {
     let doc = prepare(MODEL).unwrap();
-    let (states, _) = graph(0);
+    let (states, _) = graph(Policy::Safe);
     for property in ["NewOwnerWrote", "GrantAloneIsNotFence"] {
         let report = check(&doc, "Safe", property, None).unwrap();
         assert_eq!(report.outcome, Outcome::Found);
         let witness = report.witness.as_ref().unwrap();
-        let end = validate(witness, 0);
+        let end = validate(witness, Policy::Safe);
         let matches = |state: &State| match property {
             "NewOwnerWrote" => state.acknowledged == 2 && state.applied == 2,
             _ => state.lease == 2 && state.acknowledged == 0 && state.applied == 1,

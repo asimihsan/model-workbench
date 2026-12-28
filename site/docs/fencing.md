@@ -63,6 +63,21 @@ Safe holds for this finite model. That conclusion does not prove an unbounded pr
 
 A cutoff is inconclusive, even for a model whose smaller oracle case passed. Replay validates the selected saved execution, not all possible schedules. For a next iteration, choose a concrete missing failure boundary, represent it as additional state and actions, and identify the observer history that must survive it.
 
+## What if storage acknowledges before persistence?
+
+In the split-fence example, storage stages Bob's fence in memory before
+persisting it. If storage acknowledges the staged fence and then restarts,
+it can forget the fence and accept Alice's delayed write. The shortest
+failure takes seven actions.
+
+Waiting for persistence blocks the early acknowledgment in the saved
+trace. A separate check verifies the repaired policy in the same finite
+scope. A reachability check asks whether storage can acknowledge the
+fence before applying any write. That check catches disabled persistence
+even when Bob can still write successfully.
+
+[Run the split-fence comparison](https://github.com/asimihsan/model-workbench/tree/main/examples/fencing#acknowledge-a-fence-before-it-is-durable).
+
 ## Read the annotated source
 
 Teaching comments in this display explain the purpose of declarations. Run the canonical source from the workbench or repository.

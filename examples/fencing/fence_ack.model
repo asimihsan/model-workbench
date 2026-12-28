@@ -1,0 +1,90 @@
+model FenceAcknowledgment {
+  enum Client { Alice, Bob }
+  enum Epoch { Zero, One, Two }
+  enum Lease { Old, Expired, New }
+  enum Policy { Atomic, EarlyAck, DurableAck }
+  const policy: Policy
+
+  var lease: Lease
+  var paused: Bool
+  var pending: Set<Client>
+  var stored: Epoch
+  var staged: Bool
+  var acknowledged: Epoch
+  var applied: Epoch
+  var stale: Bool
+  var restarted: Bool
+  init {
+    lease == Old and not paused and pending == {}
+    and stored == Zero and acknowledged == Zero and applied == Zero
+    and not stale and not restarted and not staged
+  }
+
+  fn token(c: Client): Epoch = if c == Alice then One else Two
+  fn older(a: Epoch, b: Epoch): Bool =
+    (a == Zero and b != Zero) or (a == One and b == Two)
+  fn accepts(c: Client): Bool =
+    not older(token(c), if staged then Two else stored)
+
+  action expire() when lease == Old { lease := Expired }
+  action grant() when lease == Expired { lease := New }
+  action pause() when not paused { paused := true }
+  action resume() when paused { paused := false }
+
+  // Alice may keep acting on her obsolete lease after a pause or expiry.
+  // One outstanding write per client bounds delayed messages to two.
+  action publish(c: Client) when not (c in pending) and
+    ((c == Alice and not paused) or (c == Bob and lease == New))
+  { pending := pending union {c} }
+
+  action deliver(c: Client) when c in pending {
+    pending := {x in pending | x != c}
+    stored := if accepts(c) then token(c) else stored
+    applied := if accepts(c) then token(c) else applied
+    stale := stale or (accepts(c) and older(token(c), acknowledged))
+  }
+
+  // The split policies vary when the resource may acknowledge the fence.
+  action fence() when policy == Atomic and lease == New {
+    stored := Two
+    acknowledged := Two
+  }
+  action stageFence() when policy != Atomic and lease == New and not staged and stored != Two {
+    staged := true
+  }
+  action persistFence() when staged {
+    stored := Two
+    staged := false
+  }
+  action acknowledgeFence() when policy != Atomic and lease == New and acknowledged != Two
+    and (stored == Two or (policy == EarlyAck and staged)) {
+    acknowledged := Two
+  }
+  action restart() when not restarted {
+    staged := false
+    restarted := true
+  }
+
+  // This observer and acknowledged history never reset with the resource.
+  invariant NoStaleWrites = not stale
+  invariant Defined = true
+  predicate NewOwnerWrote = acknowledged == Two and applied == Two
+
+  invariant NoStaleBeforeRestart = restarted or not stale
+  predicate AckBeforeDurable = acknowledged == Two and stored != Two
+  predicate FenceBeforeAnyWrite = acknowledged == Two and applied == Zero
+  scenario Early { bind policy = EarlyAck }
+  scenario Durable { bind policy = DurableAck }
+  scenario AtomicWrite { bind policy = Atomic }
+  check Defined in Early expect holds
+  check Defined in Durable expect holds
+  check Defined in AtomicWrite expect holds
+  check NoStaleWrites in Early expect violation
+  check NoStaleWrites in Durable expect holds
+  check NoStaleWrites in AtomicWrite expect holds
+  check NoStaleBeforeRestart in Early expect holds
+  find reachable AckBeforeDurable in Early expect found
+  find reachable AckBeforeDurable in Durable expect unreachable
+  find reachable NewOwnerWrote in Durable expect found
+  find reachable FenceBeforeAnyWrite in Durable expect found
+}

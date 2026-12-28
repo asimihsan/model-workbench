@@ -16,3 +16,31 @@ target/debug/model-workbench check examples/fencing/fencing.model --scenario Vol
 `Safe` holds and admits useful new-owner writes. It also admits an old-owner write after Bob's lease grant but before the resource's fence acknowledgement. `LeaseOnly` fails in five actions: expire, grant, publish Alice's write, acknowledge Bob's fence, deliver Alice's write. `VolatileFence` inserts a resource restart after the fence and fails in six actions because the stored token was volatile. The observer does not reset, so the lost resource fence cannot hide the violation.
 
 The independent direct-state oracle exhausts 128/176/200 states and 512/716/774 named edges for the three policies, respectively. It compares these totals against full checker runs and independently validates shortest witness steps and replay. This finite safety result does not establish an eventual-delivery guarantee or support renewal/counter wraparound.
+
+## Acknowledge a fence before it is durable
+
+[`fence_ack.model`](fence_ack.model) separates the fence write into three
+steps. The resource stages Bob's token in memory, persists it to storage,
+and acknowledges it. The `Early` policy can acknowledge after staging.
+A restart clears the staged token, so a delayed write from Alice can
+still reach storage after the acknowledgment.
+
+```sh
+trace=$(mktemp -d)/early-fence.json
+model=examples/fencing/fence_ack.model
+cli=target/debug/model-workbench
+"$cli" check "$model" --scenario Early --property NoStaleWrites --trace "$trace"
+"$cli" replay "$model" "$trace"
+"$cli" contrast "$model" --mode behavior --property NoStaleWrites \
+  --baseline Early --alternative Durable --baseline-trace "$trace"
+```
+
+The first check finds the declared violation and exits successfully. The contrast
+blocks the early acknowledgment under `Durable` and independently checks
+the repaired policy. `AtomicWrite` also holds in the same finite scope.
+
+`FenceBeforeAnyWrite` asks whether the resource can durably install and
+acknowledge the fence before it applies any write. Bob's write can install
+the token itself, so observing a successful new-owner write alone would
+miss a broken persistence step. Disabling `persistFence` makes the
+dedicated control unreachable while `NewOwnerWrote` still succeeds.
