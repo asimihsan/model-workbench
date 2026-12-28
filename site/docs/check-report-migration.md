@@ -17,6 +17,13 @@ currently v2. Use `--json-v2` to pin v2 and `--json-v1` to pin the legacy
 format. Exhaustive remains the default solver. Automatic solver selection
 and owned batch checks require a v2 report.
 
+| Option | Supported output |
+| --- | --- |
+| Single exhaustive check with diagram export, `--progress` or `--ad-hoc` | Text or `--json-v1` |
+| Batch with `--verdict-words` | Text |
+| Single auto or owned check with `--proof-out` | V2, with proof checking within `--work-limit` |
+| Legacy single owned check with `--proof-out` | Text or `--json-v1`, with optional `--proof-work-limit` |
+
 ## Generate the field reference
 
 Use the source revision of the CLI your script calls. From the repository
@@ -104,8 +111,7 @@ An exhaustive v1 check with no admissible configuration returns a
 `no_instance` diagnostic. In v2, read the checked
 `no_admissible_configuration` verdict with evidence kind
 `exhaustive_no_instance` and no statistics. The CLI returns exit
-status 2 in both cases. Diagram export remains in the legacy
-`--json-v1` interface.
+status 2 in both cases.
 
 Add `--trace PATH` to a single check using `--json` or `--json-v2`.
 The `trace` receipt records `saved` with the trace SHA-256, `unavailable`

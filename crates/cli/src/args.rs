@@ -8,8 +8,8 @@ use model_workbench::{
     ExecutionMode, GenerationMode, SolverMode,
 };
 
-pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver exhaustive|owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2] [--ad-hoc [--derived-model PATH]]\n\
-     model-workbench check MODEL --all [--solver exhaustive] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words]\n\
+pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2] [--ad-hoc [--derived-model PATH]]\n\
+     model-workbench check MODEL --all [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE] [--out-dir DIR] [--work-limit N]\n\
      model-workbench check-recording MODEL --scenario S --mapping FILE --recording FILE [--work-limit N] [--json]\n\
@@ -22,13 +22,15 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        Setting coordinates define the caller's order among listed scenarios.\n\
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
        The --scenario and --setting comparisons accept --reuse-graph within one request.\n\
-     A single check accepts --progress to describe an invariant or temporal cutoff\n\
+     A single exhaustive check with text or v1 output accepts --progress, --ad-hoc and diagram options\n\
      Check --json uses the latest report schema. Use --json-v1 or --json-v2 to pin a version\n\
-     Declared checks accept v2 with --solver auto|exhaustive|owned and single checks can save a checked proof\n\
+     Use --json or --json-v2 with --solver auto or an owned batch. Exhaustive is the default solver.\n\
+     Single v2 checks with --solver auto or owned accept --proof-out PATH within --work-limit.\n\
      model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
      Check also accepts --execution auto|enumerate\n\
-     A check with --solver owned also accepts [--proof-out PATH [--proof-work-limit N]]\n\
+     A single owned check with text or v1 output accepts --proof-out PATH with optional --proof-work-limit N.\n\
+     The --verdict-words flag requires a text batch.\n\
      --all runs every declared query in source order and judges each against its `expect` clause\n\
      Check and replay also accept --mermaid PATH to write the witness as a Mermaid sequence diagram, with\n\
        --diagram-style STYLE.json  participants, labels and words for the model's terms\n\
