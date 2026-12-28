@@ -8,6 +8,7 @@ use std::io::{self, Write};
 mod continuation;
 mod contrast;
 mod session;
+mod verified_check;
 pub use contrast::{assumptions, behavior_status, contrast_assessment, incomplete_contrast_stage};
 pub use session::Session;
 
@@ -35,6 +36,15 @@ enum Request {
         scenario: String,
         property: String,
         instance: String,
+        #[serde(default)]
+        options: Options,
+    },
+    CheckVerified {
+        source: String,
+        scenario: String,
+        property: String,
+        solver: model_workbench_protocol::check::v2::SolverMode,
+        instance: Option<String>,
         #[serde(default)]
         options: Options,
     },
@@ -146,6 +156,15 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             "continuation command and selected step must use JSON records",
         ));
     }
+    if json["operation"] == "check_verified"
+        && json
+            .get("instance")
+            .is_some_and(|instance| !instance.is_string())
+    {
+        return Err(bad(
+            "a supplied verified-check instance must be an artifact string",
+        ));
+    }
     let request: Request =
         serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))?;
     let storage = session.storage;
@@ -190,6 +209,24 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                 &options.decode(storage)?,
             )?;
             checked(report)
+        }
+        Request::CheckVerified {
+            source,
+            scenario,
+            property,
+            solver,
+            instance,
+            options,
+        } => {
+            let document = session.document(&source)?;
+            verified_check::execute(
+                document,
+                &scenario,
+                &property,
+                solver,
+                instance.as_deref(),
+                &options.decode(storage)?,
+            )
         }
         Request::Contrast {
             source,

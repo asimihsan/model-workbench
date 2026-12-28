@@ -109,3 +109,21 @@ through a JavaScript `Number`.
 
 [Compare saved check results](how-to.md#compare-two-saved-check-results) ·
 [Structural proof checks](structural-evidence.md).
+
+### Verified checks through the worker interface
+
+The `check_verified` worker operation takes `source`, `scenario`,
+`property`, and an explicit `solver` choice of `auto`, `exhaustive`, or
+`owned`. It accepts the same `options` as `check` and an optional
+`instance` artifact. Its `report.result` uses the same v2 payload as
+the native CLI. Read `result.solver.selected` and `result.evidence` to
+see what the checker established. The response includes saved
+configuration and replay artifacts when the check produces them.
+
+Standard WebAssembly builds use exhaustive checking. An unpinned
+`auto` request records `solver_unavailable` as the selection reason
+when the owned solver is absent. The optional `owned-structural-solver` build can
+use the owned engine for supported structural queries. Run
+`mise run check:wasm -- --owned-solver` to compare that build's results
+against the equivalent native calls. The existing browser check uses
+its ordinary worker operation.
