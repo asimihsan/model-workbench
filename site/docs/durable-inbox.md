@@ -194,6 +194,31 @@ defect at retry, when the application count reaches two. Checking the
 durable marker also exposes the earlier discrepancy at the first commit.
 A same-process retry with the volatile implementation still deduplicates.
 
+### Check what your observations can detect
+
+Run eight controls for the observation mapping.
+
+```sh
+cargo run --locked -p model-workbench --features model-session-study \
+  --example inbox_sessions -- --observation-controls
+```
+
+Omitting the first request's application count can hide a duplicate effect
+even when the receiver replies that it deduplicated the request. Reading
+only effects and replies can hide a volatile marker during a same-process
+retry. After a crash, that same omission delays detection until redelivery.
+
+Swapping the identities of two effect counts can hide a misattributed
+effect or falsely reject a correct receiver. Reusing an earlier snapshot
+can hide a duplicate until a later observation. Reusing a previous reply
+can hide an incorrect reply even when storage is observed correctly.
+The report keeps the original and changed observations and identifies
+the donor step for stale data.
+
+These are deterministic in-memory controls. The separate SQLite experiment
+reads durable rows and markers through another connection and tests the
+same stale and misidentified count failures.
+
 ## Read the executable source
 
 ```{workbench-examples} durable-inbox

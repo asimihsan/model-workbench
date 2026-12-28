@@ -33,6 +33,23 @@ impl Policy {
 pub(crate) enum Projection {
     EffectsAndReplies,
     DurableMarkers,
+    WithoutFirstApplicationCount,
+    SwappedApplicationIdentities,
+}
+
+impl Projection {
+    fn application_counts(self, observed: Observation) -> [Option<u32>; 2] {
+        let [first, second] = observed.applications.map(|count| count.min(2));
+        match self {
+            Self::WithoutFirstApplicationCount => [None, Some(second)],
+            Self::SwappedApplicationIdentities => [Some(second), Some(first)],
+            Self::EffectsAndReplies | Self::DurableMarkers => [Some(first), Some(second)],
+        }
+    }
+
+    fn checks_markers(self) -> bool {
+        self != Self::EffectsAndReplies
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +125,7 @@ pub(crate) enum Assessment {
         field: Field,
         expected: Option<Observation>,
         observed: Observation,
+        compared_applications: [Option<u32>; 2],
         expected_reply: Option<Reply>,
         observed_reply: Option<Reply>,
     },
@@ -170,6 +188,7 @@ impl<'a> Matcher<'a> {
                 field: Field::Command,
                 expected: None,
                 observed: checkpoint.observed,
+                compared_applications: [None; 2],
                 expected_reply: None,
                 observed_reply: Some(checkpoint.reply),
             })),
@@ -187,13 +206,16 @@ impl<'a> Matcher<'a> {
     ) -> Result<Option<Assessment>, Box<dyn Error>> {
         let expected = observe_model(&self.session.state()?)?;
         let observed_reply = checkpoint.map(|row| row.reply);
+        let compared_applications = self.projection.application_counts(observed);
         let field = if expected.phase != observed.phase {
             Field::Phase
-        } else if expected.applications != observed.applications.map(|count| count.min(2)) {
-            Field::Applications
-        } else if self.projection == Projection::DurableMarkers
-            && expected.markers != observed.markers
+        } else if compared_applications
+            .into_iter()
+            .zip(expected.applications)
+            .any(|(observed, expected)| observed.is_some_and(|count| count != expected))
         {
+            Field::Applications
+        } else if self.projection.checks_markers() && expected.markers != observed.markers {
             Field::Markers
         } else if expected_reply != observed_reply {
             Field::Reply
@@ -206,6 +228,7 @@ impl<'a> Matcher<'a> {
             field,
             expected: Some(expected),
             observed,
+            compared_applications,
             expected_reply,
             observed_reply,
         }))

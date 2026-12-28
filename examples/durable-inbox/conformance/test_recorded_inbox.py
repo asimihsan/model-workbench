@@ -122,3 +122,24 @@ class InboxRecordingTests(TestCase):
             (result.status, result.step, result.differences), ("mismatch", 3, ("reply",))
         )
         self.assertEqual(recording.checkpoints[-1].observed.reply, "deduplicated")
+
+    def test_independently_observed_rows_reject_stale_or_misidentified_values(self) -> None:
+        recording = record(CRASH_AND_RETRY, "durable")
+        self.assertEqual(compare(recording, "Safe", SOURCE).status, "matched")
+        submitted, delivered, *remaining = recording.checkpoints
+        self.assertEqual(delivered.observed.application_rows, {"First": 1})
+        self.assertEqual(delivered.observed.markers, ["First"])
+        for observed in (
+            replace(delivered.observed, application_rows=submitted.observed.application_rows),
+            replace(delivered.observed, application_rows={"Second": 1}),
+        ):
+            with self.subTest(observed=observed):
+                changed = replace(
+                    recording,
+                    checkpoints=(submitted, replace(delivered, observed=observed), *remaining),
+                )
+                checked = compare(changed, "Safe", SOURCE)
+                self.assertEqual(
+                    (checked.status, checked.step, checked.differences),
+                    ("mismatch", 2, ("application_rows",)),
+                )

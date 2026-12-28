@@ -7,6 +7,8 @@ use model_workbench::{DEFAULT_WORK_LIMIT, SessionModel, prepare};
 use receiver::{Command, Reply, Request, Variant};
 use serde::Serialize;
 
+#[path = "inbox_sessions/mapping_controls.rs"]
+mod mapping_controls;
 #[path = "inbox_sessions/matcher.rs"]
 mod matcher;
 #[path = "inbox_sessions/receiver.rs"]
@@ -167,7 +169,18 @@ fn confirm_controls(cases: &[Case]) -> Result<(), Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let cases = cases()?;
-    println!("{}", serde_json::to_string_pretty(&cases)?);
-    confirm_controls(&cases)
+    let mut args = std::env::args().skip(1);
+    match (args.next().as_deref(), args.next()) {
+        (None, None) => {
+            let cases = cases()?;
+            println!("{}", serde_json::to_string_pretty(&cases)?);
+            confirm_controls(&cases)
+        }
+        (Some("--observation-controls"), None) => {
+            let controls = mapping_controls::run()?;
+            println!("{}", serde_json::to_string_pretty(&controls)?);
+            Ok(())
+        }
+        _ => Err("usage: inbox_sessions [--observation-controls]".into()),
+    }
 }

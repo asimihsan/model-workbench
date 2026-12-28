@@ -63,6 +63,8 @@ pub(crate) enum Variant {
     Atomic,
     Volatile,
     Split,
+    DuplicateEffect,
+    WrongEffectIdentity,
 }
 
 pub(crate) struct Receiver {
@@ -120,12 +122,20 @@ impl Receiver {
 
     fn deliver(&mut self, request: Request) -> Result<Reply, &'static str> {
         if self.markers[request.index()] {
+            if self.variant == Variant::DuplicateEffect {
+                self.effects.push(request);
+            }
             return Ok(Reply::Duplicate(request));
         }
         if self.pending.is_some() {
             return Err("a split write already occupies the barrier");
         }
-        self.effects.push(request);
+        let written = if self.variant == Variant::WrongEffectIdentity {
+            Request::ALL[1 - request.index()]
+        } else {
+            request
+        };
+        self.effects.push(written);
         if self.variant == Variant::Split {
             self.pending = Some(request);
             Ok(Reply::EffectOnly(request))

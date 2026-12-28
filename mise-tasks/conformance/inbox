@@ -29,3 +29,5 @@ python -B examples/durable-inbox/conformance/recording_cases.py --revision "$rev
   | tee "$output/inbox-sqlite-recordings.json"
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
   --example inbox_sessions > "$output/inbox-rust-recordings.json"
+cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
+  --example inbox_sessions -- --observation-controls > "$output/inbox-observation-controls.json"
