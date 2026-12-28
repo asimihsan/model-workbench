@@ -23,7 +23,14 @@ if [[ ${3:-} == verified-phases ]]; then
     "$build/model-workbench" "$build/examples/structural_clause_probe" "$revision" \
     | tee "$evidence/verified-phases.jsonl"
 else
+  flags=()
+  if [[ ${3:-} == default-auto ]]; then
+    flags+=(--default-auto)
+  elif [[ $# -gt 2 ]]; then
+    echo 'Expected verified-phases or default-auto.' >&2
+    exit 2
+  fi
   python -I -B scripts/forgejo/compare-structural-selection.py \
     "$build/model-workbench" "$revision" "$evidence/comparison.json" \
-    --campaign-wall-seconds 1500
+    --campaign-wall-seconds 1500 "${flags[@]}"
 fi

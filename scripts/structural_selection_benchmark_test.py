@@ -141,37 +141,54 @@ class StructuralSelectionBenchmarkTests(TestCase):
         case = next(case for case in BENCH["CASES"] if case.name == "tiny-inconsistent-facts")
         source = hashlib.sha256((BENCH["ROOT"] / case.source).read_bytes()).hexdigest()
         revision = "a" * 40
-        result = {
-            "schema": "model-workbench/check/v2",
-            "engine": {"revision": revision},
-            "source_sha256": source,
-            "request": {
-                "scenario": "S",
-                "property": "Valid",
-                "solver": "auto",
-                "work_limit": "100",
-            },
-            "status": "checked",
-            "result": {
+        for implicit in (False, True):
+            requested = None if implicit else "auto"
+            result = {
+                "schema": "model-workbench/check/v2",
+                "engine": {"revision": revision},
                 "source_sha256": source,
-                "selection": {"scenario": "S", "property": "Valid"},
-                "solver": {"requested": "auto", "selected": "exhaustive"},
-                "work_limit": "100",
-                "verdict": "no_admissible_configuration",
-                "judgement": None,
-                "instance": None,
-                "evidence": {"kind": "exhaustive_no_instance"},
-            },
-        }
-        with TemporaryDirectory() as tmp:
-            directory = Path(tmp)
-            child = directory / "workbench-stub"
-            child.write_text(
-                f"#!/bin/sh\nprintf '%s\\n' {shlex.quote(json.dumps(result))}\nexit 2\n"
-            )
-            child.chmod(0o700)
-            sample = BENCH["measure"](child, revision, case, source, "auto", 0, 100, 5, directory)
-            self.assertEqual(sample.verdict, "no_admissible_configuration")
-            self.assertIsNone(sample.metrics["limit"])
-            self.assertGreater(sample.metrics["peak_rss_kib"], 0)
-            self.assertEqual(sample.metrics["exit_code"], 2)
+                "request": {
+                    "scenario": "S",
+                    "property": "Valid",
+                    "solver": requested,
+                    "work_limit": "100",
+                },
+                "status": "checked",
+                "result": {
+                    "source_sha256": source,
+                    "selection": {"scenario": "S", "property": "Valid"},
+                    "solver": {"requested": requested, "selected": "exhaustive"},
+                    "work_limit": "100",
+                    "verdict": "no_admissible_configuration",
+                    "judgement": None,
+                    "instance": None,
+                    "evidence": {"kind": "exhaustive_no_instance"},
+                },
+            }
+            with TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                child = directory / "workbench-stub"
+                child.write_text(
+                    "#!/bin/sh\n"
+                    "seen=false\n"
+                    'for arg do [ "$arg" != --solver ] || seen=true; done\n'
+                    f'[ "$seen" = {"false" if implicit else "true"} ] || exit 42\n'
+                    f"printf '%s\\n' {shlex.quote(json.dumps(result))}\nexit 2\n"
+                )
+                child.chmod(0o700)
+                sample = BENCH["measure"](
+                    child,
+                    revision,
+                    case,
+                    source,
+                    "auto",
+                    0,
+                    100,
+                    5,
+                    directory,
+                    default_auto=implicit,
+                )
+                self.assertEqual(sample.verdict, "no_admissible_configuration")
+                self.assertIsNone(sample.metrics["limit"])
+                self.assertGreater(sample.metrics["peak_rss_kib"], 0)
+                self.assertEqual(sample.metrics["exit_code"], 2)

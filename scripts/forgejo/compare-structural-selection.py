@@ -94,7 +94,10 @@ def measure(
     work_limit: int,
     seconds: float,
     temporary: Path,
+    *,
+    default_auto: bool = False,
 ) -> Sample:
+    solver_flags = [] if default_auto and mode == "auto" else ["--solver", mode]
     output = temporary / "check.json"
     metrics = RUN_PROCESS(
         [
@@ -105,8 +108,7 @@ def measure(
             case.scenario,
             "--property",
             case.property,
-            "--solver",
-            mode,
+            *solver_flags,
             "--work-limit",
             str(work_limit),
             "--json-v2",
@@ -123,7 +125,14 @@ def measure(
     require(output.stat().st_size <= 1_048_576, f"{case.name}/{mode}: oversized report")
     report: JsonObject = json.loads(output.read_bytes())
     verdict, selected = verify(
-        report, revision, case, source_digest, mode, work_limit, metrics.exit_code
+        report,
+        revision,
+        case,
+        source_digest,
+        mode,
+        work_limit,
+        metrics.exit_code,
+        default_auto=default_auto,
     )
     return Sample(trial, mode, selected, verdict, metrics.wall_seconds, asdict(metrics), report)
 
@@ -136,7 +145,10 @@ def verify(
     mode: Mode,
     work_limit: int,
     exit_code: int,
+    *,
+    default_auto: bool = False,
 ) -> tuple[str, str | None]:
+    requested = None if default_auto and mode == "auto" else mode
     label = f"{case.name}/{mode}"
     request = report["request"]
     require(
@@ -144,7 +156,7 @@ def verify(
         and report["engine"]["revision"] == revision
         and report["source_sha256"] == source_digest
         and (request["scenario"], request["property"], request["solver"], request["work_limit"])
-        == (case.scenario, case.property, mode, str(work_limit)),
+        == (case.scenario, case.property, requested, str(work_limit)),
         f"{label}: report identity differs from its request",
     )
     if report["status"] == "error":
@@ -167,7 +179,7 @@ def verify(
     verdict: str = result["verdict"]
     require(
         (selection["scenario"], selection["property"], solver["requested"], result["work_limit"])
-        == (case.scenario, case.property, mode, str(work_limit))
+        == (case.scenario, case.property, requested, str(work_limit))
         and result["source_sha256"] == source_digest
         and selected in MODES[:2]
         and (mode == "auto" or mode == selected),
@@ -338,6 +350,7 @@ def main() -> None:
     parser.add_argument("--work-limit", type=int, action="append", dest="work_limits")
     parser.add_argument("--wall-seconds", type=int, default=15)
     parser.add_argument("--campaign-wall-seconds", type=int)
+    parser.add_argument("--default-auto", action="store_true")
     args = parser.parse_args()
     limits = args.work_limits or [5_000_000, 500_000_000]
     if (
@@ -406,6 +419,8 @@ def main() -> None:
                 "campaign_wall_seconds_limit": args.campaign_wall_seconds,
                 "capability_control": asdict(control),
             }
+            if args.default_auto:
+                header["auto_request"] = "default"
             output.write(json.dumps(header)[:-1] + ',"measurements":[\n')
             for index, (case, limit) in enumerate(product(CASES, limits)):
                 digest = source_digests[case.source]
@@ -424,6 +439,7 @@ def main() -> None:
                                 limit,
                                 child_wall_allowance(args.wall_seconds, deadline),
                                 temporary,
+                                default_auto=args.default_auto,
                             )
                         )
                 require(

@@ -381,7 +381,8 @@ jobs:
           matrix.lane == 'checks' &&
           (github.ref == 'refs/heads/validation/roadmap/structural-selection-campaign-bounded-prefix' ||
           github.ref == 'refs/heads/validation/roadmap/verified-structural-phases' ||
-          github.ref == 'refs/heads/validation/roadmap/combined-reviewed-release')
+          github.ref == 'refs/heads/validation/roadmap/combined-reviewed-release' ||
+          github.ref == 'refs/heads/validation/roadmap/native-default-solver')
         id: structural_selection
         env:
           CARGO_NET_OFFLINE: "true"
@@ -389,7 +390,9 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
           evidence_dir=$(mktemp -d)/evidence
-          if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/combined-reviewed-release ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/native-default-solver ]]; then
+            mise run bench:structural-release-evidence -- "$GITHUB_SHA" "$evidence_dir" default-auto
+          elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/combined-reviewed-release ]]; then
             mise run bench:structural-release-evidence -- "$GITHUB_SHA" "$evidence_dir"
           elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/verified-structural-phases ]]; then
             mise run bench:structural-selection-native -- "$GITHUB_SHA" "$evidence_dir" verified-phases
