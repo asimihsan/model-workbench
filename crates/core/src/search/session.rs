@@ -1,0 +1,153 @@
+//! Evaluate bounded operations against one validated instance.
+use super::{Bound, CheckedTemplate, Edge, GroundedUpdate, Query, ReplayError, Run, State};
+use crate::{Diagnostic, Expr, Meter, Value};
+use std::ops::ControlFlow;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum StateChoice {
+    None,
+    Unique(State),
+    Ambiguous,
+}
+
+impl StateChoice {
+    fn record(&mut self, state: State) -> ControlFlow<()> {
+        if matches!(self, Self::None) {
+            *self = Self::Unique(state);
+            ControlFlow::Continue(())
+        } else {
+            *self = Self::Ambiguous;
+            ControlFlow::Break(())
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum GroundedStepError {
+    InvalidCall,
+    Evaluation(ReplayError),
+}
+
+pub struct PinnedExecution<'a> {
+    bound: Bound<'a>,
+    invariant: &'a Expr,
+}
+
+impl CheckedTemplate {
+    /// Validate the pin, static facts and selected invariant once for a group of operations.
+    pub fn pinned_execution<'a>(
+        &'a self,
+        query: &'a Query,
+        constants: &'a [Value],
+        meter: &Meter,
+    ) -> Result<PinnedExecution<'a>, ReplayError> {
+        let Query::Invariant(invariant) = query else {
+            return Err(ReplayError::InvalidQuery(crate::Diagnostic::InvalidLiteral));
+        };
+        self.validate_pinned_constants(constants, meter)
+            .map_err(|error| {
+                if error == crate::Diagnostic::InvalidPinnedConstants {
+                    ReplayError::BadInstance
+                } else {
+                    error.into()
+                }
+            })?;
+        let bound = self.bind(constants);
+        bound.check_replay_instance(query, meter)?;
+        self.execution.charge(meter)?;
+        Ok(PinnedExecution { bound, invariant })
+    }
+}
+
+impl PinnedExecution<'_> {
+    pub fn initial_states(&self, meter: &Meter) -> Result<Vec<State>, ReplayError> {
+        let mut states = Vec::new();
+        let _ = self.bound.visit_initial(meter, |state| {
+            collect_row(&mut states, state)?;
+            Ok(ControlFlow::<()>::Continue(()))
+        })?;
+        Ok(states)
+    }
+
+    /// Establish zero, one or multiple initial states under the supplied allowance.
+    pub fn unique_initial(&self, meter: &Meter) -> Result<StateChoice, ReplayError> {
+        let mut choice = StateChoice::None;
+        let _ = self
+            .bound
+            .visit_initial(meter, |state| Ok(choice.record(state)))?;
+        Ok(choice)
+    }
+
+    pub fn validate_initial(&self, state: &State, meter: &Meter) -> Result<(), ReplayError> {
+        self.bound.validate_initial(state, meter)
+    }
+
+    pub fn enabled_edges(&self, state: &State, meter: &Meter) -> Result<Vec<Edge>, ReplayError> {
+        self.validate_state(state, meter)?;
+        let mut edges = Vec::new();
+        let _ = self
+            .bound
+            .visit_named(state, &mut Run::new(meter), |_, edge| {
+                collect_row(&mut edges, edge)?;
+                Ok(ControlFlow::<()>::Continue(()))
+            })?;
+        Ok(edges)
+    }
+
+    pub fn evaluate(&self, state: &State, meter: &Meter) -> Result<bool, ReplayError> {
+        self.validate_state(state, meter)?;
+        Ok(self
+            .invariant
+            .predicate(&mut self.bound.context(state, &[], &[], Some(meter)))?)
+    }
+
+    pub fn grounded_destination(
+        &self,
+        state: &State,
+        call: &GroundedUpdate,
+        meter: &Meter,
+    ) -> Result<StateChoice, GroundedStepError> {
+        let failed = |error| GroundedStepError::Evaluation(ReplayError::from(error));
+        self.validate_state(state, meter)
+            .map_err(GroundedStepError::Evaluation)?;
+        if !self
+            .bound
+            .template
+            .accepts_call(call, meter)
+            .map_err(failed)?
+        {
+            return Err(GroundedStepError::InvalidCall);
+        }
+        let mut choice = StateChoice::None;
+        let _ = self
+            .bound
+            .visit_targets(call.action, state, &call.bindings, meter, |target| {
+                Ok(choice.record(target))
+            })
+            .map_err(failed)?;
+        Ok(choice)
+    }
+
+    /// Confirm a chosen destination against the original action predicate.
+    pub fn allows(&self, source: &State, edge: &Edge, meter: &Meter) -> Result<bool, ReplayError> {
+        Ok(self.bound.allows_metered(source, edge, Some(meter))?)
+    }
+
+    fn validate_state(&self, state: &State, meter: &Meter) -> Result<(), ReplayError> {
+        if !super::replay::typed(&self.bound.template.variables, state, Some(meter))? {
+            return Err(ReplayError::BadInitial);
+        }
+        Ok(())
+    }
+}
+
+// Session listing returns owned rows. Keep its storage bounded even for a large work allowance.
+const LIST_LIMIT: usize = 4096;
+
+fn collect_row<T>(rows: &mut Vec<T>, row: T) -> Result<(), Diagnostic> {
+    if rows.len() == LIST_LIMIT {
+        return Err(Diagnostic::Domain(crate::DomainError::MaterializationLimit));
+    }
+    rows.push(row);
+    Ok(())
+}

@@ -3,6 +3,9 @@
 mod activation;
 #[path = "fixtures/teaching_graph.rs"]
 mod oracle;
+#[cfg(feature = "model-session-study")]
+#[path = "durable_inbox/session.rs"]
+mod session;
 use model_workbench::{
     Atom, Binding, Outcome, State, Step, Value, Witness, check, describe, encode_trace, prepare,
     replay,

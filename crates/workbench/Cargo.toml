@@ -11,6 +11,7 @@ owned-structural-solver = ["dep:constraint-solver-conflict-graph-backend"]
 safety-orbit-study = ["model-workbench-core/safety-orbit-study"]
 instrumentation = ["model-workbench-core/instrumentation"]
 branch-observation-study = ["model-workbench-core/branch-observation-study"]
+model-session-study = []
 report-schema = ["dep:schemars"]
 
 [dependencies]

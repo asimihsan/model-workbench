@@ -9,7 +9,10 @@ mod replay;
 #[cfg(feature = "safety-orbit-study")]
 mod safety_orbits;
 mod seeds;
+mod session;
 mod states;
+mod transitions;
+pub use session::{GroundedStepError, PinnedExecution, StateChoice};
 mod temporal;
 pub use contrast::{PinnedInvariant, ScheduleFailure, ScheduleOutcome, ScheduleReport};
 pub use execution::{ExecutionInfo, ExecutionMode};
@@ -470,95 +473,6 @@ impl Bound<'_> {
             named,
             stutter: source.clone(),
         })
-    }
-
-    fn visit_named<B>(
-        &self,
-        source: &State,
-        run: &mut Run<'_>,
-        mut visit: impl FnMut(&mut Run<'_>, Edge) -> Result<ControlFlow<B>, Diagnostic>,
-    ) -> Result<ControlFlow<B>, Diagnostic> {
-        let _phase = crate::observe::span(crate::observe::Phase::Successors);
-        for (id, action) in self.template.actions.iter().enumerate() {
-            let result =
-                visit_assignments(&self.template.parameter_widths[id], None, |ordinals, _| {
-                    run.meter.charge()?;
-                    let bindings = tuple(&action.parameters, ordinals, run.meter, &self.storage)?;
-                    let mut record = |run: &mut Run<'_>, target: State| {
-                        run.stats.named_edges = run.stats.named_edges.saturating_add(1);
-                        visit(
-                            run,
-                            Edge {
-                                action: id,
-                                name: Arc::clone(&action.name),
-                                bindings: bindings.clone(),
-                                target,
-                            },
-                        )
-                    };
-                    match &action.step {
-                        Step::Update { guard, writes } => {
-                            match self.update(
-                                source,
-                                &bindings,
-                                &action.parameters,
-                                guard,
-                                writes,
-                                Some(run.meter),
-                            )? {
-                                Some(target) => record(run, target),
-                                None => Ok(ControlFlow::Continue(())),
-                            }
-                        }
-                        Step::Relation(predicate) => {
-                            if let Some(plan) = self.template.execution.action(id) {
-                                let target = plan.evaluate(
-                                    self,
-                                    source,
-                                    &bindings,
-                                    &action.parameters,
-                                    run.meter,
-                                )?;
-                                if predicate.predicate(
-                                    &mut self
-                                        .context(source, &target, &bindings, Some(run.meter))
-                                        .with_binding_sorts(&action.parameters),
-                                )? {
-                                    return record(run, target);
-                                }
-                                return Ok(ControlFlow::Continue(()));
-                            }
-                            let candidates =
-                                visit_assignments(&self.template.widths, None, |ordinals, _| {
-                                    run.meter.charge()?;
-                                    let target = tuple(
-                                        &self.template.variables,
-                                        ordinals,
-                                        run.meter,
-                                        &self.storage,
-                                    )?;
-                                    if predicate.predicate(
-                                        &mut self
-                                            .context(source, &target, &bindings, Some(run.meter))
-                                            .with_binding_sorts(&action.parameters),
-                                    )? {
-                                        record(run, target)
-                                    } else {
-                                        Ok(ControlFlow::Continue(()))
-                                    }
-                                })?;
-                            Ok(match candidates.outcome {
-                                VisitOutcome::Stopped(found) => ControlFlow::Break(found),
-                                _ => ControlFlow::Continue(()),
-                            })
-                        }
-                    }
-                })?;
-            if let VisitOutcome::Stopped(found) = result.outcome {
-                return Ok(ControlFlow::Break(found));
-            }
-        }
-        Ok(ControlFlow::Continue(()))
     }
 
     fn admissible_instance(&self, meter: &Meter) -> Result<bool, Diagnostic> {

@@ -18,6 +18,8 @@ mod queries;
 mod report;
 #[doc(hidden)]
 pub mod satisfiability;
+#[cfg(feature = "model-session-study")]
+mod session;
 mod solver_check;
 mod strict_json;
 mod trace;
@@ -107,6 +109,8 @@ pub use report::{
     Outcome, ReplayReport, STUTTER_ACTION, Scope, SelectionInfo, State, Stats, Step,
     TriggerCoverage, Value, Witness, WorkUnits,
 };
+#[cfg(feature = "model-session-study")]
+pub use session::{ModelSession, SessionError, SessionInstance, SessionModel};
 pub use solver_check::{
     ExhaustiveNoInstance, SolverCheckReport, SolverEngine, SolverEvidence, SolverMode,
     SolverSelection, SolverSelectionReason, SolverVerdict, check_with_retained_proof,

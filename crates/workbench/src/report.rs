@@ -272,7 +272,7 @@ pub(crate) fn witness(selected: &Selection, witness: core::Witness) -> Witness {
     }
 }
 
-fn named_step(selected: &Selection, edge: core::Edge) -> Step {
+pub(crate) fn named_step(selected: &Selection, edge: core::Edge) -> Step {
     let action = &selected.actions[edge.action];
     Step {
         action: action.name.clone(),

@@ -1,0 +1,96 @@
+//! Shared named transition evaluation for graph exploration and grounded execution.
+use super::*;
+
+impl Bound<'_> {
+    pub(super) fn visit_named<B>(
+        &self,
+        source: &State,
+        run: &mut Run<'_>,
+        mut visit: impl FnMut(&mut Run<'_>, Edge) -> Result<ControlFlow<B>, Diagnostic>,
+    ) -> Result<ControlFlow<B>, Diagnostic> {
+        let _phase = crate::observe::span(crate::observe::Phase::Successors);
+        let meter = run.meter;
+        for (id, action) in self.template.actions.iter().enumerate() {
+            let result =
+                visit_assignments(&self.template.parameter_widths[id], None, |ordinals, _| {
+                    meter.charge()?;
+                    let bindings = tuple(&action.parameters, ordinals, meter, &self.storage)?;
+                    self.visit_targets(id, source, &bindings, meter, |target| {
+                        run.stats.named_edges = run.stats.named_edges.saturating_add(1);
+                        visit(
+                            run,
+                            Edge {
+                                action: id,
+                                name: Arc::clone(&action.name),
+                                bindings: bindings.clone(),
+                                target,
+                            },
+                        )
+                    })
+                })?;
+            match result.outcome {
+                VisitOutcome::Stopped(found) => return Ok(ControlFlow::Break(found)),
+                VisitOutcome::Exhausted => {}
+                VisitOutcome::Cutoff => return Err(Diagnostic::WorkLimit),
+            }
+        }
+        Ok(ControlFlow::Continue(()))
+    }
+
+    pub(super) fn visit_targets<B>(
+        &self,
+        id: usize,
+        source: &State,
+        bindings: &[Value],
+        meter: &Meter,
+        mut visit: impl FnMut(State) -> Result<ControlFlow<B>, Diagnostic>,
+    ) -> Result<ControlFlow<B>, Diagnostic> {
+        let action = &self.template.actions[id];
+        match &action.step {
+            Step::Update { guard, writes } => {
+                if let Some(target) = self.update(
+                    source,
+                    bindings,
+                    &action.parameters,
+                    guard,
+                    writes,
+                    Some(meter),
+                )? {
+                    return visit(target);
+                }
+                Ok(ControlFlow::Continue(()))
+            }
+            Step::Relation(predicate) => {
+                let holds = |target: &State| {
+                    predicate.predicate(
+                        &mut self
+                            .context(source, target, bindings, Some(meter))
+                            .with_binding_sorts(&action.parameters),
+                    )
+                };
+                if let Some(plan) = self.template.execution.action(id) {
+                    let target =
+                        plan.evaluate(self, source, bindings, &action.parameters, meter)?;
+                    if holds(&target)? {
+                        return visit(target);
+                    }
+                    return Ok(ControlFlow::Continue(()));
+                }
+                let candidates = visit_assignments(&self.template.widths, None, |ordinals, _| {
+                    meter.charge()?;
+                    let target = tuple(&self.template.variables, ordinals, meter, &self.storage)?;
+                    if holds(&target)? {
+                        visit(target)
+                    } else {
+                        Ok(ControlFlow::Continue(()))
+                    }
+                })?;
+                match candidates.outcome {
+                    VisitOutcome::Stopped(found) => Ok(ControlFlow::Break(found)),
+                    VisitOutcome::Exhausted => Ok(ControlFlow::Continue(())),
+                    VisitOutcome::Cutoff => Err(Diagnostic::WorkLimit),
+                }
+            }
+        }
+    }
+}
