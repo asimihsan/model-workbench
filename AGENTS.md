@@ -28,3 +28,18 @@ Forgejo step so contributors can run the same command locally. Keep runner
 selection, credentials, checkout verification, and artifact retention in the
 workflow. Pass revisions, budgets, and evidence paths explicitly when the
 task needs them. Keep existing task names and behavior during migrations.
+
+## Release batches
+
+Keep commits small and independently reviewed. Normally qualify one
+public release for the compatible, reviewed changes ready at the
+current boundary. Split for a concrete dependency, failed gate,
+unverified experiment, or distinct publication requirement. Reorganize
+unsubmitted work without interrupting a healthy publication.
+
+Review the combined tip and run every applicable specialized check
+against the exact candidate. Keep exact Forgejo validation and
+published-main verification, then verify the GitHub mirror. Trusted
+private CI may consume an explicitly authorized public engine candidate
+by full SHA. Keep private models, credentials, logs, and detailed
+evidence in authorized private infrastructure.
