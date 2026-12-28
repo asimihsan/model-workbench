@@ -222,15 +222,22 @@ fn pending_expectation_requires_one_exact_instance_and_response() {
         )
     };
     let unpinned = run(None);
+    assert_eq!(unpinned.result.as_ref().unwrap().outcome, Outcome::Holds);
+    let TriggerCoverage::Observed {
+        admissible_instances,
+        initialized_instances,
+        scans,
+    } = &unpinned.trigger_coverage
+    else {
+        panic!("expected coverage for both unbound configurations");
+    };
+    assert_eq!((*admissible_instances, *initialized_instances), (2, 2));
+    assert!(scans.exhaustive);
     assert_eq!(
-        unpinned.result.as_ref().unwrap_err().kind,
-        DiagnosticKind::Unsupported
-    );
-    let unresolved = judge_pending_coverage(&unpinned, NonZeroU64::MIN).unwrap();
-    assert_eq!(unresolved.judgement, Judgement::Unresolved);
-    assert_eq!(
-        unresolved.reason,
-        Some(PendingCoverageReason::CheckDiagnostic)
+        judge_pending_coverage(&unpinned, NonZeroU64::MIN)
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::Input
     );
 
     let mut enabled = run(Some(&pin(true)));
