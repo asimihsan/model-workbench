@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#MISE description="Check a retained JSON Schema against the current export"
+set -euo pipefail
+
+if [[ $# -ne 2 || ! -f $1 || -z $2 ]]; then
+  echo "Usage: mise run schemas:check -- EXPECTED.json FORMAT" >&2
+  exit 2
+fi
+case $1 in
+  /*) expected=$1 ;;
+  *) expected="$PWD/$1" ;;
+esac
+temporary=$(mktemp -d)
+trap 'rm -f -- "$temporary/generated.json"; rmdir -- "$temporary"' EXIT
+
+mise run schemas:generate -- "$temporary/generated.json" "$2"
+cmp -- "$expected" "$temporary/generated.json"

@@ -9,6 +9,25 @@ fn validate_cli_reports() {
     let root = PathBuf::from(
         std::env::var_os("MODEL_WORKBENCH_REPORT_EVIDENCE").expect("report evidence directory"),
     );
+    let mut checked_schemas = 0;
+    for name in [
+        "recording",
+        "recording-mapping",
+        "recording-report",
+        "quality-manifest",
+        "quality-action-activity",
+        "quality-report",
+    ] {
+        let path = root.join("schema-evidence").join(format!("{name}.json"));
+        let schema: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(
+            schema["$schema"],
+            "https://json-schema.org/draft/2020-12/schema"
+        );
+        jsonschema::draft202012::meta::validate(&schema)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        checked_schemas += 1;
+    }
     let mut verified = 0;
     for (schema, reports) in [
         (
@@ -29,6 +48,7 @@ fn validate_cli_reports() {
         let schema: Value = serde_json::from_slice(&fs::read(schema_path).unwrap()).unwrap();
         jsonschema::draft202012::meta::validate(&schema).unwrap();
         let validator = jsonschema::draft202012::new(&schema).unwrap();
+        checked_schemas += 1;
         for name in reports {
             let bytes = fs::read(root.join(name)).unwrap();
             let report: Value = serde_json::from_slice(&bytes).unwrap();
@@ -66,7 +86,7 @@ fn validate_cli_reports() {
     let mut receipt = fs::File::create_new(root.join("schema-validation.txt")).unwrap();
     writeln!(
         receipt,
-        "Validated {verified} native reports and {} malformed controls.",
+        "Validated {checked_schemas} schemas, {verified} native reports and {} malformed controls.",
         verified * 2
     )
     .unwrap();

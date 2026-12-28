@@ -142,11 +142,11 @@ PY
 
 python -B -m unittest discover -s scripts -p test_render_report_schema.py
 mise run schemas:reference -- "$output/schema-evidence/reference"
-for schema in quality-manifest quality-action-activity quality-report; do
+for schema in recording recording-mapping recording-report \
+  quality-manifest quality-action-activity quality-report; do
   mise run schemas:generate -- "$output/schema-evidence/$schema.json" "$schema"
   if [[ $# -eq 2 ]]; then
-    mise run schemas:generate -- "$temporary/$schema.json" "$schema"
-    cmp "$output/schema-evidence/$schema.json" "$temporary/$schema.json"
+    mise run schemas:check -- "$output/schema-evidence/$schema.json" "$schema"
   fi
 done
 if [[ $# -eq 2 ]]; then
@@ -172,6 +172,7 @@ if [[ $# -eq 2 ]]; then
       batch-json-v1.json batch-json-v2.json \
       schema-evidence/reference/check-v2.{json,md} \
       schema-evidence/reference/check-all-v2.{json,md} \
+      schema-evidence/recording{,-mapping,-report}.json \
       schema-evidence/quality-{manifest,action-activity,report}.json
   ) > "$output/SHA256SUMS"
 fi

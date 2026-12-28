@@ -209,14 +209,16 @@ fn query_matches(kind: QueryKind, result: &CheckResultV2<'_>) -> bool {
     if lasso != (kind == Temporal && result.verdict == Violation) {
         return false;
     }
-    match (kind, result.verdict) {
+    matches!(
+        (kind, result.verdict),
         (_, Cutoff | NoAdmissibleConfiguration | Unsupported)
-        | (Structural, InstanceFound | InstanceNotFound)
-        | (Reachable, Found | Unreachable)
-        | (Invariant | StructuralInvariant | Temporal | TransitionInvariant, Holds)
-        | (Invariant | StructuralInvariant | Temporal | TransitionInvariant, Violation) => true,
-        _ => false,
-    }
+            | (Structural, InstanceFound | InstanceNotFound)
+            | (Reachable, Found | Unreachable)
+            | (
+                Invariant | StructuralInvariant | Temporal | TransitionInvariant,
+                Holds | Violation
+            )
+    )
 }
 
 fn validate_check<'a>(

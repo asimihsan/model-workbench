@@ -42,7 +42,9 @@ Forgejo retains the Draft 2020-12 check schemas, field reference, and
 sample CLI reports in the `check-report-contracts` artifact. Use its
 `build-identity.txt` and `SHA256SUMS` to match the files to the tested
 revision. To regenerate the material locally, run
-`mise run check:examples -- NEW_DIRECTORY`.
+`mise run check:examples -- NEW_DIRECTORY`. The same artifact includes
+the recording and quality schemas. Compare a saved schema with a fresh
+export using `mise run schemas:check -- SCHEMA.json FORMAT`.
 
 Rust applications can decode complete v2 reports with
 `model_workbench_protocol::check::v2::Report::decode` for a single check
