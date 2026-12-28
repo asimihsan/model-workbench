@@ -141,6 +141,25 @@ fn refuses_removals_that_can_change_the_grounded_fairness_call() {
         DiagnosticKind::Unsupported
     );
     derive_rule_setting(&document, "Enabled", &["EventuallySent"], &["audit"]).unwrap();
+
+    for (helper, argument) in [
+        ("fn argument(): Bool = retry", "argument()"),
+        ("fn argument(ignored: Bool): Bool = true", "argument(retry)"),
+    ] {
+        let variant = source
+            .replace(
+                "    var sent: Bool",
+                &format!("    var sent: Bool\n    {helper}"),
+            )
+            .replace("send(retry)", &format!("send({argument})"));
+        let document = prepare(&variant).unwrap();
+        assert_eq!(
+            derive_rule_setting(&document, "Enabled", &["EventuallySent"], &["retry"])
+                .unwrap_err()
+                .kind,
+            DiagnosticKind::Unsupported
+        );
+    }
 }
 
 #[test]
