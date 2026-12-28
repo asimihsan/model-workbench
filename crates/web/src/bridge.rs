@@ -24,6 +24,8 @@ extern "C" {
         end: f64,
         message: &str,
     ) -> Result<(), JsValue>;
+    #[wasm_bindgen(catch, js_namespace = WorkbenchEditor, js_name = focusSpan)]
+    pub fn focus_span(handle: u32, source: &str, start: f64, end: f64) -> Result<(), JsValue>;
     #[wasm_bindgen(catch, js_namespace = WorkbenchEditor)]
     pub fn destroy(handle: u32) -> Result<(), JsValue>;
     #[wasm_bindgen(catch, js_namespace = WorkbenchEditor)]

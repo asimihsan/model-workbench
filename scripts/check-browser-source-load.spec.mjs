@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
@@ -89,4 +90,72 @@ test("typing requests one description for the final source after the debounce", 
   expect(descriptions).toHaveLength(2);
   expect(descriptions[0]).toBe(initial);
   expect(descriptions[1].trimEnd()).toBe(`${initial.trimEnd()}\n// first edit\n// second edit`);
+});
+
+test("quality report selects its exact source range and becomes stale after edits", async ({ page }) => {
+  await page.addInitScript(holdEditDebounce, true);
+  await page.goto("?example=order-delivery");
+  await expect(page.locator("#run")).toBeEnabled();
+  const condition = "true implies true";
+  const source = `// résumé\r\nmodel Branches {\r\n init { true }\r\n invariant Safe = ${condition}\r\n scenario S {}\r\n check Safe in S\r\n}\r\n`;
+  await page.locator("#source-file").setInputFiles({
+    name: "branch.model", mimeType: "text/plain", buffer: Buffer.from(source),
+  });
+  await expect(page.locator("#property")).toHaveValue("Safe");
+  await expect(page.locator("#run")).toBeEnabled();
+  await page.locator("#run").click();
+  await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "holds");
+
+
+  const start = Buffer.byteLength(source.slice(0, source.indexOf(condition)));
+  const report = {
+    schema: "model-workbench/quality/v3",
+    source_sha256: createHash("sha256").update(source).digest("hex"),
+    probes: [{
+      id: "antecedent", kind: "branch", scenario: "S", property: "Safe",
+      status: "cutoff",
+      evidence: {
+        selection: { scenario: "S", property: "Safe" },
+        result: { verdict: "cutoff", states: "1" },
+        branches: { start, end: start + Buffer.byteLength(condition), arm_count: 2, entered_arms: [1], exhaustive: false },
+      },
+    }],
+  };
+  const upload = async (data) => page.locator("#coverage-report-file").setInputFiles({
+    name: "quality.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)),
+  });
+  await upload(report);
+  const coverage = page.getByRole("region", { name: "Branch coverage" });
+  await expect(coverage).toContainText("Work limit reached");
+  await expect(coverage).toContainText("Arms unobserved in this check 0.");
+  await expect(coverage).not.toContainText("Reported unreachable arms");
+  await upload({ ...report, source_sha256: "0".repeat(64) });
+  await expect(page.locator("#coverage-status")).toContainText("different model source");
+  await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "holds");
+  await expect(page.locator("#stale-result")).toHaveCount(0);
+  await expect(coverage.getByRole("button", { name: "Show condition in source" })).toHaveCount(0);
+
+  report.probes[0].status = "complete";
+  report.probes[0].evidence.result.verdict = "violation";
+  await upload(report);
+  await expect(coverage).toContainText("Saved verdict · violation");
+  await expect(coverage).not.toContainText("Reported unreachable arms");
+  report.probes[0].evidence.result.verdict = "holds";
+  report.probes[0].evidence.branches.exhaustive = true;
+  await upload(report);
+  await expect(coverage).toContainText("Reported unreachable arms 0.");
+  await expect(page.locator("#run")).toBeEnabled();
+  await coverage.getByRole("button", { name: "Show condition in source" }).click();
+  const editor = page.locator(".cm-content");
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("false");
+  await expect(editor).toContainText("invariant Safe = false");
+  await expect(coverage).toContainText("earlier editor source");
+  await expect(coverage.getByRole("button", { name: "Show condition in source" })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.choiceRefresh.held())).toBe(1);
+  await upload(report);
+  await expect(page.locator("#coverage-status")).toContainText("different model source");
+  expect(await page.evaluate(() => window.choiceRefresh.held())).toBe(1);
+  await page.evaluate(() => window.choiceRefresh.release());
+  await expect(page.locator("#run")).toBeEnabled();
 });

@@ -2,6 +2,7 @@
 use crate::{
     contrast::ContrastControls,
     guide::ModelGuide,
+    quality::CoveragePanel,
     results::Results,
     runtime::{self, FileKind},
     state::{AppState, SOURCE_LIMIT},
@@ -81,6 +82,7 @@ pub(crate) fn App() -> impl IntoView {
                     <div class="button-row"><label class="file-button">"Open trace"<input id="trace-file" type="file" accept=".json,application/json" on:change=move |ev| {let input=event_target::<web_sys::HtmlInputElement>(&ev);runtime::open_file(input.files().and_then(|files|files.get(0)),FileKind::Trace);input.set_value("");} /></label><button id="replay" disabled=move || {let s=state.get();s.busy || !s.trace_available()} on:click=move |_| runtime::run_operation("replay")>"Replay trace"</button><button id="save-trace" disabled=move || {let s=state.get();!s.trace_available()} on:click=move |_| runtime::download("trace")>"Save trace"</button></div>
                 </div></div>
             </section>
+            <CoveragePanel state=state />
             <footer class="workbench-footer"><span>"Exhaustive results apply to the chosen finite scope and stated assumptions."</span><a href="../docs/reference/">"Understand verdicts and limits"</a><a href="notices/rust.txt">"Rust dependency notices"</a><a href="notices/rust-stdlib.html">"Rust standard-library notices"</a></footer>
         </main>
     }

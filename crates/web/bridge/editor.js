@@ -74,6 +74,14 @@ globalThis.WorkbenchEditor = {
     const to = Math.max(from, utf8ToEditorUtf16(source, end));
     entry.view.dispatch(setDiagnostics(entry.view.state, [{ from, to, severity: "error", message }]));
   },
+  focusSpan(handle, source, start, end) {
+    const entry = editors.get(handle);
+    if (!entry || entry.rawSource !== source || entry.view.state.doc.toString() !== editorText(source)) return;
+    const anchor = utf8ToEditorUtf16(source, start);
+    const head = utf8ToEditorUtf16(source, end);
+    entry.view.dispatch({ selection: { anchor, head }, scrollIntoView: true });
+    entry.view.focus();
+  },
   destroy(handle) {
     editors.get(handle)?.view.destroy();
     editors.delete(handle);

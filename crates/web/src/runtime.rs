@@ -3,7 +3,7 @@ mod continuation;
 mod files;
 mod messages;
 pub use continuation::{check_continuation, list_continuations, replay_continuation};
-pub use files::{FileKind, load_example, open_file};
+pub use files::{FileKind, focus_coverage_probe, load_example, open_file};
 use messages::receive;
 
 use crate::{
@@ -57,6 +57,7 @@ struct Runtime {
     _error: Option<Closure<dyn FnMut(ErrorEvent)>>,
     pending: Option<Pending>,
     next_id: u64,
+    coverage_import_id: u64,
     watchdog: Option<Timer>,
     debounce: Option<Timer>,
     editor: Option<u32>,
@@ -80,6 +81,7 @@ pub fn install(state: RwSignal<AppState>) {
             _error: None,
             pending: None,
             next_id: 0,
+            coverage_import_id: 0,
             watchdog: None,
             debounce: None,
             editor: None,

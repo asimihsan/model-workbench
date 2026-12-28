@@ -56,7 +56,7 @@ python3 examples/rollback/coverage_control.py "$exercise_dir/blocked"
 model-workbench check "$exercise_dir/blocked/blocked.model" \
   --scenario fifo --property ConvergedWhenQuiescent
 model-workbench quality "$exercise_dir/blocked/blocked.model" \
-  "$exercise_dir/blocked/branch-coverage.json"
+  "$exercise_dir/blocked/branch-coverage.json" > "$exercise_dir/blocked/quality.json"
 ```
 
 The check still reports `holds`. The operator can send both commands,
@@ -66,6 +66,12 @@ completed search found no visit to arm 1, where convergence matters.
 Read the
 [branch probe reference](../reference.md#branch-coverage-probes) to
 interpret a missing arm or an incomplete search.
+
+To see the condition in the browser, open `blocked.model` with **Open
+model** and `quality.json` with **Open quality report**. In the branch
+probe, choose **Show condition in source** to select the implication.
+Editing the model makes the saved report stale. Generate a new report
+from the edited source to inspect it.
 
 ```{workbench-examples} rollback
 ```

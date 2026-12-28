@@ -7,6 +7,7 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 pub enum FileKind {
     Source,
     Configuration,
+    Coverage,
     Trace,
 }
 
@@ -105,6 +106,10 @@ pub fn open_file(file: Option<web_sys::File>, kind: FileKind) {
     let Some(file) = file else {
         return;
     };
+    if matches!(kind, FileKind::Coverage) {
+        open_coverage(file);
+        return;
+    }
     let limit = if matches!(kind, FileKind::Source) {
         SOURCE_LIMIT
     } else {
@@ -184,5 +189,91 @@ fn reject_file(message: &str) {
             state.busy = false;
             state.status = format!("File error: {message}");
         })
+    });
+}
+
+fn open_coverage(file: web_sys::File) {
+    let mut request = None;
+    with(|runtime| {
+        runtime.coverage_import_id = runtime
+            .coverage_import_id
+            .checked_add(1)
+            .expect("coverage import sequence exhausted");
+        let source = runtime
+            .state
+            .with_untracked(|state| state.inputs.source.clone());
+        request = Some((runtime.coverage_import_id, source));
+        runtime.state.update(|state| {
+            state.coverage_report = None;
+            state.coverage_status = "Reading quality report…".into();
+        });
+    });
+    let Some((id, source)) = request else {
+        return;
+    };
+    spawn_local(async move {
+        let result = async {
+            if file.size() > ARTIFACT_LIMIT as f64 {
+                return Err(format!(
+                    "Quality report exceeds the {ARTIFACT_LIMIT}-byte limit."
+                ));
+            }
+            let text = JsFuture::from(file.text())
+                .await
+                .map_err(js_error)?
+                .as_string()
+                .ok_or("Expected a text quality report.")?;
+            if text.len() > ARTIFACT_LIMIT {
+                return Err("Decoded quality report exceeds the byte limit.".into());
+            }
+            crate::quality_report::CoverageReport::read(&text, &source)
+        }
+        .await;
+        with(|runtime| {
+            if runtime.coverage_import_id != id {
+                return;
+            }
+            runtime.state.update(|state| {
+                state.coverage_status = if state.inputs.source != source {
+                    "The model changed while the quality report was opening.".into()
+                } else {
+                    match result {
+                        Ok(report) => {
+                            state.coverage_report = Some(std::sync::Arc::new(report));
+                            "Local quality report loaded.".into()
+                        }
+                        Err(message) => message,
+                    }
+                };
+            });
+        });
+    });
+}
+
+pub fn focus_coverage_probe(index: usize) {
+    with(|runtime| {
+        let state = runtime.state.get_untracked();
+        let source = &state.inputs.source;
+        let Some((editor, coverage)) = runtime.editor.zip(
+            state
+                .coverage_report
+                .as_ref()
+                .filter(|report| report.matches_source(source))
+                .and_then(|report| report.probes.get(index))
+                .and_then(|probe| probe.coverage.as_ref()),
+        ) else {
+            return;
+        };
+        if let Err(error) = bridge::focus_span(
+            editor,
+            source,
+            coverage.span.start as f64,
+            coverage.span.end as f64,
+        ) {
+            runtime.fail(&format!(
+                "Could not show the branch source: {}",
+                js_error(error)
+            ));
+        }
     });
 }

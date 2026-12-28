@@ -171,6 +171,10 @@ pub struct AppState {
     pub catalog: Vec<Example>,
     pub example_id: String,
     pub description: Option<Description>,
+    #[cfg(target_arch = "wasm32")]
+    pub coverage_report: Option<Arc<crate::quality_report::CoverageReport>>,
+    #[cfg(target_arch = "wasm32")]
+    pub coverage_status: String,
     pub response: Option<Arc<Value>>,
     pub response_revision: Option<u64>,
     pub status: String,
@@ -189,6 +193,10 @@ impl Default for AppState {
             catalog: Vec::new(),
             example_id: String::new(),
             description: None,
+            #[cfg(target_arch = "wasm32")]
+            coverage_report: None,
+            #[cfg(target_arch = "wasm32")]
+            coverage_status: String::new(),
             response: None,
             response_revision: None,
             status: "Loading examples…".into(),
