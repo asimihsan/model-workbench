@@ -67,6 +67,32 @@ fn native_contrast_reports_match_the_portable_reader_and_schema() {
             unsound["alternative"]["assumptions"] = Value::Null;
             unsound["stages"][3]["status"] = json!("verified");
             assert!(Report::decode(&serde_json::to_vec(&unsound).unwrap()).is_err());
+            let mut unsound = raw.clone();
+            unsound["input_changes"]["fairness"]["added"] = json!([]);
+            assert!(Report::decode(&serde_json::to_vec(&unsound).unwrap()).is_err());
+            let mut unsound = raw.clone();
+            unsound["input_changes"]["transition_system"] = json!("may_differ");
+            assert!(Report::decode(&serde_json::to_vec(&unsound).unwrap()).is_err());
+            let mut duplicate = raw.clone();
+            let assumptions = &mut duplicate["alternative"]["assumptions"];
+            let weak = assumptions["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|group| group["strength"] == "weak")
+                .expect("release directive shared by both scenarios");
+            let index = assumptions["groups"][weak]["obligation_indices"][0]
+                .as_u64()
+                .unwrap() as usize;
+            let repeated = assumptions["obligations"][index].clone();
+            let obligations = assumptions["obligations"].as_array_mut().unwrap();
+            let new_index = obligations.len();
+            obligations.push(repeated);
+            assumptions["groups"][weak]["obligation_indices"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!(new_index));
+            assert!(Report::decode(&serde_json::to_vec(&duplicate).unwrap()).is_err());
             for verdict in ["violation", "unknown"] {
                 let mut unsound = raw.clone();
                 unsound["alternative"]["result"]["verdict"] = serde_json::json!(verdict);

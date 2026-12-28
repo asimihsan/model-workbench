@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize, de};
 use serde_json::Value;
 
-use super::{Assumptions, Stage, StageName, StageStatus, assumptions};
+use super::{Assumptions, InputChanges, Stage, StageName, StageStatus, assumptions, changes};
 use crate::{
     Instance, Lasso, WorkUnits,
     check::v2::{DiagnosticReport, Engine},
@@ -161,7 +161,7 @@ pub struct Report<'a> {
     pub stages: Vec<Stage>,
     pub baseline: Option<Side<'a>>,
     pub alternative: Option<Side<'a>>,
-    pub input_changes: Option<Value>,
+    pub input_changes: Option<InputChanges<'a>>,
     pub assessment: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagram: Option<DiagramPublication<'a>>,
@@ -209,7 +209,7 @@ impl Report<'static> {
                             && report
                                 .input_changes
                                 .as_ref()
-                                .is_none_or(|changes| changes["fairness"].is_null())
+                                .is_none_or(|changes| changes.fairness.is_none())
                             && [&baseline.replay.state, &alternative.replay.state]
                                 .iter()
                                 .all(|state| {
@@ -245,6 +245,12 @@ impl Report<'static> {
                     && paired_assumptions
                     && assumptions::coherent(baseline.assumptions.as_ref(), ba)
                     && assumptions::coherent(alternative.assumptions.as_ref(), aa)
+                    && changes::coherent(
+                        report.input_changes.as_ref(),
+                        report.request.mode,
+                        baseline.assumptions.as_ref(),
+                        alternative.assumptions.as_ref(),
+                    )
                     && (!complete
                         || (report.diagnostic.is_none()
                             && ac.status == StageStatus::Complete

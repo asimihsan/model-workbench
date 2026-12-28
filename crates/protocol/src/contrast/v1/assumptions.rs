@@ -1,13 +1,13 @@
 //! Grounded fairness obligations and the source directives that produced them.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use super::{Stage, StageStatus};
-use crate::{Binding, Instance, WorkUnits, check::v2::Span};
+use crate::{Binding, Instance, Value, WorkUnits, check::v2::Span};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Strength {
@@ -21,6 +21,19 @@ pub struct Obligation<'a> {
     pub strength: Strength,
     pub action: Cow<'a, str>,
     pub arguments: Cow<'a, [Binding]>,
+}
+
+impl Obligation<'_> {
+    pub(super) fn key(&self) -> (Strength, &str, Vec<&Value>) {
+        (
+            self.strength,
+            &self.action,
+            self.arguments
+                .iter()
+                .map(|argument| &argument.value)
+                .collect(),
+        )
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -55,6 +68,14 @@ pub(super) fn coherent(assumptions: Option<&Assumptions<'_>>, stage: &Stage) -> 
             );
     };
     if stage.status != StageStatus::Complete || stage.work != Some(assumptions.work) {
+        return false;
+    }
+    let mut identities = BTreeSet::new();
+    if assumptions
+        .obligations
+        .iter()
+        .any(|rule| !identities.insert(rule.key()))
+    {
         return false;
     }
     let mut grounded = vec![false; assumptions.obligations.len()];

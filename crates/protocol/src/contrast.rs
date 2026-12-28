@@ -3,9 +3,11 @@
 pub mod v1 {
     mod assumptions;
     mod batch;
+    mod changes;
     mod report;
     pub use assumptions::*;
     pub use batch::*;
+    pub use changes::*;
     pub use report::*;
 
     use serde::{Deserialize, Serialize};

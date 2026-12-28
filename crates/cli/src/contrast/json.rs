@@ -8,7 +8,7 @@ use model_workbench_protocol::{
     WorkUnits,
     contrast::v1::{self as wire, Stage, StageStatus},
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{Request, publication::Publication, stage_name};
 use crate::{check::versioned, output_error, result_json};
@@ -103,23 +103,37 @@ pub(super) fn write(mut out: impl Write, document: &Value) -> Result<(), Diagnos
     writeln!(out).map_err(output_error)
 }
 
-fn input_changes(report: &ContrastReport) -> Option<Value> {
+fn input_changes(report: &ContrastReport) -> Option<wire::InputChanges<'_>> {
     let fairness = report
         .fairness_changes
         .as_ref()
-        .map(|changes| json!({ "added": changes.added, "removed": changes.removed }));
-    if report.mode == ContrastMode::Behavior {
-        return Some(json!({
-            "transition_system": if report.binding_changes.is_empty() { "identical" } else { "may_differ" },
-            "bindings": report.binding_changes,
-            "fairness": fairness,
-        }));
+        .map(|changes| wire::FairnessChanges {
+            added: Cow::Borrowed(&changes.added),
+            removed: Cow::Borrowed(&changes.removed),
+        });
+    let bindings = (report.mode == ContrastMode::Behavior).then(|| {
+        report
+            .binding_changes
+            .iter()
+            .map(|change| wire::BindingChange {
+                name: change.name.as_str().into(),
+                baseline: Cow::Borrowed(&change.baseline),
+                alternative: Cow::Borrowed(&change.alternative),
+            })
+            .collect()
+    });
+    if fairness.is_none() && bindings.is_none() {
+        return None;
     }
-    fairness.map(|fairness| {
-        json!({
-            "transition_system": "identical",
-            "fairness": fairness,
-        })
+    let transition_system = if report.binding_changes.is_empty() {
+        wire::TransitionSystem::Identical
+    } else {
+        wire::TransitionSystem::MayDiffer
+    };
+    Some(wire::InputChanges {
+        transition_system,
+        bindings,
+        fairness,
     })
 }
 

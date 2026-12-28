@@ -1,3 +1,5 @@
+use model_workbench_protocol::contrast::v1::Report;
+
 use super::{Command, Value, execute, fs};
 
 const SOURCE: &str = include_str!("../../../../examples/delivery-policy/delivery.model");
@@ -35,6 +37,12 @@ fn the_delivery_walkthrough_replays_the_original_and_different_failure() {
         );
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let decoded = Report::decode(&output.stdout).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), report);
+        let mut hidden_changes = report.clone();
+        hidden_changes["input_changes"]["bindings"] = serde_json::json!([]);
+        hidden_changes["input_changes"]["transition_system"] = serde_json::json!("identical");
+        assert!(Report::decode(&serde_json::to_vec(&hidden_changes).unwrap()).is_err());
         assert_eq!(report["baseline"]["origin"], "supplied");
         assert_eq!(report["baseline"]["replay"]["status"], "verified");
         assert!(report["baseline"]["result"].is_null());
