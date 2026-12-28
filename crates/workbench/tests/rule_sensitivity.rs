@@ -144,10 +144,10 @@ fn refuses_removals_that_can_change_the_grounded_fairness_call() {
 }
 
 #[test]
-fn unrelated_query_with_invalid_expression_does_not_block_selected_checks() {
+fn unrelated_query_with_missing_property_does_not_block_selected_checks() {
     let source = SOURCE.replace(
         "    check EventuallySent in Enabled expect holds",
-        "    invariant Invalid = missingName\n    check Invalid in Disabled\n    check EventuallySent in Enabled expect holds",
+        "    check Missing in Disabled\n    check EventuallySent in Enabled expect holds",
     );
     let document = prepare(&source).unwrap();
     derive_rule_setting(&document, "Enabled", &["EventuallySent"], &["retry"]).unwrap();

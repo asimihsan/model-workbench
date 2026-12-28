@@ -146,6 +146,28 @@ impl Walk<'_> {
     }
 }
 
+/// Check that no expression reads a selected constant, including through helpers.
+/// An exhausted dependency walk cannot establish independence.
+pub(crate) fn excludes_axes<'a>(
+    expressions: impl IntoIterator<Item = &'a Expr>,
+    selected_axes: &[bool],
+) -> bool {
+    let axes: Vec<_> = selected_axes
+        .iter()
+        .enumerate()
+        .map(|(index, selected)| selected.then_some(index))
+        .collect();
+    let mut walk = Walk {
+        axes: &axes,
+        remaining: NODE_LIMIT,
+        reads: BTreeSet::new(),
+        bodies: HashSet::new(),
+    };
+    expressions
+        .into_iter()
+        .all(|expression| walk.expr(expression).is_some() && walk.reads.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,26 +309,4 @@ mod tests {
             }
         }
     }
-}
-
-/// Check that no expression reads a selected constant, including through helpers.
-/// An exhausted dependency walk cannot establish independence.
-pub(crate) fn excludes_axes<'a>(
-    expressions: impl IntoIterator<Item = &'a Expr>,
-    selected_axes: &[bool],
-) -> bool {
-    let axes: Vec<_> = selected_axes
-        .iter()
-        .enumerate()
-        .map(|(index, selected)| selected.then_some(index))
-        .collect();
-    let mut walk = Walk {
-        axes: &axes,
-        remaining: NODE_LIMIT,
-        reads: BTreeSet::new(),
-        bodies: HashSet::new(),
-    };
-    expressions
-        .into_iter()
-        .all(|expression| walk.expr(expression).is_some() && walk.reads.is_empty())
 }
