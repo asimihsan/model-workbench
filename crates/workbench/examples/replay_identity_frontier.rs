@@ -118,10 +118,13 @@ fn controls(
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let (Some(directory), Some(revision), None) = (args.next(), args.next(), args.next()) else {
-        return Err("usage: replay_identity_frontier EVIDENCE_DIRECTORY REVISION".into());
+        return Err("usage: replay_identity_frontier EVIDENCE_DIRECTORY REVISION | --campaign REVISION | --replay-campaign FILE".into());
     };
     if directory == "--campaign" {
         return campaign::run(&revision);
+    }
+    if directory == "--replay-campaign" {
+        return campaign::replay(Path::new(&revision));
     }
     let (envelope, recording_sha256) = evidence::load(Path::new(&directory), &revision, SOURCE)?;
     let document = prepare(SOURCE)?;

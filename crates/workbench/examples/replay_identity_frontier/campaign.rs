@@ -12,7 +12,13 @@ use serde_json::Value as Json;
 
 use crate::{LIMIT, SOURCE, choices, deletions};
 
+#[path = "campaign/saved.rs"]
+mod saved;
+pub(super) use saved::replay;
+
+const FORMAT: &str = "model-workbench/replay-identity-campaign/v1";
 const MAX_STEPS: usize = 16;
+const REDUCED_STEPS: usize = 8;
 const SEED_LIMIT: u64 = 64;
 const ATTEMPT_LIMIT: usize = 256;
 const STALE: &str = "receiveOriginalAck";
@@ -335,7 +341,7 @@ pub(crate) fn run(revision: &str) -> Result<(), Box<dyn Error>> {
             .into());
         }
         let (minimal, reduced_receipt) = reduced.reduced.ok_or("no stale failure reduction")?;
-        if minimal.len() != 8 || minimal.contains(&READ) {
+        if minimal.len() != REDUCED_STEPS || minimal.contains(&READ) {
             return Err("unexpected reduced stale-acknowledgment schedule".into());
         }
         let original_repair = capture(&original.schedule, "bound")?;
@@ -348,7 +354,7 @@ pub(crate) fn run(revision: &str) -> Result<(), Box<dyn Error>> {
         println!(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({
-                "schema": "model-workbench/replay-identity-campaign/v1",
+                "schema": FORMAT,
                 "revision": revision,
                 "seed": seed,
                 "attempts": reduced.attempts,

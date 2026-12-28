@@ -137,3 +137,28 @@ repeats that same failure. The saved evidence includes the generated
 schedule, the reduced schedule, and both runs against the repaired
 receiver. Its generation check rejects the acknowledgment and leaves
 the cursor empty.
+
+## Rerun the saved regression
+
+Keep the campaign file after generating a failure. Rerun its minimized
+case from the repository root with the example binary built by
+`conformance:recovery`.
+
+```sh
+mise exec -- target/debug/examples/replay_identity_frontier --replay-campaign \
+  target/replay-identity-recorded/replay-identity-campaign.json
+```
+
+The command rebuilds the saved commands against the same model source,
+scenario, property, and configuration before starting either receiver.
+It checks the original mismatch and repair observations, then compares
+them with fresh observations from two new databases. The faulty
+receiver accepts the old acknowledgment at step eight and advances the
+cursor. The repaired receiver rejects it and leaves the cursor empty.
+Process IDs can differ across runs.
+
+The recovery task runs this check and saves
+`replay-identity-regression.json` alongside the campaign. It includes
+the campaign digest, the command list, the first mismatch, and both
+fresh captures. Keep both files to reproduce the result without
+repeating the randomized search.
