@@ -9,6 +9,12 @@ use crate::{
 
 mod automatic;
 
+#[derive(Clone, Copy)]
+enum EvidencePolicy {
+    Legacy,
+    Verified { retain_proof: bool },
+}
+
 /// Select an engine independently of its configuration generation policy.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
@@ -185,7 +191,14 @@ pub fn check_with_solver(
     options: &CheckOptions,
     requested: Option<SolverMode>,
 ) -> Result<SolverCheckReport, Diagnostic> {
-    check_solver(document, scenario, property, options, requested, false)
+    check_solver(
+        document,
+        scenario,
+        property,
+        options,
+        requested,
+        EvidencePolicy::Legacy,
+    )
 }
 
 /// Check a declared query with checked contradictions for both explicit owned
@@ -198,7 +211,36 @@ pub fn check_with_verified_solver(
     options: &CheckOptions,
     requested: Option<SolverMode>,
 ) -> Result<SolverCheckReport, Diagnostic> {
-    check_solver(document, scenario, property, options, requested, true)
+    check_solver(
+        document,
+        scenario,
+        property,
+        options,
+        requested,
+        EvidencePolicy::Verified {
+            retain_proof: false,
+        },
+    )
+}
+
+/// Check a declared query and retain the checked transcript when the owned
+/// solver establishes a contradiction. Exhaustive and positive results do
+/// not produce a proof artifact.
+pub fn check_with_retained_proof(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    options: &CheckOptions,
+    requested: Option<SolverMode>,
+) -> Result<SolverCheckReport, Diagnostic> {
+    check_solver(
+        document,
+        scenario,
+        property,
+        options,
+        requested,
+        EvidencePolicy::Verified { retain_proof: true },
+    )
 }
 
 fn check_solver(
@@ -207,7 +249,7 @@ fn check_solver(
     property: &str,
     options: &CheckOptions,
     requested: Option<SolverMode>,
-    require_verified: bool,
+    policy: EvidencePolicy,
 ) -> Result<SolverCheckReport, Diagnostic> {
     let work_limit = options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
     let explicit = if requested.is_some() {
@@ -216,7 +258,9 @@ fn check_solver(
         SolverSelectionReason::Default
     };
     let (selected, reason, evidence) = match requested {
-        None | Some(SolverMode::Exhaustive) if require_verified => {
+        None | Some(SolverMode::Exhaustive)
+            if matches!(policy, EvidencePolicy::Verified { .. }) =>
+        {
             automatic::exhaustive_declared(document, scenario, property, options, explicit)?
         }
         None | Some(SolverMode::Exhaustive) => (
@@ -229,17 +273,18 @@ fn check_solver(
         Some(SolverMode::Owned) => (
             SolverEngine::Owned,
             SolverSelectionReason::Explicit,
-            check_owned(
+            check_owned(document, scenario, property, options, work_limit, policy)?,
+        ),
+        Some(SolverMode::Auto) => {
+            let retain_proof = matches!(policy, EvidencePolicy::Verified { retain_proof: true });
+            automatic::check(
                 document,
                 scenario,
                 property,
                 options,
                 work_limit,
-                require_verified,
-            )?,
-        ),
-        Some(SolverMode::Auto) => {
-            automatic::check(document, scenario, property, options, work_limit)?
+                retain_proof,
+            )?
         }
     };
     Ok(SolverCheckReport {
@@ -261,7 +306,7 @@ fn check_owned(
     property: &str,
     options: &CheckOptions,
     work_limit: u64,
-    require_verified: bool,
+    policy: EvidencePolicy,
 ) -> Result<SolverEvidence, Diagnostic> {
     use crate::{DiagnosticKind, elaborate::elaborate_with_storage, report};
 
@@ -273,10 +318,18 @@ fn check_owned(
     }
     let selected =
         elaborate_with_storage(document.tree.root(), scenario, property, options.storage)?;
-    if require_verified {
+    if let EvidencePolicy::Verified { retain_proof } = policy {
         let formula =
             crate::satisfiability::compile_selected(document, scenario, property, &selected)?;
-        return verified_owned_result(document, &selected, scenario, property, formula, work_limit);
+        return verified_owned_result(
+            document,
+            &selected,
+            scenario,
+            property,
+            formula,
+            work_limit,
+            retain_proof,
+        );
     }
     let (answer, evidence) = crate::satisfiability::check_owned_selected(
         document, scenario, property, &selected, work_limit,
@@ -303,13 +356,14 @@ fn verified_owned_result(
     property: &str,
     formula: crate::satisfiability::StructuralFormula,
     work_limit: u64,
+    retain_proof: bool,
 ) -> Result<SolverEvidence, Diagnostic> {
     use crate::{
         DiagnosticKind, report,
         satisfiability::{OwnedStructuralAnswer, check_verified_formula},
     };
 
-    let evidence = check_verified_formula(document, formula, work_limit, false)?;
+    let evidence = check_verified_formula(document, formula, work_limit, retain_proof)?;
     if evidence.answer == OwnedStructuralAnswer::Unsupported {
         return Err(Diagnostic::new(
             DiagnosticKind::Unsupported,
@@ -341,7 +395,7 @@ fn check_owned(
     _property: &str,
     _options: &CheckOptions,
     _work_limit: u64,
-    _require_verified: bool,
+    _policy: EvidencePolicy,
 ) -> Result<SolverEvidence, Diagnostic> {
     Err(Diagnostic::new(
         crate::DiagnosticKind::Unsupported,

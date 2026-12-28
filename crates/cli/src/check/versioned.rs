@@ -5,13 +5,14 @@ use std::{io::Write, path::PathBuf};
 use model_workbench::{
     CanonicalRows, CheckOptions, CheckResultV2, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind,
     ExecutionMode, GenerationMode, SolverCheckReport, SolverMode, SolverVerdict, WorkUnits,
-    check_with_verified_solver,
+    check_with_retained_proof, check_with_verified_solver,
 };
 use serde::Serialize;
 
 use crate::{exit::Status, output_error, result_json};
 
 pub(crate) mod batch;
+mod proof;
 
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
@@ -19,6 +20,7 @@ pub(crate) struct Request {
     pub(crate) property: String,
     pub(crate) solver: Option<SolverMode>,
     pub(crate) options: CheckOptions,
+    pub(crate) proof_out: Option<PathBuf>,
 }
 
 #[derive(Serialize)]
@@ -77,7 +79,11 @@ impl<'a> RequestedOptions<'a> {
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-#[cfg_attr(test, schemars(extend("not" = serde_json::json!({"required": ["result", "diagnostic"]}))))]
+#[cfg_attr(test, schemars(extend(
+    "not" = serde_json::json!({"required": ["result", "diagnostic"]}),
+    "if" = proof::receipt_requires_result(),
+    "then" = proof::matching_checked_phase()
+)))]
 struct Report<'a> {
     schema: Schema,
     engine: Engine,
@@ -85,6 +91,8 @@ struct Report<'a> {
     request: SelectionRequest<'a>,
     #[serde(flatten)]
     check: Check<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    proof: Option<proof::Publication<'a>>,
 }
 
 #[derive(Serialize)]
@@ -139,7 +147,12 @@ struct Span {
 pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnostic> {
     let mut source_sha256 = None;
     let result = result_json::source(&request.model, Some(&mut source_sha256)).and_then(|doc| {
-        check_with_verified_solver(
+        let run = if request.proof_out.is_some() {
+            check_with_retained_proof
+        } else {
+            check_with_verified_solver
+        };
+        run(
             &doc,
             &request.scenario,
             &request.property,
@@ -147,6 +160,10 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             request.solver,
         )
     });
+    let publication = request
+        .proof_out
+        .as_deref()
+        .map(|path| proof::export(path, result.as_ref().ok()));
     let report = Report {
         schema: Schema::CheckV2,
         engine: Engine::current(),
@@ -157,9 +174,13 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             options: RequestedOptions::new(request.solver, &request.options),
         },
         check: (&result).into(),
+        proof: publication.as_ref().map(proof::Publication::from),
     };
     serde_json::to_writer(&mut out, &report).map_err(|error| output_error(error.into()))?;
     writeln!(out).map_err(output_error)?;
+    if matches!(publication, Some(Err(_))) {
+        return Ok(2);
+    }
     result.map(|report| check_status(&report).map_or(2, Status::code))
 }
 

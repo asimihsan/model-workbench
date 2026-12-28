@@ -51,6 +51,7 @@ pub(super) fn check(
     property: &str,
     options: &CheckOptions,
     _work_limit: u64,
+    _retain_proof: bool,
 ) -> Result<SelectedCheck, Diagnostic> {
     exhaustive_declared(
         document,
@@ -68,6 +69,7 @@ pub(super) fn check(
     property: &str,
     options: &CheckOptions,
     work_limit: u64,
+    retain_proof: bool,
 ) -> Result<SelectedCheck, Diagnostic> {
     use crate::{elaborate::SelectedQuery, satisfiability::compile_selected};
 
@@ -102,7 +104,15 @@ pub(super) fn check(
     Ok((
         SolverEngine::Owned,
         Reason::SupportedStructuralQuery,
-        super::verified_owned_result(document, &selected, scenario, property, formula, work_limit)?,
+        super::verified_owned_result(
+            document,
+            &selected,
+            scenario,
+            property,
+            formula,
+            work_limit,
+            retain_proof,
+        )?,
     ))
 }
 #[cfg(feature = "owned-structural-solver")]

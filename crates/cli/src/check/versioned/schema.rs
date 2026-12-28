@@ -47,6 +47,7 @@ fn schema_distinguishes_a_check_result_from_an_input_diagnostic() {
             property: "Valid".into(),
             solver: None,
             options: Default::default(),
+            proof_out: None,
         };
         let mut out = Vec::new();
         let status = run(&mut out, request);
@@ -77,11 +78,17 @@ fn schema_distinguishes_a_check_result_from_an_input_diagnostic() {
     assert!(!validator.is_valid(&mixed));
     mixed["status"] = json!("error");
     assert!(!validator.is_valid(&mixed));
+
+    let mut exhaustive = checked;
+    exhaustive["proof"] = json!({"status": "saved", "phase": "target", "sha256": "a".repeat(64)});
+    assert!(!validator.is_valid(&exhaustive));
 }
 
 #[cfg(feature = "owned-structural-solver")]
 #[test]
 fn schema_accepts_the_checked_owned_result_and_requires_its_proof_phase() {
+    let directory = tempfile::tempdir().unwrap();
+    let proof_path = directory.path().join("target.proof.json");
     let request = Request {
         model: Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/structural-proof/publishing.model"),
@@ -89,12 +96,44 @@ fn schema_accepts_the_checked_owned_result_and_requires_its_proof_phase() {
         property: "Valid".into(),
         solver: Some(model_workbench::SolverMode::Auto),
         options: Default::default(),
+        proof_out: Some(proof_path.clone()),
     };
     let mut out = Vec::new();
     assert_eq!(run(&mut out, request).unwrap(), 0);
     let mut report: Value = serde_json::from_slice(&out).unwrap();
     let validator = jsonschema::draft202012::new(&schema()).unwrap();
     validator.validate(&report).unwrap();
+    assert!(proof_path.exists());
+    assert_eq!(report["proof"]["status"], "saved");
+    let mut malformed = report.clone();
+    malformed["proof"].as_object_mut().unwrap().remove("sha256");
+    assert!(!validator.is_valid(&malformed));
+
+    let mut wrong_phase = report.clone();
+    wrong_phase["proof"]["phase"] = json!("facts");
+    assert!(!validator.is_valid(&wrong_phase));
+
+    let mut missing_result = report.clone();
+    missing_result.as_object_mut().unwrap().remove("result");
+    missing_result["status"] = json!("error");
+    missing_result["diagnostic"] =
+        json!({"kind": "input", "message": "unknown query", "span": null});
+    assert!(!validator.is_valid(&missing_result));
+
+    let mut unverified = report.clone();
+    unverified["result"]["evidence"]["basis"]["kind"] = json!("reported_contradiction");
+    assert!(!validator.is_valid(&unverified));
+
+    let mut failed = report.clone();
+    failed["proof"] = json!({
+        "status": "failed",
+        "phase": "target",
+        "diagnostic": {"kind": "input", "message": "destination exists", "span": null},
+    });
+    validator.validate(&failed).unwrap();
+    failed["proof"]["phase"] = json!("facts");
+    assert!(!validator.is_valid(&failed));
+
     let basis = &mut report["result"]["evidence"]["basis"];
     assert_eq!(basis["kind"], "checked_contradiction");
     assert_eq!(basis["phase"], "target");

@@ -187,6 +187,15 @@ fn v2_reports_exhaustive_results_and_typed_errors_without_changing_v1() {
             "solver_unavailable"
         );
         assert_eq!(automatic["result"]["verdict"], "holds");
+
+        let proof = directory.path().join("unavailable.proof.json");
+        let automatic = run_v2(
+            &path,
+            &["--solver", "auto", "--proof-out", proof.to_str().unwrap()],
+            0,
+        );
+        assert_eq!(automatic["proof"]["status"], "unavailable");
+        assert!(!proof.exists());
     }
 
     fs::write(
@@ -213,6 +222,15 @@ fn v2_reports_exhaustive_results_and_typed_errors_without_changing_v1() {
         ["--json-v2", "--json"].as_slice(),
         &["--json-v2", "--all", "--scenario", "S"],
         &["--json-v2", "--instance", "missing.json"],
+        &[
+            "--json-v2",
+            "--all",
+            "--solver",
+            "auto",
+            "--proof-out",
+            "unused.json",
+        ],
+        &["--json-v2", "--proof-work-limit", "20"],
         &["--solver", "auto"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
@@ -274,13 +292,25 @@ fn v2_owned_modes_check_proofs_and_preserve_failed_and_incomplete_results() {
     );
     assert_ne!(weakened, source);
     fs::write(&broken, weakened).unwrap();
-    let violation = run_v2(&broken, &["--solver", "auto"], 1);
+    let unavailable = directory.path().join("violation.proof.json");
+    let violation = run_v2(
+        &broken,
+        &[
+            "--solver",
+            "auto",
+            "--proof-out",
+            unavailable.to_str().unwrap(),
+        ],
+        1,
+    );
     assert_eq!(violation["result"]["verdict"], "violation");
     assert_eq!(
         violation["result"]["evidence"]["basis"]["kind"],
         "typed_target_witness"
     );
     assert!(violation["result"]["instance"]["bindings"].is_array());
+    assert_eq!(violation["proof"]["status"], "unavailable");
+    assert!(!unavailable.exists());
 
     let cutoff = run_v2(&original, &["--solver", "auto", "--work-limit", "0"], 3);
     assert_eq!(cutoff["result"]["verdict"], "cutoff");
@@ -399,3 +429,7 @@ fn v2_batch_preserves_source_order_and_per_query_engines_and_limits() {
     );
     assert_eq!(violation["rows"][3]["result"]["judgement"], "unmet");
 }
+
+#[cfg(feature = "owned-structural-solver")]
+#[path = "report_contract/proof.rs"]
+mod proof;

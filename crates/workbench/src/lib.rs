@@ -106,8 +106,8 @@ pub use report::{
 };
 pub use solver_check::{
     ExhaustiveNoInstance, SolverCheckReport, SolverEngine, SolverEvidence, SolverMode,
-    SolverSelection, SolverSelectionReason, SolverVerdict, check_with_solver,
-    check_with_verified_solver,
+    SolverSelection, SolverSelectionReason, SolverVerdict, check_with_retained_proof,
+    check_with_solver, check_with_verified_solver,
 };
 #[cfg(feature = "owned-structural-solver")]
 pub use solver_check::{OwnedCheckReport, VerifiedOwnedReport};

@@ -5,19 +5,38 @@ use model_workbench::{CheckOptions, Diagnostic, SolverMode};
 use super::{Command, input};
 use crate::check::versioned;
 
+pub(super) struct Selection {
+    pub(super) model: PathBuf,
+    pub(super) all: bool,
+    pub(super) scenario: Option<String>,
+    pub(super) property: Option<String>,
+    pub(super) solver: Option<SolverMode>,
+    pub(super) options: CheckOptions,
+    pub(super) proof_out: Option<PathBuf>,
+}
+
 pub(super) fn select(
-    model: PathBuf,
-    all: bool,
-    scenario: Option<String>,
-    property: Option<String>,
-    solver: Option<SolverMode>,
-    options: CheckOptions,
+    selection: Selection,
     flags: impl IntoIterator<Item = (bool, &'static str)>,
 ) -> Result<Command, Diagnostic> {
     if let Some((_, flag)) = flags.into_iter().find(|(present, _)| *present) {
         return Err(input(format!("--json-v2 cannot be combined with {flag}")));
     }
+    let Selection {
+        model,
+        all,
+        scenario,
+        property,
+        solver,
+        options,
+        proof_out,
+    } = selection;
     if all {
+        if proof_out.is_some() {
+            return Err(input(
+                "--json-v2 with --all cannot be combined with --proof-out",
+            ));
+        }
         if scenario.is_some() || property.is_some() {
             return Err(input(
                 "--json-v2 with --all cannot be combined with --scenario or --property",
@@ -29,12 +48,18 @@ pub(super) fn select(
             options,
         }))
     } else {
+        if proof_out.is_some() && !matches!(solver, Some(SolverMode::Auto | SolverMode::Owned)) {
+            return Err(input(
+                "--proof-out with --json-v2 requires --solver auto or owned",
+            ));
+        }
         Ok(Command::CheckV2(versioned::Request {
             model,
             scenario: scenario.ok_or_else(|| input("missing --scenario"))?,
             property: property.ok_or_else(|| input("missing --property"))?,
             solver,
             options,
+            proof_out,
         }))
     }
 }

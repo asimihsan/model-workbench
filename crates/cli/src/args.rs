@@ -22,7 +22,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
        Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
        The --scenario and --setting comparisons accept --reuse-graph within one request.\n\
      A single check accepts --progress to describe an invariant or temporal cutoff\n\
-     Declared checks accept --json-v2 with --solver auto|exhaustive|owned and no artifact options\n\
+     Declared checks accept --json-v2 with --solver auto|exhaustive|owned and single checks can save a checked proof\n\
      model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]\n\
      model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
      Check also accepts --execution auto|enumerate\n\
@@ -273,12 +273,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             (verdict_words, "--verdict-words"),
             (instance.is_some(), "--instance"),
             (
-                trace.is_some()
-                    || trace_dir.is_some()
-                    || instance_out.is_some()
-                    || proof_out.is_some()
-                    || proof_work_limit.is_some(),
-                "artifact options",
+                trace.is_some() || trace_dir.is_some() || instance_out.is_some(),
+                "trace or instance export",
+            ),
+            (
+                proof_work_limit.is_some(),
+                "--proof-work-limit (proof checking uses --work-limit)",
             ),
             (
                 mermaid.is_some()
@@ -290,17 +290,20 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             ),
         ];
         return versioned::select(
-            model,
-            all,
-            scenario,
-            property,
-            solver,
-            CheckOptions {
-                storage: Default::default(),
-                work_limit,
-                generation: generation.unwrap_or_default(),
-                symmetry,
-                execution: execution.unwrap_or_default(),
+            versioned::Selection {
+                model,
+                all,
+                scenario,
+                property,
+                solver,
+                proof_out,
+                options: CheckOptions {
+                    storage: Default::default(),
+                    work_limit,
+                    generation: generation.unwrap_or_default(),
+                    symmetry,
+                    execution: execution.unwrap_or_default(),
+                },
             },
             incompatible,
         );

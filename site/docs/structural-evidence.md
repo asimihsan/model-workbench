@@ -66,7 +66,7 @@ For all declared queries, use `check --all --solver auto --json-v2`.
 The report lists results in declaration order and applies the work limit
 to each query. If one query encounters an error, subsequent queries can
 still run. Each result includes its own solver selection and evidence.
-Use the existing `--json` interface for pinned checks and saved evidence.
+Use the existing `--json` interface for pinned checks and saved traces.
 A plain check and a v2 check without `--solver` both use exhaustive search.
 
 ## Check that both rules matter
@@ -81,6 +81,22 @@ invariant catches the defects that the rules are meant to prevent.
 
 Restore both rules before saving a proof. Use a new destination each time
 you export.
+
+```sh
+target/release/model-workbench check publishing.model \
+  --scenario S --property Valid --solver auto --json-v2 \
+  --proof-out publishing-v2.proof.json
+target/release/model-workbench replay-proof publishing.model \
+  publishing-v2.proof.json --scenario S --property Valid --phase target --json
+```
+
+A v2 check saves the transcript from its original solve. Its `--work-limit`
+covers both the solver and the independent checker. If the destination
+already exists, the command leaves it in place and reports the publication
+failure under `proof` with exit code 2. The result still carries the
+checked verdict.
+
+The v1 interface also supports proof export.
 
 ```sh
 target/release/model-workbench check publishing.model \

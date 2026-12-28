@@ -34,6 +34,8 @@ pub enum VerifiedStructuralCutoff {
 pub struct VerifiedContradiction {
     pub phase: Phase,
     pub artifact: Option<Vec<u8>>,
+    /// Encoding can fail after the independent checker has accepted the proof.
+    pub artifact_error: Option<Diagnostic>,
 }
 
 #[derive(Debug)]
@@ -187,14 +189,21 @@ impl Check<'_> {
             Err(error) => return Err(evaluation(error.to_string())),
         };
         self.result.proof_verification = Some(checker);
-        let artifact = self
-            .retain_proof
-            .then(|| {
-                self.formula
-                    .encode_checked_transcript(phase, clauses, search, checker)
-            })
-            .transpose()?;
-        self.result.contradiction = Some(VerifiedContradiction { phase, artifact });
+        let mut contradiction = VerifiedContradiction {
+            phase,
+            artifact: None,
+            artifact_error: None,
+        };
+        if self.retain_proof {
+            match self
+                .formula
+                .encode_checked_transcript(phase, clauses, search, checker)
+            {
+                Ok(artifact) => contradiction.artifact = Some(artifact),
+                Err(error) => contradiction.artifact_error = Some(error),
+            }
+        }
+        self.result.contradiction = Some(contradiction);
         Ok(true)
     }
 
