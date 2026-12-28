@@ -560,6 +560,24 @@ work limit. A failing trace records the configuration that produced it.
 
 Structural queries may request `--canonical-keys name,version` where symmetry is certified. Counts describe representatives actually visited. Generated behavioral checks retain labeled coverage. A saved representative can be checked as one concrete configuration.
 
+## Initialize several maps in one quantifier
+
+Define each map at every key to give the checker a single candidate start
+state. For example, this initializer sets both copies of a position to the
+same value for every device.
+
+```text
+init {
+  all d in Device: (local[d] == Origin and durable[d] == Origin)
+}
+```
+
+The checker certifies the candidate and evaluates the original initializer
+against it. The check output shows whether it used direct initialization.
+Partial expressions, repeated definitions and values that depend on the
+current state can force enumeration. Separate quantified equalities can
+make it easier to see which map a clause defines.
+
 ## Increase a budget deliberately
 
 `--work-limit N` changes the semantic work cap, not the finite model. A cutoff is incomplete exploration. For the quorum example, finding a design available after every single-acceptor failure requires an explicit 20-million budget; the example's default query stays within the usual five-million limit.
