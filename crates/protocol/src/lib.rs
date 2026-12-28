@@ -3,6 +3,7 @@
 
 pub mod check;
 pub mod configuration;
+pub mod fairness;
 pub mod owned_enumeration;
 pub mod quality;
 pub mod recording;

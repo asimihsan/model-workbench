@@ -63,7 +63,7 @@ fn check(result: &Result<SolverCheckReport, Diagnostic>) -> Check<'_> {
     }
 }
 
-fn diagnostic(error: &Diagnostic) -> DiagnosticReport<'_> {
+pub(crate) fn diagnostic(error: &Diagnostic) -> DiagnosticReport<'_> {
     DiagnosticReport {
         kind: error.kind,
         message: error.message.as_str().into(),

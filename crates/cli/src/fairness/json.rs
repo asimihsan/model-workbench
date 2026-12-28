@@ -1,6 +1,11 @@
-use serde_json::{Value, json};
+use model_workbench_protocol::{
+    WorkUnits,
+    fairness::v1::{ReplayEvidence, TracePublication as WireTracePublication},
+};
+use serde_json::json;
 
 use super::*;
+use crate::check::versioned::diagnostic as wire_diagnostic;
 use crate::result_json::{diagnostic, engine, report_json};
 
 pub(super) fn header(
@@ -83,21 +88,29 @@ pub(super) fn row(
     serde_json::to_writer(out, &row).map_err(|error| output_error(error.into()))
 }
 
-fn replay_json(evidence: &ReplayResult) -> Value {
+fn replay_json(evidence: &ReplayResult) -> ReplayEvidence<'_> {
     match evidence {
-        ReplayResult::Unstarted => json!({"status": "unstarted", "verified_work": null}),
-        ReplayResult::Failed(error) => json!({
-            "status": "diagnostic", "verified_work": null, "diagnostic": diagnostic(error)
-        }),
-        ReplayResult::Verified { work, publication } => json!({
-            "status": "verified",
-            "verified_work": work.to_string(),
-            "trace": match publication {
-                Some(Ok((_, name, digest))) => json!({"status": "saved", "name": name, "sha256": digest}),
-                Some(Err(error)) => json!({"status": "failed", "diagnostic": diagnostic(error)}),
-                None => json!({"status": "not_requested"}),
+        ReplayResult::Unstarted => ReplayEvidence::Unstarted { verified_work: () },
+        ReplayResult::Failed(error) => ReplayEvidence::Diagnostic {
+            verified_work: (),
+            diagnostic: wire_diagnostic(error),
+        },
+        ReplayResult::Verified { work, publication } => ReplayEvidence::Verified {
+            verified_work: WorkUnits(*work),
+            trace: match publication {
+                Some(Ok((_, name, digest))) => WireTracePublication::Saved {
+                    name: name.as_str().into(),
+                    sha256: digest
+                        .as_deref()
+                        .expect("saved JSON fairness traces include a digest")
+                        .into(),
+                },
+                Some(Err(error)) => WireTracePublication::Failed {
+                    diagnostic: wire_diagnostic(error),
+                },
+                None => WireTracePublication::NotRequested {},
             },
-        }),
+        },
     }
 }
 
