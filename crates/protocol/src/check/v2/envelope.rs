@@ -84,7 +84,7 @@ pub enum Check<'a> {
     Error { diagnostic: DiagnosticReport<'a> },
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct DiagnosticReport<'a> {
     pub kind: DiagnosticKind,
@@ -92,7 +92,7 @@ pub struct DiagnosticReport<'a> {
     pub span: Option<Span>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct Span {
     pub start: WorkUnits,

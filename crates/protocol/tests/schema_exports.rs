@@ -168,3 +168,9 @@ fn write_fairness_schema() {
 fn write_contrast_schema() {
     export(contrast::v1::schema(), false);
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_contrast_batch_schema() {
+    export(contrast::v1::batch_schema(), false);
+}

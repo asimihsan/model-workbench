@@ -1,6 +1,7 @@
 use std::{fs, path::Path, process::Command};
 
-use serde_json::Value;
+use model_workbench_protocol::contrast::v1::{BatchReport, Report, batch_schema};
+use serde_json::{Value, json};
 
 const SOURCE: &str = "model Step {
     const repaired: Bool
@@ -31,7 +32,17 @@ fn contrast(model: &Path, extra: &[&str], code: i32) -> Value {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(code), "{output:?}");
-    serde_json::from_slice(&output.stdout).unwrap()
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    if value["schema"] == "model-workbench/contrast-batch/v1" {
+        let decoded = BatchReport::decode(&output.stdout).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), value);
+        let schema = serde_json::to_value(batch_schema()).unwrap();
+        jsonschema::draft202012::new(&schema)
+            .unwrap()
+            .validate(&value)
+            .unwrap();
+    }
+    value
 }
 
 #[test]
@@ -89,6 +100,26 @@ fn a_batch_replays_one_baseline_and_keeps_independent_alternative_verdicts() {
         );
     }
 
+    let publication_failure = contrast(
+        &derived,
+        &[
+            "--alternative",
+            "Repaired",
+            "--alternative",
+            "Unchanged",
+            "--trace-dir",
+            traces.to_str().unwrap(),
+        ],
+        2,
+    );
+    assert_eq!(publication_failure["status"], "error");
+    assert_eq!(publication_failure["rows"][0]["status"], "complete");
+    assert!(publication_failure["rows"][0]["publication_error"]["message"].is_string());
+
+    let mut tampered = publication_failure;
+    tampered["rows"][0]["publication_error"]["message"] = json!("unrelated error");
+    assert!(BatchReport::decode(&serde_json::to_vec(&tampered).unwrap()).is_err());
+
     let cutoff = contrast(
         &derived,
         &[
@@ -129,6 +160,59 @@ fn batch_keeps_known_work_and_reports_rejected_alternatives() {
     assert_eq!(exact["known_work"], limit);
     assert_eq!(exact["rows"][0]["status"], "complete");
     assert_eq!(exact["rows"][1]["status"], "unstarted");
+
+    let mut false_charge = complete.clone();
+    false_charge["known_work"] = json!("0");
+    let mut false_order = complete.clone();
+    false_order["rows"].as_array_mut().unwrap().swap(0, 1);
+    let mut false_unstarted = exact.clone();
+    false_unstarted["rows"][1]["contrast"] = Value::Null;
+    false_unstarted["rows"][1]["publication_error"] = Value::Null;
+    let mut different_baseline = complete.clone();
+    different_baseline["rows"][1]["contrast"]["baseline"]["replay"]["sha256"] =
+        json!("a".repeat(64));
+    let mut false_derived = complete.clone();
+    false_derived["rows"][0]["contrast"]["request"]["ad_hoc"] = json!(true);
+    false_derived["rows"][0]["contrast"]["request"]["baseline_source_sha256"] = Value::Null;
+    let mut false_publication = complete.clone();
+    false_publication["rows"][0]["publication_error"] = json!({
+        "kind": "input", "message": "did not occur", "span": null
+    });
+    for tampered in [
+        false_charge,
+        false_order,
+        false_unstarted,
+        different_baseline,
+        false_derived,
+        false_publication,
+    ] {
+        assert!(BatchReport::decode(&serde_json::to_vec(&tampered).unwrap()).is_err());
+    }
+
+    // A standalone setup cutoff has no stages or known charges. Inside a
+    // batch it must appear as a rejected row with an unknown charge.
+    let mut disguised_cutoff = complete.clone();
+    disguised_cutoff["status"] = json!("cutoff");
+    disguised_cutoff["known_work"] = json!(limit);
+    disguised_cutoff["rows"][1]["status"] = json!("cutoff");
+    let row = disguised_cutoff["rows"][1]["contrast"]
+        .as_object_mut()
+        .unwrap();
+    for field in ["baseline", "alternative", "input_changes", "assessment"] {
+        row.insert(field.into(), Value::Null);
+    }
+    row.insert("status".into(), json!("cutoff"));
+    row.insert("work".into(), json!("0"));
+    row.insert("stages".into(), json!([]));
+    row.insert(
+        "diagnostic".into(),
+        json!({"kind": "cutoff", "message": "setup stopped", "span": null}),
+    );
+    assert!(
+        Report::decode(&serde_json::to_vec(&disguised_cutoff["rows"][1]["contrast"]).unwrap())
+            .is_ok()
+    );
+    assert!(BatchReport::decode(&serde_json::to_vec(&disguised_cutoff).unwrap()).is_err());
 
     let stage_work = |name: &str| {
         first["stages"]

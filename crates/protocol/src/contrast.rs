@@ -1,7 +1,9 @@
 //! Portable types for contrast stage outcomes.
 
 pub mod v1 {
+    mod batch;
     mod report;
+    pub use batch::*;
     pub use report::*;
 
     use serde::{Deserialize, Serialize};

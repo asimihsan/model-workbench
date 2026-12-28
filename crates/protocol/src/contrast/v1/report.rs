@@ -329,7 +329,7 @@ impl Replay<'_> {
     }
 }
 
-fn digest(value: &str) -> bool {
+pub(super) fn digest(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()

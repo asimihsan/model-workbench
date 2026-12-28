@@ -6,7 +6,7 @@ use crate::{DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document};
 
 use super::{ContrastOptions, ContrastReport, assess_behavior_contrast};
 
-pub const MAX_CONTRAST_ALTERNATIVES: usize = 16;
+pub use model_workbench_protocol::contrast::v1::MAX_CONTRAST_ALTERNATIVES;
 
 #[derive(Debug)]
 pub struct BehaviorContrastBatch {

@@ -1,15 +1,20 @@
 //! CLI presentation for a bounded, source-bound batch of behavioral comparisons.
 
-use std::io::Write;
+use std::{borrow::Cow, io::Write};
 
 use model_workbench::{
-    BehaviorContrastRow, ContrastOptions, Diagnostic, DiagnosticKind,
+    BehaviorContrastRow, ContrastOptions, ContrastStatus, Diagnostic, DiagnosticKind,
     assess_behavior_contrast_batch,
 };
-use serde_json::json;
+use model_workbench_protocol::{
+    WorkUnits,
+    check::v2::DiagnosticReport,
+    contrast::v1::{BatchReport, BatchRow, BatchRowStatus, BatchSchema, ReportStatus, ReportedRow},
+};
+use serde_json::Value;
 
 use super::{Request, ad_hoc, json as contrast_json, publication};
-use crate::{args, files, output_error, result_json};
+use crate::{args, check::versioned, files, output_error};
 
 fn prepare(
     request: &Request,
@@ -65,22 +70,26 @@ pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnos
         Ok(batch) => batch,
         Err(error) => {
             if request.json {
-                contrast_json::write(
+                write_report(
                     out,
-                    &json!({
-                        "schema": "model-workbench/contrast-batch/v1",
-                        "engine": result_json::engine(),
-                        "source_sha256": source_sha256,
-                        "original_source_sha256": original_sha256,
-                        "baseline": request.baseline,
-                        "property": request.property,
-                        "work_limit": request.work_limit.unwrap_or(model_workbench::DEFAULT_WORK_LIMIT).to_string(),
-                        "known_work": "0",
-                        "work_is_lower_bound": false,
-                        "status": if error.kind == DiagnosticKind::Cutoff { "cutoff" } else { "error" },
-                        "diagnostic": result_json::diagnostic(&error),
-                        "rows": [],
-                    }),
+                    BatchReport {
+                        schema: BatchSchema::ContrastBatchV1,
+                        engine: versioned::engine(),
+                        source_sha256: source_sha256.map(Cow::Owned),
+                        original_source_sha256: original_sha256.map(Cow::Owned),
+                        baseline: request.baseline.as_str().into(),
+                        property: request.property.as_str().into(),
+                        work_limit: WorkUnits(
+                            request
+                                .work_limit
+                                .unwrap_or(model_workbench::DEFAULT_WORK_LIMIT),
+                        ),
+                        known_work: WorkUnits(0),
+                        work_is_lower_bound: false,
+                        status: diagnostic_status(&error),
+                        diagnostic: Some(versioned::diagnostic(&error)),
+                        rows: Vec::new(),
+                    },
                 )?;
             }
             return Err(error);
@@ -91,20 +100,20 @@ pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnos
     let mut failed = false;
     let mut incomplete = false;
     for (index, (alternative, row)) in alternatives.iter().zip(&batch.rows).enumerate() {
-        let entry = match row {
+        let (status, diagnostic, reported) = match row {
             BehaviorContrastRow::Unstarted => {
                 incomplete = true;
-                json!({"alternative": alternative, "status": "unstarted"})
+                (BatchRowStatus::Unstarted, None, None)
             }
             BehaviorContrastRow::Rejected(error) => {
                 let cutoff = error.kind == DiagnosticKind::Cutoff;
                 failed |= !cutoff;
                 incomplete |= cutoff;
-                json!({
-                    "alternative": alternative,
-                    "status": if cutoff { "cutoff" } else { "error" },
-                    "diagnostic": result_json::diagnostic(error),
-                })
+                (
+                    diagnostic_status(error).into(),
+                    Some(versioned::diagnostic(error)),
+                    None,
+                )
             }
             BehaviorContrastRow::Report(report) => {
                 let mut row_request = request.clone();
@@ -124,51 +133,65 @@ pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnos
                     &published,
                     None,
                 );
-                let publication_error = published.error();
-                failed |= rendered["status"] == "error" || publication_error.is_some();
-                incomplete |= rendered["status"] == "cutoff";
-                json!({
-                    "alternative": alternative,
-                    "status": rendered["status"],
-                    "contrast": rendered,
-                    "publication_error": publication_error.as_ref().map(result_json::diagnostic),
-                })
+                let publication_error = published.error().map(owned_diagnostic);
+                let status = match report.status {
+                    ContrastStatus::Complete => BatchRowStatus::Complete,
+                    ContrastStatus::Cutoff(_) => BatchRowStatus::Cutoff,
+                    ContrastStatus::Error(_) => BatchRowStatus::Error,
+                };
+                failed |= status == BatchRowStatus::Error || publication_error.is_some();
+                incomplete |= status == BatchRowStatus::Cutoff;
+                (
+                    status,
+                    None,
+                    Some(ReportedRow {
+                        contrast: rendered,
+                        publication_error,
+                    }),
+                )
             }
         };
-        rows.push(entry);
+        rows.push(BatchRow {
+            alternative: (*alternative).into(),
+            status,
+            diagnostic,
+            reported,
+        });
     }
-    let status = if failed {
-        "error"
+    let (status, status_text) = if failed {
+        (ReportStatus::Error, "error")
     } else if incomplete {
-        "cutoff"
+        (ReportStatus::Cutoff, "cutoff")
     } else {
-        "complete"
+        (ReportStatus::Complete, "complete")
     };
     if request.json {
-        contrast_json::write(
+        write_report(
             out,
-            &json!({
-                "schema": "model-workbench/contrast-batch/v1",
-                "engine": result_json::engine(),
-                "source_sha256": source_sha256,
-                "original_source_sha256": original_sha256,
-                "baseline": request.baseline,
-                "property": request.property,
-                "work_limit": batch.work_limit.to_string(),
-                "known_work": batch.known_work.to_string(),
-                "work_is_lower_bound": batch.unknown_charge,
-                "status": status,
-                "rows": rows,
-            }),
+            BatchReport {
+                schema: BatchSchema::ContrastBatchV1,
+                engine: versioned::engine(),
+                source_sha256: source_sha256.map(Cow::Owned),
+                original_source_sha256: original_sha256.map(Cow::Owned),
+                baseline: request.baseline.as_str().into(),
+                property: request.property.as_str().into(),
+                work_limit: WorkUnits(batch.work_limit),
+                known_work: WorkUnits(batch.known_work),
+                work_is_lower_bound: batch.unknown_charge,
+                status,
+                diagnostic: None,
+                rows,
+            },
         )?;
     } else {
         writeln!(
             out,
-            "batch {status} baseline={} property={}",
+            "batch {status_text} baseline={} property={}",
             request.baseline, request.property
         )
         .map_err(output_error)?;
         for row in &rows {
+            let row = serde_json::to_value(row).map_err(|error| output_error(error.into()))?;
             writeln!(
                 out,
                 "alternative={} status={} disposition={} blocked_call={} first_different_state={}",
@@ -197,4 +220,26 @@ pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnos
     } else {
         0
     })
+}
+
+fn diagnostic_status(error: &Diagnostic) -> ReportStatus {
+    if error.kind == DiagnosticKind::Cutoff {
+        ReportStatus::Cutoff
+    } else {
+        ReportStatus::Error
+    }
+}
+
+fn owned_diagnostic(error: Diagnostic) -> DiagnosticReport<'static> {
+    let DiagnosticReport { kind, span, .. } = versioned::diagnostic(&error);
+    DiagnosticReport {
+        kind,
+        span,
+        message: Cow::Owned(error.message),
+    }
+}
+
+fn write_report(out: &mut impl Write, report: BatchReport<'_, Value>) -> Result<(), Diagnostic> {
+    let document = serde_json::to_value(report).map_err(|error| output_error(error.into()))?;
+    contrast_json::write(out, &document)
 }
