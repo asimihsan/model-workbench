@@ -113,7 +113,9 @@ pub use report::{
     TriggerCoverage, Value, Witness, WorkUnits,
 };
 pub use rule_sensitivity::{
-    DerivedRuleSetting, RuleSettingIdentity, derive_rule_setting, replay_rule_setting,
+    DerivedRuleSetting, RuleSensitivityCell, RuleSensitivityEvidence, RuleSensitivityOptions,
+    RuleSensitivityReport, RuleSensitivityRow, RuleSettingIdentity, check_rule_sensitivity,
+    derive_rule_setting, replay_rule_setting,
 };
 #[cfg(feature = "model-session-study")]
 pub use session::*;

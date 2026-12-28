@@ -1,5 +1,12 @@
 //! Derive one bounded safeguard setting and bind its evidence to the original source.
 
+mod matrix;
+
+pub use matrix::{
+    RuleSensitivityCell, RuleSensitivityEvidence, RuleSensitivityOptions, RuleSensitivityReport,
+    RuleSensitivityRow, check_rule_sensitivity,
+};
+
 use std::{collections::BTreeSet, fmt::Write as _};
 
 use serde::{Deserialize, Serialize};

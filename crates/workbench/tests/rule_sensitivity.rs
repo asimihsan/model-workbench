@@ -152,3 +152,89 @@ fn unrelated_query_with_invalid_expression_does_not_block_selected_checks() {
     let document = prepare(&source).unwrap();
     derive_rule_setting(&document, "Enabled", &["EventuallySent"], &["retry"]).unwrap();
 }
+
+#[test]
+fn singles_keep_the_verdict_when_replay_budget_is_exhausted() {
+    use model_workbench::{
+        RuleSensitivityEvidence, RuleSensitivityOptions, check_rule_sensitivity,
+    };
+
+    let document = prepare(SOURCE).unwrap();
+    let run = |total_work_limit, cell_work_limit| {
+        check_rule_sensitivity(
+            &document,
+            "Enabled",
+            &["EventuallySent", "CanAudit"],
+            &["retry", "audit"],
+            RuleSensitivityOptions {
+                total_work_limit,
+                cell_work_limit,
+            },
+        )
+        .unwrap()
+    };
+    let full = run(5_000_000, 5_000_000);
+    assert_eq!(full.rows.len(), 3);
+    assert!(full.rows[0].identity.removed.is_empty());
+    assert_eq!(full.rows[1].identity.removed, ["audit"]);
+    assert_eq!(full.rows[2].identity.removed, ["retry"]);
+    let expected = [
+        [Outcome::Holds, Outcome::Holds],
+        [Outcome::Violation, Outcome::Holds],
+        [Outcome::Holds, Outcome::Violation],
+    ];
+    for (row, expected) in full.rows.iter().zip(expected) {
+        for (cell, verdict) in row.cells.iter().zip(expected) {
+            let checked = cell.check.as_ref().unwrap().result.as_ref().unwrap();
+            assert_eq!(checked.outcome, verdict);
+            if verdict == Outcome::Violation {
+                let RuleSensitivityEvidence::Verified { trace, .. } = &cell.evidence else {
+                    panic!("a completed comparison must preserve its trace");
+                };
+                replay_rule_setting(&document, &row.identity, trace, None).unwrap();
+            }
+        }
+    }
+    let RuleSensitivityEvidence::Verified { work, .. } = &full.rows[2].cells[1].evidence else {
+        panic!("the final violation requires replay");
+    };
+    let interrupted = run(full.charged_work - *work, 5_000_000);
+    let cell = &interrupted.rows[2].cells[1];
+    assert_eq!(
+        cell.check
+            .as_ref()
+            .unwrap()
+            .result
+            .as_ref()
+            .unwrap()
+            .outcome,
+        Outcome::Violation
+    );
+    assert!(matches!(
+        cell.evidence,
+        RuleSensitivityEvidence::Incomplete { .. }
+    ));
+
+    let stopped = run(0, 5_000_000);
+    assert_eq!(stopped.charged_work, 0);
+    assert!(
+        stopped
+            .rows
+            .iter()
+            .flat_map(|row| &row.cells)
+            .all(|cell| cell.check.is_none())
+    );
+
+    let bounded = run(5_000_000, 1);
+    assert_eq!(
+        bounded.rows[0].cells[0]
+            .check
+            .as_ref()
+            .unwrap()
+            .result
+            .as_ref()
+            .unwrap()
+            .outcome,
+        Outcome::Cutoff
+    );
+}
