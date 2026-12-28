@@ -57,3 +57,29 @@ same original acknowledgment. One rejects it and later delivers the
 second event, while the faulty receiver accepts it and thinks it has
 finished. See `sqlite.json` for the process IDs, exit status, and
 state comparisons.
+
+## Recheck the independently recorded run
+
+From the repository root, run both recording checks in a new output
+directory.
+
+```sh
+revision=$(git rev-parse HEAD)
+mise run conformance:recovery -- "$revision" target/replay-identity-recorded
+```
+
+The Python producer saves replies and durable observations in
+`recording.json`. It compares them with a strictly replayed model
+schedule. The Rust matcher reads the same recording and checks which
+modeled transitions each caller input and observation allow. For a
+request for the next event, it considers all three modeled sends before
+checking the worker's reply.
+
+In `frontier.json`, `bound` matches the recording. `unbound_contrast`
+first disagrees at step eight. The recording contains a rejected
+acknowledgment and an unchanged cursor, while the Unbound model would
+accept that acknowledgment and advance the cursor.
+
+The terminal reply is checked separately from the eleven modeled steps.
+A missing durable observation or terminal reply leaves the result
+unresolved. The result covers this recording and its observed fields.

@@ -32,3 +32,7 @@ proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 name = "inbox_sessions"
 required-features = ["model-session-study"]
 test = true
+
+[[example]]
+name = "replay_identity_frontier"
+required-features = ["model-session-study"]
