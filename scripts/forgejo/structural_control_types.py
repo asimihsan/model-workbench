@@ -15,6 +15,8 @@ class ModelChecker(Protocol):
         *,
         universal: bool = False,
         exact_counts: bool = False,
+        scenario: str = "S",
+        property_name: str = "AllRouted",
     ) -> tuple[bool, bool]: ...
 
 

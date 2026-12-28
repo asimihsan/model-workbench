@@ -15,6 +15,7 @@ from pathlib import Path
 
 from access_table_controls import controls as check_access_tables
 from alloy_evidence import verify_alloy_run
+from routing_policy_controls import controls as check_worker_routing
 from symbolic_map_controls import controls as check_symbolic_maps
 
 z3 = import_module("z3")
@@ -36,10 +37,17 @@ class RoutingVerdicts:
 
 
 def invoke(
-    probe: Path, path: Path, mode: str, witness: str | None = None, options: Sequence[str] = ()
+    probe: Path,
+    path: Path,
+    mode: str,
+    witness: str | None = None,
+    options: Sequence[str] = (),
+    *,
+    scenario: str = "S",
+    property_name: str = "AllRouted",
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [probe, path, "S", "AllRouted", mode, *options],
+        [probe, path, scenario, property_name, mode, *options],
         input=witness,
         capture_output=True,
         text=True,
@@ -133,9 +141,18 @@ def check_model(
     *,
     universal: bool = False,
     exact_counts: bool = False,
+    scenario: str = "S",
+    property_name: str = "AllRouted",
 ) -> tuple[bool, bool]:
+    def invoke_case(
+        mode: str, witness: str | None = None, options: Sequence[str] = ()
+    ) -> subprocess.CompletedProcess[str]:
+        return invoke(
+            probe, path, mode, witness, options, scenario=scenario, property_name=property_name
+        )
+
     for mode, instances in (("facts", admissible), ("target", matching)):
-        exported = invoke(probe, path, mode)
+        exported = invoke_case(mode)
         if exported.returncode:
             raise ValueError(f"{mode} export failed: {exported.stderr}")
         result, witness = solve_dimacs(exported.stdout, len(instances) if exact_counts else None)
@@ -144,12 +161,12 @@ def check_model(
                 f"Z3 disagreed with structural controls in {path.name}, {mode}: {result}"
             )
         if mode == "target" and witness is not None:
-            verified = invoke(probe, path, "verify", json.dumps(witness))
+            verified = invoke_case("verify", json.dumps(witness))
             if verified.returncode:
                 raise ValueError(f"Typed witness verification failed: {verified.stderr}")
             witness[0] = False
-            tampered = invoke(probe, path, "verify", json.dumps(witness))
-            oversized = invoke(probe, path, "verify", " " * (128 * 1024 + 1))
+            tampered = invoke_case("verify", json.dumps(witness))
+            oversized = invoke_case("verify", " " * (128 * 1024 + 1))
             if (
                 "assignment does not satisfy" not in tampered.stderr
                 or not tampered.returncode
@@ -164,16 +181,16 @@ def check_model(
     for solver_mode in ("scan", "indexed", "minimized-scan", "minimized-indexed"):
         # Keep the original command in the compatibility checks.
         options = ("1000000",) if solver_mode == "scan" else ("1000000", solver_mode)
-        owned = invoke(probe, path, "owned", options=options)
+        owned = invoke_case("owned", options=options)
         if owned.returncode:
             raise ValueError(f"Owned check failed in {solver_mode}: {owned.stderr}")
         result = json.loads(owned.stdout)
         if (
             result["schema"] != "model-workbench/structural-solver-probe/v2"
             or result["source_sha256"] != hashlib.sha256(path.read_bytes()).hexdigest()
-            or result["scenario"] != "S"
+            or result["scenario"] != scenario
             or result["search_work"] != "1000000"
-            or result["property"] != "AllRouted"
+            or result["property"] != property_name
             or result["solver_mode"] != solver_mode
             or result["verdict"] != expected
             or (result["assignment"] is None) != (not matching)
@@ -182,7 +199,7 @@ def check_model(
                 f"Owned check disagreed with structural controls in {path.name}: {result}"
             )
         assignment = result["assignment"]
-        if matching and invoke(probe, path, "verify", json.dumps(assignment)).returncode:
+        if matching and invoke_case("verify", json.dumps(assignment)).returncode:
             raise ValueError(f"The owned solution from {solver_mode} did not verify")
         witnesses[solver_mode] = assignment
     if (
@@ -361,6 +378,12 @@ def main(probe: Path, alloy: bool = False) -> None:
             run_alloy=run_alloy if alloy else None,
         )
         check_access_tables(
+            directory,
+            probe,
+            check_model=check_model,
+            run_alloy=run_alloy if alloy else None,
+        )
+        check_worker_routing(
             directory,
             probe,
             check_model=check_model,

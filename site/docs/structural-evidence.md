@@ -66,8 +66,13 @@ For all declared queries, use `check --all --solver auto --json-v2`.
 The report lists results in declaration order and applies the work limit
 to each query. If one query encounters an error, subsequent queries can
 still run. Each result includes its own solver selection and evidence.
-Use `--json-v1` for pinned checks and saved traces.
-A plain check and a v2 check without `--solver` both use exhaustive search.
+
+Use `--instance PATH` with a single check to evaluate a saved
+configuration. The typed evaluator checks the supplied configuration
+and records `pinned_configuration` as the solver selection reason.
+Save a replay file with `--trace PATH`, or use `--trace-dir DIRECTORY`
+for a batch. A plain check and a v2 check without `--solver` both use
+exhaustive search.
 See the [report migration guide](check-report-migration.md) for reader examples.
 
 ## Check that both rules matter
