@@ -166,9 +166,11 @@ pub fn check_refinement(
         {
             report.initial.record(witness);
         }
-        if !concrete_safe.predicate(&mut concrete.context(&state, &[], &[], Some(meter)))?
-            && abstract_safe.predicate(&mut abstraction.context(image, &[], &[], Some(meter)))?
-        {
+        let remains_safe =
+            concrete_safe.predicate(&mut concrete.context(&state, &[], &[], Some(meter)))?;
+        let mapped_safe =
+            abstract_safe.predicate(&mut abstraction.context(image, &[], &[], Some(meter)))?;
+        if !remains_safe && mapped_safe {
             report.safety.record(witness);
         }
         for link in &graph.outgoing[index] {

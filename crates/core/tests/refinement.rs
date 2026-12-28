@@ -119,6 +119,7 @@ fn refinement_checks_three_independent_obligations_and_keeps_shortest_prefixes()
                     (&report.transitions, vec!["advance", "regress"]),
                     (&report.safety, vec!["advance", "forget"]),
                 ] {
+                    assert_eq!(failure.first.is_some(), failure.count != 0);
                     if let Some(prefix) = &failure.first {
                         assert_eq!(
                             prefix
@@ -169,5 +170,33 @@ fn rejects_action_arguments_that_the_concrete_declaration_does_not_bind() {
             &Meter::new(None),
         ),
         Err(RefinementError::InvalidMapping)
+    );
+}
+
+#[test]
+fn a_partial_abstract_safety_predicate_cannot_prove_transfer() {
+    let safe = Query::Invariant(bit(true));
+    let partial = Query::Invariant(Expr::Head(Box::new(Expr::Literal(
+        Sort::Seq(Box::new(Sort::Bool), 1),
+        Value::Seq(vec![]),
+    ))));
+    assert_eq!(
+        check_refinement(
+            RefinementModel {
+                model: &concrete(false, false),
+                constants: &[],
+                invariant: &safe
+            },
+            RefinementModel {
+                model: &abstraction(false),
+                constants: &[],
+                invariant: &partial
+            },
+            &mapping(),
+            &Meter::new(None),
+        ),
+        Err(RefinementError::Model(ReplayError::Evaluation(
+            Diagnostic::EmptyHead
+        )))
     );
 }

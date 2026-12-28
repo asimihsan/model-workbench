@@ -302,6 +302,13 @@ impl CheckedTemplate {
         &self.variables
     }
 
+    /// Declared sorts of a named action's parameters, in layout order.
+    pub fn action_parameter_sorts(&self, action: usize) -> Option<&[Sort]> {
+        self.actions
+            .get(action)
+            .map(|action| action.parameters.as_slice())
+    }
+
     /// Traverse the reachable labeled graph and count every legal named edge.
     /// Counts follow declaration order. A cutoff retains the visited prefix.
     pub fn scan_action_activity(
