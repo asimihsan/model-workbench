@@ -1700,6 +1700,89 @@
           }
         ]
       }
+    },
+    {
+      "id": "transactional-outbox",
+      "title": "Transactional outbox",
+      "source": "examples/transactional-outbox/outbox.model",
+      "scenario": "SplitWrite",
+      "property": "NoticeRecoverable",
+      "description": "Find a crash that loses a shipping notice and check the outbox repair.",
+      "guide": {
+        "purpose": "Follow one saved order through a lost notice, a duplicate notice and a retry that depends on scheduling.",
+        "state": [
+          "The database saves an order and can save a durable outbox entry. The message queue and consumer's recorded effects survive worker crashes."
+        ],
+        "actions": [
+          "The worker records, publishes and marks a notice as sent. A crash erases its pending in-memory write and its memory of publishing. The shipping service can receive a queued notice."
+        ],
+        "assumptions": [
+          "One order and at most two sends. The consumer can record the result of handling a notice in one step."
+        ],
+        "scenarios": [
+          {
+            "name": "SplitWrite",
+            "explanation": "Save the order before writing the outbox entry. The worker may crash between the writes."
+          },
+          {
+            "name": "Outbox",
+            "explanation": "Save both writes together. The shipping service still acts on duplicate messages."
+          },
+          {
+            "name": "Deduplicated",
+            "explanation": "The consumer recognizes a second delivery of the same notice."
+          },
+          {
+            "name": "WeakRelay",
+            "explanation": "Publishing must happen if it stays enabled. Repeated crashes can interrupt the opportunity."
+          },
+          {
+            "name": "UnscheduledConsumer",
+            "explanation": "The relay can publish the notice and leave it queued forever because the consumer has no scheduling guarantee."
+          },
+          {
+            "name": "ScheduledRelay",
+            "explanation": "Publishing must happen if opportunities recur. Restart and receipt also have weak fairness."
+          }
+        ],
+        "properties": [
+          {
+            "name": "NoticeRecoverable",
+            "explanation": "A saved order still has a pending write, an outbox entry, a queued notice or a recorded fulfillment."
+          },
+          {
+            "name": "AtMostOnce",
+            "explanation": "A second delivery must not produce a second fulfillment."
+          },
+          {
+            "name": "DuplicateReceived",
+            "explanation": "Can the shipping service receive both copies of the notice?"
+          },
+          {
+            "name": "Fulfilled",
+            "explanation": "Can the shipping service apply an effect for a saved order?"
+          },
+          {
+            "name": "EventuallyFulfilled",
+            "explanation": "Every execution admitted by the scheduling assumptions eventually fulfills a saved order."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "The result applies to the selected finite model and its scheduling assumptions.",
+          "found": "A trace identifies the crash, delivery or repeated schedule that explains the result.",
+          "cutoff": "The checker stopped before settling this question."
+        },
+        "nonclaims": [
+          "The model omits consumer crashes, broker failures and ordering across different orders."
+        ],
+        "references": [
+          {
+            "title": "Transactional outbox pattern",
+            "url": "https://microservices.io/patterns/data/transactional-outbox.html",
+            "context": "Describes saving an event alongside the producer's data and why the consumer may receive repeated events."
+          }
+        ]
+      }
     }
   ]
 }

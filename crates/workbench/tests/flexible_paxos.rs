@@ -128,6 +128,7 @@ fn catalog_defaults_load_real_source_and_have_expected_outcomes() {
         ("room-four", Outcome::Violation),
         ("shortest-queue", Outcome::Violation),
         ("startup", Outcome::InstanceFound),
+        ("transactional-outbox", Outcome::Violation),
         ("two-phase-commit", Outcome::Holds),
         ("weather-display", Outcome::Violation),
         ("workshop-claims", Outcome::Holds),

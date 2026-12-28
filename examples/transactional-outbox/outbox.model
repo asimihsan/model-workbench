@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: MPL-2.0
+model TransactionalOutbox {
+  enum Notice { OrderPlaced }
+  enum Count { Zero, One, Two }
+
+  const atomicOutbox: Bool
+  const deduplicate: Bool
+
+  var ordered: Bool
+  var outbox: Bool
+  var needsOutboxWrite: Bool
+  var workerUp: Bool
+  var publishedThisRun: Bool
+  var publications: Count
+  var queue: Seq<Notice, 2>
+  var effects: Count
+  var duplicateReceived: Bool
+
+  init {
+    not ordered and not outbox and not needsOutboxWrite
+    and workerUp and not publishedThisRun and publications == Zero
+    and queue == [] and effects == Zero and not duplicateReceived
+  }
+
+  action placeOrder() when workerUp and not ordered {
+    ordered := true
+    outbox := atomicOutbox
+    needsOutboxWrite := not atomicOutbox
+  }
+
+  action recordNotice() when workerUp and needsOutboxWrite {
+    outbox := true
+    needsOutboxWrite := false
+  }
+
+  action publish() when workerUp and outbox and not publishedThisRun
+    and publications != Two and queueHasRoom(queue) {
+    queue := append(queue, OrderPlaced)
+    publishedThisRun := true
+    publications := if publications == Zero then One else Two
+  }
+
+  action markPublished() when workerUp and publishedThisRun and outbox {
+    outbox := false
+  }
+
+  action crash() when workerUp and (needsOutboxWrite or outbox) {
+    workerUp := false
+    needsOutboxWrite := false
+    publishedThisRun := false
+  }
+
+  action restart() when not workerUp {
+    workerUp := true
+  }
+
+  action receive() when queueCanTake(queue, OrderPlaced, true) {
+    queue := removeFirst(queue, OrderPlaced)
+    duplicateReceived := duplicateReceived or effects != Zero
+    effects := if effects == Zero then One else if deduplicate then effects else Two
+  }
+
+  predicate DuplicateReceived = duplicateReceived
+  predicate Fulfilled = effects != Zero
+  invariant NoticeRecoverable =
+    ordered implies (needsOutboxWrite or outbox or queue != [] or Fulfilled)
+  invariant AtMostOnce = effects != Two
+  temporal EventuallyFulfilled = always(ordered implies eventually(Fulfilled))
+
+  scenario SplitWrite {
+    bind atomicOutbox = false
+    bind deduplicate = true
+    assume Record: weak_fair(recordNotice())
+    assume Restart: weak_fair(restart())
+    assume Send: strong_fair(publish())
+    assume Receive: weak_fair(receive())
+  }
+
+  scenario Outbox {
+    bind atomicOutbox = true
+    bind deduplicate = false
+  }
+
+  scenario Deduplicated extends Outbox {
+    bind deduplicate = true
+  }
+
+  scenario WeakRelay extends Deduplicated {
+    assume Restart: weak_fair(restart())
+    assume Send: weak_fair(publish())
+    assume Receive: weak_fair(receive())
+  }
+
+  scenario UnscheduledConsumer extends Deduplicated {
+    assume Restart: weak_fair(restart())
+    assume Send: strong_fair(publish())
+  }
+
+  scenario ScheduledRelay extends UnscheduledConsumer {
+    assume Receive: weak_fair(receive())
+  }
+
+  check NoticeRecoverable in SplitWrite expect violation
+  check EventuallyFulfilled in SplitWrite expect violation
+  check NoticeRecoverable in Outbox expect holds
+  check AtMostOnce in Outbox expect violation
+  find reachable DuplicateReceived in Deduplicated expect found
+  check AtMostOnce in Deduplicated expect holds
+  find reachable Fulfilled in ScheduledRelay expect found
+  check EventuallyFulfilled in WeakRelay expect violation
+  check EventuallyFulfilled in UnscheduledConsumer expect violation
+  check EventuallyFulfilled in ScheduledRelay expect holds
+}

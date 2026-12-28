@@ -20,6 +20,7 @@ models/flexible-paxos
 models/two-phase-commit
 models/workshop-claims
 models/durable-inbox
+models/transactional-outbox
 models/print-shop
 models/photo-submission
 models/library-enrollment
