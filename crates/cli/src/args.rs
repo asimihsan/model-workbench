@@ -9,6 +9,8 @@ use model_workbench::{
 };
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2] [--ad-hoc [--derived-model PATH]]\n\
+     model-workbench --version
+\
      model-workbench check MODEL --all [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE_OR_CURSOR] [--solver exhaustive|owned] [--out-dir DIR] [--work-limit N]\n\
@@ -46,6 +48,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
 
 pub(crate) enum Command {
     Help,
+    Version,
     CompareRuns {
         before: PathBuf,
         after: PathBuf,
@@ -93,6 +96,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         Some("-h" | "--help")
     ) {
         return Ok(Command::Help);
+    }
+    if command.as_deref().and_then(|command| command.to_str()) == Some("--version") {
+        if args.next().is_some() {
+            return Err(input("--version accepts no arguments"));
+        }
+        return Ok(Command::Version);
     }
     if command.as_deref().and_then(|command| command.to_str()) == Some("compare-runs") {
         let before = required(&mut args, "BEFORE")?.into();

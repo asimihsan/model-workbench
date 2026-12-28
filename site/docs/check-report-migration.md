@@ -1,5 +1,9 @@
 # Migrate scripts to versioned check reports
 
+Run `model-workbench --version` to see the package version and compiled
+source revision. It uses the same identity as check reports. A build
+without an embedded revision prints `unknown`, while JSON uses `null`.
+
 Use this guide to read solver selection and checked evidence in a script
 that already consumes `model-workbench check --json`.
 

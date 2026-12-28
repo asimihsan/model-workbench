@@ -47,6 +47,17 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             writeln!(out, "{}", args::USAGE).map_err(output_error)?;
             Ok(0)
         }
+        Command::Version => {
+            let engine = check::versioned::engine();
+            writeln!(
+                out,
+                "model-workbench {} (revision {})",
+                engine.version,
+                engine.revision.as_deref().unwrap_or("unknown")
+            )
+            .map_err(output_error)?;
+            Ok(0)
+        }
         Command::Bundle(request) => bundle::run(&mut out, request),
         Command::ReplayProof(request) => proof_replay::run(&mut out, request),
         Command::OwnedCheck(request) => owned_check::run(&mut out, request),

@@ -107,10 +107,7 @@ pub(crate) fn source(
 }
 
 pub(crate) fn engine() -> Value {
-    json!({
-        "version": env!("CARGO_PKG_VERSION"),
-        "revision": option_env!("MODEL_WORKBENCH_REVISION"),
-    })
+    json!(crate::check::versioned::engine())
 }
 
 fn options(options: &CheckOptions) -> Value {
