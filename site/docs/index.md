@@ -17,6 +17,7 @@ getting-started
 tutorial
 retry-backlog-tutorial
 delivery-policy-tutorial
+recording-tutorial
 ```
 
 ```{toctree}
@@ -25,6 +26,7 @@ delivery-policy-tutorial
 
 how-to
 structural-evidence
+recording-how-to
 ```
 
 ```{toctree}

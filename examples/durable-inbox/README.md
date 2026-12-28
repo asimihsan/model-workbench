@@ -60,3 +60,7 @@ receiver has a record of the request. After the restart and retry, the
 atomic receiver still has one effect and the split receiver has two.
 The lab also lets the split receiver finish its record before the crash.
 That control skips the duplicate when the request is retried.
+
+Follow the [recording tutorial](../../site/docs/recording-tutorial.md)
+to save these observations and identify the first disagreement with
+the atomic model.

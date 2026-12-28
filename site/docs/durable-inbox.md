@@ -194,6 +194,7 @@ defect at retry, when the application count reaches two. Checking the
 durable marker also exposes the earlier discrepancy at the first commit.
 A same-process retry with the volatile implementation still deduplicates.
 
+(inbox-observation-controls)=
 ### Check what your observations can detect
 
 Run eight controls for the observation mapping.
@@ -221,22 +222,10 @@ same stale and misidentified count failures.
 
 ### Recheck a saved SQLite recording
 
-From the repository root, run the experiments and export the observations.
-
-```sh
-mise run conformance:inbox -- "$(git rev-parse HEAD)" target/inbox-recorded
-target/debug/model-workbench check-recording \
-  examples/durable-inbox/durable_inbox.model --scenario Split \
-  --mapping target/inbox-recorded/inbox-recording-exports/mapping.json \
-  --recording target/inbox-recorded/inbox-recording-exports/split_schedule.recording.json
-```
-
-The Split policy explains the recording, including the second application
-of the same request. The at-most-once check still reports a violation for
-Split. To compare the same capture against Safe, use the
-`same_split_recording_against_atomic.recording.json` file and select
-`--scenario Safe`. The comparison disagrees at the first effect because
-the expected durable marker is absent.
+Use the [recording tutorial](recording-tutorial.md) to check the captured
+crash and retry against both write policies. A comparison can establish
+where the receiver first differed from the model. For Durable Inbox, the
+first missing marker precedes the later duplicate effect.
 
 ### Keep several possible histories
 

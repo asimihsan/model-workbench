@@ -283,6 +283,17 @@ Use `@stutter` to explicitly permit an unchanged state without a named
 action. Command selectors and action arguments use the model's canonical
 typed values. Atom selectors use identities in the selected scope.
 
+| Document | Schema | Contents |
+| --- | --- | --- |
+| Mapping | `model-workbench/observation-mapping/v1` | Field requirements, caller commands, action alternatives and expected replies |
+| Recording | `model-workbench/recording/v1` | Exact model identity, initial observation, ordered commands and completion status |
+| Report | `model-workbench/recording-check/v1` | Bound input identities, verification work and result |
+
+Each recorded step contains `command`, typed `arguments`, `reply` and
+`destination`. The destination holds the observations from after that
+command. Record `completion` as `interrupted` if capture ends early.
+Step 0 denotes the initial observation, and commands start at step 1.
+
 The recording binds the exact model source, scenario, declared behavioral
 invariant, typed configuration, implementation revision, and the mapping's
 revision and SHA-256 digest. Reformatting the mapping changes its digest.
