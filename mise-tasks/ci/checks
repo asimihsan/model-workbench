@@ -18,7 +18,7 @@ mise run conformance:inbox -- "$revision" "$evidence/inbox"
 mise run check:wasm
 mise run check:docs
 WORKBENCH_BROWSER_RECORDING_FIXTURE="$evidence/inbox/inbox-recording-exports" \
-  mise run check:browser -- 148
+  mise run check:browser -- 154
 git diff --exit-code HEAD -- Cargo.lock
 mise run conformance:recovery -- "$revision" "$evidence/replay-identity-case"
 WORKBENCH_ORACLE_USE_PREBUILT=1 mise run oracle:tlc -- \

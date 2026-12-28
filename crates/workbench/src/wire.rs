@@ -16,6 +16,10 @@ pub const WIRE_BYTE_LIMIT: usize = 64 * 1024 * 1024;
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
+    ResolveBundle {
+        entry: String,
+        bundle: Json,
+    },
     Describe {
         source: String,
     },
@@ -146,6 +150,10 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
         serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))?;
     let storage = session.storage;
     match request {
+        Request::ResolveBundle { entry, bundle } => {
+            let model = crate::BundleManifest::from_json(bundle)?.resolve(&entry)?;
+            Ok(json!({"kind": "resolved_bundle", "source": model.source()}))
+        }
         Request::Describe { source } => {
             let document = session.document(&source)?;
             Ok(json!({"kind": "description", "description": crate::describe(document)?}))

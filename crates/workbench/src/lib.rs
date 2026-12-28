@@ -23,6 +23,7 @@ pub mod satisfiability;
 #[cfg(feature = "model-session-study")]
 mod session;
 mod solver_check;
+mod source_bundle;
 mod source_diagnostic;
 mod strict_json;
 mod trace;
@@ -145,6 +146,10 @@ pub use trace::{
     ReplayFairnessRule, ReplayGuardEdge, ReplayGuardReport, TRACE_BYTE_LIMIT, TemporalBranchPoint,
     TemporalChoicesReport, TemporalContinuationReport, TemporalContinuationRequest,
     TemporalContinuationSession, continuation_choices, continue_temporal, encode_trace,
+};
+
+pub use source_bundle::{
+    BUNDLE_MANIFEST_BYTE_LIMIT, BundleManifest, BundleSource, BundledModel, bundle_model,
 };
 
 pub const DEFAULT_WORK_LIMIT: u64 = 5_000_000;

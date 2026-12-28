@@ -210,6 +210,32 @@ hold while the pair fails. A masked violation means the baseline and pair
 hold while a single removal fails and the other single completed. A
 completed temporal check may also report that no trigger was observed.
 
+## Shared source bundles
+
+`bundle MANIFEST ENTRY` emits a standalone model from
+`model-workbench/source-bundle/v1`. The manifest has a `sources` array. Each
+source supplies an `id`, its complete model text as `source`, and an array
+of dependency IDs as `requires`. The entry can contain ordinary model
+declarations. Shared models can declare enums with fieldless variants.
+
+Sources are data in the manifest. Resolution follows only the selected
+entry's dependencies, visits siblings in ID order, and emits a shared
+definition once. A missing dependency, cycle, or duplicate declaration
+is an input error. Syntax and declaration diagnostics identify the source
+ID and use byte offsets within that source when available.
+
+The manifest admits up to 32 sources and the normal model source byte
+limit applies to both the aggregate input text and the expanded model.
+IDs use ASCII letters, digits, underscores or hyphens and have at most
+64 bytes. The native command accepts up to two MiB of encoded manifest.
+
+The expansion includes the identity of the selected entry, resolved
+dependency graph, and exact source texts. Ordinary check and replay use
+the exact expanded bytes. The native and WASM JSON gateway also accepts
+`operation: "resolve_bundle"` with an `entry` and a `bundle` manifest.
+The `resolved_bundle` response supplies the expanded `source` for use with
+ordinary requests.
+
 ## Bounded refinement
 
 `refine CONCRETE ABSTRACT MAPPING` compares two selected scenarios. Each

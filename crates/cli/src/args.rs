@@ -15,6 +15,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
      model-workbench check-recording MODEL --scenario S --mapping FILE --recording FILE [--work-limit N] [--json]\n\
      model-workbench sensitivity MODEL --scenario S [--scenario T] --rules RULE,... --property P [--property Q] [--pairs] [--work-limit N] [--cell-work-limit N] [--trace-dir DIR] [--json | --json-v1]\n\
      model-workbench refine CONCRETE ABSTRACT MAPPING --scenario S --property P --abstract-scenario T --abstract-property Q [--work-limit N] [--evidence-dir DIR] [--json | --json-v1]\n\
+     model-workbench bundle MANIFEST ENTRY\n\
      model-workbench replay-refinement CONCRETE ABSTRACT EVIDENCE [--work-limit N]\n\
      model-workbench quality MODEL MANIFEST [--work-limit N]\n\
      model-workbench compare-runs BEFORE AFTER\n\
@@ -49,6 +50,7 @@ pub(crate) enum Command {
         before: PathBuf,
         after: PathBuf,
     },
+    Bundle(crate::bundle::Request),
     Check(crate::check::Request),
     CheckV2(crate::check::versioned::Request),
     /// Every declared query, in source order.
@@ -106,6 +108,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         Some("enumerate") => return crate::enumeration::parse(args).map(Command::Enumerate),
         Some("replay-proof") => return crate::proof_replay::parse(args).map(Command::ReplayProof),
         Some("sensitivity") => return crate::sensitivity::parse(args).map(Command::Sensitivity),
+        Some("bundle") => return crate::bundle::parse(args).map(Command::Bundle),
         Some("refine") => return crate::refinement::parse(args).map(Command::Refine),
         Some("replay-refinement") => {
             return crate::refinement::parse_replay(args).map(Command::ReplayRefinement);

@@ -392,6 +392,32 @@ Repeat `--scenario` to see how a result depends on its environment. Compare
 Removing the start-time request breaks progress in `Rival`. The start-time
 notification in `RivalGreeted` covers that case.
 
+## Share release names between models
+
+A release is a version of your software that a device can run. An upgrade
+installs a newer version. A rollback returns the device to an earlier
+version. If you study those operations in two models, both can use the
+same list of release names.
+
+The bundle in `examples/rollback/releases.bundle.json` defines that list
+once. Resolve each entry into a standalone model before checking it.
+
+```sh
+bundle=examples/rollback/releases.bundle.json
+model-workbench bundle "$bundle" deployment > deployment.model
+model-workbench bundle "$bundle" rollback > rollback.model
+model-workbench check deployment.model --scenario Small --property StaysAtV1
+model-workbench check rollback.model --scenario Small --property StaysAtV2
+```
+
+Each check finds one command that changes the running release. These small
+checks exercise the shared enum. For a model that asks whether a delayed
+upgrade can undo a rollback, see the [Rollback walkthrough](models/rollback.md).
+
+Add a version to the shared enum and resolve both entries again. A trace
+saved from the previous expansion must be checked against that exact old
+source. Keep the generated model with the trace when you save evidence.
+
 ## Check what a smaller model preserves
 
 The Device Log model records how a device downloads and stores entries.

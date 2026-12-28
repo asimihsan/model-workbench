@@ -1,4 +1,5 @@
 mod args;
+mod bundle;
 mod check;
 mod compare_runs;
 mod contrast;
@@ -46,6 +47,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             writeln!(out, "{}", args::USAGE).map_err(output_error)?;
             Ok(0)
         }
+        Command::Bundle(request) => bundle::run(&mut out, request),
         Command::ReplayProof(request) => proof_replay::run(&mut out, request),
         Command::OwnedCheck(request) => owned_check::run(&mut out, request),
         Command::Contrast(request) => contrast::run(&mut out, request),

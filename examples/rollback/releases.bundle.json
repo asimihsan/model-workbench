@@ -1,0 +1,20 @@
+{
+  "schema": "model-workbench/source-bundle/v1",
+  "sources": [
+    {
+      "id": "releases",
+      "source": "model Versions { enum Release { V1, V2 } }",
+      "requires": []
+    },
+    {
+      "id": "deployment",
+      "source": "model Deployment {\n  var running: Release\n  init { running == V1 }\n  action upgrade() when running == V1 { running := V2 }\n  invariant StaysAtV1 = running == V1\n  scenario Small {}\n  check StaysAtV1 in Small\n}",
+      "requires": ["releases"]
+    },
+    {
+      "id": "rollback",
+      "source": "model Rollback {\n  var running: Release\n  init { running == V2 }\n  action rollBack() when running == V2 { running := V1 }\n  invariant StaysAtV2 = running == V2\n  scenario Small {}\n  check StaysAtV2 in Small\n}",
+      "requires": ["releases"]
+    }
+  ]
+}

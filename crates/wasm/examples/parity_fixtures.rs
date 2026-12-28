@@ -1,4 +1,6 @@
 //! Native oracle for the generated JavaScript export integration gate.
+#[path = "parity_fixtures/bundle.rs"]
+mod bundle;
 #[path = "parity_fixtures/continuation.rs"]
 mod continuation;
 #[path = "parity_fixtures/contrast.rs"]
@@ -17,6 +19,7 @@ fn main() {
     let mut cases = Vec::new();
     contrast::fixtures(&mut cases, lock);
     continuation::fixtures(&mut cases);
+    bundle::fixtures(&mut cases);
     let generated = add(
         &mut cases,
         json!({"operation":"check","source":package,"scenario":"inferred","property":"VersionClash"}),
