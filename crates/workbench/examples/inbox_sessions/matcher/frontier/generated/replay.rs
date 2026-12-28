@@ -103,6 +103,7 @@ pub(super) fn replay(
     {
         return Err("choice regression version, model identity or limits disagree".into());
     }
+    validate_recording(instance, PROJECTION, &saved.recording, &saved.commands)?;
     let actual = run_choices(
         instance,
         &saved.choices,
@@ -142,7 +143,10 @@ pub(super) fn replay(
     }
     Ok(ChoiceReplay {
         format: REPORT_FORMAT,
-        input_sha256: format!("{:x}", Sha256::digest(saved_bytes)),
+        input_sha256: Sha256::digest(saved_bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
         commands: saved.commands,
         failing,
         repaired,
