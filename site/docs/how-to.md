@@ -398,8 +398,7 @@ query. Replay a saved trace against that derived file.
 Use `--json` for the latest report schema in a single check or batch.
 The command writes one versioned record to standard output after it
 accepts the arguments. Use `--json-v2` to pin the current schema.
-For saved traces, instance options and the legacy `compare-runs` reader,
-use `--json-v1`. See the [migration guide](check-report-migration.md)
+For saved traces and instance options, use `--json-v1`. See the [migration guide](check-report-migration.md)
 for the differences and exit codes.
 
 ```sh
@@ -432,12 +431,16 @@ unreported.
 ## Compare two saved check results
 
 Run `model-workbench compare-runs before.json after.json` to compare
-reports from single checks or `check --all`. The command aligns a check
-by its scenario and property. It displays verdict changes separately
+ordinary v1 and v2 reports from single checks or `check --all`. For an
+owned solver report, use v2. The command aligns a check by its scenario
+and property. It displays verdict changes separately
 from changes to the inputs, checker, and options. A cutoff remains
 visible even when both reports stopped at the limit. If a report could
 not discover its queries, the comparison shows that the inventory
-is unknown.
+is unknown. An unsupported check is identified separately.
+
+The command compares recorded outcomes. Use proof verification or replay to validate
+the evidence behind an outcome.
 
 Each report can be up to 32 MiB. A valid comparison exits successfully
 even if the results differ. Invalid reports exit with code 2.

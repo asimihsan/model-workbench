@@ -48,9 +48,14 @@ evidence=$(mktemp -d)
   --solver exhaustive --json-v2 > "$evidence/v2.json"
 python3 "$reader" "$evidence/v1.json"
 python3 "$reader" "$evidence/v2.json"
+"$cli" compare-runs "$evidence/v1.json" "$evidence/v2.json"
 ```
 
-Both summaries report the same verdict and work. The reader accepts
+Both summaries report the same verdict and work. The comparison can
+report changed options because v1 omits the requested solver, while v2
+records the explicit choice.
+
+The reader accepts
 the two ordinary single-check schemas. It reports whether it understood
 the output, so keep the Workbench command's exit status when deciding
 whether a check passed. A declared expected violation can pass.

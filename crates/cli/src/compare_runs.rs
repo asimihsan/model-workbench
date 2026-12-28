@@ -1,8 +1,4 @@
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    io::Write,
-    path::Path,
-};
+use std::{collections::BTreeMap, io::Write, path::Path};
 
 use model_workbench::{
     Binding, CanonicalRows, Diagnostic, DiagnosticKind, ExecutionMode, GenerationMode, Instance,
@@ -11,6 +7,9 @@ use model_workbench::{
 use serde::Deserialize;
 
 use crate::{args, files, output_error};
+
+mod presentation;
+mod versioned;
 
 const RESULT_LIMIT: usize = 32 * 1024 * 1024;
 
@@ -34,6 +33,10 @@ enum Report {
         diagnostic: Option<RecordedDiagnostic>,
         totals: Totals,
     },
+    #[serde(rename = "model-workbench/check/v2")]
+    SingleV2(versioned::Single),
+    #[serde(rename = "model-workbench/check-all/v2")]
+    BatchV2(versioned::Batch),
 }
 
 #[derive(Deserialize)]
@@ -63,6 +66,7 @@ struct BatchRequest {
 
 #[derive(Deserialize, PartialEq, Eq)]
 struct StoredOptions {
+    solver: Option<versioned::Solver>,
     work_limit: String,
     generation: GenerationMode,
     symmetry: Option<CanonicalRows>,
@@ -103,7 +107,11 @@ enum Verdict {
     Unreachable,
     InstanceFound,
     InstanceNotFound,
+    #[serde(skip_deserializing)]
+    NoAdmissibleConfiguration,
     Cutoff,
+    #[serde(skip_deserializing)]
+    Unsupported,
 }
 
 impl Verdict {
@@ -112,7 +120,7 @@ impl Verdict {
             Self::Holds | Self::Violation => QueryKind::Invariant,
             Self::Found | Self::Unreachable => QueryKind::Reachable,
             Self::InstanceFound | Self::InstanceNotFound => QueryKind::Structural,
-            Self::Cutoff => return None,
+            Self::Cutoff | Self::NoAdmissibleConfiguration | Self::Unsupported => return None,
         })
     }
 
@@ -135,6 +143,8 @@ impl Verdict {
             Self::InstanceFound => Outcome::InstanceFound,
             Self::InstanceNotFound => Outcome::InstanceNotFound,
             Self::Cutoff => Outcome::Cutoff,
+            Self::NoAdmissibleConfiguration => return "no-admissible-configuration",
+            Self::Unsupported => return "unsupported",
         })
     }
 }
@@ -169,6 +179,8 @@ struct ResultRow {
     verdict: Verdict,
     expectation: Option<Verdict>,
     instance: Option<Instance>,
+    #[serde(default, skip_deserializing)]
+    solver: Option<versioned::EngineKind>,
 }
 
 #[derive(Deserialize)]
@@ -197,6 +209,8 @@ struct Row {
 impl Run {
     fn from_report(report: Report) -> Result<Self, &'static str> {
         match report {
+            Report::SingleV2(report) => Self::from_report(report.normalize()?),
+            Report::BatchV2(report) => Self::from_report(report.normalize()?),
             Report::Single {
                 engine,
                 source_sha256,
@@ -330,149 +344,6 @@ pub(crate) fn run(out: &mut impl Write, before: &Path, after: &Path) -> Result<u
     };
     let before = read(before)?;
     let after = read(after)?;
-    compare(out, &before, &after).map_err(output_error)?;
+    presentation::compare(out, &before, &after).map_err(output_error)?;
     Ok(0)
-}
-
-fn compare(out: &mut impl Write, before: &Run, after: &Run) -> std::io::Result<()> {
-    for (name, changed) in [
-        ("source_sha256", before.source_sha256 != after.source_sha256),
-        (
-            "engine_version",
-            before.engine.version != after.engine.version,
-        ),
-        (
-            "engine_revision",
-            before.engine.revision != after.engine.revision,
-        ),
-        ("options", before.options != after.options),
-        (
-            "requested_instance",
-            before.requested_instance != after.requested_instance,
-        ),
-    ] {
-        if changed {
-            writeln!(out, "changed={name}")?;
-        }
-    }
-    writeln!(
-        out,
-        "before_inventory={} after_inventory={}",
-        inventory(before),
-        inventory(after),
-    )?;
-    for (side, run) in [("before", before), ("after", after)] {
-        if let Some(error) = &run.setup_error {
-            writeln!(
-                out,
-                "{side}_setup={:?} detail={:?}",
-                error.kind, error.message
-            )?;
-        }
-    }
-
-    let selectors: BTreeSet<_> = before.rows.keys().chain(after.rows.keys()).collect();
-    for selector in selectors {
-        let left = before.rows.get(selector);
-        let right = after.rows.get(selector);
-        write!(
-            out,
-            "scenario={:?} property={:?}",
-            selector.scenario, selector.property
-        )?;
-        match (left, right) {
-            (None, Some(row)) => {
-                let status = if before.inventory_known {
-                    "only_after"
-                } else {
-                    "unknown_before"
-                };
-                write!(out, " comparison={status}")?;
-                describe(out, "after", row)?;
-            }
-            (Some(row), None) => {
-                let status = if after.inventory_known {
-                    "only_before"
-                } else {
-                    "unknown_after"
-                };
-                write!(out, " comparison={status}")?;
-                describe(out, "before", row)?;
-            }
-            (Some(left), Some(right)) => compare_rows(out, left, right)?,
-            (None, None) => unreachable!("key came from at least one run"),
-        }
-        writeln!(out)?;
-    }
-    Ok(())
-}
-
-fn inventory(run: &Run) -> &'static str {
-    if run.inventory_known {
-        "known"
-    } else {
-        "unknown"
-    }
-}
-
-fn compare_rows(out: &mut impl Write, left: &Row, right: &Row) -> std::io::Result<()> {
-    use Verdict::Cutoff;
-
-    let relation = match (
-        left.result.as_ref().map(|row| row.verdict),
-        right.result.as_ref().map(|row| row.verdict),
-    ) {
-        (Some(Cutoff), Some(Cutoff)) => "matching_cutoff",
-        (Some(Cutoff), Some(_)) => "completed_after_cutoff",
-        (Some(_), Some(Cutoff)) => "cutoff_after_completion",
-        (Some(a), Some(b)) if a == b => "matching_completed",
-        (Some(_), Some(_)) => "changed_verdict",
-        _ if left.diagnostic.is_some() || right.diagnostic.is_some() => "diagnostic",
-        _ => "unstarted",
-    };
-    write!(out, " comparison={relation}")?;
-    describe(out, "before", left)?;
-    describe(out, "after", right)?;
-    if left
-        .expectation
-        .zip(right.expectation)
-        .is_some_and(|(a, b)| a != b)
-    {
-        write!(out, " changed=expectation")?;
-    }
-    if left.kind.zip(right.kind).is_some_and(|(a, b)| a != b) {
-        write!(out, " changed=kind")?;
-    }
-    if let (Some(left), Some(right)) = (&left.result, &right.result) {
-        for (field, changed) in [
-            ("scope", left.selection.scope != right.selection.scope),
-            (
-                "bindings",
-                left.selection.bindings != right.selection.bindings,
-            ),
-            ("result_instance", left.instance != right.instance),
-        ] {
-            if changed {
-                write!(out, " changed={field}")?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn describe(out: &mut impl Write, side: &str, row: &Row) -> std::io::Result<()> {
-    let value = match (&row.result, &row.diagnostic) {
-        (Some(result), _) => result.verdict.word(),
-        (None, Some(_)) => "diagnostic",
-        (None, None) => "unstarted",
-    };
-    write!(out, " {side}={value}")?;
-    if let Some(error) = &row.diagnostic {
-        write!(
-            out,
-            " {side}_diagnostic={:?} {side}_detail={:?}",
-            error.kind, error.message
-        )?;
-    }
-    Ok(())
 }

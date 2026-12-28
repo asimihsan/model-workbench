@@ -1,0 +1,385 @@
+//! Extract the comparable observations from the v2 report envelopes.
+
+use model_workbench::Expectation;
+use serde::{Deserialize, Deserializer};
+
+use super::{
+    BatchRequest, BatchRow, Engine, Instance, Query, RecordedDiagnostic, Report, ResultRow,
+    RowStatus, Selection, Selector, SingleRequest, StoredOptions, Totals, Verdict,
+};
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Solver {
+    Auto,
+    Exhaustive,
+    Owned,
+}
+
+#[derive(Deserialize)]
+struct SolverChoice {
+    requested: Option<Solver>,
+    selected: EngineKind,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum EngineKind {
+    Exhaustive,
+    Owned,
+}
+
+impl SolverChoice {
+    fn matches(&self, requested: Option<Solver>, evidence: &Evidence) -> bool {
+        self.requested == requested
+            && match self.selected {
+                EngineKind::Exhaustive => {
+                    requested != Some(Solver::Owned)
+                        && !matches!(evidence, Evidence::StructuralSat { .. })
+                }
+                EngineKind::Owned => {
+                    requested != Some(Solver::Exhaustive)
+                        && matches!(evidence, Evidence::StructuralSat { .. })
+                }
+            }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Phase {
+    Target,
+    Facts,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Evidence {
+    Exhaustive,
+    ExhaustiveNoInstance,
+    StructuralSat { basis: Basis },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Basis {
+    TypedTargetWitness,
+    ReportedContradiction { phase: Phase },
+    CheckedContradiction { phase: Phase },
+    Incomplete,
+    Unsupported,
+}
+
+impl Evidence {
+    fn supports(&self, verdict: Verdict) -> bool {
+        match self {
+            Self::Exhaustive => !matches!(
+                verdict,
+                Verdict::Unsupported | Verdict::NoAdmissibleConfiguration
+            ),
+            Self::ExhaustiveNoInstance => verdict == Verdict::NoAdmissibleConfiguration,
+            Self::StructuralSat { basis } => match basis {
+                Basis::TypedTargetWitness => {
+                    matches!(verdict, Verdict::InstanceFound | Verdict::Violation)
+                }
+                Basis::CheckedContradiction { phase } | Basis::ReportedContradiction { phase } => {
+                    match phase {
+                        Phase::Target => {
+                            matches!(verdict, Verdict::Holds | Verdict::InstanceNotFound)
+                        }
+                        Phase::Facts => verdict == Verdict::NoAdmissibleConfiguration,
+                    }
+                }
+                Basis::Incomplete => verdict == Verdict::Cutoff,
+                Basis::Unsupported => verdict == Verdict::Unsupported,
+            },
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum VersionedVerdict {
+    Holds,
+    Found,
+    Violation,
+    Unreachable,
+    InstanceFound,
+    InstanceNotFound,
+    NoAdmissibleConfiguration,
+    Cutoff,
+    Unsupported,
+}
+
+impl From<VersionedVerdict> for Verdict {
+    fn from(outcome: VersionedVerdict) -> Self {
+        match outcome {
+            VersionedVerdict::Holds => Self::Holds,
+            VersionedVerdict::Found => Self::Found,
+            VersionedVerdict::Violation => Self::Violation,
+            VersionedVerdict::Unreachable => Self::Unreachable,
+            VersionedVerdict::InstanceFound => Self::InstanceFound,
+            VersionedVerdict::InstanceNotFound => Self::InstanceNotFound,
+            VersionedVerdict::NoAdmissibleConfiguration => Self::NoAdmissibleConfiguration,
+            VersionedVerdict::Cutoff => Self::Cutoff,
+            VersionedVerdict::Unsupported => Self::Unsupported,
+        }
+    }
+}
+
+fn expectation(value: Expectation) -> Verdict {
+    match value {
+        Expectation::Holds => Verdict::Holds,
+        Expectation::Found => Verdict::Found,
+        Expectation::Violation => Verdict::Violation,
+        Expectation::Unreachable => Verdict::Unreachable,
+        Expectation::InstanceFound => Verdict::InstanceFound,
+        Expectation::InstanceNotFound => Verdict::InstanceNotFound,
+    }
+}
+
+#[derive(Deserialize)]
+struct ResultV2 {
+    source_sha256: String,
+    selection: Selection,
+    solver: SolverChoice,
+    verdict: VersionedVerdict,
+    expectation: Option<Expectation>,
+    instance: Option<Instance>,
+    work_limit: String,
+    evidence: Evidence,
+}
+
+impl ResultV2 {
+    fn normalize(
+        self,
+        source_sha256: Option<&str>,
+        options: &StoredOptions,
+    ) -> Result<ResultRow, &'static str> {
+        if source_sha256 != Some(self.source_sha256.as_str())
+            || !self.solver.matches(options.solver, &self.evidence)
+            || self.work_limit != options.work_limit
+        {
+            return Err("v2 result identity or solver options disagree with the request");
+        }
+        let verdict = self.verdict.into();
+        if !self.evidence.supports(verdict) {
+            return Err("v2 evidence disagrees with its verdict");
+        }
+        Ok(ResultRow {
+            selection: self.selection,
+            verdict,
+            expectation: self.expectation.map(expectation),
+            instance: self.instance,
+            solver: Some(self.solver.selected),
+        })
+    }
+    fn checked_phase(&self) -> Option<Phase> {
+        match self.evidence {
+            Evidence::StructuralSat {
+                basis: Basis::CheckedContradiction { phase },
+            } => Some(phase),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Status {
+    Checked,
+    Error,
+}
+
+#[derive(Deserialize)]
+struct Check {
+    status: Status,
+    #[serde(default, deserialize_with = "present")]
+    result: Option<ResultV2>,
+    #[serde(default, deserialize_with = "present")]
+    diagnostic: Option<RecordedDiagnostic>,
+}
+
+fn present<'de, D, T>(decoder: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(decoder).map(Some)
+}
+
+impl Check {
+    fn normalize(
+        self,
+        source_sha256: Option<&str>,
+        options: &StoredOptions,
+    ) -> Result<(Option<ResultRow>, Option<RecordedDiagnostic>), &'static str> {
+        match (self.status, self.result, self.diagnostic) {
+            (Status::Checked, Some(result), None) => {
+                Ok((Some(result.normalize(source_sha256, options)?), None))
+            }
+            (Status::Error, None, Some(diagnostic)) => Ok((None, Some(diagnostic))),
+            _ => Err("v2 status disagrees with its result or diagnostic"),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum ProofPublication {
+    Saved {
+        phase: Phase,
+        sha256: String,
+    },
+    Failed {
+        phase: Phase,
+        diagnostic: RecordedDiagnostic,
+    },
+    Unavailable,
+}
+
+impl ProofPublication {
+    fn diagnostic(
+        self,
+        checked_phase: Option<Phase>,
+    ) -> Result<Option<RecordedDiagnostic>, &'static str> {
+        match self {
+            Self::Saved { phase, sha256 }
+                if Some(phase) == checked_phase
+                    && sha256.len() == 64
+                    && sha256
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) =>
+            {
+                Ok(None)
+            }
+            Self::Failed { phase, diagnostic } if Some(phase) == checked_phase => {
+                Ok(Some(diagnostic))
+            }
+            Self::Unavailable => Ok(None),
+            _ => Err(
+                "v2 proof publication disagrees with the checked proof or has an invalid digest",
+            ),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct SelectionRequest {
+    #[serde(flatten)]
+    selector: Selector,
+    #[serde(flatten)]
+    options: StoredOptions,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Single {
+    engine: Engine,
+    source_sha256: Option<String>,
+    request: SelectionRequest,
+    #[serde(flatten)]
+    check: Check,
+    #[serde(default, deserialize_with = "present")]
+    proof: Option<ProofPublication>,
+}
+
+impl Single {
+    pub(super) fn normalize(self) -> Result<Report, &'static str> {
+        let publication_error = self
+            .proof
+            .map(|proof| {
+                proof.diagnostic(self.check.result.as_ref().and_then(ResultV2::checked_phase))
+            })
+            .transpose()?
+            .flatten();
+        let (result, diagnostic) = self
+            .check
+            .normalize(self.source_sha256.as_deref(), &self.request.options)?;
+        Ok(Report::Single {
+            engine: self.engine,
+            source_sha256: self.source_sha256,
+            request: SingleRequest {
+                selector: self.request.selector,
+                options: self.request.options,
+                instance: None,
+            },
+            result,
+            diagnostic: diagnostic.or(publication_error),
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum WorkLimitScope {
+    PerQuery,
+}
+
+#[derive(Deserialize)]
+struct BatchOptions {
+    #[serde(rename = "work_limit_scope")]
+    _scope: WorkLimitScope,
+    #[serde(flatten)]
+    options: StoredOptions,
+}
+
+#[derive(Deserialize)]
+struct Row {
+    query: model_workbench::QueryDescription,
+    #[serde(flatten)]
+    check: Check,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Batch {
+    engine: Engine,
+    source_sha256: Option<String>,
+    request: BatchOptions,
+    rows: Vec<Row>,
+    diagnostic: Option<RecordedDiagnostic>,
+    totals: Totals,
+}
+
+impl Batch {
+    pub(super) fn normalize(self) -> Result<Report, &'static str> {
+        if self.diagnostic.is_some() != self.totals.queries.is_none() {
+            return Err("v2 batch setup diagnostic disagrees with its query inventory");
+        }
+        let rows = self
+            .rows
+            .into_iter()
+            .map(|row| {
+                let (result, diagnostic) = row
+                    .check
+                    .normalize(self.source_sha256.as_deref(), &self.request.options)?;
+                Ok(BatchRow {
+                    query: Query {
+                        selector: Selector {
+                            scenario: row.query.scenario,
+                            property: row.query.property,
+                        },
+                        kind: row.query.kind,
+                        expectation: row.query.expectation.map(expectation),
+                    },
+                    status: if result.is_some() {
+                        RowStatus::Checked
+                    } else {
+                        RowStatus::CheckError
+                    },
+                    result,
+                    diagnostic,
+                })
+            })
+            .collect::<Result<_, &'static str>>()?;
+        Ok(Report::Batch {
+            engine: self.engine,
+            source_sha256: self.source_sha256,
+            request: BatchRequest {
+                options: self.request.options,
+            },
+            rows,
+            diagnostic: self.diagnostic,
+            totals: self.totals,
+        })
+    }
+}
