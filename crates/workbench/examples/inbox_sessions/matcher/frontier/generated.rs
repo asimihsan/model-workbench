@@ -25,6 +25,12 @@ pub(crate) struct GeneratedCase {
     generator: &'static str,
     adapter: &'static str,
     seed: u64,
+    #[serde(flatten)]
+    walk: Walk,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+struct Walk {
     max_commands: usize,
     work_limit: u64,
     work: u64,
@@ -49,16 +55,32 @@ fn generate(
     max_commands: usize,
     work_limit: u64,
 ) -> Result<GeneratedCase, Box<dyn Error>> {
+    let mut rng = seed;
+    let walk = walk(instance, variant, max_commands, work_limit, |_, size| {
+        (random_word(&mut rng) % size as u64) as usize
+    })?;
+    Ok(GeneratedCase {
+        generator: "inbox-command-walk/v1",
+        adapter: "inbox-observation-frontier/v1",
+        seed,
+        walk,
+    })
+}
+
+fn walk(
+    instance: &SessionInstance<'_>,
+    variant: Variant,
+    max_commands: usize,
+    work_limit: u64,
+    mut choose: impl FnMut(usize, usize) -> usize,
+) -> Result<Walk, Box<dyn Error>> {
     if max_commands > MAX_COMMANDS {
         return Err("generated campaign exceeds the command limit".into());
     }
     let projection = Projection::EffectsAndReplies;
     let identity = Identity::for_session(instance, projection)?;
     let mut receiver = Receiver::new(variant);
-    let mut result = GeneratedCase {
-        generator: "inbox-command-walk/v1",
-        adapter: "inbox-observation-frontier/v1",
-        seed,
+    let mut result = Walk {
         max_commands,
         work_limit,
         work: 0,
@@ -82,12 +104,11 @@ fn generate(
             }
             Err(failure) => return Err(failure.error.into()),
         };
-    let mut rng = seed;
     if matches!(frontier.status(), FrontierStatus::Mismatch { .. }) {
         result.stop = Stop::Mismatch;
     } else {
         let mut eligible = Vec::with_capacity(ALPHABET.len());
-        'campaign: for _ in 0..max_commands {
+        'campaign: for step in 0..max_commands {
             eligible.clear();
             for command in ALPHABET {
                 let candidates = candidate_calls(command);
@@ -109,8 +130,9 @@ fn generate(
                 result.stop = Stop::NoEnabledCommand;
                 break;
             }
-            let index = (random_word(&mut rng) % eligible.len() as u64) as usize;
-            let (command, candidates) = &eligible[index];
+            let (command, candidates) = eligible
+                .get(choose(step, eligible.len()))
+                .ok_or("input strategy selected an invalid command index")?;
             result.commands.push(*command);
             let reply = receiver.execute(*command)?;
             let checkpoint = Checkpoint {
@@ -132,10 +154,7 @@ fn generate(
     Ok(result)
 }
 
-fn verify_generated_case(
-    instance: &SessionInstance<'_>,
-    case: &GeneratedCase,
-) -> Result<(), Box<dyn Error>> {
+fn verify_walk(instance: &SessionInstance<'_>, case: &Walk) -> Result<(), Box<dyn Error>> {
     let checked = recheck(
         instance,
         Projection::EffectsAndReplies,
@@ -162,11 +181,11 @@ pub(super) fn seeded_duplicate(
     instance: &SessionInstance<'_>,
 ) -> Result<(Vec<Command>, Recording), Box<dyn Error>> {
     let generated = generate(instance, Variant::Volatile, 0, 16, crate::LIMIT)?;
-    verify_generated_case(instance, &generated)?;
-    if generated.stop != Stop::Mismatch {
+    verify_walk(instance, &generated.walk)?;
+    if generated.walk.stop != Stop::Mismatch {
         return Err("seed zero did not reproduce the volatile-marker failure".into());
     }
-    Ok((generated.commands, generated.recording))
+    Ok((generated.walk.commands, generated.walk.recording))
 }
 
 /// Exercise reproducible legal schedules against fresh receivers and recheck
@@ -180,8 +199,8 @@ pub(crate) fn run_generated_controls() -> Result<Vec<GeneratedCase>, Box<dyn Err
     for seed in 0..32 {
         for variant in [Variant::Atomic, Variant::Volatile] {
             let case = generate(&bound, variant, seed, 16, crate::LIMIT)?;
-            verify_generated_case(&bound, &case)?;
-            caught |= variant == Variant::Volatile && case.stop == Stop::Mismatch;
+            verify_walk(&bound, &case.walk)?;
+            caught |= variant == Variant::Volatile && case.walk.stop == Stop::Mismatch;
             cases.push(case);
         }
     }
@@ -190,6 +209,10 @@ pub(crate) fn run_generated_controls() -> Result<Vec<GeneratedCase>, Box<dyn Err
     }
     Ok(cases)
 }
+
+#[cfg(test)]
+#[path = "generated/proptest_controls.rs"]
+mod proptest_controls;
 
 #[cfg(test)]
 mod tests {
@@ -204,8 +227,8 @@ mod tests {
         assert_eq!(first.len(), 64);
         let mismatches = first
             .iter()
-            .filter(|case| case.stop == Stop::Mismatch)
-            .map(|case| (case.seed, case.commands.len()))
+            .filter(|case| case.walk.stop == Stop::Mismatch)
+            .map(|case| (case.seed, case.walk.commands.len()))
             .collect::<Vec<_>>();
         assert_eq!(
             mismatches,
@@ -229,10 +252,10 @@ mod tests {
             .as_chunks::<2>()
             .0
             .iter()
-            .find(|pair| pair[1].stop == Stop::Mismatch)
+            .find(|pair| pair[1].walk.stop == Stop::Mismatch)
             .unwrap();
         let [repaired, mismatch] = paired;
-        let failure = &mismatch.commands;
+        let failure = &mismatch.walk.commands;
         assert_eq!(mismatch.seed, 0);
         assert_eq!(
             failure.as_slice(),
@@ -248,9 +271,9 @@ mod tests {
                 Command::Deliver(Request::Second),
             ]
         );
-        assert_eq!(&repaired.commands[..failure.len()], failure.as_slice());
+        assert_eq!(&repaired.walk.commands[..failure.len()], failure.as_slice());
         assert!(
-            repaired.recording.steps[failure.len() - 1]
+            repaired.walk.recording.steps[failure.len() - 1]
                 .observed
                 .applications
                 .iter()
@@ -258,6 +281,7 @@ mod tests {
         );
         assert!(
             mismatch
+                .walk
                 .recording
                 .steps
                 .last()
@@ -275,9 +299,9 @@ mod tests {
         let model = SessionModel::prepare(&document, "Safe", crate::PROPERTY).unwrap();
         let bound = model.bind(None, crate::LIMIT).unwrap();
         let mut case = generate(&bound, Variant::Atomic, 0, 4, crate::LIMIT).unwrap();
-        verify_generated_case(&bound, &case).unwrap();
-        case.recording.steps.pop().unwrap();
-        assert!(verify_generated_case(&bound, &case).is_err());
+        verify_walk(&bound, &case.walk).unwrap();
+        case.walk.recording.steps.pop().unwrap();
+        assert!(verify_walk(&bound, &case.walk).is_err());
     }
 
     #[test]
@@ -286,18 +310,18 @@ mod tests {
         let model = SessionModel::prepare(&document, "Safe", crate::PROPERTY).unwrap();
         let bound = model.bind(None, crate::LIMIT).unwrap();
         let completed = generate(&bound, Variant::Atomic, 0, 1, crate::LIMIT).unwrap();
-        assert_eq!(completed.recording.steps.len(), 1);
+        assert_eq!(completed.walk.recording.steps.len(), 1);
         let initial_work = start_frontier(
             &bound,
             Projection::EffectsAndReplies,
-            completed.recording.initial,
+            completed.walk.recording.initial,
             crate::LIMIT,
         )
         .unwrap_or_else(|_| panic!("expected complete initial observation"))
         .work();
         let insufficient = generate(&bound, Variant::Atomic, 0, 1, initial_work).unwrap();
-        assert_eq!(insufficient.stop, Stop::WorkLimit);
-        assert_eq!(insufficient.work, initial_work);
-        assert!(insufficient.recording.steps.is_empty());
+        assert_eq!(insufficient.walk.stop, Stop::WorkLimit);
+        assert_eq!(insufficient.walk.work, initial_work);
+        assert!(insufficient.walk.recording.steps.is_empty());
     }
 }
