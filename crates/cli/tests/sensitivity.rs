@@ -69,6 +69,20 @@ fn prints_a_scoped_single_removal_and_saves_replayable_evidence() {
         String::from_utf8_lossy(&replayed.stderr)
     );
 
+    let repeated = invoke("10000000", "--json");
+    assert_eq!(repeated.status.code(), Some(2));
+    let retained: Value = serde_json::from_slice(&repeated.stdout).unwrap();
+    assert_eq!(retained["rows"][1]["cells"][0]["status"], "violation");
+    assert_eq!(
+        retained["rows"][1]["cells"][0]["evidence"]["status"],
+        "verified"
+    );
+    assert!(retained["rows"][1]["cells"][0]["evidence"]["artifact_error"].is_string());
+    assert_eq!(
+        retained["rows"][1]["cells"][0]["evidence"]["trace_sha256"],
+        evidence["trace_sha256"]
+    );
+
     let partial = invoke("0", "--json-v1");
     assert_eq!(partial.status.code(), Some(3));
     let report: Value = serde_json::from_slice(&partial.stdout).unwrap();

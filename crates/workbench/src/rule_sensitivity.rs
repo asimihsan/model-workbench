@@ -3,8 +3,8 @@
 mod matrix;
 
 pub use matrix::{
-    RuleSensitivityCell, RuleSensitivityEvidence, RuleSensitivityOptions, RuleSensitivityReport,
-    RuleSensitivityRow, check_rule_sensitivity,
+    RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence, RuleSensitivityOptions,
+    RuleSensitivityReport, RuleSensitivityRow, check_rule_sensitivity, compare_rule_sensitivity,
 };
 
 use std::{collections::BTreeSet, fmt::Write as _};

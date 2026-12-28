@@ -351,7 +351,7 @@ device also asks for missing entries on a timer. To see what the timer
 contributes, check the same properties with and without that safeguard.
 
 ```sh
-mkdir -p sensitivity-evidence
+mkdir sensitivity-evidence
 model-workbench sensitivity crates/workbench/tests/fixtures/device_log.model \
   --scenario Proposed --rules asksOnTimer \
   --property Arrives --property NothingSkipped \
@@ -370,8 +370,14 @@ model-workbench replay sensitivity-evidence/001.model \
 
 Select multiple Boolean safeguards with a comma-separated `--rules`
 argument. The command checks the baseline and removes each named safeguard
-individually. It preserves the other bindings and scheduling assumptions.
-Each result applies to the selected properties and finite environment.
+individually. Add `--pairs` to check joint removals. For example, the log
+can go backward when both `answerNamesBase` and `onlyForward` are removed.
+Each safeguard alone suffices for `NeverBack` in `Proposed`.
+
+Repeat `--scenario` to see how a result depends on its environment. Compare
+`Rival` and `RivalGreeted` with `--rules asksOnStart --property Arrives`.
+Removing the start-time request breaks progress in `Rival`. The start-time
+notification in `RivalGreeted` covers that case.
 
 ## Try one fairness relaxation at a time
 

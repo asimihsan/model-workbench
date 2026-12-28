@@ -1,18 +1,17 @@
 use std::{ffi::OsString, io::Write, path::PathBuf};
 
 use model_workbench::{
-    Diagnostic, DiagnosticKind, Outcome, RuleSensitivityCell, RuleSensitivityEvidence,
-    RuleSensitivityOptions, RuleSettingIdentity, SelectionInfo, WorkUnits, check_rule_sensitivity,
-    derive_rule_setting,
+    Diagnostic, DiagnosticKind, Outcome, RuleInteraction, RuleSensitivityCell,
+    RuleSensitivityEvidence, RuleSensitivityOptions, RuleSettingIdentity, SelectionInfo, WorkUnits,
+    compare_rule_sensitivity, derive_rule_setting,
 };
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 use crate::{args, files, output_error};
 
 pub(crate) struct Request {
     model: PathBuf,
-    scenario: String,
+    scenarios: Vec<String>,
     properties: Vec<String>,
     rules: String,
     limits: RuleSensitivityOptions,
@@ -22,15 +21,15 @@ pub(crate) struct Request {
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
     let model = args::required(&mut args, "MODEL")?.into();
-    let (mut scenario, mut rules, mut total, mut cell, mut trace_dir) =
-        (None, None, None, None, None);
+    let (mut rules, mut total, mut cell, mut trace_dir) = (None, None, None, None);
+    let mut scenarios = Vec::new();
+    let mut pairs = false;
     let mut properties = Vec::new();
     let mut json = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
-            Some("--scenario") if scenario.is_none() => {
-                scenario = Some(args::text(&mut args, "--scenario")?);
-            }
+            Some("--scenario") => scenarios.push(args::text(&mut args, "--scenario")?),
+            Some("--pairs") if !pairs => pairs = true,
             Some("--property") => properties.push(args::text(&mut args, "--property")?),
             Some("--rules") if rules.is_none() => rules = Some(args::text(&mut args, "--rules")?),
             Some("--trace-dir") if trace_dir.is_none() => {
@@ -56,12 +55,13 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let defaults = RuleSensitivityOptions::default();
     Ok(Request {
         model,
-        scenario: scenario.ok_or_else(|| args::input("missing --scenario"))?,
+        scenarios,
         rules: rules.ok_or_else(|| args::input("missing --rules"))?,
         properties,
         limits: RuleSensitivityOptions {
             total_work_limit: total.unwrap_or(defaults.total_work_limit),
             cell_work_limit: cell.unwrap_or(defaults.cell_work_limit),
+            pairs,
         },
         trace_dir,
         json,
@@ -97,6 +97,8 @@ struct Cell<'a> {
     diagnostic: Option<DiagnosticKind>,
     work: Option<WorkUnits>,
     evidence: Evidence,
+    interaction: Option<RuleInteraction>,
+    trigger: Trigger,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -132,11 +134,42 @@ enum Evidence {
         work: WorkUnits,
         model_file: Option<String>,
         trace_file: Option<String>,
+        artifact_error: Option<String>,
     },
     Incomplete {
         diagnostic: DiagnosticKind,
         reserved_work: WorkUnits,
     },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Trigger {
+    NotApplicable,
+    Observed,
+    Absent,
+    Unknown,
+}
+
+fn trigger(cell: &RuleSensitivityCell) -> Trigger {
+    use model_workbench::TriggerCoverage;
+    match cell.check.as_ref().map(|check| &check.trigger_coverage) {
+        Some(TriggerCoverage::NotApplicable) => Trigger::NotApplicable,
+        Some(TriggerCoverage::Observed { scans, .. })
+            if scans
+                .responses
+                .iter()
+                .any(|r| r.immediate != 0 || r.pending != 0) =>
+        {
+            Trigger::Observed
+        }
+        Some(TriggerCoverage::Observed {
+            scans,
+            initialized_instances,
+            ..
+        }) if *initialized_instances != 0 && scans.exhaustive => Trigger::Absent,
+        _ => Trigger::Unknown,
+    }
 }
 
 fn result(cell: &RuleSensitivityCell) -> (Status, Option<&SelectionInfo>, Option<DiagnosticKind>) {
@@ -166,13 +199,9 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     let document = files::source(&request.model)?;
     let properties: Vec<_> = request.properties.iter().map(String::as_str).collect();
     let rules: Vec<_> = request.rules.split(',').map(str::trim).collect();
-    let checked = check_rule_sensitivity(
-        &document,
-        &request.scenario,
-        &properties,
-        &rules,
-        request.limits,
-    )?;
+    let scenarios: Vec<_> = request.scenarios.iter().map(String::as_str).collect();
+    let checked =
+        compare_rule_sensitivity(&document, &scenarios, &properties, &rules, request.limits)?;
     let mut report = Report {
         schema: "model-workbench/rule-sensitivity/v1",
         work_limit: WorkUnits(request.limits.total_work_limit),
@@ -195,30 +224,44 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             let evidence = match &cell.evidence {
                 RuleSensitivityEvidence::NotApplicable => Evidence::NotApplicable,
                 RuleSensitivityEvidence::Verified { trace, work } => {
-                    let mut trace_file = None;
+                    let (mut trace_file, mut artifact_error) = (None, None);
                     if let Some(dir) = &request.trace_dir {
-                        if model_file.is_none() {
+                        let model = model_file.get_or_insert_with(|| {
                             let removed: Vec<_> =
                                 row.identity.removed.iter().map(String::as_str).collect();
                             let derived = derive_rule_setting(
                                 &document,
-                                &request.scenario,
+                                &row.identity.scenario,
                                 &properties,
                                 &removed,
                             )?;
                             let name = format!("{row_index:03}.model");
                             files::publish(&dir.join(&name), derived.source.as_bytes())?;
-                            model_file = Some(name);
+                            Ok::<_, Diagnostic>(name)
+                        });
+                        match model {
+                            Ok(_) => {
+                                let name = format!("{row_index:03}-{cell_index:03}.trace.json");
+                                match files::publish(&dir.join(&name), trace) {
+                                    Ok(()) => trace_file = Some(name),
+                                    Err(error) => artifact_error = Some(error.to_string()),
+                                }
+                            }
+                            Err(error) => artifact_error = Some(error.to_string()),
                         }
-                        let name = format!("{row_index:03}-{cell_index:03}.trace.json");
-                        files::publish(&dir.join(&name), trace)?;
-                        trace_file = Some(name);
+                    }
+                    if artifact_error.is_some() {
+                        tally.errors += 1;
                     }
                     Evidence::Verified {
-                        trace_sha256: format!("{:x}", Sha256::digest(trace)),
+                        trace_sha256: crate::result_json::sha256(trace),
                         work: WorkUnits(*work),
-                        model_file: model_file.clone(),
+                        model_file: model_file
+                            .as_ref()
+                            .and_then(|file| file.as_ref().ok())
+                            .cloned(),
                         trace_file,
+                        artifact_error,
                     }
                 }
                 RuleSensitivityEvidence::Incomplete {
@@ -239,6 +282,8 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 diagnostic,
                 work: cell.check.as_ref().map(|check| WorkUnits(check.work)),
                 evidence,
+                interaction: cell.interaction,
+                trigger: trigger(cell),
             });
         }
         report.rows.push(Row {
@@ -252,14 +297,13 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             .map_err(|error| args::input(format!("could not write sensitivity report: {error}")))?;
         writeln!(out).map_err(output_error)?;
     } else {
-        text(out, &report, &request.scenario)?;
+        text(out, &report)?;
     }
     Ok(tally.code())
 }
 
-fn text(out: &mut impl Write, report: &Report<'_>, scenario: &str) -> Result<(), Diagnostic> {
-    writeln!(out, "Safeguard sensitivity in {scenario}").map_err(output_error)?;
-    write!(out, "Disabled").map_err(output_error)?;
+fn text(out: &mut impl Write, report: &Report<'_>) -> Result<(), Diagnostic> {
+    write!(out, "Scenario\tDisabled").map_err(output_error)?;
     for cell in &report.rows[0].cells {
         write!(out, "\t{}", cell.property).map_err(output_error)?;
     }
@@ -271,16 +315,40 @@ fn text(out: &mut impl Write, report: &Report<'_>, scenario: &str) -> Result<(),
         } else {
             removed.join(", ")
         };
-        write!(out, "{label}").map_err(output_error)?;
+        write!(out, "{}\t{label}", row.identity.scenario).map_err(output_error)?;
         for cell in &row.cells {
-            let annotation = if matches!(cell.evidence, Evidence::Incomplete { .. }) {
-                " (replay incomplete)"
-            } else {
-                ""
-            };
-            write!(out, "\t{}{}", cell.status.label(), annotation).map_err(output_error)?;
+            write!(out, "\t{}", cell.status.label()).map_err(output_error)?;
+            if matches!(cell.evidence, Evidence::Incomplete { .. }) {
+                write!(out, " (evidence incomplete)").map_err(output_error)?;
+            }
+            if matches!(cell.trigger, Trigger::Absent) {
+                write!(out, " (trigger absent)").map_err(output_error)?;
+            }
+            if let Some(interaction) = cell.interaction {
+                let label = match interaction {
+                    RuleInteraction::JointViolation => "joint violation",
+                    RuleInteraction::MaskedViolation => "masked violation",
+                };
+                write!(out, " ({label})").map_err(output_error)?;
+            }
         }
         writeln!(out).map_err(output_error)?;
+    }
+    for row in &report.rows {
+        for cell in &row.cells {
+            if let Evidence::Verified {
+                artifact_error: Some(error),
+                ..
+            } = &cell.evidence
+            {
+                writeln!(
+                    out,
+                    "{} in {}: {error}",
+                    cell.property, row.identity.derived_scenario
+                )
+                .map_err(output_error)?;
+            }
+        }
     }
     writeln!(
         out,

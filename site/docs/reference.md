@@ -163,7 +163,9 @@ A work cutoff can report visits and leaves the expectation unresolved.
 
 `sensitivity MODEL --scenario S --rules RULE,... --property P` checks the
 baseline and each single rule removal. Repeat `--property` to select more
-checks. The scenario must bind every constant, and selected rules must be
+checks. Add `--pairs` for every unordered pair and repeat `--scenario` to
+compare operating conditions. Reports support up to 512 cells. Each scenario
+must bind every constant, and selected rules must be
 enabled Boolean constants. A temporal comparison requires the grounded
 fairness calls to be independent of the removed rules.
 
@@ -179,7 +181,13 @@ cell is reported as unstarted.
 identifies the original and derived sources and the selected overrides.
 When `--trace-dir` names an existing directory, verified witnesses are
 saved with their exact derived model. Use that model for ordinary replay.
-A violation stays visible when its replay allowance runs out.
+A violation stays visible when its replay allowance runs out or a file
+cannot be written. The command preserves existing files.
+
+For each property, a joint violation means the baseline and both singles
+hold while the pair fails. A masked violation means the baseline and pair
+hold while a single removal fails and the other single completed. A
+completed temporal check may also report that no trigger was observed.
 
 ## Enums with payloads
 
