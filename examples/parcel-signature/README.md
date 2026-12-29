@@ -56,3 +56,30 @@ the shared failure.
 cargo test --locked -p model-workbench --features model-session-study \
   --test model_sessions parcel_signatures
 ```
+
+## Compare investigation costs
+
+The native qualification test compares this model with a lease cancellation
+control. Both models have a first failure shared by both policies. The paired
+search finds a different failure, and a manually split invariant isolates the
+same history. The untimed test strictly replays the paired and split traces and
+checks that their concrete histories agree.
+
+```sh
+cargo test --locked -p model-workbench-cli --test schedule_cost
+```
+
+Run the Linux release experiment to collect 30 interleaved samples for
+each method on each model.
+
+```sh
+cargo test --release --locked -p model-workbench-cli --test schedule_cost \
+  -- --include-ignored --nocapture
+```
+
+The measurement covers fresh CLI startup, search, verification and JSON
+output. Ordinary contrast completes with a shared failure, so its time is
+the cost of that investigation. The split uses a narrower model guarantee
+and assumes the investigator already knows which subcase to isolate.
+Linux process peak RSS can include memory inherited from the supervisor.
+The sampled child RSS is also reported when available.
