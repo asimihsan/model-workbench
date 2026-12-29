@@ -170,6 +170,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "behavioral-reduction-study")]
     fn oversized_trace_preserves_the_replayed_violation() {
         use crate::{ProjectionOutcome, ProjectionVerdict, check_reduced_safety};
 

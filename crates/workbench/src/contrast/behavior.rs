@@ -1,3 +1,4 @@
+pub(crate) mod distinguish;
 use model_workbench_core as core;
 pub use model_workbench_protocol::contrast::v1::{
     BehaviorBlockedCall, BehaviorDifference, BehaviorTruthDifference, BehaviorValueDifference,

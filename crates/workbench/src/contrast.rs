@@ -5,6 +5,10 @@ pub use batch::{
 };
 
 mod behavior;
+pub use behavior::distinguish::{
+    DistinguishingOptions, DistinguishingReport, ScheduleFinding, SchedulePhase,
+    find_distinguishing_schedule,
+};
 mod fairness;
 
 pub use behavior::{

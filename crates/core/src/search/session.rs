@@ -39,6 +39,13 @@ pub struct PinnedExecution<'a> {
 }
 
 impl CheckedTemplate {
+    /// Whether every grounded action has at most one destination by construction.
+    pub fn only_guarded_updates(&self) -> bool {
+        self.actions
+            .iter()
+            .all(|action| matches!(action.step, super::Step::Update { .. }))
+    }
+
     /// Check a decoded value against the selected state field's declared domain.
     pub fn accepts_state_field(
         &self,
@@ -103,6 +110,20 @@ impl PinnedExecution<'_> {
 
     pub fn validate_initial(&self, state: &State, meter: &Meter) -> Result<(), ReplayError> {
         self.bound.validate_initial(state, meter)
+    }
+
+    /// Stream named transitions in declaration and binding order. A break
+    /// leaves all later guards and targets unevaluated and uncharged.
+    pub fn visit_enabled_edges<B>(
+        &self,
+        state: &State,
+        meter: &Meter,
+        mut visit: impl FnMut(Edge) -> ControlFlow<B>,
+    ) -> Result<ControlFlow<B>, ReplayError> {
+        self.validate_state(state, meter)?;
+        Ok(self
+            .bound
+            .visit_named(state, &mut Run::new(meter), |_, edge| Ok(visit(edge)))?)
     }
 
     pub fn enabled_edges(&self, state: &State, meter: &Meter) -> Result<Vec<Edge>, ReplayError> {

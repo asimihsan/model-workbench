@@ -1,7 +1,5 @@
 mod guard;
-#[cfg(feature = "behavioral-reduction-study")]
 mod projected;
-#[cfg(feature = "behavioral-reduction-study")]
 pub(crate) use projected::encode_projected_trace;
 mod temporal;
 

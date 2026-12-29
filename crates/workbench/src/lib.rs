@@ -52,9 +52,9 @@ pub use contrast::{
     BehaviorTruthDifference, BehaviorValueDifference, ContrastAssessment, ContrastFairnessChanges,
     ContrastMode, ContrastOptions, ContrastOrigin, ContrastReport, ContrastRuleEvidence,
     ContrastRuleOrigin, ContrastSide, ContrastStage, ContrastStatus, ContrastWork,
-    MAX_CONTRAST_ALTERNATIVES, VerifiedContrastTrace, assess_behavior_contrast,
-    assess_behavior_contrast_batch, assess_fairness_contrast,
-    assess_fairness_contrast_with_options,
+    DistinguishingOptions, DistinguishingReport, MAX_CONTRAST_ALTERNATIVES, ScheduleFinding,
+    SchedulePhase, VerifiedContrastTrace, assess_behavior_contrast, assess_behavior_contrast_batch,
+    assess_fairness_contrast, assess_fairness_contrast_with_options, find_distinguishing_schedule,
 };
 pub use core::{
     CheckedLayer, ExpansionProgress, InitializationFallback, InvariantInstanceProgress,
