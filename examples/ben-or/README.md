@@ -49,6 +49,11 @@ assignments admitting disagreement, assignments violating unanimous
 validity, assignments permitting some decision, and assignments
 permitting all correct replicas to decide.
 
+With a built native executable, run the fixed cases and independent
+witness checks using `mise run check:ben-or -- target/debug/model-workbench`.
+Add `--full` after the executable path to include the exhaustive
+input scenarios.
+
 The example draws on [Ben-Or's 1983
 paper](https://doi.org/10.1145/800221.806707) and [Igor Konnov's
 Apalache case study](https://protocols-made-fun.com/ben-or.html).

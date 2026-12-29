@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Compare Ben-Or checks and strict replays with the receive-view oracle"
+#MISE alias=["check:ben-or"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+exec python -E -B examples/ben-or/check_one_round.py "$@"
