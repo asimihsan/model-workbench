@@ -71,6 +71,49 @@ the repaired API to start.</p>
 If you get stuck, reopen the downloaded file to start over. A cutoff
 leaves the selected question open.
 
+### Challenge two successful checks
+
+If you have the [native CLI](getting-started.md), try a code review.
+Two patches both pass `Ready`. Which patch actually exercises the
+promise? Find two pieces of evidence in each report before reading on.
+
+Run this block in Bash from the checkout root. It makes two temporary
+copies of the original lesson model. You can also skip ahead to the
+generated graph in the browser.
+
+```bash
+(
+  set -e
+  work=$(mktemp -d)
+  original=site/docs/startup-pair.model
+  sed 's/when not (Api in running)/& and Database in running/' "$original" > "$work/a.model"
+  sed 's/when not (Api in running)/& and false/' "$original" > "$work/b.model"
+  for model in "$work/a.model" "$work/b.model"; do
+    echo "$model"
+    target/release/model-workbench check "$model" --all --quality \
+      --scenario Pair --property Ready
+  done
+)
+```
+
+```{raw} html
+<details><summary>Review the two patches</summary>
+<p>Look for <code>antecedent_true</code>. The antecedent is the part
+before <code>implies</code>. In patch A, <code>observed</code> means
+the checker reached a state with the API running. The action row also
+shows that <code>startApi</code> changed the state.</p>
+<p>In patch B, <code>absent</code> means the checker finished without
+ever seeing the API running. It reports <code>startApi</code> as
+disabled even though the database can start. Both checks exit
+successfully. The review explains why the second result gives little
+confidence in the service.</p>
+</details>
+```
+
+A cutoff can leave a condition unknown. If your team requires a
+condition to occur, [make it a quality expectation](reference.md#branch-coverage-probes)
+so a missing observation can fail a build.
+
 ## Move from one dependency to a generated graph
 
 Now use **Startup dependencies** in the browser example selector.

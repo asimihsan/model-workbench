@@ -434,3 +434,37 @@ fn quality_bounds_atom_examples_and_does_not_mix_configurations() {
     assert!(all.contains("absent=380 immediate=20"));
     assert!(!all.contains("trigger absent for"), "{all}");
 }
+
+#[cfg(feature = "branch-coverage")]
+#[test]
+fn startup_review_distinguishes_two_passing_repairs() {
+    let source = include_str!("../../../site/docs/startup-pair.model");
+    let guard = "when not (Api in running)";
+    assert_eq!(source.matches(guard).count(), 1);
+    for (condition, observed, activity) in [
+        ("Database in running", "observed", "changing"),
+        ("false", "absent", "disabled"),
+    ] {
+        let variant = source.replace(guard, &format!("{guard} and {condition}"));
+        let (exit, text) = review_one(&variant, "Pair", "Ready");
+        assert_eq!(exit, Some(0), "{text}");
+        assert!(text.contains("Ready in Pair"), "{text}");
+        assert!(
+            text.contains(&format!("antecedent_true={observed}")),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!("action startApi status={activity}")),
+            "{text}"
+        );
+        assert_eq!(
+            text.contains("Ready in Pair review: implication antecedent was never true"),
+            condition == "false",
+            "{text}"
+        );
+        assert!(
+            text.contains("action startDatabase status=changing"),
+            "{text}"
+        );
+    }
+}
