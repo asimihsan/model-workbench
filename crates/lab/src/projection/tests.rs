@@ -1,0 +1,167 @@
+use super::*;
+
+#[test]
+fn ordered_command_reports_representatives_and_checked_failure() {
+    let model = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/ordered-request-queue/ordered_request_queue.model"
+    );
+    let request = |property| ["ordered", model, "Open", property, "1000000", "Request"];
+    let measured = run(request("WithinCapacity").into_iter().map(str::to_owned));
+    if crate::heap::allocator() != "system" {
+        assert!(measured.unwrap_err().contains("system-allocator"));
+        return;
+    }
+    let full = measured.unwrap();
+    assert_eq!(full["outcome"], "holds");
+    assert_eq!(full["count_basis"], "representative");
+    assert_eq!(full["states"], "4");
+    assert_eq!(full["generated_named_edges"], "9");
+    assert_eq!(full["anonymous_sorts"], json!(["Request"]));
+
+    let violation = run(request("NoDuplicates").into_iter().map(str::to_owned)).unwrap();
+    assert_eq!(violation["outcome"], "violation");
+    assert_eq!(violation["witness_depth"], 2);
+    assert_eq!(violation["witness_actions"], json!(["submit", "submit"]));
+    assert!(
+        violation["replay_work"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+            > 0
+    );
+
+    let missing_sort = request("WithinCapacity")
+        .into_iter()
+        .take(5)
+        .map(str::to_owned);
+    assert!(run(missing_sort).is_err());
+}
+#[test]
+fn projected_classes_report_a_lifting_cutoff() {
+    let model = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/approval-recording/approval_recording.model"
+    );
+    let result = run([
+        "projected-classes",
+        model,
+        "Review",
+        "RecordedMatchesEndorsement",
+        "1",
+        "Reviewer:FirstReviewer,SecondReviewer",
+    ]
+    .into_iter()
+    .map(str::to_owned));
+    if crate::heap::allocator() != "system" {
+        assert!(result.unwrap_err().contains("system-allocator"));
+        return;
+    }
+    let cutoff = result.unwrap();
+    assert_eq!(cutoff["cutoff"], "planning");
+    assert_eq!(cutoff["states"], "0");
+    assert_eq!(cutoff["analysis_work"], cutoff["search_work"]);
+    assert_eq!(
+        cutoff["atom_classes"],
+        json!([["Reviewer", ["FirstReviewer", "SecondReviewer"]]])
+    );
+}
+
+#[test]
+fn projection_only_cache_reports_representatives_without_a_class_argument() {
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/durable-inbox/durable_inbox.model"
+    );
+    let arguments = [
+        "projected-empty-cache",
+        source,
+        "Safe",
+        "AtMostOnce",
+        "5000000",
+    ];
+    let sample = run(arguments.into_iter().map(str::to_owned));
+    if crate::heap::allocator() != "system" {
+        assert!(sample.unwrap_err().contains("system-allocator"));
+        return;
+    }
+    let report = sample.unwrap();
+    assert_eq!(report["outcome"], "holds");
+    assert_eq!(report["count_basis"], "representative");
+    assert_eq!(report["states"], "27");
+    assert_eq!(report["generated_named_edges"], "72");
+    assert!(report.get("atom_classes").is_none());
+    let cache = &report["empty_cache"];
+    assert!(cache["hits"].as_str().unwrap().parse::<u64>().unwrap() > 0);
+    assert!(
+        cache["charged_work"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+            > 0
+    );
+    assert!(
+        run(arguments
+            .into_iter()
+            .chain(["Request:First,Second"])
+            .map(str::to_owned))
+        .is_err()
+    );
+}
+
+#[test]
+fn delta_cache_reports_original_work_and_keeps_planning_cutoffs_explicit() {
+    let model = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/durable-inbox/durable_inbox.model"
+    );
+    let run_inbox = |mode| {
+        run([mode, model, "Safe", "AtMostOnce", "5000000"]
+            .into_iter()
+            .map(str::to_owned))
+    };
+    let sample = run_inbox("projected-delta-cache");
+    if crate::heap::allocator() != "system" {
+        assert!(sample.unwrap_err().contains("system-allocator"));
+        return;
+    }
+    let report = sample.unwrap();
+    let ordinary = run_inbox("projected").unwrap();
+    for key in [
+        "outcome",
+        "states",
+        "generated_named_edges",
+        "work",
+        "analysis_work",
+        "replay_work",
+    ] {
+        assert_eq!(report[key], ordinary[key], "{key}");
+    }
+    assert_eq!(report["count_basis"], "representative");
+    for counter in ["hits", "replayed_edges", "retained_delta_words"] {
+        let value = report["delta_cache"][counter].as_str().unwrap();
+        assert!(value.parse::<u64>().unwrap() > 0, "{counter}");
+    }
+    assert!(report.get("empty_cache").is_none());
+
+    let class_model = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/approval-recording/approval_recording.model"
+    );
+    let cutoff = run([
+        "projected-classes-delta-cache",
+        class_model,
+        "Review",
+        "RecordedMatchesEndorsement",
+        "1",
+        "Reviewer:FirstReviewer,SecondReviewer",
+    ]
+    .into_iter()
+    .map(str::to_owned))
+    .unwrap();
+    assert_eq!(cutoff["cutoff"], "planning");
+    assert_eq!(cutoff["analysis_work"], cutoff["search_work"]);
+    assert_eq!(cutoff["delta_cache"], Value::Null);
+}

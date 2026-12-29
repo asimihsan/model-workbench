@@ -8,8 +8,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from compare_projection import (
+    CLASS_DELTA,
     EMPTY_CACHE,
     PLAIN_CACHE,
+    PLAIN_DELTA,
     SCHEMA,
     Request,
     frozen_product_source,
@@ -100,6 +102,66 @@ class ProjectionReceipt(unittest.TestCase):
             validate("projected-classes", request, baseline | {"empty_cache": cache})
         with self.assertRaisesRegex(ValueError, "empty-cache accounting"):
             validate(EMPTY_CACHE, request, receipt | {"search_work": "400000", "work": "400000"})
+
+    def test_delta_cache_accounts_for_replayed_edges_and_trailing_cutoffs(self) -> None:
+        request = Request(
+            "f" * 40, "d" * 64, "medium", "Repaired", "AuthorizationSafe", 500_000_000
+        )
+        baseline = row("projected-classes", request) | {
+            "states": "4145",
+            "generated_named_edges": "18695",
+            "work": "71926318",
+            "search_work": "71926318",
+            "analysis_work": "62725",
+            "atom_classes": [["User", ["U2", "U3"]], ["Role", ["Viewer", "Role2", "Role3"]]],
+        }
+        cache = {
+            "hits": "9",
+            "replayed_edges": "17",
+            "retained_keys": "8",
+            "retained_ordinals": "24",
+            "retained_delta_words": "277",
+        }
+        current = baseline | {"mode": CLASS_DELTA, "delta_cache": cache}
+        self.assertEqual(
+            validate(CLASS_DELTA, request, current),
+            validate("projected-classes", request, baseline),
+        )
+        for changed in (
+            {"replayed_edges": "18696"},
+            {"replayed_edges": "8"},
+            {"retained_delta_words": "262145"},
+            {"retained_keys": "0"},
+            {"retained_ordinals": "33"},
+            {"hits": "0"},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                validate(CLASS_DELTA, request, current | {"delta_cache": cache | changed})
+        stopped = current | {
+            "outcome": "cutoff",
+            "cutoff": "traversal",
+            "work": "500000000",
+            "search_work": "500000000",
+            "delta_cache": cache | {"replayed_edges": "8"},
+        }
+        self.assertEqual(validate(CLASS_DELTA, request, stopped).cutoff, "traversal")
+        with self.assertRaises(ValueError):
+            validate(CLASS_DELTA, request, stopped | {"delta_cache": cache | {"replayed_edges": "7"}})
+        with self.assertRaises(ValueError):
+            validate("projected-classes", request, baseline | {"delta_cache": cache})
+        unique = Request("f" * 40, "d" * 64, "unique-guard", "Measure", "Defined", 500_000_000)
+        low_reuse = row(PLAIN_DELTA, unique) | {
+            "states": "4096",
+            "generated_named_edges": "24576",
+            "delta_cache": dict.fromkeys(cache, "0"),
+            "work": "50000",
+            "search_work": "50000",
+        }
+        self.assertEqual(validate(PLAIN_DELTA, unique, low_reuse).outcome, "holds")
+        with self.assertRaises(ValueError):
+            validate(PLAIN_DELTA, unique, low_reuse | {"work": "900", "search_work": "900"})
+        with self.assertRaises(ValueError):
+            validate(PLAIN_DELTA, unique, low_reuse | {"delta_cache": cache})
 
     def test_projection_only_cache_controls_require_the_expected_reuse(self) -> None:
         for scope, scenario, prop, graph, hits in [

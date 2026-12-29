@@ -15,6 +15,13 @@ pub struct SafetyDependencyAudit {
     pub fixed_disabled_actions: Vec<String>,
 }
 
+mod cache;
+
+pub use cache::{
+    study_fixed_projected_payload_delta_cache, study_fixed_projected_payload_empty_cache,
+    study_fixed_safety_projection_delta_cache, study_fixed_safety_projection_empty_cache,
+};
+
 /// Inspect the admitted fixed configuration of one declared state invariant.
 /// None means the fixed bindings violate a model fact. The audit never
 /// searches states or establishes a safety verdict.
@@ -79,23 +86,6 @@ pub fn study_fixed_safety_projection(
     work_limit: u64,
 ) -> Result<ProjectionReport, Diagnostic> {
     projected(document, scenario, property, work_limit, false)
-}
-
-/// Compare empty-group caching on the same dependency projection.
-pub fn study_fixed_safety_projection_empty_cache(
-    document: &Document,
-    scenario: &str,
-    property: &str,
-    work_limit: u64,
-) -> Result<model_workbench_core::ProjectedEmptyCacheReport, Diagnostic> {
-    let selected =
-        elaborate_with_storage(document.tree.root(), scenario, property, StorageMode::Auto)?;
-    match selected.plan {
-        SelectedQuery::Behavior { model, query } => {
-            Ok(model.study_fixed_safety_projection_empty_cache(&query, work_limit))
-        }
-        _ => Err(unsupported()),
-    }
 }
 
 /// Compare certified projection with the same quotient using ordered binding pruning.
@@ -277,35 +267,6 @@ pub fn study_fixed_projected_payload_reuse(
         Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ProjectedTransitionReuseReport {
             reference: payload_lifting_cutoff(&meter),
             counts: None,
-        }),
-        result => result,
-    }
-}
-
-/// Compare complete empty-group caching with the same certified class traversal.
-pub fn study_fixed_projected_payload_empty_cache(
-    document: &Document,
-    scenario: &str,
-    property: &str,
-    groups: &[(&str, &[&str])],
-    work_limit: u64,
-) -> Result<model_workbench_core::ProjectedEmptyCacheReport, Diagnostic> {
-    use model_workbench_core::ProjectedEmptyCacheReport;
-
-    let meter = model_workbench_core::Meter::new(Some(work_limit));
-    match crate::elaborate::with_payload_classes(
-        document.tree.root(),
-        scenario,
-        property,
-        groups,
-        &meter,
-        |model, query, partitions, lifts, meter| {
-            model.study_fixed_projected_ordered_class_empty_cache(query, partitions, lifts, meter)
-        },
-    ) {
-        Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ProjectedEmptyCacheReport {
-            reference: payload_lifting_cutoff(&meter),
-            cache: None,
         }),
         result => result,
     }

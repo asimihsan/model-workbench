@@ -72,10 +72,10 @@ pub use fairness_relaxation::{
 };
 #[cfg(feature = "behavioral-reduction-study")]
 pub use model_workbench_core::{
-    ActionGroupCounts, CoupledSafetyStudy, EmptyGroupCacheStats, OrderedEquivariance, PrefixCutoff,
-    PrefixTraversal, ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, ProjectionCutoff,
-    ProjectionOutcome, ProjectionReport, TransitionReuseCounts, TransitionReuseReport,
-    Verdict as ProjectionVerdict,
+    ActionGroupCounts, CoupledSafetyStudy, DeltaGroupCacheStats, EmptyGroupCacheStats,
+    OrderedEquivariance, PrefixCutoff, PrefixTraversal, ProjectedDeltaCacheReport,
+    ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, ProjectionCutoff, ProjectionOutcome,
+    ProjectionReport, TransitionReuseCounts, TransitionReuseReport, Verdict as ProjectionVerdict,
 };
 pub use quality::entities::{
     EntityCoverageProjection, EntityProjectionComparison, EntityProjectionFinding,
@@ -92,10 +92,12 @@ pub use quality::{
 pub use queries::behavioral_reduction::{
     SafetyDependencyAudit, audit_fixed_payload_transposition, audit_fixed_safety_dependencies,
     study_fixed_certified_payload_safety, study_fixed_ordered_safety, study_fixed_payload_safety,
-    study_fixed_projected_payload_classes, study_fixed_projected_payload_empty_cache,
-    study_fixed_projected_payload_reuse, study_fixed_projected_payload_safety,
-    study_fixed_safety_prefix, study_fixed_safety_projected_prefix, study_fixed_safety_projection,
-    study_fixed_safety_projection_empty_cache, study_fixed_transition_reuse,
+    study_fixed_projected_payload_classes, study_fixed_projected_payload_delta_cache,
+    study_fixed_projected_payload_empty_cache, study_fixed_projected_payload_reuse,
+    study_fixed_projected_payload_safety, study_fixed_safety_prefix,
+    study_fixed_safety_projected_prefix, study_fixed_safety_projection,
+    study_fixed_safety_projection_delta_cache, study_fixed_safety_projection_empty_cache,
+    study_fixed_transition_reuse,
 };
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;

@@ -24,8 +24,11 @@ from repaired_counts import repaired_class_counts, repaired_counts
 SCHEMA = "model-workbench-lab/safety-projection/v1"
 EMPTY_CACHE = "projected-classes-empty-cache"
 PLAIN_CACHE = "projected-empty-cache"
+CLASS_DELTA = "projected-classes-delta-cache"
+PLAIN_DELTA = "projected-delta-cache"
 CACHE_MODES = {EMPTY_CACHE, PLAIN_CACHE}
-CLASS_MODES = {"projected-classes", EMPTY_CACHE}
+DELTA_MODES = {CLASS_DELTA, PLAIN_DELTA}
+CLASS_MODES = {"projected-classes", EMPTY_CACHE, CLASS_DELTA}
 CANDIDATES = (
     "projected",
     "prefix",
@@ -34,6 +37,8 @@ CANDIDATES = (
     "projected-classes",
     EMPTY_CACHE,
     PLAIN_CACHE,
+    CLASS_DELTA,
+    PLAIN_DELTA,
 )
 REPRESENTATIVE_MODES = set(CANDIDATES) - {"prefix"}
 SYMMETRY_SWAPS = {"small": ("Role", "Viewer", "Role2"), "medium": ("User", "U2", "U3")}
@@ -345,6 +350,13 @@ def validate(
             raise ValueError("expected bounded empty-cache counters")
     elif "empty_cache" in row:
         raise ValueError("unexpected empty-cache counters")
+    if mode in DELTA_MODES:
+        validate_delta_cache(
+            row["delta_cache"], request, states, edges, cutoff,
+            traversal_work=search - (analysis or 0) if outcome == "holds" else None,
+        )
+    elif "delta_cache" in row:
+        raise ValueError("unexpected delta-cache counters")
     if search > request.limit:
         raise ValueError("search exceeded the work allowance")
     if replay is None or work is None:
@@ -379,6 +391,8 @@ def validate(
             "projected-classes": {"planning", "traversal", "retention", "replay"},
             EMPTY_CACHE: {"planning", "traversal", "retention", "replay"},
             PLAIN_CACHE: {"planning", "traversal", "retention", "replay"},
+            CLASS_DELTA: {"planning", "traversal", "retention", "replay"},
+            PLAIN_DELTA: {"planning", "traversal", "retention", "replay"},
         }[mode]
         if not isinstance(cutoff, str) or cutoff not in reasons or depth is not None:
             raise ValueError("cutoff must identify its phase and withhold any unchecked witness")
@@ -445,6 +459,45 @@ def validate(
     return Result(
         outcome, None, work, search, replay, analysis, states, edges, None, candidates, rejections
     )
+
+
+def validate_delta_cache(
+    cache: object,
+    request: Request,
+    states: int,
+    edges: int,
+    cutoff: object,
+    *,
+    traversal_work: int | None,
+) -> None:
+    if cache is None and cutoff == "planning":
+        return
+    names = ("hits", "replayed_edges", "retained_keys", "retained_ordinals", "retained_delta_words")
+    if not isinstance(cache, dict) or set(cache) != set(names):
+        raise ValueError("expected bounded delta-cache counters")
+    hits, replayed, keys, ordinals, words = (decimal(cache[name]) for name in names)
+    control = CACHE_CONTROLS.get(request.scope)
+    if control is None:
+        scope = LEVELS[request.scope]
+        actions, slots = 10, 4
+        bindings = scope.users * (5 * scope.workspaces + scope.channels * (scope.roles + 4))
+    else:
+        actions, slots, bindings = control.actions, control.slots, control.bindings_per_state
+    if (
+        cutoff == "planning"
+        or replayed + keys > edges
+        or (hits == 0 and replayed != 0)
+        or hits > replayed + int(cutoff == "traversal")
+        or (request.scope == "unique-guard" and (hits != 0 or keys != 0))
+        or (request.scope == "inbox-safe" and cutoff is None and hits == 0)
+        or hits + keys > actions * states
+        or keys > 16_384
+        or ordinals > min(slots * keys, 1_048_576)
+        or (traversal_work is not None and traversal_work < states * bindings)
+        or not 3 * keys <= words <= 262_144
+        or (keys == 0 and (hits != 0 or ordinals != 0 or words != 0))
+    ):
+        raise ValueError("delta-cache accounting exceeds the traversal or storage bounds")
 
 
 def observe_reuse(
@@ -533,17 +586,18 @@ def main() -> None:
         "projected-symmetry",
         "projected-classes",
         PLAIN_CACHE,
+        PLAIN_DELTA,
     }:
         parser.error("a projected reference requires a composed candidate")
     control = CACHE_CONTROLS.get(args.scope)
-    if (control is not None) != (args.candidate == PLAIN_CACHE) or (
+    if (control is not None) != (args.candidate in {PLAIN_CACHE, PLAIN_DELTA}) or (
         control is not None and (args.reference != "projected" or args.joint)
     ):
         parser.error("projection-only caching requires a fixed control and its projected reference")
     if args.candidate == "projected-symmetry" and args.scope not in SYMMETRY_SWAPS:
         parser.error("symmetry is qualified at Small and Medium")
-    if (args.reference == "projected-classes") != (args.candidate == EMPTY_CACHE):
-        parser.error("empty caching requires the same projected-classes reference")
+    if (args.reference == "projected-classes") != (args.candidate in {EMPTY_CACHE, CLASS_DELTA}):
+        parser.error("class caching requires the same projected-classes reference")
     if args.candidate in CLASS_MODES and args.scope not in SYMMETRY_CLASSES:
         parser.error("symmetry classes have no oracle for this scope")
     if args.observe_reuse and (args.joint or args.candidate != "projected-classes"):
@@ -608,6 +662,7 @@ def main() -> None:
         ),
     }
     symmetry_args[EMPTY_CACHE] = symmetry_args["projected-classes"]
+    symmetry_args[CLASS_DELTA] = symmetry_args["projected-classes"]
     observed: dict[str, Result] = {}
     cache_observed: object = None
     completed: dict[str, list[Measurement]] = {mode: [] for mode in modes}
@@ -659,10 +714,11 @@ def main() -> None:
                     raw,
                     require_named_replay=args.candidate in CLASS_MODES,
                 )
-                if mode in CACHE_MODES:
-                    if mode in observed and cache_observed != raw["empty_cache"]:
+                if mode in CACHE_MODES | DELTA_MODES:
+                    field = "delta_cache" if mode in DELTA_MODES else "empty_cache"
+                    if mode in observed and cache_observed != raw[field]:
                         raise ValueError("cache accounting was not deterministic across repeats")
-                    cache_observed = raw["empty_cache"]
+                    cache_observed = raw[field]
                 prior = observed.setdefault(mode, report)
                 if report != prior:
                     raise ValueError(f"{mode} was not deterministic under equal work limits")
@@ -685,11 +741,11 @@ def main() -> None:
         ):
             raise ValueError("ordered binding pruning changed the traversal")
     if (
-        args.candidate in CACHE_MODES
+        args.candidate in CACHE_MODES | DELTA_MODES
         and all(mode in observed for mode in modes)
         and observed[args.reference] != observed[args.candidate]
     ):
-        raise ValueError("empty-group caching changed the certified traversal")
+        raise ValueError("cached transition groups changed the certified traversal")
     if args.observe_reuse:
         observe_reuse(
             request,
