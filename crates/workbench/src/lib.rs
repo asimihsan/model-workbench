@@ -213,11 +213,12 @@ pub use solver_check::{OwnedCheckReport, VerifiedOwnedReport};
 pub use syntax::SOURCE_BYTE_LIMIT;
 pub use trace::{
     CONTINUATION_CHOICE_LIMIT, ChoiceCompleteness, ContinuationOutcome, FairnessKind,
-    GuardEvidence, ObservedReplay, ObservedReplayGuards, ObservedReplayTransitions,
-    ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition, ReplayFairnessReason,
-    ReplayFairnessRule, ReplayGuardEdge, ReplayGuardReport, TRACE_BYTE_LIMIT, TemporalBranchPoint,
-    TemporalChoicesReport, TemporalContinuationReport, TemporalContinuationRequest,
-    TemporalContinuationSession, continuation_choices, continue_temporal, encode_trace,
+    GuardEvidence, LoopShortening, LoopShorteningOutcome, LoopShorteningPhase, ObservedReplay,
+    ObservedReplayGuards, ObservedReplayTransitions, ReplayDisablingEdges, ReplayFairness,
+    ReplayFairnessPosition, ReplayFairnessReason, ReplayFairnessRule, ReplayGuardEdge,
+    ReplayGuardReport, TRACE_BYTE_LIMIT, TemporalBranchPoint, TemporalChoicesReport,
+    TemporalContinuationReport, TemporalContinuationRequest, TemporalContinuationSession,
+    continuation_choices, continue_temporal, encode_trace, shorten_temporal_loop,
 };
 
 pub use source_bundle::{

@@ -45,6 +45,7 @@ pub(crate) enum Command {
         work_limit: Option<u64>,
         explain_fairness: bool,
         guard_work: Option<u64>,
+        shorten_loop: Option<PathBuf>,
         diagram: Option<Diagram>,
     },
 }
@@ -160,6 +161,7 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
     let mut trace_dir: Option<PathBuf> = None;
     let mut explain_fairness = false;
     let mut guard_work = None;
+    let mut shorten_loop = None;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--scenario") if command == "check" => {
@@ -293,6 +295,13 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
             }
             Some("--explain-fairness") if command == "replay" && !explain_fairness => {
                 explain_fairness = true;
+            }
+            Some("--shorten-loop") if command == "replay" && shorten_loop.is_none() => {
+                let path = required(&mut args, "--shorten-loop")?;
+                if path.is_empty() || path.as_encoded_bytes().starts_with(b"--") {
+                    return Err(input("--shorten-loop requires an output path"));
+                }
+                shorten_loop = Some(path.into());
             }
             Some("--explain-guards") if command == "replay" && guard_work.is_none() => {
                 guard_work =
@@ -620,12 +629,19 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
         return Err(input("--derived-model requires --ad-hoc"));
     }
     if let Some(trace) = replay_trace {
+        if shorten_loop.is_some() && (explain_fairness || guard_work.is_some() || diagram.is_some())
+        {
+            return Err(input(
+                "--shorten-loop cannot be combined with fairness, guard or diagram options",
+            ));
+        }
         Ok(Command::Replay {
             model,
             trace: trace.into(),
             work_limit,
             explain_fairness: explain_fairness || guard_work.is_some(),
             guard_work,
+            shorten_loop,
             diagram,
         })
     } else {

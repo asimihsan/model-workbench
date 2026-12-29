@@ -15,6 +15,7 @@ mod quality;
 mod recording;
 mod refinement;
 mod render;
+mod replay_shortening;
 mod result_json;
 mod scenario_compare;
 mod sensitivity;
@@ -88,6 +89,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             work_limit,
             explain_fairness,
             guard_work,
+            shorten_loop,
             diagram,
         } => {
             let document = files::source(&model)?;
@@ -96,6 +98,9 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
                 work_limit,
                 ..Default::default()
             };
+            if let Some(path) = shorten_loop {
+                return replay_shortening::run(&mut out, &document, &bytes, &options, &path);
+            }
             let (report, fairness, disabling_edges, guards) = if let Some(guard_work) = guard_work {
                 let observed = workbench::replay_with_fairness_guards(
                     &document, &bytes, &options, guard_work,

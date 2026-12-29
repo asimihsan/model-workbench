@@ -124,6 +124,7 @@ const TOPICS: &[Topic] = &[
         name: "replay",
         forms: &[
             "model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]",
+            "model-workbench replay MODEL TRACE --shorten-loop NEW_TRACE [--work-limit N]",
         ],
         notes: &[
             "Replay requires the exact model source and verifies the saved execution.",

@@ -896,6 +896,24 @@ If entry paths would make a change exceptionally long, replay prints
 the complete updated field. The saved trace contains every complete
 destination state.
 
+### Shorten an exactly repeated temporal loop
+
+```sh
+model-workbench replay MODEL TRACE --shorten-loop NEW_TRACE
+```
+
+The command verifies the original trace and looks for repeated copies of
+the same grounded loop. If found, it retains the prefix and one copy of
+the loop. Before writing a new trace, it strictly replays the shortened
+version against the same model, trigger, grounded obligation and fairness
+assumptions. It leaves the input and any existing destination intact.
+
+`status=unchanged` means no repeat was found, and the command writes no
+file. `status=cutoff` names the unfinished phase. The shared work limit
+covers replay and the step comparisons. Only exact repetitions are
+removed, so a trace that can be shortened by a different valid schedule
+may still report unchanged.
+
 (artifacts)=
 ## Artifacts
 

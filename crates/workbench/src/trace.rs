@@ -1,6 +1,10 @@
 mod guard;
 mod projected;
+mod shorten;
 pub(crate) use projected::encode_projected_trace;
+pub use shorten::{
+    LoopShortening, LoopShorteningOutcome, LoopShorteningPhase, shorten_temporal_loop,
+};
 mod temporal;
 
 pub use temporal::{
