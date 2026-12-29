@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Interleave fresh native Workbench and TLC processes at matched resource limits."""
+"""Interleave fresh native checkers at matched resource limits."""
 
 import argparse
 import hashlib
@@ -203,6 +203,11 @@ def main() -> None:
         action="store_true",
         help="compare exhaustive and reduced checks from one CLI against the projection Lab",
     )
+    parser.add_argument(
+        "--labeled-baseline",
+        type=Path,
+        help="compare ordinary checking from two CLI builds without TLC or the projection Lab",
+    )
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repeat", type=int, default=1)
@@ -226,7 +231,10 @@ def main() -> None:
         parser.error("the benchmark requires Linux resource accounting")
     if min(args.repeat, args.seconds, args.rss_mib, args.work) < 1:
         parser.error("trial count and limits must be positive")
-    if not args.reduced_check and not 0 < args.heap_mib < args.rss_mib:
+    if args.labeled_baseline is not None and (args.reduced_check or args.projection_lab):
+        parser.error("--labeled-baseline cannot be combined with a reduction comparison")
+    compare_tlc = not args.reduced_check and args.labeled_baseline is None
+    if compare_tlc and not 0 < args.heap_mib < args.rss_mib:
         parser.error("Java heap must leave room for non-heap RSS")
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision):
         parser.error("expected a full Workbench revision")
@@ -245,8 +253,11 @@ def main() -> None:
         parser.error("selected CPU is outside this process's allowed set")
     os.sched_setaffinity(0, {cpu})
     cli = args.workbench.resolve(strict=True)
+    baseline = args.labeled_baseline.resolve(strict=True) if args.labeled_baseline else None
+    if baseline == cli:
+        parser.error("the two labeled CLI builds must be distinct files")
     java = jar = None
-    if not args.reduced_check:
+    if compare_tlc:
         if args.java is None or args.jar is None:
             parser.error("the TLC comparison requires --java and --jar")
         java, jar = (path.resolve(strict=True) for path in (args.java, args.jar))
@@ -275,6 +286,15 @@ def main() -> None:
         "rss_basis": "sampled_child_high_water_and_wait4_upper_bound",
     }
     input_hashes = {cli: receipt["workbench_sha256"]}
+    if baseline is not None:
+        baseline_digest = sha256(baseline)
+        receipt["labeled_baseline_sha256"] = baseline_digest
+        input_hashes[baseline] = baseline_digest
+        for name, executable in (("workbench", cli), ("labeled-baseline", baseline)):
+            help_result = subprocess.run(
+                [executable, "--help"], capture_output=True, check=True, timeout=15
+            )
+            (output / f"{name}-help.txt").write_bytes(help_result.stdout)
     if java is not None and jar is not None:
         java_release = subprocess.run(
             [java, "-version"],
@@ -308,7 +328,13 @@ def main() -> None:
         contents = source_for(scopes[name]).encode("utf-8")
         source.write_bytes(contents)
         input_hashes[source] = hashlib.sha256(contents).hexdigest()
-    comparison_arm = "reduced-check" if args.reduced_check else "tlc"
+    comparison_arm = (
+        "reduced-check"
+        if args.reduced_check
+        else "labeled-baseline"
+        if baseline is not None
+        else "tlc"
+    )
     triple_orders = tuple(permutations((comparison_arm, "workbench", "projected-classes")))
     incomplete = 0
     incomplete_projected = 0
@@ -324,7 +350,9 @@ def main() -> None:
                     arms = triple_orders[(index + offset) % len(triple_orders)]
                 else:
                     arms = (
-                        ("tlc", "workbench") if (index + offset) % 2 == 0 else ("workbench", "tlc")
+                        (comparison_arm, "workbench")
+                        if (index + offset) % 2 == 0
+                        else ("workbench", comparison_arm)
                     )
                 for arm in arms:
                     rss_kib = args.rss_mib * 1024
@@ -371,8 +399,10 @@ def main() -> None:
                                 rss_kib,
                             )
                     else:
+                        executable = baseline if arm == "labeled-baseline" else cli
+                        assert executable is not None
                         result = run_workbench(
-                            cli,
+                            executable,
                             args.revision,
                             source,
                             run_dir / arm,

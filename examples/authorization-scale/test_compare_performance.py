@@ -55,6 +55,7 @@ class AuthorizationCompletionTest(TestCase):
             ]
             with (
                 patch("compare_performance.sys.argv", argv),
+                patch("compare_performance.platform.platform", return_value="linux"),
                 patch("compare_performance.os.sched_getaffinity", return_value={0}),
                 patch("compare_performance.os.sched_setaffinity"),
                 patch("compare_performance.TLC_SHA256", sha256(jar)),
@@ -500,3 +501,61 @@ class AuthorizationCompletionTest(TestCase):
                 self.assertEqual(
                     [row["arm"] for row in rows], [arm for order in orders * 5 for arm in order]
                 )
+
+    def test_labeled_control_alternates_the_two_cli_builds(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            standard, baseline, output = root / "standard", root / "baseline", root / "results"
+            for executable in (standard, baseline):
+                executable.write_text(executable.name)
+            argv = [
+                "compare_performance.py",
+                "--workbench",
+                str(standard),
+                "--labeled-baseline",
+                str(baseline),
+                "--output",
+                str(output),
+                "--revision",
+                "1" * 40,
+                "--scope",
+                "small",
+                "--repeat",
+                "2",
+                "--require-exhaustion",
+            ]
+
+            def completed(scope: str) -> dict[str, int | str]:
+                states, edges = repaired_counts(LEVELS[scope])
+                return {"outcome": "holds", "states": states, "transitions": edges}
+
+            with (
+                patch("compare_performance.sys.argv", argv),
+                patch("compare_performance.platform.platform", return_value="linux"),
+                patch("compare_performance.os.sched_getaffinity", return_value={0}),
+                patch("compare_performance.os.sched_setaffinity"),
+                patch(
+                    "compare_performance.subprocess.run",
+                    side_effect=[
+                        CompletedProcess([], 0, stdout=b"check --reduce-safety"),
+                        CompletedProcess([], 0, stdout=b"check"),
+                    ],
+                ),
+                patch(
+                    "compare_performance.run_workbench",
+                    side_effect=[completed("tiny"), *([completed("small")] * 4)],
+                ) as workbench,
+                patch("compare_performance.run_tlc") as tlc,
+            ):
+                main()
+
+            tlc.assert_not_called()
+            self.assertEqual(
+                [call.args[0] for call in workbench.call_args_list],
+                [standard, baseline, standard, standard, baseline],
+            )
+            metadata = json.loads((output / "benchmark.json").read_text())
+            self.assertEqual(metadata["workbench_sha256"], sha256(standard))
+            self.assertEqual(metadata["labeled_baseline_sha256"], sha256(baseline))
+            self.assertIn("--reduce-safety", (output / "workbench-help.txt").read_text())
+            self.assertNotIn("--reduce-safety", (output / "labeled-baseline-help.txt").read_text())

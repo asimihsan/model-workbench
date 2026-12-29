@@ -11,13 +11,13 @@ if [[ "$(git rev-parse HEAD)" != "$revision" ]]; then
   exit 2
 fi
 oracle=()
-reduced=false
+compare_tlc=true
 for arg in "$@"; do
-  if [[ "$arg" == --reduced-check ]]; then
-    reduced=true
+  if [[ "$arg" == --reduced-check || "$arg" == --labeled-baseline ]]; then
+    compare_tlc=false
   fi
 done
-if [[ "$reduced" == false ]]; then
+if [[ "$compare_tlc" == true ]]; then
   oracle=(--java "$(command -v java)" --jar "${WORKBENCH_TLC_JAR:?set WORKBENCH_TLC_JAR to the pinned TLC jar}")
 fi
 cli=${WORKBENCH_AUTHORIZATION_BENCHMARK_CLI:-}

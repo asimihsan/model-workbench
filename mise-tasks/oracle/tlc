@@ -49,7 +49,7 @@ if [[ -n "$authorization" ]]; then
       WORKBENCH_TLC_JAR="$jar" mise run bench:authorization-scale -- \
         "$revision" "$authorization/paired" --scope tiny --scope small --scope medium --repeat 2
       ;;
-    projected-comparison|placement-comparison|reduced-check-comparison)
+    projected-comparison|placement-comparison|reduced-check-comparison|standard-reduction)
       lab=${WORKBENCH_PROJECTION_LAB:-}
       if [[ -z "$lab" ]]; then
         if [[ -r /etc/utility-codex/environment.json ]]; then
@@ -66,6 +66,31 @@ if [[ -n "$authorization" ]]; then
           "$revision" "$authorization/reduced-check-comparison" \
           --scope medium --repeat 30 --projection-lab "$lab" --reduced-check \
           --require-projected-completion
+      elif [[ "$WORKBENCH_AUTHORIZATION_BENCHMARK" == standard-reduction ]]; then
+        unset WORKBENCH_AUTHORIZATION_BENCHMARK_CLI
+        mise run bench:authorization-scale -- \
+          "$revision" "$authorization/standard-medium" --scope medium --repeat 6 \
+          --projection-lab "$lab" --reduced-check --require-projected-completion
+        mise run bench:authorization-scale -- \
+          "$revision" "$authorization/standard-large" --scope large --repeat 3 \
+          --seconds 60 --work 2000000000 \
+          --projection-lab "$lab" --reduced-check --require-projected-completion
+        mise run bench:authorization-scale -- \
+          "$revision" "$authorization/standard-stress" --scope stress --repeat 2 \
+          --seconds 300 --work 7000000000 \
+          --projection-lab "$lab" --reduced-check --require-projected-completion
+        (
+          binaries=$(mktemp -d)
+          trap 'rm -rf -- "$binaries"' EXIT
+          cp "${CARGO_TARGET_DIR:-target}/release/model-workbench" "$binaries/standard"
+          without_reduction="$(MODEL_WORKBENCH_REVISION="$revision" cargo build \
+            --release --locked --offline -p model-workbench-cli --no-default-features \
+            --features owned-structural-solver,branch-coverage --message-format=json-render-diagnostics |
+            uv run --locked python scripts/cargo_binary.py --from-build --binary-name model-workbench)"
+          WORKBENCH_AUTHORIZATION_BENCHMARK_CLI="$binaries/standard" mise run bench:authorization-scale -- \
+            "$revision" "$authorization/standard-labeled" --scope small --repeat 6 \
+            --seconds 20 --labeled-baseline "$without_reduction" --require-exhaustion
+        )
       elif [[ "$WORKBENCH_AUTHORIZATION_BENCHMARK" == placement-comparison ]]; then
         WORKBENCH_TLC_JAR="$jar" mise run bench:authorization-scale -- \
           "$revision" "$authorization/placement-comparison" \

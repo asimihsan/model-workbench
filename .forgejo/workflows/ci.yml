@@ -397,6 +397,8 @@ jobs:
             WORKBENCH_AUTHORIZATION_BENCHMARK=placement-comparison
           elif [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-reduced-check ]; then
             WORKBENCH_AUTHORIZATION_BENCHMARK=reduced-check-comparison
+          elif [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-standard-reduction ]; then
+            WORKBENCH_AUTHORIZATION_BENCHMARK=standard-reduction
           fi
           evidence=$(mktemp -d)/two-phase-tlc
           write_skew=$(mktemp -d)/write-skew
