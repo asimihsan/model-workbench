@@ -55,6 +55,7 @@ def sample(
     stdout, stderr = directory / "check.stdout", directory / "check.stderr"
     if retain_cutoff:
         check = run_process(command, directory, stdout, stderr, 60, 768 * 1024)
+        (directory / "check.measurement.json").write_text(json.dumps(asdict(check)) + "\n")
         if check.limit is not None:
             return {
                 "scenario": name,

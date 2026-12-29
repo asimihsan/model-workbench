@@ -7,6 +7,7 @@ import re
 import subprocess
 from dataclasses import asdict
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import Any
 
@@ -58,27 +59,28 @@ def check_case(
     )
     source_digest, config_digest = sha256(module), sha256(config)
     stdout = folder / "check.stdout"
-    sample = run_process(
-        [
-            java,
-            "--sun-misc-unsafe-memory-access=allow",
-            "-XX:ActiveProcessorCount=1",
-            "-Xmx512m",
-            f"-Djava.io.tmpdir={folder}",
-            "-jar",
-            jar,
-            "--out-dir=./checker",
-            "check",
-            "--config=case.cfg",
-            f"--length={case.length}",
-            module.name,
-        ],
-        folder,
-        stdout,
-        folder / "check.stderr",
-        60,
-        768 * 1024,
-    )
+    with TemporaryDirectory(prefix="ben-or-java-") as java_tmp:
+        sample = run_process(
+            [
+                java,
+                "--sun-misc-unsafe-memory-access=allow",
+                "-XX:ActiveProcessorCount=1",
+                "-Xmx512m",
+                f"-Djava.io.tmpdir={java_tmp}",
+                "-jar",
+                jar,
+                "--out-dir=./checker",
+                "check",
+                "--config=case.cfg",
+                f"--length={case.length}",
+                module.name,
+            ],
+            folder,
+            stdout,
+            folder / "check.stderr",
+            60,
+            768 * 1024,
+        )
     require(
         sha256(module) == source_digest and sha256(config) == config_digest,
         "Changed Apalache source or configuration",

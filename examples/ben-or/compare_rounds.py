@@ -75,6 +75,20 @@ def main() -> None:
                     measurement = check_case(
                         java, jar, cli, external, case, source, retain_cutoff=True
                     )
+                    case_dir = external / f"{name}-{depth}"
+                    (case_dir / "check.measurement.json").write_text(
+                        json.dumps(measurement["measurement"]) + "\n"
+                    )
+                    diagnostics = case_dir / "checker"
+                    if measurement["outcome"] == "violation":
+                        (trace,) = diagnostics.rglob("violation1.itf.json")
+                        shutil.copyfile(trace, case_dir / "violation.itf.json")
+                        require(
+                            sha(case_dir / "violation.itf.json") == measurement["trace_sha256"],
+                            "The retained external trace changed",
+                        )
+                    if diagnostics.is_dir():
+                        shutil.rmtree(diagnostics)
                 row[engine] = measurement
             require(
                 tuple(map(sha, (cli, native / MODEL.name, MODEL, MODULE, java, jar)))
@@ -91,6 +105,7 @@ def main() -> None:
         "apalache_version": VERSION,
         "apalache_sha256": JAR_SHA256,
         "java_version": java_version,
+        "java_heap_mib": 512,
         "java_sha256": java_digest,
         "apalache_model_sha256": module,
         "cpu": cpu,

@@ -153,6 +153,10 @@ def replay_pair(
         and stderr.read_text(encoding="utf-8").strip() == "invalid witness edge 11",
         "The altered recipient was not rejected at the differing edge",
     )
+    for stem, measurement in (("workbench-replay", result), ("wrong-recipient", rejected)):
+        (folder / f"{stem}.measurement.json").write_text(
+            json.dumps(asdict(measurement)) + "\n", encoding="utf-8"
+        )
     return {
         "workbench_replay": asdict(result),
         "wrong_recipient": asdict(rejected),

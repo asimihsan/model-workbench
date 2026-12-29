@@ -7,7 +7,17 @@ evidence=${2:?expected new evidence directory}
 shift 2
 test "$(git rev-parse HEAD)" = "$revision"
 test -z "$(git status --porcelain --untracked-files=all)"
-binary=${WORKBENCH_BEN_OR_CLI:?set a revision-stamped Workbench release binary}
+binary=${WORKBENCH_BEN_OR_CLI:-}
+if [[ -z "$binary" ]]; then
+  if [[ -r /etc/utility-codex/environment.json ]]; then
+    echo 'Set WORKBENCH_BEN_OR_CLI to a revision-stamped release build on utility-host.' >&2
+    exit 2
+  fi
+  export MODEL_WORKBENCH_REVISION="$revision"
+  binary="$(cargo build --release --locked --offline -p model-workbench-cli \
+    --message-format=json-render-diagnostics | \
+    uv run --locked python scripts/cargo_binary.py --from-build --binary-name model-workbench)"
+fi
 distribution=$(mise where 'github:apalache-mc/apalache')
 export PYTHONPATH="$PWD/examples/authorization-scale"
 python -B -m unittest discover -s examples/ben-or -p test_compare_rounds.py

@@ -449,6 +449,27 @@ jobs:
           path: ${{ steps.ben_or_rounds.outputs.directory }}
           if-no-files-found: error
           retention-days: 14
+      - name: Compare independent Ben-Or rounds with Apalache
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/ben-or-comparison'
+        id: ben_or_comparison
+        timeout-minutes: 25
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN WORKBENCH_BEN_OR_CLI
+          mise install --locked java "github:apalache-mc/apalache"
+          evidence=$(mktemp -d)/ben-or-comparison
+          printf 'directory=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
+          mise run bench:ben-or-compare -- "$GITHUB_SHA" "$evidence"
+      - name: Retain matched Ben-Or comparison evidence
+        if: always() && steps.ben_or_comparison.outputs.directory != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: ben-or-comparison-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.ben_or_comparison.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Check opt-in structural solving in Chromium and WebKit
         if: matrix.lane == 'checks'
         env:
