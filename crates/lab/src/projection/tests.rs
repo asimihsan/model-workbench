@@ -254,7 +254,7 @@ fn trace_command_reports_cutoff_and_writes_a_replayable_path_only_on_failure() {
 fn ordered_classes_report_explicit_empty_cache_limits() {
     let model = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../examples/approval-recording/approval_recording.model"
+        "/../../examples/authorization-scale/approval_membership_control.model"
     );
     let run_with = |mode, suffix: &[&str]| {
         run([
