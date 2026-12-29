@@ -12,6 +12,10 @@ mod rule_sensitivity;
 
 pub(crate) use rule_sensitivity::{parameter_values, rule_query_names};
 mod enums;
+#[cfg(feature = "behavioral-reduction-study")]
+mod ordered_payload;
+#[cfg(feature = "behavioral-reduction-study")]
+pub(crate) use ordered_payload::audit_payload_transposition;
 mod expressions;
 #[cfg(feature = "model-session-study")]
 mod session_predicates;

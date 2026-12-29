@@ -1,0 +1,32 @@
+// A reviewer endorses a channel, then the service durably records the
+// endorsement. The author cannot endorse their own change.
+model ApprovalRecording {
+  enum Reviewer { Author, FirstReviewer, SecondReviewer }
+  enum Channel { Overview, Details }
+  enum Endorsement { Pending, Endorsed(Reviewer, Channel) }
+  enum Receipt { Unwritten, Recorded(Endorsement, Bool) }
+
+  var endorsement: Endorsement
+  var receipt: Receipt
+
+  init { endorsement == Pending and receipt == Unwritten }
+
+  action endorse(reviewer: Reviewer, channel: Channel) when
+    endorsement == Pending and reviewer != Author {
+    endorsement := Endorsed(reviewer, channel)
+  }
+
+  action saveReceipt() when endorsement != Pending and receipt == Unwritten {
+    receipt := Recorded(endorsement, true)
+  }
+
+  invariant RecordedMatchesEndorsement =
+    receipt == Unwritten or receipt == Recorded(endorsement, true)
+
+  // A control that distinguishes two otherwise interchangeable reviewers.
+  invariant NeverFirst = endorsement != Endorsed(FirstReviewer, Overview)
+
+  scenario Review {}
+  check RecordedMatchesEndorsement in Review expect holds
+  check NeverFirst in Review expect violation
+}

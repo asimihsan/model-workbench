@@ -133,3 +133,69 @@ fn ordered_queue_replacement_resolves_the_helpers_caller_bindings() {
         assert_eq!(reduced.stats.states, 0);
     }
 }
+
+#[test]
+fn payload_transposition_follows_nested_constructor_fields() {
+    use model_workbench::{OrderedEquivariance, audit_fixed_payload_transposition};
+
+    let source = include_str!("../../../../examples/approval-recording/approval_recording.model");
+    let document = prepare(source).unwrap();
+    let limit = 1_000_000;
+    let holds = "RecordedMatchesEndorsement";
+    let ordinary = check(&document, "Review", holds, Some(limit)).unwrap();
+    assert_eq!(ordinary.outcome, Outcome::Holds);
+    assert_eq!((ordinary.stats.states, ordinary.stats.named_edges), (9, 8));
+    let audit = |property, sort, variants, limit| {
+        audit_fixed_payload_transposition(&document, "Review", property, sort, variants, limit)
+    };
+    let pair = ["FirstReviewer", "SecondReviewer"];
+    let (agrees, work) = audit(holds, "Reviewer", pair, limit).unwrap();
+    assert!(work > 0 && work < limit);
+    assert_eq!(
+        agrees,
+        OrderedEquivariance::Agrees {
+            states: 9,
+            generators: 1
+        }
+    );
+    assert_eq!(
+        audit("NeverFirst", "Reviewer", pair, limit).unwrap().0,
+        OrderedEquivariance::PropertyMismatch
+    );
+    assert_eq!(
+        audit(holds, "Reviewer", ["Author", "FirstReviewer"], limit)
+            .unwrap()
+            .0,
+        OrderedEquivariance::TransitionMismatch
+    );
+    assert_eq!(
+        audit(holds, "Endorsement", ["Pending", "Endorsed"], limit)
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::Unsupported
+    );
+    assert_eq!(
+        audit(holds, "Reviewer", pair, 1).unwrap_err().kind,
+        DiagnosticKind::Cutoff
+    );
+    assert_eq!(
+        audit(holds, "Reviewer", pair, work - 1).unwrap_err().kind,
+        DiagnosticKind::Cutoff
+    );
+    assert_eq!(
+        audit(holds, "Reviewer", pair, work).unwrap(),
+        (agrees, work)
+    );
+
+    let payload = ["Bool"; 12].join(", ");
+    let unused = (0..4)
+        .map(|index| format!("enum Spare{index} {{ Extra{index}({payload}) }}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let expanded = source.replace("  var endorsement", &format!("{unused}\n  var endorsement"));
+    let document = prepare(&expanded).unwrap();
+    let (result, _) =
+        audit_fixed_payload_transposition(&document, "Review", holds, "Reviewer", pair, limit)
+            .unwrap();
+    assert_eq!(result, agrees);
+}

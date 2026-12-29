@@ -7,6 +7,8 @@ mod batch_fixed;
 mod buffers;
 mod heap;
 mod identity;
+#[cfg(feature = "behavioral-reduction-study")]
+mod payload_audit;
 mod phases;
 mod process;
 #[cfg(feature = "behavioral-reduction-study")]
@@ -171,6 +173,11 @@ fn run() -> Result<(), String> {
     #[cfg(feature = "behavioral-reduction-study")]
     if command == "projection" {
         println!("{}", projection::run(arguments)?);
+        return Ok(());
+    }
+    #[cfg(feature = "behavioral-reduction-study")]
+    if command == "payload-audit" {
+        println!("{}", payload_audit::run(arguments)?);
         return Ok(());
     }
     #[cfg(feature = "behavioral-reduction-study")]

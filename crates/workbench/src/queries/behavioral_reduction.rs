@@ -110,6 +110,28 @@ fn projected(
     }
 }
 
+/// Audit a swap of two nullary enum variants, including every dependent payload
+/// enum. The ordinary finite graph is explored under the shared work allowance.
+pub fn audit_fixed_payload_transposition(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    sort: &str,
+    variants: [&str; 2],
+    work_limit: u64,
+) -> Result<(model_workbench_core::OrderedEquivariance, u64), Diagnostic> {
+    let meter = model_workbench_core::Meter::new(Some(work_limit));
+    let outcome = crate::elaborate::audit_payload_transposition(
+        document.tree.root(),
+        scenario,
+        property,
+        sort,
+        variants,
+        &meter,
+    )?;
+    Ok((outcome, meter.work()))
+}
+
 /// Study ordered state symmetry over explicitly selected anonymous signature sorts.
 /// The Core certifier must accept the exact fixed scenario and state invariant.
 pub fn study_fixed_ordered_safety(
