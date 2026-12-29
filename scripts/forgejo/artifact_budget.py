@@ -10,7 +10,7 @@ import yaml
 
 # The Forgejo evidence broker checks the whole run inventory before downloading.
 ARTIFACT_LIMIT = 16
-UPLOAD = re.compile(r"(?:https://[^/]+/)?actions/upload-artifact@")
+UPLOAD = re.compile(r"(?:^|/)upload-artifact@", re.IGNORECASE)
 
 
 def context_path(node: ast.expr) -> str | None:
@@ -93,7 +93,7 @@ def possible_uploads(workflow: dict[str, Any], ref: str) -> list[str]:
         if "uses" in job:
             raise ValueError(f"cannot count uploads in reusable job {job_name!r}")
         steps = job["steps"]
-        if not any(UPLOAD.match(step.get("uses", "")) for step in steps):
+        if not any(UPLOAD.search(step.get("uses", "")) for step in steps):
             continue
         if condition(job.get("if"), ref, "", {}) is False:
             continue
@@ -110,7 +110,7 @@ def possible_uploads(workflow: dict[str, Any], ref: str) -> list[str]:
         for lane in matrix["lane"]:
             possible: dict[str, bool] = {}
             for step in steps:
-                upload = UPLOAD.match(step.get("uses", ""))
+                upload = UPLOAD.search(step.get("uses", ""))
                 step_id = step.get("id")
                 if not upload and step_id is None:
                     continue

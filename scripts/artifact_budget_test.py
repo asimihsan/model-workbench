@@ -35,6 +35,17 @@ class ArtifactBudgetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "can upload 17 artifacts"):
             verify_budget(self.workflow, COMBINED_REF)
 
+    def test_forgejo_upload_action_counts_toward_the_same_budget(self) -> None:
+        self.steps.append(
+            {
+                "if": "matrix.lane == 'checks'",
+                "uses": "https://code.forgejo.org/forgejo/upload-artifact@v4",
+                "with": {"name": "forgejo-evidence"},
+            }
+        )
+        with self.assertRaisesRegex(ValueError, "can upload 17 artifacts"):
+            verify_budget(self.workflow, COMBINED_REF)
+
     def test_count_follows_producer_when_its_conditions_change(self) -> None:
         profile = next(step for step in self.steps if step.get("id") == "authorization_profile")
         profile["if"] = "matrix.lane == 'profile'"
