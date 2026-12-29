@@ -52,11 +52,21 @@ model Orders {
         matches!(plan.sequential(&changed_source), Err(error) if error.kind == DiagnosticKind::Input)
     );
 
+    assert_eq!(
+        plan.check_independent(&changed_source, 0).unwrap_err().kind,
+        DiagnosticKind::Input
+    );
+    assert_eq!(
+        plan.check_independent(&same_source, 2).unwrap_err().kind,
+        DiagnosticKind::Input
+    );
+
     let reports = plan.sequential(&same_source).unwrap().collect::<Vec<_>>();
     assert_eq!(reports.len(), 2);
-    for ((query, report), outcome) in reports
+    for (position, ((query, report), outcome)) in reports
         .into_iter()
         .zip([Outcome::Holds, Outcome::Violation])
+        .enumerate()
     {
         let report = report.unwrap();
         assert_eq!(report.selection().scenario, query.scenario);
@@ -78,6 +88,8 @@ model Orders {
             .unwrap()
         };
         assert_eq!(wire(&report), wire(&ordinary));
+        let independent = plan.check_independent(&same_source, position).unwrap();
+        assert_eq!(wire(&independent), wire(&ordinary));
     }
 }
 

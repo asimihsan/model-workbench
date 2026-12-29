@@ -142,16 +142,47 @@ impl BatchCheckPlan {
             .count()
     }
 
-    pub fn sequential<'a>(
-        &'a self,
-        document: &'a Document,
-    ) -> Result<SequentialBatch<'a>, Diagnostic> {
+    /// Check one planned row with its own search and work allowance.
+    ///
+    /// Independent executors can share the immutable document. A document
+    /// prepared separately must have the same source digest as the plan.
+    pub fn check_independent(
+        &self,
+        document: &Document,
+        position: usize,
+    ) -> Result<SolverCheckReport, Diagnostic> {
+        self.require_source(document)?;
+        let query = self.query(position).ok_or_else(|| {
+            Diagnostic::new(DiagnosticKind::Input, "batch position is out of range")
+        })?;
+        self.check_query(document, query)
+    }
+
+    fn check_query(&self, document: &Document, query: &QueryDescription) -> Checked {
+        check_with_verified_solver(
+            document,
+            &query.scenario,
+            &query.property,
+            &self.options.check,
+            self.options.solver,
+        )
+    }
+
+    fn require_source(&self, document: &Document) -> Result<(), Diagnostic> {
         if self.source_sha256 != document.source_sha256() {
             return Err(Diagnostic::new(
                 DiagnosticKind::Input,
                 "batch plan source has changed",
             ));
         }
+        Ok(())
+    }
+
+    pub fn sequential<'a>(
+        &'a self,
+        document: &'a Document,
+    ) -> Result<SequentialBatch<'a>, Diagnostic> {
+        self.require_source(document)?;
         Ok(SequentialBatch {
             plan: self,
             document,
@@ -179,25 +210,12 @@ impl<'a> Iterator for SequentialBatch<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         let plan = self.plan;
         let query = plan.query(self.position)?;
-        let options = &plan.options;
         #[cfg(feature = "shared-safety-study")]
-        let checked = self.shared().unwrap_or_else(|| {
-            check_with_verified_solver(
-                self.document,
-                &query.scenario,
-                &query.property,
-                &options.check,
-                options.solver,
-            )
-        });
+        let checked = self
+            .shared()
+            .unwrap_or_else(|| plan.check_query(self.document, query));
         #[cfg(not(feature = "shared-safety-study"))]
-        let checked = check_with_verified_solver(
-            self.document,
-            &query.scenario,
-            &query.property,
-            &options.check,
-            options.solver,
-        );
+        let checked = plan.check_query(self.document, query);
         self.position += 1;
         Some((query, checked))
     }
