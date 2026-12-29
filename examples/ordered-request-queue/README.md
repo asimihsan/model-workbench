@@ -38,3 +38,22 @@ representatives. The open duplicate check still finds the two
 submissions with the same request identity. The Lab checks that
 concrete execution with the ordinary evaluator before reporting a
 violation.
+
+## Follow requests through more than one stage
+
+In [the request lifecycle](request_lifecycle.model), a waiting request
+becomes ready by removing its old record and adding the new record to
+the tail. This works even when the queue starts full. The transition
+guard establishes that the old record is present, and removing it
+makes space for the replacement.
+
+```sh
+lifecycle=examples/ordered-request-queue/request_lifecycle.model
+model-workbench-lab projection ordinary "$lifecycle" Anonymous OneStagePerRequest 1000000
+model-workbench-lab projection ordered "$lifecycle" Anonymous OneStagePerRequest 1000000 Request
+```
+
+The ordinary check explores 31 states. The symmetry study uses seven
+representatives. Changing the removed record to a different stage or
+identity can make removal fail, so the certificate checks that the guard
+establishes membership for the same record.

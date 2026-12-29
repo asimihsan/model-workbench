@@ -71,3 +71,65 @@ fn ordered_removal_cannot_use_a_guard_about_a_different_binding() {
             .unwrap();
     assert_eq!(inspected.outcome, ProjectionOutcome::Unsupported);
 }
+
+#[test]
+fn ordered_queue_replacement_resolves_the_helpers_caller_bindings() {
+    use model_workbench_core::Verdict;
+
+    let source = include_str!("../../../../examples/ordered-request-queue/request_lifecycle.model");
+    let document = prepare(source).unwrap();
+    let limit = 1_000_000;
+    let ordinary = check(&document, "Anonymous", "OneStagePerRequest", Some(limit)).unwrap();
+    assert_eq!(ordinary.outcome, Outcome::Holds);
+    assert_eq!(
+        (ordinary.stats.states, ordinary.stats.named_edges),
+        (31, 57)
+    );
+    let reduced = study_fixed_ordered_safety(
+        &document,
+        "Anonymous",
+        "OneStagePerRequest",
+        &["Request"],
+        limit,
+    )
+    .unwrap();
+    assert_eq!(reduced.outcome, ProjectionOutcome::Checked(Verdict::Holds));
+    assert_eq!((reduced.stats.states, reduced.stats.named_edges), (7, 15));
+
+    let wrong_stage = source.replace(
+        "removeFirst(pending, ticket(r, Waiting))",
+        "removeFirst(pending, ticket(r, Ready))",
+    );
+    let wrong_request = source
+        .replace("advance(r: Request)", "advance(r: Request, other: Request)")
+        .replace(
+            "removeFirst(pending, ticket(r, Waiting))",
+            "removeFirst(pending, ticket(other, Waiting))",
+        );
+    let optional_guard = source.replace(
+        "when hasStage(r, Waiting)",
+        "when hasStage(r, Waiting) or pending == []",
+    );
+    let eager_unused = source.replace(
+        "action advance(r: Request) when hasStage(r, Waiting)",
+        "fn canAdvance(r: Request, unused: Ticket): Bool = hasStage(r, Waiting)
+           action advance(r: Request) when canAdvance(r, head(pending))",
+    );
+    let partial = prepare(&eager_unused).unwrap();
+    let ordinary_error =
+        check(&partial, "Anonymous", "OneStagePerRequest", Some(limit)).unwrap_err();
+    assert!(ordinary_error.message.contains("EmptyHead"));
+    for mutant in [wrong_stage, wrong_request, optional_guard, eager_unused] {
+        let document = prepare(&mutant).unwrap();
+        let reduced = study_fixed_ordered_safety(
+            &document,
+            "Anonymous",
+            "OneStagePerRequest",
+            &["Request"],
+            limit,
+        )
+        .unwrap();
+        assert_eq!(reduced.outcome, ProjectionOutcome::Unsupported);
+        assert_eq!(reduced.stats.states, 0);
+    }
+}

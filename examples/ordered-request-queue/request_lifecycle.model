@@ -1,0 +1,31 @@
+// A request changes stage by removing its old record and joining the tail.
+model RequestLifecycle {
+  sig Request
+  enum Stage { Waiting, Ready }
+  record Ticket { request: Request stage: Stage }
+  var pending: Seq<Ticket, 2>
+
+  init { pending == [] }
+
+  fn ticket(r: Request, s: Stage): Ticket = Ticket { request: r, stage: s }
+  fn hasStage(r: Request, s: Stage): Bool = ticket(r, s) in pending
+
+  action submit(r: Request) when queueHasRoom(pending)
+    and not hasStage(r, Waiting) and not hasStage(r, Ready) {
+    pending := append(pending, ticket(r, Waiting))
+  }
+
+  action advance(r: Request) when hasStage(r, Waiting) {
+    pending := append(removeFirst(pending, ticket(r, Waiting)), ticket(r, Ready))
+  }
+
+  action deliver(r: Request) when queueCanTake(pending, ticket(r, Ready), true) {
+    pending := removeFirst(pending, ticket(r, Ready))
+  }
+
+  invariant OneStagePerRequest =
+    all r in Request: not (hasStage(r, Waiting) and hasStage(r, Ready))
+
+  scenario Anonymous { scope Request = exactly 3 }
+  check OneStagePerRequest in Anonymous expect holds
+}

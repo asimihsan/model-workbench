@@ -8,9 +8,10 @@ use crate::search::{
     CheckedModel, CheckedTemplate, ProjectionCutoff, ProjectionOutcome, ProjectionReport, Query,
     ReplayError, ReplayFailure, Run, Stats, Step, Verdict, evaluation, execution::total::Analysis,
 };
-use crate::{Diagnostic, Expr, Meter, Read, Sort, Value, ValueRef};
+use crate::{Diagnostic, Expr, Meter, Sort, Value, ValueRef};
 
 mod fixed_map;
+mod queue;
 
 const RETAINED_NODES: usize = 4_194_304;
 
@@ -237,83 +238,10 @@ fn certify(
         cx.bindings.clone_from(&action.parameters);
         check(guard, plan, &mut total, &mut cx, meter)?;
         for (_, output) in writes {
-            certify_write(output, guard, template, plan, &mut total, &mut cx, meter)?;
+            queue::certify_write(output, guard, template, plan, &mut total, &mut cx, meter)?;
         }
     }
     Ok(argument_nodes)
-}
-
-fn certify_write(
-    output: &Expr,
-    guard: &Expr,
-    template: &CheckedTemplate,
-    plan: &OrderedOrbitPlan<'_>,
-    total: &mut Analysis<'_>,
-    cx: &mut Context<'_, Sort>,
-    meter: &Meter,
-) -> Result<(), Diagnostic> {
-    match output {
-        Expr::Append(queue, element, capacity)
-            if let Expr::Read(Read::Current(slot)) = queue.as_ref() =>
-        {
-            // The guard and simultaneous writes see the same old queue.
-            let room = |expr: &Expr| matches!(expr, Expr::QueueHasRoom(arg, cap) if cap == capacity && same_queue(arg, *slot));
-            required_conjunct(guard, &room, meter, 0)?
-                .then_some(())
-                .ok_or(Diagnostic::InvalidRead)?;
-            template.variables[*slot]
-                .maximum_value_nodes()
-                .ok_or(Diagnostic::StateLimit)?;
-            check(element, plan, total, cx, meter)
-        }
-        Expr::RemoveFirst(queue, element)
-            if let (Expr::Read(Read::Current(slot)), Expr::Read(Read::Binding(binding))) =
-                (queue.as_ref(), element.as_ref()) =>
-        {
-            let present = |expr: &Expr| match expr {
-                Expr::Contains(arg, item) | Expr::QueueCanTake(arg, item, _) => {
-                    same_queue(arg, *slot)
-                        && matches!(item.as_ref(), Expr::Read(Read::Binding(found)) if found == binding)
-                }
-                _ => false,
-            };
-            required_conjunct(guard, &present, meter, 0)?
-                .then_some(())
-                .ok_or(Diagnostic::InvalidRead)?;
-            template.variables[*slot]
-                .maximum_value_nodes()
-                .ok_or(Diagnostic::StateLimit)?;
-            check(element, plan, total, cx, meter)
-        }
-        _ => check(output, plan, total, cx, meter),
-    }
-}
-
-fn same_queue(expr: &Expr, slot: usize) -> bool {
-    matches!(expr, Expr::Read(Read::Current(found)) if *found == slot)
-}
-
-fn required_conjunct(
-    guard: &Expr,
-    matching: &impl Fn(&Expr) -> bool,
-    meter: &Meter,
-    depth: usize,
-) -> Result<bool, Diagnostic> {
-    meter.charge()?;
-    if depth == MAX_DEPTH {
-        return Ok(false);
-    }
-    if matching(guard) {
-        return Ok(true);
-    }
-    if let Expr::And(parts) = guard {
-        for part in parts {
-            if required_conjunct(part, matching, meter, depth + 1)? {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
 }
 
 fn check(
