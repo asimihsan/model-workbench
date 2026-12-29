@@ -1,10 +1,12 @@
 //! Derive one bounded safeguard setting and bind its evidence to the original source.
 
+mod events;
 mod matrix;
 mod subsets;
 mod sweep;
 mod workers;
 
+pub use events::{EventSubsetReport, EventSwitch, compare_event_subsets};
 pub use matrix::{
     FaultActivation, RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence,
     RuleSensitivityOptions, RuleSensitivityReport, RuleSensitivityRow, check_rule_sensitivity,
@@ -44,6 +46,9 @@ pub struct RuleSettingIdentity {
     pub derived_scenario: String,
     pub properties: Vec<String>,
     pub removed: Vec<String>,
+    /// Complete selected Boolean assignment for a version 3 event setting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub event_bindings: Vec<Binding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameter: Option<Binding>,
 }
@@ -64,6 +69,7 @@ fn invalid(message: impl Into<String>) -> Diagnostic {
 #[derive(Clone, Copy)]
 enum Changes<'a> {
     Rules(&'a [&'a str]),
+    Events(&'a [Binding]),
     Parameter {
         name: &'a str,
         value: Option<&'a Value>,
@@ -111,7 +117,7 @@ fn derive_setting(
             .iter()
             .find(|binding| binding.name == name)
             .cloned(),
-        Changes::Rules(_) => None,
+        Changes::Rules(_) | Changes::Events(_) => None,
     };
     let (derived_scenario, source, derived) = if changed.is_empty() {
         let (source, prepared) = match baseline {
@@ -131,6 +137,17 @@ fn derive_setting(
                 Changes::Rules(removed) => {
                     for rule in removed {
                         writeln_with(output, newline, format_args!("    bind {rule} = false"));
+                    }
+                }
+                Changes::Events(bindings) => {
+                    for binding in bindings {
+                        if changed.contains(&binding.name.as_str()) {
+                            writeln_with(
+                                output,
+                                newline,
+                                format_args!("    bind {} = {}", binding.name, binding.value),
+                            );
+                        }
                     }
                 }
                 Changes::Parameter { .. } => {
@@ -164,14 +181,23 @@ fn derive_setting(
         (child, source, derived)
     };
 
-    let effective = parameter.as_ref().map(|_| Instance {
+    let event_bindings = match changes {
+        Changes::Events(values) => values.to_vec(),
+        _ => vec![],
+    };
+    let effective = (parameter.is_some() || !event_bindings.is_empty()).then_some(Instance {
         scope: expected.scope,
         bindings: expected.bindings,
     });
     Ok(DerivedRuleSetting {
         effective,
         identity: RuleSettingIdentity {
-            version: if parameter.is_some() { 2 } else { 1 },
+            version: match changes {
+                Changes::Rules(_) => 1,
+                Changes::Parameter { .. } => 2,
+                Changes::Events(_) => 3,
+            },
+            event_bindings,
             source_sha256: document.source_sha256().to_owned(),
             derived_source_sha256: derived.source_sha256().to_owned(),
             scenario: scenario.to_owned(),
@@ -179,7 +205,7 @@ fn derive_setting(
             properties: properties.into_iter().map(str::to_owned).collect(),
             removed: match changes {
                 Changes::Rules(rules) => rules.iter().map(|&rule| rule.to_owned()).collect(),
-                Changes::Parameter { .. } => Vec::new(),
+                Changes::Parameter { .. } | Changes::Events(_) => Vec::new(),
             },
             parameter,
         },
@@ -309,6 +335,30 @@ fn apply_changes<'a>(
             }
             Ok(removed.to_vec())
         }
+        Changes::Events(values) => {
+            let mut changed = Vec::new();
+            for requested in values {
+                let binding = effective
+                    .bindings
+                    .iter_mut()
+                    .find(|b| b.name == requested.name)
+                    .ok_or_else(|| invalid(format!("unknown event switch {}", requested.name)))?;
+                if !matches!(
+                    (&binding.value, &requested.value),
+                    (Value::Bool(_), Value::Bool(_))
+                ) {
+                    return Err(invalid(format!(
+                        "event switch {} must be Boolean",
+                        requested.name
+                    )));
+                }
+                if binding.value != requested.value {
+                    binding.value = requested.value.clone();
+                    changed.push(requested.name.as_str());
+                }
+            }
+            Ok(changed)
+        }
         Changes::Parameter { name, value } => {
             let binding = effective
                 .bindings
@@ -371,6 +421,21 @@ pub fn recreate_rule_setting(
                     name: &parameter.name,
                     value: Some(&parameter.value),
                 },
+            )
+        }
+        (3, None)
+            if identity.removed.is_empty()
+                && (1..=MAX_REMOVALS).contains(&identity.event_bindings.len())
+                && identity
+                    .event_bindings
+                    .windows(2)
+                    .all(|pair| pair[0].name < pair[1].name) =>
+        {
+            derive_setting(
+                document,
+                &identity.scenario,
+                &properties,
+                Changes::Events(&identity.event_bindings),
             )
         }
         _ => return Err(mismatch()),

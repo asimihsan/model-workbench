@@ -348,6 +348,7 @@ fn verify_evidence(
         Err(diagnostic) => return Err(diagnostic),
     };
     match replay(document, &trace, Some(allowance)) {
+        Ok(verified) if verified.selection != result.selection => Err(super::mismatch()),
         Ok(verified) => Ok((
             RuleSensitivityEvidence::Verified {
                 trace,

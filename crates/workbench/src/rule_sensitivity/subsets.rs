@@ -78,7 +78,7 @@ pub fn compare_rule_subsets_with_jobs(
         .filter(|name| !activations.contains(name))
         .collect();
     let expected_cells = scenarios.len() * guarantees.len();
-    let masks = ordered_removals(&rules);
+    let masks = ordered_subsets(&rules);
     let settings = (0..masks.len() * scenarios.len()).map(|row| {
         let scenario = scenarios[row / masks.len()];
         derive_rule_setting(document, scenario, &properties, &masks[row % masks.len()].1)
@@ -152,7 +152,7 @@ pub fn compare_rule_subsets_with_jobs(
     })
 }
 
-fn ordered_removals<'a>(rules: &[&'a str]) -> Vec<(usize, Vec<&'a str>)> {
+pub(super) fn ordered_subsets<'a>(rules: &[&'a str]) -> Vec<(usize, Vec<&'a str>)> {
     let mut masks = (0..1 << rules.len())
         .map(|mask| (mask, selected_names(rules, mask)))
         .collect::<Vec<_>>();
@@ -208,7 +208,7 @@ mod tests {
     #[test]
     fn boundaries_match_independent_set_inclusion_with_unknowns() {
         let rules = ["left", "right"];
-        let masks = ordered_removals(&rules);
+        let masks = ordered_subsets(&rules);
         let universe = masks.len() - 1;
         let outcomes = [
             PolicyOutcome::Sufficient,

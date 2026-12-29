@@ -266,3 +266,9 @@ fn write_reduced_safety_batch_schema() {
 fn write_rule_subsets_schema() {
     export(model_workbench_protocol::rule_subsets::schema(), false);
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_event_subsets_schema() {
+    export(model_workbench_protocol::event_subsets::schema(), false);
+}

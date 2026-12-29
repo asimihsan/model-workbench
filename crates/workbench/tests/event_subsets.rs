@@ -1,0 +1,162 @@
+use model_workbench::{
+    DiagnosticKind, EventSwitch, RuleSensitivityEvidence, RuleSensitivityOptions,
+    compare_event_subsets, prepare, recreate_rule_setting, replay_rule_setting,
+};
+
+fn event(name: &str, enabled_when: bool) -> EventSwitch {
+    EventSwitch {
+        name: name.into(),
+        enabled_when,
+    }
+}
+
+const SOURCE: &str = r"
+model Events {
+    const allowA: Bool
+    const preventB: Bool
+    const flipped: Bool
+    var a: Bool
+    var b: Bool
+    init { not a and not b }
+    action first() when allowA and not a { a := true }
+    action second() when not preventB and not b { b := true }
+    invariant First = not (if flipped then b else a)
+    invariant Probe = not a
+    invariant Second = not (if flipped then a else b)
+    scenario Left { bind allowA = false bind preventB = false bind flipped = false }
+    scenario Right extends Left { bind flipped = true }
+}";
+
+#[test]
+fn independent_minima_follow_each_property_and_environment_with_mixed_polarity() {
+    let document = prepare(SOURCE).unwrap();
+    let result = compare_event_subsets(
+        &document,
+        &["Right", "Left"],
+        &["Second", "First"],
+        &["Probe"],
+        &[event("preventB", false), event("allowA", true)],
+        RuleSensitivityOptions::default().into(),
+    )
+    .unwrap();
+    assert_eq!(result.checked.rows.len(), 8);
+    assert_eq!(result.summary.groups.len(), 4);
+    for group in result.summary.groups {
+        let a = (group.property == "First") == (group.scenario == "Left");
+        let expected = if a { "allowA" } else { "preventB" };
+        assert!(group.complete);
+        let [failure] = group.minimal_failing.as_slice() else {
+            panic!("expected one minimum")
+        };
+        assert_eq!(failure.enabled, [expected]);
+        let row = &result.checked.rows[failure.evidence.row];
+        assert_eq!(row.identity.scenario, group.scenario);
+        assert_eq!(row.identity.version, 3);
+        assert!(row.identity.removed.is_empty());
+        let cell = &row.cells[failure.evidence.cell];
+        assert_eq!(cell.property, group.property);
+        let RuleSensitivityEvidence::Verified { trace, .. } = &cell.evidence else {
+            panic!("missing replay")
+        };
+        let verified = replay_rule_setting(&document, &row.identity, trace, None).unwrap();
+        assert_eq!(verified.selection.property, group.property);
+        assert_eq!(verified.selection.scenario, row.identity.derived_scenario);
+        assert_eq!(
+            verified.selection.bindings,
+            row.effective.as_ref().unwrap().bindings
+        );
+        let mut altered = row.identity.clone();
+        altered.event_bindings.reverse();
+        assert!(recreate_rule_setting(&document, &altered).is_err());
+        altered = row.identity.clone();
+        altered.event_bindings[0].value = model_workbench::Value::Bool(!a);
+        assert!(recreate_rule_setting(&document, &altered).is_err());
+    }
+}
+
+#[test]
+fn invalid_events_and_indirect_fairness_dependencies_fail_even_at_zero_work() {
+    let zero = RuleSensitivityOptions {
+        total_work_limit: 0,
+        ..Default::default()
+    };
+    let doc = prepare(SOURCE).unwrap();
+    for events in [
+        vec![event("allowA", false), event("allowA", true)],
+        vec![event("missing", true)],
+        vec![],
+    ] {
+        assert!(
+            compare_event_subsets(&doc, &["Left"], &["First"], &[], &events, zero.into()).is_err()
+        );
+    }
+    let source = r"
+model Paths {
+    const choose: Bool
+    var ready: Bool
+    init { not ready }
+    fn selected(): Bool = not choose
+    action deliver(flag: Bool) when not ready { ready := flag }
+    temporal Progress = always((not ready) implies eventually(ready))
+    scenario Parent { bind choose = false assume weak_fair(deliver(selected())) }
+    scenario S extends Parent {}
+    check Progress in S
+}";
+    for polarity in [false, true] {
+        let doc = prepare(source).unwrap();
+        let error = compare_event_subsets(
+            &doc,
+            &["S"],
+            &["Progress"],
+            &[],
+            &[event("choose", polarity)],
+            zero.into(),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, DiagnosticKind::Unsupported, "{error:?}");
+    }
+}
+
+#[test]
+fn failed_replay_cannot_establish_a_minimum_even_for_the_empty_set() {
+    let doc = prepare(&SOURCE.replace(
+        "invariant First = not (if flipped then b else a)",
+        "invariant First = false",
+    ))
+    .unwrap();
+    let run = |limit| {
+        compare_event_subsets(
+            &doc,
+            &["Left"],
+            &["First"],
+            &[],
+            &[event("allowA", true)],
+            RuleSensitivityOptions {
+                total_work_limit: limit,
+                ..Default::default()
+            }
+            .into(),
+        )
+        .unwrap()
+    };
+    let full = run(500000);
+    let first = &full.checked.rows[0].cells[0];
+    let RuleSensitivityEvidence::Verified { work, .. } = &first.evidence else {
+        panic!("missing replay")
+    };
+    let end = first.check.as_ref().unwrap().work + *work;
+    let incomplete = run(end - 1);
+    assert!(matches!(
+        incomplete.checked.rows[0].cells[0].evidence,
+        RuleSensitivityEvidence::Incomplete { .. }
+    ));
+    assert!(incomplete.summary.groups[0].minimal_failing.is_empty());
+    let exact = run(end);
+    assert!(!exact.summary.groups[0].complete);
+    assert_eq!(exact.summary.groups[0].minimal_failing.len(), 1);
+    assert!(
+        exact.summary.groups[0].minimal_failing[0]
+            .enabled
+            .is_empty()
+    );
+}
