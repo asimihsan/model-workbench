@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 use super::CheckedTemplate;
 use crate::{Diagnostic, Meter, Sort, Value, ValueRef};
+mod equivariance;
+pub use equivariance::OrderedEquivariance;
 
 const MAX_AXIS: usize = 32;
 const MAX_AXES: usize = 16;
