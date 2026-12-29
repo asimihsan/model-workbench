@@ -1,6 +1,7 @@
 //! Source names for the experimental fixed-scenario dependency audit.
 use model_workbench_core::{
-    FixedSafetyAudit, PrefixTraversal, ProjectionReport, Query, StorageMode, TransitionReuseReport,
+    FixedSafetyAudit, OrderedAtomPartition, PrefixTraversal, ProjectionReport, Query, StorageMode,
+    TransitionReuseReport,
 };
 
 use crate::elaborate::{SelectedQuery, elaborate_with_storage};
@@ -107,6 +108,69 @@ fn projected(
         }),
         _ => Err(unsupported()),
     }
+}
+
+/// Study ordered state symmetry over explicitly selected anonymous signature sorts.
+/// The Core certifier must accept the exact fixed scenario and state invariant.
+pub fn study_fixed_ordered_safety(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    sorts: &[&str],
+    work_limit: u64,
+) -> Result<ProjectionReport, Diagnostic> {
+    use std::collections::BTreeSet;
+
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, StorageMode::Auto)?;
+    let SelectedQuery::Behavior {
+        model,
+        query: query @ Query::Invariant(_),
+    } = selected.plan
+    else {
+        return Err(ordered_unsupported("the query is not a state invariant"));
+    };
+    if selected.constants.iter().any(|(_, value)| value.is_none()) {
+        return Err(ordered_unsupported("all scenario constants must be fixed"));
+    }
+    if sorts.is_empty() {
+        return Err(ordered_unsupported(
+            "select at least one anonymous signature",
+        ));
+    }
+
+    let mut unique = BTreeSet::new();
+    let mut classes = Vec::with_capacity(sorts.len());
+    for &sort in sorts {
+        let names = selected
+            .atoms
+            .get(sort)
+            .filter(|names| {
+                !names.is_empty()
+                    && names
+                        .iter()
+                        .enumerate()
+                        .all(|(index, name)| name == &format!("@{sort}#{index}"))
+            })
+            .ok_or_else(|| ordered_unsupported(format!("{sort} must be an anonymous signature")))?;
+        if !unique.insert(sort) {
+            return Err(ordered_unsupported(format!("duplicate signature {sort}")));
+        }
+        classes.push(vec![0; names.len()]);
+    }
+    let partitions = sorts
+        .iter()
+        .zip(&classes)
+        .map(|(sort, classes)| OrderedAtomPartition { sort, classes })
+        .collect::<Vec<_>>();
+    Ok(model.study_fixed_ordered_safety(&query, &partitions, work_limit))
+}
+
+fn ordered_unsupported(reason: impl std::fmt::Display) -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticKind::Unsupported,
+        format!("ordered symmetry study: {reason}"),
+    )
 }
 
 /// Measure ordered binding pruning for one fixed state invariant.

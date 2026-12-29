@@ -462,3 +462,6 @@ fn projected_prefix_keeps_representatives_and_replays_the_same_failure() {
         }
     }
 }
+
+#[path = "behavioral_reduction/ordered.rs"]
+mod ordered;

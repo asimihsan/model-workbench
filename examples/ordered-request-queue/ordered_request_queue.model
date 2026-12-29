@@ -1,0 +1,39 @@
+// A bounded FIFO keeps requests in admission order. Repeated submission
+// can put the same request in the queue twice unless admission deduplicates.
+model OrderedRequestQueue {
+  sig Request
+  const deduplicate: Bool
+  var pending: Seq<Request, 2>
+
+  init { pending == [] }
+
+  action submit(r: Request) when queueHasRoom(pending)
+    and (not deduplicate or not contains(pending, r)) {
+    pending := append(pending, r)
+  }
+
+  action deliver(r: Request) when queueCanTake(pending, r, true) {
+    pending := removeFirst(pending, r)
+  }
+
+  invariant WithinCapacity = length(pending) < 3
+  invariant NoDuplicates = all r in Request: pending != [r, r]
+
+  scenario Open {
+    scope Request = exactly 3
+    bind deduplicate = false
+  }
+  scenario Deduplicated {
+    scope Request = exactly 3
+    bind deduplicate = true
+  }
+  scenario Named {
+    scope Request = {First, Second, Third}
+    bind deduplicate = false
+  }
+
+  check WithinCapacity in Open expect holds
+  check NoDuplicates in Open expect violation
+  check NoDuplicates in Deduplicated expect holds
+  check WithinCapacity in Named expect holds
+}

@@ -27,4 +27,5 @@ CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
 cargo test --locked -p model-workbench --features behavioral-reduction-study,owned-structural-solver --test checked_induction
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   -p model-workbench-lab --features behavioral-reduction-study,phase-events --bin model-workbench-lab -- -D warnings
+cargo test --locked -p model-workbench-lab --features behavioral-reduction-study --bin model-workbench-lab projection::tests
 cargo check --locked --offline --target wasm32-unknown-unknown -p model-workbench --lib

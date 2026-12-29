@@ -1,10 +1,11 @@
-//! Matched ordinary, projected and binding-prefix checks with bounded witness replay.
+//! Matched ordinary and reduced checks with bounded witness replay.
 use std::{fs, time::Instant};
 
 use model_workbench::{
     DiagnosticKind, Document, Outcome, PrefixCutoff, ProjectionCutoff, ProjectionOutcome,
-    ProjectionVerdict, check, encode_trace, prepare, replay, study_fixed_safety_prefix,
-    study_fixed_safety_projected_prefix, study_fixed_safety_projection,
+    ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
+    study_fixed_ordered_safety, study_fixed_safety_prefix, study_fixed_safety_projected_prefix,
+    study_fixed_safety_projection,
 };
 use serde_json::{Value, json};
 
@@ -31,10 +32,12 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         .ok_or("missing work limit")?
         .parse::<u64>()
         .map_err(|_| "invalid work limit")?;
-    let representative = matches!(mode.as_str(), "projected" | "projected-prefix");
-    if args.next().is_some() || !(representative || matches!(mode.as_str(), "ordinary" | "prefix"))
+    let representative = matches!(mode.as_str(), "projected" | "projected-prefix" | "ordered");
+    let sorts: Vec<_> = args.collect();
+    if !(representative || matches!(mode.as_str(), "ordinary" | "prefix"))
+        || ((mode == "ordered") == sorts.is_empty())
     {
-        return Err("usage: model-workbench-lab projection ordinary|projected|prefix|projected-prefix MODEL SCENARIO PROPERTY LIMIT".into());
+        return Err("usage: model-workbench-lab projection ordinary|projected|prefix|projected-prefix MODEL SCENARIO PROPERTY LIMIT, or projection ordered MODEL SCENARIO PROPERTY LIMIT SORT [SORT ...]".into());
     }
     if crate::heap::allocator() != "system" {
         return Err("projection comparison requires an ordinary system-allocator build".into());
@@ -55,6 +58,12 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             limit,
             mode == "projected-prefix",
         ),
+        "ordered" => {
+            let sorts = sorts.iter().map(String::as_str).collect::<Vec<_>>();
+            let result = study_fixed_ordered_safety(&document, &scenario, &property, &sorts, limit)
+                .map_err(|error| error.to_string())?;
+            reduced_observation(result)
+        }
         _ => ordinary(&document, &scenario, &property, limit),
     });
     let check_ns = start.elapsed().as_nanos().to_string();
@@ -89,6 +98,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     if let Some((candidates, rejections)) = sample.binding_counts {
         report["binding_candidates"] = json!(candidates.to_string());
         report["prefix_rejections"] = json!(rejections.to_string());
+    }
+    if mode == "ordered" {
+        report["anonymous_sorts"] = json!(sorts);
     }
     Ok(report)
 }
@@ -161,6 +173,10 @@ fn projected(
         study_fixed_safety_projection(document, scenario, property, limit)
     }
     .map_err(|error| error.to_string())?;
+    reduced_observation(report)
+}
+
+fn reduced_observation(report: ProjectionReport) -> Result<Observation, String> {
     let (outcome, witness_depth) = match report.outcome {
         ProjectionOutcome::Checked(ProjectionVerdict::Holds) => ("holds", None),
         ProjectionOutcome::Checked(ProjectionVerdict::Cutoff) => ("cutoff", None),
@@ -169,7 +185,7 @@ fn projected(
         }
         other => {
             return Err(format!(
-                "projection did not yield a checked safety result: {other:?}"
+                "reduced search did not yield a checked safety result: {other:?}"
             ));
         }
     };
@@ -232,4 +248,47 @@ fn prefix(
         witness_depth,
         binding_counts: Some((report.candidates_visited, report.prefix_rejections)),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordered_command_reports_representatives_and_checked_failure() {
+        let model = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/ordered-request-queue/ordered_request_queue.model"
+        );
+        let request = |property| ["ordered", model, "Open", property, "1000000", "Request"];
+        let measured = run(request("WithinCapacity").into_iter().map(str::to_owned));
+        if crate::heap::allocator() != "system" {
+            assert!(measured.unwrap_err().contains("system-allocator"));
+            return;
+        }
+        let full = measured.unwrap();
+        assert_eq!(full["outcome"], "holds");
+        assert_eq!(full["count_basis"], "representative");
+        assert_eq!(full["states"], "4");
+        assert_eq!(full["generated_named_edges"], "9");
+        assert_eq!(full["anonymous_sorts"], json!(["Request"]));
+
+        let violation = run(request("NoDuplicates").into_iter().map(str::to_owned)).unwrap();
+        assert_eq!(violation["outcome"], "violation");
+        assert_eq!(violation["witness_depth"], 2);
+        assert!(
+            violation["replay_work"]
+                .as_str()
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+                > 0
+        );
+
+        let missing_sort = request("WithinCapacity")
+            .into_iter()
+            .take(5)
+            .map(str::to_owned);
+        assert!(run(missing_sort).is_err());
+    }
 }
