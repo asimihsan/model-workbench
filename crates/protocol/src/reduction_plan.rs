@@ -39,6 +39,8 @@ pub struct Request<'a> {
     pub scenario: Cow<'a, str>,
     pub property: Cow<'a, str>,
     pub work_limit: WorkUnits,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analysis_work_limit: Option<WorkUnits>,
     pub classes: Vec<AtomClass<'a>>,
 }
 
@@ -124,6 +126,19 @@ impl Report<'static> {
         {
             return Err(serde::de::Error::custom("inconsistent reduction plan"));
         }
+        if let Some(cap) = report.request.analysis_work_limit
+            && matches!(
+                report.decision,
+                Decision::Cutoff {
+                    phase: Phase::DependencyAnalysis
+                }
+            )
+            && (report.work.0 <= cap.0 || report.work.0 >= report.request.work_limit.0)
+        {
+            return Err(serde::de::Error::custom(
+                "inconsistent dependency analysis cutoff",
+            ));
+        }
         if let Decision::Error { diagnostic } = &report.decision {
             validate_diagnostic(diagnostic)?;
         }
@@ -145,7 +160,7 @@ impl Report<'static> {
             omitted_state,
         } = &report.decision
         {
-            if report.work.0 == 0 {
+            if report.work.0 == 0 || report.request.analysis_work_limit == Some(WorkUnits(0)) {
                 return Err(serde::de::Error::custom("invalid ready plan work"));
             }
             let mut names = BTreeSet::new();

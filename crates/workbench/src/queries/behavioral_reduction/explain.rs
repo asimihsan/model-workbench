@@ -39,6 +39,20 @@ pub fn inspect_reduced_safety(
     groups: &[(&str, &[&str])],
     work_limit: u64,
 ) -> Result<ReducedSearchPlan, Diagnostic> {
+    inspect_reduced_safety_with_analysis_limit(
+        document, scenario, property, groups, work_limit, None,
+    )
+}
+
+/// Inspect an explicit dependency cap without changing the total work allowance.
+pub fn inspect_reduced_safety_with_analysis_limit(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    work_limit: u64,
+    analysis_work_limit: Option<u64>,
+) -> Result<ReducedSearchPlan, Diagnostic> {
     let declarations = Elaboration::read(document.tree.root())?;
     let selected = declarations.select(scenario, property, StorageMode::Auto)?;
     let SelectedQuery::Behavior {
@@ -51,7 +65,11 @@ pub fn inspect_reduced_safety(
     if groups.is_empty() {
         return Ok(named(
             &selected,
-            model.inspect_fixed_safety_projection(query, work_limit),
+            match analysis_work_limit {
+                Some(cap) => model
+                    .inspect_fixed_safety_projection_with_analysis_limit(query, work_limit, cap),
+                None => model.inspect_fixed_safety_projection(query, work_limit),
+            },
         ));
     }
 
@@ -64,7 +82,13 @@ pub fn inspect_reduced_safety(
         with_class_partitions(&declarations, model, groups, &meter, |partitions, lifts| {
             named(
                 &selected,
-                model.inspect_fixed_projected_ordered_classes(query, partitions, lifts, &meter),
+                match analysis_work_limit {
+                    Some(cap) => model.inspect_fixed_projected_ordered_classes_with_analysis_limit(
+                        query, partitions, lifts, &meter, cap,
+                    ),
+                    None => model
+                        .inspect_fixed_projected_ordered_classes(query, partitions, lifts, &meter),
+                },
             )
         });
     let error = match planned {

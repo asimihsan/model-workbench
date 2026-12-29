@@ -75,6 +75,57 @@ fn inspection_keeps_admission_distinct_from_search_and_covers_exact_limits() {
         );
         assert!(report["decision"].get("verdict").is_none());
 
+        assert!(report["request"].get("analysis_work_limit").is_none());
+        let (status, mut explicit) = inspect(
+            &model,
+            "Fixed",
+            "Reflexive",
+            &[classes, &["--analysis-work-limit", "131072"]].concat(),
+        );
+        assert_eq!(status, 0);
+        assert_eq!(explicit["decision"], report["decision"]);
+        assert_eq!(explicit["work"], report["work"]);
+        assert_eq!(explicit["request"]["analysis_work_limit"], "131072");
+        explicit["request"]["analysis_work_limit"] = serde_json::json!("0");
+        assert!(Report::decode(&serde_json::to_vec(&explicit).unwrap()).is_err());
+
+        let (status, short) = inspect(
+            &model,
+            "Fixed",
+            "Reflexive",
+            &[classes, &["--analysis-work-limit", "0"]].concat(),
+        );
+        assert_eq!(status, 3);
+        assert_eq!(
+            short["decision"],
+            serde_json::json!({"status":"cutoff","phase":"dependency_analysis"})
+        );
+        let mut wrong_cap = short.clone();
+        wrong_cap["request"]["analysis_work_limit"] = serde_json::json!("65536");
+        assert!(Report::decode(&serde_json::to_vec(&wrong_cap).unwrap()).is_err());
+        wrong_cap["request"]["analysis_work_limit"] = short["work"].clone();
+        assert!(Report::decode(&serde_json::to_vec(&wrong_cap).unwrap()).is_err());
+        let (status, tie) = inspect(
+            &model,
+            "Fixed",
+            "Reflexive",
+            &[
+                classes,
+                &[
+                    "--analysis-work-limit",
+                    "0",
+                    "--work-limit",
+                    short["work"].as_str().unwrap(),
+                ],
+            ]
+            .concat(),
+        );
+        assert_eq!(status, 3);
+        assert_eq!(
+            tie["decision"],
+            serde_json::json!({"status":"cutoff","phase":"planning"})
+        );
+
         let work: u64 = report["work"].as_str().unwrap().parse().unwrap();
         let exact = work.to_string();
         let one_below = (work - 1).to_string();

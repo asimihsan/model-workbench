@@ -15,7 +15,10 @@ enum Mode {
     Reads,
     Influence,
     #[cfg(feature = "behavioral-reduction-study")]
-    Search(Vec<(String, Vec<String>)>),
+    Search {
+        classes: Vec<(String, Vec<String>)>,
+        analysis_work_limit: Option<u64>,
+    },
 }
 
 pub(crate) struct Request {
@@ -32,7 +35,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let (mut scenario, mut property, mut allowance, mut json) = (None, None, None, false);
     let mut influence = false;
     #[cfg(feature = "behavioral-reduction-study")]
-    let (mut explain, mut classes) = (false, Vec::new());
+    let (mut explain, mut classes, mut analysis_work_limit) = (false, Vec::new(), None);
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--scenario") if scenario.is_none() => {
@@ -52,8 +55,18 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                     "--symmetry-class",
                 )?)?);
             }
+            #[cfg(feature = "behavioral-reduction-study")]
+            Some("--analysis-work-limit") if analysis_work_limit.is_none() => {
+                analysis_work_limit = Some(
+                    args::text(&mut args, "--analysis-work-limit")?
+                        .parse()
+                        .map_err(|_| {
+                            args::input("--analysis-work-limit requires an unsigned integer")
+                        })?,
+                );
+            }
             #[cfg(not(feature = "behavioral-reduction-study"))]
-            Some("--explain-search" | "--symmetry-class") => {
+            Some("--explain-search" | "--symmetry-class" | "--analysis-work-limit") => {
                 return Err(args::input(
                     "this CLI was built without certified safety reduction support",
                 ));
@@ -79,6 +92,11 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                 "--explain-search cannot be combined with --influence",
             ));
         }
+        if analysis_work_limit.is_some() && !explain {
+            return Err(args::input(
+                "--analysis-work-limit requires --explain-search",
+            ));
+        }
         if !classes.is_empty() && !explain {
             return Err(args::input(
                 "--symmetry-class requires --explain-search with inspect-property",
@@ -92,7 +110,13 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     };
     #[cfg(feature = "behavioral-reduction-study")]
     let (mode, default_limit) = if explain {
-        (Mode::Search(classes), model_workbench::DEFAULT_WORK_LIMIT)
+        (
+            Mode::Search {
+                classes,
+                analysis_work_limit,
+            },
+            model_workbench::DEFAULT_WORK_LIMIT,
+        )
     } else {
         (mode, 100_000)
     };
@@ -110,8 +134,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
     #[cfg(feature = "behavioral-reduction-study")]
-    if let Mode::Search(classes) = &request.mode {
-        return search::run(out, &request, classes);
+    if let Mode::Search {
+        classes,
+        analysis_work_limit,
+    } = &request.mode
+    {
+        return search::run(out, &request, classes, *analysis_work_limit);
     }
     let document = files::source(&request.model)?;
     if matches!(request.mode, Mode::Influence) {

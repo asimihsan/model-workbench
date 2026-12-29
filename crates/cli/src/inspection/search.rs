@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 use model_workbench::{
     Diagnostic, DiagnosticKind, ProjectionCutoff, ReductionDecision, ReductionDecline, WorkUnits,
-    inspect_reduced_safety,
+    inspect_reduced_safety_with_analysis_limit,
 };
 use model_workbench_protocol::{reduced_safety::AtomClass, reduction_plan as wire};
 
@@ -17,16 +17,18 @@ pub(super) fn run(
     out: &mut impl Write,
     request: &Request,
     classes: &[(String, Vec<String>)],
+    analysis_work_limit: Option<u64>,
 ) -> Result<u8, Diagnostic> {
     let mut digest = None;
     let result = result_json::source(&request.model, Some(&mut digest)).and_then(|document| {
         with_class_refs(classes, |groups| {
-            inspect_reduced_safety(
+            inspect_reduced_safety_with_analysis_limit(
                 &document,
                 &request.scenario,
                 &request.property,
                 groups,
                 request.allowance,
+                analysis_work_limit,
             )
         })
     });
@@ -47,6 +49,7 @@ pub(super) fn run(
             scenario: request.scenario.as_str().into(),
             property: request.property.as_str().into(),
             work_limit: WorkUnits(request.allowance),
+            analysis_work_limit: analysis_work_limit.map(WorkUnits),
             classes: classes
                 .iter()
                 .map(|(sort, members)| AtomClass {
@@ -130,10 +133,14 @@ fn render(out: &mut impl Write, report: &wire::Report<'_>) -> io::Result<()> {
             required_state,
             omitted_state,
         } => {
-            writeln!(
-                out,
-                "Reduced search can start. Run check --reduce-safety to search."
-            )?;
+            if report.request.analysis_work_limit.is_some() {
+                writeln!(out, "Certified with this inspection's analysis limit.")?;
+            } else {
+                writeln!(
+                    out,
+                    "Reduced search can start. Run check --reduce-safety to search."
+                )?;
+            }
             writeln!(out, "Required state: {}", names(required_state))?;
             writeln!(out, "Omitted state: {}", names(omitted_state))?;
             for class in &report.request.classes {
@@ -162,6 +169,9 @@ fn render(out: &mut impl Write, report: &wire::Report<'_>) -> io::Result<()> {
             writeln!(out, "The fixed bindings fail a model fact.")?
         }
         wire::Decision::Error { diagnostic } => writeln!(out, "{}", diagnostic.message)?,
+    }
+    if let Some(cap) = report.request.analysis_work_limit {
+        writeln!(out, "Dependency analysis limit {}", cap.0)?;
     }
     writeln!(
         out,

@@ -49,7 +49,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             #[cfg(feature = "behavioral-reduction-study")]
             writeln!(out, "     model-workbench check MODEL --scenario S --property P --reduce-safety [--symmetry-class SORT=MEMBER,MEMBER ...] [--work-limit N] [--json] [--trace PATH [--replace-trace]]").map_err(output_error)?;
             #[cfg(feature = "behavioral-reduction-study")]
-            writeln!(out, "     model-workbench inspect-property MODEL --scenario S --property P --explain-search [--symmetry-class SORT=MEMBER,MEMBER ...] [--work-limit N] [--json]").map_err(output_error)?;
+            writeln!(out, "     model-workbench inspect-property MODEL --scenario S --property P --explain-search [--symmetry-class SORT=MEMBER,MEMBER ...] [--analysis-work-limit N] [--work-limit N] [--json]").map_err(output_error)?;
             #[cfg(feature = "behavioral-reduction-study")]
             writeln!(out, "     model-workbench check MODEL --all --reduce-safety [--scenario S ...] [--property P ...] [--work-limit N] [--trace-dir DIR] [--json]").map_err(output_error)?;
             Ok(0)
