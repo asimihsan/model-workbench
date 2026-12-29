@@ -283,3 +283,146 @@ fn audited_payload_representatives_keep_the_concrete_failure() {
     let (at_boundary, _) = study("NoReceipt", exact);
     assert_eq!(at_boundary.reduced.unwrap().outcome, reduced.outcome);
 }
+
+#[test]
+fn typed_payload_certificate_matches_the_full_graph_reference() {
+    use model_workbench::{study_fixed_certified_payload_safety, study_fixed_payload_safety};
+    use model_workbench_core::Verdict;
+
+    let document = prepare(include_str!(
+        "../../../../examples/approval-recording/approval_recording.model"
+    ))
+    .unwrap();
+    let pair = ["FirstReviewer", "SecondReviewer"];
+    for property in ["RecordedMatchesEndorsement", "NoReceipt"] {
+        let trial = study_fixed_certified_payload_safety(
+            &document, "Review", property, "Reviewer", pair, 1_000_000,
+        )
+        .unwrap();
+        let (reference, _) =
+            study_fixed_payload_safety(&document, "Review", property, "Reviewer", pair, 1_000_000)
+                .unwrap();
+        let reference = reference.reduced.unwrap();
+        assert_eq!(trial.outcome, reference.outcome);
+        assert_eq!(trial.stats.states, reference.stats.states);
+        assert_eq!(trial.stats.named_edges, reference.stats.named_edges);
+        assert_eq!(trial.replay_work, reference.replay_work);
+        assert!(trial.analysis_work > 0);
+    }
+
+    for (property, swap) in [
+        ("NeverFirst", pair),
+        ("RecordedMatchesEndorsement", ["Author", "FirstReviewer"]),
+    ] {
+        let refused = study_fixed_certified_payload_safety(
+            &document, "Review", property, "Reviewer", swap, 1_000_000,
+        )
+        .unwrap();
+        assert_eq!(refused.outcome, ProjectionOutcome::Unsupported);
+        assert_eq!(refused.stats.states, 0);
+    }
+    let proof = study_fixed_certified_payload_safety(
+        &document,
+        "Review",
+        "NoReceipt",
+        "Reviewer",
+        pair,
+        1_000_000,
+    )
+    .unwrap();
+    let stopped = study_fixed_certified_payload_safety(
+        &document,
+        "Review",
+        "NoReceipt",
+        "Reviewer",
+        pair,
+        proof.stats.work - 1,
+    )
+    .unwrap();
+    assert_eq!(stopped.outcome, ProjectionOutcome::Checked(Verdict::Cutoff));
+    assert_eq!(
+        stopped.cutoff,
+        Some(model_workbench::ProjectionCutoff::Replay)
+    );
+    let exact = study_fixed_certified_payload_safety(
+        &document,
+        "Review",
+        "NoReceipt",
+        "Reviewer",
+        pair,
+        proof.stats.work,
+    )
+    .unwrap();
+    assert_eq!(exact.outcome, proof.outcome);
+}
+
+#[test]
+fn typed_certificate_refuses_an_asymmetric_write_hidden_by_its_guard() {
+    use model_workbench::{
+        OrderedEquivariance, audit_fixed_payload_transposition,
+        study_fixed_certified_payload_safety,
+    };
+
+    let source = include_str!("../../../../examples/approval-recording/approval_recording.model");
+    let original = "receipt := Recorded(endorsement, true)";
+    let changed = "receipt := if endorsement == Pending then Recorded(Endorsed(FirstReviewer, Overview), true) else Recorded(endorsement, true)";
+    let mutant = source.replace(original, changed);
+    assert_ne!(mutant, source);
+    let document = prepare(&mutant).unwrap();
+    let pair = ["FirstReviewer", "SecondReviewer"];
+    let property = "RecordedMatchesEndorsement";
+    let (reference, _) = audit_fixed_payload_transposition(
+        &document, "Review", property, "Reviewer", pair, 1_000_000,
+    )
+    .unwrap();
+    assert_eq!(
+        reference,
+        OrderedEquivariance::Agrees {
+            states: 9,
+            generators: 1
+        }
+    );
+    let certificate = study_fixed_certified_payload_safety(
+        &document, "Review", property, "Reviewer", pair, 1_000_000,
+    )
+    .unwrap();
+    assert_eq!(certificate.outcome, ProjectionOutcome::Unsupported);
+    assert_eq!(certificate.stats.states, 0);
+}
+
+#[test]
+fn certified_symmetry_preserves_workspace_authorization_with_two_ordinary_roles() {
+    use model_workbench::study_fixed_certified_payload_safety;
+    use model_workbench_core::Verdict;
+
+    let source = super::authorization(false).replace(
+        "enum Role { Viewer, Administrator }",
+        "enum Role { Viewer, Administrator, Auditor }",
+    );
+    assert!(source.contains("Administrator, Auditor"));
+    let document = prepare(&source).unwrap();
+    let property = "AuthorizationSafe";
+    let ordinary = check(&document, "Repaired", property, Some(10_000_000)).unwrap();
+    assert_eq!(ordinary.outcome, Outcome::Holds);
+    assert_eq!(
+        (ordinary.stats.states, ordinary.stats.named_edges),
+        (309, 504)
+    );
+    let certificate = study_fixed_certified_payload_safety(
+        &document,
+        "Repaired",
+        property,
+        "Role",
+        ["Viewer", "Auditor"],
+        10_000_000,
+    )
+    .unwrap();
+    assert_eq!(
+        certificate.outcome,
+        ProjectionOutcome::Checked(Verdict::Holds)
+    );
+    assert_eq!(
+        (certificate.stats.states, certificate.stats.named_edges),
+        (165, 282)
+    );
+}

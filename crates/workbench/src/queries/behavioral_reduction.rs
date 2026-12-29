@@ -161,6 +161,30 @@ pub fn study_fixed_payload_safety(
     Ok((study, meter.work()))
 }
 
+/// Certify a coupled payload swap in the checked finite expression fragment and
+/// search its representatives without first visiting the full reachable graph.
+pub fn study_fixed_certified_payload_safety(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    sort: &str,
+    variants: [&str; 2],
+    work_limit: u64,
+) -> Result<ProjectionReport, Diagnostic> {
+    let meter = model_workbench_core::Meter::new(Some(work_limit));
+    crate::elaborate::with_payload_transposition(
+        document.tree.root(),
+        scenario,
+        property,
+        sort,
+        variants,
+        &meter,
+        |model, query, swaps, meter| {
+            Ok(model.study_fixed_certified_coupled_safety(query, swaps, meter))
+        },
+    )
+}
+
 /// Study ordered state symmetry over explicitly selected anonymous signature sorts.
 /// The Core certifier must accept the exact fixed scenario and state invariant.
 pub fn study_fixed_ordered_safety(

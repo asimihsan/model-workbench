@@ -36,3 +36,10 @@ To inspect the representative graph after the exact audit, add
 violation and strictly replays it. A failed audit leaves the reduction
 unstarted. The two traversals share one work limit, including the final
 witness replay.
+
+For the supported typed fragment, add `--certified` to check the
+swap directly on the model expressions before searching. This mode
+checks finite read domains when it cannot establish equivariance
+from the expression structure. It reports the certificate cost and
+returns a cutoff or an unsupported result when it cannot finish the
+proof. Concrete violations still require strict replay.
