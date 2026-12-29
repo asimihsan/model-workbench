@@ -242,6 +242,41 @@ pub fn study_fixed_projected_payload_classes(
     }
 }
 
+/// Compare ordered prefix pruning with optional membership indexing under the same certified classes.
+pub fn study_fixed_projected_payload_bindings(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    work_limit: u64,
+    index_membership: bool,
+) -> Result<ProjectionReport, Diagnostic> {
+    let meter = model_workbench_core::Meter::new(Some(work_limit));
+    match crate::elaborate::with_payload_classes(
+        document.tree.root(),
+        scenario,
+        property,
+        groups,
+        &meter,
+        |model, query, partitions, lifts, meter| {
+            model.study_fixed_projected_ordered_class_bindings(
+                query,
+                partitions,
+                lifts,
+                meter,
+                index_membership,
+            )
+        },
+    ) {
+        Err(error) if error.kind == DiagnosticKind::Cutoff => {
+            let mut report = payload_lifting_cutoff(&meter);
+            report.binding_counts = Some(Default::default());
+            Ok(report)
+        }
+        result => result,
+    }
+}
+
 /// Count repeated concrete action inputs on the certified projected traversal.
 /// Observation caps may leave counts incomplete or unavailable.
 pub fn study_fixed_projected_payload_reuse(

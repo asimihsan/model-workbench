@@ -165,3 +165,47 @@ fn delta_cache_reports_original_work_and_keeps_planning_cutoffs_explicit() {
     assert_eq!(cutoff["analysis_work"], cutoff["search_work"]);
     assert_eq!(cutoff["delta_cache"], Value::Null);
 }
+
+#[test]
+fn class_membership_preserves_fallback_counts_and_exposes_planning_cutoffs() {
+    let model = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/approval-recording/approval_recording.model"
+    );
+    let measure = |mode, budget| {
+        run([
+            mode,
+            model,
+            "Review",
+            "RecordedMatchesEndorsement",
+            budget,
+            "Reviewer:FirstReviewer,SecondReviewer",
+        ]
+        .into_iter()
+        .map(str::to_owned))
+    };
+    let indexed = measure("projected-classes-membership", "1000000");
+    if crate::heap::allocator() != "system" {
+        assert!(indexed.unwrap_err().contains("system-allocator"));
+        return;
+    }
+    let indexed = indexed.unwrap();
+    let prefix = measure("projected-classes-prefix", "1000000").unwrap();
+    assert_eq!(indexed["outcome"], "holds");
+    assert_eq!(indexed["states"], "5");
+    assert_eq!(indexed["generated_named_edges"], "6");
+    for key in [
+        "outcome",
+        "states",
+        "generated_named_edges",
+        "binding_candidates",
+        "prefix_rejections",
+    ] {
+        assert_eq!(indexed[key], prefix[key], "{key}");
+    }
+    assert!(indexed["binding_candidates"].is_string());
+    let cutoff = measure("projected-classes-membership", "1").unwrap();
+    assert_eq!(cutoff["cutoff"], "planning");
+    assert_eq!(cutoff["binding_candidates"], "0");
+    assert_eq!(cutoff["prefix_rejections"], "0");
+}

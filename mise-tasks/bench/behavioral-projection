@@ -77,6 +77,16 @@ elif [[ $# -eq 1 && $1 == --delta-cache ]]; then
     compare "$evidence/$control" --reference projected --candidate projected-delta-cache \
       --scope "$control" --repeat 6 --require-completion
   done
+elif [[ $# -eq 1 && $1 == --membership ]]; then
+  mkdir -p -- "$evidence"
+  for scope in small medium large stress; do
+    compare "$evidence/$scope" --reference projected-classes-prefix --candidate projected-classes-membership \
+      --scope "$scope" --repeat 3 --require-completion
+  done
+  compare "$evidence/joint" --reference projected-classes-prefix --candidate projected-classes-membership \
+    --scope small --joint --repeat 3 --require-completion
+  compare "$evidence/approval-recording" --reference projected-classes-prefix --candidate projected-classes-membership \
+    --scope approval-recording --repeat 6 --require-completion
 elif [[ $# -eq 1 && $1 == --ordered-classes ]]; then
   mkdir -p -- "$evidence"
   compare "$evidence/small" --reference projected --candidate projected-classes --scope small --repeat 2 --require-completion

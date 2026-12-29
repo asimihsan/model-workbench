@@ -28,7 +28,10 @@ CLASS_DELTA = "projected-classes-delta-cache"
 PLAIN_DELTA = "projected-delta-cache"
 CACHE_MODES = {EMPTY_CACHE, PLAIN_CACHE}
 DELTA_MODES = {CLASS_DELTA, PLAIN_DELTA}
-CLASS_MODES = {"projected-classes", EMPTY_CACHE, CLASS_DELTA}
+CLASS_PREFIX = "projected-classes-prefix"
+CLASS_MEMBERSHIP = "projected-classes-membership"
+CLASS_BINDING_MODES = {CLASS_PREFIX, CLASS_MEMBERSHIP}
+CLASS_MODES = {"projected-classes", EMPTY_CACHE, CLASS_DELTA, *CLASS_BINDING_MODES}
 CANDIDATES = (
     "projected",
     "prefix",
@@ -39,11 +42,14 @@ CANDIDATES = (
     PLAIN_CACHE,
     CLASS_DELTA,
     PLAIN_DELTA,
+    CLASS_MEMBERSHIP,
 )
-REPRESENTATIVE_MODES = set(CANDIDATES) - {"prefix"}
+REPRESENTATIVE_MODES = (set(CANDIDATES) | {CLASS_PREFIX}) - {"prefix"}
 SYMMETRY_SWAPS = {"small": ("Role", "Viewer", "Role2"), "medium": ("User", "U2", "U3")}
 SYMMETRIC_GRAPHS = {"small": (1_573, 6_862), "medium": (16_381, 69_215)}
+APPROVAL_SCOPE = "approval-recording"
 SYMMETRY_CLASSES = {
+    APPROVAL_SCOPE: (("Reviewer", ("FirstReviewer", "SecondReviewer")),),
     "small": (("Role", ("Viewer", "Role2")),),
     "medium": (("User", ("U2", "U3")), ("Role", ("Viewer", "Role2", "Role3"))),
     "large": (("User", ("U2", "U3", "U4", "U5")), ("Role", ("Viewer", "Role2", "Role3"))),
@@ -53,7 +59,7 @@ SYMMETRY_CLASSES = {
     ),
 }
 JOINT_WITNESS = ["issue", "accept", "delegate", "review", "promote"]
-PRUNED_MODES = {"prefix", "projected-prefix"}
+PRUNED_MODES = {"prefix", "projected-prefix", *CLASS_BINDING_MODES}
 REPRESENTATIVES = {
     "tiny": 13,
     "small": 2_937,
@@ -78,11 +84,15 @@ RESOURCE_TARGETS = {
 
 
 @dataclass(frozen=True)
-class CacheControl:
+class SourceControl:
     model: str
     scenario: str
     property: str
     graph: tuple[int, int]
+
+
+@dataclass(frozen=True)
+class CacheControl(SourceControl):
     actions: int
     slots: int
     minimum_group_work: int
@@ -90,7 +100,7 @@ class CacheControl:
     expect_hits: bool
 
 
-CACHE_CONTROLS = {
+CACHE_CONTROLS: dict[str, CacheControl] = {
     "inbox-safe": CacheControl(
         "examples/durable-inbox/durable_inbox.model",
         "Safe",
@@ -112,6 +122,17 @@ CACHE_CONTROLS = {
         12,
         12,
         False,
+    ),
+}
+
+
+SOURCE_CONTROLS: dict[str, SourceControl] = {
+    **CACHE_CONTROLS,
+    APPROVAL_SCOPE: SourceControl(
+        "examples/approval-recording/approval_recording.model",
+        "Review",
+        "RecordedMatchesEndorsement",
+        (5, 6),
     ),
 }
 
@@ -397,6 +418,8 @@ def validate(
             PLAIN_CACHE: {"planning", "traversal", "retention", "replay"},
             CLASS_DELTA: {"planning", "traversal", "retention", "replay"},
             PLAIN_DELTA: {"planning", "traversal", "retention", "replay"},
+            CLASS_PREFIX: {"planning", "traversal", "retention", "replay"},
+            CLASS_MEMBERSHIP: {"planning", "traversal", "retention", "replay"},
         }[mode]
         if not isinstance(cutoff, str) or cutoff not in reasons or depth is not None:
             raise ValueError("cutoff must identify its phase and withhold any unchecked witness")
@@ -451,7 +474,12 @@ def validate(
         if (states, edges) != SYMMETRIC_GRAPHS[request.scope]:
             raise ValueError("symmetric representative graph differs from independent counts")
     elif mode in CLASS_MODES:
-        if (states, edges) != repaired_class_counts(LEVELS[request.scope]):
+        expected_graph = (
+            SOURCE_CONTROLS[request.scope].graph
+            if request.scope in SOURCE_CONTROLS
+            else repaired_class_counts(LEVELS[request.scope])
+        )
+        if (states, edges) != expected_graph:
             raise ValueError("class representative graph differs from independent counts")
     elif request.scope in CACHE_CONTROLS:
         if (states, edges) != CACHE_CONTROLS[request.scope].graph:
@@ -463,6 +491,26 @@ def validate(
     return Result(
         outcome, None, work, search, replay, analysis, states, edges, None, candidates, rejections
     )
+
+
+def validate_membership_pair(reference: Result, candidate: Result, scope: str) -> None:
+    before, after = reference.binding_candidates, candidate.binding_candidates
+    if before is None or after is None:
+        raise ValueError("class membership comparison lacks candidate counts")
+    if (
+        reference.replay_work != candidate.replay_work
+        or reference.prefix_rejections != candidate.prefix_rejections
+    ):
+        raise ValueError("class membership changed prefix rejections or replay work")
+    if scope == APPROVAL_SCOPE:
+        if (before, after, reference.prefix_rejections) != (14, 14, 5):
+            raise ValueError("membership indexing changed the fallback path")
+        return
+    level = LEVELS[scope]
+    per_state = 3 * level.users * level.workspaces
+    minimum = (per_state - 4) * candidate.states if candidate.outcome == "holds" else 1
+    if not minimum <= before - after <= per_state * candidate.states:
+        raise ValueError("class membership reduction is outside the invitation binding bounds")
 
 
 def validate_delta_cache(
@@ -571,10 +619,12 @@ def main() -> None:
     parser.add_argument("--lab", type=Path, required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--scope", choices=(*LEVELS, *CACHE_CONTROLS), default="medium")
+    parser.add_argument("--scope", choices=(*LEVELS, *SOURCE_CONTROLS), default="medium")
     parser.add_argument("--candidate", choices=CANDIDATES, default="projected")
     parser.add_argument(
-        "--reference", choices=("ordinary", "projected", "projected-classes"), default="ordinary"
+        "--reference",
+        choices=("ordinary", "projected", "projected-classes", CLASS_PREFIX),
+        default="ordinary",
     )
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--seconds", type=int)
@@ -593,15 +643,19 @@ def main() -> None:
         PLAIN_DELTA,
     }:
         parser.error("a projected reference requires a composed candidate")
-    control = CACHE_CONTROLS.get(args.scope)
-    if (control is not None) != (args.candidate in {PLAIN_CACHE, PLAIN_DELTA}) or (
-        control is not None and (args.reference != "projected" or args.joint)
+    control = SOURCE_CONTROLS.get(args.scope)
+    if (args.scope in CACHE_CONTROLS) != (args.candidate in {PLAIN_CACHE, PLAIN_DELTA}) or (
+        args.scope in CACHE_CONTROLS and (args.reference != "projected" or args.joint)
     ):
         parser.error("projection-only caching requires a fixed control and its projected reference")
     if args.candidate == "projected-symmetry" and args.scope not in SYMMETRY_SWAPS:
         parser.error("symmetry is qualified at Small and Medium")
     if (args.reference == "projected-classes") != (args.candidate in {EMPTY_CACHE, CLASS_DELTA}):
         parser.error("class caching requires the same projected-classes reference")
+    if (args.reference == CLASS_PREFIX) != (args.candidate == CLASS_MEMBERSHIP):
+        parser.error("class membership indexing requires the class prefix reference")
+    if args.scope == APPROVAL_SCOPE and (args.candidate != CLASS_MEMBERSHIP or args.joint):
+        parser.error("Approval Recording is the no-index control for class membership")
     if args.candidate in CLASS_MODES and args.scope not in SYMMETRY_CLASSES:
         parser.error("symmetry classes have no oracle for this scope")
     if args.observe_reuse and (args.joint or args.candidate != "projected-classes"):
@@ -665,8 +719,8 @@ def main() -> None:
             f"{sort}:{','.join(members)}" for sort, members in SYMMETRY_CLASSES.get(args.scope, ())
         ),
     }
-    symmetry_args[EMPTY_CACHE] = symmetry_args["projected-classes"]
-    symmetry_args[CLASS_DELTA] = symmetry_args["projected-classes"]
+    for mode in CLASS_MODES:
+        symmetry_args[mode] = symmetry_args["projected-classes"]
     observed: dict[str, Result] = {}
     cache_observed: object = None
     completed: dict[str, list[Measurement]] = {mode: [] for mode in modes}
@@ -730,7 +784,7 @@ def main() -> None:
                     cutoffs[mode][f"native:{report.cutoff}"] += 1
                 else:
                     completed[mode].append(trial_metrics)
-    same_count_basis = args.candidate == "prefix" or (
+    same_count_basis = args.candidate in {"prefix", CLASS_MEMBERSHIP} or (
         args.candidate == "projected-prefix" and args.reference == "projected"
     )
     if same_count_basis and all(
@@ -744,6 +798,8 @@ def main() -> None:
             candidate.depth,
         ):
             raise ValueError("ordered binding pruning changed the traversal")
+        if args.candidate == CLASS_MEMBERSHIP:
+            validate_membership_pair(reference, candidate, args.scope)
     if (
         args.candidate in CACHE_MODES | DELTA_MODES
         and all(mode in observed for mode in modes)

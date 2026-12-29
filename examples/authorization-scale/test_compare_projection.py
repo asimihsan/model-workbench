@@ -4,11 +4,14 @@
 import hashlib
 import subprocess
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from compare_projection import (
     CLASS_DELTA,
+    CLASS_MEMBERSHIP,
+    CLASS_PREFIX,
     EMPTY_CACHE,
     PLAIN_CACHE,
     PLAIN_DELTA,
@@ -16,6 +19,7 @@ from compare_projection import (
     Request,
     frozen_product_source,
     validate,
+    validate_membership_pair,
 )
 
 REQUEST = Request("f" * 40, "d" * 64, "tiny", "Repaired", "AuthorizationSafe", 1000)
@@ -102,6 +106,57 @@ class ProjectionReceipt(unittest.TestCase):
             validate("projected-classes", request, baseline | {"empty_cache": cache})
         with self.assertRaisesRegex(ValueError, "empty-cache accounting"):
             validate(EMPTY_CACHE, request, receipt | {"search_work": "400000", "work": "400000"})
+
+    def test_membership_campaign_requires_reduction_and_qualifies_fallback(self) -> None:
+        request = Request(
+            "f" * 40, "d" * 64, "medium", "Repaired", "AuthorizationSafe", 500_000_000
+        )
+        baseline = row(CLASS_PREFIX, request) | {
+            "states": "4145",
+            "generated_named_edges": "18695",
+            "work": "71926318",
+            "search_work": "71926318",
+            "analysis_work": "62725",
+            "atom_classes": [["User", ["U2", "U3"]], ["Role", ["Viewer", "Role2", "Role3"]]],
+            "binding_candidates": "680000",
+            "prefix_rejections": "25000",
+        }
+        original = validate(CLASS_PREFIX, request, baseline)
+        indexed = baseline | {"mode": CLASS_MEMBERSHIP, "binding_candidates": "535830"}
+        result = validate(CLASS_MEMBERSHIP, request, indexed)
+        validate_membership_pair(original, result, request.scope)
+        with self.assertRaisesRegex(ValueError, "invitation binding bounds"):
+            validate_membership_pair(original, original, request.scope)
+        for count in ("679999", "520000"):
+            wrong = validate(CLASS_MEMBERSHIP, request, indexed | {"binding_candidates": count})
+            with (
+                self.subTest(count=count),
+                self.assertRaisesRegex(ValueError, "invitation binding bounds"),
+            ):
+                validate_membership_pair(original, wrong, request.scope)
+
+        approval = Request(
+            "f" * 40,
+            "d" * 64,
+            "approval-recording",
+            "Review",
+            "RecordedMatchesEndorsement",
+            500_000_000,
+        )
+        fallback = row(CLASS_PREFIX, approval) | {
+            "states": "5",
+            "generated_named_edges": "6",
+            "binding_candidates": "14",
+            "prefix_rejections": "5",
+            "atom_classes": [["Reviewer", ["FirstReviewer", "SecondReviewer"]]],
+        }
+        reference = validate(CLASS_PREFIX, approval, fallback)
+        candidate = validate(CLASS_MEMBERSHIP, approval, fallback | {"mode": CLASS_MEMBERSHIP})
+        validate_membership_pair(reference, candidate, approval.scope)
+        with self.assertRaisesRegex(ValueError, "fallback"):
+            validate_membership_pair(
+                reference, replace(candidate, binding_candidates=15), approval.scope
+            )
 
     def test_delta_cache_accounts_for_replayed_edges_and_trailing_cutoffs(self) -> None:
         request = Request(

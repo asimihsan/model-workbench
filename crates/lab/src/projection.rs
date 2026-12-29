@@ -5,10 +5,10 @@ use model_workbench::{
     DeltaGroupCacheStats, DiagnosticKind, Document, EmptyGroupCacheStats, Outcome, PrefixCutoff,
     ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectionCutoff, ProjectionOutcome,
     ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
-    study_fixed_ordered_safety, study_fixed_projected_payload_classes,
-    study_fixed_projected_payload_delta_cache, study_fixed_projected_payload_empty_cache,
-    study_fixed_projected_payload_safety, study_fixed_safety_prefix,
-    study_fixed_safety_projected_prefix, study_fixed_safety_projection,
+    study_fixed_ordered_safety, study_fixed_projected_payload_bindings,
+    study_fixed_projected_payload_classes, study_fixed_projected_payload_delta_cache,
+    study_fixed_projected_payload_empty_cache, study_fixed_projected_payload_safety,
+    study_fixed_safety_prefix, study_fixed_safety_projected_prefix, study_fixed_safety_projection,
     study_fixed_safety_projection_delta_cache, study_fixed_safety_projection_empty_cache,
 };
 use serde_json::{Value, json};
@@ -43,13 +43,15 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     const PROJECTED_CACHE: &str = "projected-empty-cache";
     const CLASS_DELTA: &str = "projected-classes-delta-cache";
     const PROJECTED_DELTA: &str = "projected-delta-cache";
+    const CLASS_PREFIX: &str = "projected-classes-prefix";
+    const CLASS_MEMBERSHIP: &str = "projected-classes-membership";
     let class_mode = matches!(
         mode.as_str(),
-        "projected-classes" | CLASS_CACHE | CLASS_DELTA
+        "projected-classes" | CLASS_CACHE | CLASS_DELTA | CLASS_PREFIX | CLASS_MEMBERSHIP
     );
     let swap = match (mode.as_str(), args.as_slice()) {
         ("projected-symmetry", [sort, first, second]) => Some((sort.as_str(), [first.as_str(), second.as_str()])),
-        ("ordered" | "projected-classes" | CLASS_CACHE | CLASS_DELTA, [_, ..]) | ("ordinary" | "prefix" | "projected" | "projected-prefix" | PROJECTED_CACHE | PROJECTED_DELTA, []) => None,
+        ("ordered" | "projected-classes" | CLASS_CACHE | CLASS_DELTA | CLASS_PREFIX | CLASS_MEMBERSHIP, [_, ..]) | ("ordinary" | "prefix" | "projected" | "projected-prefix" | PROJECTED_CACHE | PROJECTED_DELTA, []) => None,
         _ => return Err("usage: model-workbench-lab projection MODE MODEL SCENARIO PROPERTY LIMIT [SORT [FIRST SECOND] | SORT:MEMBER,MEMBER ...]".into()),
     };
     let classes = if class_mode {
@@ -68,6 +70,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             | PROJECTED_CACHE
             | CLASS_DELTA
             | PROJECTED_DELTA
+            | CLASS_PREFIX
+            | CLASS_MEMBERSHIP
     );
     if crate::heap::allocator() != "system" {
         return Err("projection comparison requires an ordinary system-allocator build".into());
@@ -108,7 +112,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             .map_err(|error| error.to_string())?;
             reduced_observation(result)
         }
-        "projected-classes" | CLASS_CACHE | CLASS_DELTA => {
+        "projected-classes" | CLASS_CACHE | CLASS_DELTA | CLASS_PREFIX | CLASS_MEMBERSHIP => {
             let groups = classes
                 .iter()
                 .map(|(sort, members)| (*sort, members.as_slice()))
@@ -126,6 +130,18 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
                 )
                 .map_err(|error| error.to_string())?;
                 return delta_cache_observation(result);
+            }
+            if matches!(mode.as_str(), CLASS_PREFIX | CLASS_MEMBERSHIP) {
+                let result = study_fixed_projected_payload_bindings(
+                    &document,
+                    &scenario,
+                    &property,
+                    &groups,
+                    limit,
+                    mode == CLASS_MEMBERSHIP,
+                )
+                .map_err(|error| error.to_string())?;
+                return reduced_observation(result);
             }
             let result = study_fixed_projected_payload_classes(
                 &document, &scenario, &property, &groups, limit,
