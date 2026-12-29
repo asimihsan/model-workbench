@@ -95,8 +95,9 @@ pub use quality::{
 };
 #[cfg(feature = "behavioral-reduction-study")]
 pub use queries::behavioral_reduction::{
-    ReducedSafetyCheck, SafetyDependencyAudit, audit_fixed_payload_transposition,
-    audit_fixed_safety_dependencies, check_reduced_safety, study_fixed_certified_payload_safety,
+    ReducedSafetyCheck, ReducedSearchPlan, ReductionDecision, ReductionDecline,
+    SafetyDependencyAudit, audit_fixed_payload_transposition, audit_fixed_safety_dependencies,
+    check_reduced_safety, inspect_reduced_safety, study_fixed_certified_payload_safety,
     study_fixed_ordered_safety, study_fixed_payload_safety, study_fixed_projected_counterexample,
     study_fixed_projected_payload_bindings, study_fixed_projected_payload_classes,
     study_fixed_projected_payload_delta_cache, study_fixed_projected_payload_empty_cache,

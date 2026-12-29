@@ -13,6 +13,7 @@ pub mod property_observations;
 pub mod quality;
 pub mod recording;
 pub mod reduced_safety;
+pub mod reduction_plan;
 pub mod refinement;
 #[doc(hidden)]
 pub mod strict_json;

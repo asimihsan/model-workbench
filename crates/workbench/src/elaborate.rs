@@ -16,7 +16,7 @@ mod enums;
 mod ordered_payload;
 #[cfg(feature = "behavioral-reduction-study")]
 pub(crate) use ordered_payload::{
-    with_payload_classes, with_payload_transposition, with_trace_classes,
+    with_class_partitions, with_payload_classes, with_payload_transposition, with_trace_classes,
 };
 mod expressions;
 #[cfg(feature = "model-session-study")]

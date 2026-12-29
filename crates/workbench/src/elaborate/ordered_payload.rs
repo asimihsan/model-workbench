@@ -81,7 +81,7 @@ pub(crate) fn with_trace_classes<R>(
     Ok((selected.expectation, planned))
 }
 
-fn with_class_partitions<R>(
+pub(crate) fn with_class_partitions<R>(
     declarations: &Elaboration<'_>,
     model: &CheckedTemplate,
     groups: &[(&str, &[&str])],
