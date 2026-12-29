@@ -10,8 +10,6 @@ mod value;
 pub use budget::Meter;
 pub use domain::{DomainError, MAX_VALUE_NODES, Sort, Value};
 pub use expression::{Diagnostic, Expr, Read};
-#[cfg(feature = "behavioral-reduction-study")]
-pub use search::SafetyReadAudit;
 pub use search::{
     Action, ActionActivity, AssessedFairnessRule, CheckedModel, CheckedStaticTemplate,
     CheckedTemplate, Edge, ExecutionInfo, ExecutionMode, Fairness, FairnessKind, GenerationMode,
@@ -25,6 +23,8 @@ pub use search::{
 };
 pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
+#[cfg(feature = "behavioral-reduction-study")]
+pub use search::{FixedSafetyAudit, SafetyReadAudit};
 pub use search::{
     GroundedStepError, ObservationScanError, PinnedExecution, PinnedInvariant, PinnedResponse,
     ScheduleFailure, ScheduleOutcome, ScheduleReport, StateChoice,

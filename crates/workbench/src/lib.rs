@@ -81,6 +81,8 @@ pub use quality::{
     ActionActivityFinding, ActionActivityReport, ActionActivityRow, QUALITY_EVENT_LIMIT,
     QualityEvent, QualityFinding, QualityProbe, QualityReport, QualityWitness, inspect_quality,
 };
+#[cfg(feature = "behavioral-reduction-study")]
+pub use queries::behavioral_reduction::{SafetyDependencyAudit, audit_fixed_safety_dependencies};
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;
 #[cfg(feature = "shared-safety-study")]

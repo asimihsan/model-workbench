@@ -1,12 +1,13 @@
 //! Audit the syntactic enabling and write dependencies of a safety query.
 use std::collections::{BTreeSet, VecDeque};
+use std::ops::ControlFlow;
 
 mod fixed_guard;
 
 use super::execution::total::Analysis;
-use super::{CheckedModel, Query, Step};
-use crate::expression::{Context, Current, dependencies::current_slots};
-use crate::{Diagnostic, Meter};
+use super::{CheckedModel, CheckedTemplate, InstanceStats, Query, Step};
+use crate::expression::{Context, Current, StorageContext, dependencies::current_slots};
+use crate::{Diagnostic, Expr, Meter, Value};
 use fixed_guard::Truth;
 
 const ANALYSIS_WORK_LIMIT: u64 = 65_536;
@@ -24,6 +25,53 @@ pub struct SafetyReadAudit {
     /// Actions whose guards always evaluate to false under these bindings,
     /// without a non-resource evaluation error.
     pub fixed_disabled_actions: Vec<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FixedSafetyAudit {
+    Analyzed(SafetyReadAudit),
+    NoAdmissibleInstance,
+    Unsupported,
+}
+
+impl CheckedTemplate {
+    /// Audit a declared safety invariant after admitting the exact fixed
+    /// configuration. Free constants are outside the study.
+    pub fn audit_fixed_safety_reads(
+        &self,
+        query: &Query,
+        work_limit: u64,
+    ) -> Result<(FixedSafetyAudit, u64), Diagnostic> {
+        if cfg!(feature = "branch-observation-study") {
+            return Ok((FixedSafetyAudit::Unsupported, 0));
+        }
+        let Query::Invariant(predicate) = query else {
+            return Ok((FixedSafetyAudit::Unsupported, 0));
+        };
+        let limit = work_limit.min(ANALYSIS_WORK_LIMIT);
+        let meter = Meter::new(Some(limit));
+        for value in &self.static_part.fixed {
+            meter.charge()?;
+            if value.is_none() {
+                return Ok((FixedSafetyAudit::Unsupported, meter.work()));
+            }
+        }
+        self.check_query_metered(query, Some(&meter))?;
+        let storage = StorageContext::new(self.storage_mode());
+        let mut stats = InstanceStats::default();
+        let admitted =
+            self.static_part
+                .visit(None, &meter, &mut stats, &storage, |constants, _| {
+                    let audited = audit(self, predicate, constants, &meter, limit)?;
+                    Ok(ControlFlow::Break(audited))
+                })?;
+        let result = match admitted {
+            ControlFlow::Break(Some(value)) => FixedSafetyAudit::Analyzed(value),
+            ControlFlow::Break(None) => FixedSafetyAudit::Unsupported,
+            ControlFlow::Continue(()) => FixedSafetyAudit::NoAdmissibleInstance,
+        };
+        Ok((result, meter.work()))
+    }
 }
 
 impl CheckedModel {
@@ -45,94 +93,101 @@ impl CheckedModel {
         let limit = work_limit.min(ANALYSIS_WORK_LIMIT);
         let meter = Meter::new(Some(limit));
         template.check_query_metered(query, Some(&meter))?;
-        let read = |expression| {
-            let available = usize::try_from(limit - meter.work()).expect("bounded audit work");
-            let mut remaining = available;
-            let found = current_slots(expression, &mut remaining);
-            if !meter.try_charge((available - remaining) as u64) {
-                return Err(Diagnostic::WorkLimit);
-            }
-            found
-        };
-        let property_slots = read(predicate)?;
-        let mut dependencies = Vec::new();
-        let mut possible_diagnostic_slots = BTreeSet::new();
-        let mut fixed_disabled_actions = Vec::new();
-        let mut total = Analysis::new_for_audit(&meter);
-        total.begin_action_analysis();
-        let mut types = Context {
-            constants: &template.static_part.sorts,
-            current: Current::Slice(&template.variables),
-            next: &[],
-            bindings: Vec::new(),
-            scope: Default::default(),
-            meter: None,
-            typing: None,
-            runtime: Default::default(),
-            storage: None,
-        };
-        for (id, action) in template.actions.iter().enumerate() {
-            meter.charge()?;
-            let Step::Update { guard, writes } = &action.step else {
-                return Ok((None, meter.work()));
-            };
-            for _ in &action.parameters {
-                meter.charge()?;
-            }
-            types.bindings.clone_from(&action.parameters);
-            let guard_truth =
-                fixed_guard::truth(guard, &self.constants, &mut types, &mut total, &meter);
-            if guard_truth == Some(Truth::Constant(false)) {
-                fixed_disabled_actions.push(id);
-                continue;
-            }
-            let guard = read(guard)?;
-            let mut observe_guard = guard_truth.is_none();
-            let mut assignments = Vec::new();
-            for (slot, rhs) in writes {
-                meter.charge()?;
-                let rhs_reads = read(rhs)?;
-                if total.prove(rhs, &mut types).is_none() {
-                    observe_guard = true;
-                    extend_slots(&mut possible_diagnostic_slots, &rhs_reads, &meter)?;
-                }
-                assignments.push((*slot, rhs_reads));
-            }
-            if observe_guard {
-                extend_slots(&mut possible_diagnostic_slots, &guard, &meter)?;
-            }
-            dependencies.push((guard, assignments));
-        }
-        let mut transition_closure = property_slots.clone();
-        extend_slots(&mut transition_closure, &possible_diagnostic_slots, &meter)?;
-        let mut pending = VecDeque::from_iter(transition_closure.iter().copied());
-        while let Some(retained) = pending.pop_front() {
-            for (guard, assignments) in &dependencies {
-                meter.charge()?;
-                for (slot, rhs) in assignments {
-                    meter.charge()?;
-                    if *slot != retained {
-                        continue;
-                    }
-                    for input in guard.iter().chain(rhs) {
-                        meter.charge()?;
-                        if transition_closure.insert(*input) {
-                            pending.push_back(*input);
-                        }
-                    }
-                }
-            }
-        }
-        Ok((
-            Some(SafetyReadAudit {
-                property_slots,
-                possible_diagnostic_slots,
-                transition_closure,
-                fixed_disabled_actions,
-            }),
-            meter.work(),
-        ))
+        let result = audit(template, predicate, &self.constants, &meter, limit)?;
+        Ok((result, meter.work()))
     }
+}
+
+fn audit(
+    template: &CheckedTemplate,
+    predicate: &Expr,
+    constants: &[Value],
+    meter: &Meter,
+    limit: u64,
+) -> Result<Option<SafetyReadAudit>, Diagnostic> {
+    let read = |expression| {
+        let available = usize::try_from(limit - meter.work()).expect("bounded audit work");
+        let mut remaining = available;
+        let found = current_slots(expression, &mut remaining);
+        if !meter.try_charge((available - remaining) as u64) {
+            return Err(Diagnostic::WorkLimit);
+        }
+        found
+    };
+    let property_slots = read(predicate)?;
+    let mut dependencies = Vec::new();
+    let mut possible_diagnostic_slots = BTreeSet::new();
+    let mut fixed_disabled_actions = Vec::new();
+    let mut total = Analysis::new_for_audit(meter);
+    total.begin_action_analysis();
+    let mut types = Context {
+        constants: &template.static_part.sorts,
+        current: Current::Slice(&template.variables),
+        next: &[],
+        bindings: Vec::new(),
+        scope: Default::default(),
+        meter: None,
+        typing: None,
+        runtime: Default::default(),
+        storage: None,
+    };
+    for (id, action) in template.actions.iter().enumerate() {
+        meter.charge()?;
+        let Step::Update { guard, writes } = &action.step else {
+            return Ok(None);
+        };
+        for _ in &action.parameters {
+            meter.charge()?;
+        }
+        types.bindings.clone_from(&action.parameters);
+        let guard_truth = fixed_guard::truth(guard, constants, &mut types, &mut total, meter);
+        if guard_truth == Some(Truth::Constant(false)) {
+            fixed_disabled_actions.push(id);
+            continue;
+        }
+        let guard = read(guard)?;
+        let mut observe_guard = guard_truth.is_none();
+        let mut assignments = Vec::new();
+        for (slot, rhs) in writes {
+            meter.charge()?;
+            let rhs_reads = read(rhs)?;
+            if total.prove(rhs, &mut types).is_none() {
+                observe_guard = true;
+                extend_slots(&mut possible_diagnostic_slots, &rhs_reads, meter)?;
+            }
+            assignments.push((*slot, rhs_reads));
+        }
+        if observe_guard {
+            extend_slots(&mut possible_diagnostic_slots, &guard, meter)?;
+        }
+        dependencies.push((guard, assignments));
+    }
+    let mut transition_closure = property_slots.clone();
+    extend_slots(&mut transition_closure, &possible_diagnostic_slots, meter)?;
+    let mut pending = VecDeque::from_iter(transition_closure.iter().copied());
+    while let Some(retained) = pending.pop_front() {
+        for (guard, assignments) in &dependencies {
+            meter.charge()?;
+            for (slot, rhs) in assignments {
+                meter.charge()?;
+                if *slot != retained {
+                    continue;
+                }
+                for input in guard.iter().chain(rhs) {
+                    meter.charge()?;
+                    if transition_closure.insert(*input) {
+                        pending.push_back(*input);
+                    }
+                }
+            }
+        }
+    }
+    Ok(Some(SafetyReadAudit {
+        property_slots,
+        possible_diagnostic_slots,
+        transition_closure,
+        fixed_disabled_actions,
+    }))
 }
 
 fn extend_slots(

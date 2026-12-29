@@ -1,4 +1,6 @@
 use model_workbench_core as core;
+#[cfg(feature = "behavioral-reduction-study")]
+pub(crate) mod behavioral_reduction;
 #[cfg(feature = "branch-observation-study")]
 mod branch_observation;
 mod policy;

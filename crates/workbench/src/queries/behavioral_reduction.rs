@@ -1,0 +1,74 @@
+//! Source names for the experimental fixed-scenario dependency audit.
+use model_workbench_core::{FixedSafetyAudit, Query, StorageMode};
+
+use crate::elaborate::{SelectedQuery, elaborate_with_storage};
+use crate::{Diagnostic, DiagnosticKind, Document};
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct SafetyDependencyAudit {
+    pub property_reads: Vec<String>,
+    pub possible_error_reads: Vec<String>,
+    pub required_state: Vec<String>,
+    pub fixed_disabled_actions: Vec<String>,
+}
+
+/// Inspect the admitted fixed configuration of one declared state invariant.
+/// None means the fixed bindings violate a model fact. The audit never
+/// searches states or establishes a safety verdict.
+pub fn audit_fixed_safety_dependencies(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work_limit: u64,
+) -> Result<(Option<SafetyDependencyAudit>, u64), Diagnostic> {
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, StorageMode::Auto)?;
+    let SelectedQuery::Behavior {
+        model,
+        query: query @ Query::Invariant(_),
+    } = &selected.plan
+    else {
+        return Err(unsupported());
+    };
+    let (report, work) = model
+        .audit_fixed_safety_reads(query, work_limit)
+        .map_err(|error| {
+            let kind = if error == model_workbench_core::Diagnostic::WorkLimit {
+                DiagnosticKind::Cutoff
+            } else {
+                crate::evaluation_kind(error)
+            };
+            Diagnostic::new(kind, format!("dependency audit: {error:?}"))
+        })?;
+    let audited = match report {
+        FixedSafetyAudit::Analyzed(audit) => audit,
+        FixedSafetyAudit::NoAdmissibleInstance => return Ok((None, work)),
+        FixedSafetyAudit::Unsupported => return Err(unsupported()),
+    };
+    let state_names = |slots: std::collections::BTreeSet<usize>| {
+        slots
+            .into_iter()
+            .map(|slot| selected.variables[slot].clone())
+            .collect()
+    };
+    Ok((
+        Some(SafetyDependencyAudit {
+            property_reads: state_names(audited.property_slots),
+            possible_error_reads: state_names(audited.possible_diagnostic_slots),
+            required_state: state_names(audited.transition_closure),
+            fixed_disabled_actions: audited
+                .fixed_disabled_actions
+                .into_iter()
+                .map(|id| selected.actions[id].name.clone())
+                .collect(),
+        }),
+        work,
+    ))
+}
+
+fn unsupported() -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticKind::Unsupported,
+        "the dependency study requires a fixed state invariant with guarded updates and no branch observation",
+    )
+}
