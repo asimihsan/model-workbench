@@ -167,9 +167,9 @@ pub use report::{
 pub use rule_sensitivity::{
     DerivedRuleSetting, FaultActivation, RuleInteraction, RuleSensitivityCell,
     RuleSensitivityEvidence, RuleSensitivityOptions, RuleSensitivityReport, RuleSensitivityRow,
-    RuleSettingIdentity, check_rule_sensitivity, compare_rule_sensitivity,
-    compare_rule_sensitivity_with_activations, derive_rule_setting, recreate_rule_setting,
-    replay_rule_setting, sweep_rule_parameter,
+    RuleSettingIdentity, RuleSubsetReport, check_rule_sensitivity, compare_rule_sensitivity,
+    compare_rule_sensitivity_with_activations, compare_rule_subsets, derive_rule_setting,
+    recreate_rule_setting, replay_rule_setting, sweep_rule_parameter,
 };
 /// Inspect typed reads in a declared property without executing its model.
 pub fn inspect_property(

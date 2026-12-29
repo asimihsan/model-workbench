@@ -86,7 +86,15 @@ fn write_comparison(
     if !matches!(cell.status, Status::Violation) {
         return Ok(());
     }
-    match &cell.evidence {
+    write_evidence(out, &cell.evidence, trace_dir)
+}
+
+pub(super) fn write_evidence(
+    out: &mut impl Write,
+    evidence: &Evidence,
+    trace_dir: Option<&Path>,
+) -> io::Result<()> {
+    match evidence {
         Evidence::Verified {
             model_file,
             trace_file,

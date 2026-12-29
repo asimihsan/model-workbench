@@ -294,6 +294,46 @@ work allowances. Run them separately. Rust callers constructing a
 removal-only `RuleSensitivityRow` set `effective: None`. Destructuring
 with `..` keeps patterns independent of additional report fields.
 
+### Compare every safeguard subset
+
+Use `--rules … --subsets` to compare every combination of the selected
+Boolean safeguards across all requested environments and guarantees.
+Other bindings and assumptions stay fixed. The baseline is checked
+first in each environment, followed by settings with more rules
+removed and then by lexical removal order. The operation rejects a
+plan with more than 512 checks, including activation probes. It uses
+the same total and per-check work allowances as pair mode.
+
+The summary lists enabled and removed safeguards. A sufficient setting
+holds for every requested guarantee in every requested environment.
+A failing setting violates at least one guarantee. Activation probes
+remain separate. The absent-trigger count shows how many guarantees
+held without a trigger.
+
+A minimal sufficient setting holds and every proper subset of its
+enabled safeguards fails. A maximal failing setting has a verified
+counterexample and every proper superset of its enabled safeguards
+holds. The comparisons used to establish either claim must be
+complete. The engine checks all proper inclusions within the requested
+rule universe, since removing a safeguard can hide a failure.
+Other safeguards may exist outside that universe.
+
+With `--json`, subset mode emits
+`model-workbench/rule-sensitivity/v3`. It retains the per-scenario
+rows and adds `subsets` containing the selected rule and guarantee
+names and one policy entry per subset.
+
+Each entry records the completed
+and expected guarantee counts, the row positions for its environments
+and any verified counterexample's zero-based row and cell positions.
+A policy can show a known failure even when a different check is
+unresolved. The two boundary flags certify only conclusions supported
+by complete comparisons.
+
+`--trace-dir` saves the precise derived
+model and verified trace for replay. Generate the policy summary's
+JSON Schema with `mise run schemas:generate -- OUTPUT.json rule-subsets-v3`.
+
 (inspect-property-reads-and-influence)=
 
 ## Inspect a property's reads

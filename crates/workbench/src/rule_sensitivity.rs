@@ -1,12 +1,15 @@
 //! Derive one bounded safeguard setting and bind its evidence to the original source.
 
 mod matrix;
+mod subsets;
 
 pub use matrix::{
     FaultActivation, RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence,
     RuleSensitivityOptions, RuleSensitivityReport, RuleSensitivityRow, check_rule_sensitivity,
     compare_rule_sensitivity, compare_rule_sensitivity_with_activations, sweep_rule_parameter,
 };
+
+pub use subsets::{RuleSubsetReport, compare_rule_subsets};
 
 use std::{collections::BTreeSet, fmt::Write as _};
 
@@ -23,6 +26,7 @@ use crate::{
 
 const MAX_PROPERTIES: usize = 16;
 const MAX_REMOVALS: usize = 16;
+const MAX_ENVIRONMENTS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -177,6 +181,44 @@ fn derive_setting(
         document: derived,
         source,
     })
+}
+
+struct RuleInputs<'a> {
+    scenarios: Vec<&'a str>,
+    properties: Vec<&'a str>,
+    rules: Vec<&'a str>,
+}
+
+impl<'a> RuleInputs<'a> {
+    fn select(
+        scenarios: &[&'a str],
+        properties: &[&'a str],
+        activations: &[&'a str],
+        rules: &[&'a str],
+    ) -> Result<Self, Diagnostic> {
+        if scenarios.is_empty() || scenarios.len() > MAX_ENVIRONMENTS {
+            return Err(invalid(format!("select 1 to {MAX_ENVIRONMENTS} scenarios")));
+        }
+        if properties.is_empty()
+            || properties.len().saturating_add(activations.len()) > MAX_PROPERTIES
+        {
+            return Err(invalid(format!(
+                "select at least one guarantee and at most {MAX_PROPERTIES} guarantees and activation invariants in total"
+            )));
+        }
+        let properties = [properties, activations].concat();
+        let properties = unique_sorted(&properties, "property")?;
+        if rules.is_empty() || rules.len() > MAX_REMOVALS {
+            return Err(invalid(format!("select 1 to {MAX_REMOVALS} rules")));
+        }
+        let scenarios = unique_sorted(scenarios, "scenario")?;
+        let rules = unique_sorted(rules, "rule")?;
+        Ok(Self {
+            scenarios,
+            properties,
+            rules,
+        })
+    }
 }
 
 fn unique_sorted<'a>(names: &[&'a str], kind: &str) -> Result<Vec<&'a str>, Diagnostic> {

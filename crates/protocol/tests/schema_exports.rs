@@ -260,3 +260,12 @@ fn write_reduced_safety_batch_schema() {
         false,
     );
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_rule_subsets_schema() {
+    export(
+        reference_schema::<model_workbench_protocol::rule_subsets::SubsetSummary>(),
+        false,
+    );
+}

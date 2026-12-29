@@ -477,6 +477,28 @@ Use the two rows for each environment to distinguish a baseline defect
 from a failure introduced by the removal. Each sensitivity command in this example
 returns exit 1 because it finds a violation.
 
+### Find alternative sufficient safeguards
+
+When pair comparisons leave several possible designs, use subset mode
+to examine every combination of a small rule set. For the Device Log,
+compare the timer, reply identity, and forward-only cursor guard.
+
+```sh
+mkdir subset-evidence
+model-workbench sensitivity crates/workbench/tests/fixtures/device_log.model \
+  --scenario Proposed --rules asksOnTimer,answerNamesBase,onlyForward \
+  --subsets --property Arrives --property NeverBack \
+  --work-limit 100000000 --cell-work-limit 10000000 \
+  --trace-dir subset-evidence
+```
+
+Read the enabled safeguards in each minimal sufficient result. Check
+the guarantee rows for triggers that were never observed. A maximal
+failing result points to a checked counterexample. It demonstrates
+what can go wrong with that particular set of safeguards under the
+specified assumptions. Replay it with the model and trace paths shown
+under the failing policy.
+
 ## Share release names between models
 
 A release is a version of your software that a device can run. An upgrade

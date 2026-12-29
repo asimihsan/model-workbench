@@ -10,13 +10,12 @@ use crate::elaborate::{SelectedQuery, elaborate_with_storage};
 use model_workbench_core::Query;
 
 use super::{
-    Changes, DerivedRuleSetting, MAX_PROPERTIES, MAX_REMOVALS, RuleSettingIdentity,
+    Changes, DerivedRuleSetting, MAX_ENVIRONMENTS, MAX_PROPERTIES, RuleInputs, RuleSettingIdentity,
     derive_rule_setting, derive_setting, invalid, parameter_values, recreate_rule_setting,
     unique_sorted,
 };
 
-const MAX_ENVIRONMENTS: usize = 8;
-const MAX_CELLS: usize = 512;
+pub(super) const MAX_CELLS: usize = 512;
 const MAX_SWEEP_VALUES: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,22 +125,11 @@ pub fn compare_rule_sensitivity_with_activations(
     rules: &[&str],
     options: RuleSensitivityOptions,
 ) -> Result<RuleSensitivityReport, Diagnostic> {
-    if scenarios.is_empty() || scenarios.len() > MAX_ENVIRONMENTS {
-        return Err(invalid(format!("select 1 to {MAX_ENVIRONMENTS} scenarios")));
-    }
-    if properties.is_empty() || properties.len().saturating_add(activations.len()) > MAX_PROPERTIES
-    {
-        return Err(invalid(format!(
-            "select at least one guarantee and at most {MAX_PROPERTIES} guarantees and activation invariants in total"
-        )));
-    }
-    let properties = [properties, activations].concat();
-    let properties = unique_sorted(&properties, "property")?;
-    if rules.is_empty() || rules.len() > MAX_REMOVALS {
-        return Err(invalid(format!("select 1 to {MAX_REMOVALS} rules")));
-    }
-    let scenarios = unique_sorted(scenarios, "scenario")?;
-    let rules = unique_sorted(rules, "rule")?;
+    let RuleInputs {
+        scenarios,
+        properties,
+        rules,
+    } = RuleInputs::select(scenarios, properties, activations, rules)?;
     let pairs = if options.pairs {
         rules.len() * (rules.len() - 1) / 2
     } else {
@@ -282,7 +270,7 @@ pub fn sweep_rule_parameter(
     Ok(RuleSensitivityReport { rows, charged_work })
 }
 
-fn validate_activations(
+pub(super) fn validate_activations(
     setting: &DerivedRuleSetting,
     activations: &[&str],
 ) -> Result<(), Diagnostic> {
@@ -308,7 +296,7 @@ fn validate_activations(
     Ok(())
 }
 
-fn run_row(
+pub(super) fn run_row(
     setting: DerivedRuleSetting,
     activations: &[&str],
     options: RuleSensitivityOptions,
@@ -403,7 +391,7 @@ fn classify_pairs(rows: &mut [RuleSensitivityRow], singles_len: usize, pairs: &[
     }
 }
 
-fn outcome(cell: &RuleSensitivityCell) -> Option<Outcome> {
+pub(super) fn outcome(cell: &RuleSensitivityCell) -> Option<Outcome> {
     cell.check
         .as_ref()?
         .result

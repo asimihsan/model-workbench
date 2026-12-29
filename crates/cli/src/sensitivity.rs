@@ -4,11 +4,13 @@ use model_workbench::{
     Diagnostic, DiagnosticKind, FaultActivation, Instance, Outcome, QualityFinding,
     RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence, RuleSensitivityOptions,
     RuleSettingIdentity, SelectionInfo, WorkUnits, compare_rule_sensitivity_with_activations,
-    recreate_rule_setting, sweep_rule_parameter,
+    compare_rule_subsets, recreate_rule_setting, sweep_rule_parameter,
 };
+use model_workbench_protocol::rule_subsets::SubsetSummary;
 use serde::Serialize;
 
 mod explain;
+mod subsets;
 
 use crate::{args, files, output_error};
 
@@ -25,6 +27,7 @@ pub(crate) struct Request {
 
 enum Experiment {
     Rules(String),
+    Subsets(String),
     Sweep {
         constant: String,
         values: Vec<String>,
@@ -38,6 +41,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let mut values = Vec::new();
     let mut scenarios = Vec::new();
     let mut pairs = false;
+    let mut subsets = false;
     let mut properties = Vec::new();
     let mut activations = Vec::new();
     let mut json = false;
@@ -46,6 +50,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         match flag.to_str() {
             Some("--scenario") => scenarios.push(args::text(&mut args, "--scenario")?),
             Some("--pairs") if !pairs => pairs = true,
+            Some("--subsets") if !subsets => subsets = true,
             Some("--property") => properties.push(args::text(&mut args, "--property")?),
             Some("--activation-invariant") => {
                 activations.push(args::text(&mut args, "--activation-invariant")?);
@@ -78,7 +83,14 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     if properties.is_empty() {
         return Err(args::input("sensitivity requires at least one --property"));
     }
+    if subsets && (rules.is_none() || pairs || parameter.is_some() || legacy || !values.is_empty())
+    {
+        return Err(args::input(
+            "--subsets requires --rules and cannot use --pairs, --sweep, --value, or --json-v1",
+        ));
+    }
     let experiment = match (rules, parameter) {
+        (Some(rules), None) if subsets => Experiment::Subsets(rules),
         (Some(rules), None) if values.is_empty() => Experiment::Rules(rules),
         (None, Some(constant)) if !pairs && !legacy && !values.is_empty() => {
             Experiment::Sweep { constant, values }
@@ -121,6 +133,8 @@ struct Report<'a> {
     cell_work_limit: WorkUnits,
     charged_work: WorkUnits,
     rows: Vec<Row<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subsets: Option<&'a SubsetSummary>,
 }
 
 #[derive(Serialize)]
@@ -237,7 +251,23 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     let properties: Vec<_> = request.properties.iter().map(String::as_str).collect();
     let scenarios: Vec<_> = request.scenarios.iter().map(String::as_str).collect();
     let activations: Vec<_> = request.activations.iter().map(String::as_str).collect();
-    let (checked, schema) = match &request.experiment {
+    let (checked, schema, summary) = match &request.experiment {
+        Experiment::Subsets(rules) => {
+            let rules: Vec<_> = rules.split(',').map(str::trim).collect();
+            let result = compare_rule_subsets(
+                &document,
+                &scenarios,
+                &properties,
+                &activations,
+                &rules,
+                request.limits,
+            )?;
+            (
+                result.checked,
+                "model-workbench/rule-sensitivity/v3",
+                Some(result.summary),
+            )
+        }
         Experiment::Rules(rules) => {
             let rules: Vec<_> = rules.split(',').map(str::trim).collect();
             (
@@ -250,6 +280,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                     request.limits,
                 )?,
                 "model-workbench/rule-sensitivity/v1",
+                None,
             )
         }
         Experiment::Sweep { constant, values } => {
@@ -265,6 +296,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                     request.limits,
                 )?,
                 "model-workbench/rule-sensitivity/v2",
+                None,
             )
         }
     };
@@ -274,6 +306,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         cell_work_limit: WorkUnits(request.limits.cell_work_limit),
         charged_work: WorkUnits(checked.charged_work),
         rows: Vec::with_capacity(checked.rows.len()),
+        subsets: summary.as_ref(),
     };
     let mut tally = crate::exit::Tally::default();
     for (row_index, row) in checked.rows.iter().enumerate() {
@@ -433,6 +466,7 @@ fn text(
         }
     }
     explain::write(out, report, trace_dir).map_err(output_error)?;
+    subsets::write(out, report, trace_dir).map_err(output_error)?;
     writeln!(
         out,
         "Charged work {} of {}",
