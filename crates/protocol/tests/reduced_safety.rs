@@ -64,6 +64,28 @@ fn reader_preserves_decimal_precision_and_rejects_inconsistent_evidence() {
 }
 
 #[test]
+fn pre_search_cutoffs_cannot_claim_traversed_states_or_edges() {
+    for reason in ["planning", "dependency_analysis"] {
+        let mut valid = report();
+        let result = &mut valid["check"]["result"];
+        result["verdict"] = json!({"kind":"cutoff","reason":reason});
+        result["judgement"] = json!("unresolved");
+        result["representatives"] = json!("0");
+        result["generated_named_edges"] = json!("0");
+        assert!(Report::decode(&serde_json::to_vec(&valid).unwrap()).is_ok());
+
+        for field in ["representatives", "generated_named_edges"] {
+            let mut mutated = valid.clone();
+            mutated["check"]["result"][field] = json!("1");
+            assert!(
+                Report::decode(&serde_json::to_vec(&mutated).unwrap()).is_err(),
+                "{reason} reported nonzero {field}"
+            );
+        }
+    }
+}
+
+#[test]
 fn reader_requires_completed_replay_evidence_and_accepts_a_zero_step_violation() {
     let mut valid = report();
     valid["request"]["trace_requested"] = json!(false);

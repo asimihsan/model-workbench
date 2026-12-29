@@ -159,8 +159,17 @@ impl Report<'static> {
             } => true,
             Verdict::Cutoff { .. } => result.work.replay.0 == 0,
         };
+        let traversal_valid = !matches!(
+            result.verdict,
+            Verdict::Cutoff {
+                reason: Cutoff::Planning | Cutoff::DependencyAnalysis,
+            },
+        ) || (result.representatives.0 == 0
+            && result.generated_named_edges.0 == 0);
+
         self.source_sha256.is_some()
             && trace_valid
+            && traversal_valid
             && replay_valid
             && result.judgement == judgement
             && result.work.used.0 <= self.request.work_limit.0
