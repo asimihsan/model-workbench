@@ -23,9 +23,10 @@ pub use search::{
 };
 #[cfg(feature = "behavioral-reduction-study")]
 pub use search::{
-    ActionGroupCounts, BooleanSafety, BooleanSafetyAdmission, FixedSafetyAudit, PrefixCutoff,
-    PrefixSuccessors, PrefixTraversal, ProjectionCutoff, ProjectionOutcome, ProjectionReport,
-    SafetyReadAudit, TransitionReuseReport,
+    ActionGroupCounts, BooleanSafety, BooleanSafetyAdmission, FixedSafetyAudit,
+    OrderedAtomPartition, OrderedOrbitKey, OrderedOrbitPlan, PrefixCutoff, PrefixSuccessors,
+    PrefixTraversal, ProjectionCutoff, ProjectionOutcome, ProjectionReport, SafetyReadAudit,
+    TransitionReuseReport,
 };
 pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};

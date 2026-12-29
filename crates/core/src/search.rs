@@ -10,6 +10,10 @@ mod exhaustion;
 mod instance;
 mod model;
 mod order;
+#[cfg(feature = "behavioral-reduction-study")]
+mod ordered_orbits;
+#[cfg(feature = "behavioral-reduction-study")]
+pub use ordered_orbits::{OrderedAtomPartition, OrderedOrbitKey, OrderedOrbitPlan};
 mod progress;
 #[cfg(feature = "behavioral-reduction-study")]
 mod reduction;
