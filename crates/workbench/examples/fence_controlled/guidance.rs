@@ -198,10 +198,8 @@ mod tests {
     fn equal_budget_guidance_exercises_acknowledged_restart_for_each_seed() {
         let campaign = experiment().unwrap();
         assert_eq!(campaign.trials.len(), SEEDS as usize * 6);
-        for pair in campaign.trials.chunks_exact(2) {
-            let [seeded, guided] = pair else {
-                unreachable!("paired trials")
-            };
+        for pair in campaign.trials.as_chunks::<2>().0 {
+            let [seeded, guided] = pair;
             assert!(!seeded.guided && guided.guided);
             assert_eq!((seeded.seed, seeded.policy), (guided.seed, guided.policy));
             for trial in pair {

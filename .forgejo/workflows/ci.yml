@@ -133,7 +133,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Measure total-map initialization on a native CPU
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/map-initialization'
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/map-initialization' ||
+          github.ref == 'refs/heads/validation/roadmap/map-initialization-retry')
         id: map_initialization
         timeout-minutes: 15
         run: |
