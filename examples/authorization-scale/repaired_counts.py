@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Count the repaired graph from ordered ticket patterns using the two-entry stores."""
 
+from dataclasses import dataclass
 from enum import Enum, auto
 from itertools import permutations, product
 from math import perm
@@ -63,8 +64,20 @@ def repaired_counts(scope: Scope) -> tuple[int, int]:
     return states, edges
 
 
+@dataclass(frozen=True)
+class RepairedClassTotals:
+    states: int
+    edges: int
+    invitation_update_edges: int
+
+
 def repaired_class_counts(scope: Scope) -> tuple[int, int]:
-    """Count projected states with a pinned guest and interchangeable ordinary roles."""
+    totals = repaired_class_totals(scope)
+    return totals.states, totals.edges
+
+
+def repaired_class_totals(scope: Scope) -> RepairedClassTotals:
+    """Count class representatives, including edges of the three indexed actions."""
     by_workspace = [
         sum(scope.home(channel) == workspace for channel in range(scope.channels))
         for workspace in range(scope.workspaces)
@@ -76,7 +89,7 @@ def repaired_class_counts(scope: Scope) -> tuple[int, int]:
     # Every list holds at most two distinct users, so all orbit sizes divide
     # this scale. All grant users already appear in their invitation list.
     scale = perm(movable_users, min(movable_users, 2))
-    states = edges = 0
+    states = edges = invitation_update_edges = 0
     for length in range(3):
         issue_calls = len(keys) - length if length < 2 else 0
         for entries in permutations(keys, length):
@@ -104,9 +117,9 @@ def repaired_class_counts(scope: Scope) -> tuple[int, int]:
                 grant_orbits = 1 + historical + historical * (historical - 1) - forbidden
                 if ordinary_roles > 1:
                     grant_orbits += historical**2 - forbidden
-                decisions = (
-                    issue_calls + 2 * phases.count(Phase.PENDING) + phases.count(Phase.MEMBER)
-                )
+                updates = 2 * phases.count(Phase.PENDING) + phases.count(Phase.MEMBER)
+                decisions = issue_calls + updates
+                invitation_update_edges += weight * updates * grant_orbits
                 # In the projected engine, delegate and review are named
                 # stutters from the empty representative endorsement slots.
                 edges += weight * (decisions + 2 * active) * grant_orbits
@@ -114,6 +127,6 @@ def repaired_class_counts(scope: Scope) -> tuple[int, int]:
                 # current member with a singleton may not re-add that grant.
                 edges += weight * (ordinary_roles * active * (historical + 1) - active)
                 states += weight * grant_orbits
-    if states % scale or edges % scale:
+    if any(count % scale for count in (states, edges, invitation_update_edges)):
         raise ValueError("projected authorization counts do not partition into whole orbits")
-    return states // scale, edges // scale
+    return RepairedClassTotals(states // scale, edges // scale, invitation_update_edges // scale)

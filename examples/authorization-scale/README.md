@@ -247,6 +247,31 @@ and `shared-safety-study` enabled. It records the resources and phase
 of any Medium or Large cutoff. The Large trial allows 60 seconds and
 two billion work units per process, with the same 768 MiB memory cap.
 
+### Compare binding indexes across channel placements
+
+The same three users, three workspaces, three channels, and three roles
+can yield different graphs depending on where the channels live.
+Compare the prefix visitor and the membership index while keeping the
+policy and symmetry classes fixed.
+
+```sh
+mise run bench:behavioral-projection -- "$(git rev-parse HEAD)" evidence/fixed-channel-homes \
+  --scope small-plus-workspaces-fixed-homes \
+  --reference projected-classes-prefix --candidate projected-classes-membership \
+  --repeat 3 --require-completion
+```
+
+Run again with `--scope small-plus-workspaces-spread-homes` and a new
+evidence directory. The fixed placement leaves the added workspace
+without a channel. The spread placement moves one channel there.
+
+Both engines must exhaust the same representative graph for each
+placement. The independent oracle expects 2,509 representatives and
+10,014 named edges with fixed homes, and 1,909 representatives and
+6,390 named edges with spread homes. It also checks how many invitation
+bindings the index avoids. Use repeated wall time, CPU time, and both
+memory observations to judge the cost of building and using the index.
+
 ### What finished at fixed budgets
 
 Native validation run 1032 at revision `f75f18b` compared the two

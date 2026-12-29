@@ -87,6 +87,10 @@ elif [[ $# -eq 1 && $1 == --membership ]]; then
     --scope small --joint --repeat 3 --require-completion
   compare "$evidence/approval-recording" --reference projected-classes-prefix --candidate projected-classes-membership \
     --scope approval-recording --repeat 6 --require-completion
+  for scope in small-plus-workspaces-fixed-homes small-plus-workspaces-spread-homes; do
+    compare "$evidence/$scope" --reference projected-classes-prefix --candidate projected-classes-membership \
+      --scope "$scope" --repeat 1 --require-completion
+  done
 elif [[ $# -eq 1 && $1 == --ordered-classes ]]; then
   mkdir -p -- "$evidence"
   compare "$evidence/small" --reference projected --candidate projected-classes --scope small --repeat 2 --require-completion

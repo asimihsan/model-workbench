@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from itertools import permutations, product
 
 from generate import LEVELS, Scope, near_small
-from repaired_counts import Phase, repaired_class_counts, repaired_counts
+from repaired_counts import Phase, repaired_class_totals, repaired_counts
 
 type Identity = tuple[int, int]
 type Ticket = tuple[int, int, Phase]
@@ -124,7 +124,7 @@ def walk(
     return Search(len(admitted), generated, None)
 
 
-def walk_repaired_classes(scope: Scope) -> tuple[int, int]:
+def walk_repaired_classes(scope: Scope) -> tuple[int, int, int]:
     """Explore concrete representatives and mark every equivalent projected state."""
     users = range(2, scope.users)
     roles = (0, *range(2, scope.roles))
@@ -135,11 +135,13 @@ def walk_repaired_classes(scope: Scope) -> tuple[int, int]:
     initial = State()
     queue = deque([initial])
     admitted = {initial}
-    representatives, edges = 1, 0
+    representatives, edges, indexed_edges = 1, 0, 0
     while queue:
         source = queue.popleft()
-        for _, target in successors(source, scope, joint=False):
+        for (action, _), target in successors(source, scope, joint=False):
             edges += 1
+            if action in {"revoke", "accept", "remove"}:
+                indexed_edges += 1
             if target.violates:
                 raise AssertionError("Repaired admitted an administrator grant")
             key = State(tickets=target.tickets, grants=target.grants)
@@ -160,7 +162,7 @@ def walk_repaired_classes(scope: Scope) -> tuple[int, int]:
                         ),
                     )
                 )
-    return representatives, edges
+    return representatives, edges, indexed_edges
 
 
 class ProjectionControls(unittest.TestCase):
@@ -209,8 +211,15 @@ class ProjectionControls(unittest.TestCase):
         for name in ("small-plus-workspaces-fixed-homes", "small-plus-workspaces-spread-homes"):
             with self.subTest(scope=name):
                 scope = scopes[name]
-                self.assertEqual(repaired_class_counts(scope), walk_repaired_classes(scope))
+                self.assert_class_totals(scope)
 
     def test_repaired_classes_agree_with_both_nontrivial_renamings(self) -> None:
         scope = near_small()["small-plus-users"]
-        self.assertEqual(repaired_class_counts(scope), walk_repaired_classes(scope))
+        self.assert_class_totals(scope)
+
+    def assert_class_totals(self, scope: Scope) -> None:
+        totals = repaired_class_totals(scope)
+        self.assertEqual(
+            (totals.states, totals.edges, totals.invitation_update_edges),
+            walk_repaired_classes(scope),
+        )

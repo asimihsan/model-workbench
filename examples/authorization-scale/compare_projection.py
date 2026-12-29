@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import cast
 
 from compare_safety_batch import decimal, sha256
-from generate import LEVELS, source_for
+from generate import LEVELS, near_small, source_for
 from measure_process import Measurement, run_process
-from repaired_counts import repaired_class_counts, repaired_counts
+from repaired_counts import repaired_class_counts, repaired_class_totals, repaired_counts
 
 SCHEMA = "model-workbench-lab/safety-projection/v1"
 EMPTY_CACHE = "projected-classes-empty-cache"
@@ -48,6 +48,10 @@ REPRESENTATIVE_MODES = (set(CANDIDATES) | {CLASS_PREFIX}) - {"prefix"}
 SYMMETRY_SWAPS = {"small": ("Role", "Viewer", "Role2"), "medium": ("User", "U2", "U3")}
 SYMMETRIC_GRAPHS = {"small": (1_573, 6_862), "medium": (16_381, 69_215)}
 APPROVAL_SCOPE = "approval-recording"
+PLACEMENT_SCOPES = {
+    name: scope for name, scope in near_small().items() if name.startswith("small-plus-workspaces-")
+}
+AUTHORIZATION_SCOPES = LEVELS | PLACEMENT_SCOPES
 SYMMETRY_CLASSES = {
     APPROVAL_SCOPE: (("Reviewer", ("FirstReviewer", "SecondReviewer")),),
     "small": (("Role", ("Viewer", "Role2")),),
@@ -58,6 +62,7 @@ SYMMETRY_CLASSES = {
         ("Role", ("Viewer", "Role2", "Role3", "Role4", "Role5")),
     ),
 }
+SYMMETRY_CLASSES.update(dict.fromkeys(PLACEMENT_SCOPES, SYMMETRY_CLASSES["small"]))
 JOINT_WITNESS = ["issue", "accept", "delegate", "review", "promote"]
 PRUNED_MODES = {"prefix", "projected-prefix", *CLASS_BINDING_MODES}
 REPRESENTATIVES = {
@@ -80,6 +85,7 @@ RESOURCE_TARGETS = {
     "medium": (10, 500_000_000),
     "large": (60, 2_000_000_000),
     "stress": (300, 7_000_000_000),
+    **dict.fromkeys(PLACEMENT_SCOPES, (10, 500_000_000)),
 }
 
 
@@ -337,7 +343,7 @@ def validate(
             ordinals = decimal(cache["retained_ordinals"])
             control = CACHE_CONTROLS.get(request.scope)
             if control is None:
-                scope = LEVELS[request.scope]
+                scope = AUTHORIZATION_SCOPES[request.scope]
                 minimum_group_work = scope.users * min(scope.workspaces, scope.channels)
                 binding_work = (
                     states
@@ -468,7 +474,7 @@ def validate(
         if mode == "projected-classes" and search - (analysis or 0) < 880 * states:
             raise ValueError("Stress class traversal undercharged grounded bindings")
     if mode not in REPRESENTATIVE_MODES:
-        if (states, edges) != repaired_counts(LEVELS[request.scope]):
+        if (states, edges) != repaired_counts(AUTHORIZATION_SCOPES[request.scope]):
             raise ValueError("labeled graph differs from independent counts")
     elif mode == "projected-symmetry":
         if (states, edges) != SYMMETRIC_GRAPHS[request.scope]:
@@ -477,7 +483,7 @@ def validate(
         expected_graph = (
             SOURCE_CONTROLS[request.scope].graph
             if request.scope in SOURCE_CONTROLS
-            else repaired_class_counts(LEVELS[request.scope])
+            else repaired_class_counts(AUTHORIZATION_SCOPES[request.scope])
         )
         if (states, edges) != expected_graph:
             raise ValueError("class representative graph differs from independent counts")
@@ -506,10 +512,15 @@ def validate_membership_pair(reference: Result, candidate: Result, scope: str) -
         if (before, after, reference.prefix_rejections) != (14, 14, 5):
             raise ValueError("membership indexing changed the fallback path")
         return
-    level = LEVELS[scope]
-    per_state = 3 * level.users * level.workspaces
-    minimum = (per_state - 4) * candidate.states if candidate.outcome == "holds" else 1
-    if not minimum <= before - after <= per_state * candidate.states:
+    level = AUTHORIZATION_SCOPES[scope]
+    available = 3 * level.users * level.workspaces * candidate.states
+    if candidate.outcome == "holds":
+        totals = repaired_class_totals(level)
+        # The reference visits every binding of the three indexed updates.
+        # Each binding retained by the index generates exactly one named edge.
+        if before - after != available - totals.invitation_update_edges:
+            raise ValueError("class membership disagrees with the exact invitation binding count")
+    elif not 1 <= before - after <= available:
         raise ValueError("class membership reduction is outside the invitation binding bounds")
 
 
@@ -530,7 +541,7 @@ def validate_delta_cache(
     hits, replayed, keys, ordinals, words = (decimal(cache[name]) for name in names)
     control = CACHE_CONTROLS.get(request.scope)
     if control is None:
-        scope = LEVELS[request.scope]
+        scope = AUTHORIZATION_SCOPES[request.scope]
         actions, slots = 10, 4
         bindings = scope.users * (5 * scope.workspaces + scope.channels * (scope.roles + 4))
     else:
@@ -619,7 +630,9 @@ def main() -> None:
     parser.add_argument("--lab", type=Path, required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--scope", choices=(*LEVELS, *SOURCE_CONTROLS), default="medium")
+    parser.add_argument(
+        "--scope", choices=(*AUTHORIZATION_SCOPES, *SOURCE_CONTROLS), default="medium"
+    )
     parser.add_argument("--candidate", choices=CANDIDATES, default="projected")
     parser.add_argument(
         "--reference",
@@ -654,6 +667,8 @@ def main() -> None:
         parser.error("class caching requires the same projected-classes reference")
     if (args.reference == CLASS_PREFIX) != (args.candidate == CLASS_MEMBERSHIP):
         parser.error("class membership indexing requires the class prefix reference")
+    if args.scope in PLACEMENT_SCOPES and (args.candidate != CLASS_MEMBERSHIP or args.joint):
+        parser.error("held-out channel placements require the Repaired class membership comparison")
     if args.scope == APPROVAL_SCOPE and (args.candidate != CLASS_MEMBERSHIP or args.joint):
         parser.error("Approval Recording is the no-index control for class membership")
     if args.candidate in CLASS_MODES and args.scope not in SYMMETRY_CLASSES:
@@ -681,7 +696,7 @@ def main() -> None:
     output.mkdir()
     model = output / "authorization.model"
     if control is None:
-        source = source_for(LEVELS[args.scope]).encode("utf-8")
+        source = source_for(AUTHORIZATION_SCOPES[args.scope]).encode("utf-8")
         scenario, property_name = (
             ("JointPromotion", "NoUnexpectedAdmin")
             if args.joint

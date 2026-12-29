@@ -125,13 +125,13 @@ class ProjectionReceipt(unittest.TestCase):
         indexed = baseline | {"mode": CLASS_MEMBERSHIP, "binding_candidates": "535830"}
         result = validate(CLASS_MEMBERSHIP, request, indexed)
         validate_membership_pair(original, result, request.scope)
-        with self.assertRaisesRegex(ValueError, "invitation binding bounds"):
+        with self.assertRaisesRegex(ValueError, "exact invitation binding count"):
             validate_membership_pair(original, original, request.scope)
-        for count in ("679999", "520000"):
+        for count in ("535829", "535831", "520000"):
             wrong = validate(CLASS_MEMBERSHIP, request, indexed | {"binding_candidates": count})
             with (
                 self.subTest(count=count),
-                self.assertRaisesRegex(ValueError, "invitation binding bounds"),
+                self.assertRaisesRegex(ValueError, "exact invitation binding count"),
             ):
                 validate_membership_pair(original, wrong, request.scope)
 
