@@ -7,8 +7,8 @@ use super::{OrderedAtomPartition, OrderedAtomSwap, Swap, traversal};
 use crate::search::{
     CheckedTemplate, DeltaGroupCacheStats, EmptyGroupCacheStats, ProjectedDeltaCacheReport,
     ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, ProjectionOutcome, ProjectionReport,
-    Query, TransitionReuseCounts, Verdict, binding_prefix::PrefixPlan, reduction::certified_slots,
-    transition_census::TransitionCensus,
+    Query, TransitionReuseCounts, Verdict, binding_prefix::PrefixPlan, invalid,
+    reduction::certified_slots, transition_census::TransitionCensus,
 };
 use crate::{Diagnostic, Meter, Sort};
 
@@ -133,15 +133,26 @@ impl CheckedTemplate {
             let Query::Invariant(property) = query else {
                 return Err(Diagnostic::InvalidRead);
             };
-            if cfg!(feature = "branch-observation-study")
-                || lifts.is_empty()
-                || lifts.len() > MAX_GENERATORS
-            {
+            #[cfg(feature = "branch-observation-study")]
+            if self.projection_conflicts_with_observation(query, meter) {
+                return Err(Diagnostic::InvalidRead);
+            }
+            if lifts.is_empty() || lifts.len() > MAX_GENERATORS {
                 return Err(Diagnostic::InvalidRead);
             }
             let constants = fixed_constants(self, meter)?;
             let bound = self.bind(&constants);
-            match bound.preflight_fixed(query, meter) {
+            match self.check_projection_query(query, meter) {
+                Ok(true) => {}
+                Ok(false) => return Err(Diagnostic::InvalidRead),
+                Err(error) => {
+                    return Ok(planning_report(
+                        meter,
+                        ProjectionOutcome::Checked(invalid(error)),
+                    ));
+                }
+            }
+            match bound.preflight_checked_fixed(meter) {
                 Ok(true) => {}
                 Ok(false) => {
                     return Ok(planning_report(

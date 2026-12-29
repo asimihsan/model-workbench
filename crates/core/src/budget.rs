@@ -17,6 +17,11 @@ pub struct Meter {
     branches: Cell<u64>,
     #[cfg(feature = "branch-observation-study")]
     additional_branches: Vec<Cell<u64>>,
+    #[cfg(all(
+        feature = "branch-observation-study",
+        feature = "behavioral-reduction-study"
+    ))]
+    branch_sites_configured: bool,
     #[cfg(feature = "branch-observation-study")]
     action_activity: Vec<Cell<ActionActivity>>,
 }
@@ -33,6 +38,11 @@ impl Meter {
             branches: Cell::new(0),
             #[cfg(feature = "branch-observation-study")]
             additional_branches: Vec::new(),
+            #[cfg(all(
+                feature = "branch-observation-study",
+                feature = "behavioral-reduction-study"
+            ))]
+            branch_sites_configured: false,
             #[cfg(feature = "branch-observation-study")]
             action_activity: Vec::new(),
         }
@@ -76,6 +86,10 @@ impl Meter {
 
     #[cfg(feature = "branch-observation-study")]
     pub fn with_branch_sites(mut self, count: usize) -> Self {
+        #[cfg(feature = "behavioral-reduction-study")]
+        {
+            self.branch_sites_configured = count > 0;
+        }
         self.additional_branches
             .resize_with(count.saturating_sub(1), Cell::default);
         self
@@ -128,6 +142,14 @@ impl Meter {
         self.action_activity.iter().map(Cell::get)
     }
 
+    #[cfg(all(
+        feature = "branch-observation-study",
+        feature = "behavioral-reduction-study"
+    ))]
+    pub(crate) fn observes_search(&self) -> bool {
+        self.branch_sites_configured || !self.action_activity.is_empty()
+    }
+
     /// Pay an entire recorded cost or leave the meter untouched.
     pub(crate) fn try_charge(&self, cost: u64) -> bool {
         let Some(next) = self.work().checked_add(cost) else {
@@ -173,6 +195,16 @@ impl Meter {
 pub(crate) struct StaticTypeBudget {
     work: Meter,
     depth: Cell<usize>,
+    #[cfg(all(
+        feature = "branch-observation-study",
+        feature = "behavioral-reduction-study"
+    ))]
+    observation_markers: Cell<bool>,
+    #[cfg(all(
+        feature = "branch-observation-study",
+        feature = "behavioral-reduction-study"
+    ))]
+    reject_observation_markers: bool,
 }
 
 impl StaticTypeBudget {
@@ -183,7 +215,46 @@ impl StaticTypeBudget {
         Self {
             work: Meter::new(Some(Self::WORK_LIMIT)),
             depth: Cell::new(0),
+            #[cfg(all(
+                feature = "branch-observation-study",
+                feature = "behavioral-reduction-study"
+            ))]
+            observation_markers: Cell::new(false),
+            #[cfg(all(
+                feature = "branch-observation-study",
+                feature = "behavioral-reduction-study"
+            ))]
+            reject_observation_markers: false,
         }
+    }
+
+    #[cfg(all(
+        feature = "branch-observation-study",
+        feature = "behavioral-reduction-study"
+    ))]
+    pub(crate) fn without_observation_markers(mut self) -> Self {
+        self.reject_observation_markers = true;
+        self
+    }
+
+    #[cfg(all(
+        feature = "branch-observation-study",
+        feature = "behavioral-reduction-study"
+    ))]
+    pub(crate) fn note_observation_marker(&self) -> Result<(), Diagnostic> {
+        self.observation_markers.set(true);
+        if self.reject_observation_markers {
+            return Err(Diagnostic::InvalidRead);
+        }
+        Ok(())
+    }
+
+    #[cfg(all(
+        feature = "branch-observation-study",
+        feature = "behavioral-reduction-study"
+    ))]
+    pub(crate) fn has_observation_markers(&self) -> bool {
+        self.observation_markers.get()
     }
 
     pub fn enter(&self) -> Result<TypeFrame<'_>, Diagnostic> {

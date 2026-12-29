@@ -187,7 +187,8 @@ impl CheckedTemplate {
             binding_counts: prune_bindings.then(PrefixCounts::default),
             cutoff: None,
         };
-        if cfg!(feature = "branch-observation-study") {
+        #[cfg(feature = "branch-observation-study")]
+        if self.projection_conflicts_with_observation(query, meter) {
             return (report, None);
         }
         let Query::Invariant(predicate) = query else {
@@ -204,10 +205,13 @@ impl CheckedTemplate {
                     )));
                 }
             }
-            if let Err(error) = self.check_query_metered(query, Some(meter)) {
-                return Ok(ControlFlow::Break(Preparation::Finished(
-                    ProjectionOutcome::Checked(invalid(error)),
-                )));
+            let outcome = match self.check_projection_query(query, meter) {
+                Ok(true) => None,
+                Ok(false) => Some(ProjectionOutcome::Unsupported),
+                Err(error) => Some(ProjectionOutcome::Checked(invalid(error))),
+            };
+            if let Some(outcome) = outcome {
+                return Ok(ControlFlow::Break(Preparation::Finished(outcome)));
             }
             self.execution.charge(meter)?;
             self.static_part.visit(

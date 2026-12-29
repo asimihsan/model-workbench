@@ -145,6 +145,11 @@ pub struct Template {
 #[derive(Debug)]
 pub struct CheckedTemplate {
     execution: execution::Plans,
+    #[cfg(all(
+        feature = "branch-observation-study",
+        feature = "behavioral-reduction-study"
+    ))]
+    has_observation_markers: bool,
     static_part: CheckedStaticTemplate,
     variables: Vec<Sort>,
     init: Expr,
@@ -429,7 +434,15 @@ impl CheckedTemplate {
     }
 
     fn check_query_metered(&self, query: &Query, meter: Option<&Meter>) -> Result<(), Diagnostic> {
-        let typing = StaticTypeBudget::new();
+        self.check_query_with_typing(query, meter, &StaticTypeBudget::new())
+    }
+
+    fn check_query_with_typing(
+        &self,
+        query: &Query,
+        meter: Option<&Meter>,
+        typing: &StaticTypeBudget,
+    ) -> Result<(), Diagnostic> {
         let mut context = Context {
             constants: &self.static_part.sorts,
             current: crate::expression::Current::Slice(&self.variables),
@@ -441,7 +454,7 @@ impl CheckedTemplate {
             bindings: vec![],
             scope: self.scope.clone(),
             meter,
-            typing: Some(&typing),
+            typing: Some(typing),
             runtime: Default::default(),
             storage: None,
         };
@@ -594,6 +607,10 @@ impl Bound<'_> {
         self.template
             .check_query_metered(query, Some(meter))
             .map_err(invalid)?;
+        self.preflight_checked_fixed(meter)
+    }
+
+    fn preflight_checked_fixed(&self, meter: &Meter) -> Result<bool, Verdict> {
         self.template.execution.charge(meter).map_err(evaluation)?;
         self.admissible_instance(meter).map_err(evaluation)
     }

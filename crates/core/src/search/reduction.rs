@@ -8,6 +8,8 @@ pub use projection::{ProjectionCutoff, ProjectionOutcome, ProjectionReport};
 
 use super::execution::total::Analysis;
 use super::{CheckedModel, CheckedTemplate, InstanceStats, Query, Step};
+#[cfg(feature = "branch-observation-study")]
+use crate::budget::StaticTypeBudget;
 use crate::expression::{Context, Current, StorageContext, dependencies::current_slots};
 use crate::{Diagnostic, Expr, Meter, Value};
 use fixed_guard::Truth;
@@ -37,6 +39,42 @@ pub enum FixedSafetyAudit {
 }
 
 impl CheckedTemplate {
+    /// An observed traversal requires labeled states and edges.
+    #[cfg(feature = "branch-observation-study")]
+    pub(super) fn projection_conflicts_with_observation(
+        &self,
+        query: &Query,
+        meter: &Meter,
+    ) -> bool {
+        self.has_observation_markers
+            || meter.observes_search()
+            || matches!(
+                query.expression(),
+                Expr::ObserveBranch(..) | Expr::ObserveCondition(..)
+            )
+    }
+
+    pub(super) fn check_projection_query(
+        &self,
+        query: &Query,
+        meter: &Meter,
+    ) -> Result<bool, Diagnostic> {
+        #[cfg(feature = "branch-observation-study")]
+        {
+            let typing = StaticTypeBudget::new().without_observation_markers();
+            let checked = self.check_query_with_typing(query, Some(meter), &typing);
+            if typing.has_observation_markers() {
+                return Ok(false);
+            }
+            checked.map(|()| true)
+        }
+        #[cfg(not(feature = "branch-observation-study"))]
+        {
+            self.check_query_metered(query, Some(meter))?;
+            Ok(true)
+        }
+    }
+
     /// Audit a declared safety invariant after admitting the exact fixed
     /// configuration. Free constants are outside the study.
     pub fn audit_fixed_safety_reads(

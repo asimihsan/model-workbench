@@ -4,6 +4,15 @@ use crate::budget::StaticTypeBudget;
 impl Expr {
     pub(crate) fn sort(&self, cx: &mut Context<'_, Sort>) -> Result<Sort, Diagnostic> {
         use Expr::*;
+        #[cfg(all(
+            feature = "branch-observation-study",
+            feature = "behavioral-reduction-study"
+        ))]
+        if matches!(self, ObserveBranch(..) | ObserveCondition(..))
+            && let Some(typing) = cx.typing
+        {
+            typing.note_observation_marker()?;
+        }
         #[cfg(feature = "branch-observation-study")]
         if let ObserveBranch(_, _, expression) = self {
             return expression.sort(cx);

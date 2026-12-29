@@ -116,6 +116,11 @@ impl Template {
         );
         Ok(CheckedTemplate {
             execution,
+            #[cfg(all(
+                feature = "branch-observation-study",
+                feature = "behavioral-reduction-study"
+            ))]
+            has_observation_markers: typing.has_observation_markers(),
             static_part,
             variables: self.variables,
             init: self.init,

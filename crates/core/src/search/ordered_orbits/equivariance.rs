@@ -234,6 +234,9 @@ pub(super) fn coupled_input<'a>(
     exchanges: &[OrderedAtomSwap<'a>],
     meter: &Meter,
 ) -> Result<(Image<'a>, Vec<Value>), Diagnostic> {
+    if cfg!(feature = "branch-observation-study") {
+        return Err(Diagnostic::InvalidRead);
+    }
     let image = coupled_image(template, exchanges, meter)?;
     Ok((image, fixed_constants(template, meter)?))
 }
@@ -243,7 +246,7 @@ pub(super) fn coupled_image<'a>(
     exchanges: &[OrderedAtomSwap<'a>],
     meter: &Meter,
 ) -> Result<Image<'a>, Diagnostic> {
-    if cfg!(feature = "branch-observation-study") || exchanges.is_empty() {
+    if exchanges.is_empty() {
         return Err(Diagnostic::InvalidRead);
     }
     if exchanges.len() > super::MAX_KEY_WORDS {
