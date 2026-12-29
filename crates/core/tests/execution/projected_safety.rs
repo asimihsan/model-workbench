@@ -1,0 +1,162 @@
+use super::*;
+
+fn template(initial: Expr, facts: Vec<Expr>, actions: Vec<Action>) -> CheckedTemplate {
+    Template {
+        constants: vec![],
+        variables: vec![Sort::Bool; 2],
+        facts,
+        init: initial,
+        actions,
+    }
+    .check()
+    .unwrap()
+}
+
+fn step(name: &str, guard: Expr, slot: usize, rhs: Expr) -> Action {
+    Action {
+        name: name.into(),
+        parameters: vec![],
+        step: Step::Update {
+            guard,
+            writes: vec![(slot, rhs)],
+        },
+    }
+}
+
+#[test]
+fn read_audit_projection_distinguishes_empty_key_empty_seed_and_false_fact() {
+    let query = Query::Invariant(boolean(true));
+    for (facts, seed, expected, states, edges) in [
+        (vec![], true, Verdict::Holds, 1, 1),
+        (vec![], false, Verdict::NoInitialState, 0, 0),
+        (vec![boolean(false)], true, Verdict::NoInstance, 0, 0),
+    ] {
+        let model = template(
+            boolean(seed),
+            facts,
+            vec![step("flip", boolean(true), 1, no(current(1)))],
+        );
+        let report = model.study_fixed_safety_projection(&query, 10_000);
+        assert_eq!(report.outcome, ProjectionOutcome::Checked(expected));
+        assert_eq!(
+            (report.stats.states, report.stats.named_edges),
+            (states, edges)
+        );
+        assert_eq!(report.cutoff, None);
+    }
+}
+
+#[test]
+fn read_audit_projection_replays_concrete_failure_inside_the_budget() {
+    let model = template(
+        Expr::And(vec![no(current(0)), no(current(1))]),
+        vec![],
+        vec![
+            step("flip_hidden", boolean(true), 1, no(current(1))),
+            step("violate", boolean(true), 0, boolean(true)),
+        ],
+    );
+    let query = Query::Invariant(no(current(0)));
+    let report = model.study_fixed_safety_projection(&query, 10_000);
+    let ProjectionOutcome::Checked(Verdict::Violation(witness)) = &report.outcome else {
+        panic!("{report:?}");
+    };
+    assert_eq!(witness.edges.len(), 1);
+    assert_eq!(witness.edges[0].name.as_ref(), "violate");
+    assert!(report.replay_work > 0);
+    let exact = model.study_fixed_safety_projection(&query, report.stats.work);
+    assert_eq!(exact.outcome, report.outcome);
+    let above = model.study_fixed_safety_projection(&query, report.stats.work + 1);
+    assert_eq!(above.outcome, report.outcome);
+    assert_eq!(above.stats.work, report.stats.work);
+    let below = model.study_fixed_safety_projection(&query, report.stats.work - 1);
+    assert_eq!(below.outcome, ProjectionOutcome::Checked(Verdict::Cutoff));
+    assert_eq!(below.cutoff, Some(ProjectionCutoff::Replay));
+}
+
+#[test]
+fn read_audit_projection_preserves_error_from_an_invisible_action() {
+    let model = template(
+        Expr::And(vec![no(current(0)), no(current(1))]),
+        vec![],
+        vec![
+            step("enable", boolean(true), 1, boolean(true)),
+            step(
+                "partial",
+                current(1),
+                0,
+                Expr::Head(Box::new(Expr::Literal(
+                    Sort::Seq(Box::new(Sort::Bool), 1),
+                    Value::Seq(vec![]),
+                ))),
+            ),
+        ],
+    );
+    let query = Query::Invariant(boolean(true));
+    let report = model.study_fixed_safety_projection(&query, 10_000);
+    let ordinary = model.run(&query, &Meter::new(Some(10_000)));
+    assert_eq!(
+        ordinary.verdict,
+        Verdict::EvaluationError(Diagnostic::EmptyHead)
+    );
+    assert_eq!(report.outcome, ProjectionOutcome::Checked(ordinary.verdict));
+}
+
+proptest::proptest! {
+    #[test]
+    fn read_audit_projection_agrees_with_independent_boolean_state_search(
+        actions in proptest::collection::vec((0usize..2, 0u8..16, 0u8..16), 0..5),
+        initial in 0u8..4,
+        watched in 0usize..2,
+    ) {
+        fn bit(state: u8, slot: usize) -> bool {
+            (state & (1 << slot)) != 0
+        }
+        fn valuation(state: u8) -> Expr {
+            Expr::And((0..2).map(|index| eq(current(index), boolean(bit(state, index)))).collect())
+        }
+        fn table(mask: u8) -> Expr {
+            match mask {
+                0 => boolean(false),
+                15 => boolean(true),
+                0b1010 => current(0),
+                0b0101 => no(current(0)),
+                0b1100 => current(1),
+                0b0011 => no(current(1)),
+                _ => Expr::Or((0..4).filter(|state| bit(mask, *state as usize)).map(valuation).collect()),
+            }
+        }
+        let query = Query::Invariant(no(current(watched)));
+        let model = template(
+            valuation(initial),
+            vec![],
+            actions.iter().enumerate().map(|(i, &(slot, guard, rhs))| {
+                step(&format!("a{i}"), table(guard), slot, table(rhs))
+            }).collect(),
+        );
+        let mut seen = BTreeSet::from([initial]);
+        let mut pending = VecDeque::from([(initial, 0)]);
+        let mut first_failure = None;
+        while let Some((state, depth)) = pending.pop_front() {
+            if bit(state, watched) {
+                first_failure = Some(depth);
+                break;
+            }
+            for &(slot, guard, rhs) in &actions {
+                if bit(guard, state as usize) {
+                    let target = (state & !(1 << slot)) | (u8::from(bit(rhs, state as usize)) << slot);
+                    if seen.insert(target) {
+                        pending.push_back((target, depth + 1));
+                    }
+                }
+            }
+        }
+        let experiment = model.study_fixed_safety_projection(&query, 10_000);
+        let observed = match &experiment.outcome {
+            ProjectionOutcome::Checked(Verdict::Holds) => None,
+            ProjectionOutcome::Checked(Verdict::Violation(witness)) => Some(witness.edges.len()),
+            other => panic!("{other:?}"),
+        };
+        proptest::prop_assert_eq!(observed, first_failure);
+    }
+}

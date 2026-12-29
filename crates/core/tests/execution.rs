@@ -423,8 +423,25 @@ fn read_audit_declines_observation_builds_before_typing() {
     for _ in 0..64 {
         property = Expr::ObserveCondition(0, Box::new(property));
     }
-    assert_eq!(
-        checked.audit_safety_reads(&Query::Invariant(property), 0),
-        Ok((None, 0))
-    );
+    let query = Query::Invariant(property);
+    assert_eq!(checked.audit_safety_reads(&query, 0), Ok((None, 0)));
+    let template = Template {
+        constants: Vec::new(),
+        variables: vec![Sort::Bool],
+        facts: Vec::new(),
+        init: boolean(true),
+        actions: Vec::new(),
+    }
+    .check()
+    .unwrap();
+    let attempt = template.study_fixed_safety_projection(&query, 0);
+    assert_eq!(attempt.outcome, ProjectionOutcome::Unsupported);
+    assert_eq!(attempt.stats.work, 0);
 }
+
+#[cfg(all(
+    feature = "behavioral-reduction-study",
+    not(feature = "branch-observation-study")
+))]
+#[path = "execution/projected_safety.rs"]
+mod projected_safety;
