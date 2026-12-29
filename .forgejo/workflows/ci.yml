@@ -251,11 +251,17 @@ jobs:
           path: ${{ steps.browser_solver.outputs.report }}
           if-no-files-found: error
           retention-days: 14
-      - name: Compare authorization sequence membership on one runner
+      - name: Check shared safety with reused successor ordinals
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/checked-boolean-induction'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run study:shared-safety
+      - name: Compare native authorization search on one runner
         if: >-
           matrix.lane == 'checks' &&
           (github.ref == 'refs/heads/validation/roadmap/authorization-sequence-membership' ||
-          github.ref == 'refs/heads/validation/roadmap/recording-and-authorization-release')
+          github.ref == 'refs/heads/validation/roadmap/recording-and-authorization-release' ||
+          github.ref == 'refs/heads/validation/roadmap/checked-boolean-induction')
         id: authorization_sequence
         timeout-minutes: 20
         env:
@@ -268,6 +274,8 @@ jobs:
           baseline=6ef5496d517a808e7945e801793f604f4051c0d6
           if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/recording-and-authorization-release ]]; then
             baseline=8e8cff711c8c658423bde87f4e8bb59517a74cdd
+          elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/checked-boolean-induction ]]; then
+            baseline=3ad337572b5faebdfec469f7f8341b9b3b57ac01
           fi
           mise run profile:authorization-sequence-study -- "$GITHUB_SHA" "$evidence" "$baseline" || status=$?
           if [[ -d "$evidence" ]]; then
