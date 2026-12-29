@@ -236,6 +236,53 @@ fn reduced_check_rejects_incompatible_options_and_protects_model_replacement() {
 }
 
 #[test]
+fn replay_cutoff_can_charge_zero_replay_work_for_an_initial_violation() {
+    use model_workbench_protocol::reduced_safety::{Check, Cutoff, Report, Verdict};
+
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("initial.model");
+    fs::write(
+        &source,
+        "model Initial {
+            var active: Bool
+            init { not active }
+            action start() when not active { active := true }
+            invariant Active = active
+            scenario S {}
+            check Active in S expect violation
+        }",
+    )
+    .unwrap();
+    let run = |limit: &str, status| {
+        let output = check(&source, "S", "Active", &["--json", "--work-limit", limit]);
+        assert_eq!(output.status.code(), Some(status), "{output:?}");
+        let report = Report::decode(&output.stdout).unwrap();
+        let Check::Checked { result } = report.check else {
+            panic!("expected a checked result: {report:?}");
+        };
+        result
+    };
+    let completed = run("100000", 0);
+    assert!(matches!(completed.verdict, Verdict::Violation { .. }));
+    let before_replay = completed.work.used.0 - completed.work.replay.0;
+    let cutoff = run(&before_replay.to_string(), 3);
+    assert_eq!(
+        cutoff.verdict,
+        Verdict::Cutoff {
+            reason: Cutoff::Replay
+        }
+    );
+    assert_eq!(
+        (
+            cutoff.representatives.0,
+            cutoff.generated_named_edges.0,
+            cutoff.work.replay.0
+        ),
+        (1, 0, 0)
+    );
+}
+
+#[test]
 fn reduced_json_keeps_verdict_work_and_trace_publication_separate() {
     use model_workbench_protocol::reduced_safety::{Report, schema};
     use serde_json::{Value, json};

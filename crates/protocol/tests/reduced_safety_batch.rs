@@ -46,6 +46,7 @@ fn streamed_report_matches_the_typed_envelope_and_binds_each_result() {
         ("/totals/completed", json!("0")),
         ("/request/work_limit", json!("40")),
         ("/request/share_safety", json!(true)),
+        ("/rows/0/check/result/work/analysis", json!("41")),
         ("/rows/0/query/property", json!("Another")),
         ("/rows/0/check/result/expectation", json!("violation")),
         (

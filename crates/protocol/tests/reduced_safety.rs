@@ -31,6 +31,7 @@ fn reader_preserves_decimal_precision_and_rejects_inconsistent_evidence() {
         ("/check/result/work/used", json!("9007199254740994")),
         ("/check/result/work/replay", json!("4")),
         ("/check/result/work/replay", json!("1")),
+        ("/check/result/work/analysis", json!("9007199254740993")),
         ("/check/result/judgement", json!("unresolved")),
         (
             "/check/result/verdict",
@@ -61,6 +62,28 @@ fn reader_preserves_decimal_precision_and_rejects_inconsistent_evidence() {
         .unwrap()
         .replacen('{', "{\"trace\":null,", 1);
     assert!(Report::decode(duplicate.as_bytes()).is_err());
+}
+
+#[test]
+fn replay_cutoffs_require_a_reached_state_even_with_no_replay_work() {
+    let mut value = report();
+    value["check"]["result"]["verdict"] = json!({"kind":"cutoff","reason":"replay"});
+    value["check"]["result"]["judgement"] = json!("unresolved");
+    assert!(Report::decode(&serde_json::to_vec(&value).unwrap()).is_ok());
+    value["check"]["result"]["representatives"] = json!("0");
+    value["check"]["result"]["generated_named_edges"] = json!("0");
+    assert!(Report::decode(&serde_json::to_vec(&value).unwrap()).is_err());
+}
+
+#[test]
+fn generated_edges_require_a_reached_state_even_on_a_traversal_cutoff() {
+    let mut value = report();
+    value["check"]["result"]["verdict"] = json!({"kind":"cutoff","reason":"traversal"});
+    value["check"]["result"]["judgement"] = json!("unresolved");
+    value["check"]["result"]["representatives"] = json!("0");
+    assert!(Report::decode(&serde_json::to_vec(&value).unwrap()).is_err());
+    value["check"]["result"]["generated_named_edges"] = json!("0");
+    assert!(Report::decode(&serde_json::to_vec(&value).unwrap()).is_ok());
 }
 
 #[test]
@@ -153,5 +176,22 @@ proptest::proptest! {
         ]);
         let accepted = Report::decode(&serde_json::to_vec(&value).unwrap()).is_ok();
         proptest::prop_assert_eq!(accepted, !repeat_sort && !repeat_member && first + second <= 18);
+    }
+
+    #[test]
+    fn rejects_impossible_completed_work_across_decimal_boundaries(
+        used in proptest::sample::select(vec![0u64, 1, 2, u64::MAX - 1, u64::MAX]),
+        analysis in proptest::sample::select(vec![0u64, 1, 2, u64::MAX - 1, u64::MAX]),
+        representatives in 0u64..=3,
+    ) {
+        proptest::prop_assume!(representatives == 0 || used <= analysis);
+        let mut value = report();
+        value["request"]["work_limit"] = json!(u64::MAX.to_string());
+        let result = &mut value["check"]["result"];
+        result["representatives"] = json!(representatives.to_string());
+        result["generated_named_edges"] = json!("0");
+        result["work"]["used"] = json!(used.to_string());
+        result["work"]["analysis"] = json!(analysis.to_string());
+        proptest::prop_assert!(Report::decode(&serde_json::to_vec(&value).unwrap()).is_err());
     }
 }

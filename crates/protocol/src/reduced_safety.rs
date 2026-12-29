@@ -248,16 +248,20 @@ pub(crate) fn consistent_check(
         }
         Verdict::Cutoff {
             reason: Cutoff::Replay,
-        } => true,
+        } => result.representatives.0 > 0,
         Verdict::Cutoff { .. } => result.work.replay.0 == 0,
     };
-    let traversal_valid = !matches!(
-        result.verdict,
-        Verdict::Cutoff {
-            reason: Cutoff::Planning | Cutoff::DependencyAnalysis,
-        },
-    ) || (result.representatives.0 == 0
-        && result.generated_named_edges.0 == 0);
+    let reached = result.representatives.0 > 0;
+    let traversal_valid = if reached {
+        !matches!(
+            result.verdict,
+            Verdict::Cutoff {
+                reason: Cutoff::Planning | Cutoff::DependencyAnalysis,
+            },
+        )
+    } else {
+        result.generated_named_edges.0 == 0
+    };
 
     trace_valid
         && traversal_valid
@@ -269,7 +273,14 @@ pub(crate) fn consistent_check(
             .analysis
             .0
             .checked_add(result.work.replay.0)
-            .is_some_and(|subtotal| subtotal <= result.work.used.0)
+            .is_some_and(|subtotal| {
+                if reached {
+                    // A representative cannot be retained by analysis or replay.
+                    subtotal < result.work.used.0
+                } else {
+                    subtotal <= result.work.used.0
+                }
+            })
 }
 
 #[cfg(feature = "report-schema")]
