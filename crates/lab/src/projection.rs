@@ -2,14 +2,14 @@
 use std::{fs, time::Instant};
 
 use model_workbench::{
-    DeltaGroupCacheStats, DiagnosticKind, Document, EmptyGroupCacheStats, Outcome, PrefixCutoff,
-    ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectionCutoff, ProjectionOutcome,
-    ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
+    DeltaGroupCacheStats, DiagnosticKind, Document, EmptyGroupCacheLimits, EmptyGroupCacheStats,
+    Outcome, PrefixCutoff, ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectionCutoff,
+    ProjectionOutcome, ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
     study_fixed_ordered_safety, study_fixed_projected_counterexample,
     study_fixed_projected_payload_bindings, study_fixed_projected_payload_classes,
-    study_fixed_projected_payload_delta_cache, study_fixed_projected_payload_empty_cache,
-    study_fixed_projected_payload_safety, study_fixed_safety_prefix,
-    study_fixed_safety_projected_prefix, study_fixed_safety_projection,
+    study_fixed_projected_payload_delta_cache,
+    study_fixed_projected_payload_empty_cache_with_limits, study_fixed_projected_payload_safety,
+    study_fixed_safety_prefix, study_fixed_safety_projected_prefix, study_fixed_safety_projection,
     study_fixed_safety_projection_delta_cache, study_fixed_safety_projection_empty_cache,
 };
 use serde_json::{Value, json};
@@ -39,13 +39,28 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         .ok_or("missing work limit")?
         .parse::<u64>()
         .map_err(|_| "invalid work limit")?;
-    let args: Vec<_> = args.collect();
     const CLASS_CACHE: &str = "projected-classes-empty-cache";
     const PROJECTED_CACHE: &str = "projected-empty-cache";
     const CLASS_DELTA: &str = "projected-classes-delta-cache";
     const PROJECTED_DELTA: &str = "projected-delta-cache";
     const CLASS_PREFIX: &str = "projected-classes-prefix";
     const CLASS_MEMBERSHIP: &str = "projected-classes-membership";
+    let mut positional = Vec::new();
+    let mut cache_limits = None;
+    for arg in args {
+        if let Some(value) = arg.strip_prefix("--empty-cache-limits=") {
+            if mode != CLASS_CACHE || cache_limits.is_some() {
+                return Err(
+                    "--empty-cache-limits requires one projected-classes-empty-cache request"
+                        .into(),
+                );
+            }
+            cache_limits = Some(parse_empty_cache_limits(value)?);
+        } else {
+            positional.push(arg);
+        }
+    }
+    let args = positional;
     let class_mode = matches!(
         mode.as_str(),
         "projected-classes" | CLASS_CACHE | CLASS_DELTA | CLASS_PREFIX | CLASS_MEMBERSHIP
@@ -119,8 +134,11 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
                 .map(|(sort, members)| (*sort, members.as_slice()))
                 .collect::<Vec<_>>();
             if mode == CLASS_CACHE {
-                let result = study_fixed_projected_payload_empty_cache(
-                    &document, &scenario, &property, &groups, limit,
+                let limits = cache_limits
+                    .map(|(limits, _, _)| limits)
+                    .unwrap_or_default();
+                let result = study_fixed_projected_payload_empty_cache_with_limits(
+                    &document, &scenario, &property, &groups, limit, limits,
                 )
                 .map_err(|error| error.to_string())?;
                 return empty_cache_observation(result);
@@ -187,6 +205,12 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         "replay_work": sample.replay_work.map(|work| work.to_string()),
         "witness_depth": sample.witness_actions.as_ref().map(Vec::len),
     });
+    if let Some((_, keys, ordinals)) = cache_limits {
+        report["empty_cache_limits"] = json!({
+            "keys": keys.to_string(),
+            "ordinals": ordinals.to_string(),
+        });
+    }
     if let Some(actions) = sample.witness_actions {
         report["witness_actions"] = json!(actions);
     }
@@ -250,6 +274,17 @@ pub(crate) fn counterexample_trace(
     study_fixed_projected_counterexample(&document, &scenario, &property, &borrowed, limit)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "projected safety check held without a counterexample".to_owned())
+}
+
+fn parse_empty_cache_limits(value: &str) -> Result<(EmptyGroupCacheLimits, usize, usize), String> {
+    let (keys, ordinals) = value.split_once(',').ok_or("expected KEYS,ORDINALS")?;
+    let keys = keys.parse().map_err(|_| "invalid empty-cache key limit")?;
+    let ordinals = ordinals
+        .parse()
+        .map_err(|_| "invalid empty-cache ordinal limit")?;
+    let limits = EmptyGroupCacheLimits::new(keys, ordinals)
+        .ok_or("empty-cache limits exceed the study bounds")?;
+    Ok((limits, keys, ordinals))
 }
 
 pub(crate) fn parse_classes(args: &[String]) -> Result<Vec<(&str, Vec<&str>)>, String> {

@@ -23,6 +23,7 @@ pub use counterexample::{
 
 pub use cache::{
     study_fixed_projected_payload_delta_cache, study_fixed_projected_payload_empty_cache,
+    study_fixed_projected_payload_empty_cache_with_limits,
     study_fixed_safety_projection_delta_cache, study_fixed_safety_projection_empty_cache,
 };
 

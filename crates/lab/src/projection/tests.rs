@@ -249,3 +249,56 @@ fn trace_command_reports_cutoff_and_writes_a_replayable_path_only_on_failure() {
     assert_eq!(checked.selection.scenario, "Forgotten");
     assert!(!checked.witness.steps.is_empty());
 }
+
+#[test]
+fn ordered_classes_report_explicit_empty_cache_limits() {
+    let model = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/approval-recording/approval_recording.model"
+    );
+    let run_with = |mode, suffix: &[&str]| {
+        run([
+            mode,
+            model,
+            "Review",
+            "RecordedMatchesEndorsement",
+            "1000000",
+            "Reviewer:FirstReviewer,SecondReviewer",
+        ]
+        .into_iter()
+        .chain(suffix.iter().copied())
+        .map(str::to_owned))
+    };
+    let no_cache = ["--empty-cache-limits=0,0"];
+    assert!(run_with("projected-classes", &no_cache).is_err());
+    assert!(
+        run_with(
+            "projected-classes-empty-cache",
+            &["--empty-cache-limits=16385,0"]
+        )
+        .is_err()
+    );
+    assert!(run_with("projected-classes-empty-cache", &[no_cache[0], no_cache[0]]).is_err());
+    if crate::heap::allocator() != "system" {
+        return;
+    }
+    let bounded = run_with("projected-classes-empty-cache", &no_cache).unwrap();
+    let reference = run_with("projected-classes", &[]).unwrap();
+    for key in [
+        "outcome",
+        "states",
+        "generated_named_edges",
+        "work",
+        "analysis_work",
+        "replay_work",
+    ] {
+        assert_eq!(bounded[key], reference[key], "{key}");
+    }
+    assert_eq!(
+        bounded["empty_cache_limits"],
+        json!({"keys":"0","ordinals":"0"})
+    );
+    assert_eq!(bounded["empty_cache"]["retained_keys"], "0");
+    assert_eq!(bounded["empty_cache"]["retained_ordinals"], "0");
+    assert_eq!(bounded["empty_cache"]["hits"], "0");
+}

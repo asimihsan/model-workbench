@@ -88,6 +88,12 @@ class ProjectionReceipt(unittest.TestCase):
             validate(EMPTY_CACHE, request, receipt),
             validate("projected-classes", request, baseline),
         )
+        with self.assertRaisesRegex(ValueError, "matched retention campaign"):
+            validate(
+                EMPTY_CACHE,
+                request,
+                receipt | {"empty_cache_limits": {"keys": "0", "ordinals": "0"}},
+            )
         for invalid in [
             None,
             cache | {"retained_keys": "16385"},

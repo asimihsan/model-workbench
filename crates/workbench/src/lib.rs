@@ -72,10 +72,11 @@ pub use fairness_relaxation::{
 };
 #[cfg(feature = "behavioral-reduction-study")]
 pub use model_workbench_core::{
-    ActionGroupCounts, CoupledSafetyStudy, DeltaGroupCacheStats, EmptyGroupCacheStats,
-    OrderedEquivariance, PrefixCutoff, PrefixTraversal, ProjectedDeltaCacheReport,
-    ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, ProjectionCutoff, ProjectionOutcome,
-    ProjectionReport, TransitionReuseCounts, TransitionReuseReport, Verdict as ProjectionVerdict,
+    ActionGroupCounts, CoupledSafetyStudy, DeltaGroupCacheStats, EmptyGroupCacheLimits,
+    EmptyGroupCacheStats, OrderedEquivariance, PrefixCutoff, PrefixTraversal,
+    ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectedTransitionReuseReport,
+    ProjectionCutoff, ProjectionOutcome, ProjectionReport, TransitionReuseCounts,
+    TransitionReuseReport, Verdict as ProjectionVerdict,
 };
 pub use quality::entities::{
     EntityCoverageProjection, EntityProjectionComparison, EntityProjectionFinding,
@@ -95,8 +96,9 @@ pub use queries::behavioral_reduction::{
     study_fixed_ordered_safety, study_fixed_payload_safety, study_fixed_projected_counterexample,
     study_fixed_projected_payload_bindings, study_fixed_projected_payload_classes,
     study_fixed_projected_payload_delta_cache, study_fixed_projected_payload_empty_cache,
-    study_fixed_projected_payload_reuse, study_fixed_projected_payload_safety,
-    study_fixed_safety_prefix, study_fixed_safety_projected_prefix, study_fixed_safety_projection,
+    study_fixed_projected_payload_empty_cache_with_limits, study_fixed_projected_payload_reuse,
+    study_fixed_projected_payload_safety, study_fixed_safety_prefix,
+    study_fixed_safety_projected_prefix, study_fixed_safety_projection,
     study_fixed_safety_projection_delta_cache, study_fixed_safety_projection_empty_cache,
     study_fixed_transition_reuse,
 };

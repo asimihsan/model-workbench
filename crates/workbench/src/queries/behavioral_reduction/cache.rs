@@ -1,4 +1,4 @@
-use model_workbench_core::{Meter, ProjectedDeltaCacheReport, StorageMode};
+use model_workbench_core::{EmptyGroupCacheLimits, Meter, ProjectedDeltaCacheReport, StorageMode};
 
 use super::{payload_lifting_cutoff, unsupported};
 use crate::elaborate::{SelectedQuery, elaborate_with_storage};
@@ -29,6 +29,25 @@ pub fn study_fixed_projected_payload_empty_cache(
     groups: &[(&str, &[&str])],
     work_limit: u64,
 ) -> Result<model_workbench_core::ProjectedEmptyCacheReport, Diagnostic> {
+    study_fixed_projected_payload_empty_cache_with_limits(
+        document,
+        scenario,
+        property,
+        groups,
+        work_limit,
+        EmptyGroupCacheLimits::default(),
+    )
+}
+
+/// Compare bounded retention profiles on the same certified class traversal.
+pub fn study_fixed_projected_payload_empty_cache_with_limits(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    work_limit: u64,
+    limits: EmptyGroupCacheLimits,
+) -> Result<model_workbench_core::ProjectedEmptyCacheReport, Diagnostic> {
     use model_workbench_core::ProjectedEmptyCacheReport;
 
     let meter = model_workbench_core::Meter::new(Some(work_limit));
@@ -39,7 +58,9 @@ pub fn study_fixed_projected_payload_empty_cache(
         groups,
         &meter,
         |model, query, partitions, lifts, meter| {
-            model.study_fixed_projected_ordered_class_empty_cache(query, partitions, lifts, meter)
+            model.study_fixed_projected_ordered_class_empty_cache_with_limits(
+                query, partitions, lifts, meter, limits,
+            )
         },
     ) {
         Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ProjectedEmptyCacheReport {

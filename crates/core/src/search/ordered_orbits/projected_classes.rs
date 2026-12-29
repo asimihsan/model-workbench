@@ -5,9 +5,9 @@ use super::coupled_certificate::{Certificate, dependency_analysis_cutoff, planni
 use super::equivariance::{Image, bounded_arguments, coupled_image, fixed_constants};
 use super::{OrderedAtomPartition, OrderedAtomSwap, Swap, traversal};
 use crate::search::{
-    CheckedTemplate, DeltaGroupCacheStats, EmptyGroupCacheStats, ProjectedDeltaCacheReport,
-    ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, ProjectionOutcome, ProjectionReport,
-    Query, TransitionReuseCounts, Verdict,
+    CheckedTemplate, DeltaGroupCacheStats, EmptyGroupCacheLimits, EmptyGroupCacheStats,
+    ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectedTransitionReuseReport,
+    ProjectionOutcome, ProjectionReport, Query, TransitionReuseCounts, Verdict,
     binding_prefix::PrefixPlan,
     invalid,
     reduction::{DependencyPlan, certified_slots},
@@ -19,7 +19,7 @@ const MAX_GENERATORS: usize = 16;
 
 enum Study<'a> {
     Observe(&'a mut Option<TransitionReuseCounts>),
-    CacheEmpty(&'a mut Option<EmptyGroupCacheStats>),
+    CacheEmpty(&'a mut Option<EmptyGroupCacheStats>, EmptyGroupCacheLimits),
     CacheDelta(&'a mut Option<DeltaGroupCacheStats>),
     Bindings { index_membership: bool },
 }
@@ -74,13 +74,31 @@ impl CheckedTemplate {
         lifts: &[&[OrderedAtomSwap<'_>]],
         meter: &Meter,
     ) -> ProjectedEmptyCacheReport {
+        self.study_fixed_projected_ordered_class_empty_cache_with_limits(
+            query,
+            partitions,
+            lifts,
+            meter,
+            EmptyGroupCacheLimits::default(),
+        )
+    }
+
+    /// Compare deterministic cache retention bounds without changing search work.
+    pub fn study_fixed_projected_ordered_class_empty_cache_with_limits(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+        limits: EmptyGroupCacheLimits,
+    ) -> ProjectedEmptyCacheReport {
         let mut cache = None;
         let reference = self.projected_ordered_classes(
             query,
             partitions,
             lifts,
             meter,
-            Some(Study::CacheEmpty(&mut cache)),
+            Some(Study::CacheEmpty(&mut cache, limits)),
         );
         ProjectedEmptyCacheReport { reference, cache }
     }
@@ -195,7 +213,9 @@ impl CheckedTemplate {
             let argument_nodes = bounded_arguments(self, meter)?;
             let mut census = match &study {
                 Some(Study::Observe(_)) => TransitionCensus::build(self).ok(),
-                Some(Study::CacheEmpty(_)) => TransitionCensus::empty_cache(self).ok(),
+                Some(Study::CacheEmpty(_, limits)) => {
+                    TransitionCensus::empty_cache(self, *limits).ok()
+                }
                 Some(Study::CacheDelta(_)) => TransitionCensus::delta_cache(self).ok(),
                 Some(Study::Bindings { .. }) | None => None,
             };
@@ -226,7 +246,7 @@ impl CheckedTemplate {
                 Some(Study::Observe(counts)) => {
                     *counts = census.map(TransitionCensus::into_counts);
                 }
-                Some(Study::CacheEmpty(cache)) => {
+                Some(Study::CacheEmpty(cache, _)) => {
                     *cache = census.as_ref().map(TransitionCensus::cache_stats);
                 }
                 Some(Study::CacheDelta(cache)) => {

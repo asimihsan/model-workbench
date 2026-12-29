@@ -393,6 +393,21 @@ cutoffs and requires the two reduced arms to finish. Review comparable
 completed trials and keep cutoff counts visible when interpreting the
 timings.
 
+The Lab also accepts an explicit key and value-ordinal allowance for
+the empty-group cache. For example, the following command limits a
+Medium run to 1,024 retained keys and 4,096 retained ordinals.
+
+```sh
+"$LAB" projection projected-classes-empty-cache /tmp/authorization-medium.model \
+  Repaired AuthorizationSafe 500000000 User:U2,U3 Role:Viewer,Role2,Role3 \
+  --empty-cache-limits=1024,4096
+```
+
+Compare with the same Lab's `projected-classes` run. The caps bound
+retained entries and value indexes. Record process RSS separately when
+estimating memory costs. The JSON records the explicit caps, observed
+retention, and the original deterministic search work.
+
 ## Compare projection with ordinary checking and TLC
 
 Give the TLC harness a revision-stamped, system-allocator release Lab

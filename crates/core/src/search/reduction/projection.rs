@@ -5,9 +5,9 @@ use std::ops::ControlFlow;
 use std::rc::Rc;
 
 use super::super::{
-    CheckedTemplate, DeltaGroupCacheStats, EmptyGroupCacheStats, InstanceStats,
-    ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, Query, ReplayError, ReplayFailure, Run,
-    State, Stats, Verdict,
+    CheckedTemplate, DeltaGroupCacheStats, EmptyGroupCacheLimits, EmptyGroupCacheStats,
+    InstanceStats, ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, Query, ReplayError,
+    ReplayFailure, Run, State, Stats, Verdict,
     binding_prefix::{PrefixCounts, PrefixPlan},
     evaluation, invalid,
     transition_census::TransitionCensus,
@@ -137,7 +137,9 @@ impl CheckedTemplate {
         let mut run = Run::new(&meter);
         run.prefix_plan = prepared.prefix.as_ref();
         run.transition_census = match &cache {
-            Some(ProjectionCache::Empty(_)) => TransitionCensus::empty_cache(self).ok(),
+            Some(ProjectionCache::Empty(_)) => {
+                TransitionCensus::empty_cache(self, EmptyGroupCacheLimits::default()).ok()
+            }
             Some(ProjectionCache::Delta(_)) => TransitionCensus::delta_cache(self).ok(),
             None => None,
         };

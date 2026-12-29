@@ -54,6 +54,28 @@ pub struct ProjectedTransitionReuseReport {
     pub counts: Option<TransitionReuseCounts>,
 }
 
+/// Logical retention bounds for the experimental empty-group cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EmptyGroupCacheLimits {
+    keys: usize,
+    ordinals: usize,
+}
+
+impl EmptyGroupCacheLimits {
+    pub fn new(keys: usize, ordinals: usize) -> Option<Self> {
+        (keys <= MAX_KEYS && ordinals <= MAX_ORDINALS).then_some(Self { keys, ordinals })
+    }
+}
+
+impl Default for EmptyGroupCacheLimits {
+    fn default() -> Self {
+        Self {
+            keys: MAX_KEYS,
+            ordinals: MAX_ORDINALS,
+        }
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct EmptyGroupCacheStats {
     pub hits: u64,
@@ -103,6 +125,7 @@ pub(super) struct TransitionCensus {
     actions: Vec<Option<ActionCensus>>,
     keys: usize,
     ordinals: usize,
+    retention: EmptyGroupCacheLimits,
     cache_hits: u64,
     cache_work: u64,
     delta_words: usize,
@@ -153,18 +176,29 @@ impl CheckedTemplate {
 
 impl TransitionCensus {
     pub(super) fn build(template: &CheckedTemplate) -> Result<Self, Diagnostic> {
-        Self::with_keys(template, || Keys::Observed(HashSet::new()))
+        Self::with_keys(template, EmptyGroupCacheLimits::default(), || {
+            Keys::Observed(HashSet::new())
+        })
     }
 
-    pub(super) fn empty_cache(template: &CheckedTemplate) -> Result<Self, Diagnostic> {
-        Self::with_keys(template, || Keys::EmptyCosts(HashMap::new()))
+    pub(super) fn empty_cache(
+        template: &CheckedTemplate,
+        retention: EmptyGroupCacheLimits,
+    ) -> Result<Self, Diagnostic> {
+        Self::with_keys(template, retention, || Keys::EmptyCosts(HashMap::new()))
     }
 
     pub(super) fn delta_cache(template: &CheckedTemplate) -> Result<Self, Diagnostic> {
-        Self::with_keys(template, || Keys::Deltas(HashMap::new()))
+        Self::with_keys(template, EmptyGroupCacheLimits::default(), || {
+            Keys::Deltas(HashMap::new())
+        })
     }
 
-    fn with_keys(template: &CheckedTemplate, keys: impl Fn() -> Keys) -> Result<Self, Diagnostic> {
+    fn with_keys(
+        template: &CheckedTemplate,
+        retention: EmptyGroupCacheLimits,
+        keys: impl Fn() -> Keys,
+    ) -> Result<Self, Diagnostic> {
         let mut remaining = ANALYSIS_NODES;
         let mut actions = Vec::with_capacity(template.actions.len());
         for action in &template.actions {
@@ -193,6 +227,7 @@ impl TransitionCensus {
             actions,
             keys: 0,
             ordinals: 0,
+            retention,
             cache_hits: 0,
             cache_work: 0,
             delta_words: 0,
@@ -244,12 +279,15 @@ impl TransitionCensus {
 
     pub(super) fn begin(run: &Run<'_>, action: usize) -> Option<Group> {
         let census = run.transition_census.as_ref()?;
+        if census.retention.keys == 0 {
+            return None;
+        }
         let source = census.source?;
         let group = census.actions.get(action)?.as_ref()?;
         let key = run.states.project_ordinals(source, &group.reads);
         let capture = (matches!(&group.keys, Keys::Deltas(_))
-            && census.keys < MAX_KEYS
-            && key.len() <= MAX_ORDINALS - census.ordinals
+            && census.keys < census.retention.keys
+            && key.len() <= census.retention.ordinals - census.ordinals
             && census.delta_words < MAX_DELTA_WORDS)
             .then(|| Capture {
                 after_callback: run.meter.work(),
@@ -309,8 +347,8 @@ impl TransitionCensus {
         };
         let edges = run.stats.named_edges - group.start_edges;
         let generated = run.meter.work() - group.start_work - group.callback_work;
-        let may_retain =
-            census.keys < MAX_KEYS && group.key.len() <= MAX_ORDINALS - census.ordinals;
+        let may_retain = census.keys < census.retention.keys
+            && group.key.len() <= census.retention.ordinals - census.ordinals;
         if let Keys::Deltas(entries) = &mut action.keys {
             if let Some(capture) = group.capture
                 && !capture.edges.is_empty()
@@ -330,6 +368,7 @@ impl TransitionCensus {
             if let Keys::EmptyCosts(entries) = &mut action.keys
                 && edges == 0
                 && may_retain
+                && (entries.len() < entries.capacity() || entries.try_reserve(1).is_ok())
             {
                 let ordinals = group.key.len();
                 if let std::collections::hash_map::Entry::Vacant(entry) = entries.entry(group.key) {

@@ -295,6 +295,8 @@ def validate(
     }
     if any(row.get(key) != value for key, value in expected.items()):
         raise ValueError("projection study identity does not match the campaign")
+    if "empty_cache_limits" in row:
+        raise ValueError("explicit empty-cache limits require a matched retention campaign")
     if mode == "projected-symmetry":
         if row.get("atom_swap") != list(SYMMETRY_SWAPS[request.scope]):
             raise ValueError("projection study used a different atom swap")

@@ -2,8 +2,9 @@
 #![cfg(feature = "behavioral-reduction-study")]
 
 use model_workbench_core::{
-    Action, CheckedTemplate, Expr, Meter, OrderedAtomPartition, OrderedAtomSwap, ProjectionCutoff,
-    ProjectionOutcome, ProjectionReport, Query, Read, Sort, Step, Template, Value, Verdict,
+    Action, CheckedTemplate, EmptyGroupCacheLimits, Expr, Meter, OrderedAtomPartition,
+    OrderedAtomSwap, ProjectionCutoff, ProjectionOutcome, ProjectionReport, Query, Read, Sort,
+    Step, Template, Value, Verdict,
 };
 
 const LIMIT: u64 = 100_000;
@@ -144,6 +145,81 @@ fn coupled_certificate_keeps_dependency_analysis_limit_distinct() {
         run(capped.stats.work).cutoff,
         Some(ProjectionCutoff::Planning)
     );
+}
+
+#[test]
+fn empty_cache_under_smaller_retention_caps_preserves_exact_search() {
+    let mut input = template();
+    input.variables.push(Sort::Bool);
+    let flag = Expr::Read(Read::Current(1));
+    input.actions = vec![
+        Action {
+            name: "disabled".into(),
+            parameters: vec![],
+            step: Step::Update {
+                guard: Expr::Not(Box::new(truth())),
+                writes: vec![],
+            },
+        },
+        Action {
+            name: "beforeFlag".into(),
+            parameters: vec![],
+            step: Step::Update {
+                guard: Expr::Not(Box::new(flag.clone())),
+                writes: vec![],
+            },
+        },
+    ];
+    let template = input.check().unwrap();
+    let query = Query::Invariant(Expr::And(vec![
+        property(),
+        Expr::Or(vec![flag.clone(), Expr::Not(Box::new(flag))]),
+    ]));
+    let partitions = [OrderedAtomPartition {
+        sort: "Peer",
+        classes: &[0, 0],
+    }];
+    let swap = [OrderedAtomSwap {
+        sort: "Peer",
+        first: 0,
+        second: 1,
+    }];
+    let expected = classes(&template, &query, &Meter::new(Some(LIMIT)));
+    assert_eq!(expected.outcome, ProjectionOutcome::Checked(Verdict::Holds));
+    assert_eq!((expected.stats.states, expected.stats.named_edges), (2, 1));
+
+    for (keys, ordinals, counts) in [
+        (0, 0, (0, 0, 0)),
+        (1, 1, (1, 1, 0)),
+        (2, 0, (1, 1, 0)),
+        (2, 1, (1, 2, 1)),
+    ] {
+        let caps = EmptyGroupCacheLimits::new(keys, ordinals).unwrap();
+        for budget in 0..=expected.stats.work + 1 {
+            let reference = classes(&template, &query, &Meter::new(Some(budget)));
+            let studied = template.study_fixed_projected_ordered_class_empty_cache_with_limits(
+                &query,
+                &partitions,
+                &[&swap],
+                &Meter::new(Some(budget)),
+                caps,
+            );
+            assert_eq!(studied.reference.outcome, reference.outcome);
+            assert_eq!(studied.reference.stats, reference.stats);
+            assert_eq!(studied.reference.cutoff, reference.cutoff);
+            assert_eq!(studied.reference.analysis_work, reference.analysis_work);
+            assert_eq!(studied.reference.replay_work, reference.replay_work);
+            if budget == expected.stats.work {
+                let cache = studied.cache.unwrap();
+                assert_eq!(
+                    (cache.hits, cache.retained_keys, cache.retained_ordinals),
+                    counts
+                );
+            }
+        }
+    }
+    assert!(EmptyGroupCacheLimits::new(usize::MAX, 0).is_none());
+    assert!(EmptyGroupCacheLimits::new(0, usize::MAX).is_none());
 }
 
 #[cfg(feature = "branch-observation-study")]
