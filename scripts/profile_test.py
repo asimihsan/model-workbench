@@ -43,6 +43,22 @@ class ProfileTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "1..295"):
                 target_duration(value, "sample")
 
+    def test_build_artifact_selects_the_requested_executable(self) -> None:
+        def artifact(name: str) -> str:
+            return json.dumps(
+                {
+                    "reason": "compiler-artifact",
+                    "target": {"name": name},
+                    "executable": f"/tmp/target/{name}",
+                }
+            )
+
+        events = [artifact("model-workbench-lab"), artifact("model-workbench")]
+        self.assertEqual(build_artifact(events).name, "model-workbench-lab")
+        self.assertEqual(build_artifact(events, "model-workbench").name, "model-workbench")
+        with self.assertRaises(ValueError):
+            build_artifact(events[:1], "model-workbench")
+
     def test_build_artifact_and_effective_target_directory(self) -> None:
         artifact = json.dumps(
             {

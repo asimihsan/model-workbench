@@ -70,7 +70,8 @@ jobs:
           (github.ref == 'refs/heads/validation/roadmap/shared-safety-core' ||
           github.ref == 'refs/heads/validation/roadmap/shared-safety-workbench' ||
           github.ref == 'refs/heads/validation/roadmap/shared-safety-cli' ||
-          github.ref == 'refs/heads/validation/roadmap/shared-safety-cli-repair')
+          github.ref == 'refs/heads/validation/roadmap/shared-safety-cli-repair' ||
+          github.ref == 'refs/heads/validation/roadmap/authorization-membership')
         env:
           CARGO_NET_OFFLINE: "true"
           PROPTEST_RNG_SEED: "901811"
@@ -94,6 +95,27 @@ jobs:
         with:
           name: shared-safety-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ steps.shared_safety.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
+      - name: Compare isolated and shared safety through the CLI
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/authorization-membership'
+        id: shared_safety_cli
+        timeout-minutes: 20
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          unset WORKBENCH_SHARED_SAFETY_CLI
+          evidence=$(mktemp -d "$RUNNER_TEMP/workbench-shared-cli.XXXXXXXX")
+          printf 'directory=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
+          mise run bench:shared-safety-cli -- "$GITHUB_SHA" "$evidence/campaign"
+      - name: Retain shared CLI measurements
+        if: always() && steps.shared_safety_cli.outputs.directory != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: shared-safety-cli-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.shared_safety_cli.outputs.directory }}
           if-no-files-found: error
           retention-days: 14
       - name: Install browser tooling

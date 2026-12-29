@@ -423,3 +423,30 @@ Projection alone cannot retain the full Stress graph within its
 internal retained-node ceiling. The run records which limit stops
 it and whether projected classes complete. Repeat any completed
 arms before comparing wall time.
+
+### Compare shared checks through the CLI
+
+Run the same native executable with `--share-safety` on and off.
+
+```sh
+mise run bench:shared-safety-cli -- "$(git rev-parse HEAD)" target/shared-safety-cli
+```
+
+Use a new evidence directory. The task builds a revision-stamped release
+CLI with the shared-safety study feature. To reuse a matching build, set
+`WORKBENCH_SHARED_SAFETY_CLI` to its executable.
+
+The campaign runs one, two and three selected checks on Small, three on
+Tiny, and three on Durable Inbox. It alternates fresh processes on one
+CPU and requires each pair to emit identical reports, including logical
+work. An independent graph count checks that all selected properties
+exhaust the expected graph. The single-query case measures the fallback
+path. Process limits and disagreements fail the campaign and retain the
+observed trial.
+
+Read elapsed time and CPU time separately. The sampled child RSS reports
+only trials with a sample. The Linux process maximum is an upper bound
+that may include memory inherited during launch. The CLI can fall back
+to isolated checks, so this campaign measures the effect of requesting
+shared checks. The fixed-safety Lab campaign measures physical work
+directly.
