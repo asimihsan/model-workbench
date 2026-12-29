@@ -246,9 +246,25 @@ campaign uses one release lab with both `behavioral-reduction-study`
 and `shared-safety-study` enabled. It records the resources and phase
 of any Medium or Large cutoff. The Large trial allows 60 seconds and
 two billion work units per process, with the same 768 MiB memory cap.
-The independent Large graph has 9,265 representatives and 45,312
-generated named edges with U2 through U5 and all ordinary roles
-interchangeable within their sorts.
+
+### What finished at fixed budgets
+
+Native validation run 1032 at revision `f75f18b` compared the two
+arms with one release Lab on one CPU. These are results for the
+Repaired policy and the `AuthorizationSafe` invariant. Both scopes use
+the role class `Viewer,Role2,Role3`. Medium uses the user class `U2,U3`
+and Large uses `U2,U3,U4,U5`.
+
+| Scope | Work limit | Projection alone | Projected classes | Completed median wall time | Class representatives | Class generated edges |
+| --- | ---: | --- | --- | ---: | ---: | ---: |
+| Medium | 500,000,000 | 3 work cutoffs | 3 holds | 1.148 s | 4,145 | 18,695 |
+| Large | 2,000,000,000 | 2 work cutoffs | 2 holds | 5.824 s | 9,265 | 45,312 |
+
+Use these trials to assess completion at the stated limits. A cutoff
+provides no time to completion for the projection-only arm. Both Small
+JointPromotion arms found and strictly replayed the same five actions.
+That control tests whether the reduction preserves a failure involving
+both endorsements.
 
 To investigate Stress separately, run a bounded comparison.
 
