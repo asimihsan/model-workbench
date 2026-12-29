@@ -44,10 +44,22 @@ mise run check:order-delivery-review -- "$cli" "$evidence"
 ```
 
 Share this directory with the design review. It contains the exact
-model checked by the task, the checkout revision, both replayable
-traces and sequence diagrams, the fairness contrast, and the separate
-`NeverForget` check. A failed task leaves the files it produced for
-diagnosis. Share the directory after the task succeeds.
+model checked by the task, the checkout revision, the CLI version and
+executable digest, both replayable traces and sequence diagrams, the
+fairness contrast, and the separate `NeverForget` check. A failed task
+leaves the files it produced for diagnosis. The task writes
+`SHA256SUMS` after completing the checks.
+
+Verify the files from inside the evidence directory before replaying
+the traces.
+
+```sh
+(cd "$evidence" && sha256sum --check SHA256SUMS)
+```
+
+On macOS, use `shasum -a 256 -c SHA256SUMS` from inside that directory.
+The checksums let reviewers detect changed or missing files. Strict
+replay verifies the recorded executions against the copied model.
 
 The diagram shows the prefix `accept(parcel)`, then `attempt(parcel)`
 with destination `RetryQueued`. The parcel is still owed. The remaining

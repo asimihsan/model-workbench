@@ -14,6 +14,7 @@ if [[ $# -eq 2 ]]; then
     evidence="$PWD/$evidence"
   fi
   mkdir -- "$evidence"
+  cli_identity=$(python3 -B scripts/order_delivery_review_evidence.py identify "$cli")
 else
   evidence=$(mktemp -d)
   trap 'rm -rf -- "$evidence"' EXIT
@@ -42,5 +43,6 @@ grep -q Forgotten "$evidence/forgotten.mmd"
   | tee "$evidence/never-forget.txt"
 grep -q '^verdict=holds ' "$evidence/never-forget.txt"
 if [[ $# -eq 2 ]]; then
+  python3 -B scripts/order_delivery_review_evidence.py seal "$evidence" "$cli" "$cli_identity"
   printf 'Verified order delivery evidence saved in %s\n' "$evidence"
 fi
