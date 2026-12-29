@@ -286,3 +286,34 @@ fn replay_uses_the_actual_binding_after_merging_a_nonterminal_orbit() {
     assert!(reduced.stats.states < reference.stats.states);
     assert!(model.validate_witness(&query, witness, None).0.is_ok());
 }
+
+#[test]
+fn fixed_template_admission_meters_compound_bindings() {
+    let model = crate::Template {
+        constants: vec![(
+            Sort::Seq(Box::new(Sort::Bool), 3),
+            Some(Value::Seq(vec![Value::Bool(false); 3])),
+        )],
+        variables: vec![atom(2)],
+        facts: vec![],
+        init: boolean(true),
+        actions: vec![],
+    }
+    .check()
+    .unwrap();
+    let query = Query::Invariant(boolean(true));
+    let participant = [OrderedAtomPartition {
+        sort: "Worker",
+        classes: &[0, 0],
+    }];
+    for limit in 1..5 {
+        let stopped = model.study_fixed_ordered_safety(&query, &participant, limit);
+        assert_eq!(stopped.stats.work, limit);
+        assert_eq!(stopped.analysis_work, 0);
+        assert_eq!(stopped.outcome, ProjectionOutcome::Checked(Verdict::Cutoff));
+        assert_eq!(stopped.cutoff, Some(ProjectionCutoff::Planning));
+    }
+    let complete = model.study_fixed_ordered_safety(&query, &participant, 100_000);
+    assert_eq!(complete.outcome, ProjectionOutcome::Checked(Verdict::Holds));
+    assert_eq!(complete.stats.states, 1);
+}

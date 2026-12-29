@@ -5,8 +5,8 @@ use std::convert::Infallible;
 use super::{MAX_DEPTH, OrderedAtomPartition, OrderedOrbitPlan, words};
 use crate::expression::{Context, Current};
 use crate::search::{
-    CheckedModel, ProjectionCutoff, ProjectionOutcome, ProjectionReport, Query, ReplayError,
-    ReplayFailure, Run, Stats, Step, Verdict, execution::total::Analysis,
+    CheckedModel, CheckedTemplate, ProjectionCutoff, ProjectionOutcome, ProjectionReport, Query,
+    ReplayError, ReplayFailure, Run, Stats, Step, Verdict, evaluation, execution::total::Analysis,
 };
 use crate::{Diagnostic, Expr, Meter, Read, Sort, Value, ValueRef};
 
@@ -20,6 +20,29 @@ impl CheckedModel {
         query: &Query,
         partitions: &[OrderedAtomPartition<'_>],
         limit: u64,
+    ) -> ProjectionReport {
+        self.template
+            .study_ordered_safety(query, partitions, limit, Some(&self.constants))
+    }
+}
+
+impl CheckedTemplate {
+    /// Study ordered symmetry with the model's fixed configuration.
+    pub fn study_fixed_ordered_safety(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        limit: u64,
+    ) -> ProjectionReport {
+        self.study_ordered_safety(query, partitions, limit, None)
+    }
+
+    fn study_ordered_safety(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        limit: u64,
+        known_constants: Option<&[Value]>,
     ) -> ProjectionReport {
         let meter = Meter::new(Some(limit));
         let mut report = ProjectionReport {
@@ -36,7 +59,35 @@ impl CheckedModel {
         if cfg!(feature = "branch-observation-study") {
             return report;
         }
-        let bound = self.bound();
+        let fixed;
+        let constants = if let Some(constants) = known_constants {
+            constants
+        } else {
+            let mut values = Vec::new();
+            for value in &self.static_part.fixed {
+                if meter.charge().is_err() {
+                    report.outcome = ProjectionOutcome::Checked(Verdict::Cutoff);
+                    report.cutoff = Some(ProjectionCutoff::Planning);
+                    report.stats.work = meter.work();
+                    return report;
+                }
+                let Some(value) = value else {
+                    report.stats.work = meter.work();
+                    return report;
+                };
+                if let Err(error) = value.account_nodes(&mut 0, Some(&meter)) {
+                    report.cutoff =
+                        (error == Diagnostic::WorkLimit).then_some(ProjectionCutoff::Planning);
+                    report.outcome = ProjectionOutcome::Checked(evaluation(error));
+                    report.stats.work = meter.work();
+                    return report;
+                }
+                values.push(value.clone());
+            }
+            fixed = values;
+            &fixed
+        };
+        let bound = self.bind(constants);
         match bound.preflight_fixed(query, &meter) {
             Ok(true) => {}
             Ok(false) => {
@@ -53,10 +104,9 @@ impl CheckedModel {
         }
         let before = meter.work();
         let plan = self
-            .template
             .ordered_orbit_plan(partitions, &meter)
             .and_then(|plan| {
-                let argument_nodes = certify(self, predicate, &plan, &meter)?;
+                let argument_nodes = certify(self, constants, predicate, &plan, &meter)?;
                 Ok((plan, argument_nodes))
             });
         report.analysis_work = meter.work() - before;
@@ -143,12 +193,12 @@ impl CheckedModel {
 }
 
 fn certify(
-    model: &CheckedModel,
+    template: &CheckedTemplate,
+    constants: &[Value],
     property: &Expr,
     plan: &OrderedOrbitPlan<'_>,
     meter: &Meter,
 ) -> Result<usize, Diagnostic> {
-    let template = &model.template;
     let mut cx = Context {
         constants: &template.static_part.sorts,
         current: Current::Slice(&template.variables),
@@ -160,7 +210,7 @@ fn certify(
         runtime: Default::default(),
         storage: None,
     };
-    for (sort, value) in cx.constants.iter().zip(&model.constants) {
+    for (sort, value) in cx.constants.iter().zip(constants) {
         words(sort, meter, 0)?;
         fixed_value(value, plan, meter)?;
     }
@@ -186,30 +236,65 @@ fn certify(
         cx.bindings.clone_from(&action.parameters);
         check(guard, plan, &mut total, &mut cx, meter)?;
         for (_, output) in writes {
-            if let Expr::Append(queue, element, capacity) = output
-                && let Expr::Read(Read::Current(slot)) = queue.as_ref()
-            {
-                room_required(guard, *slot, *capacity, meter, 0)?
-                    .then_some(())
-                    .ok_or(Diagnostic::InvalidRead)?;
-                template.variables[*slot]
-                    .maximum_value_nodes()
-                    .ok_or(Diagnostic::StateLimit)?;
-                check(element, plan, &mut total, &mut cx, meter)?;
-            } else {
-                check(output, plan, &mut total, &mut cx, meter)?;
-            }
+            certify_write(output, guard, template, plan, &mut total, &mut cx, meter)?;
         }
     }
     Ok(argument_nodes)
 }
 
-// An enabled conjunctive guard establishes spare capacity in the old
-// state. Simultaneous writes read that same queue before any write applies.
-fn room_required(
+fn certify_write(
+    output: &Expr,
     guard: &Expr,
-    slot: usize,
-    capacity: usize,
+    template: &CheckedTemplate,
+    plan: &OrderedOrbitPlan<'_>,
+    total: &mut Analysis<'_>,
+    cx: &mut Context<'_, Sort>,
+    meter: &Meter,
+) -> Result<(), Diagnostic> {
+    match output {
+        Expr::Append(queue, element, capacity)
+            if let Expr::Read(Read::Current(slot)) = queue.as_ref() =>
+        {
+            // The guard and simultaneous writes see the same old queue.
+            let room = |expr: &Expr| matches!(expr, Expr::QueueHasRoom(arg, cap) if cap == capacity && same_queue(arg, *slot));
+            required_conjunct(guard, &room, meter, 0)?
+                .then_some(())
+                .ok_or(Diagnostic::InvalidRead)?;
+            template.variables[*slot]
+                .maximum_value_nodes()
+                .ok_or(Diagnostic::StateLimit)?;
+            check(element, plan, total, cx, meter)
+        }
+        Expr::RemoveFirst(queue, element)
+            if let (Expr::Read(Read::Current(slot)), Expr::Read(Read::Binding(binding))) =
+                (queue.as_ref(), element.as_ref()) =>
+        {
+            let present = |expr: &Expr| match expr {
+                Expr::Contains(arg, item) | Expr::QueueCanTake(arg, item, _) => {
+                    same_queue(arg, *slot)
+                        && matches!(item.as_ref(), Expr::Read(Read::Binding(found)) if found == binding)
+                }
+                _ => false,
+            };
+            required_conjunct(guard, &present, meter, 0)?
+                .then_some(())
+                .ok_or(Diagnostic::InvalidRead)?;
+            template.variables[*slot]
+                .maximum_value_nodes()
+                .ok_or(Diagnostic::StateLimit)?;
+            check(element, plan, total, cx, meter)
+        }
+        _ => check(output, plan, total, cx, meter),
+    }
+}
+
+fn same_queue(expr: &Expr, slot: usize) -> bool {
+    matches!(expr, Expr::Read(Read::Current(found)) if *found == slot)
+}
+
+fn required_conjunct(
+    guard: &Expr,
+    matching: &impl Fn(&Expr) -> bool,
     meter: &Meter,
     depth: usize,
 ) -> Result<bool, Diagnostic> {
@@ -217,19 +302,17 @@ fn room_required(
     if depth == MAX_DEPTH {
         return Ok(false);
     }
-    match guard {
-        Expr::QueueHasRoom(queue, bound) => Ok(*bound == capacity
-            && matches!(queue.as_ref(), Expr::Read(Read::Current(found)) if *found == slot)),
-        Expr::And(parts) => {
-            for part in parts {
-                if room_required(part, slot, capacity, meter, depth + 1)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
-        _ => Ok(false),
+    if matching(guard) {
+        return Ok(true);
     }
+    if let Expr::And(parts) = guard {
+        for part in parts {
+            if required_conjunct(part, matching, meter, depth + 1)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn check(
@@ -295,7 +378,7 @@ fn equivariant(
         }
         Read(_) => Ok(()),
         Not(arg) | Field(arg, _) | Length(arg) | QueueHasRoom(arg, _) => visit(arg),
-        Eq(a, b) | Less(a, b) => {
+        Eq(a, b) | Less(a, b) | Contains(a, b) => {
             visit(a)?;
             visit(b)
         }
