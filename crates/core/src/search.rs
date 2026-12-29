@@ -60,7 +60,10 @@ pub use transition_census::{
 };
 mod temporal;
 #[cfg(feature = "behavioral-reduction-study")]
-pub use binding_prefix::{PrefixCounts, PrefixCutoff, PrefixSuccessors, PrefixTraversal};
+pub use binding_prefix::{
+    BindingExecution, BindingStrategy, BindingStrategyCounts, PrefixCounts, PrefixCutoff,
+    PrefixSuccessors, PrefixTraversal,
+};
 pub use contrast::{PinnedInvariant, ScheduleFailure, ScheduleOutcome, ScheduleReport};
 pub use execution::{ExecutionInfo, ExecutionMode, InitializationFallback};
 
@@ -263,6 +266,8 @@ struct Run<'a> {
     #[cfg(feature = "behavioral-reduction-study")]
     prefix_counts: binding_prefix::PrefixCounts,
     #[cfg(feature = "behavioral-reduction-study")]
+    binding_groups: BindingStrategyCounts,
+    #[cfg(feature = "behavioral-reduction-study")]
     transition_census: Option<transition_census::TransitionCensus>,
     initialized: bool,
     stats: Stats,
@@ -281,6 +286,8 @@ impl<'a> Run<'a> {
             prefix_plan: None,
             #[cfg(feature = "behavioral-reduction-study")]
             prefix_counts: Default::default(),
+            #[cfg(feature = "behavioral-reduction-study")]
+            binding_groups: BindingStrategyCounts::default(),
             #[cfg(feature = "behavioral-reduction-study")]
             transition_census: None,
             initialized: false,

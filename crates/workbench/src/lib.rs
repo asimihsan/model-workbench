@@ -76,11 +76,11 @@ pub use fairness_relaxation::{
 };
 #[cfg(feature = "behavioral-reduction-study")]
 pub use model_workbench_core::{
-    ActionGroupCounts, CoupledSafetyStudy, DeltaGroupCacheStats, EmptyGroupCacheLimits,
-    EmptyGroupCacheStats, OrderedEquivariance, PrefixCutoff, PrefixTraversal,
-    ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectedTransitionReuseReport,
-    ProjectionCutoff, ProjectionOutcome, ProjectionReport, TransitionReuseCounts,
-    TransitionReuseReport, Verdict as ProjectionVerdict,
+    ActionGroupCounts, BindingExecution, BindingStrategy, BindingStrategyCounts,
+    CoupledSafetyStudy, DeltaGroupCacheStats, EmptyGroupCacheLimits, EmptyGroupCacheStats,
+    OrderedEquivariance, PrefixCutoff, PrefixTraversal, ProjectedDeltaCacheReport,
+    ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, ProjectionCutoff, ProjectionOutcome,
+    ProjectionReport, TransitionReuseCounts, TransitionReuseReport, Verdict as ProjectionVerdict,
 };
 pub use quality::entities::{
     EntityCoverageProjection, EntityProjectionComparison, EntityProjectionFinding,

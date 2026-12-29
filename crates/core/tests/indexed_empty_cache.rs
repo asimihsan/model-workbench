@@ -1,8 +1,9 @@
 #![cfg(feature = "behavioral-reduction-study")]
 
 use model_workbench_core::{
-    Action, EmptyGroupCacheLimits, Expr, Meter, OrderedAtomPartition, OrderedAtomSwap,
-    PrefixCounts, ProjectionOutcome, Query, Read, Sort, Step, Template, Value, Verdict,
+    Action, BindingExecution, BindingStrategy, BindingStrategyCounts, EmptyGroupCacheLimits, Expr,
+    Meter, OrderedAtomPartition, OrderedAtomSwap, PrefixCounts, ProjectionOutcome, Query, Read,
+    Sort, Step, Template, Value, Verdict,
 };
 
 fn current(slot: usize) -> Expr {
@@ -136,6 +137,54 @@ fn indexed_empty_hits_preserve_counters_and_every_budget_boundary() {
         Some(PrefixCounts {
             candidates: 6,
             rejections: 2
+        })
+    );
+    let plan = BindingStrategyCounts {
+        enumerate: 1,
+        prefix: 1,
+        membership: 2,
+    };
+    assert_eq!(
+        full.reference.binding_execution,
+        Some(BindingExecution {
+            requested: BindingStrategy::Membership,
+            planned_actions: plan,
+            started_groups: BindingStrategyCounts {
+                enumerate: 2,
+                prefix: 1,
+                membership: 2
+            },
+        })
+    );
+    assert_eq!(
+        baseline(10_000).binding_execution,
+        Some(BindingExecution {
+            requested: BindingStrategy::Membership,
+            planned_actions: plan,
+            started_groups: BindingStrategyCounts {
+                enumerate: 2,
+                prefix: 2,
+                membership: 4
+            },
+        })
+    );
+    let stopped_in_planning = cached(limits, full.reference.analysis_work - 1).reference;
+    assert_eq!(
+        stopped_in_planning.cutoff,
+        Some(model_workbench_core::ProjectionCutoff::Planning)
+    );
+    assert_eq!(stopped_in_planning.binding_execution, None);
+    let stopped_in_traversal = cached(limits, full.reference.analysis_work).reference;
+    assert_eq!(
+        stopped_in_traversal.cutoff,
+        Some(model_workbench_core::ProjectionCutoff::Traversal)
+    );
+    assert_eq!(
+        stopped_in_traversal.binding_execution,
+        Some(BindingExecution {
+            requested: BindingStrategy::Membership,
+            planned_actions: plan,
+            started_groups: BindingStrategyCounts::default(),
         })
     );
     let cache = full.cache.unwrap();

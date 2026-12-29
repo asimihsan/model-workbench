@@ -221,10 +221,19 @@ fn class_membership_preserves_fallback_counts_and_exposes_planning_cutoffs() {
     }
     assert_eq!(indexed["binding_candidates"], "14");
     assert_eq!(indexed["prefix_rejections"], "5");
+    assert_eq!(
+        indexed["binding_execution"],
+        json!({
+            "requested": "membership",
+            "planned_actions": {"enumerate": "1", "prefix": "1", "membership": "0"},
+            "started_groups": {"enumerate": "5", "prefix": "5", "membership": "0"},
+        })
+    );
     let cutoff = measure("projected-classes-membership", "1").unwrap();
     assert_eq!(cutoff["cutoff"], "planning");
     assert_eq!(cutoff["binding_candidates"], "0");
     assert_eq!(cutoff["prefix_rejections"], "0");
+    assert!(cutoff.get("binding_execution").is_none());
 
     let cached = measure("projected-classes-indexed-empty-cache", "1000000").unwrap();
     for key in [
@@ -330,7 +339,7 @@ fn membership_index_and_empty_cache_are_active_in_one_search() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/authorization-scale/index_cache_control.model"
     );
-    let measure = |mode| {
+    let measure = |mode, extra: &[&str]| {
         run([
             mode,
             model,
@@ -340,16 +349,17 @@ fn membership_index_and_empty_cache_are_active_in_one_search() {
             "Peer:First,Second",
         ]
         .into_iter()
+        .chain(extra.iter().copied())
         .map(str::to_owned))
     };
-    let indexed = measure("projected-classes-membership");
+    let indexed = measure("projected-classes-membership", &[]);
     if crate::heap::allocator() != "system" {
         assert!(indexed.unwrap_err().contains("system-allocator"));
         return;
     }
     let indexed = indexed.unwrap();
-    let prefix = measure("projected-classes-prefix").unwrap();
-    let cached = measure("projected-classes-indexed-empty-cache").unwrap();
+    let prefix = measure("projected-classes-prefix", &[]).unwrap();
+    let cached = measure("projected-classes-indexed-empty-cache", &[]).unwrap();
     // Two representatives each have one valid deliver binding and no
     // reject bindings. The second reject group reuses the first's result.
     assert_eq!(prefix["binding_candidates"], "8");
@@ -360,6 +370,25 @@ fn membership_index_and_empty_cache_are_active_in_one_search() {
     assert_eq!(cached["empty_cache"]["hits"], "1");
     assert_eq!(cached["empty_cache"]["retained_keys"], "1");
     assert_eq!(cached["empty_cache"]["retained_ordinals"], "1");
+    assert_eq!(
+        cached["binding_execution"],
+        json!({
+            "requested": "membership",
+            "planned_actions": {"enumerate": "0", "prefix": "0", "membership": "2"},
+            "started_groups": {"enumerate": "0", "prefix": "0", "membership": "3"},
+        })
+    );
+    assert_eq!(
+        indexed["binding_execution"]["started_groups"]["membership"],
+        "4"
+    );
+    let disabled = measure(
+        "projected-classes-indexed-empty-cache",
+        &["--empty-cache-limits=0,0"],
+    )
+    .unwrap();
+    assert_eq!(disabled["empty_cache"]["hits"], "0");
+    assert_eq!(disabled["binding_execution"], indexed["binding_execution"]);
     for key in [
         "outcome",
         "states",

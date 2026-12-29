@@ -8,7 +8,7 @@ use super::super::{
     CheckedTemplate, DeltaGroupCacheStats, EmptyGroupCacheLimits, EmptyGroupCacheStats,
     InstanceStats, ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, Query, ReplayError,
     ReplayFailure, Run, State, Stats, Verdict,
-    binding_prefix::{PrefixCounts, PrefixPlan},
+    binding_prefix::{BindingExecution, PrefixCounts, PrefixPlan},
     evaluation, invalid,
     transition_census::TransitionCensus,
 };
@@ -44,6 +44,8 @@ pub struct ProjectionReport {
     pub replay_work: u64,
     /// Present when the ordered binding visitor was requested, including partial counts at cutoffs.
     pub binding_counts: Option<PrefixCounts>,
+    /// Present once the ordered class traversal has prepared a binding plan.
+    pub binding_execution: Option<BindingExecution>,
     pub cutoff: Option<ProjectionCutoff>,
 }
 
@@ -202,6 +204,7 @@ impl CheckedTemplate {
             analysis_work: 0,
             replay_work: 0,
             binding_counts: prune_bindings.then(PrefixCounts::default),
+            binding_execution: None,
             cutoff: None,
         };
         #[cfg(feature = "branch-observation-study")]

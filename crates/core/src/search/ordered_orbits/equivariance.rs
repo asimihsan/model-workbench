@@ -146,6 +146,7 @@ impl CheckedTemplate {
                     analysis_work: meter.work(),
                     replay_work: 0,
                     binding_counts: None,
+                    binding_execution: None,
                     cutoff: Some(ProjectionCutoff::Planning),
                 });
                 return Ok(study);

@@ -24,13 +24,14 @@ pub use search::{
 };
 #[cfg(feature = "behavioral-reduction-study")]
 pub use search::{
-    ActionGroupCounts, BooleanSafety, BooleanSafetyAdmission, CoupledSafetyStudy,
-    DeltaGroupCacheStats, EmptyGroupCacheLimits, EmptyGroupCacheStats, FixedSafetyAudit,
-    OrderedAtomPartition, OrderedAtomSwap, OrderedEquivariance, OrderedOrbitKey, OrderedOrbitPlan,
-    PrefixCounts, PrefixCutoff, PrefixSuccessors, PrefixTraversal, ProjectedDeltaCacheReport,
-    ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, ProjectionCutoff, ProjectionOutcome,
-    ProjectionReport, ReductionDecline, ReductionPlan, ReductionPlanOutcome, SafetyReadAudit,
-    TransitionReuseCounts, TransitionReuseReport,
+    ActionGroupCounts, BindingExecution, BindingStrategy, BindingStrategyCounts, BooleanSafety,
+    BooleanSafetyAdmission, CoupledSafetyStudy, DeltaGroupCacheStats, EmptyGroupCacheLimits,
+    EmptyGroupCacheStats, FixedSafetyAudit, OrderedAtomPartition, OrderedAtomSwap,
+    OrderedEquivariance, OrderedOrbitKey, OrderedOrbitPlan, PrefixCounts, PrefixCutoff,
+    PrefixSuccessors, PrefixTraversal, ProjectedDeltaCacheReport, ProjectedEmptyCacheReport,
+    ProjectedTransitionReuseReport, ProjectionCutoff, ProjectionOutcome, ProjectionReport,
+    ReductionDecline, ReductionPlan, ReductionPlanOutcome, SafetyReadAudit, TransitionReuseCounts,
+    TransitionReuseReport,
 };
 pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};

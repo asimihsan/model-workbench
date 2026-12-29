@@ -123,6 +123,7 @@ pub(super) fn planning_report(meter: &Meter, outcome: ProjectionOutcome) -> Proj
         analysis_work: meter.work(),
         replay_work: 0,
         binding_counts: None,
+        binding_execution: None,
     }
 }
 

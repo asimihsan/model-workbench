@@ -68,6 +68,7 @@ fn run_with_plan<K: Eq + Hash>(
         analysis_work,
         replay_work: 0,
         binding_counts: None,
+        binding_execution: None,
         cutoff: None,
     };
     let mut seen = HashSet::new();
@@ -106,6 +107,9 @@ fn run_with_plan<K: Eq + Hash>(
         )
         .unwrap_or_else(|verdict| verdict);
     report.binding_counts = run.prefix_plan.map(|_| run.prefix_counts);
+    report.binding_execution = run
+        .prefix_plan
+        .map(|plan| plan.execution(run.binding_groups));
     if result == Verdict::Cutoff {
         report.cutoff = Some(if retention_cutoff {
             ProjectionCutoff::Retention

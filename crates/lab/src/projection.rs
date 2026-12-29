@@ -2,9 +2,10 @@
 use std::{fs, time::Instant};
 
 use model_workbench::{
-    DeltaGroupCacheStats, DiagnosticKind, Document, EmptyGroupCacheLimits, EmptyGroupCacheStats,
-    Outcome, PrefixCutoff, ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectionCutoff,
-    ProjectionOutcome, ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
+    BindingExecution, BindingStrategy, BindingStrategyCounts, DeltaGroupCacheStats, DiagnosticKind,
+    Document, EmptyGroupCacheLimits, EmptyGroupCacheStats, Outcome, PrefixCutoff,
+    ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectionCutoff, ProjectionOutcome,
+    ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
     study_fixed_ordered_safety, study_fixed_projected_counterexample,
     study_fixed_projected_payload_bindings, study_fixed_projected_payload_classes,
     study_fixed_projected_payload_delta_cache,
@@ -26,6 +27,7 @@ struct Observation {
     replay_work: Option<u64>,
     witness_actions: Option<Vec<String>>,
     binding_counts: Option<(u64, u64)>,
+    binding_execution: Option<BindingExecution>,
     empty_cache: Option<EmptyGroupCacheStats>,
     delta_cache: Option<DeltaGroupCacheStats>,
 }
@@ -230,6 +232,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         report["binding_candidates"] = json!(candidates.to_string());
         report["prefix_rejections"] = json!(rejections.to_string());
     }
+    if let Some(execution) = sample.binding_execution {
+        report["binding_execution"] = binding_execution_report(execution);
+    }
     if let Some((sort, variants)) = swap {
         report["atom_swap"] = json!([sort, variants[0], variants[1]]);
     }
@@ -286,6 +291,26 @@ pub(crate) fn counterexample_trace(
     study_fixed_projected_counterexample(&document, &scenario, &property, &borrowed, limit)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "projected safety check held without a counterexample".to_owned())
+}
+
+fn binding_execution_report(execution: BindingExecution) -> Value {
+    let requested = match execution.requested {
+        BindingStrategy::Enumerate => "enumerate",
+        BindingStrategy::Prefix => "prefix",
+        BindingStrategy::Membership => "membership",
+    };
+    let counters = |counts: BindingStrategyCounts| {
+        json!({
+            "enumerate": counts.enumerate.to_string(),
+            "prefix": counts.prefix.to_string(),
+            "membership": counts.membership.to_string(),
+        })
+    };
+    json!({
+        "requested": requested,
+        "planned_actions": counters(execution.planned_actions),
+        "started_groups": counters(execution.started_groups),
+    })
 }
 
 fn parse_empty_cache_limits(value: &str) -> Result<(EmptyGroupCacheLimits, usize, usize), String> {
@@ -437,6 +462,7 @@ fn reduced_observation(report: ProjectionReport) -> Result<Observation, String> 
         witness_actions,
         empty_cache: None,
         delta_cache: None,
+        binding_execution: report.binding_execution,
         binding_counts: report
             .binding_counts
             .map(|counts| (counts.candidates, counts.rejections)),
@@ -499,6 +525,7 @@ fn prefix(
         replay_work: Some(report.replay_work),
         witness_actions,
         binding_counts: Some((report.candidates_visited, report.prefix_rejections)),
+        binding_execution: None,
         empty_cache: None,
         delta_cache: None,
     })

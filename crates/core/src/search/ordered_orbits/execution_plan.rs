@@ -3,13 +3,7 @@
 use crate::search::{Bound, binding_prefix::PrefixPlan, transition_census::TransitionCensus};
 use crate::{Diagnostic, EmptyGroupCacheLimits, Meter};
 
-#[derive(Clone, Copy, Default)]
-pub(super) enum BindingPolicy {
-    #[default]
-    Enumerate,
-    Prefix,
-    Membership,
-}
+pub(super) use crate::BindingStrategy as BindingPolicy;
 
 #[derive(Clone, Copy, Default)]
 pub(super) enum ReusePolicy {

@@ -50,6 +50,45 @@ pub struct PrefixCounts {
     pub rejections: u64,
 }
 
+/// The requested or selected ordered binding generator.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BindingStrategy {
+    #[default]
+    Enumerate,
+    Prefix,
+    Membership,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BindingStrategyCounts {
+    pub enumerate: u64,
+    pub prefix: u64,
+    pub membership: u64,
+}
+
+impl BindingStrategyCounts {
+    fn record(&mut self, strategy: BindingStrategy) {
+        let count = match strategy {
+            BindingStrategy::Enumerate => &mut self.enumerate,
+            BindingStrategy::Prefix => &mut self.prefix,
+            BindingStrategy::Membership => &mut self.membership,
+        };
+        *count = count.saturating_add(1);
+    }
+}
+
+/// Evidence for a prepared class binding plan. Started groups count
+/// physical attempts, including a group interrupted during candidate
+/// generation. Groups served entirely by a cache do not start a generator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BindingExecution {
+    pub requested: BindingStrategy,
+    /// Action declarations grouped by their selected generator. This omits
+    /// empty parameter domains and includes nullary actions.
+    pub planned_actions: BindingStrategyCounts,
+    pub started_groups: BindingStrategyCounts,
+}
+
 enum GuardOp<'expr> {
     Enter,
     Test {
@@ -65,11 +104,35 @@ pub(super) struct ActionPrefix<'expr> {
     membership: Option<MembershipPlan<'expr>>,
 }
 
-pub(super) struct PrefixPlan<'expr>(Vec<ActionPrefix<'expr>>);
+pub(super) struct PrefixPlan<'expr> {
+    actions: Vec<ActionPrefix<'expr>>,
+    requested: BindingStrategy,
+    planned_actions: BindingStrategyCounts,
+}
+
+impl ActionPrefix<'_> {
+    fn strategy(&self) -> BindingStrategy {
+        if self.membership.is_some() {
+            BindingStrategy::Membership
+        } else if self.guard.is_some() {
+            BindingStrategy::Prefix
+        } else {
+            BindingStrategy::Enumerate
+        }
+    }
+}
 
 impl<'expr> PrefixPlan<'expr> {
     pub(super) fn actions(&self) -> &[ActionPrefix<'expr>] {
-        &self.0
+        &self.actions
+    }
+
+    pub(super) fn execution(&self, started_groups: BindingStrategyCounts) -> BindingExecution {
+        BindingExecution {
+            requested: self.requested,
+            planned_actions: self.planned_actions,
+            started_groups,
+        }
     }
 
     pub(super) fn build(
@@ -85,6 +148,7 @@ impl<'expr> PrefixPlan<'expr> {
         index_membership: bool,
     ) -> Result<Self, Diagnostic> {
         let mut actions = Vec::new();
+        let mut planned_actions = BindingStrategyCounts::default();
         let mut remaining = ANALYSIS_NODE_LIMIT;
         for (id, (action, widths)) in template
             .actions
@@ -112,13 +176,24 @@ impl<'expr> PrefixPlan<'expr> {
                 }
                 _ => None,
             };
-            actions.push(ActionPrefix {
+            let plan = ActionPrefix {
                 id,
                 guard,
                 membership,
-            });
+            };
+            planned_actions.record(plan.strategy());
+            actions.push(plan);
         }
-        Ok(Self(actions))
+        let requested = if index_membership {
+            BindingStrategy::Membership
+        } else {
+            BindingStrategy::Prefix
+        };
+        Ok(Self {
+            actions,
+            requested,
+            planned_actions,
+        })
     }
 }
 
@@ -369,6 +444,7 @@ impl Bound<'_> {
             State,
         ) -> Result<ControlFlow<B>, Diagnostic>,
     ) -> Result<VisitOutcome<B>, Diagnostic> {
+        run.binding_groups.record(planned.strategy());
         let meter = run.meter;
         let id = planned.id;
         let action = &self.template.actions[id];
