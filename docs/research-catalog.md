@@ -22,7 +22,7 @@ These candidates come from the converted research library and the inspected Prac
 
 The [fencing source](../examples/fencing/fencing.model) gives Alice epoch `One` and Bob epoch `Two`; `Zero` represents no resource fence. Alice can pause, resume, and continue believing her old lease is valid. Expiry and a new lease grant are explicit events. Each client has at most one outstanding identified write, so at most two delayed writes are pending. Tokens never wrap and the resource can restart once.
 
-`fence()` represents an atomic resource-side fence write and its acknowledgement. The guarantee begins after that acknowledgement. Merely granting Bob a newer lease does not yet prevent Alice's write. `GrantAloneIsNotFence` supplies a positive witness for that distinction.
+`fence()` represents an atomic resource-side fence write and its acknowledgement. The guarantee begins after that acknowledgement. Merely granting Bob a newer lease does not yet prevent Alice's write. The violation of `GrantBlocksFirstOldWrite` shows Alice’s first write taking effect after the grant. The state reached by `GrantAloneIsNotFence` can also arise if she wrote before the grant.
 
 `Safe` preserves the resource's highest token across restart. `LeaseOnly` accepts every delayed write. `VolatileFence` checks tokens but forgets the resource token during restart. The highest acknowledged fence and the stale-write observer survive restart under every policy; a broken resource cannot erase its obligation by erasing its own fence.
 

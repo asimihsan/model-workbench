@@ -42,7 +42,8 @@ NOTES: dict[str, dict[str, str]] = {
         "action restart() when not restarted {": "At most one resource restart. The broken policy forgets stored, while acknowledged and stale survive in every scenario.",
         "invariant NoStaleWrites = not stale": "Universal safety over reachable states, with no fairness assumption. A violation needs only one permitted finite execution.",
         "predicate NewOwnerWrote = acknowledged == Two and applied == Two": "Positive reachability control: a newer owner can actually make progress. Safety is not achieved by forbidding all useful writes.",
-        "predicate GrantAloneIsNotFence =": "An intentionally reachable boundary case: an old write may still be accepted after the new lease grant but before an acknowledged resource fence.",
+        "predicate GrantAloneIsNotFence =": "The last applied value could predate the grant. Inspect a transition to establish when the write took effect.",
+        "action invariant GrantBlocksFirstOldWrite =": "Challenge the grant alone. A change from Zero to One while the new lease is already in force demonstrates an old write after the grant.",
     },
     "flexible-paxos": {
         "enum Quorum { P1a, P1b, P2a, P2b }": "Four NAMED quorum slots: two for each phase. There are no proposers, messages, ballots or mutable execution states in this model.",

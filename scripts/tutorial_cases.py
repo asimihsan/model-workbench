@@ -396,10 +396,22 @@ CASES: dict[str, tuple[Step, ...]] = {
             "valid-replay",
         ),
         Step(
-            "Distinguish lease grant from acknowledged fencing",
+            "Find an old value alongside the new lease",
             check(FENCING, "Safe", "GrantAloneIsNotFence"),
             0,
             "found",
+        ),
+        Step(
+            "Challenge protection from the instant of grant",
+            check(FENCING, "Safe", "GrantBlocksFirstOldWrite", "--trace", "{artifacts}/grant.json"),
+            1,
+            "violation",
+        ),
+        Step(
+            "Replay the first old write after grant",
+            ("replay", FENCING, "{artifacts}/grant.json"),
+            0,
+            "valid-replay",
         ),
     ),
 }

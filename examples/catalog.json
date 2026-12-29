@@ -528,7 +528,11 @@
           },
           {
             "name": "GrantAloneIsNotFence",
-            "explanation": "Find an old-owner write after the new lease grant but before resource acknowledgement, demonstrating exactly where the guarantee starts."
+            "explanation": "Find a new lease with Alice’s last applied value and no acknowledgement. The old write may predate the grant."
+          },
+          {
+            "name": "GrantBlocksFirstOldWrite",
+            "explanation": "Can the first write still come from Alice after Bob receives his lease and before storage acknowledges a fence?"
           }
         ],
         "outcomes": {

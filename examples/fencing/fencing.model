@@ -60,6 +60,11 @@ model Fencing {
   predicate GrantAloneIsNotFence =
     lease == New and acknowledged == Zero and applied == One
 
+  // Deliberately too strong. Test the first application, so an old value
+  // left over from before grant cannot be mistaken for a later write.
+  action invariant GrantBlocksFirstOldWrite =
+    (lease == New and acknowledged == Zero and applied == Zero) implies applied' != One
+
   scenario Safe { bind policy = Fenced }
   scenario LeaseOnly { bind policy = LeaseOnly }
   scenario VolatileFence { bind policy = VolatileFence }
@@ -71,4 +76,5 @@ model Fencing {
   check Defined in VolatileFence
   find reachable NewOwnerWrote in Safe
   find reachable GrantAloneIsNotFence in Safe
+  check GrantBlocksFirstOldWrite in Safe
 }

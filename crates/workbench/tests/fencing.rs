@@ -183,12 +183,19 @@ fn successors(source: State, policy: Policy) -> Vec<Edge> {
 }
 
 fn graph(policy: Policy) -> (BTreeMap<State, usize>, BTreeSet<Edge>) {
+    filtered_graph(policy, |_| true)
+}
+
+fn filtered_graph(
+    policy: Policy,
+    keep: impl Fn(&Edge) -> bool,
+) -> (BTreeMap<State, usize>, BTreeSet<Edge>) {
     let mut states = BTreeMap::from([(INITIAL, 0)]);
     let mut queue = VecDeque::from([INITIAL]);
     let mut edges = BTreeSet::new();
     while let Some(source) = queue.pop_front() {
         let distance = states[&source] + 1;
-        for edge in successors(source, policy) {
+        for edge in successors(source, policy).into_iter().filter(&keep) {
             if let std::collections::btree_map::Entry::Vacant(entry) = states.entry(edge.3) {
                 entry.insert(distance);
                 queue.push_back(edge.3);
@@ -350,5 +357,72 @@ fn newer_handoff_is_useful_but_a_lease_grant_alone_does_not_fence() {
                 .witness,
             *witness
         );
+    }
+}
+
+#[test]
+fn an_old_value_at_grant_does_not_prove_a_later_write() {
+    let guard = "action deliver(c: Client) when c in pending";
+    assert_eq!(MODEL.matches(guard).count(), 1);
+    let blocked = MODEL.replace(guard, &format!("{guard} and (c != Alice or lease != New)"));
+    let (original, _) = graph(Policy::Safe);
+    for (source, suppress, edge_count, violations) in
+        [(MODEL, false, 512, 8), (blocked.as_str(), true, 464, 0)]
+    {
+        let (states, edges) = filtered_graph(Policy::Safe, |(before, action, client, _)| {
+            !(suppress && before.lease == 2 && *action == "deliver" && *client == Some(0))
+        });
+        assert!(states.keys().eq(original.keys()));
+        assert_eq!(states.len(), 128);
+        assert_eq!(edges.len(), edge_count);
+        let old_value = |s: &State| s.lease == 2 && s.acknowledged == 0 && s.applied == 1;
+        assert_eq!(states.keys().filter(|s| old_value(s)).count(), 16);
+        let first_old_writes = edges.iter().filter(|(before, _, _, after)| {
+            before.lease == 2 && before.applied == 0 && old_value(after)
+        });
+        assert_eq!(first_old_writes.count(), violations);
+        let expected = if suppress {
+            Outcome::Holds
+        } else {
+            Outcome::Violation
+        };
+        let doc = prepare(source).unwrap();
+        let full = check(&doc, "Safe", "Defined", None).unwrap();
+        assert_eq!(full.outcome, Outcome::Holds);
+        assert_eq!(full.stats.states, states.len() as u64);
+        assert_eq!(full.stats.named_edges, edges.len() as u64);
+        let weak = check(&doc, "Safe", "GrantAloneIsNotFence", None).unwrap();
+        assert_eq!(weak.outcome, Outcome::Found);
+        let path = replay(&doc, &encode_trace(&weak).unwrap(), None)
+            .unwrap()
+            .witness;
+        let end = validate(&path, Policy::Safe);
+        assert_eq!((end.lease, end.acknowledged, end.applied), (2, 0, 1));
+        if expected == Outcome::Holds {
+            let position = |name| {
+                path.steps
+                    .iter()
+                    .position(|step| step.action == name)
+                    .unwrap()
+            };
+            assert!(position("deliver") < position("grant"));
+        }
+
+        let strong = check(&doc, "Safe", "GrantBlocksFirstOldWrite", None).unwrap();
+        assert_eq!(strong.outcome, expected);
+        if expected == Outcome::Violation {
+            let trace = encode_trace(&strong).unwrap();
+            let witness = replay(&doc, &trace, None).unwrap().witness;
+            let end = validate(&witness, Policy::Safe);
+            // Expiry, grant, publication and delivery are all necessary.
+            assert_eq!(witness.steps.len(), 4);
+            let before = decode(&witness.steps[2].destination);
+            assert_eq!(
+                (before.lease, before.acknowledged, before.applied),
+                (2, 0, 0)
+            );
+            assert_eq!(witness.steps[3].action, "deliver");
+            assert_eq!(end.applied, 1);
+        }
     }
 }

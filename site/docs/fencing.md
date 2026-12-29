@@ -1,16 +1,45 @@
 # Fence stale writers after lease expiry
 
-A lease can expire while its holder is paused. The old process may later resume and act on an obsolete belief that it still owns the resource. Even if the process stops issuing new requests, a write it sent earlier can remain delayed in the network. Reassigning the lease does not remove that request.
+Alice sends a write and pauses. Her lease expires. Bob receives a new
+lease while Alice’s request is still in the network. If the request
+arrives now, must storage reject it?
 
-The question is therefore about what the **resource accepts**, not only who the lease service considers the current owner. A fencing token gives each owner an ordered epoch. Once the resource acknowledges a newer fence, it must reject requests carrying older epochs. The model isolates this boundary and includes two deliberately broken controls.
+## Investigate the handoff
+
+1. {workbench}`Open the browser workbench` and choose **Lease fencing**.
+   Select `Safe` and run `GrantAloneIsNotFence`. You can find a state
+   with Bob’s new lease and Alice’s value. Could Alice have written
+   **before** the grant and left that value behind?
+2. Stay in `Safe` and run `GrantBlocksFirstOldWrite`. Look at states
+   `3` and `4`. Expand **Full state** for each. Who holds the lease just
+   before delivery? What changes
+   in `applied`? Replay the violation.
+3. Run `NoStaleWrites` in `Safe`. Which event starts this guarantee?
+   Predict the result if the resource forgets the fence on restart.
+   Switch to `VolatileFence`, run the same check and replay the failure.
+
+```{raw} html
+<details><summary>Explain how the safe policy can fail the second check</summary>
+<p>The state predicate in the first check leaves the order of events open.
+The second check tests a transition. Before delivery, Bob has the lease,
+the acknowledged fence is Zero and no write has taken effect. The next
+state records Alice’s epoch One. This proves the resource can accept her
+write after the grant. Publication itself could happen on either side
+of the grant.</p>
+<p>The durable policy promises protection from acknowledgement onward.
+A restart under VolatileFence erases the stored fence. The observer
+remembers the promise, so it still detects a subsequent stale write.</p>
+</details>
+```
 
 The argument is motivated by [*Designing Data-Intensive Applications*](https://dataintensive.net/), particularly “Process Pauses,” “Distributed Locks and Leases,” and “Fencing off zombies and delayed requests.” The executable model is a small resource-side abstraction. It is not a transcription of a complete lease service.
 
 ## The obligation starts at acknowledgement
 
-Alice holds epoch `One`; Bob receives epoch `Two` after Alice's lease expires. It is tempting to write a property saying Alice can never affect storage after Bob receives a lease. That would claim too much: the resource may not yet know about Bob's epoch.
+Alice holds epoch `One`. Bob receives epoch `Two` after Alice's lease
+expires. The resource may still be unaware of Bob's epoch.
 
-The action `fence()` represents an atomic resource-side fence write **and its acknowledgement**. From that event onward, accepting an older write is a safety violation. Before it, an old write is permitted by this model. `GrantAloneIsNotFence` deliberately finds such an execution. This positive example explains the boundary instead of leaving the reader to infer it from a holding result.
+The action `fence()` represents an atomic resource-side fence write **and its acknowledgement**. From that event onward, accepting an older write is a safety violation. Before it, an old write is permitted by this model. The prime in `applied' != One` refers to the value after the action.
 
 ```{image} _static/fencing-execution.svg
 :alt: Illustrative delayed-write sequence distinguishing lease expiry and new grant from the resource's fence acknowledgement.
@@ -59,7 +88,7 @@ Step through the witness in the workbench. Compare `stored`, `acknowledged`, `ap
 
 The independent direct-state oracle exhausts **128 states and 512 named edges** for Safe, **176 and 716** for LeaseOnly, and **200 and 774** for VolatileFence. Tests compare these totals with checker runs and independently validate shortest witness transitions and replay endpoints. These measurements give evidence that the bounded implementation matches the intended transition model; graph counts alone would not establish the property.
 
-Safe holds for this finite model. That conclusion does not prove an unbounded production storage protocol. The abstraction omits lease renewals, token wraparound, multiple restarts, ordering between writes carrying the same epoch and separate storage/acknowledgement failure windows. It makes no eventual-delivery claim and assumes neither accurate client clocks nor bounded network delay.
+`NoStaleWrites` holds in `Safe` for this finite model. That conclusion does not prove an unbounded production storage protocol. The abstraction omits lease renewals, token wraparound, multiple restarts, ordering between writes carrying the same epoch and separate storage/acknowledgement failure windows. It makes no eventual-delivery claim and assumes neither accurate client clocks nor bounded network delay.
 
 A cutoff is inconclusive, even for a model whose smaller oracle case passed. Replay validates the selected saved execution, not all possible schedules. For a next iteration, choose a concrete missing failure boundary, represent it as additional state and actions, and identify the observer history that must survive it.
 
