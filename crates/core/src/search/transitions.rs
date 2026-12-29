@@ -108,9 +108,13 @@ impl Bound<'_> {
                     .filter(|_| planned.is_none())
                     .map(|_| meter.work());
                 #[cfg(feature = "behavioral-reduction-study")]
-                let pending = group.as_ref().and_then(|group| {
+                let pending = group.as_mut().and_then(|group| {
                     let capture = group.capture.as_ref()?;
                     let written = self.template.successor_writes[id].as_deref()?;
+                    if !capture.fits(ordinals.len(), written.len()) {
+                        group.retention_blocked = true;
+                        return None;
+                    }
                     capture.before_edge(ordinals, written, &edge.target, meter.work())
                 });
                 let result = visit(run, edge);

@@ -9,7 +9,7 @@ use crate::Meter;
 use crate::search::{
     CheckedTemplate, EmptyGroupCacheLimits, ProjectedDeltaCacheReport, ProjectedEmptyCacheReport,
     ProjectedTransitionReuseReport, ProjectionOutcome, ProjectionReport, Query, ReductionDecline,
-    transition_census::TransitionCensus,
+    transition_census::{TransitionCacheExecution, TransitionCensus},
 };
 
 mod planning;
@@ -219,6 +219,12 @@ impl CheckedTemplate {
             .unwrap_or_else(|failure| (failure.report(meter), None));
         if !matches!(request.bindings, BindingPolicy::Enumerate) {
             report.binding_counts.get_or_insert_default();
+        }
+        if report.cache_execution.is_none() {
+            report.cache_execution = request
+                .reuse
+                .cache_kind()
+                .map(TransitionCacheExecution::not_planned);
         }
         (report, census)
     }

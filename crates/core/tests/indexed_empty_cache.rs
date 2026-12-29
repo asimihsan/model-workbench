@@ -3,7 +3,8 @@
 use model_workbench_core::{
     Action, BindingExecution, BindingStrategy, BindingStrategyCounts, EmptyGroupCacheLimits, Expr,
     Meter, OrderedAtomPartition, OrderedAtomSwap, PrefixCounts, ProjectionOutcome, Query, Read,
-    Sort, Step, Template, Value, Verdict,
+    Sort, Step, Template, TransitionCacheAvailability, TransitionCacheExecution,
+    TransitionCacheKind, Value, Verdict,
 };
 
 fn current(slot: usize) -> Expr {
@@ -174,6 +175,12 @@ fn indexed_empty_hits_preserve_counters_and_every_budget_boundary() {
         Some(model_workbench_core::ProjectionCutoff::Planning)
     );
     assert_eq!(stopped_in_planning.binding_execution, None);
+    assert_eq!(
+        stopped_in_planning.cache_execution,
+        Some(TransitionCacheExecution::not_planned(
+            TransitionCacheKind::EmptyGroups
+        ))
+    );
     let stopped_in_traversal = cached(limits, full.reference.analysis_work).reference;
     assert_eq!(
         stopped_in_traversal.cutoff,
@@ -185,6 +192,41 @@ fn indexed_empty_hits_preserve_counters_and_every_budget_boundary() {
             requested: BindingStrategy::Membership,
             planned_actions: plan,
             started_groups: BindingStrategyCounts::default(),
+        })
+    );
+    let disabled = cached(EmptyGroupCacheLimits::new(0, 0).unwrap(), 10_000);
+    assert_eq!(disabled.cache.unwrap().hits, 0);
+    assert_eq!(
+        disabled.reference.cache_execution,
+        Some(TransitionCacheExecution {
+            requested: TransitionCacheKind::EmptyGroups,
+            availability: TransitionCacheAvailability::Ready {
+                eligible_actions: 4,
+                retention_disabled: true
+            },
+            retention_limited_groups: 0,
+        })
+    );
+    let key_only = cached(EmptyGroupCacheLimits::new(16, 0).unwrap(), 10_000);
+    let key_only_stats = key_only.cache.unwrap();
+    assert_eq!(
+        (
+            key_only_stats.hits,
+            key_only_stats.retained_keys,
+            key_only_stats.retained_ordinals
+        ),
+        (1, 1, 0)
+    );
+    assert_eq!(key_only.reference.stats, full.reference.stats);
+    assert_eq!(
+        key_only.reference.cache_execution,
+        Some(TransitionCacheExecution {
+            requested: TransitionCacheKind::EmptyGroups,
+            availability: TransitionCacheAvailability::Ready {
+                eligible_actions: 4,
+                retention_disabled: false
+            },
+            retention_limited_groups: 5,
         })
     );
     let cache = full.cache.unwrap();
@@ -296,5 +338,43 @@ fn installing_a_candidate_invalidates_the_cached_empty_index() {
     assert_eq!(
         stopped.reference.outcome,
         ProjectionOutcome::Checked(Verdict::Cutoff)
+    );
+}
+
+#[test]
+fn cache_analysis_limit_visibly_falls_back_without_spending_search_work() {
+    let template = Template {
+        constants: vec![],
+        variables: vec![Sort::Bool],
+        facts: vec![],
+        init: boolean(true),
+        actions: vec![Action {
+            name: "unreachable".into(),
+            parameters: vec![],
+            step: Step::Update {
+                guard: Expr::And(vec![boolean(false), Expr::And(vec![boolean(true); 65_536])]),
+                writes: vec![],
+            },
+        }],
+    }
+    .check()
+    .unwrap();
+    let query = Query::Invariant(boolean(true));
+    let normal = template.study_fixed_safety_projection(&query, 1_000_000);
+    assert_eq!(normal.outcome, ProjectionOutcome::Checked(Verdict::Holds));
+    assert_eq!(normal.cache_execution, None);
+
+    let cached = template.study_fixed_safety_projection_empty_cache(&query, 1_000_000);
+    assert_eq!(cached.reference.outcome, normal.outcome);
+    assert_eq!(cached.reference.stats, normal.stats);
+    assert_eq!(cached.reference.analysis_work, normal.analysis_work);
+    assert!(cached.cache.is_none());
+    assert_eq!(
+        cached.reference.cache_execution,
+        Some(TransitionCacheExecution {
+            requested: TransitionCacheKind::EmptyGroups,
+            availability: TransitionCacheAvailability::AnalysisLimit,
+            retention_limited_groups: 0,
+        })
     );
 }

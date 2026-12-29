@@ -50,6 +50,7 @@ impl CheckedTemplate {
             replay_work: 0,
             binding_counts: None,
             binding_execution: None,
+            cache_execution: None,
             cutoff: None,
         };
         let Query::Invariant(predicate) = query else {

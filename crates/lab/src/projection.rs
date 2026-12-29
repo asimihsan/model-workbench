@@ -5,10 +5,10 @@ use model_workbench::{
     BindingExecution, BindingStrategy, BindingStrategyCounts, DeltaGroupCacheStats, DiagnosticKind,
     Document, EmptyGroupCacheLimits, EmptyGroupCacheStats, Outcome, PrefixCutoff,
     ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectionCutoff, ProjectionOutcome,
-    ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
-    study_fixed_ordered_safety, study_fixed_projected_counterexample,
-    study_fixed_projected_payload_bindings, study_fixed_projected_payload_classes,
-    study_fixed_projected_payload_delta_cache,
+    ProjectionReport, ProjectionVerdict, TransitionCacheAvailability, TransitionCacheExecution,
+    TransitionCacheKind, check, encode_trace, prepare, replay, study_fixed_ordered_safety,
+    study_fixed_projected_counterexample, study_fixed_projected_payload_bindings,
+    study_fixed_projected_payload_classes, study_fixed_projected_payload_delta_cache,
     study_fixed_projected_payload_empty_cache_with_limits,
     study_fixed_projected_payload_indexed_empty_cache, study_fixed_projected_payload_safety,
     study_fixed_safety_prefix, study_fixed_safety_projected_prefix, study_fixed_safety_projection,
@@ -28,6 +28,7 @@ struct Observation {
     witness_actions: Option<Vec<String>>,
     binding_counts: Option<(u64, u64)>,
     binding_execution: Option<BindingExecution>,
+    cache_execution: Option<TransitionCacheExecution>,
     empty_cache: Option<EmptyGroupCacheStats>,
     delta_cache: Option<DeltaGroupCacheStats>,
 }
@@ -235,6 +236,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     if let Some(execution) = sample.binding_execution {
         report["binding_execution"] = binding_execution_report(execution);
     }
+    if let Some(execution) = sample.cache_execution {
+        report["cache_execution"] = cache_execution_report(execution);
+    }
     if let Some((sort, variants)) = swap {
         report["atom_swap"] = json!([sort, variants[0], variants[1]]);
     }
@@ -291,6 +295,30 @@ pub(crate) fn counterexample_trace(
     study_fixed_projected_counterexample(&document, &scenario, &property, &borrowed, limit)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "projected safety check held without a counterexample".to_owned())
+}
+
+fn cache_execution_report(execution: TransitionCacheExecution) -> Value {
+    let requested = match execution.requested {
+        TransitionCacheKind::EmptyGroups => "empty_groups",
+        TransitionCacheKind::Deltas => "deltas",
+    };
+    let availability = match execution.availability {
+        TransitionCacheAvailability::NotPlanned => json!({"status": "not_planned"}),
+        TransitionCacheAvailability::AnalysisLimit => json!({"status": "analysis_limit"}),
+        TransitionCacheAvailability::Ready {
+            eligible_actions,
+            retention_disabled,
+        } => json!({
+            "status": "ready",
+            "eligible_actions": eligible_actions.to_string(),
+            "retention_disabled": retention_disabled,
+        }),
+    };
+    json!({
+        "requested": requested,
+        "availability": availability,
+        "retention_limited_groups": execution.retention_limited_groups.to_string(),
+    })
 }
 
 fn binding_execution_report(execution: BindingExecution) -> Value {
@@ -463,6 +491,7 @@ fn reduced_observation(report: ProjectionReport) -> Result<Observation, String> 
         empty_cache: None,
         delta_cache: None,
         binding_execution: report.binding_execution,
+        cache_execution: report.cache_execution,
         binding_counts: report
             .binding_counts
             .map(|counts| (counts.candidates, counts.rejections)),
@@ -526,6 +555,7 @@ fn prefix(
         witness_actions,
         binding_counts: Some((report.candidates_visited, report.prefix_rejections)),
         binding_execution: None,
+        cache_execution: None,
         empty_cache: None,
         delta_cache: None,
     })

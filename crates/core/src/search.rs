@@ -56,6 +56,7 @@ pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, Stat
 pub use transition_census::{
     ActionGroupCounts, DeltaGroupCacheStats, EmptyGroupCacheLimits, EmptyGroupCacheStats,
     ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectedTransitionReuseReport,
+    TransitionCacheAvailability, TransitionCacheExecution, TransitionCacheKind,
     TransitionReuseCounts, TransitionReuseReport,
 };
 mod temporal;

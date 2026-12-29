@@ -255,6 +255,10 @@ fn class_membership_preserves_fallback_counts_and_exposes_planning_cutoffs() {
     assert_eq!(cutoff["cutoff"], "planning");
     assert_eq!(cutoff["binding_candidates"], "0");
     assert!(cutoff["empty_cache"].is_null());
+    assert_eq!(
+        cutoff["cache_execution"]["availability"]["status"],
+        "not_planned"
+    );
 }
 
 #[test]
@@ -371,6 +375,15 @@ fn membership_index_and_empty_cache_are_active_in_one_search() {
     assert_eq!(cached["empty_cache"]["retained_keys"], "1");
     assert_eq!(cached["empty_cache"]["retained_ordinals"], "1");
     assert_eq!(
+        cached["cache_execution"],
+        json!({
+            "requested": "empty_groups",
+            "availability": {"status": "ready", "eligible_actions": "2", "retention_disabled": false},
+            "retention_limited_groups": "0",
+        })
+    );
+    assert!(indexed.get("cache_execution").is_none());
+    assert_eq!(
         cached["binding_execution"],
         json!({
             "requested": "membership",
@@ -388,6 +401,11 @@ fn membership_index_and_empty_cache_are_active_in_one_search() {
     )
     .unwrap();
     assert_eq!(disabled["empty_cache"]["hits"], "0");
+    assert_eq!(
+        disabled["cache_execution"]["availability"]["retention_disabled"],
+        true
+    );
+    assert_eq!(disabled["cache_execution"]["retention_limited_groups"], "0");
     assert_eq!(disabled["binding_execution"], indexed["binding_execution"]);
     for key in [
         "outcome",

@@ -76,6 +76,67 @@ impl Default for EmptyGroupCacheLimits {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransitionCacheKind {
+    EmptyGroups,
+    Deltas,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransitionCacheAvailability {
+    NotPlanned,
+    AnalysisLimit,
+    Ready {
+        eligible_actions: usize,
+        retention_disabled: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TransitionCacheExecution {
+    pub requested: TransitionCacheKind,
+    pub availability: TransitionCacheAvailability,
+    /// Completed eligible groups blocked by a logical retention cap.
+    pub retention_limited_groups: u64,
+}
+
+impl TransitionCacheExecution {
+    /// Record a request for which no executable cache plan was installed.
+    pub fn not_planned(requested: TransitionCacheKind) -> Self {
+        Self {
+            requested,
+            availability: TransitionCacheAvailability::NotPlanned,
+            retention_limited_groups: 0,
+        }
+    }
+
+    pub(super) fn prepared(
+        requested: TransitionCacheKind,
+        census: Option<&TransitionCensus>,
+    ) -> Self {
+        let availability = census.map_or(TransitionCacheAvailability::AnalysisLimit, |census| {
+            TransitionCacheAvailability::Ready {
+                eligible_actions: census
+                    .actions
+                    .iter()
+                    .flatten()
+                    .filter(|action| action.cache_eligible)
+                    .count(),
+                retention_disabled: census.retention.keys == 0,
+            }
+        });
+        Self {
+            requested,
+            availability,
+            retention_limited_groups: 0,
+        }
+    }
+
+    pub(super) fn finish(&mut self, census: Option<&TransitionCensus>) {
+        self.retention_limited_groups = census.map_or(0, |census| census.retention_limited_groups);
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct EmptyGroupCacheStats {
     pub hits: u64,
@@ -124,6 +185,7 @@ enum Keys {
 struct ActionCensus {
     reads: Vec<usize>,
     keys: Keys,
+    cache_eligible: bool,
     counts: ActionGroupCounts,
 }
 
@@ -137,6 +199,7 @@ pub(super) struct TransitionCensus {
     cache_work: u64,
     delta_words: usize,
     delta_edges: u64,
+    retention_limited_groups: u64,
 }
 
 pub(super) struct Group {
@@ -147,6 +210,7 @@ pub(super) struct Group {
     start_bindings: PrefixCounts,
     pub(super) callback_work: u64,
     pub(super) capture: Option<Capture>,
+    pub(super) retention_blocked: bool,
 }
 
 impl CheckedTemplate {
@@ -218,7 +282,7 @@ impl TransitionCensus {
     ) -> Result<Self, Diagnostic> {
         let mut remaining = ANALYSIS_NODES;
         let mut actions = Vec::with_capacity(template.actions.len());
-        for action in &template.actions {
+        for (index, action) in template.actions.iter().enumerate() {
             remaining = remaining.checked_sub(1).ok_or(Diagnostic::WorkLimit)?;
             let Step::Update { guard, writes } = &action.step else {
                 actions.push(None);
@@ -233,9 +297,16 @@ impl TransitionCensus {
             }
             // The empty cache only records exhausted groups where every
             // guard rejected its binding. No write expression ran.
+            let cache_eligible = match &keys {
+                Keys::Observed(_) => false,
+                Keys::EmptyCosts(_) => true,
+                Keys::IndexedEmptyCosts(_) => !template.parameter_widths[index].contains(&0),
+                Keys::Deltas(_) => template.successor_writes[index].is_some(),
+            };
             actions.push(Some(ActionCensus {
                 reads: reads.into_iter().collect(),
                 keys,
+                cache_eligible,
                 counts: ActionGroupCounts::default(),
             }));
         }
@@ -249,6 +320,7 @@ impl TransitionCensus {
             cache_work: 0,
             delta_words: 0,
             delta_edges: 0,
+            retention_limited_groups: 0,
         })
     }
 
@@ -319,16 +391,16 @@ impl TransitionCensus {
         let source = census.source?;
         let group = census.actions.get(action)?.as_ref()?;
         let key = run.states.project_ordinals(source, &group.reads);
-        let capture = (matches!(&group.keys, Keys::Deltas(_))
-            && census.keys < census.retention.keys
+        let is_delta = matches!(&group.keys, Keys::Deltas(_));
+        let fits_delta = census.keys < census.retention.keys
             && key.len() <= census.retention.ordinals - census.ordinals
-            && census.delta_words < MAX_DELTA_WORDS)
-            .then(|| Capture {
-                after_callback: run.meter.work(),
-                words: 0,
-                remaining_words: MAX_DELTA_WORDS - census.delta_words,
-                edges: Vec::new(),
-            });
+            && census.delta_words < MAX_DELTA_WORDS;
+        let capture = (is_delta && group.cache_eligible && fits_delta).then(|| Capture {
+            after_callback: run.meter.work(),
+            words: 0,
+            remaining_words: MAX_DELTA_WORDS - census.delta_words,
+            edges: Vec::new(),
+        });
         Some(Group {
             action,
             key,
@@ -337,6 +409,7 @@ impl TransitionCensus {
             start_bindings: run.prefix_counts,
             callback_work: 0,
             capture,
+            retention_blocked: is_delta && group.cache_eligible && !fits_delta,
         })
     }
 
@@ -398,6 +471,9 @@ impl TransitionCensus {
         let may_retain = census.keys < census.retention.keys
             && group.key.len() <= census.retention.ordinals - census.ordinals;
         if let Keys::Deltas(entries) = &mut action.keys {
+            if edges > 0 && group.retention_blocked {
+                census.retention_limited_groups = census.retention_limited_groups.saturating_add(1);
+            }
             if let Some(capture) = group.capture
                 && !capture.edges.is_empty()
                 && let std::collections::hash_map::Entry::Vacant(entry) = entries.entry(group.key)
@@ -413,6 +489,9 @@ impl TransitionCensus {
             return;
         }
         let Keys::Observed(seen) = &mut action.keys else {
+            if edges == 0 && !may_retain {
+                census.retention_limited_groups = census.retention_limited_groups.saturating_add(1);
+            }
             if edges == 0 && may_retain {
                 let ordinals = group.key.len();
                 let inserted = match &mut action.keys {
@@ -474,4 +553,70 @@ fn retain_empty<V>(entries: &mut HashMap<Vec<u32>, V>, key: Vec<u32>, cost: V) -
     };
     entry.insert(cost);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ops::ControlFlow;
+
+    use crate::{Action, Expr, Sort, Template, Value};
+
+    use super::{MAX_DELTA_WORDS, Meter, Run, Step, TransitionCensus};
+
+    #[test]
+    fn ordered_orbits_distinguishes_delta_capacity_from_missing_interned_values() {
+        let yes = Expr::Literal(Sort::Bool, Value::Bool(true));
+        let template = Template {
+            constants: vec![],
+            variables: vec![Sort::Bool; 2],
+            facts: vec![],
+            init: yes.clone(),
+            actions: vec![Action {
+                name: "mark".into(),
+                parameters: vec![],
+                step: Step::Update {
+                    guard: yes.clone(),
+                    writes: vec![(0, yes)],
+                },
+            }],
+        }
+        .check()
+        .unwrap();
+        let bound = template.bind(&[]);
+        let source = vec![Value::Bool(false); 2];
+        for (near_cap, intern_value, stop, expected) in [
+            (true, true, false, 1),
+            (true, true, true, 0),
+            (false, false, false, 0),
+        ] {
+            let meter = Meter::new(None);
+            let mut run = Run::new(&meter);
+            let row = run.states.row(&source).unwrap();
+            let index = run.insert(row, None).unwrap();
+            let mut census = TransitionCensus::delta_cache(&template).unwrap();
+            if near_cap {
+                // A nullary edge with one written value needs four words.
+                census.delta_words = MAX_DELTA_WORDS - 3;
+            }
+            census.source(index);
+            run.transition_census = Some(census);
+            let result = bound
+                .visit_named(&source, &mut run, |run, edge| {
+                    if intern_value {
+                        let _ = run.states.row(&edge.target)?;
+                    }
+                    Ok(if stop {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    })
+                })
+                .unwrap();
+            assert_eq!(result.is_break(), stop);
+            assert_eq!(run.stats.named_edges, 1);
+            let census = run.transition_census.unwrap();
+            assert_eq!(census.delta_stats().retained_keys, 0);
+            assert_eq!(census.retention_limited_groups, expected);
+        }
+    }
 }

@@ -1,4 +1,7 @@
-use model_workbench_core::{EmptyGroupCacheLimits, Meter, ProjectedDeltaCacheReport, StorageMode};
+use model_workbench_core::{
+    EmptyGroupCacheLimits, Meter, ProjectedDeltaCacheReport, StorageMode, TransitionCacheExecution,
+    TransitionCacheKind,
+};
 
 use super::{payload_lifting_cutoff, unsupported};
 use crate::elaborate::{SelectedQuery, elaborate_with_storage};
@@ -100,6 +103,9 @@ fn class_empty_cache(
         Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ProjectedEmptyCacheReport {
             reference: {
                 let mut report = payload_lifting_cutoff(&meter);
+                report.cache_execution = Some(TransitionCacheExecution::not_planned(
+                    TransitionCacheKind::EmptyGroups,
+                ));
                 if indexed {
                     report.binding_counts = Some(Default::default());
                 }
@@ -148,7 +154,13 @@ pub fn study_fixed_projected_payload_delta_cache(
         },
     ) {
         Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ProjectedDeltaCacheReport {
-            reference: payload_lifting_cutoff(&meter),
+            reference: {
+                let mut report = payload_lifting_cutoff(&meter);
+                report.cache_execution = Some(TransitionCacheExecution::not_planned(
+                    TransitionCacheKind::Deltas,
+                ));
+                report
+            },
             cache: None,
         }),
         result => result,

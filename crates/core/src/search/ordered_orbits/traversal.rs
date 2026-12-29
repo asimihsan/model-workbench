@@ -69,6 +69,7 @@ fn run_with_plan<K: Eq + Hash>(
         replay_work: 0,
         binding_counts: None,
         binding_execution: None,
+        cache_execution: plan.cache_execution,
         cutoff: None,
     };
     let mut seen = HashSet::new();
@@ -106,6 +107,9 @@ fn run_with_plan<K: Eq + Hash>(
             None,
         )
         .unwrap_or_else(|verdict| verdict);
+    if let Some(execution) = &mut report.cache_execution {
+        execution.finish(run.transition_census.as_ref());
+    }
     report.binding_counts = run.prefix_plan.map(|_| run.prefix_counts);
     report.binding_execution = run
         .prefix_plan

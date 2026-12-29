@@ -1,7 +1,9 @@
 //! Binding and transition reuse choices for certified representative traversal.
 
 use crate::search::{Bound, binding_prefix::PrefixPlan, transition_census::TransitionCensus};
-use crate::{Diagnostic, EmptyGroupCacheLimits, Meter};
+use crate::{
+    Diagnostic, EmptyGroupCacheLimits, Meter, TransitionCacheExecution, TransitionCacheKind,
+};
 
 pub(super) use crate::BindingStrategy as BindingPolicy;
 
@@ -12,6 +14,16 @@ pub(super) enum ReusePolicy {
     Observe,
     EmptyGroups(EmptyGroupCacheLimits),
     Deltas,
+}
+
+impl ReusePolicy {
+    pub(super) fn cache_kind(self) -> Option<TransitionCacheKind> {
+        match self {
+            Self::Disabled | Self::Observe => None,
+            Self::EmptyGroups(_) => Some(TransitionCacheKind::EmptyGroups),
+            Self::Deltas => Some(TransitionCacheKind::Deltas),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -42,6 +54,7 @@ impl ExecutionRequest {
 pub(super) struct ExecutionPlan<'model> {
     pub(super) bindings: Option<PrefixPlan<'model>>,
     pub(super) census: Option<TransitionCensus>,
+    pub(super) cache_execution: Option<TransitionCacheExecution>,
 }
 
 impl SupportedExecution {
@@ -67,6 +80,15 @@ impl SupportedExecution {
             BindingPolicy::Prefix => Some(PrefixPlan::build(template, meter)?),
             BindingPolicy::Membership => Some(PrefixPlan::build_for(template, meter, true)?),
         };
-        Ok(ExecutionPlan { bindings, census })
+        let cache_execution = self
+            .0
+            .reuse
+            .cache_kind()
+            .map(|kind| TransitionCacheExecution::prepared(kind, census.as_ref()));
+        Ok(ExecutionPlan {
+            bindings,
+            census,
+            cache_execution,
+        })
     }
 }

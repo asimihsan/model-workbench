@@ -124,6 +124,7 @@ pub(super) fn planning_report(meter: &Meter, outcome: ProjectionOutcome) -> Proj
         replay_work: 0,
         binding_counts: None,
         binding_execution: None,
+        cache_execution: None,
     }
 }
 

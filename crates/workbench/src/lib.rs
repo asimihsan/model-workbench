@@ -80,7 +80,8 @@ pub use model_workbench_core::{
     CoupledSafetyStudy, DeltaGroupCacheStats, EmptyGroupCacheLimits, EmptyGroupCacheStats,
     OrderedEquivariance, PrefixCutoff, PrefixTraversal, ProjectedDeltaCacheReport,
     ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, ProjectionCutoff, ProjectionOutcome,
-    ProjectionReport, TransitionReuseCounts, TransitionReuseReport, Verdict as ProjectionVerdict,
+    ProjectionReport, TransitionCacheAvailability, TransitionCacheExecution, TransitionCacheKind,
+    TransitionReuseCounts, TransitionReuseReport, Verdict as ProjectionVerdict,
 };
 pub use quality::entities::{
     EntityCoverageProjection, EntityProjectionComparison, EntityProjectionFinding,

@@ -657,3 +657,12 @@ rejections. JointPromotion must return the same replayed failure, and
 both arms must stop during replay when the budget falls one unit
 short. These initial pairs support an exploratory performance
 comparison.
+
+For cache comparisons, Lab reports the requested cache strategy and
+whether the engine prepared it. A ready cache reports the number of
+actions eligible for reuse. A zero-key cap disables retention. A
+zero-ordinal cap still permits keys for guards that read no state.
+The count of retention-limited groups covers completed groups blocked
+by logical caps. It excludes interrupted groups and failures to capture
+an uninterned successor value. The existing hit and work counters report
+successful reuse.

@@ -32,6 +32,10 @@ pub(super) struct Capture {
 }
 
 impl Capture {
+    pub(super) fn fits(&self, bindings: usize, written: usize) -> bool {
+        3 + bindings + written <= self.remaining_words
+    }
+
     // Only the named targets that already passed ordinary accounting reach here.
     // The target charge must be paid afresh on a hit because unmodified fields
     // may have different sizes under the same guard and write dependency key.
@@ -42,8 +46,7 @@ impl Capture {
         target: &State,
         work: u64,
     ) -> Option<PendingEdge> {
-        let words = 3 + bindings.len() + written.len();
-        if words > self.remaining_words {
+        if !self.fits(bindings.len(), written.len()) {
             return None;
         }
         let accounting = target.iter().try_fold(0, |sum, value| {

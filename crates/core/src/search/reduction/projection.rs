@@ -10,7 +10,7 @@ use super::super::{
     ReplayFailure, Run, State, Stats, Verdict,
     binding_prefix::{BindingExecution, PrefixCounts, PrefixPlan},
     evaluation, invalid,
-    transition_census::TransitionCensus,
+    transition_census::{TransitionCacheExecution, TransitionCacheKind, TransitionCensus},
 };
 use super::{DependencyPlan, ReductionDecline, ReductionPlan, certified_slots};
 use crate::expression::StorageContext;
@@ -46,6 +46,8 @@ pub struct ProjectionReport {
     pub binding_counts: Option<PrefixCounts>,
     /// Present once the ordered class traversal has prepared a binding plan.
     pub binding_execution: Option<BindingExecution>,
+    /// Present when transition caching was requested.
+    pub cache_execution: Option<TransitionCacheExecution>,
     pub cutoff: Option<ProjectionCutoff>,
 }
 
@@ -130,7 +132,13 @@ impl CheckedTemplate {
     ) -> ProjectionReport {
         let meter = Meter::new(Some(work_limit));
         let (mut report, prepared, _) = self.prepare_projection(query, &meter, prune_bindings);
+        let cache_kind = match &cache {
+            Some(ProjectionCache::Empty(_)) => Some(TransitionCacheKind::EmptyGroups),
+            Some(ProjectionCache::Delta(_)) => Some(TransitionCacheKind::Deltas),
+            None => None,
+        };
         let Some(prepared) = prepared else {
+            report.cache_execution = cache_kind.map(TransitionCacheExecution::not_planned);
             return report;
         };
         let mut membership =
@@ -154,6 +162,11 @@ impl CheckedTemplate {
             )
             .unwrap_or_else(|verdict| verdict);
         let census = run.transition_census.take();
+        report.cache_execution = cache_kind.map(|kind| {
+            let mut execution = TransitionCacheExecution::prepared(kind, census.as_ref());
+            execution.finish(census.as_ref());
+            execution
+        });
         match cache {
             Some(ProjectionCache::Empty(stats)) => {
                 *stats = census.as_ref().map(TransitionCensus::cache_stats)
@@ -205,6 +218,7 @@ impl CheckedTemplate {
             replay_work: 0,
             binding_counts: prune_bindings.then(PrefixCounts::default),
             binding_execution: None,
+            cache_execution: None,
             cutoff: None,
         };
         #[cfg(feature = "branch-observation-study")]
