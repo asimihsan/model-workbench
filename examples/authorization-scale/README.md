@@ -372,6 +372,30 @@ Generate the reduced-check reference schema with Mise.
 mise run schemas:generate -- reduced-safety-check.json reduced-safety-check-v1
 ```
 
+### Check whether projection helps your model
+
+Use `inspect-property --explain-search` with the same scenario and property
+to see which state fields remain in the reduction key. Then compare the
+ordinary and reduced checks under the same work allowance. Omitting a
+field can shrink the key while leaving the number of reachable states
+unchanged if the retained fields already distinguish those states.
+
+The following fixed-allowance native control used revision
+`b7d6ea1` with a five-million-unit work limit.
+
+| Completed safety check | Labeled states | Projected representatives | Ordinary work | Reduced work |
+| --- | ---: | ---: | ---: | ---: |
+| [Durable Inbox](../durable-inbox/README.md), Safe and AtMostOnce | 60 | 27 | 23,509 | 12,676 |
+| [Fencing acknowledgments](../fencing/README.md), Durable and NoStaleWrites | 224 | 160 | 93,312 | 76,752 |
+| [Transactional Outbox](../transactional-outbox/README.md), Deduplicated and AtMostOnce | 23 | 23 | 2,710 | 3,886 |
+
+The Outbox plan omits `duplicateReceived`, but it still visits 23
+representatives. For Durable Inbox, omitting the effects, acknowledgment
+and post-recovery duplicate fields merges more than half of the
+labeled states. The work totals include the charged analysis and
+traversal. These are logical work measurements from the stated
+revision and scope. Wall-clock gains require a separate timing run.
+
 ## Measure the reduced CLI against the Lab
 
 Use a revision-stamped release Lab built with `behavioral-reduction-study`

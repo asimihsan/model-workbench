@@ -315,3 +315,119 @@ fn publishing_does_not_fulfill_an_order() {
     let trace = encode_trace(&fulfilled).unwrap();
     replay(&document, &trace, None).unwrap();
 }
+
+#[cfg(feature = "behavioral-reduction-study")]
+#[test]
+fn projected_checks_keep_distinct_outbox_failure_mechanisms() {
+    use model_workbench::check_reduced_safety;
+
+    let document = prepare(SOURCE).unwrap();
+    for (scenario, property, atomic, deduplicate, failure) in [
+        (
+            "SplitWrite",
+            "NoticeRecoverable",
+            false,
+            true,
+            stranded as fn(&Order) -> bool,
+        ),
+        ("Outbox", "NoticeRecoverable", true, false, stranded),
+        ("Outbox", "AtMostOnce", true, false, |order| {
+            order.applied > 1
+        }),
+        ("Deduplicated", "AtMostOnce", true, true, |order| {
+            order.applied > 1
+        }),
+    ] {
+        let next = |state: &Order| successors(state, atomic, deduplicate);
+        let (reachable, edges) = graph(INITIAL, next);
+        let shallowest = reachable
+            .iter()
+            .filter_map(|(state, depth)| failure(state).then_some(*depth))
+            .min();
+        let label = format!("{scenario}/{property}");
+        let projected = check_reduced_safety(&document, scenario, property, &[], 5_000_000, true)
+            .unwrap_or_else(|error| panic!("{label}: {error}"));
+        assert!(projected.projection.cutoff.is_none(), "{label}");
+        if let Some(depth) = shallowest {
+            assert_eq!(projected.outcome().unwrap(), Outcome::Violation, "{label}");
+            assert!(projected.projection.replay_work > 0, "{label}");
+            let bytes = projected.trace.unwrap().unwrap();
+            let receipt = replay(&document, &bytes, None).unwrap();
+            assert_eq!(receipt.selection.scenario, scenario);
+            assert_eq!(receipt.selection.property, property);
+            assert_eq!(receipt.witness.steps.len(), depth, "{label}");
+            let endpoint = validate(
+                &receipt.witness,
+                INITIAL,
+                decode,
+                |_| panic!("no action arguments"),
+                next,
+            );
+            assert!(failure(&endpoint), "{label}");
+        } else {
+            assert_eq!(projected.outcome().unwrap(), Outcome::Holds, "{label}");
+            assert!(projected.trace.is_none(), "{label}");
+            assert!(
+                projected.projection.stats.states <= reachable.len(),
+                "{label}"
+            );
+            assert!(projected.projection.stats.named_edges <= edges, "{label}");
+        }
+
+        let stopped = check_reduced_safety(&document, scenario, property, &[], 0, true).unwrap();
+        assert_eq!(stopped.outcome().unwrap(), Outcome::Cutoff, "{label}");
+        assert!(stopped.trace.is_none(), "{label}");
+    }
+}
+
+#[cfg(all(
+    feature = "behavioral-reduction-study",
+    feature = "shared-safety-study"
+))]
+#[test]
+fn shared_outbox_checks_retain_their_own_verdict_charges_and_trace() {
+    use model_workbench::{check_reduced_safety, try_check_shared_reduced_safety};
+
+    let document = prepare(SOURCE).unwrap();
+    let properties = ["NoticeRecoverable", "AtMostOnce"];
+    let shared =
+        try_check_shared_reduced_safety(&document, "Outbox", &properties, 5_000_000, true).unwrap();
+    assert_eq!(shared.rows.len(), properties.len());
+    assert_eq!(shared.traversals.len(), 1);
+    assert_eq!(shared.traversals[0].requests, [0, 1]);
+    let physical_edges = shared.traversals[0].named_edges;
+    let mut isolated_edges = 0;
+    let mut longest = 0;
+    for (row, property) in shared.rows.into_iter().zip(properties) {
+        let shared = row.unwrap();
+        let isolated =
+            check_reduced_safety(&document, "Outbox", property, &[], 5_000_000, true).unwrap();
+        assert_eq!(
+            shared.outcome().unwrap(),
+            isolated.outcome().unwrap(),
+            "{property}"
+        );
+        assert_eq!(
+            shared.projection.stats, isolated.projection.stats,
+            "{property}"
+        );
+        assert_eq!(
+            shared.projection.analysis_work, isolated.projection.analysis_work,
+            "{property}"
+        );
+        assert_eq!(
+            shared.projection.replay_work, isolated.projection.replay_work,
+            "{property}"
+        );
+        assert_eq!(
+            shared.trace.transpose().unwrap(),
+            isolated.trace.transpose().unwrap(),
+            "{property}"
+        );
+        let named_edges = isolated.projection.stats.named_edges;
+        isolated_edges += named_edges;
+        longest = longest.max(named_edges);
+    }
+    assert_eq!(physical_edges, longest);
+    assert!(physical_edges < isolated_edges);
+}

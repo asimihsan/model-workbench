@@ -142,3 +142,41 @@ fn coverage_distinguishes_fence_persistence_from_an_accepted_new_owner_write() {
         }
     }
 }
+
+#[cfg(feature = "behavioral-reduction-study")]
+#[test]
+fn dependency_projection_preserves_the_restart_failure_and_cuts_durable_representatives() {
+    let document = prepare(SOURCE).unwrap();
+    for (scenario, policy) in [("Early", Policy::EarlyAck), ("Durable", Policy::DurableAck)] {
+        let (states, edges) = graph(policy);
+        let shortest = states
+            .iter()
+            .filter_map(|(state, distance)| state.stale.then_some(*distance))
+            .min();
+        let checked = model_workbench::check_reduced_safety(
+            &document,
+            scenario,
+            "NoStaleWrites",
+            &[],
+            5_000_000,
+            true,
+        )
+        .unwrap();
+        assert!(checked.projection.cutoff.is_none(), "{scenario}");
+        if let Some(depth) = shortest {
+            assert_eq!(checked.outcome().unwrap(), Outcome::Violation);
+            let trace = checked.trace.unwrap().unwrap();
+            let replayed = replay(&document, &trace, None).unwrap();
+            assert_eq!(replayed.selection.scenario, scenario);
+            assert_eq!(replayed.selection.property, "NoStaleWrites");
+            assert_eq!(replayed.witness.steps.len(), depth);
+            let endpoint = validate(&replayed.witness, policy);
+            assert!(endpoint.stale && endpoint.restarted);
+        } else {
+            assert_eq!(checked.outcome().unwrap(), Outcome::Holds);
+            assert!(checked.trace.is_none());
+            assert!(checked.projection.stats.states < states.len());
+            assert!(checked.projection.stats.named_edges < edges.len() as u64);
+        }
+    }
+}
