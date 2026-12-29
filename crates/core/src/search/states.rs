@@ -119,6 +119,16 @@ impl<S: BuildHasher + Default> States<S> {
         }
     }
 
+    #[cfg(feature = "behavioral-reduction-study")]
+    pub(super) fn existing_value_number(&self, value: &Value) -> Option<u32> {
+        self.values.get(value)
+    }
+
+    #[cfg(feature = "behavioral-reduction-study")]
+    pub(super) fn existing_value(&self, ordinal: u32) -> Value {
+        Value::clone(&self.values.items[ordinal as usize])
+    }
+
     pub fn contains(&self, row: &Row) -> bool {
         self.rows.get(&row.0).is_some()
     }

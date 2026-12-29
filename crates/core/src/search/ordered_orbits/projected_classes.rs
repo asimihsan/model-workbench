@@ -5,9 +5,9 @@ use super::coupled_certificate::{Certificate, planning_report};
 use super::equivariance::{Image, bounded_arguments, coupled_image, fixed_constants};
 use super::{OrderedAtomPartition, OrderedAtomSwap, Swap, traversal};
 use crate::search::{
-    CheckedTemplate, EmptyGroupCacheStats, ProjectedEmptyCacheReport,
-    ProjectedTransitionReuseReport, ProjectionOutcome, ProjectionReport, Query,
-    TransitionReuseCounts, Verdict, reduction::certified_slots,
+    CheckedTemplate, DeltaGroupCacheStats, EmptyGroupCacheStats, ProjectedDeltaCacheReport,
+    ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, ProjectionOutcome, ProjectionReport,
+    Query, TransitionReuseCounts, Verdict, reduction::certified_slots,
     transition_census::TransitionCensus,
 };
 use crate::{Diagnostic, Meter, Sort};
@@ -17,6 +17,7 @@ const MAX_GENERATORS: usize = 16;
 enum GroupStudy<'a> {
     Observe(&'a mut Option<TransitionReuseCounts>),
     CacheEmpty(&'a mut Option<EmptyGroupCacheStats>),
+    CacheDelta(&'a mut Option<DeltaGroupCacheStats>),
 }
 
 impl CheckedTemplate {
@@ -80,6 +81,25 @@ impl CheckedTemplate {
         ProjectedEmptyCacheReport { reference, cache }
     }
 
+    /// Replay bounded nonempty action groups within the certified quotient.
+    pub fn study_fixed_projected_ordered_class_delta_cache(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+    ) -> ProjectedDeltaCacheReport {
+        let mut cache = None;
+        let reference = self.projected_ordered_classes(
+            query,
+            partitions,
+            lifts,
+            meter,
+            Some(GroupStudy::CacheDelta(&mut cache)),
+        );
+        ProjectedDeltaCacheReport { reference, cache }
+    }
+
     fn projected_ordered_classes(
         &self,
         query: &Query,
@@ -138,6 +158,7 @@ impl CheckedTemplate {
             let mut census = match &study {
                 Some(GroupStudy::Observe(_)) => TransitionCensus::build(self).ok(),
                 Some(GroupStudy::CacheEmpty(_)) => TransitionCensus::empty_cache(self).ok(),
+                Some(GroupStudy::CacheDelta(_)) => TransitionCensus::delta_cache(self).ok(),
                 None => None,
             };
             let reference = traversal::run_observed(
@@ -159,6 +180,9 @@ impl CheckedTemplate {
                 }
                 Some(GroupStudy::CacheEmpty(cache)) => {
                     *cache = census.as_ref().map(TransitionCensus::cache_stats);
+                }
+                Some(GroupStudy::CacheDelta(cache)) => {
+                    *cache = census.as_ref().map(TransitionCensus::delta_stats);
                 }
                 None => {}
             }
@@ -454,7 +478,34 @@ mod tests {
         );
         assert_eq!(action.named_edges, 2);
         assert_eq!((counts.retained_keys, counts.retained_ordinals), (1, 0));
+
+        for limit in 0..=full.stats.work + 1 {
+            let measured = template.study_fixed_projected_ordered_class_delta_cache(
+                &query,
+                &partitions,
+                lifts,
+                &Meter::new(Some(limit)),
+            );
+            let expected = reference(limit);
+            assert_eq!(measured.reference.outcome, expected.outcome, "{limit}");
+            assert_eq!(measured.reference.cutoff, expected.cutoff, "{limit}");
+            assert_eq!(measured.reference.stats, expected.stats, "{limit}");
+            assert_eq!(
+                measured.reference.analysis_work, expected.analysis_work,
+                "{limit}"
+            );
+            if limit == full.stats.work {
+                let cache = measured.cache.unwrap();
+                assert_eq!(
+                    (cache.hits, cache.replayed_edges, cache.retained_keys),
+                    (1, 1, 1)
+                );
+                assert_eq!(cache.retained_ordinals, 0);
+                assert!(cache.retained_delta_words > 0);
+            }
+        }
     }
+
     #[test]
     fn empty_cache_preserves_distinct_bindings_and_every_budget_boundary() {
         let a = Expr::Read(Read::Current(0));

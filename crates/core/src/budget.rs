@@ -143,7 +143,10 @@ impl Meter {
 
     /// Charge a prefix of recorded unit operations. A failed charge retains the
     /// affordable units, as repeated calls to `charge` would.
-    #[cfg(feature = "shared-safety-study")]
+    #[cfg(any(
+        feature = "shared-safety-study",
+        feature = "behavioral-reduction-study"
+    ))]
     pub(crate) fn charge_unit_prefix(&self, cost: u64) -> bool {
         let work = self.work();
         if let Some(limit) = self.limit()

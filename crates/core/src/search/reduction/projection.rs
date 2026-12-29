@@ -5,8 +5,9 @@ use std::ops::ControlFlow;
 use std::rc::Rc;
 
 use super::super::{
-    CheckedTemplate, EmptyGroupCacheStats, InstanceStats, ProjectedEmptyCacheReport, Query,
-    ReplayError, ReplayFailure, Run, State, Stats, Verdict,
+    CheckedTemplate, DeltaGroupCacheStats, EmptyGroupCacheStats, InstanceStats,
+    ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, Query, ReplayError, ReplayFailure, Run,
+    State, Stats, Verdict,
     binding_prefix::{PrefixCounts, PrefixPlan},
     evaluation, invalid,
     transition_census::TransitionCensus,
@@ -66,6 +67,23 @@ impl CheckedTemplate {
         self.study_projected(query, work_limit, RETAINED_NODE_LIMIT, true)
     }
 
+    /// Reapply bounded cached write deltas on the current concrete source.
+    pub fn study_fixed_safety_projection_delta_cache(
+        &self,
+        query: &Query,
+        work_limit: u64,
+    ) -> ProjectedDeltaCacheReport {
+        let mut cache = None;
+        let reference = self.study_projected_with_cache(
+            query,
+            work_limit,
+            RETAINED_NODE_LIMIT,
+            false,
+            Some(ProjectionCache::Delta(&mut cache)),
+        );
+        ProjectedDeltaCacheReport { reference, cache }
+    }
+
     /// Compare empty-group caching on dependency projection without atom symmetry.
     pub fn study_fixed_safety_projection_empty_cache(
         &self,
@@ -78,7 +96,7 @@ impl CheckedTemplate {
             work_limit,
             RETAINED_NODE_LIMIT,
             false,
-            Some(&mut cache),
+            Some(ProjectionCache::Empty(&mut cache)),
         );
         ProjectedEmptyCacheReport { reference, cache }
     }
@@ -105,7 +123,7 @@ impl CheckedTemplate {
         work_limit: u64,
         retained_node_limit: usize,
         prune_bindings: bool,
-        cache: Option<&mut Option<EmptyGroupCacheStats>>,
+        cache: Option<ProjectionCache<'_>>,
     ) -> ProjectionReport {
         let meter = Meter::new(Some(work_limit));
         let (mut report, prepared) = self.prepare_projection(query, &meter, prune_bindings);
@@ -117,9 +135,11 @@ impl CheckedTemplate {
         let bound = self.bind_with_storage(&prepared.constants, prepared.storage);
         let mut run = Run::new(&meter);
         run.prefix_plan = prepared.prefix.as_ref();
-        if cache.is_some() {
-            run.transition_census = TransitionCensus::empty_cache(self).ok();
-        }
+        run.transition_census = match &cache {
+            Some(ProjectionCache::Empty(_)) => TransitionCensus::empty_cache(self).ok(),
+            Some(ProjectionCache::Delta(_)) => TransitionCensus::delta_cache(self).ok(),
+            None => None,
+        };
         let verdict = bound
             .search_with(
                 query,
@@ -128,12 +148,15 @@ impl CheckedTemplate {
                 None,
             )
             .unwrap_or_else(|verdict| verdict);
-        if let Some(cache) = cache {
-            *cache = run
-                .transition_census
-                .take()
-                .as_ref()
-                .map(TransitionCensus::cache_stats);
+        let census = run.transition_census.take();
+        match cache {
+            Some(ProjectionCache::Empty(stats)) => {
+                *stats = census.as_ref().map(TransitionCensus::cache_stats)
+            }
+            Some(ProjectionCache::Delta(stats)) => {
+                *stats = census.as_ref().map(TransitionCensus::delta_stats)
+            }
+            None => {}
         }
         if prune_bindings {
             report.binding_counts = Some(run.prefix_counts);
@@ -279,6 +302,11 @@ impl CheckedTemplate {
 enum Preparation<'a> {
     Ready(PreparedProjection<'a>),
     Finished(ProjectionOutcome),
+}
+
+enum ProjectionCache<'a> {
+    Empty(&'a mut Option<EmptyGroupCacheStats>),
+    Delta(&'a mut Option<DeltaGroupCacheStats>),
 }
 
 pub(in crate::search) struct PreparedProjection<'a> {

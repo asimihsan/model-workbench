@@ -36,6 +36,18 @@ impl Bound<'_> {
             {
                 continue;
             }
+            #[cfg(feature = "behavioral-reduction-study")]
+            if let Some(delta) = group
+                .as_ref()
+                .and_then(|group| transition_census::TransitionCensus::delta_hit(run, group))
+            {
+                if let ControlFlow::Break(found) =
+                    self.visit_delta(id, source, run, &delta, &mut visit)?
+                {
+                    return Ok(ControlFlow::Break(found));
+                }
+                continue;
+            }
             let result =
                 visit_assignments(&self.template.parameter_widths[id], None, |ordinals, _| {
                     meter.charge()?;
@@ -45,11 +57,23 @@ impl Bound<'_> {
                         #[cfg(feature = "branch-observation-study")]
                         meter.observe_action(id, source, &target);
                         #[cfg(feature = "behavioral-reduction-study")]
-                        let mut visit = |run: &mut Run<'_>, edge| {
+                        let mut visit = |run: &mut Run<'_>, edge: Edge| {
                             let before = group.as_ref().map(|_| meter.work());
+                            let pending = group.as_ref().and_then(|group| {
+                                let capture = group.capture.as_ref()?;
+                                let written = self.template.successor_writes[id].as_deref()?;
+                                capture.before_edge(ordinals, written, &edge.target, meter.work())
+                            });
                             let result = visit(run, edge);
                             if let (Some(group), Some(before)) = (&mut group, before) {
                                 group.callback_work += meter.work() - before;
+                                if let Some(capture) = &mut group.capture
+                                    && pending
+                                        .and_then(|edge| capture.after_edge(edge, run))
+                                        .is_none()
+                                {
+                                    group.capture = None;
+                                }
                             }
                             result
                         };

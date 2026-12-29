@@ -1,5 +1,8 @@
 //! Measure complete action-group reuse and cache completed groups that have no successors.
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use super::transition_delta::{Capture, DeltaGroup};
 
 use super::{CheckedTemplate, InstanceReport, ProjectionReport, Query, Run, Step};
 use crate::expression::dependencies::current_slots;
@@ -8,6 +11,7 @@ use crate::{Diagnostic, Meter};
 const ANALYSIS_NODES: usize = 65_536;
 const MAX_KEYS: usize = 16_384;
 const MAX_ORDINALS: usize = 1_048_576;
+const MAX_DELTA_WORDS: usize = 262_144;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ActionGroupCounts {
@@ -65,10 +69,26 @@ pub struct ProjectedEmptyCacheReport {
     pub cache: Option<EmptyGroupCacheStats>,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct DeltaGroupCacheStats {
+    pub hits: u64,
+    pub replayed_edges: u64,
+    pub retained_keys: usize,
+    pub retained_ordinals: usize,
+    pub retained_delta_words: usize,
+}
+
+#[derive(Debug)]
+pub struct ProjectedDeltaCacheReport {
+    pub reference: ProjectionReport,
+    pub cache: Option<DeltaGroupCacheStats>,
+}
+
 #[derive(Debug)]
 enum Keys {
     Observed(HashSet<Vec<u32>>),
     EmptyCosts(HashMap<Vec<u32>, u64>),
+    Deltas(HashMap<Vec<u32>, Rc<DeltaGroup>>),
 }
 
 #[derive(Debug)]
@@ -85,6 +105,8 @@ pub(super) struct TransitionCensus {
     ordinals: usize,
     cache_hits: u64,
     cache_work: u64,
+    delta_words: usize,
+    delta_edges: u64,
 }
 
 pub(super) struct Group {
@@ -93,6 +115,7 @@ pub(super) struct Group {
     start_work: u64,
     start_edges: u64,
     pub(super) callback_work: u64,
+    pub(super) capture: Option<Capture>,
 }
 
 impl CheckedTemplate {
@@ -137,6 +160,10 @@ impl TransitionCensus {
         Self::with_keys(template, || Keys::EmptyCosts(HashMap::new()))
     }
 
+    pub(super) fn delta_cache(template: &CheckedTemplate) -> Result<Self, Diagnostic> {
+        Self::with_keys(template, || Keys::Deltas(HashMap::new()))
+    }
+
     fn with_keys(template: &CheckedTemplate, keys: impl Fn() -> Keys) -> Result<Self, Diagnostic> {
         let mut remaining = ANALYSIS_NODES;
         let mut actions = Vec::with_capacity(template.actions.len());
@@ -148,7 +175,7 @@ impl TransitionCensus {
             };
             let keys = keys();
             let mut reads = current_slots(guard, &mut remaining)?;
-            if matches!(&keys, Keys::Observed(_)) {
+            if !matches!(&keys, Keys::EmptyCosts(_)) {
                 for (_, write) in writes {
                     reads.extend(current_slots(write, &mut remaining)?);
                 }
@@ -168,6 +195,8 @@ impl TransitionCensus {
             ordinals: 0,
             cache_hits: 0,
             cache_work: 0,
+            delta_words: 0,
+            delta_edges: 0,
         })
     }
 
@@ -178,6 +207,20 @@ impl TransitionCensus {
             retained_keys: self.keys,
             retained_ordinals: self.ordinals,
         }
+    }
+
+    pub(super) fn delta_stats(&self) -> DeltaGroupCacheStats {
+        DeltaGroupCacheStats {
+            hits: self.cache_hits,
+            replayed_edges: self.delta_edges,
+            retained_keys: self.keys,
+            retained_ordinals: self.ordinals,
+            retained_delta_words: self.delta_words,
+        }
+    }
+
+    pub(super) fn record_delta_edge(&mut self) {
+        self.delta_edges += 1;
     }
 
     pub(super) fn into_counts(self) -> TransitionReuseCounts {
@@ -204,12 +247,23 @@ impl TransitionCensus {
         let source = census.source?;
         let group = census.actions.get(action)?.as_ref()?;
         let key = run.states.project_ordinals(source, &group.reads);
+        let capture = (matches!(&group.keys, Keys::Deltas(_))
+            && census.keys < MAX_KEYS
+            && key.len() <= MAX_ORDINALS - census.ordinals
+            && census.delta_words < MAX_DELTA_WORDS)
+            .then(|| Capture {
+                after_callback: run.meter.work(),
+                words: 0,
+                remaining_words: MAX_DELTA_WORDS - census.delta_words,
+                edges: Vec::new(),
+            });
         Some(Group {
             action,
             key,
             start_work: run.meter.work(),
             start_edges: run.stats.named_edges,
             callback_work: 0,
+            capture,
         })
     }
 
@@ -236,6 +290,16 @@ impl TransitionCensus {
         true
     }
 
+    pub(super) fn delta_hit(run: &mut Run<'_>, group: &Group) -> Option<Rc<DeltaGroup>> {
+        let census = run.transition_census.as_mut()?;
+        let Keys::Deltas(entries) = &census.actions[group.action].as_ref()?.keys else {
+            return None;
+        };
+        let hit = Rc::clone(entries.get(&group.key)?);
+        census.cache_hits += 1;
+        Some(hit)
+    }
+
     pub(super) fn complete(run: &mut Run<'_>, group: Group) {
         let Some(census) = &mut run.transition_census else {
             return;
@@ -247,6 +311,21 @@ impl TransitionCensus {
         let generated = run.meter.work() - group.start_work - group.callback_work;
         let may_retain =
             census.keys < MAX_KEYS && group.key.len() <= MAX_ORDINALS - census.ordinals;
+        if let Keys::Deltas(entries) = &mut action.keys {
+            if let Some(capture) = group.capture
+                && !capture.edges.is_empty()
+                && let std::collections::hash_map::Entry::Vacant(entry) = entries.entry(group.key)
+            {
+                census.keys += 1;
+                census.ordinals += entry.key().len();
+                census.delta_words += capture.words;
+                entry.insert(Rc::new(DeltaGroup {
+                    edges: capture.edges,
+                    tail: run.meter.work() - capture.after_callback,
+                }));
+            }
+            return;
+        }
         let Keys::Observed(seen) = &mut action.keys else {
             if let Keys::EmptyCosts(entries) = &mut action.keys
                 && edges == 0

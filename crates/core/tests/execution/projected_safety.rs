@@ -102,6 +102,114 @@ fn read_audit_projection_preserves_error_from_an_invisible_action() {
     assert_eq!(report.outcome, ProjectionOutcome::Checked(ordinary.verdict));
 }
 
+#[test]
+fn read_audit_delta_cache_preserves_named_edges_targets_and_every_cutoff() {
+    let queue = Sort::Seq(Box::new(Sort::Bool), 2);
+    let empty = Expr::Literal(queue.clone(), Value::Seq(vec![]));
+    let full = Expr::Literal(queue.clone(), Value::Seq(vec![Value::Bool(true); 2]));
+    let two_queues = Expr::Or(vec![eq(current(1), empty), eq(current(1), full.clone())]);
+    let query = Query::Invariant(Expr::And(vec![
+        Expr::Or(vec![current(0), no(current(0))]),
+        two_queues.clone(),
+        no(current(2)),
+    ]));
+    for (failure, middle_only) in [(false, false), (false, true), (true, false), (true, true)] {
+        let binding = Sort::Atom {
+            name: "Choice".into(),
+            size: 3,
+        };
+        let middle = Value::Atom("Choice".into(), 1);
+        let mut guard = no(current(0));
+        if middle_only {
+            guard = Expr::And(vec![
+                guard,
+                eq(
+                    Expr::Read(Read::Binding(0)),
+                    Expr::Literal(binding.clone(), middle.clone()),
+                ),
+            ]);
+        }
+        let mut activate = step("activate", guard, 0, boolean(true));
+        activate
+            .parameters
+            .push(if middle_only { binding } else { Sort::Bool });
+        let mut actions = vec![activate];
+        if failure {
+            actions.push(step(
+                "fail",
+                Expr::And(vec![current(0), eq(current(1), full.clone())]),
+                2,
+                boolean(true),
+            ));
+        }
+        let model = Template {
+            constants: vec![],
+            variables: vec![Sort::Bool, queue.clone(), Sort::Bool],
+            facts: vec![],
+            init: Expr::And(vec![no(current(0)), two_queues.clone(), no(current(2))]),
+            actions,
+        }
+        .check()
+        .unwrap();
+        let completed = model.study_fixed_safety_projection_delta_cache(&query, 10_000);
+        let counts = completed.cache.unwrap();
+        assert!(counts.hits > 0);
+        assert_eq!(counts.replayed_edges, if middle_only { 1 } else { 2 });
+        if failure {
+            let ProjectionOutcome::Checked(Verdict::Violation(witness)) =
+                completed.reference.outcome
+            else {
+                panic!("missing failure");
+            };
+            assert_eq!(witness.edges.len(), 2);
+            assert_eq!(witness.edges[0].name.as_ref(), "activate");
+            assert_eq!(witness.edges[1].name.as_ref(), "fail");
+            if middle_only {
+                assert_eq!(witness.edges[0].bindings, vec![middle]);
+            }
+            assert!(completed.reference.replay_work > 0);
+        } else {
+            assert_eq!(
+                completed.reference.outcome,
+                ProjectionOutcome::Checked(Verdict::Holds)
+            );
+            assert_eq!(
+                (
+                    completed.reference.stats.states,
+                    completed.reference.stats.named_edges
+                ),
+                (4, if middle_only { 2 } else { 4 })
+            );
+        }
+        for limit in 0..=completed.reference.stats.work + 1 {
+            let ordinary = model.study_fixed_safety_projection(&query, limit);
+            let cached = model
+                .study_fixed_safety_projection_delta_cache(&query, limit)
+                .reference;
+            assert_eq!(
+                cached.outcome, ordinary.outcome,
+                "{failure}/{middle_only}/{limit}"
+            );
+            assert_eq!(
+                cached.stats, ordinary.stats,
+                "{failure}/{middle_only}/{limit}"
+            );
+            assert_eq!(
+                cached.cutoff, ordinary.cutoff,
+                "{failure}/{middle_only}/{limit}"
+            );
+            assert_eq!(
+                cached.analysis_work, ordinary.analysis_work,
+                "{failure}/{middle_only}/{limit}"
+            );
+            assert_eq!(
+                cached.replay_work, ordinary.replay_work,
+                "{failure}/{middle_only}/{limit}"
+            );
+        }
+    }
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config::with_cases(24))]
 

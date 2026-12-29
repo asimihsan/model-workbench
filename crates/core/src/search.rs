@@ -43,12 +43,15 @@ pub use shared_safety::{SharedProjectedSafetyBatch, SharedProjectedTraversal};
 mod states;
 #[cfg(feature = "behavioral-reduction-study")]
 mod transition_census;
+#[cfg(feature = "behavioral-reduction-study")]
+mod transition_delta;
 mod transitions;
 pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, StateChoice};
 #[cfg(feature = "behavioral-reduction-study")]
 pub use transition_census::{
-    ActionGroupCounts, EmptyGroupCacheStats, ProjectedEmptyCacheReport,
-    ProjectedTransitionReuseReport, TransitionReuseCounts, TransitionReuseReport,
+    ActionGroupCounts, DeltaGroupCacheStats, EmptyGroupCacheStats, ProjectedDeltaCacheReport,
+    ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, TransitionReuseCounts,
+    TransitionReuseReport,
 };
 mod temporal;
 #[cfg(feature = "behavioral-reduction-study")]
