@@ -284,3 +284,29 @@ work, wall time, CPU time and peak process RSS for each arm.
 The example draws on [Ben-Or's 1983
 paper](https://doi.org/10.1145/800221.806707) and [Igor Konnov's
 Apalache case study](https://protocols-made-fun.com/ben-or.html).
+
+### Match the independent-round transition graph
+
+`ReplicaRounds.tla` gives the independent-round example an external
+encoding with the same fixed receive views. Each correct replica finishes
+one stage at a time, the old messages remain available to lagging replicas,
+and the first decision persists. A two-round execution takes at most 15
+named actions. A three-round execution takes at most 25.
+
+Run these controls with the pinned Java toolchain, TLC 1.8.0 and Apalache
+0.63.0.
+
+```bash
+mise run oracle:ben-or-round-graph -- /tmp/round-tlc --tlc /path/to/tla2tools.jar
+mise run oracle:ben-or-round-apalache -- /tmp/round-apalache
+```
+
+The TLC control matches every decoded state and successor against the
+separate receive-history oracle. It also changes the third-round faulty
+vote and verifies that the semantic comparison rejects it. The mutant
+leaves the state and edge counts unchanged.
+
+The Apalache control checks both weakened scenarios through depth 10
+and finds disagreement at depth 11. It validates each returned edge
+against the receive histories. These checks qualify the scopes and
+transition meanings for a later latency comparison.

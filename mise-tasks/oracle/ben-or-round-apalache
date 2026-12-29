@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Check the first generalized Ben-Or disagreement with Apalache"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+output=${1:?expected new evidence directory}
+distribution=$(mise where 'github:apalache-mc/apalache')
+export PYTHONPATH="$PWD/examples/authorization-scale"
+python -B examples/ben-or/round_apalache_controls.py "$output"   --java "$(command -v java)" --jar "$distribution/lib/apalache.jar"
