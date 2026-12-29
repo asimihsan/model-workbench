@@ -3,6 +3,7 @@
 
 from enum import Enum, auto
 from itertools import permutations, product
+from math import perm
 
 from generate import Scope
 
@@ -60,3 +61,59 @@ def repaired_counts(scope: Scope) -> tuple[int, int]:
                 # Either empty endorsement slot can record a current member.
                 edges += 2 * active * endorsements * grant_sequences
     return states, edges
+
+
+def repaired_class_counts(scope: Scope) -> tuple[int, int]:
+    """Count projected states with a pinned guest and interchangeable ordinary roles."""
+    by_workspace = [
+        sum(scope.home(channel) == workspace for channel in range(scope.channels))
+        for workspace in range(scope.workspaces)
+    ]
+    keys = tuple(product(range(1, scope.users), range(scope.workspaces)))
+    movable_users = scope.users - 2
+    ordinary_roles = scope.roles - 1
+    # Weight each labeled invitation list by the inverse size of its orbit.
+    # Every list holds at most two distinct users, so all orbit sizes divide
+    # this scale. All grant users already appear in their invitation list.
+    scale = perm(movable_users, min(movable_users, 2))
+    states = edges = 0
+    for length in range(3):
+        issue_calls = len(keys) - length if length < 2 else 0
+        for entries in permutations(keys, length):
+            movable = len({user for user, _ in entries if user != 1})
+            weight = scale // perm(movable_users, movable)
+            capacities = [by_workspace[workspace] for _, workspace in entries]
+            for phases in product(Phase, repeat=length):
+                historical = sum(
+                    capacity
+                    for capacity, phase in zip(capacities, phases, strict=True)
+                    if phase in (Phase.MEMBER, Phase.REMOVED)
+                )
+                active = sum(
+                    capacity
+                    for capacity, phase in zip(capacities, phases, strict=True)
+                    if phase == Phase.MEMBER
+                )
+                # A phase change moves its ticket to the tail. In this order
+                # the second invitation's grant cannot precede the first's.
+                forbidden = (
+                    capacities[0] * capacities[1] if phases == (Phase.REMOVED, Phase.MEMBER) else 0
+                )
+                # Roles quotient by equality pattern: no grant, one grant,
+                # an ordered pair with the same role, or with distinct roles.
+                grant_orbits = 1 + historical + historical * (historical - 1) - forbidden
+                if ordinary_roles > 1:
+                    grant_orbits += historical**2 - forbidden
+                decisions = (
+                    issue_calls + 2 * phases.count(Phase.PENDING) + phases.count(Phase.MEMBER)
+                )
+                # In the projected engine, delegate and review are named
+                # stutters from the empty representative endorsement slots.
+                edges += weight * (decisions + 2 * active) * grant_orbits
+                # Only empty and singleton grants admit a grant action. A
+                # current member with a singleton may not re-add that grant.
+                edges += weight * (ordinary_roles * active * (historical + 1) - active)
+                states += weight * grant_orbits
+    if states % scale or edges % scale:
+        raise ValueError("projected authorization counts do not partition into whole orbits")
+    return states // scale, edges // scale

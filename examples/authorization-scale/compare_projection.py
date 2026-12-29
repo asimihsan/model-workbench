@@ -19,7 +19,7 @@ from typing import cast
 from compare_safety_batch import decimal, sha256
 from generate import LEVELS, source_for
 from measure_process import Measurement, run_process
-from repaired_counts import repaired_counts
+from repaired_counts import repaired_class_counts, repaired_counts
 
 SCHEMA = "model-workbench-lab/safety-projection/v1"
 CANDIDATES = ("projected", "prefix", "projected-prefix", "projected-symmetry", "projected-classes")
@@ -29,9 +29,13 @@ SYMMETRIC_GRAPHS = {"small": (1_573, 6_862), "medium": (16_381, 69_215)}
 SYMMETRY_CLASSES = {
     "small": (("Role", ("Viewer", "Role2")),),
     "medium": (("User", ("U2", "U3")), ("Role", ("Viewer", "Role2", "Role3"))),
+    "large": (("User", ("U2", "U3", "U4", "U5")), ("Role", ("Viewer", "Role2", "Role3"))),
+    "stress": (
+        ("User", ("U2", "U3", "U4", "U5", "U6", "U7")),
+        ("Role", ("Viewer", "Role2", "Role3", "Role4", "Role5")),
+    ),
 }
 JOINT_WITNESS = ["issue", "accept", "delegate", "review", "promote"]
-CLASS_GRAPHS = {"small": (1_573, 6_862), "medium": (4_145, 18_695)}
 PRUNED_MODES = {"prefix", "projected-prefix"}
 REPRESENTATIVES = {
     "tiny": 13,
@@ -315,7 +319,7 @@ def validate(
         if (states, edges) != SYMMETRIC_GRAPHS[request.scope]:
             raise ValueError("symmetric representative graph differs from independent counts")
     elif mode == "projected-classes":
-        if (states, edges) != CLASS_GRAPHS[request.scope]:
+        if (states, edges) != repaired_class_counts(LEVELS[request.scope]):
             raise ValueError("class representative graph differs from independent counts")
     elif states != REPRESENTATIVES[request.scope] or (
         request.scope in PHYSICAL_EDGES and edges != PHYSICAL_EDGES[request.scope]
@@ -363,7 +367,7 @@ def main() -> None:
     if args.candidate == "projected-symmetry" and args.scope not in SYMMETRY_SWAPS:
         parser.error("symmetry is qualified at Small and Medium")
     if args.candidate == "projected-classes" and args.scope not in SYMMETRY_CLASSES:
-        parser.error("symmetry classes are qualified at Small and Medium")
+        parser.error("symmetry classes have no oracle for this scope")
     if sys.platform != "linux":
         parser.error("the campaign requires Linux process accounting")
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision):

@@ -6,7 +6,7 @@ from unittest import TestCase
 from check_tlc import QUERIES, configuration
 from compare_performance import graph
 from generate import LEVELS, Scope, named_scopes, near_small, source_for
-from repaired_counts import repaired_counts
+from repaired_counts import repaired_class_counts, repaired_counts
 
 
 class RepairedCountsTest(TestCase):
@@ -24,6 +24,17 @@ class RepairedCountsTest(TestCase):
         ):
             with self.subTest(scope=name):
                 self.assertEqual(repaired_counts(scopes[name]), expected)
+
+    def test_projected_class_counts_agree_with_explicit_permutations(self) -> None:
+        for level, expected in (
+            ("tiny", (13, 32)),
+            ("small", (1_573, 6_862)),
+            ("medium", (4_145, 18_695)),
+            ("large", (9_265, 45_312)),
+            ("stress", (17_729, 95_414)),
+        ):
+            with self.subTest(scope=level):
+                self.assertEqual(repaired_class_counts(LEVELS[level]), expected)
 
     def test_workspace_growth_can_preserve_the_channel_assignments(self) -> None:
         cases = near_small()

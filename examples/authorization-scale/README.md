@@ -241,8 +241,24 @@ mise run bench:behavioral-projection -- "$(git rev-parse HEAD)" evidence/ordered
 ```
 
 The campaign requires the Small/Repaired and Small/JointPromotion
-controls to complete in both arms. It records any Medium cutoff with
-the resources and phase that stopped the run.
+controls to complete in both arms. It records the resources and phase
+of any Medium or Large cutoff. The Large trial allows 60 seconds and
+two billion work units per process, with the same 768 MiB memory cap.
+The independent Large graph has 9,265 representatives and 45,312
+generated named edges with U2 through U5 and all ordinary roles
+interchangeable within their sorts.
+
+To investigate Stress separately, run a bounded comparison.
+
+```sh
+mise run bench:behavioral-projection -- "$(git rev-parse HEAD)" evidence/ordered-classes-stress \
+  --reference projected --candidate projected-classes --scope stress --repeat 1
+```
+
+Stress allows seven billion work units and five minutes per process.
+The independent oracle counted 17,729 representatives and 95,414
+generated edges. The comparison reports cutoffs if either arm cannot
+complete within the budget.
 
 ## Measure repeated inputs to action groups
 

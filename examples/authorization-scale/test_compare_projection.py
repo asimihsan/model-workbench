@@ -161,6 +161,30 @@ class ProjectionReceipt(unittest.TestCase):
         cutoff["analysis_work"] = cutoff["search_work"]
         self.assertEqual(validate(mode, request, cutoff).cutoff, "planning")
 
+    def test_large_class_completions_use_the_large_oracle_and_allowance(self) -> None:
+        request = Request(
+            "f" * 40, "d" * 64, "large", "Repaired", "AuthorizationSafe", 2_000_000_000
+        )
+        mode = "projected-classes"
+        receipt = row(mode, request) | {
+            "atom_classes": [
+                ["User", ["U2", "U3", "U4", "U5"]],
+                ["Role", ["Viewer", "Role2", "Role3"]],
+            ],
+            "states": "9265",
+            "generated_named_edges": "45312",
+            "work": "1000000000",
+            "search_work": "1000000000",
+        }
+        self.assertEqual(validate(mode, request, receipt).edges, 45_312)
+        for change in (
+            {"atom_classes": [["User", ["U2", "U3"]], ["Role", ["Viewer", "Role2", "Role3"]]]},
+            {"generated_named_edges": "45311"},
+            {"limit": "500000000"},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate(mode, request, receipt | change)
+
     def test_replay_cutoff_retains_unknown_work_only_for_ordinary_replay(self) -> None:
         receipt = row("ordinary") | {
             "outcome": "cutoff",
