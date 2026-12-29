@@ -115,28 +115,16 @@ fn search(
     {
         trace_output::check_aliases(path, [request.model.as_path()])?;
     }
-    let members = request
-        .classes
-        .iter()
-        .map(|(sort, members)| {
-            (
-                sort.as_str(),
-                members.iter().map(String::as_str).collect::<Vec<_>>(),
-            )
-        })
-        .collect::<Vec<_>>();
-    let classes = members
-        .iter()
-        .map(|(sort, members)| (*sort, members.as_slice()))
-        .collect::<Vec<_>>();
-    check_reduced_safety(
-        doc,
-        &request.scenario,
-        &request.property,
-        &classes,
-        limit,
-        request.trace.is_some(),
-    )
+    with_class_refs(&request.classes, |classes| {
+        check_reduced_safety(
+            doc,
+            &request.scenario,
+            &request.property,
+            classes,
+            limit,
+            request.trace.is_some(),
+        )
+    })
 }
 
 fn evidence(
@@ -246,6 +234,26 @@ fn text(
         )?;
     }
     Ok(())
+}
+
+pub(crate) fn with_class_refs<R>(
+    classes: &[(String, Vec<String>)],
+    use_classes: impl FnOnce(&[(&str, &[&str])]) -> R,
+) -> R {
+    let members = classes
+        .iter()
+        .map(|(sort, members)| {
+            (
+                sort.as_str(),
+                members.iter().map(String::as_str).collect::<Vec<_>>(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let classes = members
+        .iter()
+        .map(|(sort, members)| (*sort, members.as_slice()))
+        .collect::<Vec<_>>();
+    use_classes(&classes)
 }
 
 pub(crate) fn class(value: &str) -> Result<(String, Vec<String>), Diagnostic> {

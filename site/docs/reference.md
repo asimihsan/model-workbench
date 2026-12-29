@@ -603,6 +603,27 @@ the labeled state space when you omit the reduction flags. See the
 [authorization benchmark](https://github.com/asimihsan/model-workbench/tree/main/examples/authorization-scale#try-certified-reduction-through-the-cli)
 for runnable examples.
 
+### Inspect a reduction before searching
+
+Use the same scenario, property, and optional symmetry classes you plan to
+check.
+
+```sh
+model-workbench inspect-property design.model --scenario S --property Safe \
+  --explain-search --symmetry-class Peer=B,C
+```
+
+The report lists the state variables required for the reduction and the
+variables it can omit from its search keys. When a plan is ready, the
+requested classes have passed the planning checks for that model and
+scenario. A decline explains the first unsupported part of the request.
+Run `check --reduce-safety` with the same selection to establish a safety
+result.
+
+Add `--json` for `model-workbench/reduction-plan/v1`. Exit code 0 means the
+plan is ready, 2 reports a decline or an error, and 3 reports a resource
+cutoff. The work count covers planning. The inspection visits no states.
+
 ## Limits and coverage
 
 The [completion and cutoff explanation](foundations.md#completion-cutoff-and-replay)

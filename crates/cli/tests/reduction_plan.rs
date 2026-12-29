@@ -1,0 +1,175 @@
+#![cfg(feature = "behavioral-reduction-study")]
+
+use std::{fs, path::Path, process::Command};
+
+use model_workbench_protocol::reduction_plan::{Report, schema};
+use serde_json::Value;
+
+const MODEL: &str = r"
+model Peers {
+  enum Peer { A, B, C }
+  const active: Bool
+  fact Active = active
+  var peer: Peer
+  var scratch: Bool
+  init { not scratch }
+  action take(p: Peer) when active {
+    peer := p
+    scratch := not scratch
+  }
+  invariant Reflexive = peer == peer
+  invariant NeverA = peer != A
+  predicate Marked = scratch
+  scenario Fixed { bind active = true }
+  scenario Impossible { bind active = false }
+  scenario Free {}
+  check Reflexive in Fixed expect holds
+  check NeverA in Fixed expect violation
+  check Reflexive in Impossible
+  check Reflexive in Free
+  find reachable Marked in Fixed expect found
+}
+";
+
+fn inspect(model: &Path, scenario: &str, property: &str, extra: &[&str]) -> (i32, Value) {
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("inspect-property")
+        .arg(model)
+        .args([
+            "--scenario",
+            scenario,
+            "--property",
+            property,
+            "--explain-search",
+            "--json",
+        ])
+        .args(extra)
+        .output()
+        .unwrap();
+    let report = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"));
+    let schema = serde_json::to_value(schema()).unwrap();
+    jsonschema::draft202012::new(&schema)
+        .unwrap()
+        .validate(&report)
+        .unwrap();
+    Report::decode(&output.stdout).unwrap();
+    (output.status.code().unwrap(), report)
+}
+
+#[test]
+fn inspection_keeps_admission_distinct_from_search_and_covers_exact_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("peers.model");
+    fs::write(&model, MODEL).unwrap();
+    for classes in [&[][..], &["--symmetry-class", "Peer=B,C"]] {
+        let (status, report) = inspect(&model, "Fixed", "Reflexive", classes);
+        assert_eq!(status, 0);
+        assert_eq!(report["decision"]["status"], "ready");
+        assert_eq!(
+            report["decision"]["required_state"],
+            serde_json::json!(["peer"])
+        );
+        assert_eq!(
+            report["decision"]["omitted_state"],
+            serde_json::json!(["scratch"])
+        );
+        assert!(report["decision"].get("verdict").is_none());
+
+        let work: u64 = report["work"].as_str().unwrap().parse().unwrap();
+        let exact = work.to_string();
+        let one_below = (work - 1).to_string();
+        let (status, exact_report) = inspect(
+            &model,
+            "Fixed",
+            "Reflexive",
+            &[classes, &["--work-limit", &exact]].concat(),
+        );
+        assert_eq!(status, 0);
+        assert_eq!(exact_report["work"], report["work"]);
+
+        let (status, cutoff) = inspect(
+            &model,
+            "Fixed",
+            "Reflexive",
+            &[classes, &["--work-limit", &one_below]].concat(),
+        );
+        assert_eq!(status, 3);
+        assert_eq!(
+            cutoff["decision"],
+            serde_json::json!({"status":"cutoff","phase":"planning"})
+        );
+    }
+
+    fs::write(
+        &model,
+        MODEL.replace("init { not scratch }", "init { false }"),
+    )
+    .unwrap();
+    let (_, plan) = inspect(&model, "Fixed", "Reflexive", &[]);
+    assert_eq!(plan["decision"]["status"], "ready");
+    let checked = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("check")
+        .arg(&model)
+        .args([
+            "--scenario",
+            "Fixed",
+            "--property",
+            "Reflexive",
+            "--reduce-safety",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(checked.status.code(), Some(2), "{checked:?}");
+    let report: Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert_eq!(report["check"]["diagnostic"]["kind"], "no_initial_state");
+}
+
+#[test]
+fn explains_declined_symmetry_unbound_constants_and_inadmissible_configurations() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("peers.model");
+    fs::write(&model, MODEL).unwrap();
+    for classes in [&[][..], &["--symmetry-class", "Peer=B,C"]] {
+        for (scenario, property, reason) in [
+            ("Free", "Reflexive", "fixed_configuration"),
+            ("Fixed", "Marked", "query_kind"),
+        ] {
+            let (status, report) = inspect(&model, scenario, property, classes);
+            assert_eq!(status, 2);
+            assert_eq!(report["decision"]["status"], "declined");
+            assert_eq!(report["decision"]["reason"], reason);
+        }
+        let (status, report) = inspect(&model, "Impossible", "Reflexive", classes);
+        assert_eq!(status, 2);
+        assert_eq!(report["decision"]["status"], "no_admissible_configuration");
+    }
+    let (status, cutoff) = inspect(&model, "Free", "Reflexive", &["--work-limit", "0"]);
+    assert_eq!(status, 3);
+    assert_eq!(
+        cutoff["decision"],
+        serde_json::json!({"status":"cutoff","phase":"planning"})
+    );
+    let (status, fixed_late) = inspect(&model, "Free", "Reflexive", &[]);
+    assert_eq!(status, 2);
+    assert_ne!(fixed_late["work"], "0");
+
+    let (status, report) = inspect(&model, "Fixed", "NeverA", &["--symmetry-class", "Peer=A,B"]);
+    assert_eq!(status, 2);
+    assert_eq!(report["decision"]["status"], "declined");
+    assert_eq!(report["decision"]["reason"], "symmetry_certificate");
+    let (status, report) = inspect(
+        &model,
+        "Fixed",
+        "Reflexive",
+        &["--symmetry-class", "Missing=A,B"],
+    );
+    assert_eq!(status, 2);
+    assert_eq!(report["decision"]["reason"], "symmetry_class");
+    assert!(
+        report["decision"]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("unknown enum Missing")
+    );
+}

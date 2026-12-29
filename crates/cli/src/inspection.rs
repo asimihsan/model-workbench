@@ -8,19 +8,31 @@ use model_workbench_protocol::property_observations::{
 
 use crate::{args, files, output_error};
 
+#[cfg(feature = "behavioral-reduction-study")]
+mod search;
+
+enum Mode {
+    Reads,
+    Influence,
+    #[cfg(feature = "behavioral-reduction-study")]
+    Search(Vec<(String, Vec<String>)>),
+}
+
 pub(crate) struct Request {
     model: PathBuf,
     scenario: String,
     property: String,
     allowance: u64,
     json: bool,
-    influence: bool,
+    mode: Mode,
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
     let model = args::required(&mut args, "MODEL")?.into();
     let (mut scenario, mut property, mut allowance, mut json) = (None, None, None, false);
     let mut influence = false;
+    #[cfg(feature = "behavioral-reduction-study")]
+    let (mut explain, mut classes) = (false, Vec::new());
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--scenario") if scenario.is_none() => {
@@ -31,6 +43,21 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             }
             Some("--json") if !json => json = true,
             Some("--influence") if !influence => influence = true,
+            #[cfg(feature = "behavioral-reduction-study")]
+            Some("--explain-search") if !explain => explain = true,
+            #[cfg(feature = "behavioral-reduction-study")]
+            Some("--symmetry-class") => {
+                classes.push(crate::check::reduced::class(&args::text(
+                    &mut args,
+                    "--symmetry-class",
+                )?)?);
+            }
+            #[cfg(not(feature = "behavioral-reduction-study"))]
+            Some("--explain-search" | "--symmetry-class") => {
+                return Err(args::input(
+                    "this CLI was built without certified safety reduction support",
+                ));
+            }
             Some("--work-limit") if allowance.is_none() => {
                 allowance = Some(
                     args::text(&mut args, "--work-limit")?
@@ -45,19 +72,49 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             }
         }
     }
+    #[cfg(feature = "behavioral-reduction-study")]
+    {
+        if explain && influence {
+            return Err(args::input(
+                "--explain-search cannot be combined with --influence",
+            ));
+        }
+        if !classes.is_empty() && !explain {
+            return Err(args::input(
+                "--symmetry-class requires --explain-search with inspect-property",
+            ));
+        }
+    }
+    let mode = if influence {
+        Mode::Influence
+    } else {
+        Mode::Reads
+    };
+    #[cfg(feature = "behavioral-reduction-study")]
+    let (mode, default_limit) = if explain {
+        (Mode::Search(classes), model_workbench::DEFAULT_WORK_LIMIT)
+    } else {
+        (mode, 100_000)
+    };
+    #[cfg(not(feature = "behavioral-reduction-study"))]
+    let default_limit = 100_000;
     Ok(Request {
         model,
         scenario: scenario.ok_or_else(|| args::input("missing --scenario"))?,
         property: property.ok_or_else(|| args::input("missing --property"))?,
-        allowance: allowance.unwrap_or(100_000),
+        allowance: allowance.unwrap_or(default_limit),
         json,
-        influence,
+        mode,
     })
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
+    #[cfg(feature = "behavioral-reduction-study")]
+    if let Mode::Search(classes) = &request.mode {
+        return search::run(out, &request, classes);
+    }
     let document = files::source(&request.model)?;
-    if request.influence {
+    if matches!(request.mode, Mode::Influence) {
         let report = inspect_property_influence(
             &document,
             &request.scenario,
