@@ -1,7 +1,10 @@
 """Check the first generalized Ben-Or disagreement with pinned Apalache."""
 
 import argparse
+import hashlib
 import json
+import re
+import subprocess
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -9,11 +12,12 @@ from typing import Any
 from apalache_schedule import read_trace
 from check_apalache import JAR_SHA256, VERSION, Case, bounded_result, sha256
 from check_one_round import require
-from check_rounds import SCOPES, reference
+from check_rounds import MODEL, SCOPES, reference
 from check_tlc import Query
 from measure_process import run_process
 from round_apalache_witness import verify_trace
 from round_external_graph import MODULE
+from round_workbench_replay import encode, envelope, replay_pair, swap_last_receiver
 
 CASES = tuple(
     Case(Query(name, "Agreement"), depth, depth == 11)
@@ -22,7 +26,9 @@ CASES = tuple(
 )
 
 
-def check_case(java: Path, jar: Path, root: Path, case: Case, source: str) -> dict[str, Any]:
+def check_case(
+    java: Path, jar: Path, cli: Path | None, root: Path, case: Case, source: str
+) -> dict[str, Any]:
     name = case.query.policy
     scope = SCOPES[name]
     earliest = reference(scope)[2].get(case.query.invariant)
@@ -77,11 +83,31 @@ def check_case(java: Path, jar: Path, root: Path, case: Case, source: str) -> di
     traces = list((folder / "checker").rglob("violation1.itf.json"))
     require(len(traces) == int(case.violation), "Unexpected Apalache trace count")
     actions = None
+    trace_digest = None
+    replay = None
     rejected = []
     if traces:
-        trace = read_trace(traces[0].read_bytes())
-        actions = verify_trace(trace, scope, case.length)
+        raw = traces[0].read_bytes()
+        trace_digest = hashlib.sha256(raw).hexdigest()
+        trace = read_trace(raw)
+        payload, actions = encode(trace, name, case.length, MODEL)
         require(len(actions) == earliest, "The witness does not match the first failing depth")
+        accepted = folder / "workbench-trace.json"
+        changed = folder / "wrong-recipient-trace.json"
+        accepted_bytes, changed_bytes = envelope(payload), envelope(swap_last_receiver(payload))
+        accepted.write_bytes(accepted_bytes)
+        changed.write_bytes(changed_bytes)
+        replay = {
+            "trace_sha256": hashlib.sha256(accepted_bytes).hexdigest(),
+            "negative_trace_sha256": hashlib.sha256(changed_bytes).hexdigest(),
+            "native": replay_pair(cli, MODEL, accepted, changed, name) if cli is not None else None,
+        }
+        require(
+            sha256(traces[0]) == trace_digest
+            and sha256(accepted) == replay["trace_sha256"]
+            and sha256(changed) == replay["negative_trace_sha256"],
+            "Trace changed during verification",
+        )
         for key in ("params", "vars"):
             invalid = dict(trace)
             invalid[key] = dict.fromkeys(trace[key])
@@ -102,7 +128,8 @@ def check_case(java: Path, jar: Path, root: Path, case: Case, source: str) -> di
         "measurement": asdict(sample),
         "actions": actions,
         "rejected_non_array_inventories": rejected,
-        "trace_sha256": sha256(traces[0]) if traces else None,
+        "trace_sha256": trace_digest,
+        "workbench_trace": replay,
     }
 
 
@@ -111,16 +138,34 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--java", type=Path, required=True)
     parser.add_argument("--jar", type=Path, required=True)
+    parser.add_argument(
+        "--cli", type=Path, help="strictly replay the converted traces with this CLI"
+    )
+    parser.add_argument("--revision", help="exact engine revision stamped into --cli")
     args = parser.parse_args()
+    if (args.cli is None) != (args.revision is None):
+        parser.error("--cli and --revision must be supplied together")
     java = args.java.resolve(strict=True)
     jar = args.jar.resolve(strict=True)
     require(sha256(jar) == JAR_SHA256, "Unexpected Apalache binary")
+    cli = args.cli.resolve(strict=True) if args.cli is not None else None
+    native = None
+    if cli is not None:
+        version = subprocess.check_output([cli, "--version"], text=True, timeout=10).strip()
+        require(
+            re.fullmatch(r"[0-9a-f]{40}", args.revision) is not None
+            and version.endswith(f"(revision {args.revision})"),
+            "The Workbench executable must carry the expected exact revision",
+        )
+        native = {"revision": args.revision, "version": version, "binary_sha256": sha256(cli)}
     output = args.output.resolve()
     output.mkdir()
     source = MODULE.read_text(encoding="utf-8")
     model_digest = sha256(MODULE.with_name("replica_rounds.model"))
     source_digest = sha256(MODULE)
-    rows = [check_case(java, jar, output, case, source) for case in CASES]
+    rows = [check_case(java, jar, cli, output, case, source) for case in CASES]
+    if cli is not None and native is not None:
+        require(sha256(cli) == native["binary_sha256"], "Workbench executable changed")
     require(
         sha256(MODULE) == source_digest
         and sha256(MODULE.with_name("replica_rounds.model")) == model_digest,
@@ -131,6 +176,7 @@ def main() -> None:
         "apalache_sha256": JAR_SHA256,
         "module_sha256": source_digest,
         "workbench_source_sha256": model_digest,
+        "native_replay_engine": native,
         "rows": rows,
     }
     (output / "round-apalache-audit.json").write_text(

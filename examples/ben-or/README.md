@@ -308,5 +308,15 @@ leaves the state and edge counts unchanged.
 
 The Apalache control checks both weakened scenarios through depth 10
 and finds disagreement at depth 11. It validates each returned edge
-against the receive histories. These checks qualify the scopes and
-transition meanings for a later latency comparison.
+against the receive histories and converts the exact external execution
+to a Workbench trace. Verify a saved execution against the original
+model with `model-workbench replay`.
+
+Pass `--cli /path/to/model-workbench --revision COMMIT` to the Apalache
+task to run strict native replay within the campaign. Use a binary with
+that full revision in its build stamp. The task also changes the last
+recipient while preserving the original destination and requires
+Workbench to reject that edge.
+
+These checks qualify the scopes and transition meanings for a later
+latency comparison.
