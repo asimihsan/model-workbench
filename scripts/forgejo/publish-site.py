@@ -7,6 +7,7 @@ import json
 import mimetypes
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -126,12 +127,12 @@ def verify_artifact(root: Path, revision: str) -> dict[str, bytes]:
     return files
 
 
-def publish(root: Path, revision: str, configuration: PublisherConfiguration) -> None:
+def publish(root: Path, revision: str, configuration: PublisherConfiguration) -> bool:
     if os.environ["GITHUB_REF"] != "refs/heads/main" or not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("Publishing requires a full revision from main")
     if not still_main(revision):
         print(f"Skipping superseded main revision {revision}")
-        return
+        return False
 
     files = verify_artifact(root, revision)
     environment = os.environ.copy()
@@ -155,7 +156,7 @@ def publish(root: Path, revision: str, configuration: PublisherConfiguration) ->
 
     if not still_main(revision):
         print(f"Skipping promotion of superseded main revision {revision}")
-        return
+        return False
     aws(
         environment,
         "cloudfront-keyvaluestore",
@@ -169,20 +170,32 @@ def publish(root: Path, revision: str, configuration: PublisherConfiguration) ->
         revision,
     )
     print(f"Promoted {revision} on {host}")
+    return True
 
 
-if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--verify"]):
+def main(arguments: list[str]) -> None:
+    if not arguments or arguments[1:] not in ([], ["--verify"]):
         sys.exit("usage: publish-site.py ARCHIVE [--verify]")
     revision = os.environ["GITHUB_SHA"]
-    with tempfile.TemporaryDirectory() as directory:
+    with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile() as snapshot:
         root = Path(directory)
-        with tarfile.open(sys.argv[1], "r:gz") as archive:
+        with Path(arguments[0]).open("rb") as stream:
+            shutil.copyfileobj(stream, snapshot)
+        snapshot.seek(0)
+        archive_sha256 = hashlib.file_digest(snapshot, "sha256").hexdigest()
+        snapshot.seek(0)
+        with tarfile.open(fileobj=snapshot, mode="r:gz") as archive:
             archive.extractall(root, filter="data")
-        if sys.argv[2:]:
+        if arguments[1:]:
             verify_artifact(root, revision)
+            print(f"Verified site archive {revision} sha256:{archive_sha256}")
         else:
             config: PublisherConfiguration = json.loads(
                 os.environ.pop("MODELWORKBENCH_SITE_PUBLISHER")
             )
-            publish(root, revision, config)
+            if publish(root, revision, config):
+                print(f"Published site archive {revision} sha256:{archive_sha256}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

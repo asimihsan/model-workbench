@@ -2,4 +2,5 @@
 #MISE description="Archive the verified site for transfer through Forgejo"
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
+python3 -B -m unittest discover -s scripts -p test_publish_site_archive.py
 tar -C target/site -czf target/site-artifact.tar.gz .
