@@ -1,5 +1,7 @@
 //! Source names for the experimental fixed-scenario dependency audit.
-use model_workbench_core::{FixedSafetyAudit, ProjectionReport, Query, StorageMode};
+use model_workbench_core::{
+    FixedSafetyAudit, PrefixTraversal, ProjectionReport, Query, StorageMode,
+};
 
 use crate::elaborate::{SelectedQuery, elaborate_with_storage};
 use crate::{Diagnostic, DiagnosticKind, Document};
@@ -83,6 +85,36 @@ pub fn study_fixed_safety_projection(
         }
         _ => Err(unsupported()),
     }
+}
+
+/// Measure ordered binding pruning for one fixed state invariant.
+pub fn study_fixed_safety_prefix(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work_limit: u64,
+) -> Result<PrefixTraversal, Diagnostic> {
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, StorageMode::Auto)?;
+    let SelectedQuery::Behavior { model, query } = selected.plan else {
+        return Err(prefix_unsupported());
+    };
+    model
+        .study_fixed_safety_prefix(&query, work_limit)
+        .map_err(|error| {
+            Diagnostic::new(
+                DiagnosticKind::InvalidReplay,
+                format!("binding-prefix witness replay failed: {error:?}"),
+            )
+        })?
+        .ok_or_else(prefix_unsupported)
+}
+
+fn prefix_unsupported() -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticKind::Unsupported,
+        "the binding-prefix study requires a fixed state invariant without branch observation",
+    )
 }
 
 fn unsupported() -> Diagnostic {

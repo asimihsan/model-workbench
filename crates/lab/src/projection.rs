@@ -1,9 +1,10 @@
-//! Matched ordinary and projected safety checks with bounded witness replay.
+//! Matched ordinary, projected and binding-prefix checks with bounded witness replay.
 use std::{fs, time::Instant};
 
 use model_workbench::{
-    DiagnosticKind, Document, Outcome, ProjectionCutoff, ProjectionOutcome, ProjectionVerdict,
-    check, encode_trace, prepare, replay, study_fixed_safety_projection,
+    DiagnosticKind, Document, Outcome, PrefixCutoff, ProjectionCutoff, ProjectionOutcome,
+    ProjectionVerdict, check, encode_trace, prepare, replay, study_fixed_safety_prefix,
+    study_fixed_safety_projection,
 };
 use serde_json::{Value, json};
 
@@ -17,6 +18,7 @@ struct Observation {
     analysis_work: Option<u64>,
     replay_work: Option<u64>,
     witness_depth: Option<usize>,
+    binding_counts: Option<(u64, u64)>,
 }
 
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
@@ -29,8 +31,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         .ok_or("missing work limit")?
         .parse::<u64>()
         .map_err(|_| "invalid work limit")?;
-    if args.next().is_some() || !matches!(mode.as_str(), "ordinary" | "projected") {
-        return Err("usage: model-workbench-lab projection ordinary|projected MODEL SCENARIO PROPERTY LIMIT".into());
+    if args.next().is_some() || !matches!(mode.as_str(), "ordinary" | "projected" | "prefix") {
+        return Err("usage: model-workbench-lab projection ordinary|projected|prefix MODEL SCENARIO PROPERTY LIMIT".into());
     }
     if crate::heap::allocator() != "system" {
         return Err("projection comparison requires an ordinary system-allocator build".into());
@@ -42,19 +44,17 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     let prepare_ns = setup.elapsed().as_nanos().to_string();
 
     let start = Instant::now();
-    let (sample, phases) = crate::phases::collect(|| {
-        if mode == "projected" {
-            projected(&document, &scenario, &property, limit)
-        } else {
-            ordinary(&document, &scenario, &property, limit)
-        }
+    let (sample, phases) = crate::phases::collect(|| match mode.as_str() {
+        "prefix" => prefix(&document, &scenario, &property, limit),
+        "projected" => projected(&document, &scenario, &property, limit),
+        _ => ordinary(&document, &scenario, &property, limit),
     });
     let check_ns = start.elapsed().as_nanos().to_string();
     let sample = sample?;
     if sample.work > limit {
         return Err("projection study exceeded its work allowance".into());
     }
-    Ok(json!({
+    let mut report = json!({
         "schema": "model-workbench-lab/safety-projection/v1",
         "revision": env!("WORKBENCH_BUILD_REVISION"),
         "source_sha256": document.source_sha256(),
@@ -77,7 +77,12 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         "analysis_work": sample.analysis_work.map(|work| work.to_string()),
         "replay_work": sample.replay_work.map(|work| work.to_string()),
         "witness_depth": sample.witness_depth,
-    }))
+    });
+    if let Some((candidates, rejections)) = sample.binding_counts {
+        report["binding_candidates"] = json!(candidates.to_string());
+        report["prefix_rejections"] = json!(rejections.to_string());
+    }
+    Ok(report)
 }
 
 fn ordinary(
@@ -170,5 +175,46 @@ fn projected(
         analysis_work: Some(report.analysis_work),
         replay_work: Some(report.replay_work),
         witness_depth,
+        ..Observation::default()
+    })
+}
+
+fn prefix(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    limit: u64,
+) -> Result<Observation, String> {
+    let report = study_fixed_safety_prefix(document, scenario, property, limit)
+        .map_err(|error| error.to_string())?;
+    let (outcome, witness_depth) = match report.report.verdict {
+        ProjectionVerdict::Holds => ("holds", None),
+        ProjectionVerdict::Cutoff => ("cutoff", None),
+        ProjectionVerdict::NoInitialState => ("no_initial_state", None),
+        ProjectionVerdict::NoInstance => ("no_instance", None),
+        ProjectionVerdict::Violation(witness) => ("violation", Some(witness.edges.len())),
+        other => {
+            return Err(format!(
+                "binding-prefix search did not yield an applicable safety result: {other:?}"
+            ));
+        }
+    };
+    let cutoff = report.cutoff.map(|reason| match reason {
+        PrefixCutoff::Admission => "admission",
+        PrefixCutoff::Planning => "planning",
+        PrefixCutoff::Traversal => "traversal",
+        PrefixCutoff::Replay => "replay",
+    });
+    Ok(Observation {
+        outcome,
+        cutoff,
+        states: u64::try_from(report.report.stats.states)
+            .map_err(|_| "state counter overflowed")?,
+        named_edges: report.report.stats.named_edges,
+        work: report.report.stats.work,
+        analysis_work: Some(report.analysis_work),
+        replay_work: Some(report.replay_work),
+        witness_depth,
+        binding_counts: Some((report.candidates_visited, report.prefix_rejections)),
     })
 }

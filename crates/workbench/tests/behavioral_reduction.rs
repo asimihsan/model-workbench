@@ -174,6 +174,9 @@ fn durable_inbox_audit_observes_the_selected_property() {
 
 #[test]
 fn fixed_audit_distinguishes_inconsistent_facts_free_inputs_and_cutoff() {
+    use model_workbench::{PrefixCutoff, study_fixed_safety_prefix};
+    use model_workbench_core::Verdict;
+
     let source = r#"
 model FixedAudit {
   const allowed: Bool
@@ -202,9 +205,22 @@ model FixedAudit {
             .0
             .is_none()
     );
+    let impossible = study_fixed_safety_prefix(&document, "Impossible", "Safe", 65_536).unwrap();
+    assert_eq!(impossible.report.verdict, Verdict::NoInstance);
+    assert_eq!(impossible.report.stats.states, 0);
+    assert_eq!(impossible.analysis_work, 0);
+    let stopped = study_fixed_safety_prefix(&document, "Legal", "Safe", 0).unwrap();
+    assert_eq!(stopped.report.verdict, Verdict::Cutoff);
+    assert_eq!(stopped.cutoff, Some(PrefixCutoff::Admission));
     for (scenario, property) in [("Free", "Safe"), ("Legal", "Active")] {
         assert_eq!(
             audit_fixed_safety_dependencies(&document, scenario, property, 65_536)
+                .unwrap_err()
+                .kind,
+            DiagnosticKind::Unsupported,
+        );
+        assert_eq!(
+            study_fixed_safety_prefix(&document, scenario, property, 65_536)
                 .unwrap_err()
                 .kind,
             DiagnosticKind::Unsupported,
@@ -222,4 +238,56 @@ model FixedAudit {
             .1,
         work,
     );
+}
+
+#[test]
+fn public_prefix_study_preserves_labeled_counts_and_replays_joint_promotion() {
+    use model_workbench::{PrefixCutoff, study_fixed_safety_prefix};
+    use model_workbench_core::Verdict;
+
+    let tiny = prepare(&authorization(false)).unwrap();
+    let prefix =
+        study_fixed_safety_prefix(&tiny, "Repaired", "AuthorizationSafe", 10_000_000).unwrap();
+    assert_eq!(prefix.report.verdict, Verdict::Holds);
+    assert_eq!(
+        (prefix.report.stats.states, prefix.report.stats.named_edges),
+        (93, 144)
+    );
+    assert!(prefix.report.states.is_empty());
+    assert!(prefix.prefix_rejections > 0);
+
+    let small = prepare(&authorization(true)).unwrap();
+    let ordinary = check(
+        &small,
+        "JointPromotion",
+        "NoUnexpectedAdmin",
+        Some(50_000_000),
+    )
+    .unwrap();
+    let prefix =
+        study_fixed_safety_prefix(&small, "JointPromotion", "NoUnexpectedAdmin", 50_000_000)
+            .unwrap();
+    let Verdict::Violation(witness) = &prefix.report.verdict else {
+        panic!("{prefix:?}");
+    };
+    assert_eq!(prefix.report.stats.states as u64, ordinary.stats.states);
+    assert_eq!(prefix.report.stats.named_edges, ordinary.stats.named_edges);
+    assert_eq!(
+        witness
+            .edges
+            .iter()
+            .map(|edge| edge.name.as_ref())
+            .collect::<Vec<_>>(),
+        ["issue", "accept", "delegate", "review", "promote"]
+    );
+    assert!(prefix.replay_work > 0);
+    let cutoff = study_fixed_safety_prefix(
+        &small,
+        "JointPromotion",
+        "NoUnexpectedAdmin",
+        prefix.report.stats.work - 1,
+    )
+    .unwrap();
+    assert_eq!(cutoff.report.verdict, Verdict::Cutoff);
+    assert_eq!(cutoff.cutoff, Some(PrefixCutoff::Replay));
 }

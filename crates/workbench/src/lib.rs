@@ -72,7 +72,8 @@ pub use fairness_relaxation::{
 };
 #[cfg(feature = "behavioral-reduction-study")]
 pub use model_workbench_core::{
-    ProjectionCutoff, ProjectionOutcome, ProjectionReport, Verdict as ProjectionVerdict,
+    PrefixCutoff, PrefixTraversal, ProjectionCutoff, ProjectionOutcome, ProjectionReport,
+    Verdict as ProjectionVerdict,
 };
 pub use quality::entities::{
     EntityCoverageProjection, EntityProjectionComparison, EntityProjectionFinding,
@@ -87,7 +88,8 @@ pub use quality::{
 };
 #[cfg(feature = "behavioral-reduction-study")]
 pub use queries::behavioral_reduction::{
-    SafetyDependencyAudit, audit_fixed_safety_dependencies, study_fixed_safety_projection,
+    SafetyDependencyAudit, audit_fixed_safety_dependencies, study_fixed_safety_prefix,
+    study_fixed_safety_projection,
 };
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;

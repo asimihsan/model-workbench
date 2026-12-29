@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Compare full and projected authorization checks under identical limits."""
+"""Compare full, projected or prefix-pruned authorization checks under identical limits."""
 
 import argparse
 import hashlib
@@ -14,6 +14,7 @@ import sys
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import cast
 
 from compare_safety_batch import decimal, sha256
 from generate import LEVELS, source_for
@@ -21,7 +22,7 @@ from measure_process import Measurement, run_process
 from repaired_counts import repaired_counts
 
 SCHEMA = "model-workbench-lab/safety-projection/v1"
-MODES = ("ordinary", "projected")
+CANDIDATES = ("projected", "prefix")
 REPRESENTATIVES = {
     "tiny": 13,
     "small": 2_937,
@@ -66,6 +67,8 @@ class Result:
     states: int
     edges: int
     depth: int | None
+    binding_candidates: int | None
+    prefix_rejections: int | None
 
 
 PRODUCT_ROOTS = (b"Cargo.toml", b"Cargo.lock", b"rust-toolchain.toml")
@@ -150,7 +153,7 @@ def frozen_product_source(revision: str, root: Path) -> str:
 
 def identity(executable: Path, revision: str, source_digest: str) -> dict[str, object]:
     result = subprocess.run([executable, "identity"], capture_output=True, timeout=30, check=True)
-    value: dict[str, object] = json.loads(result.stdout)
+    value = json_object(result.stdout)
     raw = value.get("build_features")
     features = set(raw.split(",")) - {"", "DEFAULT"} if isinstance(raw, str) else set()
     if (
@@ -167,6 +170,13 @@ def identity(executable: Path, revision: str, source_digest: str) -> dict[str, o
     return value
 
 
+def json_object(source: str | bytes) -> dict[str, object]:
+    value: object = json.loads(source)
+    if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
+        raise ValueError("the lab must emit a JSON object")
+    return cast("dict[str, object]", value)
+
+
 def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
     expected = {
         "schema": SCHEMA,
@@ -177,7 +187,7 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
         "property": request.property,
         "limit": str(request.limit),
         "phase_events": False,
-        "count_basis": "labeled" if mode == "ordinary" else "representative",
+        "count_basis": "representative" if mode == "projected" else "labeled",
     }
     if any(row.get(key) != value for key, value in expected.items()):
         raise ValueError("projection study identity does not match the campaign")
@@ -213,33 +223,67 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
 
     states = decimal(row.get("states"))
     edges = decimal(row.get("generated_named_edges"))
+    candidates, rejections = None, None
+    if mode == "prefix":
+        candidates = decimal(row.get("binding_candidates"))
+        rejections = decimal(row.get("prefix_rejections"))
+        # This fixture has only deterministic updates, so a visited candidate
+        # yields at most one edge or one rejection.
+        if edges + rejections > candidates or (analysis or 0) + candidates > search:
+            raise ValueError("binding candidate counts disagree with charged work")
+    elif "binding_candidates" in row or "prefix_rejections" in row:
+        raise ValueError("unexpected prefix counters")
     if outcome == "cutoff":
-        reasons = (
-            {"check", "replay"}
-            if mode == "ordinary"
-            else {"planning", "traversal", "retention", "replay"}
-        )
+        reasons = {
+            "ordinary": {"check", "replay"},
+            "projected": {"planning", "traversal", "retention", "replay"},
+            "prefix": {"admission", "planning", "traversal", "replay"},
+        }[mode]
         if not isinstance(cutoff, str) or cutoff not in reasons or depth is not None:
             raise ValueError("cutoff must identify its phase and withhold any unchecked witness")
         if cutoff != "replay" and replay != 0:
             raise ValueError("search cutoff cannot claim replay work")
-        return Result(outcome, cutoff, work, search, replay, analysis, states, edges, None)
+        if (
+            mode == "prefix"
+            and cutoff in {"admission", "planning"}
+            and any(
+                (states, edges, candidates, rejections, analysis if cutoff == "admission" else 0)
+            )
+        ):
+            raise ValueError("prefix cutoff claims work from a later phase")
+        return Result(
+            outcome,
+            cutoff,
+            work,
+            search,
+            replay,
+            analysis,
+            states,
+            edges,
+            None,
+            candidates,
+            rejections,
+        )
     if cutoff is not None or work is None:
         raise ValueError("definitive evidence is incomplete")
     if request.scenario == "JointPromotion":
         if outcome != "violation" or depth != 5 or replay is None or replay < 1:
             raise ValueError("JointPromotion must produce a strictly replayed five-action failure")
-        return Result(outcome, None, work, search, replay, analysis, states, edges, 5)
+        return Result(
+            outcome, None, work, search, replay, analysis, states, edges, 5, candidates, rejections
+        )
     if outcome != "holds" or depth is not None or replay != 0:
         raise ValueError("repaired authorization must exhaust without a witness")
-    if mode == "ordinary":
+    if mode != "projected":
         if (states, edges) != repaired_counts(LEVELS[request.scope]):
             raise ValueError("labeled graph differs from independent counts")
     elif states != REPRESENTATIVES[request.scope] or (
         request.scope in PHYSICAL_EDGES and edges != PHYSICAL_EDGES[request.scope]
     ):
         raise ValueError("representative graph differs from independent counts")
-    return Result(outcome, None, work, search, replay, analysis, states, edges, None)
+    return Result(
+        outcome, None, work, search, replay, analysis, states, edges, None, candidates, rejections
+    )
 
 
 def summary(samples: list[Measurement]) -> dict[str, int | float]:
@@ -261,6 +305,7 @@ def main() -> None:
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scope", choices=LEVELS, default="medium")
+    parser.add_argument("--candidate", choices=CANDIDATES, default="projected")
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--work", type=int)
@@ -309,12 +354,13 @@ def main() -> None:
         )
         + "\n"
     )
+    modes = ("ordinary", args.candidate)
     observed: dict[str, Result] = {}
-    completed: dict[str, list[Measurement]] = {mode: [] for mode in MODES}
-    cutoffs: dict[str, Counter[str]] = {mode: Counter() for mode in MODES}
+    completed: dict[str, list[Measurement]] = {mode: [] for mode in modes}
+    cutoffs: dict[str, Counter[str]] = {mode: Counter() for mode in modes}
     with (output / "trials.jsonl").open("x", encoding="utf-8") as index:
         for trial in range(args.repeat):
-            for mode in MODES if trial % 2 == 0 else reversed(MODES):
+            for mode in modes if trial % 2 == 0 else reversed(modes):
                 prefix = f"{trial:03d}-{mode}"
                 stdout, stderr = output / f"{prefix}.json", output / f"{prefix}.stderr"
                 trial_metrics = run_process(
@@ -343,7 +389,7 @@ def main() -> None:
                     continue
                 if trial_metrics.exit_code != 0:
                     raise ValueError(f"{prefix} failed; see {stderr.name}")
-                report = validate(mode, request, json.loads(stdout.read_text()))
+                report = validate(mode, request, json_object(stdout.read_text()))
                 prior = observed.setdefault(mode, report)
                 if report != prior:
                     raise ValueError(f"{mode} was not deterministic under equal work limits")
@@ -351,6 +397,17 @@ def main() -> None:
                     cutoffs[mode][f"native:{report.cutoff}"] += 1
                 else:
                     completed[mode].append(trial_metrics)
+    if args.candidate == "prefix" and all(
+        mode in observed and observed[mode].cutoff is None for mode in modes
+    ):
+        ordinary, prefix = (observed[mode] for mode in modes)
+        if (ordinary.outcome, ordinary.states, ordinary.edges, ordinary.depth) != (
+            prefix.outcome,
+            prefix.states,
+            prefix.edges,
+            prefix.depth,
+        ):
+            raise ValueError("prefix traversal differs from ordinary traversal")
     if sha256(lab) != binary["binary_sha256"]:
         raise ValueError("the lab binary changed during measurement")
     totals = {

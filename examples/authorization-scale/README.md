@@ -167,7 +167,7 @@ counters. Fixed-model results exclude configuration generation, so
 compare their work totals within this experiment. For prebuilt labs,
 enable `shared-safety-study` in both binaries.
 
-## Compare full and projected safety checks
+## Compare full and reduced safety checks
 
 The experimental native lab compares a fixed-scenario invariant under
 ordinary checking and projected admission. Each fresh process uses the
@@ -185,6 +185,15 @@ Use a new evidence directory. On utility-host, set
 with `behavioral-reduction-study`. Other environments can build the
 lab through the task. Timing uses an uninstrumented system-allocator
 binary for both modes.
+
+Pass `--candidate prefix` to compare full traversal with ordered binding
+pruning. That study retains labeled state and edge counts and reports
+visited binding candidates, prefix rejections, and analysis work.
+
+```sh
+mise run bench:behavioral-projection -- "$(git rev-parse HEAD)" evidence/prefix-tiny \
+  --candidate prefix --scope tiny --repeat 3 --require-completion
+```
 
 Choose `--scope medium` to try the 10-second, 500-million-work-unit
 target. Override `--seconds`, `--work`, and `--rss-mib` to measure

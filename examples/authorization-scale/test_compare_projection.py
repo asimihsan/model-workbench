@@ -52,6 +52,48 @@ class ProjectionReceipt(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         validate(mode, REQUEST, receipt | changed)
 
+    def test_prefix_requires_labeled_counts_and_binding_work(self) -> None:
+        receipt = row("ordinary") | {
+            "mode": "prefix",
+            "analysis_work": "50",
+            "binding_candidates": "200",
+            "prefix_rejections": "10",
+        }
+        report = validate("prefix", REQUEST, receipt)
+        self.assertEqual((report.states, report.edges), (93, 144))
+        self.assertEqual((report.binding_candidates, report.prefix_rejections), (200, 10))
+        for change in (
+            {"count_basis": "representative"},
+            {"states": "13"},
+            {"prefix_rejections": "57"},
+            {"binding_candidates": "851"},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate("prefix", REQUEST, receipt | change)
+        premature = receipt | {"outcome": "cutoff", "cutoff": "admission"}
+        with self.assertRaises(ValueError):
+            validate("prefix", REQUEST, premature)
+        stopped = premature | {
+            "states": "0",
+            "generated_named_edges": "0",
+            "binding_candidates": "0",
+            "prefix_rejections": "0",
+            "analysis_work": "0",
+        }
+        self.assertEqual(validate("prefix", REQUEST, stopped).cutoff, "admission")
+        with self.assertRaises(ValueError):
+            validate("prefix", REQUEST, stopped | {"analysis_work": "1"})
+        self.assertEqual(
+            validate(
+                "prefix", REQUEST, stopped | {"cutoff": "planning", "analysis_work": "1"}
+            ).cutoff,
+            "planning",
+        )
+        with self.assertRaises(ValueError):
+            validate("prefix", REQUEST, stopped | {"cutoff": "planning", "states": "1"})
+        with self.assertRaises(ValueError):
+            validate("prefix", REQUEST, stopped | {"cutoff": "retention"})
+
     def test_replay_cutoff_retains_unknown_work_only_for_ordinary_replay(self) -> None:
         receipt = row("ordinary") | {
             "outcome": "cutoff",

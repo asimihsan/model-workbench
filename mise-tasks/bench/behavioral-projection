@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Compare full and projected authorization safety on one native CPU"
+#MISE description="Compare full and reduced authorization safety on one native CPU"
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
 revision=${1:?expected Workbench revision}
