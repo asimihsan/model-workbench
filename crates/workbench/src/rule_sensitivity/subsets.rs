@@ -7,7 +7,8 @@ use model_workbench_protocol::rule_subsets::{
 use super::{
     RuleInputs, RuleSensitivityEvidence, RuleSensitivityOptions, RuleSensitivityReport,
     derive_rule_setting, invalid,
-    matrix::{MAX_CELLS, outcome, run_row, validate_activations},
+    matrix::{MAX_CELLS, outcome, validate_activations},
+    workers::{RuleSensitivityExecution, run_rows},
 };
 use crate::{Diagnostic, Document, Outcome, QualityFinding};
 
@@ -32,7 +33,27 @@ pub fn compare_rule_subsets(
     rules: &[&str],
     options: RuleSensitivityOptions,
 ) -> Result<RuleSubsetReport, Diagnostic> {
-    if options.pairs {
+    compare_rule_subsets_with_jobs(
+        document,
+        scenarios,
+        properties,
+        activations,
+        rules,
+        options.into(),
+    )
+}
+
+/// Check every selected subset with bounded sensitivity workers.
+pub fn compare_rule_subsets_with_jobs(
+    document: &Document,
+    scenarios: &[&str],
+    properties: &[&str],
+    activations: &[&str],
+    rules: &[&str],
+    execution: RuleSensitivityExecution,
+) -> Result<RuleSubsetReport, Diagnostic> {
+    execution.validate()?;
+    if execution.limits.pairs {
         return Err(invalid("subset comparison cannot use pair mode"));
     }
     let RuleInputs {
@@ -58,10 +79,11 @@ pub fn compare_rule_subsets(
         .collect();
     let expected_cells = scenarios.len() * guarantees.len();
     let masks = ordered_removals(&rules);
-    let mut checked = RuleSensitivityReport {
-        rows: Vec::with_capacity(masks.len() * scenarios.len()),
-        charged_work: 0,
-    };
+    let settings = (0..masks.len() * scenarios.len()).map(|row| {
+        let scenario = scenarios[row / masks.len()];
+        derive_rule_setting(document, scenario, &properties, &masks[row % masks.len()].1)
+    });
+    let checked = run_rows(settings, properties.len(), activations, execution)?;
     let universe = masks.len() - 1;
     let mut policies = masks
         .iter()
@@ -82,39 +104,34 @@ pub fn compare_rule_subsets(
         })
         .collect::<Vec<_>>();
 
-    for scenario in &scenarios {
-        for ((_, removed), policy) in masks.iter().zip(&mut policies) {
-            let setting = derive_rule_setting(document, scenario, &properties, removed)?;
-            let row = run_row(setting, activations, options, &mut checked.charged_work)?;
-            let row_index = checked.rows.len();
-            policy.rows.push(row_index);
-            for (cell_index, cell) in row.cells.iter().enumerate() {
-                if cell.activation.is_some() {
-                    continue;
-                }
-                match outcome(cell) {
-                    Some(Outcome::Holds) => policy.completed_cells += 1,
-                    Some(Outcome::Violation) => {
-                        policy.completed_cells += 1;
-                        policy.outcome = PolicyOutcome::Failing;
-                        if matches!(cell.evidence, RuleSensitivityEvidence::Verified { .. }) {
-                            policy.verified_failure.get_or_insert(FailureLocation {
-                                row: row_index,
-                                cell: cell_index,
-                            });
-                        }
-                    }
-                    _ => {}
-                }
-                if cell
-                    .check
-                    .as_ref()
-                    .is_some_and(|check| check.trigger_finding() == QualityFinding::TriggerAbsent)
-                {
-                    policy.absent_trigger_cells += 1;
-                }
+    for (row_index, row) in checked.rows.iter().enumerate() {
+        let policy = &mut policies[row_index % masks.len()];
+        policy.rows.push(row_index);
+        for (cell_index, cell) in row.cells.iter().enumerate() {
+            if cell.activation.is_some() {
+                continue;
             }
-            checked.rows.push(row);
+            match outcome(cell) {
+                Some(Outcome::Holds) => policy.completed_cells += 1,
+                Some(Outcome::Violation) => {
+                    policy.completed_cells += 1;
+                    policy.outcome = PolicyOutcome::Failing;
+                    if matches!(cell.evidence, RuleSensitivityEvidence::Verified { .. }) {
+                        policy.verified_failure.get_or_insert(FailureLocation {
+                            row: row_index,
+                            cell: cell_index,
+                        });
+                    }
+                }
+                _ => {}
+            }
+            if cell
+                .check
+                .as_ref()
+                .is_some_and(|check| check.trigger_finding() == QualityFinding::TriggerAbsent)
+            {
+                policy.absent_trigger_cells += 1;
+            }
         }
     }
     for policy in &mut policies {

@@ -1,75 +1,70 @@
-//! Reclaim funded parameter sweep cells in the same order as serial checking.
+//! Retire sensitivity cells in declaration order under a shared allowance.
 
 use std::{num::NonZeroUsize, thread};
 
-use crate::{Diagnostic, DiagnosticKind, Document};
+use crate::{Diagnostic, DiagnosticKind};
 
 use super::{
     DerivedRuleSetting, RuleSensitivityCell, RuleSensitivityOptions, RuleSensitivityReport,
     RuleSensitivityRow, invalid,
-    matrix::{run_cell, sweep_identities},
-    recreate_rule_setting, sweep_rule_parameter,
+    matrix::{run_cell, run_row},
 };
 
-pub const MAX_SWEEP_JOBS: usize = 8;
+pub const MAX_SENSITIVITY_JOBS: usize = 8;
 
+/// Work limits and the maximum number of simultaneously funded cells.
 #[derive(Clone, Copy, Debug)]
-pub struct ParameterSweepOptions {
+pub struct RuleSensitivityExecution {
     pub limits: RuleSensitivityOptions,
     pub jobs: NonZeroUsize,
 }
 
-/// Check a parameter sweep with bounded workers and deterministic work allowances.
-pub fn sweep_rule_parameter_with_jobs(
-    document: &Document,
-    scenarios: &[&str],
-    properties: &[&str],
-    activations: &[&str],
-    constant: &str,
-    labels: &[&str],
-    options: ParameterSweepOptions,
-) -> Result<RuleSensitivityReport, Diagnostic> {
-    let jobs = options.jobs.get();
-    if jobs > MAX_SWEEP_JOBS {
-        return Err(invalid(format!(
-            "sensitivity supports at most {MAX_SWEEP_JOBS} jobs"
-        )));
-    }
-    if jobs > 1 && cfg!(target_family = "wasm") {
-        return Err(Diagnostic::new(
-            DiagnosticKind::Unsupported,
-            "parameter sweep workers require a native build",
-        ));
-    }
-    let limits = options.limits;
-    if jobs == 1 || limits.total_work_limit <= limits.cell_work_limit {
-        return sweep_rule_parameter(
-            document,
-            scenarios,
-            properties,
-            activations,
-            constant,
-            labels,
+impl From<RuleSensitivityOptions> for RuleSensitivityExecution {
+    fn from(limits: RuleSensitivityOptions) -> Self {
+        Self {
             limits,
-        );
+            jobs: NonZeroUsize::MIN,
+        }
     }
-    let identities = sweep_identities(
-        document,
-        scenarios,
-        properties,
-        activations,
-        constant,
-        labels,
-        limits,
-    )?;
-    let mut left = identities
-        .iter()
-        .map(|identity| identity.properties.len())
-        .sum();
-    let mut rows = Vec::with_capacity(identities.len());
-    let mut identities = identities.into_iter();
-    let mut active: Option<PendingRow> = None;
+}
+
+impl RuleSensitivityExecution {
+    pub(super) fn validate(self) -> Result<(), Diagnostic> {
+        if self.jobs.get() > MAX_SENSITIVITY_JOBS {
+            return Err(invalid(format!(
+                "sensitivity supports at most {MAX_SENSITIVITY_JOBS} jobs"
+            )));
+        }
+        if self.jobs.get() > 1 && cfg!(target_family = "wasm") {
+            return Err(Diagnostic::new(
+                DiagnosticKind::Unsupported,
+                "sensitivity workers require a native build",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn run_rows(
+    mut settings: impl ExactSizeIterator<Item = Result<DerivedRuleSetting, Diagnostic>>,
+    properties_per_row: usize,
+    activations: &[&str],
+    execution: RuleSensitivityExecution,
+) -> Result<RuleSensitivityReport, Diagnostic> {
+    let limits = execution.limits;
+    let jobs = execution.jobs.get();
+    let mut rows = Vec::with_capacity(settings.len());
     let mut charged_work = 0;
+    if jobs == 1 || limits.total_work_limit <= limits.cell_work_limit || limits.cell_work_limit == 0
+    {
+        for setting in settings {
+            rows.push(run_row(setting?, activations, limits, &mut charged_work)?);
+        }
+        return Ok(RuleSensitivityReport { rows, charged_work });
+    }
+
+    let mut left = settings.len() * properties_per_row;
+    let mut active: Option<PendingRow> = None;
     while left != 0 {
         let remaining = limits.total_work_limit - charged_work;
         let (width, allowance) = reservation(remaining, limits.cell_work_limit, jobs, left);
@@ -85,8 +80,10 @@ pub fn sweep_rule_parameter_with_jobs(
                 .last()
                 .is_none_or(|row| offset == row.setting.identity.properties.len())
             {
-                let identity = identities.next().expect("validated sweep cell inventory");
-                match recreate_rule_setting(document, &identity) {
+                match settings
+                    .next()
+                    .expect("validated sensitivity cell inventory")
+                {
                     Ok(setting) => ready.push(PendingRow {
                         setting,
                         cells: Vec::new(),
@@ -184,4 +181,32 @@ fn evaluate_wave<T: Send>(
 
 fn worker_error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::new(DiagnosticKind::Evaluation, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_cell_waits_until_the_full_allowance_is_available() {
+        assert_eq!(reservation(10, 6, 4, 8), (1, 6));
+        // An earlier cell used only one unit. Its unspent work remains available.
+        assert_eq!(reservation(9, 6, 4, 7), (1, 6));
+        assert_eq!(reservation(12, 6, 4, 8), (2, 6));
+        assert_eq!(reservation(5, 6, 4, 8), (1, 5));
+        assert_eq!(reservation(u64::MAX, u64::MAX - 1, 4, 8), (1, u64::MAX - 1));
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn worker_failures_are_selected_in_cell_order() {
+        let error = evaluate_wave::<()>(2, |cell| {
+            if cell == 1 {
+                panic!("later worker failed");
+            }
+            Err(invalid("earlier cell failed"))
+        })
+        .unwrap_err();
+        assert_eq!(error.kind, DiagnosticKind::Input);
+    }
 }

@@ -208,6 +208,14 @@ cutoff or incomplete evidence. A diagnostic takes precedence over a
 violation, and a violation takes precedence over a cutoff. An unchecked
 cell is reported as unstarted.
 
+Use `--jobs N` to run native sensitivity checks with up to eight workers.
+Each worker needs a full per-cell work allowance before running alongside
+other cells. When the remaining allowance is too small, Workbench checks
+one cell at a time. To run two cells together, the remaining
+allowance must cover twice the per-cell limit. Reports, witnesses,
+and charged work follow the same order for every worker count.
+
+
 For rule removals, `--json` and `--json-v1` emit
 `model-workbench/rule-sensitivity/v1`. Each row
 identifies the original and derived sources and the selected overrides.
@@ -272,12 +280,6 @@ values in the requested order. Other bindings, scope and grounded
 fairness arguments stay fixed. If the selected constant can change
 a fairness argument, the sweep rejects the change.
 
-Use `--jobs N` to run native parameter sweeps with up to eight workers.
-Each worker needs a full per-cell work allowance before running alongside
-other cells. When the remaining allowance is too small, Workbench checks
-one cell at a time. To run two cells together, the remaining
-allowance must cover twice the per-cell limit. Reports, witnesses,
-and charged work follow the same order for every worker count.
 
 ```sh
 model-workbench sensitivity examples/packing-receipt/packing_receipt.model \

@@ -167,13 +167,14 @@ pub use report::{
     TriggerCoverage, Value, Witness, WorkUnits,
 };
 pub use rule_sensitivity::{
-    DerivedRuleSetting, FaultActivation, RuleInteraction, RuleSensitivityCell,
-    RuleSensitivityEvidence, RuleSensitivityOptions, RuleSensitivityReport, RuleSensitivityRow,
-    RuleSettingIdentity, RuleSubsetReport, check_rule_sensitivity, compare_rule_sensitivity,
-    compare_rule_sensitivity_with_activations, compare_rule_subsets, derive_rule_setting,
-    recreate_rule_setting, replay_rule_setting, sweep_rule_parameter,
+    DerivedRuleSetting, FaultActivation, MAX_SENSITIVITY_JOBS, RuleInteraction,
+    RuleSensitivityCell, RuleSensitivityEvidence, RuleSensitivityExecution, RuleSensitivityOptions,
+    RuleSensitivityReport, RuleSensitivityRow, RuleSettingIdentity, RuleSubsetReport,
+    check_rule_sensitivity, compare_rule_sensitivity, compare_rule_sensitivity_with_activations,
+    compare_rule_sensitivity_with_jobs, compare_rule_subsets, compare_rule_subsets_with_jobs,
+    derive_rule_setting, recreate_rule_setting, replay_rule_setting, sweep_rule_parameter,
+    sweep_rule_parameter_with_jobs,
 };
-pub use rule_sensitivity::{MAX_SWEEP_JOBS, ParameterSweepOptions, sweep_rule_parameter_with_jobs};
 /// Inspect typed reads in a declared property without executing its model.
 pub fn inspect_property(
     document: &Document,

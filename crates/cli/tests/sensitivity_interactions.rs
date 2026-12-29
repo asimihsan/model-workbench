@@ -170,20 +170,32 @@ fn a_violation_with_incomplete_replay_keeps_its_interaction_but_has_no_link() {
     let report: serde_json::Value = serde_json::from_slice(&full.stdout).unwrap();
     let rows = report["rows"].as_array().unwrap();
     let count = |value: &serde_json::Value| value.as_str().unwrap().parse::<u64>().unwrap();
-    let prefix_work: u64 = rows[..3]
+    let charged = |cell: &serde_json::Value| {
+        let replay = &cell["evidence"]["work"];
+        count(&cell["work"]) + if replay.is_null() { 0 } else { count(replay) }
+    };
+    let prefix = rows[..3]
         .iter()
-        .flat_map(|row| row["cells"].as_array().unwrap())
-        .map(|cell| {
-            let replay = &cell["evidence"]["work"];
-            count(&cell["work"]) + if replay.is_null() { 0 } else { count(replay) }
-        })
-        .sum();
+        .flat_map(|row| row["cells"].as_array().unwrap());
+    let prefix_work: u64 = prefix.clone().map(charged).sum();
     let pair = &rows[3]["cells"][0];
     assert_eq!(pair["property"], "AdmissionSafe");
     assert_eq!(pair["evidence"]["status"], "verified");
     assert!(count(&pair["evidence"]["work"]) > 0);
-    let limit = (prefix_work + count(&pair["work"])).to_string();
-    let partial = sensitivity(&model, &["--work-limit", &limit]);
+    let limit = prefix_work + count(&pair["work"]);
+    let cap = prefix.map(charged).max().unwrap().max(charged(pair));
+    assert!(
+        cap > 0 && limit / cap >= 2,
+        "the partial replay must fund parallel cells"
+    );
+    let limit = limit.to_string();
+    let cap = cap.to_string();
+    let flags = ["--work-limit", &limit, "--cell-work-limit", &cap];
+    let partial = sensitivity(&model, &flags);
+    let parallel = sensitivity(&model, &[flags.as_slice(), &["--jobs", "4"]].concat());
+    assert_eq!(parallel.status, partial.status, "{parallel:?}");
+    assert_eq!(parallel.stdout, partial.stdout);
+    assert_eq!(parallel.stderr, partial.stderr);
     assert_eq!(partial.status.code(), Some(1), "{partial:?}");
     let text = String::from_utf8(partial.stdout).unwrap();
     let (_, joint) = text

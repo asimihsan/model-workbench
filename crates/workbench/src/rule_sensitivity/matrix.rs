@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use crate::{
     CheckOptions, CheckReport, Coverage, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Document,
     Instance, ObservedCheck, Outcome, StorageMode, check_with_trigger_coverage, encode_trace,
@@ -10,13 +8,11 @@ use crate::elaborate::{SelectedQuery, elaborate_with_storage};
 use model_workbench_core::Query;
 
 use super::{
-    Changes, DerivedRuleSetting, MAX_ENVIRONMENTS, MAX_PROPERTIES, RuleInputs, RuleSettingIdentity,
-    derive_rule_setting, derive_setting, invalid, parameter_values, recreate_rule_setting,
-    unique_sorted,
+    DerivedRuleSetting, RuleInputs, RuleSettingIdentity, derive_rule_setting, invalid,
+    workers::{RuleSensitivityExecution, run_rows},
 };
 
 pub(super) const MAX_CELLS: usize = 512;
-const MAX_SWEEP_VALUES: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RuleSensitivityOptions {
@@ -125,12 +121,32 @@ pub fn compare_rule_sensitivity_with_activations(
     rules: &[&str],
     options: RuleSensitivityOptions,
 ) -> Result<RuleSensitivityReport, Diagnostic> {
+    compare_rule_sensitivity_with_jobs(
+        document,
+        scenarios,
+        properties,
+        activations,
+        rules,
+        options.into(),
+    )
+}
+
+/// Compare safeguard removals using independently funded cells.
+pub fn compare_rule_sensitivity_with_jobs(
+    document: &Document,
+    scenarios: &[&str],
+    properties: &[&str],
+    activations: &[&str],
+    rules: &[&str],
+    execution: RuleSensitivityExecution,
+) -> Result<RuleSensitivityReport, Diagnostic> {
+    execution.validate()?;
     let RuleInputs {
         scenarios,
         properties,
         rules,
     } = RuleInputs::select(scenarios, properties, activations, rules)?;
-    let pairs = if options.pairs {
+    let pairs = if execution.limits.pairs {
         rules.len() * (rules.len() - 1) / 2
     } else {
         0
@@ -145,7 +161,7 @@ pub fn compare_rule_sensitivity_with_activations(
     removals.push(Vec::new());
     removals.extend(rules.iter().map(|&rule| vec![rule]));
     let mut singles = Vec::with_capacity(pairs);
-    if options.pairs {
+    if execution.limits.pairs {
         for (first, &a) in rules.iter().enumerate() {
             for (second, &b) in rules.iter().enumerate().skip(first + 1) {
                 removals.push(vec![a, b]);
@@ -158,137 +174,19 @@ pub fn compare_rule_sensitivity_with_activations(
         let validation = derive_rule_setting(document, scenario, &properties, &rules)?;
         validate_activations(&validation, activations)?;
     }
-    let mut charged_work = 0;
-    let mut rows = Vec::with_capacity(rows_per_scenario * scenarios.len());
-    for scenario in scenarios {
-        let start = rows.len();
-        for removed in &removals {
-            let setting = derive_rule_setting(document, scenario, &properties, removed)?;
-            rows.push(run_row(setting, activations, options, &mut charged_work)?);
-        }
-        classify_pairs(&mut rows[start..], rules.len() + 1, &singles);
-    }
-    Ok(RuleSensitivityReport { rows, charged_work })
-}
-
-/// Compare one typed parameter across scenarios. Each scenario is checked at
-/// its baseline first, then at the other requested values in caller order.
-pub fn sweep_rule_parameter(
-    document: &Document,
-    scenarios: &[&str],
-    properties: &[&str],
-    activations: &[&str],
-    constant: &str,
-    labels: &[&str],
-    options: RuleSensitivityOptions,
-) -> Result<RuleSensitivityReport, Diagnostic> {
-    let identities = sweep_identities(
-        document,
-        scenarios,
-        properties,
-        activations,
-        constant,
-        labels,
-        options,
-    )?;
-    let mut charged_work = 0;
-    let mut rows = Vec::with_capacity(identities.len());
-    for identity in identities {
-        let setting = recreate_rule_setting(document, &identity)?;
-        rows.push(run_row(setting, activations, options, &mut charged_work)?);
-    }
-    Ok(RuleSensitivityReport { rows, charged_work })
-}
-
-pub(super) fn sweep_identities(
-    document: &Document,
-    scenarios: &[&str],
-    properties: &[&str],
-    activations: &[&str],
-    constant: &str,
-    labels: &[&str],
-    options: RuleSensitivityOptions,
-) -> Result<Vec<RuleSettingIdentity>, Diagnostic> {
-    if scenarios.is_empty() || scenarios.len() > MAX_ENVIRONMENTS {
-        return Err(invalid(format!("select 1 to {MAX_ENVIRONMENTS} scenarios")));
-    }
-    if properties.is_empty() || properties.len().saturating_add(activations.len()) > MAX_PROPERTIES
-    {
-        return Err(invalid(format!(
-            "select at least one guarantee and at most {MAX_PROPERTIES} guarantees and activation invariants in total"
-        )));
-    }
-    if options.pairs || labels.is_empty() || labels.len() > MAX_SWEEP_VALUES {
-        return Err(invalid(format!(
-            "select 1 to {MAX_SWEEP_VALUES} parameter values without rule pairs"
-        )));
-    }
-    let values = parameter_values(document, constant, labels)?;
-    if values.iter().collect::<BTreeSet<_>>().len() != values.len() {
-        return Err(invalid(format!("duplicate value for parameter {constant}")));
-    }
-    let scenarios = unique_sorted(scenarios, "scenario")?;
-    let properties = [properties, activations].concat();
-    let properties = unique_sorted(&properties, "property")?;
-    let mut baselines = Vec::with_capacity(scenarios.len());
-    for scenario in scenarios {
-        let baseline = derive_setting(
+    let settings = (0..rows_per_scenario * scenarios.len()).map(|row| {
+        derive_rule_setting(
             document,
-            scenario,
+            scenarios[row / rows_per_scenario],
             &properties,
-            Changes::Parameter {
-                name: constant,
-                value: None,
-            },
-        )?;
-        validate_activations(&baseline, activations)?;
-        baselines.push(baseline.identity);
+            &removals[row % rows_per_scenario],
+        )
+    });
+    let mut report = run_rows(settings, properties.len(), activations, execution)?;
+    for rows in report.rows.chunks_exact_mut(rows_per_scenario) {
+        classify_pairs(rows, rules.len() + 1, &singles);
     }
-    let cell_count = baselines
-        .iter()
-        .map(|identity| {
-            let baseline = &identity
-                .parameter
-                .as_ref()
-                .expect("validated parameter")
-                .value;
-            (values.len() + usize::from(!values.contains(baseline))) * properties.len()
-        })
-        .sum::<usize>();
-    if cell_count > MAX_CELLS {
-        return Err(invalid(format!(
-            "sensitivity supports at most {MAX_CELLS} cells"
-        )));
-    }
-
-    // Validate each derived source and its fairness dependencies before starting
-    // the metered search, retaining only its replay recipe.
-    let mut identities = Vec::new();
-    for baseline in baselines {
-        let original = baseline
-            .parameter
-            .as_ref()
-            .expect("validated parameter")
-            .value
-            .clone();
-        let scenario = baseline.scenario.clone();
-        identities.push(baseline);
-        for value in values.iter().filter(|value| **value != original) {
-            identities.push(
-                derive_setting(
-                    document,
-                    &scenario,
-                    &properties,
-                    Changes::Parameter {
-                        name: constant,
-                        value: Some(value),
-                    },
-                )?
-                .identity,
-            );
-        }
-    }
-    Ok(identities)
+    Ok(report)
 }
 
 pub(super) fn validate_activations(

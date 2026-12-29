@@ -2,17 +2,19 @@
 
 mod matrix;
 mod subsets;
-mod sweep_workers;
+mod sweep;
+mod workers;
 
 pub use matrix::{
     FaultActivation, RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence,
     RuleSensitivityOptions, RuleSensitivityReport, RuleSensitivityRow, check_rule_sensitivity,
-    compare_rule_sensitivity, compare_rule_sensitivity_with_activations, sweep_rule_parameter,
+    compare_rule_sensitivity, compare_rule_sensitivity_with_activations,
+    compare_rule_sensitivity_with_jobs,
 };
 
-pub use sweep_workers::{MAX_SWEEP_JOBS, ParameterSweepOptions, sweep_rule_parameter_with_jobs};
-
-pub use subsets::{RuleSubsetReport, compare_rule_subsets};
+pub use subsets::{RuleSubsetReport, compare_rule_subsets, compare_rule_subsets_with_jobs};
+pub use sweep::{sweep_rule_parameter, sweep_rule_parameter_with_jobs};
+pub use workers::{MAX_SENSITIVITY_JOBS, RuleSensitivityExecution};
 
 use std::{collections::BTreeSet, fmt::Write as _};
 

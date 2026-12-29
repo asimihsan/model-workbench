@@ -1,11 +1,11 @@
 use std::{ffi::OsString, io::Write, num::NonZeroUsize, path::PathBuf};
 
 use model_workbench::{
-    Diagnostic, DiagnosticKind, FaultActivation, Instance, MAX_SWEEP_JOBS, Outcome,
-    ParameterSweepOptions, QualityFinding, RuleInteraction, RuleSensitivityCell,
-    RuleSensitivityEvidence, RuleSensitivityOptions, RuleSettingIdentity, SelectionInfo, WorkUnits,
-    compare_rule_sensitivity_with_activations, compare_rule_subsets, recreate_rule_setting,
-    sweep_rule_parameter_with_jobs,
+    Diagnostic, DiagnosticKind, FaultActivation, Instance, MAX_SENSITIVITY_JOBS, Outcome,
+    QualityFinding, RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence,
+    RuleSensitivityExecution, RuleSensitivityOptions, RuleSettingIdentity, SelectionInfo,
+    WorkUnits, compare_rule_sensitivity_with_jobs, compare_rule_subsets_with_jobs,
+    recreate_rule_setting, sweep_rule_parameter_with_jobs,
 };
 use model_workbench_protocol::rule_subsets::SubsetSummary;
 use serde::Serialize;
@@ -22,6 +22,7 @@ pub(crate) struct Request {
     activations: Vec<String>,
     experiment: Experiment,
     limits: RuleSensitivityOptions,
+    jobs: NonZeroUsize,
     trace_dir: Option<PathBuf>,
     json: bool,
 }
@@ -32,7 +33,6 @@ enum Experiment {
     Sweep {
         constant: String,
         values: Vec<String>,
-        jobs: NonZeroUsize,
     },
 }
 
@@ -68,10 +68,10 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                     args::text(&mut args, "--jobs")?
                         .parse::<NonZeroUsize>()
                         .ok()
-                        .filter(|count| count.get() <= MAX_SWEEP_JOBS)
+                        .filter(|count| count.get() <= MAX_SENSITIVITY_JOBS)
                         .ok_or_else(|| {
                             args::input(format!(
-                                "--jobs requires an integer from 1 to {MAX_SWEEP_JOBS}"
+                                "--jobs requires an integer from 1 to {MAX_SENSITIVITY_JOBS}"
                             ))
                         })?,
                 );
@@ -105,17 +105,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             "--subsets requires --rules and cannot use --pairs, --sweep, --value, or --json-v1",
         ));
     }
-    if jobs.is_some() && (parameter.is_none() || rules.is_some()) {
-        return Err(args::input("sensitivity --jobs requires --sweep"));
-    }
     let experiment = match (rules, parameter) {
         (Some(rules), None) if subsets => Experiment::Subsets(rules),
         (Some(rules), None) if values.is_empty() => Experiment::Rules(rules),
-        (None, Some(constant)) if !pairs && !legacy && !values.is_empty() => Experiment::Sweep {
-            constant,
-            values,
-            jobs: jobs.unwrap_or(NonZeroUsize::MIN),
-        },
+        (None, Some(constant)) if !pairs && !legacy && !values.is_empty() => {
+            Experiment::Sweep { constant, values }
+        }
         (_, Some(_)) => {
             return Err(args::input(
                 "--sweep requires one or more --value flags and cannot use --rules, --pairs, or --json-v1",
@@ -136,6 +131,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             cell_work_limit: cell.unwrap_or(defaults.cell_work_limit),
             pairs,
         },
+        jobs: jobs.unwrap_or(NonZeroUsize::MIN),
         trace_dir,
         json,
     })
@@ -272,16 +268,20 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     let properties: Vec<_> = request.properties.iter().map(String::as_str).collect();
     let scenarios: Vec<_> = request.scenarios.iter().map(String::as_str).collect();
     let activations: Vec<_> = request.activations.iter().map(String::as_str).collect();
+    let execution = RuleSensitivityExecution {
+        limits: request.limits,
+        jobs: request.jobs,
+    };
     let (checked, schema, summary) = match &request.experiment {
         Experiment::Subsets(rules) => {
             let rules: Vec<_> = rules.split(',').map(str::trim).collect();
-            let result = compare_rule_subsets(
+            let result = compare_rule_subsets_with_jobs(
                 &document,
                 &scenarios,
                 &properties,
                 &activations,
                 &rules,
-                request.limits,
+                execution,
             )?;
             (
                 result.checked,
@@ -292,23 +292,19 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         Experiment::Rules(rules) => {
             let rules: Vec<_> = rules.split(',').map(str::trim).collect();
             (
-                compare_rule_sensitivity_with_activations(
+                compare_rule_sensitivity_with_jobs(
                     &document,
                     &scenarios,
                     &properties,
                     &activations,
                     &rules,
-                    request.limits,
+                    execution,
                 )?,
                 "model-workbench/rule-sensitivity/v1",
                 None,
             )
         }
-        Experiment::Sweep {
-            constant,
-            values,
-            jobs,
-        } => {
+        Experiment::Sweep { constant, values } => {
             let values: Vec<_> = values.iter().map(String::as_str).collect();
             (
                 sweep_rule_parameter_with_jobs(
@@ -318,10 +314,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                     &activations,
                     constant,
                     &values,
-                    ParameterSweepOptions {
-                        limits: request.limits,
-                        jobs: *jobs,
-                    },
+                    execution,
                 )?,
                 "model-workbench/rule-sensitivity/v2",
                 None,

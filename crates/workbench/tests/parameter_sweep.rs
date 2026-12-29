@@ -1,9 +1,10 @@
 use std::num::NonZeroUsize;
 
 use model_workbench::{
-    Atom, DiagnosticKind, FaultActivation, Outcome, ParameterSweepOptions, RuleSensitivityEvidence,
-    RuleSensitivityOptions, RuleSensitivityReport, Value, check, derive_rule_setting, prepare,
-    replay_rule_setting, sweep_rule_parameter, sweep_rule_parameter_with_jobs,
+    Atom, DiagnosticKind, FaultActivation, Outcome, RuleSensitivityEvidence,
+    RuleSensitivityExecution, RuleSensitivityOptions, RuleSensitivityReport, Value, check,
+    derive_rule_setting, prepare, replay_rule_setting, sweep_rule_parameter,
+    sweep_rule_parameter_with_jobs,
 };
 use proptest::prelude::*;
 
@@ -272,7 +273,7 @@ proptest! {
         ).unwrap();
         let workers = sweep_rule_parameter_with_jobs(
             &document, &["MixedOne"], GUARANTEES, ACTIVATIONS, "capacity", &values,
-            ParameterSweepOptions {
+            RuleSensitivityExecution {
                 limits,
                 jobs: NonZeroUsize::new(if cfg!(target_family = "wasm") { 1 } else { jobs }).unwrap(),
             },

@@ -58,9 +58,25 @@ fn proves_minimal_alternatives_and_replays_each_maximal_failure() {
     let path = root.path().join("admission.model");
     fs::write(&path, MODEL).unwrap();
 
+    let worker_flags = [
+        "--work-limit",
+        "1000000",
+        "--cell-work-limit",
+        "10000",
+        "--activation-invariant",
+        "Activated",
+        "--json",
+    ];
+    let serial = subsets(&path, &worker_flags);
     let output = subsets(
         &path,
         &[
+            "--jobs",
+            "4",
+            "--work-limit",
+            "1000000",
+            "--cell-work-limit",
+            "10000",
             "--trace-dir",
             root.path().to_str().unwrap(),
             "--activation-invariant",
@@ -81,6 +97,10 @@ fn proves_minimal_alternatives_and_replays_each_maximal_failure() {
         summary["rules"],
         serde_json::json!(["verifyEpoch", "verifyIdentity", "verifyReceipt"])
     );
+    assert_eq!(output.status, serial.status, "{serial:?}");
+    let serial: Value = serde_json::from_slice(&serial.stdout).unwrap();
+    assert_eq!(report["subsets"], serial["subsets"]);
+    assert_eq!(report["charged_work"], serial["charged_work"]);
     let rows = report["rows"].as_array().unwrap();
     let policies = summary["policies"].as_array().unwrap();
     assert_eq!((rows.len(), policies.len()), (16, 8));
