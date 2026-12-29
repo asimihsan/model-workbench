@@ -71,7 +71,9 @@ pub use fairness_relaxation::{
     DerivedFairnessModel, FairnessRelaxation, derive_fairness_relaxation,
 };
 #[cfg(feature = "behavioral-reduction-study")]
-pub use model_workbench_core::{ProjectionCutoff, ProjectionOutcome, ProjectionReport};
+pub use model_workbench_core::{
+    ProjectionCutoff, ProjectionOutcome, ProjectionReport, Verdict as ProjectionVerdict,
+};
 pub use quality::entities::{
     EntityCoverageProjection, EntityProjectionComparison, EntityProjectionFinding,
     EntityProjectionKey, EntityProjectionReport,

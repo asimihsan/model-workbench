@@ -132,6 +132,7 @@ impl CheckedTemplate {
                         });
                     }
                     if let Verdict::Violation(witness) = &verdict {
+                        let _phase = crate::observe::span(crate::observe::Phase::Replay);
                         let before = meter.work();
                         let replay = self.validate_pinned_path(
                             query,

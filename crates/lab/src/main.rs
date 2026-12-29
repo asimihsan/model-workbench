@@ -9,6 +9,8 @@ mod heap;
 mod identity;
 mod phases;
 mod process;
+#[cfg(feature = "behavioral-reduction-study")]
+mod projection;
 mod sample;
 mod workloads;
 
@@ -162,6 +164,11 @@ fn run() -> Result<(), String> {
     #[cfg(feature = "shared-safety-study")]
     if command == "batch-fixed" {
         println!("{}", batch_fixed::run(arguments)?);
+        return Ok(());
+    }
+    #[cfg(feature = "behavioral-reduction-study")]
+    if command == "projection" {
+        println!("{}", projection::run(arguments)?);
         return Ok(());
     }
     if command == "batch-baseline" {

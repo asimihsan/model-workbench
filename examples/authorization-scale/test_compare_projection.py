@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Verify campaign receipts before interpreting performance measurements."""
+
+import hashlib
+import subprocess
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from compare_projection import SCHEMA, Request, frozen_product_source, validate
+
+REQUEST = Request("f" * 40, "d" * 64, "tiny", "Repaired", "AuthorizationSafe", 1000)
+
+
+def row(mode: str, request: Request = REQUEST) -> dict[str, object]:
+    return {
+        "schema": SCHEMA,
+        "revision": request.revision,
+        "source_sha256": request.source_sha256,
+        "mode": mode,
+        "scenario": request.scenario,
+        "property": request.property,
+        "limit": str(request.limit),
+        "phase_events": False,
+        "count_basis": "labeled" if mode == "ordinary" else "representative",
+        "outcome": "holds",
+        "cutoff": None,
+        "states": "93" if mode == "ordinary" else "13",
+        "generated_named_edges": "144" if mode == "ordinary" else "32",
+        "work": "900",
+        "search_work": "900",
+        "analysis_work": None if mode == "ordinary" else "50",
+        "replay_work": "0",
+        "witness_depth": None,
+    }
+
+
+class ProjectionReceipt(unittest.TestCase):
+    def test_exhaustion_uses_independent_count_basis(self) -> None:
+        for mode in ("ordinary", "projected"):
+            receipt = row(mode)
+            with self.subTest(mode=mode):
+                self.assertEqual(validate(mode, REQUEST, receipt).outcome, "holds")
+                for changed in (
+                    {"states": "1"},
+                    {"generated_named_edges": "1"},
+                    {"work": "901"},
+                    {"search_work": "1001"},
+                    {"phase_events": True},
+                    {"source_sha256": "e" * 64},
+                ):
+                    with self.assertRaises(ValueError):
+                        validate(mode, REQUEST, receipt | changed)
+
+    def test_replay_cutoff_retains_unknown_work_only_for_ordinary_replay(self) -> None:
+        receipt = row("ordinary") | {
+            "outcome": "cutoff",
+            "cutoff": "replay",
+            "work": None,
+            "replay_work": None,
+        }
+        self.assertIsNone(validate("ordinary", REQUEST, receipt).work)
+        with self.assertRaises(ValueError):
+            validate("ordinary", REQUEST, receipt | {"cutoff": "check"})
+        with self.assertRaises(ValueError):
+            validate("ordinary", REQUEST, receipt | {"witness_depth": 5})
+
+    def test_joint_requires_strict_replay_and_a_five_action_violation(self) -> None:
+        request = Request("f" * 40, "d" * 64, "small", "JointPromotion", "NoUnexpectedAdmin", 1000)
+        receipt = row("projected", request) | {
+            "outcome": "violation",
+            "witness_depth": 5,
+            "work": "990",
+            "replay_work": "90",
+        }
+        self.assertEqual(validate("projected", request, receipt).depth, 5)
+        for change in ({"witness_depth": 4}, {"replay_work": "0", "work": "900"}):
+            with self.assertRaises(ValueError):
+                validate("projected", request, receipt | change)
+
+    def test_repeatability_preserves_work_phase_boundaries(self) -> None:
+        request = Request("f" * 40, "d" * 64, "small", "JointPromotion", "NoUnexpectedAdmin", 1000)
+        receipt = row("projected", request) | {
+            "outcome": "violation",
+            "witness_depth": 5,
+            "work": "990",
+            "replay_work": "90",
+        }
+        baseline = validate("projected", request, receipt)
+        for changes in ({"search_work": "901", "replay_work": "89"}, {"analysis_work": "51"}):
+            with self.subTest(changes=changes):
+                self.assertNotEqual(validate("projected", request, receipt | changes), baseline)
+        cutoff = row("ordinary", request) | {
+            "outcome": "cutoff",
+            "cutoff": "replay",
+            "work": None,
+            "replay_work": None,
+        }
+        self.assertNotEqual(
+            validate("ordinary", request, cutoff),
+            validate("ordinary", request, cutoff | {"search_work": "901"}),
+        )
+
+    def test_product_digest_uses_frozen_tree_and_ignores_non_product_files(self) -> None:
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            product_files = {
+                "Cargo.toml": b"[workspace]\n",
+                "Cargo.lock": b"lock\n",
+                "rust-toolchain.toml": b"channel\n",
+                "crates/lab/Cargo.toml": b"lab\n",
+                "crates/lab/src/main.rs": b"fn main() {}\n",
+                "examples/control.model": b"model Test {}\n",
+            }
+            for name, body in (
+                product_files.items()
+                | {
+                    "examples/README.md": b"description",
+                    "examples/.cache/excluded.model": b"cached",
+                    "crates/lab/tests/ignored.rs": b"test",
+                }.items()
+            ):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(body)
+
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", *args],
+                    cwd=root,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+
+            git("init")
+            git("add", ".")
+            git(
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "fixture",
+            )
+            revision = git("rev-parse", "HEAD")
+            expected = hashlib.sha256(b"workbench-product-source-v1\0")
+            for name, body in sorted(product_files.items(), key=lambda item: item[0].split("/")):
+                expected.update(name.encode() + b"\0" + body + b"\0")
+            (root / "crates/lab/src/main.rs").write_text("dirty build input")
+            self.assertEqual(frozen_product_source(revision, root), expected.hexdigest())

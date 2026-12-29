@@ -21,4 +21,6 @@ cargo test --locked -p model-workbench-core --features behavioral-reduction-stud
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   -p model-workbench --features behavioral-reduction-study --lib --test behavioral_reduction -- -D warnings
 cargo test --locked -p model-workbench --features behavioral-reduction-study --test behavioral_reduction
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
+  -p model-workbench-lab --features behavioral-reduction-study,phase-events --bin model-workbench-lab -- -D warnings
 cargo check --locked --offline --target wasm32-unknown-unknown -p model-workbench --lib

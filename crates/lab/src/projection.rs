@@ -1,0 +1,174 @@
+//! Matched ordinary and projected safety checks with bounded witness replay.
+use std::{fs, time::Instant};
+
+use model_workbench::{
+    DiagnosticKind, Document, Outcome, ProjectionCutoff, ProjectionOutcome, ProjectionVerdict,
+    check, encode_trace, prepare, replay, study_fixed_safety_projection,
+};
+use serde_json::{Value, json};
+
+#[derive(Debug, Default)]
+struct Observation {
+    outcome: &'static str,
+    cutoff: Option<&'static str>,
+    states: u64,
+    named_edges: u64,
+    work: u64,
+    analysis_work: Option<u64>,
+    replay_work: Option<u64>,
+    witness_depth: Option<usize>,
+}
+
+pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
+    let mode = args.next().ok_or("missing projection study mode")?;
+    let model = args.next().ok_or("missing model source path")?;
+    let scenario = args.next().ok_or("missing scenario")?;
+    let property = args.next().ok_or("missing state invariant")?;
+    let limit = args
+        .next()
+        .ok_or("missing work limit")?
+        .parse::<u64>()
+        .map_err(|_| "invalid work limit")?;
+    if args.next().is_some() || !matches!(mode.as_str(), "ordinary" | "projected") {
+        return Err("usage: model-workbench-lab projection ordinary|projected MODEL SCENARIO PROPERTY LIMIT".into());
+    }
+    if crate::heap::allocator() != "system" {
+        return Err("projection comparison requires an ordinary system-allocator build".into());
+    }
+    let source = fs::read_to_string(model).map_err(|error| error.to_string())?;
+    let setup = Instant::now();
+    let (document, preparation) = crate::phases::collect(|| prepare(&source));
+    let document = document.map_err(|error| error.to_string())?;
+    let prepare_ns = setup.elapsed().as_nanos().to_string();
+
+    let start = Instant::now();
+    let (sample, phases) = crate::phases::collect(|| {
+        if mode == "projected" {
+            projected(&document, &scenario, &property, limit)
+        } else {
+            ordinary(&document, &scenario, &property, limit)
+        }
+    });
+    let check_ns = start.elapsed().as_nanos().to_string();
+    let sample = sample?;
+    if sample.work > limit {
+        return Err("projection study exceeded its work allowance".into());
+    }
+    Ok(json!({
+        "schema": "model-workbench-lab/safety-projection/v1",
+        "revision": env!("WORKBENCH_BUILD_REVISION"),
+        "source_sha256": document.source_sha256(),
+        "mode": mode,
+        "scenario": scenario,
+        "property": property,
+        "limit": limit.to_string(),
+        "phase_events": cfg!(feature = "phase-events"),
+        "preparation": preparation,
+        "phases": phases,
+        "prepare_ns": prepare_ns,
+        "check_ns": check_ns,
+        "outcome": sample.outcome,
+        "cutoff": sample.cutoff,
+        "count_basis": if mode == "projected" { "representative" } else { "labeled" },
+        "states": sample.states.to_string(),
+        "generated_named_edges": sample.named_edges.to_string(),
+        "work": sample.replay_work.map(|_| sample.work.to_string()),
+        "search_work": (sample.work - sample.replay_work.unwrap_or_default()).to_string(),
+        "analysis_work": sample.analysis_work.map(|work| work.to_string()),
+        "replay_work": sample.replay_work.map(|work| work.to_string()),
+        "witness_depth": sample.witness_depth,
+    }))
+}
+
+fn ordinary(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    limit: u64,
+) -> Result<Observation, String> {
+    let check =
+        check(document, scenario, property, Some(limit)).map_err(|error| error.to_string())?;
+    let mut sample = Observation {
+        states: check.stats.states,
+        named_edges: check.stats.named_edges,
+        work: check.stats.work,
+        replay_work: Some(0),
+        ..Observation::default()
+    };
+    sample.outcome = match check.outcome {
+        Outcome::Holds => "holds",
+        Outcome::Cutoff => {
+            sample.cutoff = Some("check");
+            "cutoff"
+        }
+        Outcome::Violation => {
+            let trace = encode_trace(&check).map_err(|error| error.to_string())?;
+            let remaining = limit
+                .checked_sub(sample.work)
+                .ok_or("check exceeded the work limit")?;
+            match replay(document, &trace, Some(remaining)) {
+                Ok(verified) => {
+                    sample.replay_work = Some(verified.work);
+                    sample.work = sample
+                        .work
+                        .checked_add(verified.work)
+                        .ok_or("check and replay work overflowed")?;
+                    sample.witness_depth = Some(verified.witness.steps.len());
+                    "violation"
+                }
+                // Workbench's replay diagnostic does not expose the actual work
+                // spent on an interrupted replay. Retain only the search work.
+                Err(error) if error.kind == DiagnosticKind::Cutoff => {
+                    sample.cutoff = Some("replay");
+                    sample.replay_work = None;
+                    "cutoff"
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        other => {
+            return Err(format!(
+                "expected a state-invariant result, received {other:?}"
+            ));
+        }
+    };
+    Ok(sample)
+}
+
+fn projected(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    limit: u64,
+) -> Result<Observation, String> {
+    let report = study_fixed_safety_projection(document, scenario, property, limit)
+        .map_err(|error| error.to_string())?;
+    let (outcome, witness_depth) = match report.outcome {
+        ProjectionOutcome::Checked(ProjectionVerdict::Holds) => ("holds", None),
+        ProjectionOutcome::Checked(ProjectionVerdict::Cutoff) => ("cutoff", None),
+        ProjectionOutcome::Checked(ProjectionVerdict::Violation(witness)) => {
+            ("violation", Some(witness.edges.len()))
+        }
+        other => {
+            return Err(format!(
+                "projection did not yield a checked safety result: {other:?}"
+            ));
+        }
+    };
+    let cutoff = report.cutoff.map(|reason| match reason {
+        ProjectionCutoff::Planning => "planning",
+        ProjectionCutoff::Traversal => "traversal",
+        ProjectionCutoff::Retention => "retention",
+        ProjectionCutoff::Replay => "replay",
+    });
+    Ok(Observation {
+        outcome,
+        cutoff,
+        states: u64::try_from(report.stats.states).map_err(|_| "state counter overflowed")?,
+        named_edges: report.stats.named_edges,
+        work: report.stats.work,
+        analysis_work: Some(report.analysis_work),
+        replay_work: Some(report.replay_work),
+        witness_depth,
+    })
+}

@@ -166,3 +166,36 @@ and reports physical traversal work alongside the individual logical
 counters. Fixed-model results exclude configuration generation, so
 compare their work totals within this experiment. For prebuilt labs,
 enable `shared-safety-study` in both binaries.
+
+## Compare full and projected safety checks
+
+The experimental native lab compares a fixed-scenario invariant under
+ordinary checking and projected admission. Each fresh process uses the
+same revision, CPU, model, and limits. The comparison checks labeled
+counts against the independent graph oracle and representative counts
+against the projection controls.
+
+```sh
+mise run bench:behavioral-projection -- "$(git rev-parse HEAD)" evidence/projection-tiny \
+  --scope tiny --repeat 3 --require-completion
+```
+
+Use a new evidence directory. On utility-host, set
+`WORKBENCH_PROJECTION_LAB` to a revision-stamped release binary built
+with `behavioral-reduction-study`. Other environments can build the
+lab through the task. Timing uses an uninstrumented system-allocator
+binary for both modes.
+
+Choose `--scope medium` to try the 10-second, 500-million-work-unit
+target. Override `--seconds`, `--work`, and `--rss-mib` to measure
+completion at separate limits. Use `--joint --scope small` for the
+five-action negative control. Each mode must replay its violation
+within the same total work allowance. The ordinary mode serializes
+and reads its saved trace, and the projected mode validates the
+concrete witness directly. Keep those verification costs visible
+when comparing negative-query timings.
+
+The campaign retains raw process receipts, cutoffs, and completed
+timing distributions. A wall or RSS cutoff stays separate from native
+work and retention cutoffs. Report the largest completed scope at a
+fixed budget alongside CPU time and peak RSS.

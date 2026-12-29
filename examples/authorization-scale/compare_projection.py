@@ -1,0 +1,366 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Compare full and projected authorization checks under identical limits."""
+
+import argparse
+import hashlib
+import io
+import json
+import math
+import os
+import re
+import statistics
+import subprocess
+import sys
+from collections import Counter
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from compare_safety_batch import decimal, sha256
+from generate import LEVELS, source_for
+from measure_process import Measurement, run_process
+from repaired_counts import repaired_counts
+
+SCHEMA = "model-workbench-lab/safety-projection/v1"
+MODES = ("ordinary", "projected")
+REPRESENTATIVES = {
+    "tiny": 13,
+    "small": 2_937,
+    "medium": 30_187,
+    "large": 197_411,
+    "stress": 1_943_621,
+}
+PHYSICAL_EDGES = {
+    "tiny": 32,
+    "small": 12_772,
+    "medium": 127_218,
+    "large": 888_490,
+    "stress": 8_324_932,
+}
+RESOURCE_TARGETS = {
+    "tiny": (10, 500_000_000),
+    "small": (10, 500_000_000),
+    "medium": (10, 500_000_000),
+    "large": (60, 2_000_000_000),
+    "stress": (300, 7_000_000_000),
+}
+
+
+@dataclass(frozen=True)
+class Request:
+    revision: str
+    source_sha256: str
+    scope: str
+    scenario: str
+    property: str
+    limit: int
+
+
+@dataclass(frozen=True)
+class Result:
+    outcome: str
+    cutoff: str | None
+    work: int | None
+    search_work: int
+    replay_work: int | None
+    analysis_work: int | None
+    states: int
+    edges: int
+    depth: int | None
+
+
+PRODUCT_ROOTS = (b"Cargo.toml", b"Cargo.lock", b"rust-toolchain.toml")
+WALK_EXCLUDED = {b"target", b"dist", b"node_modules", b".git", b".jj", b".cache"}
+
+
+def product_path(path: bytes) -> bool:
+    parts = path.split(b"/")
+    if path in PRODUCT_ROOTS:
+        return True
+    if len(parts) == 3 and parts[0] == b"crates" and parts[2] in {b"Cargo.toml", b"build.rs"}:
+        return True
+    if parts[0] == b"examples":
+        walked = parts[1:]
+    elif len(parts) >= 4 and parts[0] == b"crates" and parts[2] == b"src":
+        walked = parts[3:]
+    else:
+        return False
+    name = parts[-1]
+    stem, _, extension = name.rpartition(b".")
+    return not WALK_EXCLUDED.intersection(walked) and (
+        name == b"Cargo.toml" or (bool(stem) and extension in {b"rs", b"model", b"grammar"})
+    )
+
+
+def frozen_product_source(revision: str, root: Path) -> str:
+    """Independently reconstruct the Lab's product digest from the Git tree."""
+    listing = subprocess.run(
+        [
+            "git",
+            "ls-tree",
+            "-rz",
+            revision,
+            "--",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            "crates",
+            "examples",
+        ],
+        cwd=root,
+        capture_output=True,
+        check=True,
+        timeout=30,
+    )
+    listed: dict[bytes, bytes] = {}
+    for row in listing.stdout.rstrip(b"\0").split(b"\0"):
+        metadata, path = row.split(b"\t", 1)
+        if product_path(path):
+            mode, kind, oid = metadata.split()
+            if mode not in {b"100644", b"100755"} or kind != b"blob":
+                raise ValueError("expected ordinary product source files in the frozen tree")
+            listed[path] = oid
+    if any(path not in listed for path in PRODUCT_ROOTS):
+        raise ValueError("the frozen revision has an incomplete product tree")
+    ordered = sorted(listed, key=lambda path: path.split(b"/"))
+    objects = subprocess.run(
+        ["git", "cat-file", "--batch"],
+        cwd=root,
+        input=b"".join(listed[path] + b"\n" for path in ordered),
+        capture_output=True,
+        check=True,
+        timeout=30,
+    )
+    stream = io.BytesIO(objects.stdout)
+    digest = hashlib.sha256(b"workbench-product-source-v1\0")
+    for path in ordered:
+        oid, kind, size_field = stream.readline().split()
+        if oid != listed[path] or kind != b"blob":
+            raise ValueError("Git returned a different product source object")
+        size = int(size_field)
+        content = stream.read(size)
+        if len(content) != size or stream.read(1) != b"\n":
+            raise ValueError("incomplete Git product source object")
+        digest.update(path + b"\0")
+        digest.update(content)
+        digest.update(b"\0")
+    if stream.read(1):
+        raise ValueError("unexpected extra Git product source records")
+    return digest.hexdigest()
+
+
+def identity(executable: Path, revision: str, source_digest: str) -> dict[str, object]:
+    result = subprocess.run([executable, "identity"], capture_output=True, timeout=30, check=True)
+    value: dict[str, object] = json.loads(result.stdout)
+    raw = value.get("build_features")
+    features = set(raw.split(",")) - {"", "DEFAULT"} if isinstance(raw, str) else set()
+    if (
+        value.get("build_revision") != revision
+        or value.get("build_source_protocol") != "workbench-product-source-v1"
+        or value.get("build_source_sha256") != source_digest
+        or value.get("build_profile") != "release"
+        or value.get("allocator") != "system"
+        or value.get("phase_events") is not False
+        or features != {"BEHAVIORAL_REDUCTION_STUDY"}
+        or value.get("binary_sha256") != sha256(executable)
+    ):
+        raise ValueError("use one revision-stamped system-allocator projection release binary")
+    return value
+
+
+def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
+    expected = {
+        "schema": SCHEMA,
+        "mode": mode,
+        "revision": request.revision,
+        "source_sha256": request.source_sha256,
+        "scenario": request.scenario,
+        "property": request.property,
+        "limit": str(request.limit),
+        "phase_events": False,
+        "count_basis": "labeled" if mode == "ordinary" else "representative",
+    }
+    if any(row.get(key) != value for key, value in expected.items()):
+        raise ValueError("projection study identity does not match the campaign")
+    outcome, cutoff = row.get("outcome"), row.get("cutoff")
+    work_field, replay_field = row.get("work"), row.get("replay_work")
+    depth = row.get("witness_depth")
+    if not isinstance(outcome, str):
+        raise TypeError("projection outcome must be a string")
+    search = decimal(row.get("search_work"))
+    replay = decimal(replay_field) if replay_field is not None else None
+    work = decimal(work_field) if work_field is not None else None
+    analysis_field = row.get("analysis_work")
+    analysis = decimal(analysis_field) if analysis_field is not None else None
+    if mode == "ordinary":
+        if analysis is not None:
+            raise ValueError("the ordinary arm cannot report projection analysis work")
+    elif analysis is None or analysis > search:
+        raise ValueError("projection analysis work is missing or exceeds search work")
+
+    if search > request.limit:
+        raise ValueError("search exceeded the work allowance")
+    if replay is None or work is None:
+        if not (
+            mode == "ordinary"
+            and outcome == "cutoff"
+            and cutoff == "replay"
+            and work is None
+            and replay is None
+        ):
+            raise ValueError("missing work receipt")
+    elif work != search + replay or work > request.limit:
+        raise ValueError("work phases disagree or exceed the work allowance")
+
+    states = decimal(row.get("states"))
+    edges = decimal(row.get("generated_named_edges"))
+    if outcome == "cutoff":
+        reasons = (
+            {"check", "replay"}
+            if mode == "ordinary"
+            else {"planning", "traversal", "retention", "replay"}
+        )
+        if not isinstance(cutoff, str) or cutoff not in reasons or depth is not None:
+            raise ValueError("cutoff must identify its phase and withhold any unchecked witness")
+        if cutoff != "replay" and replay != 0:
+            raise ValueError("search cutoff cannot claim replay work")
+        return Result(outcome, cutoff, work, search, replay, analysis, states, edges, None)
+    if cutoff is not None or work is None:
+        raise ValueError("definitive evidence is incomplete")
+    if request.scenario == "JointPromotion":
+        if outcome != "violation" or depth != 5 or replay is None or replay < 1:
+            raise ValueError("JointPromotion must produce a strictly replayed five-action failure")
+        return Result(outcome, None, work, search, replay, analysis, states, edges, 5)
+    if outcome != "holds" or depth is not None or replay != 0:
+        raise ValueError("repaired authorization must exhaust without a witness")
+    if mode == "ordinary":
+        if (states, edges) != repaired_counts(LEVELS[request.scope]):
+            raise ValueError("labeled graph differs from independent counts")
+    elif states != REPRESENTATIVES[request.scope] or (
+        request.scope in PHYSICAL_EDGES and edges != PHYSICAL_EDGES[request.scope]
+    ):
+        raise ValueError("representative graph differs from independent counts")
+    return Result(outcome, None, work, search, replay, analysis, states, edges, None)
+
+
+def summary(samples: list[Measurement]) -> dict[str, int | float]:
+    if not samples:
+        return {"completed": 0}
+    wall = sorted(sample.wall_seconds for sample in samples)
+    return {
+        "completed": len(samples),
+        "median_wall_seconds": statistics.median(wall),
+        "p95_wall_seconds": wall[math.ceil(0.95 * len(wall)) - 1],
+        "median_cpu_seconds": statistics.median(s.user_seconds + s.system_seconds for s in samples),
+        "peak_rss_kib": max(s.peak_rss_kib for s in samples),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lab", type=Path, required=True)
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--scope", choices=LEVELS, default="medium")
+    parser.add_argument("--repeat", type=int, default=3)
+    parser.add_argument("--seconds", type=int)
+    parser.add_argument("--work", type=int)
+    parser.add_argument("--rss-mib", type=int, default=768)
+    parser.add_argument("--joint", action="store_true")
+    parser.add_argument("--require-completion", action="store_true")
+    args = parser.parse_args()
+    if sys.platform != "linux":
+        parser.error("the campaign requires Linux process accounting")
+    if not re.fullmatch(r"[0-9a-f]{40}", args.revision):
+        parser.error("expected a full Workbench revision")
+    if args.joint and args.scope not in {"tiny", "small"}:
+        parser.error("the replay control is qualified at Tiny and Small")
+    seconds, work = RESOURCE_TARGETS[args.scope]
+    seconds = args.seconds if args.seconds is not None else seconds
+    work = args.work if args.work is not None else work
+    if not 1 <= args.repeat <= 100 or min(seconds, work, args.rss_mib) < 1:
+        parser.error("set positive limits and between 1 and 100 pairs")
+    lab = args.lab.resolve(strict=True)
+    product = frozen_product_source(args.revision, Path(__file__).resolve().parents[2])
+    binary = identity(lab, args.revision, product)
+    cpu = min(os.sched_getaffinity(0))
+    os.sched_setaffinity(0, {cpu})
+    output = args.output.resolve()
+    output.mkdir()
+    source = source_for(LEVELS[args.scope]).encode("utf-8")
+    model = output / "authorization.model"
+    model.write_bytes(source)
+    scenario, property_name = (
+        ("JointPromotion", "NoUnexpectedAdmin") if args.joint else ("Repaired", "AuthorizationSafe")
+    )
+    request = Request(
+        args.revision, hashlib.sha256(source).hexdigest(), args.scope, scenario, property_name, work
+    )
+    (output / "campaign.json").write_text(
+        json.dumps(
+            {
+                "request": asdict(request),
+                "binary": binary,
+                "cpu": cpu,
+                "pairs": args.repeat,
+                "seconds": seconds,
+                "rss_kib": args.rss_mib * 1024,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    observed: dict[str, Result] = {}
+    completed: dict[str, list[Measurement]] = {mode: [] for mode in MODES}
+    cutoffs: dict[str, Counter[str]] = {mode: Counter() for mode in MODES}
+    with (output / "trials.jsonl").open("x", encoding="utf-8") as index:
+        for trial in range(args.repeat):
+            for mode in MODES if trial % 2 == 0 else reversed(MODES):
+                prefix = f"{trial:03d}-{mode}"
+                stdout, stderr = output / f"{prefix}.json", output / f"{prefix}.stderr"
+                trial_metrics = run_process(
+                    [lab, "projection", mode, model, scenario, property_name, str(work)],
+                    output,
+                    stdout,
+                    stderr,
+                    seconds,
+                    args.rss_mib * 1024,
+                )
+                index.write(
+                    json.dumps(
+                        {
+                            "pair": trial,
+                            "mode": mode,
+                            "stdout": stdout.name,
+                            "stderr": stderr.name,
+                            "measurement": asdict(trial_metrics),
+                        }
+                    )
+                    + "\n"
+                )
+                index.flush()
+                if trial_metrics.limit is not None:
+                    cutoffs[mode][trial_metrics.limit] += 1
+                    continue
+                if trial_metrics.exit_code != 0:
+                    raise ValueError(f"{prefix} failed; see {stderr.name}")
+                report = validate(mode, request, json.loads(stdout.read_text()))
+                prior = observed.setdefault(mode, report)
+                if report != prior:
+                    raise ValueError(f"{mode} was not deterministic under equal work limits")
+                if report.cutoff is not None:
+                    cutoffs[mode][f"native:{report.cutoff}"] += 1
+                else:
+                    completed[mode].append(trial_metrics)
+    if sha256(lab) != binary["binary_sha256"]:
+        raise ValueError("the lab binary changed during measurement")
+    totals = {
+        mode: {**summary(measurements), "cutoffs": dict(cutoffs[mode])}
+        for mode, measurements in completed.items()
+    }
+    (output / "summary.json").write_text(json.dumps(totals, indent=2) + "\n")
+    if args.require_completion and any(len(rows) != args.repeat for rows in completed.values()):
+        raise SystemExit("some safety checks did not finish; see raw trial receipts")
+
+
+if __name__ == "__main__":
+    main()
