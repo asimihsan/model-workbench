@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Verify the Ben-Or threshold sensitivity matrix and contrast"
+#MISE alias=["check:ben-or-thresholds"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+exec python -E -B examples/ben-or/check_thresholds.py "$@"

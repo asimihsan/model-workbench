@@ -24,6 +24,43 @@ The `TwoFaults` scenario also admits disagreement under the original
 thresholds. Run the complete one-fault baseline by selecting
 `AllInputs` with `--work-limit 1000000000`.
 
+## Compare two repairs
+
+Start from the saved disagreement. Both restored guards prevent this
+particular execution. The comparison also exhausts each alternative
+separately to check agreement throughout the modeled round.
+
+```sh
+for alternative in EarlyDecide EarlyEndorse; do
+  model-workbench contrast "$model" --mode behavior --property Agreement \
+    --baseline EarlyBoth --baseline-trace ben-or-disagreement.json \
+    --alternative "$alternative" --work-limit 70000000
+done
+```
+
+| Alternative | Restored guard | First blocked call |
+| --- | --- | --- |
+| `EarlyDecide` | Four matching proposals to endorse | 5, `endorseZero(A)` |
+| `EarlyEndorse` | Four matching endorsements to decide | 9, `decideZero(A)` |
+
+From the original thresholds, ask sensitivity analysis to remove each
+guard separately and then both together.
+
+```sh
+mkdir ben-or-sensitivity
+model-workbench sensitivity "$model" --scenario Default --property Agreement \
+  --rules strictEndorse,strictDecide --pairs \
+  --work-limit 70000000 --cell-work-limit 25000000 --trace-dir ben-or-sensitivity
+model-workbench replay ben-or-sensitivity/003.model \
+  ben-or-sensitivity/003-000.trace.json
+```
+
+A joint violation means each single removal still holds, and the pair
+admits disagreement. The sensitivity command exits with status 1 for
+this result. Replay the pair against its saved derived model.
+
+## Exercise the decision
+
 `NoDecisions` still satisfies agreement. The `SomeoneDecides` and
 `EveryoneDecides` queries expose the difference by checking whether
 decisions are reachable. Reachability establishes the existence of a
@@ -52,7 +89,8 @@ permitting all correct replicas to decide.
 With a built native executable, run the fixed cases and independent
 witness checks using `mise run check:ben-or -- target/debug/model-workbench`.
 Add `--full` after the executable path to include the exhaustive
-input scenarios.
+input scenarios. To qualify the sensitivity and contrast walkthrough, run
+`mise run check:ben-or-thresholds -- target/debug/model-workbench`.
 
 The example draws on [Ben-Or's 1983
 paper](https://doi.org/10.1145/800221.806707) and [Igor Konnov's

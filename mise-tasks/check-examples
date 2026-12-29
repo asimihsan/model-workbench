@@ -15,6 +15,7 @@ python -I -B examples/retry-backlog/check_retry_backlog.py
 mise run check:rust
 mise run conformance:fencing
 mise run check:ben-or -- "${CARGO_TARGET_DIR:-target}/debug/model-workbench"
+mise run check:ben-or-thresholds -- "${CARGO_TARGET_DIR:-target}/debug/model-workbench"
 mise run check:rollback-coverage -- "${CARGO_TARGET_DIR:-target}/debug/model-workbench"
 cargo test --locked --offline -p model-workbench --example mutation_matrix
 cargo test --locked --offline -p model-workbench --example policy_sweep
