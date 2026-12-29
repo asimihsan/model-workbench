@@ -827,7 +827,9 @@ plan is ready, 2 reports a decline or an error, and 3 reports a resource
 cutoff. The work count covers planning. The inspection visits no states.
 
 Use `--analysis-work-limit N` to change the dependency certification
-allowance for this inspection or a single `check --reduce-safety`. The
+allowance for this inspection or `check --reduce-safety`. In a batch,
+each query gets its own analysis allowance, including when queries
+share a traversal. The
 default is 65,536 work units. These
 units also count toward `--work-limit`. The JSON request records an
 explicit cap. If both allowances run out together, the report attributes

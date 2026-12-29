@@ -5,7 +5,7 @@ use std::{io::Write, num::NonZeroUsize, ops::Range, path::PathBuf};
 use model_workbench::{
     BatchCheckOptions, BatchCheckPlan, CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic,
     DiagnosticKind, Document, QueryDescription, ReducedSafetyCheck, WorkUnits,
-    check_reduced_safety,
+    check_reduced_safety_with_analysis_limit,
 };
 use model_workbench_protocol::{
     check::v2::{
@@ -31,6 +31,7 @@ pub(crate) struct Request {
     pub(crate) filters: BatchFilters,
     pub(crate) classes: Vec<(String, Vec<String>)>,
     pub(crate) work_limit: Option<u64>,
+    pub(crate) analysis_work_limit: Option<u64>,
     pub(crate) share_safety: bool,
     pub(crate) jobs: NonZeroUsize,
     pub(crate) trace_dir: Option<PathBuf>,
@@ -74,6 +75,7 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
         request: wire::Request {
             work_limit_scope: WorkLimitScope::PerQuery,
             work_limit: WorkUnits(limit),
+            analysis_work_limit: request.analysis_work_limit.map(WorkUnits),
             classes: request
                 .classes
                 .iter()
@@ -112,7 +114,10 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                 document,
                 plan,
                 groups,
-                limit,
+                Limits {
+                    work: limit,
+                    analysis: request.analysis_work_limit,
+                },
                 trace_dir.is_some(),
                 request.jobs,
                 |query, checked| {
@@ -238,11 +243,17 @@ fn render_trace(
 
 type SearchResult = Result<ReducedSafetyCheck, Diagnostic>;
 
+#[derive(Clone, Copy)]
+struct Limits {
+    work: u64,
+    analysis: Option<u64>,
+}
+
 fn visit(
     document: &Document,
     plan: &BatchCheckPlan,
     groups: &[(&str, &[&str])],
-    limit: u64,
+    limits: Limits,
     include_trace: bool,
     jobs: NonZeroUsize,
     mut emit: impl FnMut(&QueryDescription, Result<Checked, Diagnostic>) -> Result<(), Diagnostic>,
@@ -250,13 +261,14 @@ fn visit(
     let count = plan.selection().indices.len();
     let query_at = |position| plan.query(position).expect("selected reduced batch query");
     let check = |query: &QueryDescription| {
-        check_reduced_safety(
+        check_reduced_safety_with_analysis_limit(
             document,
             &query.scenario,
             &query.property,
             groups,
-            limit,
+            limits.work,
             include_trace,
+            limits.analysis,
         )
     };
     let results = |positions: Range<usize>| {
@@ -268,7 +280,7 @@ fn visit(
                 .next()
                 .or_else(|| {
                     pending =
-                        shared(document, plan, position..end, limit, include_trace)?.into_iter();
+                        shared(document, plan, position..end, limits, include_trace)?.into_iter();
                     pending.next()
                 })
                 .unwrap_or_else(|| check(query));
@@ -314,7 +326,7 @@ fn shared(
     document: &Document,
     plan: &BatchCheckPlan,
     positions: Range<usize>,
-    limit: u64,
+    limits: Limits,
     include_trace: bool,
 ) -> Option<Vec<SearchResult>> {
     use model_workbench::QueryKind;
@@ -336,12 +348,13 @@ fn shared(
     if members.len() < 2 {
         return None;
     }
-    model_workbench::try_check_shared_reduced_safety(
+    model_workbench::try_check_shared_reduced_safety_with_analysis_limit(
         document,
         &query.scenario,
         &members,
-        limit,
+        limits.work,
         include_trace,
+        limits.analysis,
     )
     .map(|batch| batch.rows)
 }
@@ -351,7 +364,7 @@ fn shared(
     _: &Document,
     _: &BatchCheckPlan,
     _: Range<usize>,
-    _: u64,
+    _: Limits,
     _: bool,
 ) -> Option<Vec<SearchResult>> {
     None
@@ -387,11 +400,15 @@ mod tests {
             },
         )
         .unwrap();
+        let limits = Limits {
+            work: 10_000,
+            analysis: None,
+        };
         assert_eq!(plan.proposed_group_len(0), 3);
         assert_eq!(
-            shared(&document, &plan, 0..2, 10_000, false).unwrap().len(),
+            shared(&document, &plan, 0..2, limits, false).unwrap().len(),
             2
         );
-        assert!(shared(&document, &plan, 0..1, 10_000, false).is_none());
+        assert!(shared(&document, &plan, 0..1, limits, false).is_none());
     }
 }

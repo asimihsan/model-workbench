@@ -20,7 +20,10 @@ mod counterexample;
 #[cfg(feature = "shared-safety-study")]
 mod shared;
 #[cfg(feature = "shared-safety-study")]
-pub use shared::{SharedReducedSafetyBatch, try_check_shared_reduced_safety};
+pub use shared::{
+    SharedReducedSafetyBatch, try_check_shared_reduced_safety,
+    try_check_shared_reduced_safety_with_analysis_limit,
+};
 
 mod explain;
 pub use counterexample::{

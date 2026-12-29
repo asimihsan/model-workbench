@@ -5,7 +5,10 @@ use super::{Batch, Slot};
 use crate::Meter;
 use crate::search::{
     CheckedTemplate, ProjectionCutoff, ProjectionReport, Query, Run, Verdict, evaluation,
-    reduction::projection::{Membership, PreparedProjection, RETAINED_NODE_LIMIT},
+    reduction::{
+        ANALYSIS_WORK_LIMIT,
+        projection::{Membership, PreparedProjection, RETAINED_NODE_LIMIT},
+    },
 };
 
 #[derive(Debug)]
@@ -31,19 +34,34 @@ impl CheckedTemplate {
         &self,
         requests: &[(&Query, u64)],
     ) -> SharedProjectedSafetyBatch {
-        self.shared_projected_safety(requests, RETAINED_NODE_LIMIT)
+        self.study_shared_projected_safety_with_analysis_limit(requests, ANALYSIS_WORK_LIMIT)
+    }
+
+    /// Apply the ceiling independently to each dependency pass.
+    pub fn study_shared_projected_safety_with_analysis_limit(
+        &self,
+        requests: &[(&Query, u64)],
+        analysis_work_limit: u64,
+    ) -> SharedProjectedSafetyBatch {
+        self.shared_projected_safety(requests, RETAINED_NODE_LIMIT, analysis_work_limit)
     }
 
     fn shared_projected_safety(
         &self,
         requests: &[(&Query, u64)],
         retained_node_limit: usize,
+        analysis_work_limit: u64,
     ) -> SharedProjectedSafetyBatch {
         let mut cohorts: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut results: Vec<_> = requests.iter().map(|_| None).collect();
         for (index, &(query, limit)) in requests.iter().enumerate() {
             let slot = Slot::new(query, limit);
-            let (report, plan, _) = self.prepare_projection(query, &slot.meter, false);
+            let (report, plan, _) = self.prepare_projection_with_analysis_limit(
+                query,
+                &slot.meter,
+                false,
+                analysis_work_limit,
+            );
             if let Some(plan) = plan {
                 cohorts
                     .entry(plan.slots.clone())
@@ -248,6 +266,31 @@ mod tests {
     }
 
     #[test]
+    fn a_dependency_cutoff_does_not_admit_the_row_to_a_shared_walk() {
+        let template = template();
+        let quick = Query::Invariant(bit(true));
+        let expensive = Query::Invariant(Expr::And(vec![bit(true); 32]));
+        let overall = 100_000;
+        let cap = template
+            .study_fixed_safety_projection(&quick, overall)
+            .analysis_work;
+        let requests = [(&quick, overall), (&expensive, overall), (&quick, overall)];
+        let batch = template.study_shared_projected_safety_with_analysis_limit(&requests, cap);
+        assert_eq!(batch.traversals.len(), 1);
+        assert_eq!(batch.traversals[0].requests, [0, 2]);
+        assert_eq!(
+            batch.results[1].cutoff,
+            Some(ProjectionCutoff::DependencyAnalysis)
+        );
+        assert_eq!(batch.results[1].stats.states, 0);
+        for (actual, (query, limit)) in batch.results.iter().zip(requests) {
+            let independent =
+                template.study_fixed_safety_projection_with_analysis_limit(query, limit, cap);
+            assert_same(actual, &independent, limit);
+        }
+    }
+
+    #[test]
     fn retention_and_meter_cutoffs_can_diverge_in_the_same_admission() {
         let template = template();
         let query = Query::Invariant(not(read(1)));
@@ -256,7 +299,11 @@ mod tests {
         let earlier = full.stats.work - 1;
         let early = template.study_projected(&query, earlier, 0, false);
         assert_eq!(early.cutoff, Some(ProjectionCutoff::Traversal));
-        let batch = template.shared_projected_safety(&[(&query, earlier), (&query, 1_000_000)], 0);
+        let batch = template.shared_projected_safety(
+            &[(&query, earlier), (&query, 1_000_000)],
+            0,
+            ANALYSIS_WORK_LIMIT,
+        );
         assert_same(&batch.results[0], &early, earlier);
         assert_same(&batch.results[1], &full, 1_000_000);
     }

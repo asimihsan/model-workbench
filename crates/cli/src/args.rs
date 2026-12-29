@@ -426,10 +426,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         if !classes.is_empty() && !reduce_safety {
             return Err(input("--symmetry-class requires --reduce-safety"));
         }
-        if analysis_work_limit.is_some() && (!reduce_safety || all) {
-            return Err(input(
-                "--analysis-work-limit requires a single --reduce-safety check",
-            ));
+        if analysis_work_limit.is_some() && !reduce_safety {
+            return Err(input("--analysis-work-limit requires --reduce-safety"));
         }
         if reduce_safety {
             let reduced_conflicts = [
@@ -467,6 +465,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                         filters,
                         classes,
                         work_limit,
+                        analysis_work_limit,
                         share_safety,
                         jobs: jobs.unwrap_or(NonZeroUsize::MIN),
                         trace_dir,

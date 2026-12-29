@@ -432,3 +432,60 @@ fn reduced_shared_workers_match_streamed_reports_across_group_boundaries() {
         }
     }
 }
+
+#[test]
+fn explicit_dependency_caps_preserve_order_and_per_query_budgets() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("delivery.model");
+    fs::write(&model, SOURCE).unwrap();
+    let selection = [
+        "--scenario",
+        "S",
+        "--property",
+        "BooleanReady",
+        "--property",
+        "NeverReady",
+        "--property",
+        "BooleanIgnored",
+    ];
+    let (code, legacy) = batch(&model, &selection);
+    assert_eq!(code, 0);
+    assert!(legacy["request"].get("analysis_work_limit").is_none());
+
+    let run_cap = |cap, extra: &[&str]| {
+        batch(
+            &model,
+            &[&selection[..], &["--analysis-work-limit", cap], extra].concat(),
+        )
+    };
+    let (code, raised) = run_cap("131072", &[]);
+    assert_eq!(code, 0);
+    assert_eq!(raised["request"]["analysis_work_limit"], "131072");
+    assert_eq!(raised["rows"], legacy["rows"]);
+
+    let (code, stopped) = run_cap("0", &[]);
+    assert_eq!(code, 3);
+    for row in stopped["rows"].as_array().unwrap() {
+        assert_eq!(
+            row["check"]["result"]["verdict"],
+            json!({"kind":"cutoff","reason":"dependency_analysis"})
+        );
+        assert_eq!(row["check"]["result"]["representatives"], "0");
+    }
+    assert_eq!(stopped["totals"]["cutoffs"], "3");
+    let (code, workers) = run_cap("0", &["--jobs", "4"]);
+    assert_eq!(code, 3);
+    assert_eq!(workers, stopped);
+
+    if cfg!(feature = "shared-safety-study") {
+        for (cap, expected) in [("131072", &raised), ("0", &stopped)] {
+            let (code, shared) = run_cap(cap, &["--share-safety", "--jobs", "4"]);
+            assert_eq!(code, if cap == "0" { 3 } else { 0 });
+            assert_eq!(shared["rows"], expected["rows"]);
+            assert_eq!(shared["totals"], expected["totals"]);
+        }
+    }
+    let mut invalid = raised;
+    invalid["request"]["analysis_work_limit"] = json!("1");
+    assert!(Envelope::decode(&serde_json::to_vec(&invalid).unwrap()).is_err());
+}

@@ -130,35 +130,43 @@ impl Report<'static> {
         {
             return false;
         }
-        if let (Some(cap), Check::Checked { result }) =
-            (self.request.analysis_work_limit, &self.check)
-        {
-            // Symmetry analysis includes additional planning phases.
-            if self.request.classes.is_empty() && result.work.analysis.0 > cap.0 {
-                return false;
-            }
-            match result.verdict {
-                Verdict::Cutoff {
-                    reason: Cutoff::DependencyAnalysis,
-                } if result.work.used.0 <= cap.0
-                    || result.work.used.0 >= self.request.work_limit.0 =>
-                {
-                    return false;
-                }
-                Verdict::Cutoff {
-                    reason: Cutoff::Planning | Cutoff::DependencyAnalysis,
-                } => {}
-                _ if cap.0 == 0 => return false,
-                _ => {}
-            }
-        }
         (self.source_sha256.is_some() || matches!(self.check, Check::Error { .. }))
+            && consistent_analysis_limit(
+                &self.check,
+                self.request.work_limit,
+                self.request.analysis_work_limit,
+                self.request.classes.is_empty(),
+            )
             && consistent_check(
                 &self.check,
                 self.trace.as_ref(),
                 self.request.work_limit,
                 valid_classes(&self.request.classes),
             )
+    }
+}
+
+pub(crate) fn consistent_analysis_limit(
+    check: &Check<'_>,
+    work: WorkUnits,
+    analysis: Option<WorkUnits>,
+    projection_only: bool,
+) -> bool {
+    let (Some(cap), Check::Checked { result }) = (analysis, check) else {
+        return true;
+    };
+    // Symmetry analysis includes additional planning phases.
+    if projection_only && result.work.analysis.0 > cap.0 {
+        return false;
+    }
+    match result.verdict {
+        Verdict::Cutoff {
+            reason: Cutoff::DependencyAnalysis,
+        } => result.work.used.0 > cap.0 && result.work.used.0 < work.0,
+        Verdict::Cutoff {
+            reason: Cutoff::Planning,
+        } => true,
+        _ => cap.0 != 0,
     }
 }
 

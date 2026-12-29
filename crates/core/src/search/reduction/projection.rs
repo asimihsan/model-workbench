@@ -246,29 +246,7 @@ impl CheckedTemplate {
         }
     }
 
-    #[cfg(any(
-        feature = "shared-safety-study",
-        all(test, not(feature = "branch-observation-study"))
-    ))]
-    pub(in crate::search) fn prepare_projection(
-        &self,
-        query: &Query,
-        meter: &Meter,
-        prune_bindings: bool,
-    ) -> (
-        ProjectionReport,
-        Option<PreparedProjection<'_>>,
-        ReductionDecline,
-    ) {
-        self.prepare_projection_with_analysis_limit(
-            query,
-            meter,
-            prune_bindings,
-            ANALYSIS_WORK_LIMIT,
-        )
-    }
-
-    fn prepare_projection_with_analysis_limit(
+    pub(in crate::search) fn prepare_projection_with_analysis_limit(
         &self,
         query: &Query,
         meter: &Meter,
@@ -697,8 +675,8 @@ mod tests {
             let prefix = PrefixPlan::build(&template, &meter).unwrap();
             let query = Query::Invariant(property);
             let plan = template.inspect_fixed_safety_projection(&query, 10_000);
-            let audit_work = template.prepare_projection(
-                &query, &Meter::new(Some(10_000)), false,
+            let audit_work = template.prepare_projection_with_analysis_limit(
+                &query, &Meter::new(Some(10_000)), false, ANALYSIS_WORK_LIMIT,
             ).0.analysis_work;
             let exact = template.inspect_fixed_safety_projection_with_analysis_limit(
                 &query, 10_000, audit_work,
@@ -752,9 +730,14 @@ mod tests {
             {
                 let no_watched = Query::Invariant(Expr::Not(Box::new(read_slot(watched))));
                 let requests = [(&query, budget), (&no_watched, 10_000), (&no_watched, budget)];
-                let shared = template.study_shared_projected_safety(&requests);
+                let cap = if budget % 2 == 0 { ANALYSIS_WORK_LIMIT } else { budget % 128 };
+                let shared = if cap == ANALYSIS_WORK_LIMIT {
+                    template.study_shared_projected_safety(&requests)
+                } else {
+                    template.study_shared_projected_safety_with_analysis_limit(&requests, cap)
+                };
                 for (actual, (query, limit)) in shared.results.into_iter().zip(requests) {
-                    let baseline = template.study_fixed_safety_projection(query, limit);
+                    let baseline = template.study_fixed_safety_projection_with_analysis_limit(query, limit, cap);
                     proptest::prop_assert_eq!(actual.outcome, baseline.outcome);
                     proptest::prop_assert_eq!(actual.cutoff, baseline.cutoff);
                     proptest::prop_assert_eq!(actual.analysis_work, baseline.analysis_work);

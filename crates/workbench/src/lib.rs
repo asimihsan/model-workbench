@@ -116,6 +116,7 @@ pub use queries::behavioral_reduction::{
 ))]
 pub use queries::behavioral_reduction::{
     SharedReducedSafetyBatch, try_check_shared_reduced_safety,
+    try_check_shared_reduced_safety_with_analysis_limit,
 };
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;

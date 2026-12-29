@@ -16,7 +16,9 @@ use crate::{
         validate_diagnostic,
     },
     configuration::valid_digest,
-    reduced_safety::{AtomClass, Check, Verdict, consistent_check, valid_classes},
+    reduced_safety::{
+        AtomClass, Check, Verdict, consistent_analysis_limit, consistent_check, valid_classes,
+    },
 };
 
 const REPORT_BYTE_LIMIT: usize = 64 * 1024 * 1024;
@@ -34,6 +36,8 @@ pub enum Schema {
 pub struct Request<'a> {
     pub work_limit_scope: WorkLimitScope,
     pub work_limit: WorkUnits,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analysis_work_limit: Option<WorkUnits>,
     pub classes: Vec<AtomClass<'a>>,
     pub share_safety: bool,
     pub save_traces: bool,
@@ -161,6 +165,12 @@ impl Envelope<'static> {
                 || row.query.property.is_empty()
                 || !checked.insert((&*row.query.scenario, &*row.query.property))
                 || options.save_traces != row.trace.is_some()
+                || !consistent_analysis_limit(
+                    &row.check,
+                    options.work_limit,
+                    options.analysis_work_limit,
+                    options.classes.is_empty(),
+                )
                 || !consistent_check(
                     &row.check,
                     row.trace.as_ref(),

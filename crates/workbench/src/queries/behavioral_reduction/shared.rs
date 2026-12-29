@@ -23,6 +23,25 @@ pub fn try_check_shared_reduced_safety(
     work_limit: u64,
     include_trace: bool,
 ) -> Option<SharedReducedSafetyBatch> {
+    try_check_shared_reduced_safety_with_analysis_limit(
+        document,
+        scenario,
+        properties,
+        work_limit,
+        include_trace,
+        None,
+    )
+}
+
+/// Apply the same dependency ceiling separately to all selected queries.
+pub fn try_check_shared_reduced_safety_with_analysis_limit(
+    document: &Document,
+    scenario: &str,
+    properties: &[&str],
+    work_limit: u64,
+    include_trace: bool,
+    analysis_work_limit: Option<u64>,
+) -> Option<SharedReducedSafetyBatch> {
     let elaborated = Elaboration::read(document.tree.root()).ok()?;
     let selected = properties
         .iter()
@@ -46,7 +65,10 @@ pub fn try_check_shared_reduced_safety(
         .collect::<Option<Vec<_>>>()?;
     // Lowering the identical source and fixed scenario gives each query the
     // same template. Core admits shared traversal only for equal certified keys.
-    let batch = model.study_shared_projected_safety(&queries);
+    let batch = match analysis_work_limit {
+        Some(cap) => model.study_shared_projected_safety_with_analysis_limit(&queries, cap),
+        None => model.study_shared_projected_safety(&queries),
+    };
     Some(SharedReducedSafetyBatch {
         rows: properties
             .iter()
