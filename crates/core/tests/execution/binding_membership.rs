@@ -275,3 +275,108 @@ proptest::proptest! {
         proptest::prop_assert_eq!(result.successors, model.successors(&input, None).unwrap());
     }
 }
+
+#[test]
+fn projected_class_binding_studies_preserve_the_graph_and_replay_the_same_failure() {
+    let atom = Sort::Atom {
+        name: "A".into(),
+        size: 2,
+    };
+    let queue = Sort::Seq(Box::new(Sort::Record(vec![Sort::Bool; 3])), 2);
+    let initial_queue = state(&[(true, false, true), (false, true, true)]).remove(0);
+    let flag = current(2);
+    let not_flag = Expr::Not(Box::new(flag.clone()));
+    let template = Template {
+        constants: vec![],
+        variables: vec![queue.clone(), atom, Sort::Bool],
+        facts: vec![],
+        init: Expr::And(vec![
+            eq(current(0), Expr::Literal(queue, initial_queue)),
+            not_flag.clone(),
+        ]),
+        actions: vec![Action {
+            name: "mark".into(),
+            parameters: vec![Sort::Bool; 2],
+            step: Step::Update {
+                guard: Expr::And(vec![pair_guard(true)]),
+                writes: vec![(2, boolean(true))],
+            },
+        }],
+    }
+    .check()
+    .unwrap();
+    let partitions = [OrderedAtomPartition {
+        sort: "A",
+        classes: &[0, 0],
+    }];
+    let swaps = [OrderedAtomSwap {
+        sort: "A",
+        first: 0,
+        second: 1,
+    }];
+    let lifts: &[&[OrderedAtomSwap<'_>]] = &[&swaps];
+    for safety in [eq(flag.clone(), flag.clone()), not_flag] {
+        let query = Query::Invariant(Expr::And(vec![eq(current(1), current(1)), safety]));
+        let ordinary = template.study_fixed_projected_ordered_classes(
+            &query,
+            &partitions,
+            lifts,
+            &Meter::new(Some(100_000)),
+        );
+        let run = |indexed, limit| {
+            template.study_fixed_projected_ordered_class_bindings(
+                &query,
+                &partitions,
+                lifts,
+                &Meter::new(Some(limit)),
+                indexed,
+            )
+        };
+        let planning_cutoff = run(true, 1);
+        assert_eq!(planning_cutoff.cutoff, Some(ProjectionCutoff::Planning));
+        assert_eq!(
+            planning_cutoff.binding_counts,
+            Some(PrefixCounts::default())
+        );
+        assert_eq!(ordinary.binding_counts, None);
+        let prefix = run(false, 100_000);
+        let indexed = run(true, 100_000);
+        assert_eq!(prefix.outcome, ordinary.outcome);
+        assert_eq!(indexed.outcome, ordinary.outcome);
+        assert_eq!(indexed.stats.states, ordinary.stats.states);
+        assert_eq!(indexed.stats.named_edges, ordinary.stats.named_edges);
+        assert_eq!(indexed.replay_work, ordinary.replay_work);
+        match &indexed.outcome {
+            ProjectionOutcome::Checked(Verdict::Holds) => {
+                assert_eq!(indexed.binding_counts.unwrap().candidates, 4);
+                assert_eq!(prefix.binding_counts.unwrap().candidates, 8);
+            }
+            ProjectionOutcome::Checked(Verdict::Violation(witness)) => {
+                assert_eq!(witness.edges.len(), 1);
+                assert!(indexed.replay_work > 0);
+            }
+            unexpected => panic!("{unexpected:?}"),
+        }
+        for (use_index, report) in [(false, prefix), (true, indexed)] {
+            let unlimited = template.study_fixed_projected_ordered_class_bindings(
+                &query,
+                &partitions,
+                lifts,
+                &Meter::new(None),
+                use_index,
+            );
+            assert_eq!(unlimited.outcome, report.outcome);
+            assert_eq!(unlimited.stats, report.stats);
+            assert_eq!(unlimited.binding_counts, report.binding_counts);
+            let stopped = run(use_index, report.stats.work - 1);
+            assert_eq!(stopped.outcome, ProjectionOutcome::Checked(Verdict::Cutoff));
+            assert!(stopped.cutoff.is_some());
+            for budget in [report.stats.work, report.stats.work + 1] {
+                let completed = run(use_index, budget);
+                assert_eq!(completed.outcome, report.outcome);
+                assert_eq!(completed.stats, report.stats);
+                assert_eq!(completed.binding_counts, report.binding_counts);
+            }
+        }
+    }
+}

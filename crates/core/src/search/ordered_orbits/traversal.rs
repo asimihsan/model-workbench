@@ -5,11 +5,18 @@ use std::hash::Hash;
 
 use crate::search::{
     Bound, ProjectionCutoff, ProjectionOutcome, ProjectionReport, Query, ReplayError,
-    ReplayFailure, Run, State, Stats, Verdict, transition_census::TransitionCensus,
+    ReplayFailure, Run, State, Stats, Verdict, binding_prefix::PrefixPlan,
+    transition_census::TransitionCensus,
 };
 use crate::{Diagnostic, Meter};
 
 const RETAINED_NODES: usize = 4_194_304;
+
+pub(super) enum Study<'a, 'expr> {
+    Baseline,
+    Census(&'a mut Option<TransitionCensus>),
+    Bindings(&'a PrefixPlan<'expr>),
+}
 
 pub(super) fn run<K: Eq + Hash>(
     bound: &Bound<'_>,
@@ -19,24 +26,24 @@ pub(super) fn run<K: Eq + Hash>(
     argument_nodes: usize,
     key: impl FnMut(&State, &Meter) -> Result<(K, usize), Diagnostic>,
 ) -> ProjectionReport {
-    run_observed(
+    run_study(
         bound,
         query,
         meter,
         analysis_work,
         argument_nodes,
-        &mut None,
+        Study::Baseline,
         key,
     )
 }
 
-pub(super) fn run_observed<K: Eq + Hash>(
+pub(super) fn run_study<K: Eq + Hash>(
     bound: &Bound<'_>,
     query: &Query,
     meter: &Meter,
     analysis_work: u64,
     argument_nodes: usize,
-    census: &mut Option<TransitionCensus>,
+    study: Study<'_, '_>,
     mut key: impl FnMut(&State, &Meter) -> Result<(K, usize), Diagnostic>,
 ) -> ProjectionReport {
     let mut report = ProjectionReport {
@@ -51,7 +58,17 @@ pub(super) fn run_observed<K: Eq + Hash>(
     let mut retained = 0;
     let mut retention_cutoff = false;
     let mut run = Run::new(meter);
-    run.transition_census = census.take();
+    let census = match study {
+        Study::Census(counts) => {
+            run.transition_census = counts.take();
+            Some(counts)
+        }
+        Study::Bindings(plan) => {
+            run.prefix_plan = Some(plan);
+            None
+        }
+        Study::Baseline => None,
+    };
     let result = bound
         .search_with(
             query,
@@ -81,7 +98,10 @@ pub(super) fn run_observed<K: Eq + Hash>(
             None,
         )
         .unwrap_or_else(|verdict| verdict);
-    *census = run.transition_census.take();
+    if let Some(counts) = census {
+        *counts = run.transition_census.take();
+    }
+    report.binding_counts = run.prefix_plan.map(|_| run.prefix_counts);
     if result == Verdict::Cutoff {
         report.cutoff = Some(if retention_cutoff {
             ProjectionCutoff::Retention

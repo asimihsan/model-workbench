@@ -76,7 +76,7 @@ impl<'expr> PrefixPlan<'expr> {
         Self::build_for(template, meter, false)
     }
 
-    fn build_for(
+    pub(super) fn build_for(
         template: &'expr CheckedTemplate,
         meter: &Meter,
         index_membership: bool,
@@ -145,7 +145,7 @@ fn plan_guard<'expr>(
                 ops.push(GuardOp::Enter);
             }
             Some(expression) => {
-                let available = (*remaining as u64).min(meter.remaining()) as usize;
+                let available = meter.remaining_capped(*remaining);
                 let mut budget = available;
                 let analyzed = binding_prefix(expression, arity, &mut prefix, &mut budget);
                 let spent = available - budget;

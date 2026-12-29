@@ -7,17 +7,18 @@ use super::{OrderedAtomPartition, OrderedAtomSwap, Swap, traversal};
 use crate::search::{
     CheckedTemplate, DeltaGroupCacheStats, EmptyGroupCacheStats, ProjectedDeltaCacheReport,
     ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, ProjectionOutcome, ProjectionReport,
-    Query, TransitionReuseCounts, Verdict, reduction::certified_slots,
+    Query, TransitionReuseCounts, Verdict, binding_prefix::PrefixPlan, reduction::certified_slots,
     transition_census::TransitionCensus,
 };
 use crate::{Diagnostic, Meter, Sort};
 
 const MAX_GENERATORS: usize = 16;
 
-enum GroupStudy<'a> {
+enum Study<'a> {
     Observe(&'a mut Option<TransitionReuseCounts>),
     CacheEmpty(&'a mut Option<EmptyGroupCacheStats>),
     CacheDelta(&'a mut Option<DeltaGroupCacheStats>),
+    Bindings { index_membership: bool },
 }
 
 impl CheckedTemplate {
@@ -55,7 +56,7 @@ impl CheckedTemplate {
             partitions,
             lifts,
             meter,
-            Some(GroupStudy::Observe(&mut counts)),
+            Some(Study::Observe(&mut counts)),
         );
         ProjectedTransitionReuseReport { reference, counts }
     }
@@ -76,7 +77,7 @@ impl CheckedTemplate {
             partitions,
             lifts,
             meter,
-            Some(GroupStudy::CacheEmpty(&mut cache)),
+            Some(Study::CacheEmpty(&mut cache)),
         );
         ProjectedEmptyCacheReport { reference, cache }
     }
@@ -95,9 +96,29 @@ impl CheckedTemplate {
             partitions,
             lifts,
             meter,
-            Some(GroupStudy::CacheDelta(&mut cache)),
+            Some(Study::CacheDelta(&mut cache)),
         );
         ProjectedDeltaCacheReport { reference, cache }
+    }
+
+    /// Compare prefix pruning with optional sparse membership indexing after certification.
+    pub fn study_fixed_projected_ordered_class_bindings(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+        index_membership: bool,
+    ) -> ProjectionReport {
+        let mut report = self.projected_ordered_classes(
+            query,
+            partitions,
+            lifts,
+            meter,
+            Some(Study::Bindings { index_membership }),
+        );
+        report.binding_counts.get_or_insert_default();
+        report
     }
 
     fn projected_ordered_classes(
@@ -106,7 +127,7 @@ impl CheckedTemplate {
         partitions: &[OrderedAtomPartition<'_>],
         lifts: &[&[OrderedAtomSwap<'_>]],
         meter: &Meter,
-        study: Option<GroupStudy<'_>>,
+        study: Option<Study<'_>>,
     ) -> ProjectionReport {
         let result = (|| {
             let Query::Invariant(property) = query else {
@@ -156,18 +177,28 @@ impl CheckedTemplate {
             }
             let argument_nodes = bounded_arguments(self, meter)?;
             let mut census = match &study {
-                Some(GroupStudy::Observe(_)) => TransitionCensus::build(self).ok(),
-                Some(GroupStudy::CacheEmpty(_)) => TransitionCensus::empty_cache(self).ok(),
-                Some(GroupStudy::CacheDelta(_)) => TransitionCensus::delta_cache(self).ok(),
-                None => None,
+                Some(Study::Observe(_)) => TransitionCensus::build(self).ok(),
+                Some(Study::CacheEmpty(_)) => TransitionCensus::empty_cache(self).ok(),
+                Some(Study::CacheDelta(_)) => TransitionCensus::delta_cache(self).ok(),
+                Some(Study::Bindings { .. }) | None => None,
             };
-            let reference = traversal::run_observed(
+            let prefix = match study.as_ref() {
+                Some(Study::Bindings { index_membership }) => {
+                    Some(PrefixPlan::build_for(self, meter, *index_membership)?)
+                }
+                _ => None,
+            };
+            let traversal_study = match prefix.as_ref() {
+                Some(prefix) => traversal::Study::Bindings(prefix),
+                None => traversal::Study::Census(&mut census),
+            };
+            let reference = traversal::run_study(
                 &bound,
                 query,
                 meter,
                 meter.work(),
                 argument_nodes,
-                &mut census,
+                traversal_study,
                 |state, meter| {
                     let key = plan.key_on_slots(state, &slots, meter)?;
                     let words = key.0.len();
@@ -175,16 +206,16 @@ impl CheckedTemplate {
                 },
             );
             match study {
-                Some(GroupStudy::Observe(counts)) => {
+                Some(Study::Observe(counts)) => {
                     *counts = census.map(TransitionCensus::into_counts);
                 }
-                Some(GroupStudy::CacheEmpty(cache)) => {
+                Some(Study::CacheEmpty(cache)) => {
                     *cache = census.as_ref().map(TransitionCensus::cache_stats);
                 }
-                Some(GroupStudy::CacheDelta(cache)) => {
+                Some(Study::CacheDelta(cache)) => {
                     *cache = census.as_ref().map(TransitionCensus::delta_stats);
                 }
-                None => {}
+                Some(Study::Bindings { .. }) | None => {}
             }
             Ok(reference)
         })();
