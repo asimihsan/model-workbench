@@ -261,6 +261,19 @@ neither termination nor agreement across arbitrary schedules.
 
 ## Measure the investigation
 
+To check whether the three-round two-free search has finished, run the
+independent-round benchmark with its completion-boundary option.
+
+```sh
+mise run bench:ben-or-rounds -- REVISION NEW_EVIDENCE_DIR --completion-boundary
+```
+
+The benchmark derives the completion budget from a full `ThreeFree`
+run, then repeats at that budget and one work unit below. The lower
+budget must report an unresolved cutoff even if it reaches the same
+states and edges as the completed run. The report retains all three
+outcomes and their work in `completion-boundary.json`.
+
 Use `mise run bench:ben-or -- REVISION WEB_DIST NEW_EVIDENCE_DIR`
 for the native and browser latency campaign. The command takes an exact
 checkout revision and a local distribution from that revision. It

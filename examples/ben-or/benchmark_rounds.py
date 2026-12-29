@@ -148,11 +148,43 @@ def challenge(cli: Path, root: Path, revision: str) -> None:
     )
 
 
+def check_completion_boundary(
+    cli: Path, root: Path, revision: str, completed: dict[str, Any]
+) -> list[dict[str, Any]]:
+    require(completed["verdict"] == "holds", "Expected a completed ThreeFree baseline")
+    stats = completed["stats"]
+    work = int(stats["work"])
+    require(1 < work <= EXTENDED, "Invalid ThreeFree baseline work")
+    # The baseline may have completed at EXTENDED. Keep each run's
+    # receipt in its own directory, even when the requested limits coincide.
+    boundary = root / "boundary"
+    boundary.mkdir()
+    (boundary / MODEL.name).write_bytes((root / MODEL.name).read_bytes())
+    runs = []
+    for limit, verdict, exit_code in ((work - 1, "cutoff", 3), (work, "holds", 0)):
+        row = sample(cli, boundary, revision, "ThreeFree", "Agreement", limit, retain_cutoff=True)
+        require(
+            row["check"]["limit"] is None
+            and row["check"]["exit_code"] == exit_code
+            and row["verdict"] == verdict
+            and row["stats"]["work"] == str(limit),
+            f"Wrong ThreeFree completion boundary at {limit} units",
+        )
+        runs.append(row)
+    require(runs[1]["stats"] == stats, "Exact budget changed the completed traversal")
+    return runs
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
     parser.add_argument("revision")
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--completion-boundary",
+        action="store_true",
+        help="Check ThreeFree at and one work unit below its measured completion boundary",
+    )
     args = parser.parse_args()
     cli = args.cli.resolve(strict=True)
     version = subprocess.check_output([cli, "--version"], text=True, timeout=10).strip()
@@ -167,6 +199,23 @@ def main() -> None:
     output.mkdir()
     model = output / MODEL.name
     model.write_bytes(MODEL.read_bytes())
+    if args.completion_boundary:
+        baseline = sample(cli, output, args.revision, "ThreeFree", "Agreement", EXTENDED)
+        boundary = check_completion_boundary(cli, output, args.revision, baseline)
+        require(
+            sha(cli) == binary
+            and sha(model) == sha(output / "boundary" / MODEL.name) == sha(MODEL),
+            "Changed benchmark input",
+        )
+        report = {
+            "revision": args.revision,
+            "binary_sha256": binary,
+            "source_sha256": sha(model),
+            "baseline": baseline,
+            "boundary": boundary,
+        }
+        (output / "completion-boundary.json").write_text(json.dumps(report, indent=2) + "\n")
+        return
     runs = [sample(cli, output, args.revision, name, prop, BASE) for name, prop in SCHEDULE]
     runs.extend(sample(cli, output, args.revision, name, "Agreement", EXTENDED) for name in LARGE)
     challenge(cli, output, args.revision)

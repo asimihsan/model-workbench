@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from benchmark_rounds import EXTENDED, sample
+from benchmark_rounds import EXTENDED, check_completion_boundary, sample
 from check_apalache import Case
 from check_rounds import MODEL
 from check_tlc import Query
@@ -105,6 +105,44 @@ class CompletionTests(unittest.TestCase):
             )
         self.assertEqual(result["verdict"], "unresolved")
         self.assertEqual(result["check"]["limit"], "rss_inconclusive")
+
+
+class BoundaryTests(unittest.TestCase):
+    def test_matching_graph_counts_do_not_imply_completion(self) -> None:
+        stats = {"work": "100", "states": "36614", "named_edges": "81935"}
+        baseline = {"verdict": "holds", "stats": stats}
+        revision = "a" * 40
+        for short_verdict, short_exit, short_limit, failure in (
+            ("cutoff", 3, None, False),
+            ("holds", 0, None, True),
+            ("cutoff", -9, "wall_cutoff", True),
+        ):
+            with self.subTest(verdict=short_verdict, limit=short_limit):
+                short = {
+                    "verdict": short_verdict,
+                    "check": {"limit": short_limit, "exit_code": short_exit},
+                    "stats": {**stats, "work": "99"},
+                }
+                exact = {**baseline, "check": {"limit": None, "exit_code": 0}}
+                with tempfile.TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    shutil.copyfile(MODEL, root / MODEL.name)
+                    with patch("benchmark_rounds.sample", side_effect=[short, exact]) as run:
+                        if failure:
+                            with self.assertRaisesRegex(ValueError, "completion boundary at 99"):
+                                check_completion_boundary(
+                                    Path("workbench"), root, revision, baseline
+                                )
+                        else:
+                            self.assertEqual(
+                                check_completion_boundary(
+                                    Path("workbench"), root, revision, baseline
+                                ),
+                                [short, exact],
+                            )
+                            self.assertEqual(
+                                [call.args[-1] for call in run.call_args_list], [99, 100]
+                            )
 
 
 if __name__ == "__main__":

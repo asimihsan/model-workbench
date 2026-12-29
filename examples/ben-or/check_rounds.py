@@ -112,6 +112,7 @@ def verify(
         and result["work_limit"] == str(limit)
         and evidence["kind"] == "exhaustive"
         and evidence["coverage"] == "labeled"
+        and evidence["lasso"] is None
         and int(stats["structural_work"]) + int(stats["transition_work"]) == int(stats["work"])
         and 0 < int(stats["work"]) <= limit,
         "Wrong model, budget or coverage",
