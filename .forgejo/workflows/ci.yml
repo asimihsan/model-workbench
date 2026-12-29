@@ -522,6 +522,13 @@ jobs:
           evidence=$(mktemp -d)/two-phase-tlc
           write_skew=$(mktemp -d)/write-skew
           authorization=$(mktemp -d)/authorization-tlc
+          unset WORKBENCH_BEN_OR_EVIDENCE
+          if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-reduced-workers ]]; then
+            mise install --locked "github:apalache-mc/apalache"
+            WORKBENCH_BEN_OR_EVIDENCE=$(mktemp -d)/ben-or-control
+            export WORKBENCH_BEN_OR_EVIDENCE
+            printf 'ben_or=%s/\n' "$WORKBENCH_BEN_OR_EVIDENCE" >> "$GITHUB_OUTPUT"
+          fi
           status=0
           WORKBENCH_ORACLE_USE_PREBUILT=1 mise run oracle:tlc -- "$GITHUB_SHA" "$evidence" "$write_skew" "$authorization" || status=$?
           printf 'evidence=%s/\nwrite_skew=%s/\n' "$evidence" "$write_skew" >> "$GITHUB_OUTPUT"
@@ -529,6 +536,14 @@ jobs:
             printf 'authorization=%s/\n' "$authorization" >> "$GITHUB_OUTPUT"
           fi
           exit "$status"
+      - name: Retain Ben-Or graph and bounded witnesses
+        if: always() && steps.two_phase_tlc.outputs.ben_or != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: ben-or-control-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.two_phase_tlc.outputs.ben_or }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Retain Two-Phase Commit comparison evidence
         if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success'
         uses: actions/upload-artifact@v3

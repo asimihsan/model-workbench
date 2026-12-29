@@ -230,6 +230,11 @@ def qualify(cli: Path, directory: Path) -> None:
                 f"Wrong two-round trace receipt for {scenario}/{property_name}",
             )
             calls = verify_trace(json.loads(trace), scenario, property_name, digest)
+            if (scenario, property_name) in {
+                ("OriginalDecisionSchedule", "SomeoneDecides"),
+                ("RelaxedDecision", "Agreement"),
+            }:
+                require(calls == 26, "Decision schedule no longer matches the external bound")
             subprocess.run([str(cli), "replay", str(MODEL), str(path)], check=True, timeout=30)
             print(scenario, property_name, expected, calls)
 

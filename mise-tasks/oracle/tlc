@@ -110,3 +110,7 @@ if [[ -n "$authorization" ]]; then
       ;;
   esac
 fi
+
+if [[ -n "${WORKBENCH_BEN_OR_EVIDENCE:-}" ]]; then
+  mise run oracle:ben-or -- "$revision" "$WORKBENCH_BEN_OR_EVIDENCE" "$jar"
+fi

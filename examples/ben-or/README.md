@@ -123,6 +123,46 @@ Use `mise run check:ben-or-schedules -- target/debug/model-workbench`
 to compare the scheduled graphs and saved traces with the independent
 receive tables.
 
+## Check the decision schedule in TLA+
+
+At the checkout root, use the pinned Apalache installation and TLC
+1.8.0. Set `TLC_JAR` to the path of `tla2tools.jar`. Run on Linux
+with a new output directory.
+
+```sh
+mise run check:ben-or-schedules -- target/debug/model-workbench
+mise run oracle:ben-or -- "$(git rev-parse HEAD)" target/ben-or-control "$TLC_JAR"
+```
+
+The first command checks the native model and replays its witnesses.
+The second checks [DecisionSchedule.tla](DecisionSchedule.tla) against
+the same independent receive tables. TLC enumerates both complete graphs.
+Each has 359 states and 456 edges, even though only one permits
+disagreement. The checker compares every state and directed edge.
+
+One TLA+ transition is one Workbench action. In each round, five
+broadcasts precede five endorsements and five responses. Replicas
+1 through 5 represent A through E. Sender 6 represents F and supplies
+recipient-specific messages. Each view contains five distinct senders.
+The initial estimates are one for A and B and zero for C through E.
+The value 2 represents uncertainty. The endorsement and adoption
+thresholds stay at four and two. When neither value qualifies for
+adoption, both coin choices are possible.
+
+| Decision threshold | Apalache query | Expected result |
+| --- | --- | --- |
+| Four | Agreement through step 30 | No disagreement within the bound |
+| Four | Nobody decides through step 26 | B decides at step 26 |
+| Three | Agreement through step 25 | No disagreement within the bound |
+| Three | Agreement through step 26 | A and B disagree |
+
+The second query checks that the original rule still lets someone decide.
+The last two locate the earliest disagreement. Inspect `results.json`
+for the checked action lists and the case directories for the original
+witnesses. Each step must follow the independent receive rules. This
+comparison covers the fixed decision schedule only. It establishes
+neither termination nor agreement across arbitrary schedules.
+
 ## Measure the investigation
 
 Use `mise run bench:ben-or -- REVISION WEB_DIST NEW_EVIDENCE_DIR`

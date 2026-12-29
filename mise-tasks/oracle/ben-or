@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#MISE description="Check the Ben-Or decision schedule against TLC and bounded Apalache witnesses"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+revision=${1:?expected revision}
+output=${2:?expected new evidence directory}
+tlc=${3:?expected pinned tla2tools.jar}
+distribution=$(mise where 'github:apalache-mc/apalache')
+export PYTHONPATH="$PWD/examples/authorization-scale"
+python -B examples/ben-or/schedule_controls.py "$output" \
+  --revision "$revision" --java "$(command -v java)" --tlc "$tlc" \
+  --jar "$distribution/lib/apalache.jar"
