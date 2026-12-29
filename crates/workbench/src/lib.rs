@@ -70,6 +70,8 @@ pub use fairness_minimality::{
 pub use fairness_relaxation::{
     DerivedFairnessModel, FairnessRelaxation, derive_fairness_relaxation,
 };
+#[cfg(feature = "behavioral-reduction-study")]
+pub use model_workbench_core::{ProjectionCutoff, ProjectionOutcome, ProjectionReport};
 pub use quality::entities::{
     EntityCoverageProjection, EntityProjectionComparison, EntityProjectionFinding,
     EntityProjectionKey, EntityProjectionReport,
@@ -82,7 +84,9 @@ pub use quality::{
     QualityEvent, QualityFinding, QualityProbe, QualityReport, QualityWitness, inspect_quality,
 };
 #[cfg(feature = "behavioral-reduction-study")]
-pub use queries::behavioral_reduction::{SafetyDependencyAudit, audit_fixed_safety_dependencies};
+pub use queries::behavioral_reduction::{
+    SafetyDependencyAudit, audit_fixed_safety_dependencies, study_fixed_safety_projection,
+};
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;
 #[cfg(feature = "shared-safety-study")]

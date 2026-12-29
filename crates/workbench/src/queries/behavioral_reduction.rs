@@ -1,5 +1,5 @@
 //! Source names for the experimental fixed-scenario dependency audit.
-use model_workbench_core::{FixedSafetyAudit, Query, StorageMode};
+use model_workbench_core::{FixedSafetyAudit, ProjectionReport, Query, StorageMode};
 
 use crate::elaborate::{SelectedQuery, elaborate_with_storage};
 use crate::{Diagnostic, DiagnosticKind, Document};
@@ -64,6 +64,25 @@ pub fn audit_fixed_safety_dependencies(
         }),
         work,
     ))
+}
+
+/// Compare the admission-only projection with ordinary fixed safety
+/// checking. This experimental result counts representatives and
+/// concrete generated edges separately from ordinary reports.
+pub fn study_fixed_safety_projection(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work_limit: u64,
+) -> Result<ProjectionReport, Diagnostic> {
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, StorageMode::Auto)?;
+    match selected.plan {
+        SelectedQuery::Behavior { model, query } => {
+            Ok(model.study_fixed_safety_projection(&query, work_limit))
+        }
+        _ => Err(unsupported()),
+    }
 }
 
 fn unsupported() -> Diagnostic {

@@ -4,23 +4,43 @@
 ))]
 
 use model_workbench::{
-    DiagnosticKind, Outcome, audit_fixed_safety_dependencies, check, encode_trace, prepare, replay,
+    DiagnosticKind, Outcome, ProjectionOutcome, audit_fixed_safety_dependencies, check,
+    encode_trace, prepare, replay, study_fixed_safety_projection,
 };
 
-fn small_authorization() -> String {
+fn authorization(small: bool) -> String {
     let mut source =
         include_str!("../../../examples/authorization-scale/workspace.model.in").to_owned();
-    for (marker, value) in [
-        ("@@USERS@@", "U0, U1, U2"),
-        ("@@WORKSPACES@@", "space0, space1"),
-        ("@@CHANNELS@@", "channel0, channel1, channel2"),
-        ("@@EXTRA_ROLES@@", ", Role2"),
-        (
-            "@@HOME@@",
+    let replacement = if small {
+        [
+            "U0, U1, U2",
+            "space0, space1",
+            "channel0, channel1, channel2",
+            ", Role2",
             "channel0: space0, channel1: space1, channel2: space0",
-        ),
-        ("@@CROSS_VERDICT@@", "violation"),
-    ] {
+            "violation",
+        ]
+    } else {
+        [
+            "U0, U1",
+            "space0",
+            "channel0, channel1",
+            "",
+            "channel0: space0, channel1: space0",
+            "holds",
+        ]
+    };
+    for (marker, value) in [
+        "@@USERS@@",
+        "@@WORKSPACES@@",
+        "@@CHANNELS@@",
+        "@@EXTRA_ROLES@@",
+        "@@HOME@@",
+        "@@CROSS_VERDICT@@",
+    ]
+    .into_iter()
+    .zip(replacement)
+    {
         assert_eq!(source.matches(marker).count(), 1);
         source = source.replace(marker, value);
     }
@@ -29,7 +49,7 @@ fn small_authorization() -> String {
 
 #[test]
 fn repaired_policy_omits_approvals_that_joint_promotion_needs() {
-    let document = prepare(&small_authorization()).unwrap();
+    let document = prepare(&authorization(true)).unwrap();
     let (repaired, _) =
         audit_fixed_safety_dependencies(&document, "Repaired", "AuthorizationSafe", 65_536)
             .unwrap();
@@ -76,6 +96,47 @@ fn repaired_policy_omits_approvals_that_joint_promotion_needs() {
         .steps
         .iter()
         .map(|step| step.action.as_str())
+        .collect();
+    assert_eq!(
+        actions,
+        ["issue", "accept", "delegate", "review", "promote"]
+    );
+}
+
+#[test]
+fn projected_authorization_retains_ordinary_scope_and_concrete_failure() {
+    use model_workbench_core::Verdict;
+
+    let tiny = prepare(&authorization(false)).unwrap();
+    let ordinary = check(&tiny, "Repaired", "AuthorizationSafe", Some(10_000_000)).unwrap();
+    assert_eq!(ordinary.outcome, Outcome::Holds);
+    assert_eq!(
+        (ordinary.stats.states, ordinary.stats.named_edges),
+        (93, 144)
+    );
+    let experiment =
+        study_fixed_safety_projection(&tiny, "Repaired", "AuthorizationSafe", 10_000_000).unwrap();
+    assert_eq!(
+        experiment.outcome,
+        ProjectionOutcome::Checked(Verdict::Holds)
+    );
+    assert_eq!(
+        (experiment.stats.states, experiment.stats.named_edges),
+        (13, 32)
+    );
+
+    let small = prepare(&authorization(true)).unwrap();
+    let experiment =
+        study_fixed_safety_projection(&small, "JointPromotion", "NoUnexpectedAdmin", 50_000_000)
+            .unwrap();
+    let ProjectionOutcome::Checked(Verdict::Violation(witness)) = experiment.outcome else {
+        panic!("{experiment:?}");
+    };
+    assert!(experiment.replay_work > 0);
+    let actions: Vec<_> = witness
+        .edges
+        .iter()
+        .map(|step| step.name.as_ref())
         .collect();
     assert_eq!(
         actions,
