@@ -30,12 +30,18 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Install pinned Mise
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN bash scripts/forgejo/install-mise.sh
+      - name: Check release evidence artifact budget
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          mise install --locked python uv
+          mise run ci:artifact-budget -- "$GITHUB_REF"
       - name: Check Python formatting, lint and types
         if: matrix.lane == 'checks'
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
-          mise install --locked python uv ruff ty
+          mise install --locked ruff ty
           mise run check:python
       - name: Check documentation prose
         if: matrix.lane == 'checks'
@@ -572,7 +578,9 @@ jobs:
           fi
           exit "$status"
       - name: Retain Ben-Or graph and bounded witnesses
-        if: always() && steps.two_phase_tlc.outputs.ben_or != ''
+        if: >-
+          always() && github.ref == 'refs/heads/validation/roadmap/authorization-reduced-workers' &&
+          steps.two_phase_tlc.outputs.ben_or != ''
         uses: actions/upload-artifact@v3
         with:
           name: ben-or-control-${{ github.run_id }}-${{ github.run_attempt }}
@@ -580,7 +588,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Retain combined TLC comparisons
-        if: always() && steps.two_phase_tlc.outputs.bundle != ''
+        if: >-
+          always() && github.ref == 'refs/heads/validation/roadmap/authorization-reduced-workers' &&
+          steps.two_phase_tlc.outputs.bundle != ''
         uses: actions/upload-artifact@v3
         with:
           name: tlc-comparisons-${{ github.run_id }}-${{ github.run_attempt }}
@@ -588,7 +598,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Retain Two-Phase Commit comparison evidence
-        if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success' && steps.two_phase_tlc.outputs.bundle == ''
+        if: >-
+          matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success' &&
+          github.ref != 'refs/heads/validation/roadmap/authorization-reduced-workers' &&
+          steps.two_phase_tlc.outputs.bundle == ''
         uses: actions/upload-artifact@v3
         with:
           name: two-phase-tlc-${{ github.run_id }}-${{ github.run_attempt }}
@@ -596,7 +609,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Retain write-skew TLC evidence
-        if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success' && steps.two_phase_tlc.outputs.bundle == ''
+        if: >-
+          matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success' &&
+          github.ref != 'refs/heads/validation/roadmap/authorization-reduced-workers' &&
+          steps.two_phase_tlc.outputs.bundle == ''
         uses: actions/upload-artifact@v3
         with:
           name: write-skew-tlc-${{ github.run_id }}-${{ github.run_attempt }}
@@ -604,7 +620,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Retain authorization TLC comparison evidence
-        if: always() && matrix.lane == 'checks' && steps.two_phase_tlc.outputs.authorization != '' && steps.two_phase_tlc.outputs.bundle == ''
+        if: >-
+          always() && matrix.lane == 'checks' && steps.two_phase_tlc.outputs.authorization != '' &&
+          github.ref != 'refs/heads/validation/roadmap/authorization-reduced-workers' &&
+          steps.two_phase_tlc.outputs.bundle == ''
         uses: actions/upload-artifact@v3
         with:
           name: authorization-tlc-${{ github.run_id }}-${{ github.run_attempt }}

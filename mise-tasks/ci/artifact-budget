@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Check the total public CI artifact count for an exact Forgejo ref"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+uv run --locked python scripts/forgejo/artifact_budget.py "$@"
