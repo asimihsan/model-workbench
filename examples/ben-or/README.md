@@ -123,6 +123,20 @@ Use `mise run check:ben-or-schedules -- target/debug/model-workbench`
 to compare the scheduled graphs and saved traces with the independent
 receive tables.
 
+## Measure the investigation
+
+Use `mise run bench:ben-or -- REVISION WEB_DIST NEW_EVIDENCE_DIR`
+for the native and browser latency campaign. The command takes an exact
+checkout revision and a local distribution from that revision. It
+records fresh-process native checks, witness replay, and the first and
+repeated checks in a Chromium or WebKit Worker. It reports Worker
+startup separately and includes an independent preparation request. Browser receipts report observed WASM linear memory at
+completion. Native receipts report process peak RSS.
+
+The campaign checks the browser results against the native receipts.
+It measures representative cases at each of the documented budgets and
+runs the complete input qualification separately.
+
 The example draws on [Ben-Or's 1983
 paper](https://doi.org/10.1145/800221.806707) and [Igor Konnov's
 Apalache case study](https://protocols-made-fun.com/ben-or.html).

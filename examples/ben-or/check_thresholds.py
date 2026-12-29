@@ -145,14 +145,10 @@ def compare(cli: Path, directory: Path, trace_path: Path, trace: dict[str, Any])
         print(case.scenario, "blocks", call, f"{action}({replica})", "and holds independently")
 
 
-def sensitivity(cli: Path, directory: Path) -> None:
-    evidence_dir = directory / "sensitivity"
-    evidence_dir.mkdir()
-    report = capture(
-        cli,
-        directory,
+def sensitivity_arguments(model: Path, evidence: Path) -> list[str]:
+    return [
         "sensitivity",
-        str(MODEL),
+        str(model),
         "--scenario",
         BASELINE.scenario,
         "--property",
@@ -165,10 +161,23 @@ def sensitivity(cli: Path, directory: Path) -> None:
         "--cell-work-limit",
         "25000000",
         "--trace-dir",
-        str(evidence_dir),
+        str(evidence),
         "--json",
-        expected_exit=1,
-    )
+    ]
+
+
+def sensitivity(cli: Path, directory: Path) -> None:
+    evidence_dir = directory / "sensitivity"
+    evidence_dir.mkdir()
+    report = capture(cli, directory, *sensitivity_arguments(MODEL, evidence_dir), expected_exit=1)
+    model_path, trace_path = verify_sensitivity(report, MODEL, evidence_dir)
+    subprocess.run([str(cli), "replay", str(model_path), str(trace_path)], check=True, timeout=30)
+    print("Agreement holds with each single safeguard removal and fails with both removed")
+
+
+def verify_sensitivity(
+    report: dict[str, Any], model: Path, evidence_dir: Path
+) -> tuple[Path, Path]:
     require(report["schema"] == "model-workbench/rule-sensitivity/v1", "Wrong sensitivity schema")
     expected = {
         (): BASELINE,
@@ -177,11 +186,12 @@ def sensitivity(cli: Path, directory: Path) -> None:
         ("strictDecide", "strictEndorse"): EARLY_BOTH,
     }
     require(len(report["rows"]) == len(expected), "Wrong sensitivity row count")
+    paired: tuple[Path, Path] | None = None
     for row in report["rows"]:
         identity = row["identity"]
         require(identity["scenario"] == BASELINE.scenario, "Wrong sensitivity scenario")
         require(
-            identity["source_sha256"] == hashlib.sha256(MODEL.read_bytes()).hexdigest(),
+            identity["source_sha256"] == hashlib.sha256(model.read_bytes()).hexdigest(),
             "Wrong original sensitivity source",
         )
         case = expected.pop(tuple(identity["removed"]))
@@ -218,8 +228,8 @@ def sensitivity(cli: Path, directory: Path) -> None:
                 and evidence["trace_file"] == "003-000.trace.json",
                 "Walkthrough sensitivity artifact names changed",
             )
-            model_path = evidence_dir / evidence["model_file"]
-            trace_path = evidence_dir / evidence["trace_file"]
+            model_path = evidence_dir / "003.model"
+            trace_path = evidence_dir / "003-000.trace.json"
             digest = hashlib.sha256(model_path.read_bytes()).hexdigest()
             require(digest == identity["derived_source_sha256"], "Wrong derived sensitivity source")
             trace_data = trace_path.read_bytes()
@@ -229,10 +239,11 @@ def sensitivity(cli: Path, directory: Path) -> None:
             )
             trace = json.loads(trace_data)
             validate_trace(trace, replace(case, scenario=identity["derived_scenario"]), digest)
-            subprocess.run(
-                [str(cli), "replay", str(model_path), str(trace_path)], check=True, timeout=30
-            )
-    print("Agreement holds with each single safeguard removal and fails with both removed")
+            paired = model_path, trace_path
+    if paired is None:
+        msg = "Sensitivity produced no pairwise failure"
+        raise ValueError(msg)
+    return paired
 
 
 def main() -> None:

@@ -30,6 +30,7 @@ root = [
     "profile-ci",
     "examples/durable-inbox/conformance",
     "examples/replay-identity/conformance",
+    "examples/authorization-scale",
     ".",
 ]
 
