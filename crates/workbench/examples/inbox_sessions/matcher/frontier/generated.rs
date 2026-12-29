@@ -1,5 +1,5 @@
 //! Generate caller commands from the current compatible model histories.
-use std::error::Error;
+use std::{error::Error, ops::Range, thread};
 
 use model_workbench::{FrontierStatus, SessionInstance, SessionModel, prepare};
 use serde::Serialize;
@@ -194,22 +194,62 @@ pub(super) fn seeded_duplicate(
 
 /// Exercise reproducible legal schedules against fresh receivers and recheck
 /// the resulting observations with the independent deterministic adapter.
-pub(crate) fn run_generated_controls() -> Result<Vec<GeneratedCase>, Box<dyn Error>> {
+pub(crate) fn run_generated_controls(workers: usize) -> Result<Vec<GeneratedCase>, Box<dyn Error>> {
+    const SEEDS: usize = 32;
+    if !(1..=4).contains(&workers) {
+        return Err("generated campaigns support one to four workers".into());
+    }
+    let cases = if workers == 1 {
+        run_seed_range(0..SEEDS)?
+    } else {
+        // Each worker has its own prepared model and implementation state.
+        // Joining contiguous seed ranges in order preserves recording order.
+        thread::scope(|scope| {
+            let handles: Vec<_> = (0..workers)
+                .map(|worker| {
+                    let start = SEEDS * worker / workers;
+                    let end = SEEDS * (worker + 1) / workers;
+                    thread::Builder::new().spawn_scoped(scope, move || {
+                        run_seed_range(start..end).map_err(|error| error.to_string())
+                    })
+                })
+                .collect();
+            let chunks: Vec<_> = handles
+                .into_iter()
+                .map(|handle| {
+                    let handle = handle
+                        .map_err(|error| format!("could not start campaign worker: {error}"))?;
+                    handle
+                        .join()
+                        .map_err(|_| "generated campaign worker panicked".to_string())?
+                })
+                .collect();
+            let mut cases = Vec::with_capacity(SEEDS * 2);
+            for chunk in chunks {
+                cases.extend(chunk?);
+            }
+            Ok::<_, Box<dyn Error>>(cases)
+        })?
+    };
+    if !cases.iter().any(|case| {
+        case.walk.recording.receiver == Variant::Volatile && case.walk.stop == Stop::Mismatch
+    }) {
+        return Err("seeded executions missed the volatile marker defect".into());
+    }
+    Ok(cases)
+}
+
+fn run_seed_range(seeds: Range<usize>) -> Result<Vec<GeneratedCase>, Box<dyn Error>> {
     let document = prepare(crate::SOURCE)?;
     let model = SessionModel::prepare(&document, Policy::Safe.scenario(), crate::PROPERTY)?;
     let bound = model.bind(None, crate::LIMIT)?;
-    let mut cases = Vec::new();
-    let mut caught = false;
-    for seed in 0..32 {
+    let mut cases = Vec::with_capacity(seeds.len() * 2);
+    for seed in seeds {
         for variant in [Variant::Atomic, Variant::Volatile] {
-            let case = generate(&bound, variant, seed, 16, crate::LIMIT)?;
+            let case = generate(&bound, variant, seed as u64, 16, crate::LIMIT)?;
             verify_walk(&bound, &case.walk)?;
-            caught |= variant == Variant::Volatile && case.walk.stop == Stop::Mismatch;
             cases.push(case);
         }
-    }
-    if !caught {
-        return Err("seeded executions missed the volatile marker defect".into());
     }
     Ok(cases)
 }
@@ -224,9 +264,33 @@ mod tests {
     use crate::receiver::Request;
 
     #[test]
+    fn worker_count_preserves_seed_order_and_complete_recordings() {
+        let baseline = run_generated_controls(1).unwrap();
+        let inventory: Vec<_> = baseline
+            .iter()
+            .map(|case| (case.seed, case.walk.recording.receiver))
+            .collect();
+        let expected: Vec<_> = (0..32)
+            .flat_map(|seed| [(seed, Variant::Atomic), (seed, Variant::Volatile)])
+            .collect();
+        assert_eq!(inventory, expected);
+        let sequential = serde_json::to_vec(&baseline).unwrap();
+        for workers in 2..=4 {
+            let concurrent = serde_json::to_vec(&run_generated_controls(workers).unwrap()).unwrap();
+            assert!(
+                concurrent == sequential,
+                "recordings differ with {workers} workers"
+            );
+        }
+        for invalid in [0, 5, usize::MAX] {
+            assert!(run_generated_controls(invalid).is_err());
+        }
+    }
+
+    #[test]
     fn seeded_campaign_restarts_receivers_and_replays_findings() {
-        let first = run_generated_controls().unwrap();
-        let second = run_generated_controls().unwrap();
+        let first = run_generated_controls(1).unwrap();
+        let second = run_generated_controls(1).unwrap();
         assert_eq!(first, second);
         assert_eq!(first.len(), 64);
         let mismatches = first

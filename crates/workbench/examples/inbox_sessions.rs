@@ -200,10 +200,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string_pretty(&controls)?);
             Ok(())
         }
-        (Some("--generated-controls"), None) => {
+        (Some("--generated-controls"), workers) if args.next().is_none() => {
+            let workers = workers.as_deref().map(str::parse).transpose()?.unwrap_or(1);
             println!(
                 "{}",
-                serde_json::to_string_pretty(&run_generated_controls()?)?
+                serde_json::to_string_pretty(&run_generated_controls(workers)?)?
             );
             Ok(())
         }
@@ -228,6 +229,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string_pretty(&report)?);
             Ok(())
         }
-        _ => Err("usage: inbox_sessions [--observation-controls | --generated-controls | --exhaustive-controls | --minimization-control | --guidance-controls | --live-retry-controls | --replay-choice-regression FILE]".into()),
+        _ => Err("usage: inbox_sessions [--observation-controls | --generated-controls [WORKERS] | --exhaustive-controls | --minimization-control | --guidance-controls | --live-retry-controls | --replay-choice-regression FILE]".into()),
     }
 }
