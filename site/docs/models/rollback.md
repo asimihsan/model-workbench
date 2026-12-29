@@ -5,12 +5,9 @@ and sends an instruction to install it. After finding a bug, the operator
 sends a rollback to return to V1. Predict which version should run once
 both instructions arrive.
 
-The operator's requested release is `intent`. The installed release is
-`running`. Once both commands have arrived, do these releases agree?
-
-```text
-invariant ConvergedWhenQuiescent = Quiescent implies running == intent
-```
+All you need is a browser. Find the command that changes the final
+release, try a different delivery order, and check whether a passing
+result means the device actually received both commands.
 
 ```{raw} html
 <p id="lesson-fallback">For the command-line version, follow the steps under
@@ -34,6 +31,21 @@ invariant ConvergedWhenQuiescent = Quiescent implies running == intent
   <details><summary>Inspect the engine response</summary><pre id="lesson-evidence"></pre></details>
 </section>
 ```
+
+## Read the guarantee
+
+Compare the operator's requested release (`intent`) with the device's
+installed release (`running`) in the final state. The model calls the
+device `Quiescent` when the operator has sent both commands and the
+queue is empty.
+
+```text
+invariant ConvergedWhenQuiescent = Quiescent implies running == intent
+```
+
+The expression `A implies B` means “if A, then B.” If the device is
+quiescent, the two releases must agree. When the queue still contains a
+command, this rule places no restriction on the running release.
 
 ## Replay the failure
 
@@ -82,10 +94,8 @@ arrive. Which of those results would change if delivery stopped?
 
 ## Check that delivery can happen
 
-The model calls the device quiescent after the operator sends both
-instructions and the queue empties. Its invariant then requires the
-running release to match the operator's intent. If a bug prevents delivery,
-the invariant still holds because the queue never empties after publication.
+If a bug prevents delivery, the invariant still holds because the queue never
+empties after publication.
 
 Run the branch probe from the repository root with the native CLI.
 

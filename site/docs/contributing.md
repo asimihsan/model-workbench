@@ -81,3 +81,55 @@ The Mermaid witness renderer has golden diagrams in `crates/workbench/tests/merm
 ```sh
 MMDC=$(command -v mmdc) cargo test -p model-workbench --test mermaid_properties -- --ignored
 ```
+
+## Write an executable tutorial
+
+Choose an engineering decision and a reader. State what the reader needs
+before starting. For example, a developer who understands a deployment
+queue can try [Rollback](models/rollback.md) in a browser without
+knowing the modeling language.
+
+Pick two to four things the reader should be able to do afterward.
+For Rollback, ask the reader to identify the command that undoes the
+rollback, explain what the ordered queue prevents, and detect a passing
+check that never exercises delivery.
+
+1. **Ask for a prediction.** Give the reader a small, runnable starting
+   point. Let them act before introducing notation or giving the answer.
+2. **Inspect one result.** Point to a specific action, state change or
+   diagnostic. Show how to reproduce the result with the same inputs.
+   Explain what a cutoff leaves open.
+3. **Change one decision.** Try the recorded failure against the repair,
+   then independently check the repaired design. State the finite scope
+   and any scheduling assumptions.
+4. **Challenge the guarantee.** Include a deliberate defect. If the
+   original check still passes, show how to ask a stronger question.
+   Give the reader a way to undo edits and start again.
+5. **Try a different problem.** Remove some guidance. Ask for an
+   explanation before offering a hint and a worked answer. A reader who
+   can spot missing delivery in Rollback might next ask whether a
+   queued request can ever finish.
+
+Keep setup instructions in a how-to guide, exact option definitions in
+the reference and longer discussions in an explanation. Link to them
+where the reader needs them. Preserve links to existing lessons.
+
+### Review a lesson before publishing
+
+Run through the lesson as a new reader. Check that each button, command
+and file name matches what the reader sees. Confirm that the explanation
+still fits the output after an edit. Distinguish an example transcript
+from a result the reader just computed.
+
+- Put repeatable native commands in `scripts/tutorial_cases.py` and
+  render them with the `workbench-tutorial` directive. Check exit codes,
+  verdicts and the evidence that answers the question.
+- For a browser lesson, exercise the visible controls in
+  `scripts/check-site.mjs`. Check the important actions or state values
+  independently of the exercise definition. Include stale evidence,
+  interrupted execution, keyboard use and a usable fallback.
+- Run `mise run site:preflight` for strict Sphinx reference checks. Use
+  `mise run check:docs` for the native steps, local links and assembled
+  site in Chromium and WebKit. Check the
+  intended explanation with a reader as well. Passing software tests
+  cannot tell you whether the lesson taught the skill.

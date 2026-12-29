@@ -76,7 +76,7 @@
       "source": "examples/rollback/rollback.model",
       "scenario": "reorderable",
       "property": "ConvergedWhenQuiescent",
-      "description": "Reordered delivery lets a stale upgrade override rollback.",
+      "description": "What happens if a device receives two commands in a different order?",
       "guide": {
         "purpose": "Ask whether delivering every queued command is enough to make a device agree with the operator’s latest intent. A delayed upgrade can undo a later rollback if the channel reorders commands.",
         "state": [
