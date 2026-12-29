@@ -1,23 +1,19 @@
 //! Certified ordered classes over the retained dependency projection.
-use super::{OrderedAtomPartition, OrderedAtomSwap, traversal};
+use super::{
+    OrderedAtomPartition, OrderedAtomSwap,
+    coupled_certificate::planning_report,
+    execution_plan::{BindingPolicy, ExecutionRequest, ReusePolicy},
+    traversal,
+};
 use crate::Meter;
 use crate::search::{
-    CheckedTemplate, DeltaGroupCacheStats, EmptyGroupCacheLimits, EmptyGroupCacheStats,
-    ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectedTransitionReuseReport,
-    ProjectionReport, Query, ReductionDecline, TransitionReuseCounts, binding_prefix::PrefixPlan,
+    CheckedTemplate, EmptyGroupCacheLimits, ProjectedDeltaCacheReport, ProjectedEmptyCacheReport,
+    ProjectedTransitionReuseReport, ProjectionOutcome, ProjectionReport, Query, ReductionDecline,
     transition_census::TransitionCensus,
 };
 
 mod planning;
 use planning::ClassPlanningFailure;
-
-enum Study<'a> {
-    Observe(&'a mut Option<TransitionReuseCounts>),
-    CacheEmpty(&'a mut Option<EmptyGroupCacheStats>, EmptyGroupCacheLimits),
-    IndexedCacheEmpty(&'a mut Option<EmptyGroupCacheStats>, EmptyGroupCacheLimits),
-    CacheDelta(&'a mut Option<DeltaGroupCacheStats>),
-    Bindings { index_membership: bool },
-}
 
 impl CheckedTemplate {
     /// Project a fixed safety query and admit representatives of certified
@@ -35,7 +31,8 @@ impl CheckedTemplate {
         lifts: &[&[OrderedAtomSwap<'_>]],
         meter: &Meter,
     ) -> ProjectionReport {
-        self.projected_ordered_classes(query, partitions, lifts, meter, None)
+        self.projected_ordered_classes(query, partitions, lifts, meter, ExecutionRequest::default())
+            .0
     }
 
     /// Measure repeated concrete inputs after certified projection and symmetry.
@@ -48,15 +45,20 @@ impl CheckedTemplate {
         lifts: &[&[OrderedAtomSwap<'_>]],
         meter: &Meter,
     ) -> ProjectedTransitionReuseReport {
-        let mut counts = None;
-        let reference = self.projected_ordered_classes(
+        let (reference, census) = self.projected_ordered_classes(
             query,
             partitions,
             lifts,
             meter,
-            Some(Study::Observe(&mut counts)),
+            ExecutionRequest {
+                reuse: ReusePolicy::Observe,
+                ..ExecutionRequest::default()
+            },
         );
-        ProjectedTransitionReuseReport { reference, counts }
+        ProjectedTransitionReuseReport {
+            reference,
+            counts: census.map(TransitionCensus::into_counts),
+        }
     }
 
     /// Skip previously completed deterministic action groups with no successors.
@@ -87,15 +89,20 @@ impl CheckedTemplate {
         meter: &Meter,
         limits: EmptyGroupCacheLimits,
     ) -> ProjectedEmptyCacheReport {
-        let mut cache = None;
-        let reference = self.projected_ordered_classes(
+        let (reference, census) = self.projected_ordered_classes(
             query,
             partitions,
             lifts,
             meter,
-            Some(Study::CacheEmpty(&mut cache, limits)),
+            ExecutionRequest {
+                reuse: ReusePolicy::EmptyGroups(limits),
+                ..ExecutionRequest::default()
+            },
         );
-        ProjectedEmptyCacheReport { reference, cache }
+        ProjectedEmptyCacheReport {
+            reference,
+            cache: census.as_ref().map(TransitionCensus::cache_stats),
+        }
     }
 
     /// Combine indexed binding generation with bounded empty-group caching.
@@ -107,16 +114,20 @@ impl CheckedTemplate {
         meter: &Meter,
         limits: EmptyGroupCacheLimits,
     ) -> ProjectedEmptyCacheReport {
-        let mut cache = None;
-        let mut reference = self.projected_ordered_classes(
+        let (reference, census) = self.projected_ordered_classes(
             query,
             partitions,
             lifts,
             meter,
-            Some(Study::IndexedCacheEmpty(&mut cache, limits)),
+            ExecutionRequest {
+                bindings: BindingPolicy::Membership,
+                reuse: ReusePolicy::EmptyGroups(limits),
+            },
         );
-        reference.binding_counts.get_or_insert_default();
-        ProjectedEmptyCacheReport { reference, cache }
+        ProjectedEmptyCacheReport {
+            reference,
+            cache: census.as_ref().map(TransitionCensus::cache_stats),
+        }
     }
 
     /// Replay bounded nonempty action groups within the certified quotient.
@@ -127,15 +138,20 @@ impl CheckedTemplate {
         lifts: &[&[OrderedAtomSwap<'_>]],
         meter: &Meter,
     ) -> ProjectedDeltaCacheReport {
-        let mut cache = None;
-        let reference = self.projected_ordered_classes(
+        let (reference, census) = self.projected_ordered_classes(
             query,
             partitions,
             lifts,
             meter,
-            Some(Study::CacheDelta(&mut cache)),
+            ExecutionRequest {
+                reuse: ReusePolicy::Deltas,
+                ..ExecutionRequest::default()
+            },
         );
-        ProjectedDeltaCacheReport { reference, cache }
+        ProjectedDeltaCacheReport {
+            reference,
+            cache: census.as_ref().map(TransitionCensus::delta_stats),
+        }
     }
 
     /// Compare prefix pruning with optional sparse membership indexing after certification.
@@ -147,15 +163,22 @@ impl CheckedTemplate {
         meter: &Meter,
         index_membership: bool,
     ) -> ProjectionReport {
-        let mut report = self.projected_ordered_classes(
+        let bindings = if index_membership {
+            BindingPolicy::Membership
+        } else {
+            BindingPolicy::Prefix
+        };
+        self.projected_ordered_classes(
             query,
             partitions,
             lifts,
             meter,
-            Some(Study::Bindings { index_membership }),
-        );
-        report.binding_counts.get_or_insert_default();
-        report
+            ExecutionRequest {
+                bindings,
+                reuse: ReusePolicy::Disabled,
+            },
+        )
+        .0
     }
 
     fn projected_ordered_classes(
@@ -164,69 +187,40 @@ impl CheckedTemplate {
         partitions: &[OrderedAtomPartition<'_>],
         lifts: &[&[OrderedAtomSwap<'_>]],
         meter: &Meter,
-        study: Option<Study<'_>>,
-    ) -> ProjectionReport {
-        self.with_projected_class_plan(
-            query,
-            partitions,
-            lifts,
-            meter,
-            |bound, plan, slots, argument_nodes| {
-                let mut census = match &study {
-                    Some(Study::Observe(_)) => TransitionCensus::build(self).ok(),
-                    Some(Study::CacheEmpty(_, limits)) => {
-                        TransitionCensus::empty_cache(self, *limits).ok()
-                    }
-                    Some(Study::IndexedCacheEmpty(_, limits)) => {
-                        TransitionCensus::indexed_empty_cache(self, *limits).ok()
-                    }
-                    Some(Study::CacheDelta(_)) => TransitionCensus::delta_cache(self).ok(),
-                    Some(Study::Bindings { .. }) | None => None,
-                };
-                let index_membership = match study.as_ref() {
-                    Some(Study::Bindings { index_membership }) => Some(*index_membership),
-                    Some(Study::IndexedCacheEmpty(..)) => Some(true),
-                    _ => None,
-                };
-                let prefix = index_membership
-                    .map(|index| PrefixPlan::build_for(self, meter, index))
-                    .transpose()
+        request: ExecutionRequest,
+    ) -> (ProjectionReport, Option<TransitionCensus>) {
+        let Some(supported) = request.supported() else {
+            return (planning_report(meter, ProjectionOutcome::Unsupported), None);
+        };
+        let (mut report, census) = self
+            .with_projected_class_plan(
+                query,
+                partitions,
+                lifts,
+                meter,
+                |bound, plan, slots, argument_nodes| {
+                    traversal::run_planned(
+                        bound,
+                        query,
+                        meter,
+                        argument_nodes,
+                        supported,
+                        |state, meter| {
+                            let key = plan.key_on_slots(state, slots, meter)?;
+                            let words = key.0.len();
+                            Ok((key, words))
+                        },
+                    )
                     .map_err(|error| {
                         ClassPlanningFailure::at(ReductionDecline::ArgumentLayout, error)
-                    })?;
-                let traversal_study = match prefix.as_ref() {
-                    Some(prefix) => traversal::Study::Bindings(prefix, &mut census),
-                    None => traversal::Study::Census(&mut census),
-                };
-                let reference = traversal::run_study(
-                    bound,
-                    query,
-                    meter,
-                    meter.work(),
-                    argument_nodes,
-                    traversal_study,
-                    |state, meter| {
-                        let key = plan.key_on_slots(state, slots, meter)?;
-                        let words = key.0.len();
-                        Ok((key, words))
-                    },
-                );
-                match study {
-                    Some(Study::Observe(counts)) => {
-                        *counts = census.map(TransitionCensus::into_counts);
-                    }
-                    Some(Study::CacheEmpty(cache, _) | Study::IndexedCacheEmpty(cache, _)) => {
-                        *cache = census.as_ref().map(TransitionCensus::cache_stats);
-                    }
-                    Some(Study::CacheDelta(cache)) => {
-                        *cache = census.as_ref().map(TransitionCensus::delta_stats);
-                    }
-                    Some(Study::Bindings { .. }) | None => {}
-                }
-                Ok(reference)
-            },
-        )
-        .unwrap_or_else(|failure| failure.report(meter))
+                    })
+                },
+            )
+            .unwrap_or_else(|failure| (failure.report(meter), None));
+        if !matches!(request.bindings, BindingPolicy::Enumerate) {
+            report.binding_counts.get_or_insert_default();
+        }
+        (report, census)
     }
 }
 
@@ -234,6 +228,64 @@ impl CheckedTemplate {
 mod tests {
     use super::*;
     use crate::{Action, Expr, ProjectionOutcome, Read, Sort, Step, Template, Value, Verdict};
+
+    #[test]
+    fn unsupported_execution_requests_decline_before_metered_planning() {
+        let truth = Expr::Literal(Sort::Bool, Value::Bool(true));
+        let template = Template {
+            constants: vec![],
+            variables: vec![atom("A", 2)],
+            facts: vec![],
+            init: truth.clone(),
+            actions: vec![],
+        }
+        .check()
+        .unwrap();
+        let value = Expr::Read(Read::Current(0));
+        let query = Query::Invariant(equal(value.clone(), value));
+        let partitions = [OrderedAtomPartition {
+            sort: "A",
+            classes: &[0, 0],
+        }];
+        let swaps = [OrderedAtomSwap {
+            sort: "A",
+            first: 0,
+            second: 1,
+        }];
+        let complete = template.study_fixed_projected_ordered_classes(
+            &query,
+            &partitions,
+            &[&swaps],
+            &Meter::new(Some(10_000)),
+        );
+        assert_eq!(complete.outcome, ProjectionOutcome::Checked(Verdict::Holds));
+        assert!(complete.analysis_work > 0);
+        let empty = ReusePolicy::EmptyGroups(EmptyGroupCacheLimits::default());
+        for (bindings, reuse) in [
+            (BindingPolicy::Prefix, ReusePolicy::Observe),
+            (BindingPolicy::Prefix, empty),
+            (BindingPolicy::Prefix, ReusePolicy::Deltas),
+            (BindingPolicy::Membership, ReusePolicy::Observe),
+            (BindingPolicy::Membership, ReusePolicy::Deltas),
+        ] {
+            for limit in [0, 10_000] {
+                let meter = Meter::new(Some(limit));
+                let (report, census) = template.projected_ordered_classes(
+                    &query,
+                    &partitions,
+                    &[&swaps],
+                    &meter,
+                    ExecutionRequest { bindings, reuse },
+                );
+                assert_eq!(report.outcome, ProjectionOutcome::Unsupported);
+                assert_eq!(report.cutoff, None);
+                assert_eq!(report.analysis_work, 0);
+                assert_eq!(report.binding_counts, None);
+                assert!(census.is_none());
+                assert_eq!(meter.work(), 0);
+            }
+        }
+    }
 
     fn atom(name: &str, size: usize) -> Sort {
         Sort::Atom {

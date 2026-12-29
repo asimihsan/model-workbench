@@ -5,18 +5,13 @@ use std::hash::Hash;
 
 use crate::search::{
     Bound, ProjectionCutoff, ProjectionOutcome, ProjectionReport, Query, ReplayError,
-    ReplayFailure, Run, State, Stats, Verdict, binding_prefix::PrefixPlan,
-    transition_census::TransitionCensus,
+    ReplayFailure, Run, State, Stats, Verdict, transition_census::TransitionCensus,
 };
 use crate::{Diagnostic, Meter};
 
-const RETAINED_NODES: usize = 4_194_304;
+use super::execution_plan::{ExecutionPlan, SupportedExecution};
 
-pub(super) enum Study<'a, 'expr> {
-    Baseline,
-    Census(&'a mut Option<TransitionCensus>),
-    Bindings(&'a PrefixPlan<'expr>, &'a mut Option<TransitionCensus>),
-}
+const RETAINED_NODES: usize = 4_194_304;
 
 pub(super) fn run<K: Eq + Hash>(
     bound: &Bound<'_>,
@@ -26,26 +21,47 @@ pub(super) fn run<K: Eq + Hash>(
     argument_nodes: usize,
     key: impl FnMut(&State, &Meter) -> Result<(K, usize), Diagnostic>,
 ) -> ProjectionReport {
-    run_study(
+    run_with_plan(
         bound,
         query,
         meter,
         analysis_work,
         argument_nodes,
-        Study::Baseline,
+        ExecutionPlan::default(),
         key,
     )
+    .0
 }
 
-pub(super) fn run_study<K: Eq + Hash>(
+pub(super) fn run_planned<K: Eq + Hash>(
+    bound: &Bound<'_>,
+    query: &Query,
+    meter: &Meter,
+    argument_nodes: usize,
+    supported: SupportedExecution,
+    key: impl FnMut(&State, &Meter) -> Result<(K, usize), Diagnostic>,
+) -> Result<(ProjectionReport, Option<TransitionCensus>), Diagnostic> {
+    let plan = supported.prepare(bound, meter)?;
+    Ok(run_with_plan(
+        bound,
+        query,
+        meter,
+        meter.work(),
+        argument_nodes,
+        plan,
+        key,
+    ))
+}
+
+fn run_with_plan<K: Eq + Hash>(
     bound: &Bound<'_>,
     query: &Query,
     meter: &Meter,
     analysis_work: u64,
     argument_nodes: usize,
-    study: Study<'_, '_>,
+    mut plan: ExecutionPlan<'_>,
     mut key: impl FnMut(&State, &Meter) -> Result<(K, usize), Diagnostic>,
-) -> ProjectionReport {
+) -> (ProjectionReport, Option<TransitionCensus>) {
     let mut report = ProjectionReport {
         outcome: ProjectionOutcome::Unsupported,
         stats: Stats::default(),
@@ -58,18 +74,8 @@ pub(super) fn run_study<K: Eq + Hash>(
     let mut retained = 0;
     let mut retention_cutoff = false;
     let mut run = Run::new(meter);
-    let census = match study {
-        Study::Census(counts) => {
-            run.transition_census = counts.take();
-            Some(counts)
-        }
-        Study::Bindings(plan, counts) => {
-            run.prefix_plan = Some(plan);
-            run.transition_census = counts.take();
-            Some(counts)
-        }
-        Study::Baseline => None,
-    };
+    run.prefix_plan = plan.bindings.as_ref();
+    run.transition_census = plan.census.take();
     let result = bound
         .search_with(
             query,
@@ -99,9 +105,6 @@ pub(super) fn run_study<K: Eq + Hash>(
             None,
         )
         .unwrap_or_else(|verdict| verdict);
-    if let Some(counts) = census {
-        *counts = run.transition_census.take();
-    }
     report.binding_counts = run.prefix_plan.map(|_| run.prefix_counts);
     if result == Verdict::Cutoff {
         report.cutoff = Some(if retention_cutoff {
@@ -136,5 +139,5 @@ pub(super) fn run_study<K: Eq + Hash>(
         named_edges: run.stats.named_edges,
     };
     report.replay_work = meter.work() - before_replay;
-    report
+    (report, run.transition_census.take())
 }

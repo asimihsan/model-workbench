@@ -11,6 +11,7 @@ use crate::{Diagnostic, Meter, Sort, Value, ValueRef};
 mod certified;
 mod coupled_certificate;
 mod equivariance;
+mod execution_plan;
 mod projected_classes;
 mod traversal;
 pub use equivariance::{CoupledSafetyStudy, OrderedAtomSwap, OrderedEquivariance};
