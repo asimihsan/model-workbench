@@ -922,6 +922,25 @@ jobs:
           path: target/worker-capacity-solvers/
           if-no-files-found: error
           retention-days: 14
+      - name: Compare native solvers on Failover Admission clauses
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/failover-admission-solvers'
+        id: failover_admission
+        timeout-minutes: 25
+        env:
+          CARGO_NET_OFFLINE: "false"
+        run: |
+          set -euo pipefail
+          evidence=$(mktemp -d)/failover-admission
+          printf 'directory=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
+          mise run bench:failover-admission-solvers -- "$GITHUB_SHA" "$evidence"
+      - name: Retain Failover Admission comparison
+        if: always() && steps.failover_admission.outputs.directory != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: failover-admission-solvers-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.failover_admission.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Compare SAT-order quorum batches with labeled pages
         if: >-
           matrix.lane == 'checks' &&

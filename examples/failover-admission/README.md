@@ -44,3 +44,20 @@ guarantee.
 
 Run the bounded oracle and proof checks with
 `cargo test --locked -p model-workbench --features owned-structural-solver --test failover_admission`.
+
+## Compare the solvers on identical clauses
+
+On a native runner with the project's pinned build tools, use the
+same benchmark task as the Forgejo qualification.
+
+```sh
+mise run bench:failover-admission-solvers -- "$(git rev-parse HEAD)" /tmp/failover-solvers
+```
+
+The task exports the facts and target separately for each declared
+query. The owned backend and CaDiCaL receive the same clause bytes.
+The report records elapsed time, CPU time, memory and incomplete
+runs. It retains a satisfying assignment from each backend for every
+satisfiable formula and checks a CaDiCaL proof for every contradiction.
+Use the paired timing samples when comparing the backends. Startup
+and DIMACS parsing are part of each fresh-process measurement.

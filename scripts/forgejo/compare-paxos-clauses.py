@@ -334,10 +334,24 @@ def compare(args: argparse.Namespace) -> None:
         temporary = Path(directory)
         for formula in formulas:
             samples: dict[str, list[dict[str, Any]]] = {"owned": [], "cadical": []}
+            witnesses: dict[str, dict[str, int | str]] = {}
             for trial in range(args.trials):
                 order = ("owned", "cadical") if trial % 2 == 0 else ("cadical", "owned")
                 for backend in order:
                     row = sample(args, backend, formula, temporary)
+                    if (
+                        formula.input_schema == PROFILE["FAILOVER_SCHEMA"]
+                        and row["verdict"] == "sat"
+                        and backend not in witnesses
+                    ):
+                        payload = (temporary / "stdout").read_bytes()
+                        filename = f"{formula.path.stem}.{backend}.sat"
+                        (args.output / filename).write_bytes(payload)
+                        witnesses[backend] = {
+                            "file": filename,
+                            "sha256": hashlib.sha256(payload).hexdigest(),
+                            "trial": trial,
+                        }
                     if row["verdict"] not in {formula.expected, "unknown"}:
                         disagreements.append(
                             {
@@ -364,6 +378,11 @@ def compare(args: argparse.Namespace) -> None:
                     "samples": samples,
                     "summary": {backend: summarize(rows) for backend, rows in samples.items()},
                     "paired_summary": paired_summary(samples),
+                    **(
+                        {"witnesses": witnesses}
+                        if formula.input_schema == PROFILE["FAILOVER_SCHEMA"]
+                        else {}
+                    ),
                 }
             )
     proofs = [
