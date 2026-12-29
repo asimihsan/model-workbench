@@ -12,6 +12,8 @@ mod process;
 #[cfg(feature = "behavioral-reduction-study")]
 mod projection;
 mod sample;
+#[cfg(feature = "behavioral-reduction-study")]
+mod transition_reuse;
 mod workloads;
 
 use serde_json::json;
@@ -169,6 +171,11 @@ fn run() -> Result<(), String> {
     #[cfg(feature = "behavioral-reduction-study")]
     if command == "projection" {
         println!("{}", projection::run(arguments)?);
+        return Ok(());
+    }
+    #[cfg(feature = "behavioral-reduction-study")]
+    if command == "transition-reuse" {
+        println!("{}", transition_reuse::run(arguments)?);
         return Ok(());
     }
     if command == "batch-baseline" {

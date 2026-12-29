@@ -291,3 +291,118 @@ fn public_prefix_study_preserves_labeled_counts_and_replays_joint_promotion() {
     assert_eq!(cutoff.report.verdict, Verdict::Cutoff);
     assert_eq!(cutoff.cutoff, Some(PrefixCutoff::Replay));
 }
+
+#[test]
+fn reuse_census_counts_only_complete_action_groups_without_changing_search() {
+    use model_workbench::study_fixed_transition_reuse;
+    use model_workbench_core::Verdict;
+
+    let source = r#"
+model GroupReuse {
+  var active: Bool
+  var queue: Seq<Bool,1>
+  init { not active }
+  action disabled() when false { active := true }
+  action activate() when not active { active := true }
+  invariant Safe = active or not active
+  invariant Unstarted = not active
+  action invariant UnchangedQueue = queue == queue'
+  scenario Control {}
+  check Safe in Control
+  check Unstarted in Control
+  check UnchangedQueue in Control
+}
+"#;
+    let document = prepare(source).unwrap();
+    for property in ["Safe", "UnchangedQueue"] {
+        let limit = 10_000;
+        let full = check(&document, "Control", property, Some(limit)).unwrap();
+        let study = study_fixed_transition_reuse(&document, "Control", property, limit).unwrap();
+        assert_eq!(study.reference.verdict, Verdict::Holds);
+        assert_eq!(full.outcome, Outcome::Holds);
+        assert_eq!((full.stats.states, full.stats.named_edges), (6, 3));
+        assert_eq!(study.reference.stats.work, full.stats.work);
+        assert_eq!(study.retained_keys, 3);
+        assert_eq!(study.retained_ordinals, 2);
+        let disabled = study.actions[0].as_ref().unwrap();
+        assert_eq!(
+            (disabled.completed, disabled.empty, disabled.repeated),
+            (6, 6, 5)
+        );
+        let active = study.actions[1].as_ref().unwrap();
+        assert_eq!((active.completed, active.empty, active.repeated), (6, 3, 4));
+        assert_eq!(active.named_edges, 3);
+        assert!(active.generation_work > active.repeated_generation_work);
+        for budget in [0, full.stats.work - 1, full.stats.work, full.stats.work + 1] {
+            let expected = check(&document, "Control", property, Some(budget)).unwrap();
+            let measured =
+                study_fixed_transition_reuse(&document, "Control", property, budget).unwrap();
+            assert_eq!(measured.reference.stats.work, expected.stats.work);
+            assert_eq!(
+                measured.reference.stats.states as u64,
+                expected.stats.states
+            );
+            assert_eq!(
+                measured.reference.stats.named_edges,
+                expected.stats.named_edges
+            );
+            assert_eq!(
+                measured.reference.verdict == Verdict::Cutoff,
+                expected.outcome == Outcome::Cutoff,
+            );
+        }
+    }
+    let early = study_fixed_transition_reuse(&document, "Control", "Unstarted", 10_000).unwrap();
+    let Verdict::Violation(witness) = &early.reference.verdict else {
+        panic!("{early:?}");
+    };
+    assert_eq!(witness.edges.len(), 1);
+    assert_eq!(witness.edges[0].name.as_ref(), "activate");
+    let ordinary = check(&document, "Control", "Unstarted", Some(10_000)).unwrap();
+    let verified = replay(&document, &encode_trace(&ordinary).unwrap(), Some(10_000)).unwrap();
+    assert_eq!(verified.witness.steps.len(), 1);
+    assert_eq!(verified.witness.steps[0].action, "activate");
+    assert_eq!(early.actions[0].as_ref().unwrap().empty, 1);
+    let interrupted = early.actions[1].as_ref().unwrap();
+    assert_eq!((interrupted.completed, interrupted.empty), (0, 0));
+    assert_eq!(early.reference.stats.named_edges, 1);
+}
+
+#[test]
+fn reuse_census_preserves_fixed_fact_generation_and_rhs_dependencies() {
+    use model_workbench::study_fixed_transition_reuse;
+    use model_workbench_core::Verdict;
+
+    let source = r#"
+model FixedGraphGroups {
+  sig Node
+  const edges: Rel<Node, Node>
+  fact Acyclic = acyclic(edges)
+  var active: Bool
+  var queued: Bool
+  init { not active }
+  action copy() when true { active := queued }
+  invariant Safe = active or not active
+  scenario Control {
+    scope Node = {First}
+    bind edges = {}
+  }
+  check Safe in Control
+}
+"#;
+    let document = prepare(source).unwrap();
+    let original = check(&document, "Control", "Safe", Some(10_000)).unwrap();
+    assert_eq!(original.outcome, Outcome::Holds);
+    let budget = original.stats.work;
+    let exact = study_fixed_transition_reuse(&document, "Control", "Safe", budget).unwrap();
+    assert_eq!(exact.reference.verdict, Verdict::Holds);
+    assert_eq!(exact.reference.stats.work, budget);
+    assert_eq!(exact.retained_keys, 2);
+    assert_eq!(exact.retained_ordinals, 2);
+    let one_below = study_fixed_transition_reuse(&document, "Control", "Safe", budget - 1).unwrap();
+    assert_eq!(one_below.reference.verdict, Verdict::Cutoff);
+    let zero = study_fixed_transition_reuse(&document, "Control", "Safe", 0).unwrap();
+    assert_eq!(zero.reference.verdict, Verdict::Cutoff);
+    assert!(zero.actions.is_empty());
+    assert_eq!(zero.reference.stats.work, 0);
+}

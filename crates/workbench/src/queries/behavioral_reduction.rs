@@ -1,6 +1,6 @@
 //! Source names for the experimental fixed-scenario dependency audit.
 use model_workbench_core::{
-    FixedSafetyAudit, PrefixTraversal, ProjectionReport, Query, StorageMode,
+    FixedSafetyAudit, PrefixTraversal, ProjectionReport, Query, StorageMode, TransitionReuseReport,
 };
 
 use crate::elaborate::{SelectedQuery, elaborate_with_storage};
@@ -108,6 +108,78 @@ pub fn study_fixed_safety_prefix(
             )
         })?
         .ok_or_else(prefix_unsupported)
+}
+
+/// Observe exact read-projection reuse without changing ordinary safety search.
+pub fn study_fixed_transition_reuse(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work_limit: u64,
+) -> Result<TransitionReuseReport, Diagnostic> {
+    use model_workbench_core::{InstanceReport, InstanceStats, Meter, Stats, Verdict};
+
+    let mut selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, StorageMode::Auto)?;
+    let unsupported = || {
+        Diagnostic::new(
+            DiagnosticKind::Unsupported,
+            "transition reuse requires a fixed safety query without branch observation",
+        )
+    };
+    if cfg!(feature = "branch-observation-study")
+        || selected
+            .constants
+            .iter()
+            .any(|(_, binding)| binding.is_none())
+        || !matches!(
+            &selected.plan,
+            SelectedQuery::Behavior {
+                query: Query::Invariant(_) | Query::TransitionInvariant(_),
+                ..
+            }
+        )
+    {
+        return Err(unsupported());
+    }
+    let meter = Meter::new(Some(work_limit));
+    if let Err(error) = super::policy::configure(&mut selected, &Default::default(), false, &meter)
+    {
+        if error.kind != DiagnosticKind::Cutoff {
+            return Err(error);
+        }
+        return Ok(TransitionReuseReport {
+            reference: InstanceReport {
+                verdict: Verdict::Cutoff,
+                stats: Stats {
+                    work: meter.work(),
+                    ..Stats::default()
+                },
+                constants: None,
+                instances: InstanceStats {
+                    structural_work: meter.work(),
+                    ..InstanceStats::default()
+                },
+            },
+            actions: Vec::new(),
+            retained_keys: 0,
+            retained_ordinals: 0,
+        });
+    }
+    let SelectedQuery::Behavior { model, query } = selected.plan else {
+        return Err(unsupported());
+    };
+    model
+        .study_fixed_transition_reuse(&query, &meter)
+        .map_err(|error| {
+            let kind = if error == model_workbench_core::Diagnostic::WorkLimit {
+                DiagnosticKind::Cutoff
+            } else {
+                crate::evaluation_kind(error)
+            };
+            Diagnostic::new(kind, format!("transition reuse analysis: {error:?}"))
+        })?
+        .ok_or_else(unsupported)
 }
 
 fn prefix_unsupported() -> Diagnostic {

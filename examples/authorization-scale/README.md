@@ -208,3 +208,20 @@ The campaign retains raw process receipts, cutoffs, and completed
 timing distributions. A wall or RSS cutoff stays separate from native
 work and retention cutoffs. Report the largest completed scope at a
 fixed budget alongside CPU time and peak RSS.
+
+## Measure repeated inputs to action groups
+
+Build the lab with the `behavioral-reduction-study` feature. Give its
+`transition-reuse` command an already generated authorization model.
+
+```sh
+"$LAB" transition-reuse authorization.model Repaired AuthorizationSafe 500000000
+```
+
+The census observes the complete grounded calls of each deterministic
+action at every expanded state. It counts repeated source projections,
+including empty groups. A cutoff leaves the interrupted action group
+out of those counts. Relation steps are reported separately. The check
+uses ordinary search and the same deterministic work limit. Repeated
+generation work includes work for rebuilding the target, so report it
+as observed cost when deciding whether to try caching.
