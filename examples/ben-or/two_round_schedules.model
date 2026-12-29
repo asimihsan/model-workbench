@@ -1,0 +1,154 @@
+model BenOrTwoRounds {
+  enum Replica { A, B, C, D, E, F }
+  enum Vote { Uncertain, Zero, One }
+  enum Round { First, Second }
+  enum Phase { Proposals, Endorsements, Responses, Finished }
+  enum Schedule { DecisionPressure, EndorsementPressure, Unanimous, LastResponder }
+
+  const schedule: Schedule
+  const strictEndorse: Bool
+  const strictDecide: Bool
+
+  var round: Round
+  var phase: Phase
+  var turn: Replica
+  var estimate: TotalMap<Replica, Vote>
+  var endorsement: TotalMap<Replica, Vote>
+  var decision: TotalMap<Replica, Vote>
+  var repeatedDecision: Bool
+
+  init {
+    round == First and phase == Proposals and turn == A
+    and estimate == (map p in Replica:
+      if p == F then Uncertain
+      else if schedule == Unanimous or p in {A, B} then One else Zero)
+    and endorsement == (map p in Replica: Uncertain)
+    and decision == (map p in Replica: Uncertain)
+    and not repeatedDecision
+  }
+
+  fn next(p: Replica): Replica = match p {
+    A => B, B => C, C => D, D => E, E => A, F => F
+  }
+
+  // Each recipient's view omits exactly one of the six senders.
+  fn omitProposal(p: Replica): Replica =
+    if round == Second or schedule == Unanimous then F
+    else if schedule == DecisionPressure or schedule == LastResponder then
+      if p == A or (schedule == LastResponder and p == C) then B
+      else if p == B then A else F
+    else if p in {D, E} then C else F
+
+  fn omitResponse(p: Replica): Replica =
+    if round == Second or schedule == Unanimous then F
+    else if schedule == LastResponder then if p == E then D else A
+    else if p == A then E else A
+
+  fn proposalFrom(sender: Replica): Vote =
+    if sender != F then estimate[sender]
+    else if schedule == DecisionPressure or schedule == LastResponder then Zero else One
+
+  fn responseFrom(sender: Replica, recipient: Replica): Vote =
+    if sender != F then endorsement[sender]
+    else if schedule == LastResponder then if recipient == E then Zero else Uncertain
+    else if recipient == A then Zero
+    else if schedule == EndorsementPressure then One else Uncertain
+
+  fn atLeastThree(support: Set<Replica>): Bool =
+    any p in support: not atMostOne({q in support | q != p})
+
+  fn reachesThreshold(support: Set<Replica>, strict: Bool): Bool =
+    if strict then not atLeastThree({p in Replica | not (p in support)})
+    else atLeastThree(support)
+
+  fn proposed(p: Replica, v: Vote): Set<Replica> =
+    {s in Replica | s != omitProposal(p) and proposalFrom(s) == v}
+
+  fn endorsed(p: Replica): Vote =
+    if reachesThreshold(proposed(p, Zero), strictEndorse) then Zero
+    else if reachesThreshold(proposed(p, One), strictEndorse) then One
+    else Uncertain
+
+  fn replied(p: Replica, v: Vote): Set<Replica> =
+    {s in Replica | s != omitResponse(p) and responseFrom(s, p) == v}
+
+  fn toDecide(p: Replica, v: Vote): Bool =
+    v != Uncertain and reachesThreshold(replied(p, v), strictDecide)
+
+  fn choose(p: Replica, v: Vote): Bool =
+    v != Uncertain
+    and (if toDecide(p, Zero) or toDecide(p, One) then toDecide(p, v)
+      else if not atMostOne(replied(p, Zero)) or not atMostOne(replied(p, One))
+        then not atMostOne(replied(p, v))
+      else true)
+
+  action broadcast(p: Replica) when phase == Proposals and p == turn {
+    turn := next(p)
+    phase := if p == E then Endorsements else Proposals
+  }
+
+  action sendEndorsement(p: Replica) when phase == Endorsements and p == turn {
+    endorsement := put(endorsement, p, endorsed(p))
+    turn := if p == E and round == Second then B else next(p)
+    phase := if p == E then Responses else Endorsements
+  }
+
+  // A prior decision deliberately does not suppress later participation.
+  action respond(p: Replica, value: Vote) when phase == Responses and p == turn
+    and choose(p, value) {
+    decision := if toDecide(p, value) then put(decision, p, value) else decision
+    repeatedDecision := repeatedDecision or (toDecide(p, value) and decision[p] == value)
+    estimate := put(estimate, p, value)
+    endorsement := if p == E and round == First
+      then (map q in Replica: Uncertain) else endorsement
+    turn := if round == Second and p == B then A
+      else if round == Second and p == A then C else next(p)
+    phase := if p != E then Responses else if round == First then Proposals else Finished
+    round := if p == E then Second else round
+  }
+
+  invariant Agreement =
+    not ((any p in Replica: decision[p] == Zero) and (any p in Replica: decision[p] == One))
+  action invariant Finality =
+    all p in Replica: decision[p] != Uncertain implies decision'[p] == decision[p]
+  invariant ScheduleIntegrity =
+    decision[F] == Uncertain and estimate[F] == Uncertain and endorsement[F] == Uncertain
+    and (phase == Finished implies round == Second)
+  predicate SomeoneDecides = any p in Replica: decision[p] != Uncertain
+  // E's first response advances the round in the same transition.
+  predicate FirstRoundDecision = SomeoneDecides
+    and (round == First or (round == Second and phase == Proposals and turn == A))
+  predicate MatchingRepeat = repeatedDecision
+
+  scenario OriginalDecisionSchedule {
+    bind schedule = DecisionPressure
+    bind strictEndorse = true
+    bind strictDecide = true
+  }
+  scenario RelaxedDecision extends OriginalDecisionSchedule { bind strictDecide = false }
+  scenario OriginalEndorsementSchedule extends OriginalDecisionSchedule {
+    bind schedule = EndorsementPressure
+  }
+  scenario RelaxedEndorsement extends OriginalEndorsementSchedule { bind strictEndorse = false }
+  scenario RepeatedDecision extends OriginalDecisionSchedule { bind schedule = Unanimous }
+  scenario BoundaryDecision extends OriginalDecisionSchedule { bind schedule = LastResponder }
+
+  check Agreement in OriginalDecisionSchedule expect holds
+  check Finality in OriginalDecisionSchedule expect holds
+  find reachable SomeoneDecides in OriginalDecisionSchedule expect found
+  find reachable FirstRoundDecision in OriginalDecisionSchedule expect unreachable
+  check Agreement in OriginalEndorsementSchedule expect holds
+  check Finality in OriginalEndorsementSchedule expect holds
+  find reachable SomeoneDecides in OriginalEndorsementSchedule expect found
+  find reachable FirstRoundDecision in OriginalEndorsementSchedule expect unreachable
+  check Agreement in RelaxedDecision expect violation
+  check Finality in RelaxedDecision expect violation
+  check ScheduleIntegrity in RelaxedDecision expect holds
+  check Agreement in RelaxedEndorsement expect violation
+  check Finality in RelaxedEndorsement expect violation
+  check ScheduleIntegrity in RelaxedEndorsement expect holds
+  check Finality in RepeatedDecision expect holds
+  find reachable FirstRoundDecision in RepeatedDecision expect found
+  find reachable MatchingRepeat in RepeatedDecision expect found
+  find reachable FirstRoundDecision in BoundaryDecision expect found
+}

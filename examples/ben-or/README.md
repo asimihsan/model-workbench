@@ -92,6 +92,37 @@ Add `--full` after the executable path to include the exhaustive
 input scenarios. To qualify the sensitivity and contrast walkthrough, run
 `mise run check:ben-or-thresholds -- target/debug/model-workbench`.
 
+## Explore a second round
+
+A single weakened guard can preserve agreement in one round and still
+permit disagreement in the next. The scheduled model uses two fixed
+patterns of receive views. The original thresholds satisfy agreement and
+finality on both schedules. Each weakened variant violates both.
+
+```sh
+two_round=examples/ben-or/two_round_schedules.model
+model-workbench check "$two_round" --all --work-limit 5000000 \
+  --trace-dir ben-or-schedules
+model-workbench replay "$two_round" ben-or-schedules/RelaxedDecision-Agreement.trace.json
+model-workbench replay "$two_round" ben-or-schedules/RelaxedDecision-Finality.trace.json
+```
+
+The first witness shows B deciding one in round two while A has a prior
+decision for zero. The second shows A overwriting its own decision.
+Round two processes B's response before A's, so the model observes both
+events. The fixed schedules allow all eligible adoption choices and both
+coin outcomes when no estimate qualifies.
+
+Under the original thresholds neither schedule reaches a first-round
+decision. The separate unanimous-input control reaches a decision in
+round one and exercises a matching decision in round two. The finality
+action invariant then checks that every completed step preserves any
+earlier decision.
+
+Use `mise run check:ben-or-schedules -- target/debug/model-workbench`
+to compare the scheduled graphs and saved traces with the independent
+receive tables.
+
 The example draws on [Ben-Or's 1983
 paper](https://doi.org/10.1145/800221.806707) and [Igor Konnov's
 Apalache case study](https://protocols-made-fun.com/ben-or.html).

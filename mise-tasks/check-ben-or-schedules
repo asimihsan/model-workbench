@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Qualify two-round Ben-Or schedules and replay all witnesses"
+#MISE alias=["check:ben-or-schedules"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+exec python -E -B examples/ben-or/check_two_rounds.py "$@"
