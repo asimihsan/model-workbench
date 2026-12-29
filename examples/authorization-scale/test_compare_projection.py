@@ -14,6 +14,7 @@ from compare_projection import (
     CLASS_MEMBERSHIP,
     CLASS_PREFIX,
     EMPTY_CACHE,
+    INDEXED_CACHE,
     PLAIN_CACHE,
     PLAIN_DELTA,
     SCHEMA,
@@ -22,6 +23,7 @@ from compare_projection import (
     frozen_product_source,
     validate,
     validate_membership_pair,
+    validate_replay_boundary,
 )
 
 REQUEST = Request("f" * 40, "d" * 64, "tiny", "Repaired", "AuthorizationSafe", 1000)
@@ -222,6 +224,89 @@ class ProjectionReceipt(unittest.TestCase):
             validate_membership_pair(
                 reference, replace(candidate, binding_candidates=15), approval.scope
             )
+
+    def test_indexed_empty_cache_preserves_independently_counted_approval_evidence(self) -> None:
+        request = replace(
+            REQUEST,
+            scope="approval-membership",
+            scenario="Review",
+            property="RecordedMatchesEndorsement",
+        )
+        baseline = row(CLASS_MEMBERSHIP, request) | {
+            "states": "5",
+            "generated_named_edges": "6",
+            "binding_candidates": "14",
+            "prefix_rejections": "5",
+            "atom_classes": [["Reviewer", ["FirstReviewer", "SecondReviewer"]]],
+        }
+        cache = {"hits": "4", "charged_work": "40", "retained_keys": "3", "retained_ordinals": "5"}
+        indexed = baseline | {"mode": INDEXED_CACHE, "empty_cache": cache}
+        expected = validate(CLASS_MEMBERSHIP, request, baseline)
+        self.assertEqual(validate(INDEXED_CACHE, request, indexed), expected)
+        for broken in (
+            {"empty_cache": None},
+            {"empty_cache": cache | {"hits": "3"}},
+            {"empty_cache": cache | {"retained_ordinals": "6"}},
+            {"binding_candidates": "15"},
+            {"prefix_rejections": "4"},
+        ):
+            with self.subTest(broken=broken), self.assertRaises(ValueError):
+                validate(INDEXED_CACHE, request, indexed | broken)
+
+        limits = RetentionLimits(0, 0)
+        disabled = indexed | {
+            "empty_cache_limits": limits.receipt(),
+            "empty_cache": dict.fromkeys(cache, "0"),
+        }
+        self.assertEqual(validate(INDEXED_CACHE, request, disabled, cache_limits=limits), expected)
+        with self.assertRaisesRegex(ValueError, "accounting"):
+            validate(INDEXED_CACHE, request, disabled | {"empty_cache": cache}, cache_limits=limits)
+
+    def test_indexed_replay_cutoff_requires_the_exact_completed_search(self) -> None:
+        request = replace(
+            REQUEST, scope="small", scenario="JointPromotion", property="NoUnexpectedAdmin"
+        )
+        cache = {"hits": "4", "charged_work": "40", "retained_keys": "3", "retained_ordinals": "5"}
+        completed = row(INDEXED_CACHE, request) | {
+            "outcome": "violation",
+            "witness_depth": 5,
+            "witness_actions": ["issue", "accept", "delegate", "review", "promote"],
+            "states": "20",
+            "generated_named_edges": "48",
+            "binding_candidates": "60",
+            "prefix_rejections": "12",
+            "atom_classes": [["Role", ["Viewer", "Role2"]]],
+            "search_work": "890",
+            "replay_work": "10",
+            "empty_cache": cache,
+        }
+        cutoff_request = replace(request, limit=899)
+        stopped = completed | {
+            "limit": "899",
+            "outcome": "cutoff",
+            "work": "899",
+            "cutoff": "replay",
+            "witness_depth": None,
+            "replay_work": "9",
+        }
+        del stopped["witness_actions"]
+        validate_replay_boundary(INDEXED_CACHE, cutoff_request, completed, stopped, None)
+        for broken in (
+            {"states": "21"},
+            {"generated_named_edges": "47"},
+            {"binding_candidates": "61"},
+            {"prefix_rejections": "11"},
+            {"work": "898", "replay_work": "8"},
+            {"search_work": "891", "replay_work": "8"},
+            {"empty_cache": cache | {"hits": "3"}},
+        ):
+            with (
+                self.subTest(broken=broken),
+                self.assertRaisesRegex(ValueError, "disagrees with its completed witness"),
+            ):
+                validate_replay_boundary(
+                    INDEXED_CACHE, cutoff_request, completed, stopped | broken, None
+                )
 
     def test_delta_cache_accounts_for_replayed_edges_and_trailing_cutoffs(self) -> None:
         request = Request(

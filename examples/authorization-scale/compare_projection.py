@@ -12,7 +12,7 @@ import statistics
 import subprocess
 import sys
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -24,13 +24,15 @@ from repaired_counts import repaired_class_counts, repaired_class_totals, repair
 SCHEMA = "model-workbench-lab/safety-projection/v1"
 EMPTY_CACHE = "projected-classes-empty-cache"
 PLAIN_CACHE = "projected-empty-cache"
+INDEXED_CACHE = "projected-classes-indexed-empty-cache"
+BOUNDED_CLASS_CACHES = {EMPTY_CACHE, INDEXED_CACHE}
 CLASS_DELTA = "projected-classes-delta-cache"
 PLAIN_DELTA = "projected-delta-cache"
-CACHE_MODES = {EMPTY_CACHE, PLAIN_CACHE}
+CACHE_MODES = {PLAIN_CACHE, *BOUNDED_CLASS_CACHES}
 DELTA_MODES = {CLASS_DELTA, PLAIN_DELTA}
 CLASS_PREFIX = "projected-classes-prefix"
 CLASS_MEMBERSHIP = "projected-classes-membership"
-CLASS_BINDING_MODES = {CLASS_PREFIX, CLASS_MEMBERSHIP}
+CLASS_BINDING_MODES = {CLASS_PREFIX, CLASS_MEMBERSHIP, INDEXED_CACHE}
 CLASS_MODES = {"projected-classes", EMPTY_CACHE, CLASS_DELTA, *CLASS_BINDING_MODES}
 CANDIDATES = (
     "projected",
@@ -39,6 +41,7 @@ CANDIDATES = (
     "projected-symmetry",
     "projected-classes",
     EMPTY_CACHE,
+    INDEXED_CACHE,
     PLAIN_CACHE,
     CLASS_DELTA,
     PLAIN_DELTA,
@@ -321,7 +324,7 @@ def validate(
     if cache_limits is None and "empty_cache_limits" in row:
         raise ValueError("explicit empty-cache limits require a matched retention campaign")
     if cache_limits is not None and (
-        mode != EMPTY_CACHE or row.get("empty_cache_limits") != cache_limits.receipt()
+        mode not in BOUNDED_CLASS_CACHES or row.get("empty_cache_limits") != cache_limits.receipt()
     ):
         raise ValueError("empty-cache limits differ from the requested retention profile")
     if mode == "projected-symmetry":
@@ -371,7 +374,13 @@ def validate(
             keys = decimal(cache["retained_keys"])
             ordinals = decimal(cache["retained_ordinals"])
             control = CACHE_CONTROLS.get(request.scope)
-            if control is None:
+            if mode == INDEXED_CACHE:
+                # An indexed group can complete after scanning an empty collection.
+                # Candidate charges are validated independently below.
+                minimum_group_work, binding_work = 1, 0
+                actions, slots = (2, 2) if request.scope == APPROVAL_SCOPE else (10, 4)
+                expect_hits = True if request.scenario != "JointPromotion" else None
+            elif control is None:
                 scope = AUTHORIZATION_SCOPES[request.scope]
                 minimum_group_work = scope.users * min(scope.workspaces, scope.channels)
                 binding_work = (
@@ -387,7 +396,25 @@ def validate(
             retention = cache_limits or RetentionLimits(16_384, 1_048_576)
             if (
                 cutoff == "planning"
-                or (cache_limits is None and cutoff is None and (hits > 0) != expect_hits)
+                or (
+                    expect_hits is not None
+                    and (
+                        cache_limits is None
+                        or (
+                            mode == INDEXED_CACHE
+                            and retention == RetentionLimits(16_384, 1_048_576)
+                        )
+                    )
+                    and cutoff is None
+                    and (hits > 0) != expect_hits
+                )
+                or (
+                    mode == INDEXED_CACHE
+                    and request.scope == APPROVAL_SCOPE
+                    and retention == RetentionLimits(16_384, 1_048_576)
+                    and cutoff is None
+                    and (hits, keys, ordinals) != (4, 3, 5)
+                )
                 or (
                     cache_limits is None
                     and control is not None
@@ -452,6 +479,7 @@ def validate(
             "projected-symmetry": {"planning", "traversal", "retention", "replay"},
             "projected-classes": {"planning", "traversal", "retention", "replay"},
             EMPTY_CACHE: {"planning", "traversal", "retention", "replay"},
+            INDEXED_CACHE: {"planning", "traversal", "retention", "replay"},
             PLAIN_CACHE: {"planning", "traversal", "retention", "replay"},
             CLASS_DELTA: {"planning", "traversal", "retention", "replay"},
             PLAIN_DELTA: {"planning", "traversal", "retention", "replay"},
@@ -499,6 +527,12 @@ def validate(
         )
     if outcome != "holds" or depth is not None or replay != 0:
         raise ValueError("repaired authorization must exhaust without a witness")
+    if (
+        mode == INDEXED_CACHE
+        and request.scope == APPROVAL_SCOPE
+        and (candidates, rejections) != (14, 5)
+    ):
+        raise ValueError("indexed cache changed the independently counted Approval bindings")
     if request.scope == "stress":
         if mode == "projected":
             raise ValueError("Stress projection alone cannot exhaust within its retention ceiling")
@@ -528,6 +562,34 @@ def validate(
     return Result(
         outcome, None, work, search, replay, analysis, states, edges, None, candidates, rejections
     )
+
+
+def validate_replay_boundary(
+    mode: str,
+    request: Request,
+    completed: dict[str, object],
+    stopped: dict[str, object],
+    cache_limits: RetentionLimits | None,
+) -> None:
+    completed_request = replace(request, limit=decimal(completed.get("limit")))
+    reference = validate(mode, completed_request, completed, cache_limits=cache_limits)
+    cutoff = validate(mode, request, stopped, cache_limits=cache_limits)
+    if (
+        reference.outcome != "violation"
+        or reference.work != request.limit + 1
+        or reference.replay_work is None
+        or cutoff
+        != replace(
+            reference,
+            outcome="cutoff",
+            cutoff="replay",
+            work=request.limit,
+            replay_work=reference.replay_work - 1,
+            depth=None,
+        )
+        or completed.get("empty_cache") != stopped.get("empty_cache")
+    ):
+        raise ValueError("indexed cache replay cutoff disagrees with its completed witness")
 
 
 def validate_membership_pair(reference: Result, candidate: Result, scope: str) -> None:
@@ -667,7 +729,7 @@ def main() -> None:
     parser.add_argument("--candidate", choices=CANDIDATES, default="projected")
     parser.add_argument(
         "--reference",
-        choices=("ordinary", "projected", "projected-classes", CLASS_PREFIX),
+        choices=("ordinary", "projected", "projected-classes", CLASS_PREFIX, CLASS_MEMBERSHIP),
         default="ordinary",
     )
     parser.add_argument("--repeat", type=int, default=3)
@@ -681,6 +743,7 @@ def main() -> None:
     parser.add_argument("--observe-reuse", action="store_true")
     parser.add_argument("--shared-lab", action="store_true")
     parser.add_argument("--empty-cache-limits", type=RetentionLimits.parse)
+    parser.add_argument("--completed-pair", type=Path)
     args = parser.parse_args()
     if args.reference == "projected" and args.candidate not in {
         "projected-prefix",
@@ -701,17 +764,22 @@ def main() -> None:
         parser.error("class caching requires the same projected-classes reference")
     if (args.reference == CLASS_PREFIX) != (args.candidate == CLASS_MEMBERSHIP):
         parser.error("class membership indexing requires the class prefix reference")
+    if (args.reference == CLASS_MEMBERSHIP) != (args.candidate == INDEXED_CACHE):
+        parser.error("indexed empty-group caching requires the class membership reference")
     cache_limits: RetentionLimits | None = args.empty_cache_limits
-    if cache_limits is not None and args.candidate != EMPTY_CACHE:
+    if cache_limits is not None and args.candidate not in BOUNDED_CLASS_CACHES:
         parser.error("explicit retention limits require class empty-group caching")
     placement_cache = args.candidate == EMPTY_CACHE and cache_limits is not None
     if args.scope in PLACEMENT_SCOPES and (
-        (args.candidate != CLASS_MEMBERSHIP and not placement_cache) or args.joint
+        (args.candidate not in {CLASS_MEMBERSHIP, INDEXED_CACHE} and not placement_cache)
+        or args.joint
     ):
         parser.error(
             "held-out channel placements require Repaired membership or bounded class cache"
         )
-    if args.scope == APPROVAL_SCOPE and (args.candidate != CLASS_MEMBERSHIP or args.joint):
+    if args.scope == APPROVAL_SCOPE and (
+        args.candidate not in {CLASS_MEMBERSHIP, INDEXED_CACHE} or args.joint
+    ):
         parser.error("Approval Recording is the no-index control for class membership")
     if args.candidate in CLASS_MODES and args.scope not in SYMMETRY_CLASSES:
         parser.error("symmetry classes have no oracle for this scope")
@@ -725,6 +793,9 @@ def main() -> None:
         parser.error("the replay control is qualified at Tiny and Small")
     if args.require_replay_cutoff and (not args.joint or cache_limits is None):
         parser.error("the replay cutoff control requires an explicit JointPromotion cache profile")
+    check_boundary = args.require_replay_cutoff and args.candidate == INDEXED_CACHE
+    if check_boundary != (args.completed_pair is not None):
+        parser.error("indexed replay cutoff qualification requires its exact completed pair")
     seconds, work = RESOURCE_TARGETS[args.scope] if control is None else (10, 500_000_000)
     seconds = args.seconds if args.seconds is not None else seconds
     work = args.work if args.work is not None else work
@@ -792,7 +863,7 @@ def main() -> None:
                 stdout, stderr = output / f"{prefix}.json", output / f"{prefix}.stderr"
                 retention_flags = (
                     [f"--empty-cache-limits={cache_limits.keys},{cache_limits.ordinals}"]
-                    if mode == EMPTY_CACHE and cache_limits is not None
+                    if mode in BOUNDED_CLASS_CACHES and cache_limits is not None
                     else []
                 )
                 trial_metrics = run_process(
@@ -837,8 +908,19 @@ def main() -> None:
                     request,
                     raw,
                     require_named_replay=args.candidate in CLASS_MODES,
-                    cache_limits=cache_limits if mode == EMPTY_CACHE else None,
+                    cache_limits=cache_limits if mode in BOUNDED_CLASS_CACHES else None,
                 )
+                if args.completed_pair is not None:
+                    completed_report = json_object(
+                        (args.completed_pair / f"000-{mode}.json").read_bytes()
+                    )
+                    validate_replay_boundary(
+                        mode,
+                        request,
+                        completed_report,
+                        raw,
+                        cache_limits if mode in BOUNDED_CLASS_CACHES else None,
+                    )
                 if mode in CACHE_MODES | DELTA_MODES:
                     field = "delta_cache" if mode in DELTA_MODES else "empty_cache"
                     if mode in observed and cache_observed != raw[field]:

@@ -641,3 +641,19 @@ The artifact retains wall time, CPU time, sampled child memory, exit
 peak memory, and cache counters. Keys and ordinals are logical limits.
 Use the measured memory separately to judge the cost of the cache.
 Two pairs per setting provide an exploratory comparison.
+
+Compare the indexed traversal with and without the empty-group cache:
+
+```sh
+mise run bench:behavioral-projection -- \
+  "$(git rev-parse HEAD)" target/authorization-indexed-cache --indexed-empty-cache
+```
+
+The campaign alternates fresh processes on one CPU. It checks Medium,
+Large, and the held-out spread placement, plus the Approval Recording
+control, which falls back to prefix pruning. Both arms must report the
+same work, verdicts, graph counts, binding counts, and prefix
+rejections. JointPromotion must return the same replayed failure, and
+both arms must stop during replay when the budget falls one unit
+short. These initial pairs support an exploratory performance
+comparison.
