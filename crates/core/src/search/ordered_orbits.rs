@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use super::CheckedTemplate;
 use crate::{Diagnostic, Meter, Sort, Value, ValueRef};
+mod certified;
 mod equivariance;
 pub use equivariance::OrderedEquivariance;
 

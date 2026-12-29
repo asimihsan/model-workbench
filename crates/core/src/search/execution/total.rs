@@ -23,6 +23,8 @@ pub(in crate::search) struct Analysis<'a> {
     allow_map_literals: bool,
     #[cfg(feature = "behavioral-reduction-study")]
     charge_context_copies: bool,
+    #[cfg(feature = "behavioral-reduction-study")]
+    work_limited: bool,
 }
 
 impl<'a> Analysis<'a> {
@@ -33,6 +35,8 @@ impl<'a> Analysis<'a> {
             allow_map_literals: true,
             #[cfg(feature = "behavioral-reduction-study")]
             charge_context_copies: false,
+            #[cfg(feature = "behavioral-reduction-study")]
+            work_limited: false,
         }
     }
 
@@ -52,6 +56,11 @@ impl<'a> Analysis<'a> {
         self.meter.work()
     }
 
+    #[cfg(feature = "behavioral-reduction-study")]
+    pub fn work_limited(&self) -> bool {
+        self.work_limited
+    }
+
     pub fn prove(&mut self, expr: &Expr, cx: &mut Context<'_, Sort>) -> Option<Reads> {
         #[cfg(feature = "branch-observation-study")]
         if let Expr::ObserveBranch(_, _, expression) | Expr::ObserveCondition(_, expression) = expr
@@ -61,7 +70,13 @@ impl<'a> Analysis<'a> {
         if self.depth >= 32 {
             return None;
         }
-        self.meter.charge().ok()?;
+        if self.meter.charge().is_err() {
+            #[cfg(feature = "behavioral-reduction-study")]
+            {
+                self.work_limited = true;
+            }
+            return None;
+        }
         self.depth += 1;
         let result = self.node(expr, cx);
         self.depth -= 1;
@@ -166,16 +181,17 @@ impl<'a> Analysis<'a> {
         Some(reads)
     }
 
-    fn sort(&self, expr: &Expr, cx: &Context<'_, Sort>) -> Option<Sort> {
+    fn sort(&mut self, expr: &Expr, cx: &Context<'_, Sort>) -> Option<Sort> {
         #[cfg(feature = "behavioral-reduction-study")]
         if self.charge_context_copies {
             let slots = cx.bindings.len().checked_add(cx.scope.len())?;
             if !self.meter.try_charge(u64::try_from(slots).ok()?) {
+                self.work_limited = true;
                 return None;
             }
         }
         let typing = StaticTypeBudget::new();
-        expr.sort(&mut Context {
+        let result = expr.sort(&mut Context {
             constants: cx.constants,
             current: cx.current,
             next: cx.next,
@@ -185,7 +201,11 @@ impl<'a> Analysis<'a> {
             typing: Some(&typing),
             runtime: Default::default(),
             storage: None,
-        })
-        .ok()
+        });
+        #[cfg(feature = "behavioral-reduction-study")]
+        if matches!(result, Err(Diagnostic::WorkLimit)) {
+            self.work_limited = true;
+        }
+        result.ok()
     }
 }
