@@ -16,8 +16,33 @@ impl Write for DisconnectAfterHeader {
     }
 }
 
+struct DisconnectOnFlush;
+
+impl Write for DisconnectOnFlush {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::BrokenPipe,
+            "reader closed on flush",
+        ))
+    }
+}
+
+#[cfg(feature = "shared-safety-study")]
 #[test]
 fn interrupted_shared_output_does_not_publish_buffered_sibling_traces() {
+    interrupt_batch(true, NonZeroUsize::MIN);
+}
+
+#[test]
+fn interrupted_parallel_output_does_not_publish_other_workers_traces() {
+    interrupt_batch(false, NonZeroUsize::new(2).unwrap());
+}
+
+fn interrupt_batch(share_safety: bool, jobs: NonZeroUsize) {
     let dir = tempfile::tempdir().unwrap();
     let model = dir.path().join("interruption.model");
     let source = r"
@@ -38,7 +63,8 @@ model Interrupt {
     let request = |trace_dir| Request {
         model: model.clone(),
         json: true,
-        share_safety: true,
+        share_safety,
+        jobs,
         solver: None,
         options: CheckOptions::default(),
         trace_dir: Some(trace_dir),
@@ -54,4 +80,12 @@ model Interrupt {
     assert!(error.message.contains("reader closed"));
     assert!(partial.join(name(0)).is_file());
     assert!(!partial.join(name(1)).exists());
+
+    if jobs.get() > 1 {
+        let flushed = dir.path().join("flushed");
+        let error = run(DisconnectOnFlush, request(flushed.clone())).unwrap_err();
+        assert!(error.message.contains("reader closed on flush"));
+        assert!(flushed.join(name(0)).is_file());
+        assert!(!flushed.join(name(1)).exists());
+    }
 }

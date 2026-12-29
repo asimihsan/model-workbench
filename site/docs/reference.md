@@ -518,6 +518,14 @@ exploration within consecutive groups of up to eight state or action
 invariants in the same fully bound scenario. Every row keeps the
 ordinary work budget and trace format. Other queries run independently.
 
+Use `check MODEL --all --jobs 4 --json` to run independent checks
+concurrently. The experimental option accepts one to eight workers
+and supports automatic text and v2 JSON output. Query results and
+trace publication stay in declared order, and each query keeps its
+own work allowance. Parallel workers use separate search memory, so
+total memory can grow with worker count. One job uses the ordinary
+sequential path. Use a single job when you request `--share-safety`.
+
 
 `describe` and the JSON `check` report carry `expectation`, the declared outcome spelled like `outcome`; `describe` omits it for a query without a clause, and `check` reports `null`.
 

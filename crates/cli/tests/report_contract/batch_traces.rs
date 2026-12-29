@@ -252,6 +252,16 @@ model MixedStructural {
         .output()
         .unwrap();
     assert_eq!(terminal.status.code(), Some(2), "{terminal:?}");
+    let parallel_text = cli()
+        .arg("check")
+        .arg(&path)
+        .args(["--all", "--jobs", "2"])
+        .args(options)
+        .output()
+        .unwrap();
+    assert_eq!(parallel_text.status.code(), terminal.status.code());
+    assert_eq!(parallel_text.stdout, terminal.stdout);
+    assert_eq!(parallel_text.stderr, terminal.stderr);
     let text = String::from_utf8(terminal.stdout).unwrap();
     let mut lines = text.lines();
     for label in [
@@ -271,6 +281,19 @@ model MixedStructural {
     assert!(text.contains("queries=5 ok=2 failed=1 cutoff=0 errors=2 with_expect=2"));
 
     let checked = run_batch_v2(&path, &options, 2);
+    let parallel = run_batch_v2(
+        &path,
+        &[
+            "--solver",
+            "auto",
+            "--work-limit",
+            "10000000",
+            "--jobs",
+            "2",
+        ],
+        2,
+    );
+    assert_eq!(parallel, checked);
     let rows = checked["rows"].as_array().unwrap();
     assert_eq!(checked["request"]["work_limit_scope"], "per_query");
     assert_eq!(checked["totals"]["queries"], "5");

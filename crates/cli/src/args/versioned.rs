@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{num::NonZeroUsize, path::PathBuf};
 
 use model_workbench::{CheckOptions, Diagnostic, SolverMode};
 use model_workbench_protocol::check::v2::BatchFilters;
@@ -11,6 +11,7 @@ pub(super) struct Selection {
     pub(super) all: bool,
     pub(super) json: bool,
     pub(super) share_safety: bool,
+    pub(super) jobs: NonZeroUsize,
     pub(super) scenario: Option<String>,
     pub(super) property: Option<String>,
     pub(super) filters: BatchFilters,
@@ -22,6 +23,15 @@ pub(super) struct Selection {
     pub(super) trace_dir: Option<PathBuf>,
     pub(super) instance: Option<PathBuf>,
     pub(super) instance_out: Option<PathBuf>,
+}
+
+pub(super) fn batch_jobs(value: &str) -> Result<NonZeroUsize, Diagnostic> {
+    let max = versioned::batch::MAX_JOBS;
+    value
+        .parse::<NonZeroUsize>()
+        .ok()
+        .filter(|count| count.get() <= max)
+        .ok_or_else(|| input(format!("--jobs requires an integer from 1 to {max}")))
 }
 
 pub(super) fn select(
@@ -52,6 +62,7 @@ pub(super) fn select(
         all,
         json,
         share_safety,
+        jobs,
         scenario,
         property,
         filters,
@@ -93,6 +104,7 @@ pub(super) fn select(
             model,
             json,
             share_safety,
+            jobs,
             solver,
             options,
             trace_dir,

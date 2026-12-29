@@ -2,12 +2,13 @@
 
 use std::{
     io::{self, Write},
+    num::NonZeroUsize,
     path::PathBuf,
 };
 
 use model_workbench::{
     BatchCheckOptions, BatchCheckPlan, CheckOptions, Diagnostic, DiagnosticKind, QueryDescription,
-    SolverEvidence, SolverMode, SolverVerdict, WorkUnits,
+    SolverCheckReport, SolverEvidence, SolverMode, SolverVerdict, WorkUnits,
 };
 use model_workbench_protocol::check::v2::{
     BatchFilters, BatchRequest, BatchSchema, BatchWriter, Header, QueryDescription as WireQuery,
@@ -24,10 +25,14 @@ use crate::{
     output_error, render, result_json,
 };
 
+mod ordered;
+pub(crate) use ordered::MAX_JOBS;
+
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
     pub(crate) json: bool,
     pub(crate) share_safety: bool,
+    pub(crate) jobs: NonZeroUsize,
     pub(crate) solver: Option<SolverMode>,
     pub(crate) options: CheckOptions,
     pub(crate) trace_dir: Option<PathBuf>,
@@ -37,6 +42,42 @@ pub(crate) struct Request {
 enum Output<W> {
     Json(BatchWriter<W>),
     Text(W),
+}
+
+type Checked = Result<SolverCheckReport, Diagnostic>;
+
+fn visit(
+    document: &model_workbench::Document,
+    plan: &BatchCheckPlan,
+    jobs: NonZeroUsize,
+    mut emit: impl FnMut(&QueryDescription, Checked) -> Result<(), Diagnostic>,
+) -> Result<(), Diagnostic> {
+    let count = plan.selection().indices.len();
+    if jobs.get() == 1 || count < 2 {
+        for (query, result) in plan.sequential(document)? {
+            emit(query, result)?;
+        }
+        return Ok(());
+    }
+    ordered::visit(
+        count,
+        jobs,
+        || move |index| plan.check_independent(document, index),
+        |index, result| {
+            let query = plan.query(index).expect("scheduled batch position");
+            emit(query, result)
+        },
+    )
+    .map_err(|failure| match failure {
+        ordered::Failure::Start(error) => {
+            args::input(format!("cannot start a batch worker: {error}"))
+        }
+        ordered::Failure::WorkerStopped => {
+            args::input("a batch worker stopped before returning a result")
+        }
+        ordered::Failure::WorkerPanicked => args::input("a batch worker panicked"),
+        ordered::Failure::Output(error) => error,
+    })
 }
 
 pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
@@ -100,7 +141,7 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
         Err(_) => None,
     };
     if let Ok((document, plan)) = &prepared {
-        for (query, result) in plan.sequential(document)? {
+        visit(document, plan, request.jobs, |query, result| {
             let trace = trace_dir.map(|directory| {
                 artifact::batch_trace(directory, query, result.as_ref().ok(), &request.model)
             });
@@ -164,7 +205,15 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                 )
                 .map_err(output_error)?,
             }
-        }
+            if request.jobs.get() > 1 {
+                match &mut output {
+                    Output::Json(batch) => batch.flush(),
+                    Output::Text(out) => out.flush(),
+                }
+                .map_err(output_error)?;
+            }
+            Ok(())
+        })?;
     }
     let totals = Totals {
         queries: query_count,
@@ -250,5 +299,5 @@ fn render_text_row(
 #[cfg(test)]
 mod schema;
 
-#[cfg(all(test, feature = "shared-safety-study"))]
+#[cfg(test)]
 mod interruption;

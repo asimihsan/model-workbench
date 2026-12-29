@@ -1,4 +1,4 @@
-use std::{fs, path::Path};
+use std::{fs, num::NonZeroUsize, path::Path};
 
 use serde_json::{Value, json};
 
@@ -25,6 +25,7 @@ fn schema_accepts_streamed_rows_and_an_unstarted_batch() {
             Request {
                 json: true,
                 share_safety: false,
+                jobs: NonZeroUsize::MIN,
                 model: path.clone(),
                 solver: None,
                 options: Default::default(),
@@ -70,6 +71,7 @@ fn schema_keeps_batch_trace_receipts_bound_to_requested_witnesses() {
             Request {
                 json: true,
                 share_safety: false,
+                jobs: NonZeroUsize::MIN,
                 model,
                 solver: None,
                 options: Default::default(),

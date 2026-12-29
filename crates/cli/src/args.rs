@@ -1,7 +1,7 @@
 mod fairness;
 mod versioned;
 
-use std::{ffi::OsString, path::PathBuf};
+use std::{ffi::OsString, num::NonZeroUsize, path::PathBuf};
 
 use model_workbench_protocol::check::v2::BatchFilters;
 
@@ -12,7 +12,7 @@ use model_workbench::{
 
 pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH [--replace-trace]] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench --version\n\
-     model-workbench check MODEL --all [--scenario S ...] [--property P ...] [--share-safety] [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]\n\
+     model-workbench check MODEL --all [--scenario S ...] [--property P ...] [--share-safety] [--jobs N] [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
      model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE_OR_CURSOR] [--solver exhaustive|owned] [--out-dir DIR] [--work-limit N]\n\
      model-workbench check-recording MODEL --scenario S --mapping FILE --recording FILE [--work-limit N] [--json]\n\
@@ -166,6 +166,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut detail: Option<DiagramDetail> = None;
     let mut all = false;
     let mut share_safety = false;
+    let mut jobs = None;
     #[cfg(feature = "behavioral-reduction-study")]
     let (mut reduce_safety, mut classes) = (false, Vec::new());
     let mut progress = false;
@@ -203,6 +204,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                     &mut args,
                     "--symmetry-class",
                 )?)?);
+            }
+            Some("--jobs") if command == "check" && jobs.is_none() => {
+                jobs = Some(versioned::batch_jobs(&text(&mut args, "--jobs")?)?);
             }
             Some("--share-safety") if command == "check" && !share_safety => {
                 if !cfg!(feature = "shared-safety-study") {
@@ -367,6 +371,22 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             "--share-safety with --solver exhaustive requires --json",
         ));
     }
+    if jobs.is_some()
+        && (!all
+            || json
+            || quality
+            || verdict_words
+            || (!json_v2 && matches!(solver, Some(SolverMode::Exhaustive | SolverMode::Owned))))
+    {
+        return Err(input(
+            "--jobs requires --all with automatic text or v2 JSON",
+        ));
+    }
+    if jobs.is_some_and(|jobs| jobs.get() > 1) && share_safety {
+        return Err(input(
+            "parallel jobs require independent checks; omit --share-safety",
+        ));
+    }
     let incompatible = [
         (json, "--json-v1"),
         (ad_hoc || derived_model.is_some(), "ad hoc queries"),
@@ -430,7 +450,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         solver.is_none() && !quality && !incompatible.iter().any(|(present, _)| *present);
     let automatic_text = command == "check"
         && !json
-        && (default_verified || solver == Some(SolverMode::Auto) || share_safety);
+        && (default_verified || solver == Some(SolverMode::Auto) || share_safety || jobs.is_some());
     if json_v2 || automatic_text {
         return versioned::select(
             versioned::Selection {
@@ -438,6 +458,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 all,
                 json: json_v2,
                 share_safety,
+                jobs: jobs.unwrap_or(NonZeroUsize::MIN),
                 scenario,
                 property,
                 filters,
