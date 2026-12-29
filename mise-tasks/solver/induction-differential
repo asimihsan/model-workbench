@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#MISE description="Check fixed Boolean induction obligations against independent Z3 controls"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+export WORKBENCH_INDUCTION_ORACLE="$scratch/clauses.json"
+cargo test --locked --offline -p model-workbench \
+  --features behavioral-reduction-study,owned-structural-solver --lib \
+  satisfiability::induction::oracle::export_induction_oracle_inputs -- --ignored --exact
+uv run --no-project --python "${WORKBENCH_Z3_PYTHON:-/usr/bin/python3}" --with z3-solver==4.15.4.0 \
+  scripts/forgejo/check-induction-clauses.py "$WORKBENCH_INDUCTION_ORACLE"

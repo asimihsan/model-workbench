@@ -153,6 +153,11 @@ jobs:
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           mise install --locked java "github:AlloyTools/org.alloytools.alloy"
           mise run solver:differential
+      - name: Compare checked induction obligations with Z3
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run solver:induction-differential
       - name: Render the Rollback contrast
         if: matrix.lane == 'checks'
         env:

@@ -1,4 +1,7 @@
 //! One-step safety induction over admitted fixed Boolean models.
+
+#[cfg(all(test, not(feature = "branch-observation-study")))]
+mod oracle;
 use std::{cell::Cell, num::NonZeroU64, rc::Rc};
 
 use constraint_solver_conflict_graph_backend::boolean_clauses::{BooleanFormula, BooleanVerdict};
@@ -119,6 +122,10 @@ struct Compiled {
     sha256: String,
     source: Vec<Literal>,
     parameters: Vec<Literal>,
+    #[cfg(all(test, not(feature = "branch-observation-study")))]
+    clauses: Vec<Vec<i32>>,
+    #[cfg(all(test, not(feature = "branch-observation-study")))]
+    variables: u32,
 }
 
 fn compile(
@@ -211,6 +218,10 @@ fn compile(
         sha256: lower_hex(&hash.finalize()),
         source,
         parameters,
+        #[cfg(all(test, not(feature = "branch-observation-study")))]
+        clauses,
+        #[cfg(all(test, not(feature = "branch-observation-study")))]
+        variables: compiled.variables,
     })
 }
 
