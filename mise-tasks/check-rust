@@ -10,6 +10,9 @@ cargo fmt --all -- --check
 # Clippy metadata must not share the normal rustc/Cargo artifact namespace.
 # The compiler wrapper remains inherited, so Kache serves both independently.
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
+# The feature-disabled integration test writes the same CLI binary as
+# the default build. Run it before the suite that supplies the examples.
+cargo test --locked -p model-workbench-cli --no-default-features --test reduction_availability
 WORKBENCH_EXPECT_DEFAULT_REDUCTION=1 cargo test --workspace --locked
 # Qualify the audit-only feature without enabling it in normal CLI builds.
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
@@ -37,7 +40,6 @@ cargo test --locked -p model-workbench-core --features branch-observation-study 
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   -p model-workbench --features behavioral-reduction-study --lib --test behavioral_reduction -- -D warnings
 cargo test --locked -p model-workbench --features behavioral-reduction-study --test behavioral_reduction
-cargo test --locked -p model-workbench-cli --no-default-features --test reduction_availability
 cargo test --locked -p model-workbench --features behavioral-reduction-study --lib trace::projected
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   -p model-workbench --features behavioral-reduction-study,owned-structural-solver --lib --test checked_induction -- -D warnings
