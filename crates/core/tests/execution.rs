@@ -456,3 +456,10 @@ mod projected_safety;
 ))]
 #[path = "execution/binding_prefix.rs"]
 mod binding_prefix;
+
+#[cfg(all(
+    feature = "behavioral-reduction-study",
+    not(feature = "branch-observation-study")
+))]
+#[path = "execution/binding_membership.rs"]
+mod binding_membership;

@@ -1,4 +1,6 @@
 #[cfg(feature = "behavioral-reduction-study")]
+mod binding_membership;
+#[cfg(feature = "behavioral-reduction-study")]
 mod binding_prefix;
 #[cfg(feature = "behavioral-reduction-study")]
 mod boolean_safety;
