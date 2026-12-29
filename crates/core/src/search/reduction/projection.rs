@@ -12,7 +12,7 @@ use super::super::{
     evaluation, invalid,
     transition_census::TransitionCensus,
 };
-use super::{DependencyPlan, certified_slots};
+use super::{DependencyPlan, ReductionDecline, ReductionPlan, certified_slots};
 use crate::expression::StorageContext;
 use crate::{Diagnostic, Meter, Value};
 
@@ -127,7 +127,7 @@ impl CheckedTemplate {
         cache: Option<ProjectionCache<'_>>,
     ) -> ProjectionReport {
         let meter = Meter::new(Some(work_limit));
-        let (mut report, prepared) = self.prepare_projection(query, &meter, prune_bindings);
+        let (mut report, prepared, _) = self.prepare_projection(query, &meter, prune_bindings);
         let Some(prepared) = prepared else {
             return report;
         };
@@ -176,12 +176,26 @@ impl CheckedTemplate {
         self.finish_projection(query, &prepared.constants, &meter, verdict, report)
     }
 
+    /// Inspect the planning path used by a projected safety search.
+    pub fn inspect_fixed_safety_projection(&self, query: &Query, work_limit: u64) -> ReductionPlan {
+        let meter = Meter::new(Some(work_limit));
+        let (report, prepared, reason) = self.prepare_projection(query, &meter, false);
+        match prepared {
+            Some(prepared) => ReductionPlan::ready(&meter, prepared.slots),
+            None => ReductionPlan::stopped(report, reason),
+        }
+    }
+
     pub(in crate::search) fn prepare_projection(
         &self,
         query: &Query,
         meter: &Meter,
         prune_bindings: bool,
-    ) -> (ProjectionReport, Option<PreparedProjection<'_>>) {
+    ) -> (
+        ProjectionReport,
+        Option<PreparedProjection<'_>>,
+        ReductionDecline,
+    ) {
         let mut report = ProjectionReport {
             outcome: ProjectionOutcome::Unsupported,
             stats: Stats::default(),
@@ -192,13 +206,14 @@ impl CheckedTemplate {
         };
         #[cfg(feature = "branch-observation-study")]
         if self.projection_conflicts_with_observation(query, meter) {
-            return (report, None);
+            return (report, None, ReductionDecline::ObservationMode);
         }
         let Query::Invariant(predicate) = query else {
-            return (report, None);
+            return (report, None, ReductionDecline::QueryKind);
         };
 
         let storage = Rc::new(StorageContext::new(self.storage_mode()));
+        let mut reason = ReductionDecline::FixedConfiguration;
         let result = meter.charge().and_then(|()| {
             for value in &self.static_part.fixed {
                 meter.charge()?;
@@ -208,6 +223,7 @@ impl CheckedTemplate {
                     )));
                 }
             }
+            reason = ReductionDecline::ObservationMode;
             let outcome = match self.check_projection_query(query, meter) {
                 Ok(true) => None,
                 Ok(false) => Some(ProjectionOutcome::Unsupported),
@@ -223,12 +239,14 @@ impl CheckedTemplate {
                 &mut InstanceStats::default(),
                 &storage,
                 |constants, _| {
+                    reason = ReductionDecline::DependencyFootprint;
                     let before = meter.work();
                     let plan = certified_slots(self, predicate, constants, meter);
                     report.analysis_work = meter.work() - before;
                     let slots = match plan? {
                         DependencyPlan::Certified(slots) => slots,
                         DependencyPlan::Unsupported => {
+                            reason = ReductionDecline::TransitionForm;
                             return Ok(ControlFlow::Break(Preparation::Finished(
                                 ProjectionOutcome::Unsupported,
                             )));
@@ -240,6 +258,7 @@ impl CheckedTemplate {
                             )));
                         }
                     };
+                    reason = ReductionDecline::ArgumentLayout;
                     let Some(argument_nodes) = max_argument_nodes(self, meter)? else {
                         return Ok(ControlFlow::Break(Preparation::Finished(
                             ProjectionOutcome::Unsupported,
@@ -263,7 +282,7 @@ impl CheckedTemplate {
         report.stats.work = meter.work();
         report.outcome = match result {
             Ok(ControlFlow::Break(Preparation::Ready(prepared))) => {
-                return (report, Some(prepared));
+                return (report, Some(prepared), reason);
             }
             Ok(ControlFlow::Break(Preparation::Finished(outcome))) => outcome,
             Ok(ControlFlow::Continue(())) => ProjectionOutcome::Checked(Verdict::NoInstance),
@@ -272,7 +291,7 @@ impl CheckedTemplate {
         if report.outcome == ProjectionOutcome::Checked(Verdict::Cutoff) {
             report.cutoff.get_or_insert(ProjectionCutoff::Planning);
         }
-        (report, None)
+        (report, None, reason)
     }
 
     pub(in crate::search) fn finish_projection(
@@ -586,6 +605,14 @@ mod tests {
             proptest::prop_assert_eq!(&slots, &expected_slots);
             let prefix = PrefixPlan::build(&template, &meter).unwrap();
             let query = Query::Invariant(property);
+            let plan = template.inspect_fixed_safety_projection(&query, 10_000);
+            proptest::prop_assert_eq!(
+                plan.outcome, crate::ReductionPlanOutcome::Ready { retained_slots: expected_slots }
+            );
+            let stopped = template.inspect_fixed_safety_projection(&query, plan.work - 1);
+            proptest::prop_assert_eq!(
+                stopped.outcome, crate::ReductionPlanOutcome::Cutoff(ProjectionCutoff::Planning)
+            );
             let expected_verdict = if seeds == 0 { Verdict::NoInitialState } else { Verdict::Holds };
             let mut observations = Vec::new();
             for plan in [None, Some(&prefix)] {

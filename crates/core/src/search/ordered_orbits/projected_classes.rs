@@ -1,21 +1,15 @@
 //! Certified ordered classes over the retained dependency projection.
-use std::collections::BTreeSet;
-
-use super::coupled_certificate::{Certificate, dependency_analysis_cutoff, planning_report};
-use super::equivariance::{Image, bounded_arguments, coupled_image, fixed_constants};
-use super::{OrderedAtomPartition, OrderedAtomSwap, Swap, traversal};
+use super::{OrderedAtomPartition, OrderedAtomSwap, traversal};
+use crate::Meter;
 use crate::search::{
     CheckedTemplate, DeltaGroupCacheStats, EmptyGroupCacheLimits, EmptyGroupCacheStats,
     ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectedTransitionReuseReport,
-    ProjectionOutcome, ProjectionReport, Query, TransitionReuseCounts, Verdict,
-    binding_prefix::PrefixPlan,
-    invalid,
-    reduction::{DependencyPlan, certified_slots},
+    ProjectionReport, Query, ReductionDecline, TransitionReuseCounts, binding_prefix::PrefixPlan,
     transition_census::TransitionCensus,
 };
-use crate::{Diagnostic, Meter, Sort};
 
-const MAX_GENERATORS: usize = 16;
+mod planning;
+use planning::ClassPlanningFailure;
 
 enum Study<'a> {
     Observe(&'a mut Option<TransitionReuseCounts>),
@@ -150,172 +144,68 @@ impl CheckedTemplate {
         meter: &Meter,
         study: Option<Study<'_>>,
     ) -> ProjectionReport {
-        let result = (|| {
-            let Query::Invariant(property) = query else {
-                return Err(Diagnostic::InvalidRead);
-            };
-            #[cfg(feature = "branch-observation-study")]
-            if self.projection_conflicts_with_observation(query, meter) {
-                return Err(Diagnostic::InvalidRead);
-            }
-            if lifts.is_empty() || lifts.len() > MAX_GENERATORS {
-                return Err(Diagnostic::InvalidRead);
-            }
-            let constants = fixed_constants(self, meter)?;
-            let bound = self.bind(&constants);
-            match self.check_projection_query(query, meter) {
-                Ok(true) => {}
-                Ok(false) => return Err(Diagnostic::InvalidRead),
-                Err(error) => {
-                    return Ok(planning_report(
-                        meter,
-                        ProjectionOutcome::Checked(invalid(error)),
-                    ));
-                }
-            }
-            match bound.preflight_checked_fixed(meter) {
-                Ok(true) => {}
-                Ok(false) => {
-                    return Ok(planning_report(
-                        meter,
-                        ProjectionOutcome::Checked(Verdict::NoInstance),
-                    ));
-                }
-                Err(verdict) => {
-                    return Ok(planning_report(meter, ProjectionOutcome::Checked(verdict)));
-                }
-            }
-            let slots = match certified_slots(self, property, &constants, meter)? {
-                DependencyPlan::Certified(slots) => slots,
-                DependencyPlan::Unsupported => return Err(Diagnostic::InvalidRead),
-                DependencyPlan::AnalysisLimit => return Ok(dependency_analysis_cutoff(meter)),
-            };
-            let plan = self.ordered_orbit_plan(partitions, meter)?;
-            let mut retained_sorts = BTreeSet::new();
-            for &slot in &slots {
-                collect_atom_sorts(&self.variables[slot], &mut retained_sorts, meter)?;
-            }
-            let mut generators = plan.generators();
-            for &lift in lifts {
-                let swap = generators.next().ok_or(Diagnostic::InvalidRead)?;
-                let image = coupled_image(self, lift, meter)?;
-                check_restriction(swap, &image, &retained_sorts, meter)?;
-                Certificate {
-                    bound: &bound,
-                    image: &image,
+        self.with_projected_class_plan(
+            query,
+            partitions,
+            lifts,
+            meter,
+            |bound, plan, slots, argument_nodes| {
+                let mut census = match &study {
+                    Some(Study::Observe(_)) => TransitionCensus::build(self).ok(),
+                    Some(Study::CacheEmpty(_, limits)) => {
+                        TransitionCensus::empty_cache(self, *limits).ok()
+                    }
+                    Some(Study::CacheDelta(_)) => TransitionCensus::delta_cache(self).ok(),
+                    Some(Study::Bindings { .. }) | None => None,
+                };
+                let prefix = match study.as_ref() {
+                    Some(Study::Bindings { index_membership }) => Some(
+                        PrefixPlan::build_for(self, meter, *index_membership).map_err(|error| {
+                            ClassPlanningFailure::at(ReductionDecline::ArgumentLayout, error)
+                        })?,
+                    ),
+                    _ => None,
+                };
+                let traversal_study = match prefix.as_ref() {
+                    Some(prefix) => traversal::Study::Bindings(prefix),
+                    None => traversal::Study::Census(&mut census),
+                };
+                let reference = traversal::run_study(
+                    bound,
+                    query,
                     meter,
+                    meter.work(),
+                    argument_nodes,
+                    traversal_study,
+                    |state, meter| {
+                        let key = plan.key_on_slots(state, slots, meter)?;
+                        let words = key.0.len();
+                        Ok((key, words))
+                    },
+                );
+                match study {
+                    Some(Study::Observe(counts)) => {
+                        *counts = census.map(TransitionCensus::into_counts);
+                    }
+                    Some(Study::CacheEmpty(cache, _)) => {
+                        *cache = census.as_ref().map(TransitionCensus::cache_stats);
+                    }
+                    Some(Study::CacheDelta(cache)) => {
+                        *cache = census.as_ref().map(TransitionCensus::delta_stats);
+                    }
+                    Some(Study::Bindings { .. }) | None => {}
                 }
-                .prove(property)?;
-            }
-            if generators.next().is_some() {
-                return Err(Diagnostic::InvalidRead);
-            }
-            let argument_nodes = bounded_arguments(self, meter)?;
-            let mut census = match &study {
-                Some(Study::Observe(_)) => TransitionCensus::build(self).ok(),
-                Some(Study::CacheEmpty(_, limits)) => {
-                    TransitionCensus::empty_cache(self, *limits).ok()
-                }
-                Some(Study::CacheDelta(_)) => TransitionCensus::delta_cache(self).ok(),
-                Some(Study::Bindings { .. }) | None => None,
-            };
-            let prefix = match study.as_ref() {
-                Some(Study::Bindings { index_membership }) => {
-                    Some(PrefixPlan::build_for(self, meter, *index_membership)?)
-                }
-                _ => None,
-            };
-            let traversal_study = match prefix.as_ref() {
-                Some(prefix) => traversal::Study::Bindings(prefix),
-                None => traversal::Study::Census(&mut census),
-            };
-            let reference = traversal::run_study(
-                &bound,
-                query,
-                meter,
-                meter.work(),
-                argument_nodes,
-                traversal_study,
-                |state, meter| {
-                    let key = plan.key_on_slots(state, &slots, meter)?;
-                    let words = key.0.len();
-                    Ok((key, words))
-                },
-            );
-            match study {
-                Some(Study::Observe(counts)) => {
-                    *counts = census.map(TransitionCensus::into_counts);
-                }
-                Some(Study::CacheEmpty(cache, _)) => {
-                    *cache = census.as_ref().map(TransitionCensus::cache_stats);
-                }
-                Some(Study::CacheDelta(cache)) => {
-                    *cache = census.as_ref().map(TransitionCensus::delta_stats);
-                }
-                Some(Study::Bindings { .. }) | None => {}
-            }
-            Ok(reference)
-        })();
-        result.unwrap_or_else(|error| {
-            let outcome = if error == Diagnostic::WorkLimit {
-                ProjectionOutcome::Checked(Verdict::Cutoff)
-            } else {
-                ProjectionOutcome::Unsupported
-            };
-            planning_report(meter, outcome)
-        })
+                Ok(reference)
+            },
+        )
+        .unwrap_or_else(|failure| failure.report(meter))
     }
-}
-
-// The orbit planner bounds nesting and rejects unordered state before this walk.
-fn collect_atom_sorts<'a>(
-    sort: &'a Sort,
-    names: &mut BTreeSet<&'a str>,
-    meter: &Meter,
-) -> Result<(), Diagnostic> {
-    meter.charge()?;
-    match sort {
-        Sort::Atom { name, .. } => {
-            names.insert(name);
-        }
-        Sort::Record(fields) => {
-            for field in fields {
-                collect_atom_sorts(field, names, meter)?;
-            }
-        }
-        Sort::Seq(item, _) => collect_atom_sorts(item, names, meter)?,
-        _ => {}
-    }
-    Ok(())
-}
-
-fn check_restriction(
-    swap: Swap<'_>,
-    image: &Image<'_>,
-    retained_sorts: &BTreeSet<&str>,
-    meter: &Meter,
-) -> Result<(), Diagnostic> {
-    if !retained_sorts.contains(swap.sort)
-        || image.get(&(swap.sort, swap.first)) != Some(&swap.second)
-        || image.get(&(swap.sort, swap.second)) != Some(&swap.first)
-    {
-        return Err(Diagnostic::InvalidRead);
-    }
-    for &(sort, from) in image.keys() {
-        meter.charge()?;
-        if retained_sorts.contains(sort)
-            && (sort != swap.sort || (from != swap.first && from != swap.second))
-        {
-            return Err(Diagnostic::InvalidRead);
-        }
-    }
-    Ok(())
 }
 
 #[cfg(all(test, not(feature = "branch-observation-study")))]
 mod tests {
     use super::*;
-    use crate::{Action, Expr, Read, Step, Template, Value};
+    use crate::{Action, Expr, ProjectionOutcome, Read, Sort, Step, Template, Value, Verdict};
 
     fn atom(name: &str, size: usize) -> Sort {
         Sort::Atom {
@@ -431,6 +321,30 @@ mod tests {
         let complete = run(&[&first, &second], 1_000_000);
         assert_eq!(complete.outcome, ProjectionOutcome::Checked(Verdict::Holds));
         assert_eq!(complete.stats.states, 1);
+        let inspect = |lifts: &[&[OrderedAtomSwap<'_>]], limit| {
+            template.inspect_fixed_projected_ordered_classes(
+                &query,
+                &partitions,
+                lifts,
+                &Meter::new(Some(limit)),
+            )
+        };
+        let planned = inspect(&[&first, &second], complete.analysis_work);
+        assert_eq!(planned.work, complete.analysis_work);
+        assert_eq!(
+            planned.outcome,
+            crate::ReductionPlanOutcome::Ready {
+                retained_slots: vec![0]
+            }
+        );
+        assert_eq!(
+            inspect(&[&first, &second], complete.analysis_work - 1).outcome,
+            crate::ReductionPlanOutcome::Cutoff(crate::ProjectionCutoff::Planning)
+        );
+        assert_eq!(
+            inspect(&[&first], 1_000_000).outcome,
+            crate::ReductionPlanOutcome::Declined(ReductionDecline::SymmetryClass)
+        );
         for wrong in [
             &[first.as_slice()][..],
             &[first.as_slice(), first.as_slice()][..],
@@ -460,6 +374,16 @@ mod tests {
         );
         assert_eq!(whole_class.outcome, ProjectionOutcome::Unsupported);
         assert_eq!(whole_class.stats.states, 0);
+        let declined = template.inspect_fixed_projected_ordered_classes(
+            &pins_last,
+            &partitions,
+            &[&first, &second],
+            &Meter::new(Some(1_000_000)),
+        );
+        assert_eq!(
+            declined.outcome,
+            crate::ReductionPlanOutcome::Declined(ReductionDecline::SymmetryCertificate)
+        );
 
         let before = run(&[&first, &second], complete.analysis_work - 1);
         assert_eq!(before.cutoff, Some(crate::ProjectionCutoff::Planning));

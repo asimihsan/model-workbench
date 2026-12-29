@@ -3,8 +3,8 @@
 
 use model_workbench_core::{
     Action, CheckedTemplate, EmptyGroupCacheLimits, Expr, Meter, OrderedAtomPartition,
-    OrderedAtomSwap, ProjectionCutoff, ProjectionOutcome, ProjectionReport, Query, Read, Sort,
-    Step, Template, Value, Verdict,
+    OrderedAtomSwap, ProjectionCutoff, ProjectionOutcome, ProjectionReport, Query, Read,
+    ReductionDecline, ReductionPlan, ReductionPlanOutcome, Sort, Step, Template, Value, Verdict,
 };
 
 const LIMIT: u64 = 100_000;
@@ -52,6 +52,61 @@ fn classes(template: &CheckedTemplate, query: &Query, meter: &Meter) -> Projecti
         }]],
         meter,
     )
+}
+
+fn inspect_classes(template: &CheckedTemplate, query: &Query, limit: u64) -> ReductionPlan {
+    template.inspect_fixed_projected_ordered_classes(
+        query,
+        &[OrderedAtomPartition {
+            sort: "Peer",
+            classes: &[0, 0],
+        }],
+        &[&[OrderedAtomSwap {
+            sort: "Peer",
+            first: 0,
+            second: 1,
+        }]],
+        &Meter::new(Some(limit)),
+    )
+}
+
+#[test]
+fn explain_respects_both_planning_boundaries() {
+    let template = template().check().unwrap();
+    let query = Query::Invariant(property());
+    let projection = |limit| template.inspect_fixed_safety_projection(&query, limit);
+    let classes = |limit| inspect_classes(&template, &query, limit);
+    for inspector in [&projection as &dyn Fn(u64) -> ReductionPlan, &classes] {
+        let ready = inspector(LIMIT);
+        assert_eq!(
+            ready.outcome,
+            ReductionPlanOutcome::Ready {
+                retained_slots: vec![0]
+            }
+        );
+        assert_eq!(inspector(ready.work), ready);
+        assert_eq!(
+            inspector(ready.work - 1).outcome,
+            ReductionPlanOutcome::Cutoff(ProjectionCutoff::Planning)
+        );
+    }
+}
+
+#[test]
+fn relation_is_explained_as_an_unsupported_transition_form() {
+    let mut input = template();
+    input.actions[0].step = Step::Relation(truth());
+    let model = input.check().unwrap();
+    let query = Query::Invariant(property());
+    for inspected in [
+        model.inspect_fixed_safety_projection(&query, LIMIT),
+        inspect_classes(&model, &query, LIMIT),
+    ] {
+        assert_eq!(
+            inspected.outcome,
+            ReductionPlanOutcome::Declined(ReductionDecline::TransitionForm)
+        );
+    }
 }
 
 #[test]
@@ -233,6 +288,15 @@ mod observed {
     }
 
     fn declines(template: &CheckedTemplate, query: &Query) {
+        for inspected in [
+            template.inspect_fixed_safety_projection(query, LIMIT),
+            inspect_classes(template, query, LIMIT),
+        ] {
+            assert_eq!(
+                inspected.outcome,
+                ReductionPlanOutcome::Declined(ReductionDecline::ObservationMode)
+            );
+        }
         for report in [
             template.study_fixed_safety_projection(query, LIMIT),
             classes(template, query, &Meter::new(Some(LIMIT))),

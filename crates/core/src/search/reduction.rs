@@ -3,6 +3,8 @@ use std::collections::{BTreeSet, VecDeque};
 use std::ops::ControlFlow;
 
 mod fixed_guard;
+mod inspection;
+pub use inspection::{ReductionDecline, ReductionPlan, ReductionPlanOutcome};
 pub(super) mod projection;
 pub use projection::{ProjectionCutoff, ProjectionOutcome, ProjectionReport};
 

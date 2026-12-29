@@ -43,7 +43,7 @@ impl CheckedTemplate {
         let mut results: Vec<_> = requests.iter().map(|_| None).collect();
         for (index, &(query, limit)) in requests.iter().enumerate() {
             let slot = Slot::new(query, limit);
-            let (report, plan) = self.prepare_projection(query, &slot.meter, false);
+            let (report, plan, _) = self.prepare_projection(query, &slot.meter, false);
             if let Some(plan) = plan {
                 cohorts
                     .entry(plan.slots.clone())

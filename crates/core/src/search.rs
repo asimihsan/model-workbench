@@ -26,7 +26,8 @@ mod progress;
 mod reduction;
 #[cfg(feature = "behavioral-reduction-study")]
 pub use reduction::{
-    FixedSafetyAudit, ProjectionCutoff, ProjectionOutcome, ProjectionReport, SafetyReadAudit,
+    FixedSafetyAudit, ProjectionCutoff, ProjectionOutcome, ProjectionReport, ReductionDecline,
+    ReductionPlan, ReductionPlanOutcome, SafetyReadAudit,
 };
 mod replay;
 #[cfg(feature = "safety-orbit-study")]

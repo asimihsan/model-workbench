@@ -29,7 +29,8 @@ pub use search::{
     OrderedAtomPartition, OrderedAtomSwap, OrderedEquivariance, OrderedOrbitKey, OrderedOrbitPlan,
     PrefixCounts, PrefixCutoff, PrefixSuccessors, PrefixTraversal, ProjectedDeltaCacheReport,
     ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, ProjectionCutoff, ProjectionOutcome,
-    ProjectionReport, SafetyReadAudit, TransitionReuseCounts, TransitionReuseReport,
+    ProjectionReport, ReductionDecline, ReductionPlan, ReductionPlanOutcome, SafetyReadAudit,
+    TransitionReuseCounts, TransitionReuseReport,
 };
 pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
