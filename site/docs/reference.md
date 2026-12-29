@@ -272,6 +272,13 @@ values in the requested order. Other bindings, scope and grounded
 fairness arguments stay fixed. If the selected constant can change
 a fairness argument, the sweep rejects the change.
 
+Use `--jobs N` to run native parameter sweeps with up to eight workers.
+Each worker needs a full per-cell work allowance before running alongside
+other cells. When the remaining allowance is too small, Workbench checks
+one cell at a time. To run two cells together, the remaining
+allowance must cover twice the per-cell limit. Reports, witnesses,
+and charged work follow the same order for every worker count.
+
 ```sh
 model-workbench sensitivity examples/packing-receipt/packing_receipt.model \
   --scenario CleanOne --scenario MixedOne \

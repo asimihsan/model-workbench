@@ -2,12 +2,15 @@
 
 mod matrix;
 mod subsets;
+mod sweep_workers;
 
 pub use matrix::{
     FaultActivation, RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence,
     RuleSensitivityOptions, RuleSensitivityReport, RuleSensitivityRow, check_rule_sensitivity,
     compare_rule_sensitivity, compare_rule_sensitivity_with_activations, sweep_rule_parameter,
 };
+
+pub use sweep_workers::{MAX_SWEEP_JOBS, ParameterSweepOptions, sweep_rule_parameter_with_jobs};
 
 pub use subsets::{RuleSubsetReport, compare_rule_subsets};
 

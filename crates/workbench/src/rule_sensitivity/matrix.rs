@@ -182,6 +182,33 @@ pub fn sweep_rule_parameter(
     labels: &[&str],
     options: RuleSensitivityOptions,
 ) -> Result<RuleSensitivityReport, Diagnostic> {
+    let identities = sweep_identities(
+        document,
+        scenarios,
+        properties,
+        activations,
+        constant,
+        labels,
+        options,
+    )?;
+    let mut charged_work = 0;
+    let mut rows = Vec::with_capacity(identities.len());
+    for identity in identities {
+        let setting = recreate_rule_setting(document, &identity)?;
+        rows.push(run_row(setting, activations, options, &mut charged_work)?);
+    }
+    Ok(RuleSensitivityReport { rows, charged_work })
+}
+
+pub(super) fn sweep_identities(
+    document: &Document,
+    scenarios: &[&str],
+    properties: &[&str],
+    activations: &[&str],
+    constant: &str,
+    labels: &[&str],
+    options: RuleSensitivityOptions,
+) -> Result<Vec<RuleSettingIdentity>, Diagnostic> {
     if scenarios.is_empty() || scenarios.len() > MAX_ENVIRONMENTS {
         return Err(invalid(format!("select 1 to {MAX_ENVIRONMENTS} scenarios")));
     }
@@ -261,13 +288,7 @@ pub fn sweep_rule_parameter(
             );
         }
     }
-    let mut charged_work = 0;
-    let mut rows = Vec::with_capacity(identities.len());
-    for identity in identities {
-        let setting = recreate_rule_setting(document, &identity)?;
-        rows.push(run_row(setting, activations, options, &mut charged_work)?);
-    }
-    Ok(RuleSensitivityReport { rows, charged_work })
+    Ok(identities)
 }
 
 pub(super) fn validate_activations(
@@ -307,52 +328,8 @@ pub(super) fn run_row(
         let allowance = options
             .cell_work_limit
             .min(options.total_work_limit - *charged_work);
-        let mut cell = RuleSensitivityCell {
-            property: property.clone(),
-            check: None,
-            evidence: RuleSensitivityEvidence::NotApplicable,
-            interaction: None,
-            activation: activations
-                .contains(&property.as_str())
-                .then_some(FaultActivation::Unstarted),
-        };
-        if allowance != 0 {
-            let observed = check_with_trigger_coverage(
-                &setting.document,
-                &setting.identity.derived_scenario,
-                property,
-                None,
-                &CheckOptions {
-                    work_limit: Some(allowance),
-                    ..Default::default()
-                },
-            );
-            *charged_work += observed.work;
-            if let Ok(result) = &observed.result
-                && result.witness.is_some()
-            {
-                let (evidence, charge) =
-                    verify_evidence(&setting.document, result, allowance - observed.work)?;
-                cell.evidence = evidence;
-                *charged_work += charge;
-            }
-            if cell.activation.is_some() {
-                cell.activation = Some(match &observed.result {
-                    Ok(report) if report.outcome == Outcome::Violation => {
-                        FaultActivation::Exercised
-                    }
-                    Ok(report)
-                        if report.outcome == Outcome::Holds
-                            && report.coverage == Coverage::Labeled
-                            && report.stats.states != 0 =>
-                    {
-                        FaultActivation::Unexercised
-                    }
-                    _ => FaultActivation::Unknown,
-                });
-            }
-            cell.check = Some(observed);
-        }
+        let (cell, charge) = run_cell(&setting, property, activations, allowance)?;
+        *charged_work += charge;
         cells.push(cell);
     }
     Ok(RuleSensitivityRow {
@@ -360,6 +337,60 @@ pub(super) fn run_row(
         effective: setting.effective,
         cells,
     })
+}
+
+pub(super) fn run_cell(
+    setting: &DerivedRuleSetting,
+    property: &str,
+    activations: &[&str],
+    allowance: u64,
+) -> Result<(RuleSensitivityCell, u64), Diagnostic> {
+    let mut cell = RuleSensitivityCell {
+        property: property.to_owned(),
+        check: None,
+        evidence: RuleSensitivityEvidence::NotApplicable,
+        interaction: None,
+        activation: activations
+            .contains(&property)
+            .then_some(FaultActivation::Unstarted),
+    };
+    if allowance == 0 {
+        return Ok((cell, 0));
+    }
+    let observed = check_with_trigger_coverage(
+        &setting.document,
+        &setting.identity.derived_scenario,
+        property,
+        None,
+        &CheckOptions {
+            work_limit: Some(allowance),
+            ..Default::default()
+        },
+    );
+    let mut charge = observed.work;
+    if let Ok(result) = &observed.result
+        && result.witness.is_some()
+    {
+        let (evidence, replay_charge) =
+            verify_evidence(&setting.document, result, allowance - observed.work)?;
+        cell.evidence = evidence;
+        charge += replay_charge;
+    }
+    if cell.activation.is_some() {
+        cell.activation = Some(match &observed.result {
+            Ok(report) if report.outcome == Outcome::Violation => FaultActivation::Exercised,
+            Ok(report)
+                if report.outcome == Outcome::Holds
+                    && report.coverage == Coverage::Labeled
+                    && report.stats.states != 0 =>
+            {
+                FaultActivation::Unexercised
+            }
+            _ => FaultActivation::Unknown,
+        });
+    }
+    cell.check = Some(observed);
+    Ok((cell, charge))
 }
 
 fn classify_pairs(rows: &mut [RuleSensitivityRow], singles_len: usize, pairs: &[(usize, usize)]) {

@@ -173,6 +173,7 @@ pub use rule_sensitivity::{
     compare_rule_sensitivity_with_activations, compare_rule_subsets, derive_rule_setting,
     recreate_rule_setting, replay_rule_setting, sweep_rule_parameter,
 };
+pub use rule_sensitivity::{MAX_SWEEP_JOBS, ParameterSweepOptions, sweep_rule_parameter_with_jobs};
 /// Inspect typed reads in a declared property without executing its model.
 pub fn inspect_property(
     document: &Document,

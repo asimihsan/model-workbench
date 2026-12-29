@@ -1,7 +1,9 @@
+use std::num::NonZeroUsize;
+
 use model_workbench::{
-    Atom, DiagnosticKind, FaultActivation, Outcome, RuleSensitivityEvidence,
+    Atom, DiagnosticKind, FaultActivation, Outcome, ParameterSweepOptions, RuleSensitivityEvidence,
     RuleSensitivityOptions, RuleSensitivityReport, Value, check, derive_rule_setting, prepare,
-    replay_rule_setting, sweep_rule_parameter,
+    replay_rule_setting, sweep_rule_parameter, sweep_rule_parameter_with_jobs,
 };
 use proptest::prelude::*;
 
@@ -260,13 +262,23 @@ proptest! {
         total in 0u64..10_000,
         cell in 0u64..4_000,
         reverse in any::<bool>(),
+        jobs in 1usize..=8,
     ) {
         let document = prepare(SOURCE).unwrap();
         let values = if reverse { ["Three", "One", "Two"] } else { ["One", "Two", "Three"] };
+        let limits = RuleSensitivityOptions { total_work_limit: total, cell_work_limit: cell, pairs: false };
         let report = sweep_rule_parameter(
-            &document, &["MixedOne"], GUARANTEES, ACTIVATIONS, "capacity", &values,
-            RuleSensitivityOptions { total_work_limit: total, cell_work_limit: cell, pairs: false },
+            &document, &["MixedOne"], GUARANTEES, ACTIVATIONS, "capacity", &values, limits,
         ).unwrap();
+        let workers = sweep_rule_parameter_with_jobs(
+            &document, &["MixedOne"], GUARANTEES, ACTIVATIONS, "capacity", &values,
+            ParameterSweepOptions {
+                limits,
+                jobs: NonZeroUsize::new(if cfg!(target_family = "wasm") { 1 } else { jobs }).unwrap(),
+            },
+        ).unwrap();
+        // The report retains source identities, traces, diagnostics and each charged phase.
+        prop_assert_eq!(format!("{workers:?}"), format!("{report:?}"));
         prop_assert_eq!(report.rows.len(), 3);
         prop_assert_eq!(report.charged_work, charged(&report));
         prop_assert!(report.charged_work <= total);

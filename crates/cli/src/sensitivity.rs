@@ -1,10 +1,11 @@
-use std::{ffi::OsString, io::Write, path::PathBuf};
+use std::{ffi::OsString, io::Write, num::NonZeroUsize, path::PathBuf};
 
 use model_workbench::{
-    Diagnostic, DiagnosticKind, FaultActivation, Instance, Outcome, QualityFinding,
-    RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence, RuleSensitivityOptions,
-    RuleSettingIdentity, SelectionInfo, WorkUnits, compare_rule_sensitivity_with_activations,
-    compare_rule_subsets, recreate_rule_setting, sweep_rule_parameter,
+    Diagnostic, DiagnosticKind, FaultActivation, Instance, MAX_SWEEP_JOBS, Outcome,
+    ParameterSweepOptions, QualityFinding, RuleInteraction, RuleSensitivityCell,
+    RuleSensitivityEvidence, RuleSensitivityOptions, RuleSettingIdentity, SelectionInfo, WorkUnits,
+    compare_rule_sensitivity_with_activations, compare_rule_subsets, recreate_rule_setting,
+    sweep_rule_parameter_with_jobs,
 };
 use model_workbench_protocol::rule_subsets::SubsetSummary;
 use serde::Serialize;
@@ -31,6 +32,7 @@ enum Experiment {
     Sweep {
         constant: String,
         values: Vec<String>,
+        jobs: NonZeroUsize,
     },
 }
 
@@ -39,6 +41,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let (mut rules, mut total, mut cell, mut trace_dir) = (None, None, None, None);
     let mut parameter = None;
     let mut values = Vec::new();
+    let mut jobs = None;
     let mut scenarios = Vec::new();
     let mut pairs = false;
     let mut subsets = false;
@@ -60,6 +63,19 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                 parameter = Some(args::text(&mut args, "--sweep")?)
             }
             Some("--value") => values.push(args::text(&mut args, "--value")?),
+            Some("--jobs") if jobs.is_none() => {
+                jobs = Some(
+                    args::text(&mut args, "--jobs")?
+                        .parse::<NonZeroUsize>()
+                        .ok()
+                        .filter(|count| count.get() <= MAX_SWEEP_JOBS)
+                        .ok_or_else(|| {
+                            args::input(format!(
+                                "--jobs requires an integer from 1 to {MAX_SWEEP_JOBS}"
+                            ))
+                        })?,
+                );
+            }
             Some("--trace-dir") if trace_dir.is_none() => {
                 trace_dir = Some(args::required(&mut args, "--trace-dir")?.into());
             }
@@ -89,12 +105,17 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             "--subsets requires --rules and cannot use --pairs, --sweep, --value, or --json-v1",
         ));
     }
+    if jobs.is_some() && (parameter.is_none() || rules.is_some()) {
+        return Err(args::input("sensitivity --jobs requires --sweep"));
+    }
     let experiment = match (rules, parameter) {
         (Some(rules), None) if subsets => Experiment::Subsets(rules),
         (Some(rules), None) if values.is_empty() => Experiment::Rules(rules),
-        (None, Some(constant)) if !pairs && !legacy && !values.is_empty() => {
-            Experiment::Sweep { constant, values }
-        }
+        (None, Some(constant)) if !pairs && !legacy && !values.is_empty() => Experiment::Sweep {
+            constant,
+            values,
+            jobs: jobs.unwrap_or(NonZeroUsize::MIN),
+        },
         (_, Some(_)) => {
             return Err(args::input(
                 "--sweep requires one or more --value flags and cannot use --rules, --pairs, or --json-v1",
@@ -283,17 +304,24 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 None,
             )
         }
-        Experiment::Sweep { constant, values } => {
+        Experiment::Sweep {
+            constant,
+            values,
+            jobs,
+        } => {
             let values: Vec<_> = values.iter().map(String::as_str).collect();
             (
-                sweep_rule_parameter(
+                sweep_rule_parameter_with_jobs(
                     &document,
                     &scenarios,
                     &properties,
                     &activations,
                     constant,
                     &values,
-                    request.limits,
+                    ParameterSweepOptions {
+                        limits: request.limits,
+                        jobs: *jobs,
+                    },
                 )?,
                 "model-workbench/rule-sensitivity/v2",
                 None,
