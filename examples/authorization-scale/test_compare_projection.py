@@ -138,7 +138,7 @@ class ProjectionReceipt(unittest.TestCase):
         approval = Request(
             "f" * 40,
             "d" * 64,
-            "approval-recording",
+            "approval-membership",
             "Review",
             "RecordedMatchesEndorsement",
             500_000_000,

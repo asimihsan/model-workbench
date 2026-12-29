@@ -1,0 +1,33 @@
+// Use direct enum fields so reviewer symmetry needs only one atom class.
+model ApprovalMembershipControl {
+  enum Reviewer { Author, FirstReviewer, SecondReviewer }
+  enum Channel { Overview, Details }
+
+  var reviewer: Reviewer
+  var channel: Channel
+  var recordedReviewer: Reviewer
+  var recordedChannel: Channel
+
+  init {
+    reviewer == Author and channel == Overview and
+    recordedReviewer == Author and recordedChannel == Overview
+  }
+
+  action endorse(candidate: Reviewer, channelChoice: Channel) when
+    reviewer == Author and candidate != Author {
+    reviewer := candidate
+    channel := channelChoice
+  }
+
+  action saveReceipt() when reviewer != Author and recordedReviewer == Author {
+    recordedReviewer := reviewer
+    recordedChannel := channel
+  }
+
+  invariant RecordedMatchesEndorsement =
+    recordedReviewer == Author or
+    (recordedReviewer == reviewer and recordedChannel == channel)
+
+  scenario Review {}
+  check RecordedMatchesEndorsement in Review expect holds
+}

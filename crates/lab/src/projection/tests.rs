@@ -170,7 +170,7 @@ fn delta_cache_reports_original_work_and_keeps_planning_cutoffs_explicit() {
 fn class_membership_preserves_fallback_counts_and_exposes_planning_cutoffs() {
     let model = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../examples/approval-recording/approval_recording.model"
+        "/../../examples/authorization-scale/approval_membership_control.model"
     );
     let measure = |mode, budget| {
         run([
@@ -189,6 +189,22 @@ fn class_membership_preserves_fallback_counts_and_exposes_planning_cutoffs() {
         assert!(indexed.unwrap_err().contains("system-allocator"));
         return;
     }
+    let nested_model = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/approval-recording/approval_recording.model"
+    );
+    let rejected = run([
+        "projected-classes-prefix",
+        nested_model,
+        "Review",
+        "RecordedMatchesEndorsement",
+        "1000000",
+        "Reviewer:FirstReviewer,SecondReviewer",
+    ]
+    .into_iter()
+    .map(str::to_owned))
+    .unwrap_err();
+    assert!(rejected.contains("Unsupported"));
     let indexed = indexed.unwrap();
     let prefix = measure("projected-classes-prefix", "1000000").unwrap();
     assert_eq!(indexed["outcome"], "holds");
@@ -203,7 +219,8 @@ fn class_membership_preserves_fallback_counts_and_exposes_planning_cutoffs() {
     ] {
         assert_eq!(indexed[key], prefix[key], "{key}");
     }
-    assert!(indexed["binding_candidates"].is_string());
+    assert_eq!(indexed["binding_candidates"], "14");
+    assert_eq!(indexed["prefix_rejections"], "5");
     let cutoff = measure("projected-classes-membership", "1").unwrap();
     assert_eq!(cutoff["cutoff"], "planning");
     assert_eq!(cutoff["binding_candidates"], "0");

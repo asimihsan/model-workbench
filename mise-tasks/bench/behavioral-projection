@@ -85,8 +85,8 @@ elif [[ $# -eq 1 && $1 == --membership ]]; then
   done
   compare "$evidence/joint" --reference projected-classes-prefix --candidate projected-classes-membership \
     --scope small --joint --repeat 3 --require-completion
-  compare "$evidence/approval-recording" --reference projected-classes-prefix --candidate projected-classes-membership \
-    --scope approval-recording --repeat 6 --require-completion
+  compare "$evidence/approval-membership" --reference projected-classes-prefix --candidate projected-classes-membership \
+    --scope approval-membership --repeat 6 --require-completion
   for scope in small-plus-workspaces-fixed-homes small-plus-workspaces-spread-homes; do
     compare "$evidence/$scope" --reference projected-classes-prefix --candidate projected-classes-membership \
       --scope "$scope" --repeat 1 --require-completion

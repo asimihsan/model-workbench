@@ -47,7 +47,7 @@ CANDIDATES = (
 REPRESENTATIVE_MODES = (set(CANDIDATES) | {CLASS_PREFIX}) - {"prefix"}
 SYMMETRY_SWAPS = {"small": ("Role", "Viewer", "Role2"), "medium": ("User", "U2", "U3")}
 SYMMETRIC_GRAPHS = {"small": (1_573, 6_862), "medium": (16_381, 69_215)}
-APPROVAL_SCOPE = "approval-recording"
+APPROVAL_SCOPE = "approval-membership"
 PLACEMENT_SCOPES = {
     name: scope for name, scope in near_small().items() if name.startswith("small-plus-workspaces-")
 }
@@ -135,7 +135,7 @@ CACHE_CONTROLS: dict[str, CacheControl] = {
 SOURCE_CONTROLS: dict[str, SourceControl] = {
     **CACHE_CONTROLS,
     APPROVAL_SCOPE: SourceControl(
-        "examples/approval-recording/approval_recording.model",
+        "examples/authorization-scale/approval_membership_control.model",
         "Review",
         "RecordedMatchesEndorsement",
         (5, 6),
