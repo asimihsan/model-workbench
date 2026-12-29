@@ -198,6 +198,7 @@ impl CheckedTemplate {
                 partitions,
                 lifts,
                 meter,
+                super::super::reduction::ANALYSIS_WORK_LIMIT,
                 |bound, plan, slots, argument_nodes| {
                     traversal::run_planned(
                         bound,

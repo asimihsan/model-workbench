@@ -16,7 +16,7 @@ use crate::expression::{Context, Current, StorageContext, dependencies::current_
 use crate::{Diagnostic, Expr, Meter, Value};
 use fixed_guard::Truth;
 
-const ANALYSIS_WORK_LIMIT: u64 = 65_536;
+pub(super) const ANALYSIS_WORK_LIMIT: u64 = 65_536;
 
 /// A diagnostic aid for the reduction study. Search still uses the full
 /// state. The study does not yet certify state merging.
@@ -155,8 +155,19 @@ pub(super) fn certified_slots(
     constants: &[Value],
     meter: &Meter,
 ) -> Result<DependencyPlan, Diagnostic> {
-    let remaining = meter.remaining_capped(ANALYSIS_WORK_LIMIT as usize + 1) as u64;
-    let limit = remaining.min(ANALYSIS_WORK_LIMIT);
+    certified_slots_with_limit(template, predicate, constants, meter, ANALYSIS_WORK_LIMIT)
+}
+
+/// Apply the caller's analysis ceiling inside the shared work allowance.
+pub(super) fn certified_slots_with_limit(
+    template: &CheckedTemplate,
+    predicate: &Expr,
+    constants: &[Value],
+    meter: &Meter,
+    analysis_work_limit: u64,
+) -> Result<DependencyPlan, Diagnostic> {
+    let remaining = meter.limit().map_or(u64::MAX, |limit| limit - meter.work());
+    let limit = remaining.min(analysis_work_limit);
     let analysis = Meter::new(Some(limit));
     let result = audit(template, predicate, constants, &analysis, limit);
     if !meter.try_charge(analysis.work()) {
@@ -165,7 +176,7 @@ pub(super) fn certified_slots(
     match result {
         Ok(Some(plan)) => Ok(DependencyPlan::Certified(plan.transition_closure)),
         Ok(None) => Ok(DependencyPlan::Unsupported),
-        Err(Diagnostic::WorkLimit) if remaining > ANALYSIS_WORK_LIMIT => {
+        Err(Diagnostic::WorkLimit) if remaining > analysis_work_limit => {
             Ok(DependencyPlan::AnalysisLimit)
         }
         Err(error) => Err(error),
@@ -180,7 +191,7 @@ fn audit(
     limit: u64,
 ) -> Result<Option<SafetyReadAudit>, Diagnostic> {
     let read = |expression| {
-        let available = usize::try_from(limit - meter.work()).expect("bounded audit work");
+        let available = usize::try_from(limit - meter.work()).unwrap_or(usize::MAX);
         let mut remaining = available;
         let found = current_slots(expression, &mut remaining);
         if !meter.try_charge((available - remaining) as u64) {

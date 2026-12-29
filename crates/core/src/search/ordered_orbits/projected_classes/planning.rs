@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use crate::search::{
     Bound, CheckedTemplate, ProjectionOutcome, ProjectionReport, Query, ReductionDecline,
     ReductionPlan, Verdict, invalid,
-    reduction::{DependencyPlan, certified_slots},
+    reduction::{ANALYSIS_WORK_LIMIT, DependencyPlan, certified_slots_with_limit},
 };
 use crate::{Diagnostic, Meter, Sort};
 
@@ -59,9 +59,32 @@ impl CheckedTemplate {
         lifts: &[&[OrderedAtomSwap<'_>]],
         meter: &Meter,
     ) -> ReductionPlan {
-        self.with_projected_class_plan(query, partitions, lifts, meter, |_, _, slots, _| {
-            Ok(ReductionPlan::ready(meter, slots.iter().copied()))
-        })
+        self.inspect_fixed_projected_ordered_classes_with_analysis_limit(
+            query,
+            partitions,
+            lifts,
+            meter,
+            ANALYSIS_WORK_LIMIT,
+        )
+    }
+
+    /// Inspect class planning with an explicit dependency-analysis ceiling.
+    pub fn inspect_fixed_projected_ordered_classes_with_analysis_limit(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+        analysis_work_limit: u64,
+    ) -> ReductionPlan {
+        self.with_projected_class_plan(
+            query,
+            partitions,
+            lifts,
+            meter,
+            analysis_work_limit,
+            |_, _, slots, _| Ok(ReductionPlan::ready(meter, slots.iter().copied())),
+        )
         .unwrap_or_else(|failure| failure.inspection(meter))
     }
 
@@ -71,6 +94,7 @@ impl CheckedTemplate {
         partitions: &[OrderedAtomPartition<'_>],
         lifts: &[&[OrderedAtomSwap<'_>]],
         meter: &Meter,
+        analysis_work_limit: u64,
         ready: impl FnOnce(
             &Bound<'_>,
             &OrderedOrbitPlan<'_>,
@@ -108,8 +132,14 @@ impl CheckedTemplate {
             Ok(false) => return Err(Finished(Verdict::NoInstance)),
             Err(verdict) => return Err(Finished(verdict)),
         }
-        let slots = match certified_slots(self, property, &constants, meter)
-            .map_err(|error| at(DependencyFootprint, error))?
+        let slots = match certified_slots_with_limit(
+            self,
+            property,
+            &constants,
+            meter,
+            analysis_work_limit,
+        )
+        .map_err(|error| at(DependencyFootprint, error))?
         {
             DependencyPlan::Certified(slots) => slots,
             DependencyPlan::Unsupported => return Err(Declined(TransitionForm)),

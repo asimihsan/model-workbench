@@ -12,7 +12,10 @@ use super::super::{
     evaluation, invalid,
     transition_census::{TransitionCacheExecution, TransitionCacheKind, TransitionCensus},
 };
-use super::{DependencyPlan, ReductionDecline, ReductionPlan, certified_slots};
+use super::{
+    ANALYSIS_WORK_LIMIT, DependencyPlan, ReductionDecline, ReductionPlan,
+    certified_slots_with_limit,
+};
 use crate::expression::StorageContext;
 use crate::{Diagnostic, Meter, Value};
 
@@ -193,8 +196,24 @@ impl CheckedTemplate {
 
     /// Inspect the planning path used by a projected safety search.
     pub fn inspect_fixed_safety_projection(&self, query: &Query, work_limit: u64) -> ReductionPlan {
+        self.inspect_fixed_safety_projection_with_analysis_limit(
+            query,
+            work_limit,
+            ANALYSIS_WORK_LIMIT,
+        )
+    }
+
+    /// Inspect projection with a separate, caller-selected dependency ceiling.
+    /// Analysis work remains part of the overall work allowance.
+    pub fn inspect_fixed_safety_projection_with_analysis_limit(
+        &self,
+        query: &Query,
+        work_limit: u64,
+        analysis_work_limit: u64,
+    ) -> ReductionPlan {
         let meter = Meter::new(Some(work_limit));
-        let (report, prepared, reason) = self.prepare_projection(query, &meter, false);
+        let (report, prepared, reason) =
+            self.prepare_projection_with_analysis_limit(query, &meter, false, analysis_work_limit);
         match prepared {
             Some(prepared) => ReductionPlan::ready(&meter, prepared.slots),
             None => ReductionPlan::stopped(report, reason),
@@ -206,6 +225,25 @@ impl CheckedTemplate {
         query: &Query,
         meter: &Meter,
         prune_bindings: bool,
+    ) -> (
+        ProjectionReport,
+        Option<PreparedProjection<'_>>,
+        ReductionDecline,
+    ) {
+        self.prepare_projection_with_analysis_limit(
+            query,
+            meter,
+            prune_bindings,
+            ANALYSIS_WORK_LIMIT,
+        )
+    }
+
+    fn prepare_projection_with_analysis_limit(
+        &self,
+        query: &Query,
+        meter: &Meter,
+        prune_bindings: bool,
+        analysis_work_limit: u64,
     ) -> (
         ProjectionReport,
         Option<PreparedProjection<'_>>,
@@ -258,7 +296,13 @@ impl CheckedTemplate {
                 |constants, _| {
                     reason = ReductionDecline::DependencyFootprint;
                     let before = meter.work();
-                    let plan = certified_slots(self, predicate, constants, meter);
+                    let plan = certified_slots_with_limit(
+                        self,
+                        predicate,
+                        constants,
+                        meter,
+                        analysis_work_limit,
+                    );
                     report.analysis_work = meter.work() - before;
                     let slots = match plan? {
                         DependencyPlan::Certified(slots) => slots,
@@ -623,6 +667,27 @@ mod tests {
             let prefix = PrefixPlan::build(&template, &meter).unwrap();
             let query = Query::Invariant(property);
             let plan = template.inspect_fixed_safety_projection(&query, 10_000);
+            let audit_work = template.prepare_projection(
+                &query, &Meter::new(Some(10_000)), false,
+            ).0.analysis_work;
+            let exact = template.inspect_fixed_safety_projection_with_analysis_limit(
+                &query, 10_000, audit_work,
+            );
+            proptest::prop_assert_eq!(&exact, &plan);
+            let short = template.inspect_fixed_safety_projection_with_analysis_limit(
+                &query, 10_000, audit_work - 1,
+            );
+            proptest::prop_assert_eq!(
+                short.outcome, crate::ReductionPlanOutcome::Cutoff(ProjectionCutoff::DependencyAnalysis)
+            );
+            let shared_boundary = template.inspect_fixed_safety_projection_with_analysis_limit(
+                &query, short.work, audit_work - 1,
+            );
+            proptest::prop_assert_eq!(
+                shared_boundary.outcome, crate::ReductionPlanOutcome::Cutoff(ProjectionCutoff::Planning)
+            );
+            proptest::prop_assert_eq!(shared_boundary.work, short.work);
+
             proptest::prop_assert_eq!(
                 plan.outcome, crate::ReductionPlanOutcome::Ready { retained_slots: expected_slots }
             );

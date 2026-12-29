@@ -148,6 +148,25 @@ fn internal_dependency_cap_is_distinct_from_the_callers_work_limit() {
     let project = |limit| template.study_fixed_safety_projection(&query, limit);
     let quotient = |limit| classes(&template, &query, &Meter::new(Some(limit)));
 
+    let raised =
+        |cap| template.inspect_fixed_safety_projection_with_analysis_limit(&query, 1_000_000, cap);
+    assert_eq!(
+        raised(65_536).outcome,
+        ReductionPlanOutcome::Cutoff(ProjectionCutoff::DependencyAnalysis)
+    );
+    let ready = raised(131_072);
+    assert_eq!(
+        ready.outcome,
+        ReductionPlanOutcome::Ready {
+            retained_slots: vec![]
+        }
+    );
+    assert_eq!(ready, raised(u64::MAX));
+    assert_eq!(
+        raised(0).outcome,
+        ReductionPlanOutcome::Cutoff(ProjectionCutoff::DependencyAnalysis)
+    );
+
     for run in [&project as &dyn Fn(u64) -> _, &quotient] {
         let capped = run(1_000_000);
         assert_eq!(capped.outcome, ProjectionOutcome::Checked(Verdict::Cutoff));

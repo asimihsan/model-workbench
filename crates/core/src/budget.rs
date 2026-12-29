@@ -48,7 +48,7 @@ impl Meter {
         }
     }
 
-    fn limit(&self) -> Option<u64> {
+    pub(crate) fn limit(&self) -> Option<u64> {
         #[cfg(not(feature = "shared-safety-study"))]
         {
             self.limit
