@@ -65,6 +65,24 @@ elif [[ $# -eq 1 && $1 == --empty-group-cache ]]; then
   done
   compare "$evidence/stress" --reference projected --candidate projected-classes \
     --scope stress --repeat 1
+elif [[ $# -eq 1 && $1 == --cache-growth ]]; then
+  mkdir -p -- "$evidence"
+  for caps in 0,0 256,1024 2048,256 2048,8192 16384,65536; do
+    name=${caps/,/-}
+    for scope in medium large small-plus-workspaces-spread-homes; do
+      compare "$evidence/$scope-$name" --reference projected-classes \
+        --candidate projected-classes-empty-cache --empty-cache-limits "$caps" \
+        --scope "$scope" --repeat 2 --require-completion
+    done
+    joint="$evidence/joint-$name"
+    compare "$joint" --reference projected-classes --candidate projected-classes-empty-cache \
+      --empty-cache-limits "$caps" --scope small --joint --repeat 2 --require-completion
+    work=$(python -c 'import json, sys; print(int(json.load(sys.stdin)["work"]) - 1)' \
+      < "$joint/000-projected-classes.json")
+    compare "$evidence/replay-cutoff-$name" --reference projected-classes \
+      --candidate projected-classes-empty-cache --empty-cache-limits "$caps" \
+      --scope small --joint --repeat 1 --work "$work" --require-replay-cutoff
+  done
 elif [[ $# -eq 1 && $1 == --delta-cache ]]; then
   mkdir -p -- "$evidence"
   for scope in small medium large; do

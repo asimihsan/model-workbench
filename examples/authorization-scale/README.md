@@ -615,3 +615,29 @@ One selects four guarantees in the same scenario. The other adds
 checks in three different scenarios. All arms must produce identical
 reports. The evidence records elapsed and CPU time, peak process RSS,
 and the time when the supervisor first saw a complete JSON row.
+
+## Measure bounded transition-cache growth
+
+Compare the same certified traversal with and without empty-group caching:
+
+```sh
+mise run bench:behavioral-projection -- \
+  "$(git rev-parse HEAD)" target/authorization-cache-growth --cache-growth
+```
+
+The campaign pairs the uncached traversal with five explicit limits on
+Medium, Large, and a held-out spread of channel owners. It compares
+2,048 keys with either 256 or 8,192 value ordinals to isolate ordinal
+retention from the key limit. The zero-retention arm still builds the
+cache plan, so it keeps the separate uncached comparison.
+
+Each pair uses the same native binary, CPU, work limit, and process
+limits. The checks compare state and edge counts, charged work, and
+the JointPromotion counterexample. One work unit below verified
+completion, both versions must stop during replay and withhold the
+unchecked witness.
+
+The artifact retains wall time, CPU time, sampled child memory, exit
+peak memory, and cache counters. Keys and ordinals are logical limits.
+Use the measured memory separately to judge the cost of the cache.
+Two pairs per setting provide an exploratory comparison.

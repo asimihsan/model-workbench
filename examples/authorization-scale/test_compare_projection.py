@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Verify campaign receipts before interpreting performance measurements."""
 
+import argparse
 import hashlib
 import subprocess
 import unittest
@@ -17,6 +18,7 @@ from compare_projection import (
     PLAIN_DELTA,
     SCHEMA,
     Request,
+    RetentionLimits,
     frozen_product_source,
     validate,
     validate_membership_pair,
@@ -112,6 +114,63 @@ class ProjectionReceipt(unittest.TestCase):
             validate("projected-classes", request, baseline | {"empty_cache": cache})
         with self.assertRaisesRegex(ValueError, "empty-cache accounting"):
             validate(EMPTY_CACHE, request, receipt | {"search_work": "400000", "work": "400000"})
+
+    def test_explicit_retention_caps_require_exact_echo_and_bound_both_axes(self) -> None:
+        request = Request(
+            "f" * 40, "d" * 64, "medium", "Repaired", "AuthorizationSafe", 500_000_000
+        )
+        baseline = row("projected-classes", request) | {
+            "states": "4145",
+            "generated_named_edges": "18695",
+            "work": "71926318",
+            "search_work": "71926318",
+            "analysis_work": "62725",
+            "atom_classes": [["User", ["U2", "U3"]], ["Role", ["Viewer", "Role2", "Role3"]]],
+        }
+        cache = {
+            "hits": "100",
+            "charged_work": "100000",
+            "retained_keys": "30",
+            "retained_ordinals": "120",
+        }
+        oracle = validate("projected-classes", request, baseline)
+        for limits, counters in [
+            (RetentionLimits(0, 0), dict.fromkeys(cache, "0")),
+            (RetentionLimits(2048, 256), cache),
+        ]:
+            receipt = baseline | {
+                "mode": EMPTY_CACHE,
+                "empty_cache": counters,
+                "empty_cache_limits": limits.receipt(),
+            }
+            self.assertEqual(validate(EMPTY_CACHE, request, receipt, cache_limits=limits), oracle)
+            with self.assertRaisesRegex(ValueError, "limits differ"):
+                validate(
+                    EMPTY_CACHE,
+                    request,
+                    receipt | {"empty_cache_limits": RetentionLimits(2048, 8192).receipt()},
+                    cache_limits=limits,
+                )
+            for invalid in [
+                counters | {"retained_keys": str(limits.keys + 1)},
+                counters | {"retained_ordinals": str(limits.ordinals + 1)},
+            ]:
+                with (
+                    self.subTest(invalid=invalid),
+                    self.assertRaisesRegex(ValueError, "storage bounds"),
+                ):
+                    validate(
+                        EMPTY_CACHE,
+                        request,
+                        receipt | {"empty_cache": invalid},
+                        cache_limits=limits,
+                    )
+
+    def test_retention_input_is_bounded_before_invoking_the_lab(self) -> None:
+        self.assertEqual(RetentionLimits.parse("2048,256"), RetentionLimits(2048, 256))
+        for text in ("-1,0", "1,+2", "1,2,3", "1", "16385,0", "0,1048577"):
+            with self.subTest(text=text), self.assertRaises(argparse.ArgumentTypeError):
+                RetentionLimits.parse(text)
 
     def test_membership_campaign_requires_reduction_and_qualifies_fallback(self) -> None:
         request = Request(

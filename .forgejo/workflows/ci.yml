@@ -149,6 +149,7 @@ jobs:
           github.ref == 'refs/heads/validation/roadmap/authorization-projected-comparison' ||
           github.ref == 'refs/heads/validation/roadmap/authorization-delta-cache' ||
           github.ref == 'refs/heads/validation/roadmap/authorization-delta-cache-retry' ||
+          github.ref == 'refs/heads/validation/roadmap/authorization-native-workers' ||
           github.ref == 'refs/heads/validation/roadmap/authorization-membership-schema-repair' ||
           github.ref == 'refs/heads/validation/roadmap/checked-boolean-induction' ||
           github.ref == 'refs/heads/validation/roadmap/projected-order-classes')
@@ -158,7 +159,7 @@ jobs:
           CARGO_NET_OFFLINE: "true"
         run: |
           set -euo pipefail
-          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN WORKBENCH_PROJECTION_LAB
           evidence=$(mktemp -d "$RUNNER_TEMP/workbench-safety-projection.XXXXXXXX")
           printf 'directory=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/checked-boolean-induction ]]; then
@@ -168,6 +169,8 @@ jobs:
           elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-delta-cache ||
                     "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-delta-cache-retry ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --delta-cache
+          elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-native-workers ]]; then
+            mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --cache-growth
           elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-membership-schema-repair ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --membership
           elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/projected-order-classes ]]; then

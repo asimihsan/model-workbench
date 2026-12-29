@@ -90,6 +90,24 @@ RESOURCE_TARGETS = {
 
 
 @dataclass(frozen=True)
+class RetentionLimits:
+    keys: int
+    ordinals: int
+
+    @classmethod
+    def parse(cls, text: str) -> RetentionLimits:
+        if not re.fullmatch(r"[0-9]{1,5},[0-9]{1,7}", text):
+            raise argparse.ArgumentTypeError("expected bounded empty-cache KEYS,ORDINALS")
+        keys, ordinals = map(int, text.split(","))
+        if keys > 16_384 or ordinals > 1_048_576:
+            raise argparse.ArgumentTypeError("empty-cache limits exceed supported maxima")
+        return cls(keys, ordinals)
+
+    def receipt(self) -> dict[str, str]:
+        return {"keys": str(self.keys), "ordinals": str(self.ordinals)}
+
+
+@dataclass(frozen=True)
 class SourceControl:
     model: str
     scenario: str
@@ -280,7 +298,12 @@ def json_object(source: str | bytes) -> dict[str, object]:
 
 
 def validate(
-    mode: str, request: Request, row: dict[str, object], *, require_named_replay: bool = False
+    mode: str,
+    request: Request,
+    row: dict[str, object],
+    *,
+    require_named_replay: bool = False,
+    cache_limits: RetentionLimits | None = None,
 ) -> Result:
     expected = {
         "schema": SCHEMA,
@@ -295,8 +318,12 @@ def validate(
     }
     if any(row.get(key) != value for key, value in expected.items()):
         raise ValueError("projection study identity does not match the campaign")
-    if "empty_cache_limits" in row:
+    if cache_limits is None and "empty_cache_limits" in row:
         raise ValueError("explicit empty-cache limits require a matched retention campaign")
+    if cache_limits is not None and (
+        mode != EMPTY_CACHE or row.get("empty_cache_limits") != cache_limits.receipt()
+    ):
+        raise ValueError("empty-cache limits differ from the requested retention profile")
     if mode == "projected-symmetry":
         if row.get("atom_swap") != list(SYMMETRY_SWAPS[request.scope]):
             raise ValueError("projection study used a different atom swap")
@@ -357,11 +384,13 @@ def validate(
                 minimum_group_work = control.minimum_group_work
                 binding_work = states * control.bindings_per_state
                 actions, slots, expect_hits = control.actions, control.slots, control.expect_hits
+            retention = cache_limits or RetentionLimits(16_384, 1_048_576)
             if (
                 cutoff == "planning"
-                or (cutoff is None and (hits > 0) != expect_hits)
+                or (cache_limits is None and cutoff is None and (hits > 0) != expect_hits)
                 or (
-                    control is not None
+                    cache_limits is None
+                    and control is not None
                     and not expect_hits
                     and cutoff is None
                     and (keys, ordinals) != (1, 1)
@@ -371,8 +400,8 @@ def validate(
                 or (outcome == "holds" and search - (analysis or 0) < binding_work)
                 or (hits == 0 and charged != 0)
                 or (keys == 0 and (hits != 0 or ordinals != 0))
-                or keys > 16_384
-                or ordinals > min(slots * keys, 1_048_576)
+                or keys > retention.keys
+                or ordinals > min(slots * keys, retention.ordinals)
             ):
                 raise ValueError("empty-cache accounting exceeds the traversal or storage bounds")
         else:
@@ -646,9 +675,12 @@ def main() -> None:
     parser.add_argument("--work", type=int)
     parser.add_argument("--rss-mib", type=int, default=768)
     parser.add_argument("--joint", action="store_true")
-    parser.add_argument("--require-completion", action="store_true")
+    expectation = parser.add_mutually_exclusive_group()
+    expectation.add_argument("--require-completion", action="store_true")
+    expectation.add_argument("--require-replay-cutoff", action="store_true")
     parser.add_argument("--observe-reuse", action="store_true")
     parser.add_argument("--shared-lab", action="store_true")
+    parser.add_argument("--empty-cache-limits", type=RetentionLimits.parse)
     args = parser.parse_args()
     if args.reference == "projected" and args.candidate not in {
         "projected-prefix",
@@ -669,8 +701,16 @@ def main() -> None:
         parser.error("class caching requires the same projected-classes reference")
     if (args.reference == CLASS_PREFIX) != (args.candidate == CLASS_MEMBERSHIP):
         parser.error("class membership indexing requires the class prefix reference")
-    if args.scope in PLACEMENT_SCOPES and (args.candidate != CLASS_MEMBERSHIP or args.joint):
-        parser.error("held-out channel placements require the Repaired class membership comparison")
+    cache_limits: RetentionLimits | None = args.empty_cache_limits
+    if cache_limits is not None and args.candidate != EMPTY_CACHE:
+        parser.error("explicit retention limits require class empty-group caching")
+    placement_cache = args.candidate == EMPTY_CACHE and cache_limits is not None
+    if args.scope in PLACEMENT_SCOPES and (
+        (args.candidate != CLASS_MEMBERSHIP and not placement_cache) or args.joint
+    ):
+        parser.error(
+            "held-out channel placements require Repaired membership or bounded class cache"
+        )
     if args.scope == APPROVAL_SCOPE and (args.candidate != CLASS_MEMBERSHIP or args.joint):
         parser.error("Approval Recording is the no-index control for class membership")
     if args.candidate in CLASS_MODES and args.scope not in SYMMETRY_CLASSES:
@@ -683,6 +723,8 @@ def main() -> None:
         parser.error("expected a full Workbench revision")
     if args.joint and args.scope not in {"tiny", "small"}:
         parser.error("the replay control is qualified at Tiny and Small")
+    if args.require_replay_cutoff and (not args.joint or cache_limits is None):
+        parser.error("the replay cutoff control requires an explicit JointPromotion cache profile")
     seconds, work = RESOURCE_TARGETS[args.scope] if control is None else (10, 500_000_000)
     seconds = args.seconds if args.seconds is not None else seconds
     work = args.work if args.work is not None else work
@@ -724,6 +766,7 @@ def main() -> None:
                 "pairs": args.repeat,
                 "seconds": seconds,
                 "rss_kib": args.rss_mib * 1024,
+                **({"empty_cache_limits": cache_limits.receipt()} if cache_limits else {}),
             },
             indent=2,
         )
@@ -747,6 +790,11 @@ def main() -> None:
             for mode in modes if trial % 2 == 0 else reversed(modes):
                 prefix = f"{trial:03d}-{mode}"
                 stdout, stderr = output / f"{prefix}.json", output / f"{prefix}.stderr"
+                retention_flags = (
+                    [f"--empty-cache-limits={cache_limits.keys},{cache_limits.ordinals}"]
+                    if mode == EMPTY_CACHE and cache_limits is not None
+                    else []
+                )
                 trial_metrics = run_process(
                     [
                         lab,
@@ -757,6 +805,7 @@ def main() -> None:
                         property_name,
                         str(work),
                         *symmetry_args.get(mode, ()),
+                        *retention_flags,
                     ],
                     output,
                     stdout,
@@ -788,6 +837,7 @@ def main() -> None:
                     request,
                     raw,
                     require_named_replay=args.candidate in CLASS_MODES,
+                    cache_limits=cache_limits if mode == EMPTY_CACHE else None,
                 )
                 if mode in CACHE_MODES | DELTA_MODES:
                     field = "delta_cache" if mode in DELTA_MODES else "empty_cache"
@@ -849,6 +899,10 @@ def main() -> None:
     (output / "summary.json").write_text(json.dumps(totals, indent=2) + "\n")
     if args.require_completion and any(len(rows) != args.repeat for rows in completed.values()):
         raise SystemExit("some safety checks did not finish; see raw trial receipts")
+    if args.require_replay_cutoff and any(
+        cutoffs[mode] != {"native:replay": args.repeat} for mode in modes
+    ):
+        raise SystemExit("the paired checks did not both stop during replay")
 
 
 if __name__ == "__main__":
