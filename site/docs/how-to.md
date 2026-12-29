@@ -345,11 +345,14 @@ Use an explicit quality manifest to enforce a coverage expectation in CI.
 ### See which invariant conditions were exercised
 
 ```sh
-model-workbench check examples/rollback/rollback.model --all --quality
+model-workbench check examples/rollback/rollback.model \
+  --scenario fifo --property ConvergedWhenQuiescent --quality
 ```
 
-Find the implication in the quality row for `ConvergedWhenQuiescent` in
-`fifo`. Its antecedent is true once both deployment commands have been
+Use `--all --quality` to review several declared properties together.
+Quality observations use exhaustive checking and text output. Find the
+implication in the quality row for `ConvergedWhenQuiescent` in `fifo`.
+Its antecedent is true once both deployment commands have been
 delivered. With ordinary delivery, the checker observes both values.
 If you block delivery as in the [Rollback example](models/rollback.md#block-delivery-and-check-again),
 the invariant still holds. The review line identifies the implication

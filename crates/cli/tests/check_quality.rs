@@ -1,6 +1,112 @@
 use std::{fs, process::Command};
 
 #[test]
+fn single_check_reports_quality_without_changing_its_verdict_or_trace() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = directory.path().join("quiet.model");
+    let quiet = include_str!("../../workbench/tests/fixtures/quiet_check.model");
+    fs::write(&model, quiet).unwrap();
+    let invoke = |scenario: &str, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("check")
+            .arg(&model)
+            .args(["--scenario", scenario, "--property", "Arrives"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let review = invoke("NeverStarts", &["--quality"]);
+    let ordinary = invoke("NeverStarts", &["--solver", "exhaustive"]);
+    assert_eq!(review.status.code(), Some(0), "{review:?}");
+    assert_eq!(ordinary.status, review.status);
+    let observed = String::from_utf8(review.stdout).unwrap();
+    assert!(observed.contains("Arrives in NeverStarts review: response 1 was never triggered"));
+    assert_eq!(
+        observed
+            .lines()
+            .filter(|line| !line.starts_with("quality")
+                && !line.starts_with("  response")
+                && !line.starts_with("  action"))
+            .collect::<Vec<_>>(),
+        String::from_utf8(ordinary.stdout)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>()
+    );
+
+    fs::write(
+        &model,
+        quiet.replace(
+            "check Arrives in StartsWithoutRule expect violation",
+            "check Arrives in StartsWithoutRule expect holds",
+        ),
+    )
+    .unwrap();
+    let ordinary_trace = directory.path().join("ordinary.json");
+    let review_trace = directory.path().join("review.json");
+    let ordinary = invoke(
+        "StartsWithoutRule",
+        &[
+            "--solver",
+            "exhaustive",
+            "--trace",
+            ordinary_trace.to_str().unwrap(),
+        ],
+    );
+    let review = invoke(
+        "StartsWithoutRule",
+        &["--quality", "--trace", review_trace.to_str().unwrap()],
+    );
+    assert_eq!(ordinary.status.code(), Some(1), "{ordinary:?}");
+    assert_eq!(review.status, ordinary.status, "{review:?}");
+    assert_eq!(
+        fs::read(&review_trace).unwrap(),
+        fs::read(&ordinary_trace).unwrap()
+    );
+
+    let cutoff = invoke("NeverStarts", &["--quality", "--work-limit", "0"]);
+    assert_eq!(cutoff.status.code(), Some(3), "{cutoff:?}");
+    let cutoff = String::from_utf8(cutoff.stdout).unwrap();
+    assert!(cutoff.contains("trigger=unknown"));
+    assert!(!cutoff.contains(" review:"));
+
+    for (invalid, diagnostic) in [
+        (&["--json"][..], "--quality requires exhaustive text output"),
+        (
+            &["--progress"],
+            "--quality cannot be combined with --progress",
+        ),
+        (
+            &["--instance", "missing.json"],
+            "--quality cannot be combined with --instance",
+        ),
+        (&["--ad-hoc"], "--quality cannot be combined with --ad-hoc"),
+        (
+            &["--solver", "auto"],
+            "--quality requires exhaustive text output",
+        ),
+    ] {
+        let output = invoke("NeverStarts", &[&["--quality"][..], invalid].concat());
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(diagnostic),
+            "{output:?}"
+        );
+    }
+
+    let tail = quiet.trim_end().strip_suffix('}').unwrap();
+    fs::write(&model, format!("{tail}  check Typo in NeverStarts\n}}")).unwrap();
+    let review = invoke("NeverStarts", &["--quality"]);
+    assert!(review.status.success(), "{review:?}");
+    assert!(
+        String::from_utf8(review.stdout)
+            .unwrap()
+            .contains("Arrives in NeverStarts review: response 1 was never triggered")
+    );
+}
+
+#[test]
 fn ordinary_batch_can_explain_a_holding_property_with_an_absent_trigger() {
     let directory = tempfile::tempdir().unwrap();
     let model = directory.path().join("quiet.model");

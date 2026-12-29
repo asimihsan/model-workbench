@@ -31,3 +31,12 @@ pub use model_workbench_protocol::check::v2::QueryKind;
 pub fn describe(document: &Document) -> Result<ModelDescription, Diagnostic> {
     crate::elaborate::describe(document.tree.root())
 }
+
+/// Describe the selected query with the same declaration checks as a single check.
+pub fn describe_query(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+) -> Result<QueryDescription, Diagnostic> {
+    crate::elaborate::describe_query(document.tree.root(), scenario, property)
+}

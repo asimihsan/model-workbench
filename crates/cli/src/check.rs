@@ -11,6 +11,7 @@ use crate::{
 };
 
 mod batch;
+mod quality;
 #[cfg(feature = "behavioral-reduction-study")]
 pub(crate) mod reduced;
 pub(crate) mod selection;
@@ -24,6 +25,7 @@ pub(crate) struct Request {
     pub(crate) property: String,
     pub(crate) options: workbench::CheckOptions,
     pub(crate) progress: bool,
+    pub(crate) quality: bool,
     pub(crate) json: bool,
     pub(crate) ad_hoc: bool,
     pub(crate) derived_model: Option<PathBuf>,
@@ -41,6 +43,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
         property,
         options,
         progress,
+        quality,
         json,
         ad_hoc,
         derived_model,
@@ -107,8 +110,17 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
                 instance.as_ref(),
                 &options,
             );
-            Ok((observed.result?, observed.progress))
+            Ok((observed.result?, observed.progress, None))
         } else {
+            if quality {
+                let query = workbench::describe_query(&document, &scenario, &property)?;
+                let (checked, observation) = quality::check(&document, &query, &options);
+                return Ok((
+                    checked?,
+                    None,
+                    observation.map(|observation| (render::query(&query), observation)),
+                ));
+            }
             let report = if let Some(instance) = &instance {
                 workbench::check_instance_with_options(
                     &document, &scenario, &property, instance, &options,
@@ -116,10 +128,10 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
             } else {
                 workbench::check_with_options(&document, &scenario, &property, &options)?
             };
-            Ok((report, None))
+            Ok((report, None, None))
         }
     })();
-    let (report, snapshot) = match checked {
+    let (report, snapshot, observation) = match checked {
         Ok(checked) => checked,
         Err(error) => {
             if let Some(path) = trace.as_deref() {
@@ -204,6 +216,9 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
         record.write(&mut out, Some((&report, snapshot.as_ref())), error)?;
     } else {
         render::check(&mut out, &report).map_err(output_error)?;
+        if let Some((label, observation)) = observation {
+            observation.render(&mut out, &label).map_err(output_error)?;
+        }
         if progress && report.outcome == workbench::Outcome::Cutoff {
             render::cutoff_progress(&mut out, snapshot.as_ref()).map_err(output_error)?;
         }

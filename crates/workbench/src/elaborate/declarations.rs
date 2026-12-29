@@ -65,20 +65,26 @@ impl<'a> Declarations<'a> {
             .iter()
             .map(|query| {
                 let (property, scenario, _) = query_parts(*query);
-                let property = word(property);
-                let scenario = word(scenario);
-                let selected = self.select(scenario, property, None)?;
-                Ok(crate::QueryDescription {
-                    scenario: scenario.to_owned(),
-                    property: property.to_owned(),
-                    kind: selected.query_kind.public(),
-                    expectation: selected.expectation,
-                })
+                self.describe_query(word(scenario), word(property))
             })
             .collect::<Result<_, Diagnostic>>()?;
         Ok(crate::ModelDescription {
             model: word(kids(root).at(1)).to_owned(),
             queries,
+        })
+    }
+
+    pub(crate) fn describe_query(
+        &self,
+        scenario: &str,
+        property: &str,
+    ) -> Result<crate::QueryDescription, Diagnostic> {
+        let selected = self.select(scenario, property, None)?;
+        Ok(crate::QueryDescription {
+            scenario: scenario.to_owned(),
+            property: property.to_owned(),
+            kind: selected.query_kind.public(),
+            expectation: selected.expectation,
         })
     }
 

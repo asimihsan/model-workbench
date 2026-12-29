@@ -62,7 +62,7 @@ pub use core::{
 };
 pub use core::{LassoAssessment, OrderFailureSteps};
 pub use core::{ResponseCoverage, TemporalCoverage, TemporalCutoffPhase, observe};
-pub use description::{ModelDescription, QueryDescription, QueryKind, describe};
+pub use description::{ModelDescription, QueryDescription, QueryKind, describe, describe_query};
 pub use expectation::{Expectation, Judgement};
 pub use fairness_assumptions::{
     FairnessAssumptions, FairnessObligation, FairnessSourceGroup, inspect_fairness_assumptions,

@@ -1,7 +1,5 @@
 //! Stream checks for the declared queries in source order.
 
-mod quality;
-
 use std::{
     io::{self, Write},
     path::PathBuf,
@@ -10,7 +8,7 @@ use std::{
 use model_workbench as workbench;
 use model_workbench_protocol::check::v2::BatchFilters;
 
-use super::{selection, trace_output};
+use super::{quality, selection, trace_output};
 
 use crate::{
     args,

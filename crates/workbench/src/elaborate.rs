@@ -85,6 +85,14 @@ pub(crate) fn describe(root: Node<'_>) -> Result<crate::ModelDescription, Diagno
     Declarations::read(root)?.describe(root)
 }
 
+pub(crate) fn describe_query(
+    root: Node<'_>,
+    scenario: &str,
+    property: &str,
+) -> Result<crate::QueryDescription, Diagnostic> {
+    Declarations::read(root)?.describe_query(scenario, property)
+}
+
 pub(crate) fn ad_hoc_names<'a>(
     root: Node<'a>,
     scenario: &str,

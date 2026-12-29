@@ -10,7 +10,7 @@ use model_workbench::{
     ExecutionMode, GenerationMode, SolverMode,
 };
 
-pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH [--replace-trace]] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2] [--ad-hoc [--derived-model PATH]]\n\
+pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH [--replace-trace]] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2 | --quality] [--ad-hoc [--derived-model PATH]]\n\
      model-workbench --version\n\
      model-workbench check MODEL --all [--scenario S ...] [--property P ...] [--share-safety] [--jobs N] [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]\n\
      model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
@@ -353,15 +353,22 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         (filters.scenarios.pop(), filters.properties.pop())
     };
     if quality
-        && (!all
-            || json
+        && (json
             || json_v2
             || verdict_words
             || matches!(solver, Some(SolverMode::Auto | SolverMode::Owned)))
     {
-        return Err(input(
-            "--quality requires an exhaustive text batch with --all",
-        ));
+        return Err(input("--quality requires exhaustive text output"));
+    }
+    if quality && !all {
+        let incompatible = [
+            (progress, "--progress"),
+            (ad_hoc, "--ad-hoc"),
+            (instance.is_some(), "--instance"),
+        ];
+        if let Some((_, flag)) = incompatible.into_iter().find(|(active, _)| *active) {
+            return Err(input(format!("--quality cannot be combined with {flag}")));
+        }
     }
     if share_safety && (!all || json || quality || solver == Some(SolverMode::Owned)) {
         return Err(input(
@@ -633,6 +640,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             property: property.ok_or_else(|| input("missing --property"))?,
             options,
             progress,
+            quality,
             json,
             ad_hoc,
             derived_model,
