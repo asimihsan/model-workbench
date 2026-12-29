@@ -266,8 +266,9 @@ for the native and browser latency campaign. The command takes an exact
 checkout revision and a local distribution from that revision. It
 records fresh-process native checks, witness replay, and the first and
 repeated checks in a Chromium or WebKit Worker. It reports Worker
-startup separately and includes an independent preparation request. Browser receipts report observed WASM linear memory at
-completion. Native receipts report process peak RSS.
+startup separately and includes an independent preparation request.
+Browser receipts report observed WASM linear memory at completion.
+Native receipts report process peak RSS.
 
 The campaign checks the browser results against the native receipts.
 It measures representative cases at each of the documented budgets and
@@ -280,6 +281,28 @@ Both variants use the same native executable, work limits and selected
 queries. The comparison checks graph counters and strictly replays
 both versions of each counterexample. The saved report includes logical
 work, wall time, CPU time and peak process RSS for each arm.
+
+On revision [`db371f7`](https://github.com/asimihsan/model-workbench/commit/db371f750098250b30bb8ccf4fbc4ccfd0a6ca8b),
+the five-trial campaign measured these median check times.
+
+| Investigation | Native fresh process | Chromium fresh / warm Worker | WebKit fresh / warm Worker |
+| --- | ---: | ---: | ---: |
+| Scheduled two-round agreement | 36 ms | 123 / 24 ms | 105 / 25 ms |
+| Fixed one-round agreement | 143 ms | 239 / 148 ms | 216 / 138 ms |
+| Exhaustive one-round agreement over all honest inputs | 4.24 s | 4.77 / 4.67 s | 4.34 / 4.26 s |
+
+The scheduled checks met the 100 ms feedback goal in a warm browser
+Worker. The two scheduled failure cases also replayed in 15–18 ms
+median in the browser. The fixed native one-round sensitivity matrix
+took 628 ms median. The exhaustive all-input check belongs in the
+separate qualification pass.
+
+In six paired trials per case, replacing the two quorum helpers with
+`cardinality` cut the native all-input agreement check from 4.23 s to
+3.43 s median and from 313.8 to 279.2 million work units. All seven cases
+retained the same graph counters. The three failure cases retained the
+same concrete witnesses. These timings describe one runner and the
+declared scopes.
 
 The example draws on [Ben-Or's 1983
 paper](https://doi.org/10.1145/800221.806707) and [Igor Konnov's
