@@ -344,6 +344,26 @@ checks and retain every cutoff separately. The ordinary CLI and Lab
 are different executables. Use the same-Lab comparisons above to
 isolate the effect of projection.
 
+### Hold the domains fixed and vary channel placement
+
+Run both held-out placements to compare all three engines at the
+same authorization scope and under the same limits.
+
+```sh
+WORKBENCH_TLC_JAR="$TLC_JAR" mise run bench:authorization-scale -- \
+  "$(git rev-parse HEAD)" evidence/channel-placement-three-arms \
+  --scope small-plus-workspaces-fixed-homes --scope small-plus-workspaces-spread-homes \
+  --repeat 6 --seconds 20 --work 1200000000 --rss-mib 768 --heap-mib 384 \
+  --projection-lab "$LAB"
+```
+
+With fixed homes the ordinary engines should exhaust 51,565 states.
+With spread homes they should exhaust 22,453 states. The Lab should
+retain 2,509 and 1,909 representatives respectively. Compare CPU time,
+wall time and observed resident memory only for completed matched
+trials. Use the separate prefix and membership comparison to isolate
+indexing costs.
+
 ## Compare shared and isolated projection
 
 Build the lab with the `behavioral-reduction-study` and

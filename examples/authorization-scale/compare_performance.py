@@ -17,6 +17,7 @@ from typing import Any
 from check_tlc import MODEL, QUERIES, TLC_SHA256
 from check_tlc import run as run_tlc
 from compare_projection import (
+    AUTHORIZATION_SCOPES,
     SYMMETRY_CLASSES,
     Request,
     frozen_product_source,
@@ -136,7 +137,7 @@ def run_projected(
     result = validate("projected-classes", request, json_object(stdout.read_bytes()))
     if result.outcome == "holds":
         # The non-prefix traversal charges each grounded binding before its guard.
-        scope = LEVELS[request.scope]
+        scope = AUTHORIZATION_SCOPES[request.scope]
         per_state = scope.users * (5 * scope.workspaces + scope.channels * (scope.roles + 4))
         if (
             result.analysis_work is None

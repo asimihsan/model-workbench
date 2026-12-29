@@ -11,9 +11,9 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
-from compare_performance import main, sha256
-from compare_projection import SCHEMA
-from generate import LEVELS
+from compare_performance import main, run_projected, sha256
+from compare_projection import SCHEMA, Request
+from generate import LEVELS, near_small, source_for
 from measure_process import Measurement
 from repaired_counts import repaired_class_counts, repaired_counts
 
@@ -80,6 +80,78 @@ class AuthorizationCompletionTest(TestCase):
                     (1, "tlc", "holds"),
                 ],
             )
+
+    def test_projected_arm_checks_the_grounded_work_at_both_held_out_placements(self) -> None:
+        names = ("small-plus-workspaces-fixed-homes", "small-plus-workspaces-spread-homes")
+        for name in names:
+            with self.subTest(scope=name), TemporaryDirectory() as temporary:
+                self.assert_projected_binding_floor(name, Path(temporary))
+
+    def assert_projected_binding_floor(self, name: str, root: Path) -> None:
+        revision = "1" * 40
+        source, lab = root / "test.model", root / "lab"
+        scope = near_small()[name]
+        source.write_text(source_for(scope))
+        states, edges = repaired_class_counts(scope)
+        minimum_work = (
+            states * scope.users * (5 * scope.workspaces + scope.channels * (scope.roles + 4))
+        )
+        request = Request(
+            revision, sha256(source), name, "Repaired", "AuthorizationSafe", 1_200_000_000
+        )
+        receipt = {
+            "schema": SCHEMA,
+            "revision": revision,
+            "source_sha256": request.source_sha256,
+            "mode": "projected-classes",
+            "scenario": request.scenario,
+            "property": request.property,
+            "limit": str(request.limit),
+            "phase_events": False,
+            "count_basis": "representative",
+            "atom_classes": [["Role", ["Viewer", "Role2"]]],
+            "outcome": "holds",
+            "cutoff": None,
+            "analysis_work": "100",
+            "replay_work": "0",
+            "states": str(states),
+            "generated_named_edges": str(edges),
+        }
+
+        def child(
+            command: Sequence[str | Path],
+            directory: Path,
+            stdout: Path,
+            stderr: Path,
+            seconds: float,
+            rss_kib: int | None,
+        ) -> Measurement:
+            self.assertEqual(
+                tuple(command),
+                (
+                    lab,
+                    "projection",
+                    "projected-classes",
+                    source,
+                    "Repaired",
+                    "AuthorizationSafe",
+                    str(request.limit),
+                    "Role:Viewer,Role2",
+                ),
+            )
+            self.assertEqual((seconds, rss_kib), (20, 768 * 1024))
+            self.assertEqual(stdout.parent, directory)
+            self.assertEqual(stderr.parent, directory)
+            stdout.write_text(json.dumps(receipt))
+            return Measurement(0, None, 1, 1, 0, 1024, 1024, 1024)
+
+        with patch("compare_performance.run_process", side_effect=child):
+            receipt.update(work=str(100 + minimum_work), search_work=str(100 + minimum_work))
+            result = run_projected(lab, request, source, root / "exact", 20, 768 * 1024)
+            self.assertEqual((result["states"], result["transitions"]), (states, edges))
+            receipt.update(work=str(99 + minimum_work), search_work=str(99 + minimum_work))
+            with self.assertRaisesRegex(ValueError, "falls below the grounded binding count"):
+                run_projected(lab, request, source, root / "short", 20, 768 * 1024)
 
     def test_projection_uses_independent_graph_counts_and_all_six_arm_orders(self) -> None:
         tiny_states, tiny_edges = repaired_counts(LEVELS["tiny"])
