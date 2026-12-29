@@ -323,3 +323,53 @@ fn ordered_classes_report_explicit_empty_cache_limits() {
     assert_eq!(bounded["empty_cache"]["retained_ordinals"], "0");
     assert_eq!(bounded["empty_cache"]["hits"], "0");
 }
+
+#[test]
+fn membership_index_and_empty_cache_are_active_in_one_search() {
+    let model = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/authorization-scale/index_cache_control.model"
+    );
+    let measure = |mode| {
+        run([
+            mode,
+            model,
+            "Queued",
+            "DeliveryRequiresTicket",
+            "1000000",
+            "Peer:First,Second",
+        ]
+        .into_iter()
+        .map(str::to_owned))
+    };
+    let indexed = measure("projected-classes-membership");
+    if crate::heap::allocator() != "system" {
+        assert!(indexed.unwrap_err().contains("system-allocator"));
+        return;
+    }
+    let indexed = indexed.unwrap();
+    let prefix = measure("projected-classes-prefix").unwrap();
+    let cached = measure("projected-classes-indexed-empty-cache").unwrap();
+    // Two representatives each have one valid deliver binding and no
+    // reject bindings. The second reject group reuses the first's result.
+    assert_eq!(prefix["binding_candidates"], "8");
+    assert_eq!(indexed["binding_candidates"], "2");
+    assert_eq!(cached["outcome"], "holds");
+    assert_eq!(cached["states"], "2");
+    assert_eq!(cached["generated_named_edges"], "2");
+    assert_eq!(cached["empty_cache"]["hits"], "1");
+    assert_eq!(cached["empty_cache"]["retained_keys"], "1");
+    assert_eq!(cached["empty_cache"]["retained_ordinals"], "1");
+    for key in [
+        "outcome",
+        "states",
+        "generated_named_edges",
+        "work",
+        "analysis_work",
+        "replay_work",
+        "binding_candidates",
+        "prefix_rejections",
+    ] {
+        assert_eq!(cached[key], indexed[key], "{key}");
+    }
+}

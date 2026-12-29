@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MPL-2.0
+model IndexCacheControl {
+  enum Peer { First, Second }
+  record Ticket { flag: Bool allowed: Bool }
+
+  var observer: Peer
+  var queue: Seq<Ticket, 1>
+  var delivered: Bool
+
+  fn ticket(flag: Bool, allowed: Bool): Ticket =
+    Ticket { flag: flag, allowed: allowed }
+
+  init { queue == [ticket(false, true)] and not delivered }
+
+  action deliver(flag: Bool) when ticket(flag, true) in queue {
+    delivered := true
+  }
+
+  action reject(flag: Bool) when ticket(flag, false) in queue {
+    delivered := delivered
+  }
+
+  invariant DeliveryRequiresTicket =
+    observer == observer and (delivered implies ticket(false, true) in queue)
+
+  scenario Queued {}
+  check DeliveryRequiresTicket in Queued expect holds
+}
