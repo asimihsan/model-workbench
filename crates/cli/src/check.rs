@@ -11,6 +11,7 @@ use crate::{
 };
 
 mod batch;
+mod ordered;
 mod quality;
 #[cfg(feature = "behavioral-reduction-study")]
 pub(crate) mod reduced;

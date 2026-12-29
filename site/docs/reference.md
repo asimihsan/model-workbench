@@ -666,7 +666,7 @@ Use `--all --reduce-safety` to request reduction for each selected query.
 ```sh
 model-workbench check design.model --all --reduce-safety \
   --scenario Repaired --property Safe --property NoDoubleWrite \
-  --trace-dir traces --json
+  --jobs 4 --trace-dir traces --json
 ```
 
 Each row uses its own work allowance and carries its own outcome.
@@ -674,10 +674,12 @@ Workbench replays each reduced violation before returning it. If a
 selected query falls outside the supported
 fragment, Workbench reports a diagnostic for that row and continues with
 the rest of the batch. The `--json` report uses
-`model-workbench/reduced-safety-batch/v1`.
+`model-workbench/reduced-safety-batch/v1`. Use `--jobs N` for up to eight
+independent native workers. Rows and traces follow model declaration
+order and each worker uses the selected query's full work allowance.
 
 A build with `shared-safety-study` can add `--share-safety` to a reduced
-batch. It shares traversal only among fixed state invariants with the
+batch using one worker. It shares traversal only among fixed state invariants with the
 same certified projection in the same scenario. Use independent reduced
 checks for requested symmetry classes.
 

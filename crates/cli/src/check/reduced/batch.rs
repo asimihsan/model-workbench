@@ -1,6 +1,6 @@
 //! Execute explicit reduced batch checks in declared order.
 
-use std::{io::Write, path::PathBuf};
+use std::{io::Write, num::NonZeroUsize, path::PathBuf};
 
 use model_workbench::{
     BatchCheckOptions, BatchCheckPlan, CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic,
@@ -15,9 +15,15 @@ use model_workbench_protocol::{
     reduced_safety_batch as wire,
 };
 
-use crate::{args, check::selection, output_error, result_json};
+use crate::{
+    args,
+    check::{ordered, selection},
+    output_error, result_json,
+};
 
-use super::{DisplayQuery, checked_result, text, trace_output, versioned, with_class_refs};
+use super::{
+    Checked, DisplayQuery, checked_result, text, trace_output, versioned, with_class_refs,
+};
 
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
@@ -26,6 +32,7 @@ pub(crate) struct Request {
     pub(crate) classes: Vec<(String, Vec<String>)>,
     pub(crate) work_limit: Option<u64>,
     pub(crate) share_safety: bool,
+    pub(crate) jobs: NonZeroUsize,
     pub(crate) trace_dir: Option<PathBuf>,
 }
 
@@ -107,8 +114,8 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                 groups,
                 limit,
                 trace_dir.is_some(),
-                |query, reduced| {
-                    let checked = reduced.and_then(checked_result);
+                request.jobs,
+                |query, checked| {
                     let receipt = trace_dir.map(|directory| {
                         let path = trace_output::batch_path(directory, query);
                         match checked.as_ref().ok().and_then(|row| row.trace.as_ref()) {
@@ -226,7 +233,7 @@ fn render_trace(
     }
 }
 
-type Checked = Result<ReducedSafetyCheck, Diagnostic>;
+type SearchResult = Result<ReducedSafetyCheck, Diagnostic>;
 
 fn visit(
     document: &Document,
@@ -234,28 +241,42 @@ fn visit(
     groups: &[(&str, &[&str])],
     limit: u64,
     include_trace: bool,
-    mut emit: impl FnMut(&QueryDescription, Checked) -> Result<(), Diagnostic>,
+    jobs: NonZeroUsize,
+    mut emit: impl FnMut(&QueryDescription, Result<Checked, Diagnostic>) -> Result<(), Diagnostic>,
 ) -> Result<(), Diagnostic> {
+    let count = plan.selection().indices.len();
+    let query_at = |position| plan.query(position).expect("selected reduced batch query");
+    let check = |query: &QueryDescription| {
+        check_reduced_safety(
+            document,
+            &query.scenario,
+            &query.property,
+            groups,
+            limit,
+            include_trace,
+        )
+    };
+    if jobs.get() > 1 && count > 1 && !plan.options().share_safety {
+        return ordered::visit(
+            count,
+            jobs,
+            || |position| check(query_at(position)).and_then(checked_result),
+            |position, result| emit(query_at(position), result),
+        )
+        .map_err(ordered::diagnostic);
+    }
+
     let mut pending = Vec::new().into_iter();
-    for position in 0..plan.selection().indices.len() {
-        let query = plan.query(position).expect("selected reduced batch query");
+    for position in 0..count {
+        let query = query_at(position);
         let result = pending
             .next()
             .or_else(|| {
                 pending = shared(document, plan, position, limit, include_trace)?.into_iter();
                 pending.next()
             })
-            .unwrap_or_else(|| {
-                check_reduced_safety(
-                    document,
-                    &query.scenario,
-                    &query.property,
-                    groups,
-                    limit,
-                    include_trace,
-                )
-            });
-        emit(query, result)?;
+            .unwrap_or_else(|| check(query));
+        emit(query, result.and_then(checked_result))?;
     }
     Ok(())
 }
@@ -267,7 +288,7 @@ fn shared(
     position: usize,
     limit: u64,
     include_trace: bool,
-) -> Option<Vec<Checked>> {
+) -> Option<Vec<SearchResult>> {
     use model_workbench::QueryKind;
 
     let count = plan.proposed_group_len(position);
@@ -297,6 +318,12 @@ fn shared(
 }
 
 #[cfg(not(feature = "shared-safety-study"))]
-fn shared(_: &Document, _: &BatchCheckPlan, _: usize, _: u64, _: bool) -> Option<Vec<Checked>> {
+fn shared(
+    _: &Document,
+    _: &BatchCheckPlan,
+    _: usize,
+    _: u64,
+    _: bool,
+) -> Option<Vec<SearchResult>> {
     None
 }

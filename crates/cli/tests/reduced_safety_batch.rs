@@ -248,6 +248,8 @@ fn shared_batch_preserves_independent_results_at_multiple_work_limits() {
                 "--trace-dir",
                 shared_dir.to_str().unwrap(),
                 "--share-safety",
+                "--jobs",
+                "1",
             ],
         );
         assert_eq!(shared_status, sequential_status, "work {limit}");
@@ -301,4 +303,69 @@ fn a_trace_collision_keeps_the_violation_and_protects_the_model() {
     assert_eq!(report["rows"][0]["trace"]["status"], "failed");
     assert_eq!(fs::read_to_string(&model).unwrap(), SOURCE);
     assert_eq!(fs::read_to_string(trace).unwrap(), SOURCE);
+}
+
+#[test]
+fn independent_workers_preserve_order_limits_and_published_trace() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("delivery.model");
+    fs::write(&model, SOURCE).unwrap();
+
+    for limit in ["0", "100000"] {
+        let serial_traces = dir.path().join(format!("serial-{limit}"));
+        let options = ["--all", "--reduce-safety", "--json", "--work-limit", limit];
+        let serial = run(
+            &model,
+            &[
+                &options[..],
+                &["--trace-dir", serial_traces.to_str().unwrap()],
+            ]
+            .concat(),
+        );
+        let serial_report = Envelope::decode(&serial.stdout).unwrap();
+        assert_eq!(serial_report.rows.len(), 9);
+        let serial_witness = serial_traces.join("S-NeverReady.trace.json");
+        if limit == "0" {
+            assert!(!serial_witness.exists());
+        } else {
+            assert!(serial_witness.is_file());
+        }
+
+        for jobs in ["1", "2", "4"] {
+            let traces = dir.path().join(format!("jobs-{jobs}-{limit}"));
+            let worker = run(
+                &model,
+                &[
+                    &options[..],
+                    &["--jobs", jobs, "--trace-dir", traces.to_str().unwrap()],
+                ]
+                .concat(),
+            );
+            assert_eq!(worker.status, serial.status, "{worker:?}");
+            assert_eq!(worker.stdout, serial.stdout, "jobs={jobs}, limit={limit}");
+            let witness = traces.join("S-NeverReady.trace.json");
+            assert_eq!(witness.exists(), serial_witness.exists());
+            if witness.exists() {
+                assert_eq!(
+                    fs::read(&witness).unwrap(),
+                    fs::read(&serial_witness).unwrap()
+                );
+            }
+        }
+    }
+}
+
+#[cfg(feature = "shared-safety-study")]
+#[test]
+fn reduced_shared_batches_reject_multiple_workers() {
+    let output = run(
+        Path::new("unused.model"),
+        &["--all", "--reduce-safety", "--share-safety", "--jobs", "2"],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("--jobs above 1 with --share-safety"),
+        "{stderr}"
+    );
 }

@@ -11,6 +11,10 @@ use std::{
     thread,
 };
 
+use model_workbench::Diagnostic;
+
+use crate::args;
+
 pub(crate) const MAX_JOBS: usize = 8;
 
 #[derive(Debug)]
@@ -19,6 +23,15 @@ pub(super) enum Failure<E> {
     WorkerStopped,
     WorkerPanicked,
     Output(E),
+}
+
+pub(super) fn diagnostic(failure: Failure<Diagnostic>) -> Diagnostic {
+    match failure {
+        Failure::Start(error) => args::input(format!("cannot start a batch worker: {error}")),
+        Failure::WorkerStopped => args::input("a batch worker stopped before returning a result"),
+        Failure::WorkerPanicked => args::input("a batch worker panicked"),
+        Failure::Output(error) => error,
+    }
 }
 
 pub(super) fn visit<R: Send, E, Check: FnMut(usize) -> R>(

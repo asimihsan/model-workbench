@@ -20,12 +20,11 @@ use super::{
 };
 use crate::{
     args,
-    check::selection,
+    check::{ordered, selection},
     exit::{Status, Tally},
     output_error, render, result_json,
 };
 
-mod ordered;
 pub(crate) use ordered::MAX_JOBS;
 
 pub(crate) struct Request {
@@ -85,7 +84,7 @@ fn visit(
                 Ok(())
             },
         )
-        .map_err(worker_error);
+        .map_err(ordered::diagnostic);
     }
     ordered::visit(
         count,
@@ -96,20 +95,7 @@ fn visit(
             emit(query, result)
         },
     )
-    .map_err(worker_error)
-}
-
-fn worker_error(failure: ordered::Failure<Diagnostic>) -> Diagnostic {
-    match failure {
-        ordered::Failure::Start(error) => {
-            args::input(format!("cannot start a batch worker: {error}"))
-        }
-        ordered::Failure::WorkerStopped => {
-            args::input("a batch worker stopped before returning a result")
-        }
-        ordered::Failure::WorkerPanicked => args::input("a batch worker panicked"),
-        ordered::Failure::Output(error) => error,
-    }
+    .map_err(ordered::diagnostic)
 }
 
 pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
