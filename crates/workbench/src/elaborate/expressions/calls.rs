@@ -106,12 +106,16 @@ impl Lowerer<'_, '_> {
                 }
                 Ok((E::Subset(Box::new(a), Box::new(b)), Ty::Bool))
             }
-            ("exactlyOne" | "atMostOne", &[set]) => {
+            ("cardinality" | "exactlyOne" | "atMostOne", &[set]) => {
                 let (value, ty) = self.lower(set, None, cx)?;
                 if !matches!(ty, Ty::Set(_)) {
                     return Err(input(set, format!("{label} requires a set")));
                 }
-                let size = Box::new(E::Length(Box::new(value)));
+                let size = E::Length(Box::new(value));
+                if label == "cardinality" {
+                    return Ok((size, Ty::Nat));
+                }
+                let size = Box::new(size);
                 let expr = if label == "exactlyOne" {
                     E::Eq(
                         size,

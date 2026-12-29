@@ -131,6 +131,30 @@ fn auto_distinguishes_a_violation_from_inconsistent_facts() {
 }
 
 #[test]
+fn auto_falls_back_for_finite_set_cardinality() {
+    let document = prepare(&source(
+        12,
+        "const votes: Set<Bool>",
+        "cardinality(votes) < 3",
+    ))
+    .unwrap();
+    let checked = check_with_solver(
+        &document,
+        "S",
+        "Safe",
+        &CheckOptions::default(),
+        Some(SolverMode::Auto),
+    )
+    .unwrap();
+    assert_eq!(checked.solver.selected, SolverEngine::Exhaustive);
+    assert_eq!(
+        checked.solver.reason,
+        SolverSelectionReason::UnsupportedExpression
+    );
+    assert_eq!(checked.verdict(), SolverVerdict::Query(Outcome::Holds));
+}
+
+#[test]
 fn auto_fallback_preserves_ordinary_partial_expression_errors() {
     let options = CheckOptions::default();
     let run = |doc: &model_workbench::Document| {

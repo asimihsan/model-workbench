@@ -501,6 +501,28 @@ fn main() {
             assert_eq!(replayed["ok"], true, "{replayed}");
         }
     }
+    let quorum = r"
+model QuorumSize {
+    enum Replica { A, B, C, D }
+    const votes: Set<Replica>
+    predicate Ready = 3 < cardinality(votes)
+    scenario Enough { bind votes = {A, B, C, D, A} }
+    scenario Short { bind votes = {A, B, C, A} }
+    find instance Ready in Enough
+    find instance Ready in Short
+}
+";
+    for (scenario, outcome) in [
+        ("Enough", "instance_found"),
+        ("Short", "instance_not_found"),
+    ] {
+        let response = add(
+            &mut cases,
+            json!({"operation":"check","source":quorum,"scenario":scenario,"property":"Ready"}),
+        );
+        assert_eq!(response["ok"], true, "{response}");
+        assert_eq!(response["report"]["outcome"], outcome, "{response}");
+    }
     if let Some(path) = std::env::args().nth(1) {
         let frozen: Vec<Value> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         assert_eq!(cases.len(), frozen.len(), "frozen fixture count changed");

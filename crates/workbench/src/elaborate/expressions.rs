@@ -28,10 +28,11 @@ pub(super) enum Phase {
 const EXPRESSION_DEPTH_LIMIT: usize = 128;
 
 /// Every function the elaborator provides. A variant may not take one of these names.
-pub(in crate::elaborate) const BUILTIN_FUNCTIONS: [&str; 18] = [
+pub(in crate::elaborate) const BUILTIN_FUNCTIONS: [&str; 19] = [
     "put",
     "contains",
     "subset",
+    "cardinality",
     "exactlyOne",
     "atMostOne",
     "head",

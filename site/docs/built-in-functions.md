@@ -22,6 +22,7 @@ describe a separate kind of question about what happens over time.
 | --- | --- |
 | `contains(collection, item)` | True when the set or sequence contains `item`. Equivalent to `item in collection`. |
 | `subset(a, b)` | True when every element of set `a` belongs to set `b`. Equality counts. An empty set is a subset of every set of the same type. |
+| `cardinality(s)` | A `Nat` counting the distinct elements of set `s`. Relations count distinct tuples. |
 | `exactlyOne(s)` | True when set `s` has one element. |
 | `atMostOne(s)` | True when set `s` is empty or has one element. |
 | `put(m, key, value)` | A total map with the given value at `key` and the old values at all other keys. Use an assignment such as `status := put(status, job, Done)` to change a state variable. |
@@ -29,6 +30,34 @@ describe a separate kind of question about what happens over time.
 Use `any job in Job: status[job] == Failed` to ask whether at
 least one job in the finite `Job` scope failed. The quantifier is `any`. An identifier
 named `exists` is still valid.
+
+
+`cardinality` evaluates its argument under the ordinary work and value-size
+limits, then reads the set's stored size. The ordinary evaluator charges for
+the call and its argument. The existing per-value limit bounds the count
+well within the natural numbers available on native and browser builds.
+A typed empty set returns zero.
+A repeated value contributes once; `length` counts each occurrence in a
+sequence. A literal empty set needs an element type from its context.
+For example, compare `cardinality(votes)` with a quorum threshold after
+declaring `votes: Set<Replica>`.
+
+```text
+model QuorumSize {
+  enum Replica { A, B, C, D, E, F }
+  const votes: Set<Replica>
+  predicate Ready = 3 < cardinality(votes)
+  scenario Enough { bind votes = {A, B, C, D} }
+  scenario Waiting { bind votes = {A, B, C} }
+  scenario Empty { bind votes = {} }
+  find instance Ready in Enough expect found
+  find instance Ready in Waiting expect not_found
+  find instance Ready in Empty expect not_found
+}
+```
+
+`cardinality` is reserved for built-in calls and cannot name an enum
+variant. Existing helper functions keep their usual precedence.
 
 ## Relations and unique rows
 

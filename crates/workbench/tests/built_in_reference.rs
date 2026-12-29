@@ -65,3 +65,17 @@ fn the_queue_reference_distinguishes_order_and_progress() {
         [argument] if matches!(&argument.value, Value::Atom(atom) if atom.name == "Second")
     ));
 }
+
+#[test]
+fn the_quorum_reference_counts_sets_on_both_sides_of_the_threshold() {
+    let document = prepare(example("QuorumSize")).unwrap();
+    for (scenario, expected) in [
+        ("Enough", Outcome::InstanceFound),
+        ("Waiting", Outcome::InstanceNotFound),
+        ("Empty", Outcome::InstanceNotFound),
+    ] {
+        let report = check(&document, scenario, "Ready", None).unwrap();
+        assert_eq!(report.outcome, expected, "{scenario}");
+        assert_eq!(report.judgement(), Some(Judgement::Met));
+    }
+}
