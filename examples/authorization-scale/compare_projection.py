@@ -22,8 +22,10 @@ from measure_process import Measurement, run_process
 from repaired_counts import repaired_counts
 
 SCHEMA = "model-workbench-lab/safety-projection/v1"
-CANDIDATES = ("projected", "prefix", "projected-prefix")
-REPRESENTATIVE_MODES = {"projected", "projected-prefix"}
+CANDIDATES = ("projected", "prefix", "projected-prefix", "projected-symmetry")
+REPRESENTATIVE_MODES = {"projected", "projected-prefix", "projected-symmetry"}
+SYMMETRY_SWAPS = {"small": ("Role", "Viewer", "Role2"), "medium": ("User", "U2", "U3")}
+SYMMETRIC_GRAPHS = {"small": (1_573, 6_862), "medium": (16_381, 69_215)}
 PRUNED_MODES = {"prefix", "projected-prefix"}
 REPRESENTATIVES = {
     "tiny": 13,
@@ -193,6 +195,11 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
     }
     if any(row.get(key) != value for key, value in expected.items()):
         raise ValueError("projection study identity does not match the campaign")
+    if mode == "projected-symmetry":
+        if row.get("atom_swap") != list(SYMMETRY_SWAPS[request.scope]):
+            raise ValueError("projection study used a different atom swap")
+    elif "atom_swap" in row:
+        raise ValueError("unexpected atom swap")
     outcome, cutoff = row.get("outcome"), row.get("cutoff")
     work_field, replay_field = row.get("work"), row.get("replay_work")
     depth = row.get("witness_depth")
@@ -241,19 +248,18 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
             "projected": {"planning", "traversal", "retention", "replay"},
             "prefix": {"admission", "planning", "traversal", "replay"},
             "projected-prefix": {"planning", "traversal", "retention", "replay"},
+            "projected-symmetry": {"planning", "traversal", "retention", "replay"},
         }[mode]
         if not isinstance(cutoff, str) or cutoff not in reasons or depth is not None:
             raise ValueError("cutoff must identify its phase and withhold any unchecked witness")
         if cutoff != "replay" and replay != 0:
             raise ValueError("search cutoff cannot claim replay work")
-        if (
-            mode in PRUNED_MODES
-            and cutoff in {"admission", "planning"}
-            and any(
-                (states, edges, candidates, rejections, analysis if cutoff == "admission" else 0)
-            )
+        if (cutoff == "planning" or (mode in PRUNED_MODES and cutoff == "admission")) and any(
+            (states, edges, candidates, rejections, analysis if cutoff == "admission" else 0)
         ):
-            raise ValueError("prefix cutoff claims work from a later phase")
+            raise ValueError("cutoff claims work from a later phase")
+        if mode == "projected-symmetry" and cutoff == "planning" and analysis != search:
+            raise ValueError("planning cutoff claims non-planning work")
         return Result(
             outcome,
             cutoff,
@@ -280,6 +286,9 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
     if mode not in REPRESENTATIVE_MODES:
         if (states, edges) != repaired_counts(LEVELS[request.scope]):
             raise ValueError("labeled graph differs from independent counts")
+    elif mode == "projected-symmetry":
+        if (states, edges) != SYMMETRIC_GRAPHS[request.scope]:
+            raise ValueError("symmetric representative graph differs from independent counts")
     elif states != REPRESENTATIVES[request.scope] or (
         request.scope in PHYSICAL_EDGES and edges != PHYSICAL_EDGES[request.scope]
     ):
@@ -317,8 +326,13 @@ def main() -> None:
     parser.add_argument("--joint", action="store_true")
     parser.add_argument("--require-completion", action="store_true")
     args = parser.parse_args()
-    if args.reference == "projected" and args.candidate != "projected-prefix":
-        parser.error("a projected reference requires the projected-prefix candidate")
+    if args.reference == "projected" and args.candidate not in {
+        "projected-prefix",
+        "projected-symmetry",
+    }:
+        parser.error("a projected reference requires a composed candidate")
+    if args.candidate == "projected-symmetry" and args.scope not in SYMMETRY_SWAPS:
+        parser.error("symmetry is qualified at Small and Medium")
     if sys.platform != "linux":
         parser.error("the campaign requires Linux process accounting")
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision):
@@ -370,7 +384,16 @@ def main() -> None:
                 prefix = f"{trial:03d}-{mode}"
                 stdout, stderr = output / f"{prefix}.json", output / f"{prefix}.stderr"
                 trial_metrics = run_process(
-                    [lab, "projection", mode, model, scenario, property_name, str(work)],
+                    [
+                        lab,
+                        "projection",
+                        mode,
+                        model,
+                        scenario,
+                        property_name,
+                        str(work),
+                        *(SYMMETRY_SWAPS[args.scope] if mode == "projected-symmetry" else ()),
+                    ],
                     output,
                     stdout,
                     stderr,
@@ -403,7 +426,9 @@ def main() -> None:
                     cutoffs[mode][f"native:{report.cutoff}"] += 1
                 else:
                     completed[mode].append(trial_metrics)
-    same_count_basis = args.candidate == "prefix" or args.reference == "projected"
+    same_count_basis = args.candidate == "prefix" or (
+        args.candidate == "projected-prefix" and args.reference == "projected"
+    )
     if same_count_basis and all(
         mode in observed and observed[mode].cutoff is None for mode in modes
     ):

@@ -4,8 +4,8 @@ use std::{fs, time::Instant};
 use model_workbench::{
     DiagnosticKind, Document, Outcome, PrefixCutoff, ProjectionCutoff, ProjectionOutcome,
     ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
-    study_fixed_ordered_safety, study_fixed_safety_prefix, study_fixed_safety_projected_prefix,
-    study_fixed_safety_projection,
+    study_fixed_ordered_safety, study_fixed_projected_payload_safety, study_fixed_safety_prefix,
+    study_fixed_safety_projected_prefix, study_fixed_safety_projection,
 };
 use serde_json::{Value, json};
 
@@ -32,13 +32,16 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         .ok_or("missing work limit")?
         .parse::<u64>()
         .map_err(|_| "invalid work limit")?;
-    let representative = matches!(mode.as_str(), "projected" | "projected-prefix" | "ordered");
-    let sorts: Vec<_> = args.collect();
-    if !(representative || matches!(mode.as_str(), "ordinary" | "prefix"))
-        || ((mode == "ordered") == sorts.is_empty())
-    {
-        return Err("usage: model-workbench-lab projection ordinary|projected|prefix|projected-prefix MODEL SCENARIO PROPERTY LIMIT, or projection ordered MODEL SCENARIO PROPERTY LIMIT SORT [SORT ...]".into());
-    }
+    let args: Vec<_> = args.collect();
+    let swap = match (mode.as_str(), args.as_slice()) {
+        ("projected-symmetry", [sort, first, second]) => Some((sort.as_str(), [first.as_str(), second.as_str()])),
+        ("ordered", [_, ..]) | ("ordinary" | "prefix" | "projected" | "projected-prefix", []) => None,
+        _ => return Err("usage: model-workbench-lab projection MODE MODEL SCENARIO PROPERTY LIMIT [SORT [FIRST SECOND]]".into()),
+    };
+    let representative = matches!(
+        mode.as_str(),
+        "projected" | "projected-prefix" | "ordered" | "projected-symmetry"
+    );
     if crate::heap::allocator() != "system" {
         return Err("projection comparison requires an ordinary system-allocator build".into());
     }
@@ -58,8 +61,16 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             limit,
             mode == "projected-prefix",
         ),
+        "projected-symmetry" => {
+            let (sort, variants) = swap.expect("the symmetric study requires an enum swap");
+            let result = study_fixed_projected_payload_safety(
+                &document, &scenario, &property, sort, variants, limit,
+            )
+            .map_err(|error| error.to_string())?;
+            reduced_observation(result)
+        }
         "ordered" => {
-            let sorts = sorts.iter().map(String::as_str).collect::<Vec<_>>();
+            let sorts = args.iter().map(String::as_str).collect::<Vec<_>>();
             let result = study_fixed_ordered_safety(&document, &scenario, &property, &sorts, limit)
                 .map_err(|error| error.to_string())?;
             reduced_observation(result)
@@ -99,8 +110,11 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         report["binding_candidates"] = json!(candidates.to_string());
         report["prefix_rejections"] = json!(rejections.to_string());
     }
+    if let Some((sort, variants)) = swap {
+        report["atom_swap"] = json!([sort, variants[0], variants[1]]);
+    }
     if mode == "ordered" {
-        report["anonymous_sorts"] = json!(sorts);
+        report["anonymous_sorts"] = json!(args);
     }
     Ok(report)
 }

@@ -113,6 +113,27 @@ class ProjectionReceipt(unittest.TestCase):
         cutoff = receipt | {"outcome": "cutoff", "cutoff": "retention"}
         self.assertEqual(validate(mode, REQUEST, cutoff).cutoff, "retention")
 
+    def test_projected_symmetry_binds_swap_and_planning_phase(self) -> None:
+        request = Request("f" * 40, "d" * 64, "medium", "Repaired", "AuthorizationSafe", 1000)
+        mode = "projected-symmetry"
+        receipt = row(mode, request) | {
+            "atom_swap": ["User", "U2", "U3"],
+            "states": "16381",
+            "generated_named_edges": "69215",
+        }
+        self.assertEqual(validate(mode, request, receipt).states, 16_381)
+        for change in ({"atom_swap": ["User", "U1", "U2"]}, {"states": "30187"}):
+            with self.assertRaises(ValueError):
+                validate(mode, request, receipt | change)
+        cutoff = receipt | {"outcome": "cutoff", "cutoff": "planning"}
+        with self.assertRaisesRegex(ValueError, "later phase"):
+            validate(mode, request, cutoff)
+        cutoff |= {"states": "0", "generated_named_edges": "0"}
+        with self.assertRaisesRegex(ValueError, "non-planning work"):
+            validate(mode, request, cutoff)
+        cutoff["analysis_work"] = cutoff["search_work"]
+        self.assertEqual(validate(mode, request, cutoff).cutoff, "planning")
+
     def test_replay_cutoff_retains_unknown_work_only_for_ordinary_replay(self) -> None:
         receipt = row("ordinary") | {
             "outcome": "cutoff",
