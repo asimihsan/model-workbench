@@ -415,7 +415,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Measure independent rounds and verify persistent decisions
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/ben-or-rounds'
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/ben-or-rounds' ||
+          github.ref == 'refs/heads/validation/roadmap/authorization-reduced-workers')
         timeout-minutes: 15
         id: ben_or_rounds
         env:
@@ -545,12 +548,15 @@ jobs:
           elif [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-standard-reduction ]; then
             WORKBENCH_AUTHORIZATION_BENCHMARK=standard-reduction
           fi
-          evidence=$(mktemp -d)/two-phase-tlc
-          write_skew=$(mktemp -d)/write-skew
-          authorization=$(mktemp -d)/authorization-tlc
+          comparisons=$(mktemp -d)
+          evidence=$comparisons/two-phase-tlc
+          write_skew=$comparisons/write-skew
+          authorization=$comparisons/authorization-tlc
           unset WORKBENCH_BEN_OR_EVIDENCE
           if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-reduced-workers ]]; then
             mise install --locked "github:apalache-mc/apalache"
+            # Keep all three TLC trees in one archive for this 16-artifact release.
+            printf 'bundle=%s/\n' "$comparisons" >> "$GITHUB_OUTPUT"
             WORKBENCH_BEN_OR_EVIDENCE=$(mktemp -d)/ben-or-control
             export WORKBENCH_BEN_OR_EVIDENCE
             printf 'ben_or=%s/\n' "$WORKBENCH_BEN_OR_EVIDENCE" >> "$GITHUB_OUTPUT"
@@ -570,8 +576,16 @@ jobs:
           path: ${{ steps.two_phase_tlc.outputs.ben_or }}
           if-no-files-found: error
           retention-days: 14
+      - name: Retain combined TLC comparisons
+        if: always() && steps.two_phase_tlc.outputs.bundle != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: tlc-comparisons-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.two_phase_tlc.outputs.bundle }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Retain Two-Phase Commit comparison evidence
-        if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success'
+        if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success' && steps.two_phase_tlc.outputs.bundle == ''
         uses: actions/upload-artifact@v3
         with:
           name: two-phase-tlc-${{ github.run_id }}-${{ github.run_attempt }}
@@ -579,7 +593,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Retain write-skew TLC evidence
-        if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success'
+        if: matrix.lane == 'checks' && steps.two_phase_tlc.outcome == 'success' && steps.two_phase_tlc.outputs.bundle == ''
         uses: actions/upload-artifact@v3
         with:
           name: write-skew-tlc-${{ github.run_id }}-${{ github.run_attempt }}
@@ -587,7 +601,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Retain authorization TLC comparison evidence
-        if: always() && matrix.lane == 'checks' && steps.two_phase_tlc.outputs.authorization != ''
+        if: always() && matrix.lane == 'checks' && steps.two_phase_tlc.outputs.authorization != '' && steps.two_phase_tlc.outputs.bundle == ''
         uses: actions/upload-artifact@v3
         with:
           name: authorization-tlc-${{ github.run_id }}-${{ github.run_attempt }}
