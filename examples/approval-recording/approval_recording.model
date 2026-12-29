@@ -24,9 +24,11 @@ model ApprovalRecording {
     receipt == Unwritten or receipt == Recorded(endorsement, true)
 
   // A control that distinguishes two otherwise interchangeable reviewers.
+  invariant NoReceipt = receipt == Unwritten
   invariant NeverFirst = endorsement != Endorsed(FirstReviewer, Overview)
 
   scenario Review {}
   check RecordedMatchesEndorsement in Review expect holds
   check NeverFirst in Review expect violation
+  check NoReceipt in Review expect violation
 }

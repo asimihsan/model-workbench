@@ -199,3 +199,87 @@ fn payload_transposition_follows_nested_constructor_fields() {
             .unwrap();
     assert_eq!(result, agrees);
 }
+
+#[test]
+fn audited_payload_representatives_keep_the_concrete_failure() {
+    use model_workbench::{OrderedEquivariance, ProjectionCutoff, study_fixed_payload_safety};
+    use model_workbench_core::Verdict;
+
+    let document = prepare(include_str!(
+        "../../../../examples/approval-recording/approval_recording.model"
+    ))
+    .unwrap();
+    let study = |property, work| {
+        study_fixed_payload_safety(
+            &document,
+            "Review",
+            property,
+            "Reviewer",
+            ["FirstReviewer", "SecondReviewer"],
+            work,
+        )
+        .unwrap()
+    };
+    let audit = |property| {
+        model_workbench::audit_fixed_payload_transposition(
+            &document,
+            "Review",
+            property,
+            "Reviewer",
+            ["FirstReviewer", "SecondReviewer"],
+            1_000_000,
+        )
+        .unwrap()
+    };
+    let (holds, completed_work) = study("RecordedMatchesEndorsement", 1_000_000);
+    assert_eq!(
+        (holds.audit, holds.audit_work),
+        audit("RecordedMatchesEndorsement")
+    );
+    assert!(completed_work > holds.audit_work);
+    for budget in holds.audit_work..holds.audit_work + 4 {
+        let (checked, _) = study("RecordedMatchesEndorsement", budget);
+        assert_eq!(checked.audit, holds.audit);
+        assert_eq!(checked.audit_work, holds.audit_work);
+        let stopped = checked.reduced.unwrap();
+        assert_eq!(stopped.outcome, ProjectionOutcome::Checked(Verdict::Cutoff));
+        assert_eq!(stopped.cutoff, Some(ProjectionCutoff::Planning));
+        assert_eq!(stopped.stats.states, 0);
+    }
+    assert_eq!(
+        holds.audit,
+        OrderedEquivariance::Agrees {
+            states: 9,
+            generators: 1
+        }
+    );
+    let reduced = holds.reduced.unwrap();
+    assert_eq!(reduced.outcome, ProjectionOutcome::Checked(Verdict::Holds));
+    assert_eq!((reduced.stats.states, reduced.stats.named_edges), (5, 6));
+
+    let (rejected, rejected_work) = study("NeverFirst", 1_000_000);
+    assert_eq!(rejected.audit, OrderedEquivariance::PropertyMismatch);
+    assert_eq!((rejected.audit, rejected.audit_work), audit("NeverFirst"));
+    assert_eq!(rejected_work, rejected.audit_work);
+    assert!(rejected.reduced.is_none());
+
+    let (failure, exact) = study("NoReceipt", 1_000_000);
+    assert_eq!((failure.audit, failure.audit_work), audit("NoReceipt"));
+    let reduced = failure.reduced.unwrap();
+    let ProjectionOutcome::Checked(Verdict::Violation(witness)) = &reduced.outcome else {
+        panic!("{reduced:?}");
+    };
+    assert_eq!(witness.edges.len(), 2);
+    assert_eq!(witness.edges[0].name.as_ref(), "endorse");
+    assert_eq!(witness.edges[1].name.as_ref(), "saveReceipt");
+    assert!(reduced.replay_work > 0);
+    let (interrupted, _) = study("NoReceipt", exact - 1);
+    let interrupted = interrupted.reduced.unwrap();
+    assert_eq!(
+        interrupted.outcome,
+        ProjectionOutcome::Checked(Verdict::Cutoff)
+    );
+    assert_eq!(interrupted.cutoff, Some(ProjectionCutoff::Replay));
+    let (at_boundary, _) = study("NoReceipt", exact);
+    assert_eq!(at_boundary.reduced.unwrap().outcome, reduced.outcome);
+}

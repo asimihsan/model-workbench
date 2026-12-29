@@ -189,12 +189,7 @@ fn reduced_observation(report: ProjectionReport) -> Result<Observation, String> 
             ));
         }
     };
-    let cutoff = report.cutoff.map(|reason| match reason {
-        ProjectionCutoff::Planning => "planning",
-        ProjectionCutoff::Traversal => "traversal",
-        ProjectionCutoff::Retention => "retention",
-        ProjectionCutoff::Replay => "replay",
-    });
+    let cutoff = report.cutoff.map(projection_cutoff);
     Ok(Observation {
         outcome,
         cutoff,
@@ -208,6 +203,15 @@ fn reduced_observation(report: ProjectionReport) -> Result<Observation, String> 
             .binding_counts
             .map(|counts| (counts.candidates, counts.rejections)),
     })
+}
+
+pub(crate) fn projection_cutoff(reason: ProjectionCutoff) -> &'static str {
+    match reason {
+        ProjectionCutoff::Planning => "planning",
+        ProjectionCutoff::Traversal => "traversal",
+        ProjectionCutoff::Retention => "retention",
+        ProjectionCutoff::Replay => "replay",
+    }
 }
 
 fn prefix(

@@ -29,3 +29,10 @@ transition mismatch because the author is ineligible to endorse.
 Changing the property to `NeverFirst` also makes the two eligible
 reviewers distinguishable. The audit uses full exploration and supplies
 a reference for qualifying a future search reduction.
+
+To inspect the representative graph after the exact audit, add
+`--reduce`. The preserving exchange gives five representatives. For
+`NoReceipt`, the reduced traversal still returns a concrete two-action
+violation and strictly replays it. A failed audit leaves the reduction
+unstarted. The two traversals share one work limit, including the final
+witness replay.

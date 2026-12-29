@@ -1,7 +1,7 @@
 //! Source names for the experimental fixed-scenario dependency audit.
 use model_workbench_core::{
-    FixedSafetyAudit, OrderedAtomPartition, PrefixTraversal, ProjectionReport, Query, StorageMode,
-    TransitionReuseReport,
+    CoupledSafetyStudy, FixedSafetyAudit, OrderedAtomPartition, PrefixTraversal, ProjectionReport,
+    Query, StorageMode, TransitionReuseReport,
 };
 
 use crate::elaborate::{SelectedQuery, elaborate_with_storage};
@@ -121,15 +121,44 @@ pub fn audit_fixed_payload_transposition(
     work_limit: u64,
 ) -> Result<(model_workbench_core::OrderedEquivariance, u64), Diagnostic> {
     let meter = model_workbench_core::Meter::new(Some(work_limit));
-    let outcome = crate::elaborate::audit_payload_transposition(
+    let outcome = crate::elaborate::with_payload_transposition(
         document.tree.root(),
         scenario,
         property,
         sort,
         variants,
         &meter,
+        |model, query, swaps, meter| model.study_fixed_coupled_equivariance(query, swaps, meter),
     )?;
     Ok((outcome, meter.work()))
+}
+
+/// Compare representative search only after the exact coupled audit agrees.
+/// The full and reduced traversals share the given work limit.
+pub fn study_fixed_payload_safety(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    sort: &str,
+    variants: [&str; 2],
+    work_limit: u64,
+) -> Result<(CoupledSafetyStudy, u64), Diagnostic> {
+    let meter = model_workbench_core::Meter::new(Some(work_limit));
+    let study = crate::elaborate::with_payload_transposition(
+        document.tree.root(),
+        scenario,
+        property,
+        sort,
+        variants,
+        &meter,
+        |model, query, swaps, meter| {
+            let lifting_work = meter.work();
+            let mut study = model.study_fixed_coupled_safety(query, swaps, meter)?;
+            study.audit_work += lifting_work;
+            Ok(study)
+        },
+    )?;
+    Ok((study, meter.work()))
 }
 
 /// Study ordered state symmetry over explicitly selected anonymous signature sorts.

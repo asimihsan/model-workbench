@@ -1,23 +1,27 @@
 //! Lift a source enum transposition through the lowered payload domains.
 use std::collections::BTreeMap;
 
-use model_workbench_core::{
-    CheckedTemplate, Meter, OrderedAtomSwap, OrderedEquivariance, Query, StorageMode,
-};
+use model_workbench_core::{CheckedTemplate, Meter, OrderedAtomSwap, Query, StorageMode};
 use model_workbench_syntax::Node;
 
 use super::enums::{EnumShape, Field, digits, ordinal};
 use super::{Elaboration, SelectedQuery};
 use crate::{Diagnostic, DiagnosticKind};
 
-pub(crate) fn audit_payload_transposition(
+pub(crate) fn with_payload_transposition<R>(
     root: Node<'_>,
     scenario: &str,
     property: &str,
     sort: &str,
     variants: [&str; 2],
     meter: &Meter,
-) -> Result<OrderedEquivariance, Diagnostic> {
+    run: impl FnOnce(
+        &CheckedTemplate,
+        &Query,
+        &[OrderedAtomSwap<'_>],
+        &Meter,
+    ) -> Result<R, model_workbench_core::Diagnostic>,
+) -> Result<R, Diagnostic> {
     let declarations = Elaboration::read(root)?;
     let selected = declarations.lower(scenario, property, StorageMode::Auto)?;
     let SelectedQuery::Behavior {
@@ -66,9 +70,7 @@ pub(crate) fn audit_payload_transposition(
             "the swap does not affect a sort used by the model",
         ));
     }
-    model
-        .study_fixed_coupled_equivariance(&query, &exchanges, meter)
-        .map_err(core_diagnostic)
+    run(&model, &query, &exchanges, meter).map_err(core_diagnostic)
 }
 
 fn lifted_images<'a>(
