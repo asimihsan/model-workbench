@@ -10,11 +10,20 @@ import re
 import subprocess
 import sys
 from dataclasses import asdict
+from itertools import permutations
 from pathlib import Path
 from typing import Any
 
 from check_tlc import MODEL, QUERIES, TLC_SHA256
 from check_tlc import run as run_tlc
+from compare_projection import (
+    SYMMETRY_CLASSES,
+    Request,
+    frozen_product_source,
+    identity,
+    json_object,
+    validate,
+)
 from generate import LEVELS, named_scopes, source_for
 from measure_process import run_process
 from repaired_counts import repaired_counts
@@ -94,6 +103,57 @@ def run_workbench(
     }
 
 
+def run_projected(
+    lab: Path,
+    request: Request,
+    source: Path,
+    directory: Path,
+    seconds: int,
+    rss_kib: int,
+) -> dict[str, object]:
+    directory.mkdir()
+    stdout, stderr = directory / "projection.json", directory / "stderr"
+    command: list[str | Path] = [
+        lab,
+        "projection",
+        "projected-classes",
+        source,
+        request.scenario,
+        request.property,
+        str(request.limit),
+        *(f"{sort}:{','.join(members)}" for sort, members in SYMMETRY_CLASSES[request.scope]),
+    ]
+    process = run_process(command, directory, stdout, stderr, seconds, rss_kib)
+    if process.limit is not None:
+        return asdict(process) | {
+            "outcome": process.limit,
+            "count_basis": "representative",
+            "states": None,
+            "transitions": None,
+        }
+    if process.exit_code != 0:
+        raise ValueError(f"The projection Lab failed in {directory}")
+    result = validate("projected-classes", request, json_object(stdout.read_bytes()))
+    if result.outcome == "holds":
+        # The non-prefix traversal charges each grounded binding before its guard.
+        scope = LEVELS[request.scope]
+        per_state = scope.users * (5 * scope.workspaces + scope.channels * (scope.roles + 4))
+        if (
+            result.analysis_work is None
+            or result.search_work - result.analysis_work < result.states * per_state
+        ):
+            raise ValueError("Projected work falls below the grounded binding count")
+    return asdict(process) | {
+        "outcome": result.outcome,
+        "cutoff": result.cutoff,
+        "count_basis": "representative",
+        "states": result.states,
+        "transitions": result.edges,
+        "work": result.work,
+        "analysis_work": result.analysis_work,
+    }
+
+
 def graph(arm: str, measurement: dict[str, Any]) -> tuple[int, int] | None:
     if arm == "tlc":
         if measurement["outcome"] not in {
@@ -118,6 +178,11 @@ def main() -> None:
     parser.add_argument("--java", type=Path, required=True)
     parser.add_argument("--jar", type=Path, required=True)
     parser.add_argument("--workbench", type=Path, required=True)
+    parser.add_argument(
+        "--projection-lab",
+        type=Path,
+        help="add an independently checked projected-class arm built with behavioral-reduction-study",
+    )
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--repeat", type=int, default=1)
@@ -129,7 +194,7 @@ def main() -> None:
     parser.add_argument(
         "--require-exhaustion",
         action="store_true",
-        help="fail after retaining all trials if either engine reaches a limit",
+        help="fail after retaining all trials if any arm reaches a limit",
     )
     args = parser.parse_args()
     if sys.platform != "linux":
@@ -143,6 +208,8 @@ def main() -> None:
     scope_names = args.scope or list(LEVELS)
     if len(set(scope_names)) != len(scope_names):
         parser.error("each scope may appear only once")
+    if args.projection_lab is not None and set(scope_names) - SYMMETRY_CLASSES.keys():
+        parser.error("choose scopes that have certified symmetry classes for the projection arm")
     available = os.sched_getaffinity(0)
     cpu = min(available) if args.cpu is None else args.cpu
     if cpu not in available:
@@ -167,7 +234,8 @@ def main() -> None:
     )
     if graph("workbench", preflight) != repaired_counts(LEVELS["tiny"]):
         raise ValueError("Workbench preflight did not exhaust the Tiny reference graph")
-    receipt = {
+    projection_lab = args.projection_lab.resolve(strict=True) if args.projection_lab else None
+    receipt: dict[str, object] = {
         "workbench_revision": args.revision,
         "workbench_sha256": sha256(cli),
         "tlc_sha256": TLC_SHA256,
@@ -183,12 +251,29 @@ def main() -> None:
         "workbench_work_limit": args.work,
         "rss_basis": "sampled_child_high_water_and_wait4_upper_bound",
     }
+    input_hashes = {
+        cli: receipt["workbench_sha256"],
+        jar: TLC_SHA256,
+        MODEL: receipt["tla_source_sha256"],
+    }
+    if projection_lab is not None:
+        lab_build = identity(
+            projection_lab,
+            args.revision,
+            frozen_product_source(args.revision, Path(__file__).resolve().parents[2]),
+        )
+        receipt["projection_lab"] = lab_build
+        input_hashes[projection_lab] = lab_build["binary_sha256"]
     (output / "benchmark.json").write_text(json.dumps(receipt, indent=2) + "\n")
     expected_graphs = {name: repaired_counts(scopes[name]) for name in scope_names}
     for name in scope_names:
         source = output / f"{name}.model"
-        source.write_text(source_for(scopes[name]), encoding="utf-8")
+        contents = source_for(scopes[name]).encode("utf-8")
+        source.write_bytes(contents)
+        input_hashes[source] = hashlib.sha256(contents).hexdigest()
+    triple_orders = tuple(permutations(("tlc", "workbench", "projected-classes")))
     incomplete = 0
+    observed_projection: dict[str, tuple[object, ...]] = {}
     with (output / "trials.jsonl").open("w") as trials:
         for index in range(args.repeat):
             for offset, name in enumerate(scope_names):
@@ -196,7 +281,12 @@ def main() -> None:
                 scope = scopes[name]
                 run_dir = output / f"{name}-{index:02d}"
                 run_dir.mkdir()
-                arms = ("tlc", "workbench") if (index + offset) % 2 == 0 else ("workbench", "tlc")
+                if projection_lab is not None:
+                    arms = triple_orders[(index + offset) % len(triple_orders)]
+                else:
+                    arms = (
+                        ("tlc", "workbench") if (index + offset) % 2 == 0 else ("workbench", "tlc")
+                    )
                 for arm in arms:
                     rss_kib = args.rss_mib * 1024
                     if arm == "tlc":
@@ -208,6 +298,22 @@ def main() -> None:
                             QUERIES[0],
                             args.seconds,
                             args.heap_mib,
+                            rss_kib,
+                        )
+                    elif projection_lab is not None and arm == "projected-classes":
+                        result = run_projected(
+                            projection_lab,
+                            Request(
+                                args.revision,
+                                sha256(source),
+                                name,
+                                "Repaired",
+                                "AuthorizationSafe",
+                                args.work,
+                            ),
+                            source,
+                            run_dir / arm,
+                            args.seconds,
                             rss_kib,
                         )
                     else:
@@ -234,6 +340,25 @@ def main() -> None:
                         file=trials,
                         flush=True,
                     )
+                    if arm == "projected-classes":
+                        if result["limit"] is None:
+                            native = tuple(
+                                result[key]
+                                for key in (
+                                    "outcome",
+                                    "cutoff",
+                                    "states",
+                                    "transitions",
+                                    "work",
+                                    "analysis_work",
+                                )
+                            )
+                            if observed_projection.setdefault(name, native) != native:
+                                raise ValueError(
+                                    f"Projected native result changed between {name} trials"
+                                )
+                        incomplete += result["outcome"] != "holds"
+                        continue
                     counts = graph(arm, result)
                     if counts is None:
                         incomplete += 1
@@ -242,6 +367,9 @@ def main() -> None:
                             f"Exhausted graph disagrees for {name}, {arm}: "
                             f"expected {expected_graphs[name]}, observed {counts}"
                         )
+    for path, digest in input_hashes.items():
+        if sha256(path) != digest:
+            raise ValueError(f"Benchmark input changed during measurement: {path}")
     if args.require_exhaustion and incomplete:
         raise SystemExit(f"{incomplete} authorization trials did not exhaust their graphs")
 

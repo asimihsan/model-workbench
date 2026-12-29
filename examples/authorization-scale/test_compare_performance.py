@@ -3,6 +3,8 @@
 
 import json
 import sys
+from collections.abc import Sequence
+from itertools import permutations
 from pathlib import Path
 from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
@@ -10,8 +12,10 @@ from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
 from compare_performance import main, sha256
+from compare_projection import SCHEMA
 from generate import LEVELS
-from repaired_counts import repaired_counts
+from measure_process import Measurement
+from repaired_counts import repaired_class_counts, repaired_counts
 
 
 @skipUnless(sys.platform == "linux", "Linux CPU affinity and resource accounting")
@@ -76,3 +80,166 @@ class AuthorizationCompletionTest(TestCase):
                     (1, "tlc", "holds"),
                 ],
             )
+
+    def test_projection_uses_independent_graph_counts_and_all_six_arm_orders(self) -> None:
+        tiny_states, tiny_edges = repaired_counts(LEVELS["tiny"])
+        states, transitions = repaired_counts(LEVELS["medium"])
+        reps, edges = repaired_class_counts(LEVELS["medium"])
+        tiny = {"outcome": "holds", "states": tiny_states, "transitions": tiny_edges}
+        medium = {"outcome": "holds", "states": states, "transitions": transitions}
+        tlc = {"outcome": "holds", "distinct_states": states, "states_generated": transitions + 1}
+        revision = "1" * 40
+        calls = 0
+        trial_problem = ""
+
+        def projected_child(
+            command: Sequence[str | Path],
+            directory: Path,
+            stdout: Path,
+            stderr: Path,
+            seconds: float,
+            rss_kib: int | None,
+        ) -> Measurement:
+            nonlocal calls
+            calls += 1
+            source = Path(command[3])
+            self.assertEqual(command[1:3], ["projection", "projected-classes"])
+            self.assertEqual(
+                command[4:],
+                [
+                    "Repaired",
+                    "AuthorizationSafe",
+                    "500000000",
+                    "User:U2,U3",
+                    "Role:Viewer,Role2,Role3",
+                ],
+            )
+            self.assertEqual((seconds, rss_kib), (10, 768 * 1024))
+            self.assertEqual(stdout.parent, directory)
+            self.assertEqual(stderr.parent, directory)
+            crossed_limit = calls == 1
+            if trial_problem == "changed binary" and calls == 6:
+                Path(command[0]).write_bytes(b"different lab build")
+            if not crossed_limit:
+                work = "200" if trial_problem == "undercharged" else "1000000"
+                if trial_problem == "changed result" and calls == 6:
+                    work = "1000001"
+                stdout.write_text(
+                    json.dumps(
+                        {
+                            "schema": SCHEMA,
+                            "revision": revision,
+                            "source_sha256": sha256(source),
+                            "mode": "projected-classes",
+                            "scenario": "Repaired",
+                            "property": "AuthorizationSafe",
+                            "limit": "500000000",
+                            "phase_events": False,
+                            "count_basis": "representative",
+                            "atom_classes": [
+                                ["User", ["U2", "U3"]],
+                                ["Role", ["Viewer", "Role2", "Role3"]],
+                            ],
+                            "outcome": "holds",
+                            "cutoff": None,
+                            "work": work,
+                            "search_work": work,
+                            "analysis_work": "100",
+                            "replay_work": "0",
+                            "states": str(reps),
+                            "generated_named_edges": str(edges),
+                        }
+                    )
+                )
+            return Measurement(
+                -9 if crossed_limit else 0,
+                "wall_cutoff" if crossed_limit else None,
+                10 if crossed_limit else 5,
+                5,
+                0,
+                1024,
+                1024,
+                1024,
+            )
+
+        for trial_problem, failure, message in (
+            ("", SystemExit, "1 authorization trials did not exhaust"),
+            ("changed binary", ValueError, "Benchmark input changed"),
+            ("changed result", ValueError, "Projected native result changed"),
+            ("undercharged", ValueError, "Projected work falls below"),
+        ):
+            calls = 0
+            with TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                java, jar, cli, lab = (
+                    directory / name for name in ("java", "tlc.jar", "cli", "lab")
+                )
+                for path in (java, jar, cli, lab):
+                    path.write_bytes(b"fixture")
+                output = directory / "evidence"
+                argv = [
+                    "compare_performance.py",
+                    "--scope",
+                    "medium",
+                    "--java",
+                    str(java),
+                    "--jar",
+                    str(jar),
+                    "--workbench",
+                    str(cli),
+                    "--projection-lab",
+                    str(lab),
+                    "--revision",
+                    revision,
+                    "--output",
+                    str(output),
+                    "--repeat",
+                    "6",
+                    "--require-exhaustion",
+                ]
+                with (
+                    patch("compare_performance.sys.argv", argv),
+                    patch("compare_performance.os.sched_getaffinity", return_value={0}),
+                    patch("compare_performance.os.sched_setaffinity"),
+                    patch("compare_performance.TLC_SHA256", sha256(jar)),
+                    patch("compare_performance.platform.platform", return_value="fixture Linux"),
+                    patch(
+                        "compare_performance.subprocess.run",
+                        return_value=CompletedProcess(
+                            [str(java), "-version"],
+                            0,
+                            stderr="mock Java",
+                        ),
+                    ),
+                    patch("compare_performance.frozen_product_source", return_value="2" * 64),
+                    patch(
+                        "compare_performance.identity",
+                        return_value={"build_revision": revision, "binary_sha256": sha256(lab)},
+                    ) as check_identity,
+                    patch("compare_performance.run_workbench", side_effect=[tiny, *([medium] * 6)]),
+                    patch("compare_performance.run_tlc", return_value=tlc),
+                    patch("compare_performance.run_process", side_effect=projected_child),
+                    self.assertRaisesRegex(failure, message),
+                ):
+                    main()
+                check_identity.assert_called_once()
+                if trial_problem == "undercharged":
+                    self.assertEqual(calls, 2)
+                    continue
+                receipt = json.loads((output / "benchmark.json").read_text())
+                self.assertEqual(receipt["projection_lab"]["build_revision"], revision)
+                rows = [
+                    json.loads(line) for line in (output / "trials.jsonl").read_text().splitlines()
+                ]
+                orders = list(permutations(("tlc", "workbench", "projected-classes")))
+                expected = [arm for order in orders for arm in order]
+                if trial_problem == "changed result":
+                    expected = expected[:-2]
+                self.assertEqual([row["arm"] for row in rows], expected)
+                projected = [row for row in rows if row["arm"] == "projected-classes"]
+                self.assertEqual(calls, 6)
+                self.assertEqual(projected[0]["outcome"], "wall_cutoff")
+                self.assertIsNone(projected[0]["states"])
+                for row in projected[1:]:
+                    self.assertEqual(row["count_basis"], "representative")
+                    self.assertEqual((row["states"], row["transitions"]), (reps, edges))

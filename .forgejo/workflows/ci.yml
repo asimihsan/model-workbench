@@ -335,6 +335,8 @@ jobs:
           export WORKBENCH_AUTHORIZATION_BENCHMARK=false
           if [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-scale ]; then
             WORKBENCH_AUTHORIZATION_BENCHMARK=true
+          elif [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-projected-comparison ]; then
+            WORKBENCH_AUTHORIZATION_BENCHMARK=projected-comparison
           elif [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-medium-completion ]; then
             WORKBENCH_AUTHORIZATION_BENCHMARK=medium-completion
           fi

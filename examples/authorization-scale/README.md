@@ -262,6 +262,27 @@ The independent oracle counted 17,729 representatives and 95,414
 generated edges. The comparison reports cutoffs if either arm cannot
 complete within the budget.
 
+## Compare projection with ordinary checking and TLC
+
+Give the TLC harness a revision-stamped, system-allocator release Lab
+built with `behavioral-reduction-study`. It runs the ordinary CLI, the
+projected-class Lab and pinned TLC on the same CPU. Use six trials to
+run each possible order of the three arms.
+
+```sh
+WORKBENCH_TLC_JAR="$TLC_JAR" mise run bench:authorization-scale -- "$(git rev-parse HEAD)" evidence/medium-three-arms \
+  --scope medium --repeat 6 --projection-lab "$LAB"
+```
+
+The Workbench arms share a deterministic work limit. All arms share
+a wall limit and resident-memory ceiling. TLC uses its own Java heap
+limit. The harness checks labeled and representative graph counts
+against their respective independent expectations. Compare completion
+under the common limits first. Compare elapsed times for completed
+checks and retain every cutoff separately. The ordinary CLI and Lab
+are different executables. Use the same-Lab comparisons above to
+isolate the effect of projection.
+
 ## Compare shared and isolated projection
 
 Build the lab with the `behavioral-reduction-study` and
