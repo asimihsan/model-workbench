@@ -7,7 +7,9 @@ from unittest import TestCase
 
 from compare_safety_batch import (
     CONJUNCTION,
+    PROJECTED_SCHEMA,
     PROPERTIES,
+    SMALL_PROJECTED_GRAPH,
     Arm,
     Campaign,
     schedule,
@@ -37,6 +39,58 @@ class SafetyBatchTests(TestCase):
             self.assertTrue(all(source.count(declaration) == 1 for declaration in declarations))
             positions = [source.index(declaration) for declaration in declarations]
             self.assertEqual(positions, sorted(positions))
+
+    def test_projected_batch_requires_a_single_complete_certified_walk(self) -> None:
+        path = Path(".")
+        campaign = Campaign(path, "revision", 1_000_000, 10, 786432)
+        arm = Arm(path / "lab", False, "projected-shared")
+        report = {
+            "schema": PROJECTED_SCHEMA,
+            "build_revision": campaign.revision,
+            "source_sha256": "source",
+            "mode": arm.fixed_mode,
+            "phase_events": False,
+            "work_limit": str(campaign.work),
+            "setup_ns": "10",
+            "check_ns": "100",
+            "rows": [
+                {
+                    "query": {
+                        "property": name,
+                        "scenario": "Repaired",
+                        "kind": "invariant",
+                        "expectation": "holds",
+                    },
+                    "result": {
+                        "states": "2937",
+                        "named_edges": "12772",
+                        "work": "900000",
+                        "analysis_work": "4000",
+                        "replay_work": "0",
+                        "outcome": "holds",
+                        "cutoff": None,
+                        "witness_actions": None,
+                    },
+                }
+                for name in PROPERTIES
+            ],
+            "traversals": [{"requests": [0, 1, 2], "work": "500000", "named_edges": "12772"}],
+        }
+        self.assertEqual(
+            tuple(
+                validate_report(report, campaign, arm, "source", PROPERTIES, SMALL_PROJECTED_GRAPH)
+            ),
+            PROPERTIES,
+        )
+        for change in (
+            {"traversals": []},
+            {"traversals": [{"requests": [0, 1], "work": "500000", "named_edges": "12772"}]},
+            {"rows": report["rows"][:2]},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate_report(
+                    report | change, campaign, arm, "source", PROPERTIES, SMALL_PROJECTED_GRAPH
+                )
 
     def test_retained_reports_distinguish_exhaustion_and_cutoff(self) -> None:
         with TemporaryDirectory() as directory:

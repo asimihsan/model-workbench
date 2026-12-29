@@ -10,6 +10,12 @@ if [[ "$(git rev-parse HEAD)" != "$revision" ]]; then
   exit 2
 fi
 lab=${WORKBENCH_PROJECTION_LAB:-}
+features=behavioral-reduction-study
+lab_options=()
+if [[ $# -eq 1 && $1 == --ordered-classes ]]; then
+  features+=,shared-safety-study
+  lab_options+=(--shared-lab)
+fi
 if [[ -z "$lab" ]]; then
   if [[ -r /etc/utility-codex/environment.json ]]; then
     echo 'Set WORKBENCH_PROJECTION_LAB to a revision-stamped release build on utility-host.' >&2
@@ -17,14 +23,14 @@ if [[ -z "$lab" ]]; then
   fi
   export WORKBENCH_SOURCE_REVISION="$revision"
   lab="$(cargo build --release --locked --offline -p model-workbench-lab \
-    --features behavioral-reduction-study --message-format=json-render-diagnostics |
+    --features "$features" --message-format=json-render-diagnostics |
     uv run --locked python scripts/cargo_binary.py --from-build)"
 fi
 compare() {
   local destination=$1
   shift
   python -B examples/authorization-scale/compare_projection.py \
-    --revision "$revision" --lab "$lab" --output "$destination" "$@"
+    --revision "$revision" --lab "$lab" --output "$destination" "${lab_options[@]}" "$@"
 }
 if [[ $# -eq 1 && $1 == --qualification ]]; then
   mkdir -p -- "$evidence"
@@ -51,6 +57,9 @@ elif [[ $# -eq 1 && $1 == --ordered-classes ]]; then
   compare "$evidence/joint" --reference projected --candidate projected-classes --scope small --joint --repeat 2 --require-completion
   compare "$evidence/medium" --reference projected --candidate projected-classes --scope medium --repeat 3 --observe-reuse
   compare "$evidence/large" --reference projected --candidate projected-classes --scope large --repeat 2 --observe-reuse
+  python -B examples/authorization-scale/compare_safety_batch.py \
+    --revision "$revision" --lab "$lab" --output "$evidence/shared-projection" \
+    --projected-shared --scope small --repeat 3 --seconds 10
 else
   mkdir -p -- "$(dirname -- "$evidence")"
   compare "$evidence" "$@"

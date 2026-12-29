@@ -22,6 +22,8 @@ CONJUNCTION = ("AuthorizationSafe",)
 SCENARIO = "Repaired"
 SCHEMA = "model-workbench-lab/independent-safety-batch/v1"
 FIXED_SCHEMA = "model-workbench-lab/fixed-safety-batch/v1"
+PROJECTED_SCHEMA = "model-workbench-lab/projected-safety-batch/v1"
+SMALL_PROJECTED_GRAPH = (2_937, 12_772)
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,10 @@ class Arm:
     executable: Path
     instrumented: bool
     fixed_mode: str | None = None
+
+    @property
+    def projected(self) -> bool:
+        return self.fixed_mode in ("projected-isolated", "projected-shared")
 
     @property
     def name(self) -> str:
@@ -81,6 +87,8 @@ def build_identity(arm: Arm, revision: str) -> dict[str, Any]:
     expected_features = {"PHASE_EVENTS"} if arm.instrumented else set()
     if arm.fixed_mode:
         expected_features.add("SHARED_SAFETY_STUDY")
+    if arm.projected:
+        expected_features.add("BEHAVIORAL_REDUCTION_STUDY")
     if (
         identity["build_revision"] != revision
         or identity["build_profile"] != "release"
@@ -161,6 +169,48 @@ def validate_fixed_results(
     return results
 
 
+def validate_projected_results(
+    report: dict[str, Any], arm: Arm, graph: tuple[int, int], work_limit: int
+) -> dict[str, dict[str, Any]]:
+    rows = report["rows"]
+    if report["mode"] != arm.fixed_mode:
+        raise ValueError("projected safety batch used a different execution mode")
+    decimal(report["check_ns"])
+    results: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        query, result = row["query"], row["result"]
+        validate_query(query)
+        work = decimal(result["work"])
+        if (
+            result["outcome"] != "holds"
+            or result["cutoff"] is not None
+            or result["witness_actions"] is not None
+            or decimal(result["replay_work"]) != 0
+            or not 0 < decimal(result["analysis_work"]) <= work <= work_limit
+            or (decimal(result["states"]), decimal(result["named_edges"])) != graph
+        ):
+            raise ValueError("projected batch disagreed with the graph or work oracle")
+        results[query["property"]] = result
+    traversals = report["traversals"]
+    if arm.fixed_mode == "projected-isolated":
+        if traversals != []:
+            raise ValueError("isolated projected checks reported a shared traversal")
+    elif (
+        len(traversals) != 1
+        or traversals[0]["requests"] != list(range(len(rows)))
+        or any(type(index) is not int for index in traversals[0]["requests"])
+        or decimal(traversals[0]["named_edges"]) != graph[1]
+        or not 0
+        < decimal(traversals[0]["work"])
+        <= min(
+            decimal(result["work"]) - decimal(result["analysis_work"])
+            for result in results.values()
+        )
+    ):
+        raise ValueError("projected batch did not share the complete certified walk")
+    return results
+
+
 def validate_query(query: dict[str, Any]) -> None:
     if (query["scenario"], query["kind"], query["expectation"]) != (
         SCENARIO,
@@ -178,8 +228,9 @@ def validate_report(
     properties: tuple[str, ...],
     graph: tuple[int, int],
 ) -> dict[str, dict[str, Any]]:
+    schema = PROJECTED_SCHEMA if arm.projected else FIXED_SCHEMA if arm.fixed_mode else SCHEMA
     if (
-        report["schema"] != (FIXED_SCHEMA if arm.fixed_mode else SCHEMA)
+        report["schema"] != schema
         or report["build_revision"] != campaign.revision
         or report["source_sha256"] != digest
         or report["phase_events"] is not arm.instrumented
@@ -192,6 +243,8 @@ def validate_report(
     setup_ns = decimal(report["setup_ns"])
     if arm.instrumented:
         validate_phases(report["preparation"], "Parse", setup_ns)
+    if arm.projected:
+        return validate_projected_results(report, arm, graph, campaign.work)
     if arm.fixed_mode:
         return validate_fixed_results(report, arm, graph, campaign.work)
     results = {}
@@ -257,7 +310,8 @@ def sample(
 
 
 def run_scope(campaign: Campaign, arms: tuple[Arm, ...], scope: str, repeat: int) -> bool:
-    graph = repaired_counts(LEVELS[scope])
+    projected = arms[0].projected
+    graph = SMALL_PROJECTED_GRAPH if projected else repaired_counts(LEVELS[scope])
     root = campaign.output / scope
     root.mkdir()
     source = root / "authorization.model"
@@ -267,7 +321,7 @@ def run_scope(campaign: Campaign, arms: tuple[Arm, ...], scope: str, repeat: int
     complete = True
     with (root / "trials.jsonl").open("x") as receipt:
         for trial in range(repeat):
-            for properties in schedule(trial):
+            for properties in (PROPERTIES,) if projected else schedule(trial):
                 for arm in arms if trial % 2 == 0 else reversed(arms):
                     size = "conjunction" if properties == CONJUNCTION else str(len(properties))
                     directory = root / f"{trial:02d}-{size}-{arm.name}"
@@ -297,7 +351,7 @@ def run_scope(campaign: Campaign, arms: tuple[Arm, ...], scope: str, repeat: int
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lab", type=Path, required=True)
-    parser.add_argument("--phase-lab", type=Path, required=True)
+    parser.add_argument("--phase-lab", type=Path)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scope", choices=("tiny", "small"), default="tiny")
@@ -305,7 +359,9 @@ def main() -> None:
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--rss-mib", type=int, default=768)
     parser.add_argument("--work", type=int, default=500_000_000)
-    parser.add_argument("--compare-shared", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--compare-shared", action="store_true")
+    modes.add_argument("--projected-shared", action="store_true")
     args = parser.parse_args()
     if sys.platform != "linux":
         parser.error("the campaign requires Linux process accounting")
@@ -316,13 +372,20 @@ def main() -> None:
     cpu = min(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {cpu})
     lab = args.lab.resolve(strict=True)
-    phase_lab = args.phase_lab.resolve(strict=True)
-    modes = ("isolated", "shared") if args.compare_shared else (None,)
-    arms = tuple(
-        Arm(binary, instrumented, mode)
-        for binary, instrumented in ((lab, False), (phase_lab, True))
-        for mode in modes
-    )
+    if args.projected_shared:
+        if args.scope != "small" or args.phase_lab is not None:
+            parser.error("the projected campaign uses Small and one uninstrumented lab")
+        arms = (Arm(lab, False, "projected-isolated"), Arm(lab, False, "projected-shared"))
+    else:
+        if args.phase_lab is None:
+            parser.error("provide a phase lab for the ordinary campaign")
+        phase_lab = args.phase_lab.resolve(strict=True)
+        modes = ("isolated", "shared") if args.compare_shared else (None,)
+        arms = tuple(
+            Arm(binary, instrumented, mode)
+            for binary, instrumented in ((lab, False), (phase_lab, True))
+            for mode in modes
+        )
     campaign = Campaign(
         args.output.resolve(), args.revision, args.work, args.seconds, args.rss_mib * 1024
     )
@@ -342,6 +405,7 @@ def main() -> None:
                 "scope": args.scope,
                 "repeat": args.repeat,
                 "compare_shared": args.compare_shared,
+                **({"projected_shared": True} if args.projected_shared else {}),
                 "binaries": builds,
             },
             indent=2,

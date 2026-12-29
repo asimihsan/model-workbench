@@ -241,7 +241,9 @@ mise run bench:behavioral-projection -- "$(git rev-parse HEAD)" evidence/ordered
 ```
 
 The campaign requires the Small/Repaired and Small/JointPromotion
-controls to complete in both arms. It records the resources and phase
+controls to complete in both arms. The full `--ordered-classes`
+campaign uses one release lab with both `behavioral-reduction-study`
+and `shared-safety-study` enabled. It records the resources and phase
 of any Medium or Large cutoff. The Large trial allows 60 seconds and
 two billion work units per process, with the same 768 MiB memory cap.
 The independent Large graph has 9,265 representatives and 45,312
@@ -282,6 +284,12 @@ certified projections coincide, and the physical work and named
 edges for that traversal. Each property retains its own logical work
 and any concrete witness must pass strict replay. A shared group can
 continue after one of its queries reaches a verdict or cutoff.
+
+The ordered-classes qualification also runs three paired Small
+batches using this same input. It checks that every logical result
+matches and that the shared arm generates the 12,772-edge projected
+graph once. Timing evidence is retained separately from each query's
+deterministic charges.
 
 ## Measure repeated inputs to action groups
 

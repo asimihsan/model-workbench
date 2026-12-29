@@ -165,11 +165,16 @@ def frozen_product_source(revision: str, root: Path) -> str:
     return digest.hexdigest()
 
 
-def identity(executable: Path, revision: str, source_digest: str) -> dict[str, object]:
+def identity(
+    executable: Path, revision: str, source_digest: str, *, shared_lab: bool = False
+) -> dict[str, object]:
     result = subprocess.run([executable, "identity"], capture_output=True, timeout=30, check=True)
     value = json_object(result.stdout)
     raw = value.get("build_features")
     features = set(raw.split(",")) - {"", "DEFAULT"} if isinstance(raw, str) else set()
+    expected = {"BEHAVIORAL_REDUCTION_STUDY"}
+    if shared_lab:
+        expected.add("SHARED_SAFETY_STUDY")
     if (
         value.get("build_revision") != revision
         or value.get("build_source_protocol") != "workbench-product-source-v1"
@@ -177,7 +182,7 @@ def identity(executable: Path, revision: str, source_digest: str) -> dict[str, o
         or value.get("build_profile") != "release"
         or value.get("allocator") != "system"
         or value.get("phase_events") is not False
-        or features != {"BEHAVIORAL_REDUCTION_STUDY"}
+        or features != expected
         or value.get("binary_sha256") != sha256(executable)
     ):
         raise ValueError("use one revision-stamped system-allocator projection release binary")
@@ -407,6 +412,7 @@ def main() -> None:
     parser.add_argument("--joint", action="store_true")
     parser.add_argument("--require-completion", action="store_true")
     parser.add_argument("--observe-reuse", action="store_true")
+    parser.add_argument("--shared-lab", action="store_true")
     args = parser.parse_args()
     if args.reference == "projected" and args.candidate not in {
         "projected-prefix",
@@ -433,7 +439,7 @@ def main() -> None:
         parser.error("set positive limits and between 1 and 100 pairs")
     lab = args.lab.resolve(strict=True)
     product = frozen_product_source(args.revision, Path(__file__).resolve().parents[2])
-    binary = identity(lab, args.revision, product)
+    binary = identity(lab, args.revision, product, shared_lab=args.shared_lab)
     cpu = min(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {cpu})
     output = args.output.resolve()
