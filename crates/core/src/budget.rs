@@ -49,7 +49,10 @@ impl Meter {
         }
     }
 
-    #[cfg(feature = "shared-safety-study")]
+    #[cfg(any(
+        feature = "shared-safety-study",
+        feature = "behavioral-reduction-study"
+    ))]
     pub(crate) fn remaining(&self) -> u64 {
         self.limit().expect("finite search meter") - self.work()
     }

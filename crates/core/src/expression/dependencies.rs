@@ -58,6 +58,8 @@ struct Walk<F> {
     // Constant and state reads do not depend on the helper's binding frame.
     // Every call still visits its eager arguments.
     bodies: HashSet<*const Expr>,
+    #[cfg(feature = "behavioral-reduction-study")]
+    visit_call_bodies: bool,
 }
 
 #[cfg(feature = "behavioral-reduction-study")]
@@ -69,6 +71,8 @@ impl<F: FnMut(Read) -> Option<()>> Walk<F> {
             read,
             remaining,
             bodies: HashSet::new(),
+            #[cfg(feature = "behavioral-reduction-study")]
+            visit_call_bodies: true,
         }
     }
 
@@ -137,6 +141,10 @@ impl<F: FnMut(Read) -> Option<()>> Walk<F> {
                 // Arguments are eager, even when the body never reads them
                 // or when a prior call already visited the shared body.
                 self.exprs(arguments)?;
+                #[cfg(feature = "behavioral-reduction-study")]
+                if !self.visit_call_bodies {
+                    return Some(());
+                }
                 if self.bodies.insert(Arc::as_ptr(body)) {
                     self.expr(body)?;
                 }
@@ -195,6 +203,30 @@ pub(crate) fn current_slots(
     *remaining = walk.remaining;
     result.ok_or(Diagnostic::WorkLimit)?;
     Ok(reads)
+}
+
+/// Extend the action-argument prefix covering one guard expression. Domain
+/// iteration appends bindings after the arguments. Helper bodies use a new
+/// frame, so their eager arguments alone connect them to the caller frame.
+#[cfg(feature = "behavioral-reduction-study")]
+pub(crate) fn binding_prefix(
+    expression: &Expr,
+    arity: usize,
+    prefix: &mut usize,
+    remaining: &mut usize,
+) -> Result<(), Diagnostic> {
+    let mut walk = Walk::new(*remaining, |read| {
+        if let Read::Binding(index) = read
+            && index < arity
+        {
+            *prefix = (*prefix).max(index + 1);
+        }
+        Some(())
+    });
+    walk.visit_call_bodies = false;
+    let result = walk.expr(expression);
+    *remaining = walk.remaining;
+    result.ok_or(Diagnostic::WorkLimit)
 }
 
 #[cfg(test)]

@@ -25,7 +25,8 @@ pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
 #[cfg(feature = "behavioral-reduction-study")]
 pub use search::{
-    FixedSafetyAudit, ProjectionCutoff, ProjectionOutcome, ProjectionReport, SafetyReadAudit,
+    FixedSafetyAudit, PrefixSuccessors, ProjectionCutoff, ProjectionOutcome, ProjectionReport,
+    SafetyReadAudit,
 };
 pub use search::{
     GroundedStepError, ObservationScanError, PinnedExecution, PinnedInvariant, PinnedResponse,

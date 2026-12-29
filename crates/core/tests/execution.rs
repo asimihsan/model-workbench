@@ -437,6 +437,10 @@ fn read_audit_declines_observation_builds_before_typing() {
     let attempt = template.study_fixed_safety_projection(&query, 0);
     assert_eq!(attempt.outcome, ProjectionOutcome::Unsupported);
     assert_eq!(attempt.stats.work, 0);
+    assert!(matches!(
+        checked.study_prefix_successors(&vec![Value::Bool(false)], 0),
+        Ok(None)
+    ));
 }
 
 #[cfg(all(
@@ -445,3 +449,10 @@ fn read_audit_declines_observation_builds_before_typing() {
 ))]
 #[path = "execution/projected_safety.rs"]
 mod projected_safety;
+
+#[cfg(all(
+    feature = "behavioral-reduction-study",
+    not(feature = "branch-observation-study")
+))]
+#[path = "execution/binding_prefix.rs"]
+mod binding_prefix;

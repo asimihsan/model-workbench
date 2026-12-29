@@ -15,6 +15,7 @@ cargo test --workspace --locked
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   -p model-workbench-core --features behavioral-reduction-study --lib --test execution -- -D warnings
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study --test execution read_audit
+cargo test --locked -p model-workbench-core --features behavioral-reduction-study --test execution binding_prefix
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study --lib projection::tests
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study,branch-observation-study --test execution read_audit
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \

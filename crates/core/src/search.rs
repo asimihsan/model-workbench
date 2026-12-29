@@ -1,3 +1,5 @@
+#[cfg(feature = "behavioral-reduction-study")]
+mod binding_prefix;
 mod contrast;
 mod execution;
 mod exhaustion;
@@ -26,6 +28,8 @@ mod states;
 mod transitions;
 pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, StateChoice};
 mod temporal;
+#[cfg(feature = "behavioral-reduction-study")]
+pub use binding_prefix::PrefixSuccessors;
 pub use contrast::{PinnedInvariant, ScheduleFailure, ScheduleOutcome, ScheduleReport};
 pub use execution::{ExecutionInfo, ExecutionMode, InitializationFallback};
 
@@ -293,6 +297,21 @@ fn tuple(
         .collect()
 }
 
+fn write_target(
+    source: &State,
+    writes: &[(usize, Expr)],
+    cx: &mut Context<'_, Value>,
+) -> Result<State, Diagnostic> {
+    let mut target = source.clone();
+    for (slot, expr) in writes {
+        target[*slot] = expr.eval(cx)?;
+    }
+    for value in &target {
+        value.account_nodes(&mut 0, cx.meter)?;
+    }
+    Ok(target)
+}
+
 fn evaluation(error: Diagnostic) -> Verdict {
     if error == Diagnostic::WorkLimit {
         Verdict::Cutoff
@@ -467,14 +486,7 @@ impl Bound<'_> {
         if !guard.predicate(&mut cx)? {
             return Ok(None);
         }
-        let mut target = source.clone();
-        for (index, expr) in writes {
-            target[*index] = expr.eval(&mut cx)?;
-        }
-        for value in &target {
-            value.account_nodes(&mut 0, meter)?;
-        }
-        Ok(Some(target))
+        write_target(source, writes, &mut cx).map(Some)
     }
 
     fn run_fixed(&self, query: &Query, meter: &Meter) -> Report {
