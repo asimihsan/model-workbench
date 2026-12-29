@@ -234,6 +234,15 @@ pub(super) fn coupled_input<'a>(
     exchanges: &[OrderedAtomSwap<'a>],
     meter: &Meter,
 ) -> Result<(Image<'a>, Vec<Value>), Diagnostic> {
+    let image = coupled_image(template, exchanges, meter)?;
+    Ok((image, fixed_constants(template, meter)?))
+}
+
+pub(super) fn coupled_image<'a>(
+    template: &CheckedTemplate,
+    exchanges: &[OrderedAtomSwap<'a>],
+    meter: &Meter,
+) -> Result<Image<'a>, Diagnostic> {
     if cfg!(feature = "branch-observation-study") || exchanges.is_empty() {
         return Err(Diagnostic::InvalidRead);
     }
@@ -258,6 +267,13 @@ pub(super) fn coupled_input<'a>(
             return Err(Diagnostic::InvalidRead);
         }
     }
+    Ok(image)
+}
+
+pub(super) fn fixed_constants(
+    template: &CheckedTemplate,
+    meter: &Meter,
+) -> Result<Vec<Value>, Diagnostic> {
     let mut constants = Vec::new();
     for value in &template.static_part.fixed {
         meter.charge()?;
@@ -265,7 +281,7 @@ pub(super) fn coupled_input<'a>(
         value.account_nodes(&mut 0, Some(meter))?;
         constants.push(value.clone());
     }
-    Ok((image, constants))
+    Ok(constants)
 }
 
 fn audit_fixed(

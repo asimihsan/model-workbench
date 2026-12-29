@@ -499,3 +499,65 @@ fn projected_symmetry_preserves_authorization_and_the_joint_promotion_failure() 
     );
     assert_eq!(failure(violation.stats.work).outcome, violation.outcome);
 }
+
+#[test]
+fn projected_authorization_classes_combine_and_preserve_the_joint_control() {
+    use model_workbench::study_fixed_projected_payload_classes;
+    use model_workbench_core::Verdict;
+
+    let source = super::authorization(true)
+        .replace("U0, U1, U2", "U0, U1, U2, U3")
+        .replace("space0, space1", "space0, space1, space2")
+        .replace(
+            "channel0, channel1, channel2",
+            "channel0, channel1, channel2, channel3",
+        )
+        .replace("Administrator, Role2", "Administrator, Role2, Role3")
+        .replace("channel2: space0", "channel2: space2, channel3: space0");
+    let document = prepare(&source).unwrap();
+    let users = ("User", &["U3", "U2"][..]);
+    let roles = ("Role", &["Role3", "Role2"][..]);
+    let all_ordinary = ("Role", &["Viewer", "Role3", "Role2"][..]);
+    let limit = 2_000_000_000;
+    for (groups, counts) in [
+        ([users, roles], (9_389, 40_675)),
+        ([all_ordinary, users], (4_145, 18_695)),
+    ] {
+        let report = study_fixed_projected_payload_classes(
+            &document,
+            "Repaired",
+            "AuthorizationSafe",
+            &groups,
+            limit,
+        )
+        .unwrap();
+        assert_eq!(report.outcome, ProjectionOutcome::Checked(Verdict::Holds));
+        assert_eq!((report.stats.states, report.stats.named_edges), counts);
+    }
+
+    // JointPromotion retains the flattened endorsements. The User swap's
+    // lift is then visible on a sort outside the first-occurrence key.
+    let unsupported = study_fixed_projected_payload_classes(
+        &document,
+        "JointPromotion",
+        "NoUnexpectedAdmin",
+        &[users, roles],
+        limit,
+    )
+    .unwrap();
+    assert_eq!(unsupported.outcome, ProjectionOutcome::Unsupported);
+    assert_eq!(unsupported.stats.states, 0);
+    let violation = study_fixed_projected_payload_classes(
+        &document,
+        "JointPromotion",
+        "NoUnexpectedAdmin",
+        &[roles],
+        limit,
+    )
+    .unwrap();
+    let ProjectionOutcome::Checked(Verdict::Violation(witness)) = violation.outcome else {
+        panic!("{violation:?}");
+    };
+    assert_eq!(witness.edges.len(), 5);
+    assert!(violation.replay_work > 0);
+}

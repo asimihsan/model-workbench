@@ -209,6 +209,30 @@ timing distributions. A wall or RSS cutoff stays separate from native
 work and retention cutoffs. Report the largest completed scope at a
 fixed budget alongside CPU time and peak RSS.
 
+### Inspect combined symmetry classes
+
+Use the lab to compare different proposed classes on the Repaired
+check. Each variant outside a named class keeps its identity.
+
+```sh
+mise exec -- python examples/authorization-scale/generate.py medium > authorization-medium.model
+"$LAB" projection projected-classes authorization-medium.model Repaired AuthorizationSafe \
+  500000000 User:U2,U3 Role:Role2,Role3
+```
+
+The lab checks each adjacent transposition in the typed model before
+merging states. It rejects a class if the lifted transposition changes
+a retained sort outside that class. JointPromotion keeps its two
+endorsements, so its lifted User swap cannot use this key. With a
+Role-only class the lab can still find and strictly replay the
+JointPromotion failure.
+
+The independent Medium graph has 9,389 representatives under the two
+classes above, compared with 30,187 under projection alone. Including
+Viewer in the Role class gives 4,145 representatives. These figures
+describe the graph. Measure a native run to determine whether it
+completes within a given budget.
+
 ## Measure repeated inputs to action groups
 
 Build the lab with the `behavioral-reduction-study` feature. Give its

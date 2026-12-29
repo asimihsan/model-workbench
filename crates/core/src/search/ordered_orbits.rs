@@ -3,14 +3,15 @@
 //! A partition describes candidate atom permutations. Constructing a key
 //! establishes orbit membership within that partition. A separate model
 //! certificate is needed before admitting representatives during search.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use super::CheckedTemplate;
+use super::{CheckedTemplate, State};
 use crate::{Diagnostic, Meter, Sort, Value, ValueRef};
 mod certified;
 mod coupled_certificate;
 mod equivariance;
+mod projected_classes;
 mod traversal;
 pub use equivariance::{CoupledSafetyStudy, OrderedAtomSwap, OrderedEquivariance};
 
@@ -188,6 +189,26 @@ impl OrderedOrbitPlan<'_> {
         if state.len() != self.fields.len() {
             return Err(Diagnostic::InvalidLiteral);
         }
+        self.key_fields(self.fields.iter().zip(state), meter)
+    }
+
+    fn key_on_slots(
+        &self,
+        state: &State,
+        slots: &BTreeSet<usize>,
+        meter: &Meter,
+    ) -> Result<OrderedOrbitKey, Diagnostic> {
+        self.key_fields(
+            slots.iter().map(|&slot| (&self.fields[slot], &state[slot])),
+            meter,
+        )
+    }
+
+    fn key_fields<'s>(
+        &self,
+        fields: impl Iterator<Item = (&'s Sort, &'s Value)>,
+        meter: &Meter,
+    ) -> Result<OrderedOrbitKey, Diagnostic> {
         let mut renames = BTreeMap::new();
         for (name, axis) in &self.axes {
             if !meter.try_charge((1 + axis.class.len() + axis.choices.len()) as u64) {
@@ -203,7 +224,7 @@ impl OrderedOrbitPlan<'_> {
             );
         }
         let mut key = Vec::new();
-        for (field, value) in self.fields.iter().zip(state) {
+        for (field, value) in fields {
             encode(field, value, &mut renames, &mut key, meter)?;
         }
         Ok(OrderedOrbitKey(key))
@@ -373,6 +394,13 @@ mod tests {
             let source = state(&queue, marker);
             let key = key_plan.key(&source, &meter).unwrap();
             prop_assert_eq!(&key.0, &independent_minimum(&queue, marker));
+
+            // The omitted queue may contain earlier occurrences of either
+            // atom. They must have no effect on the retained marker's key.
+            let retained = key_plan
+                .key_on_slots(&source, &BTreeSet::from([1]), &Meter::new(None))
+                .unwrap();
+            prop_assert_eq!(&retained.0, &independent_minimum(&[], marker)[1..]);
 
             let work = meter.work();
             let exact = key_plan.key(&source, &Meter::new(Some(work))).unwrap();

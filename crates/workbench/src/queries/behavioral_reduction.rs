@@ -209,6 +209,41 @@ pub fn study_fixed_projected_payload_safety(
     )
 }
 
+/// Study certified symmetry classes on the dependency-projected state.
+/// Select one class of distinct nullary variants per enum. The full typed
+/// transitions must respect each class, including any nested payloads.
+pub fn study_fixed_projected_payload_classes(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    work_limit: u64,
+) -> Result<ProjectionReport, Diagnostic> {
+    let meter = model_workbench_core::Meter::new(Some(work_limit));
+    use model_workbench_core::{ProjectionCutoff, ProjectionOutcome, Stats, Verdict};
+
+    match crate::elaborate::check_projected_payload_classes(
+        document.tree.root(),
+        scenario,
+        property,
+        groups,
+        &meter,
+    ) {
+        Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ProjectionReport {
+            outcome: ProjectionOutcome::Checked(Verdict::Cutoff),
+            stats: Stats {
+                work: meter.work(),
+                ..Stats::default()
+            },
+            analysis_work: meter.work(),
+            replay_work: 0,
+            binding_counts: None,
+            cutoff: Some(ProjectionCutoff::Planning),
+        }),
+        result => result,
+    }
+}
+
 /// Study ordered state symmetry over explicitly selected anonymous signature sorts.
 /// The Core certifier must accept the exact fixed scenario and state invariant.
 pub fn study_fixed_ordered_safety(

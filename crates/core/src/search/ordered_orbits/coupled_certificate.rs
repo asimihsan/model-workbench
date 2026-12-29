@@ -102,7 +102,7 @@ impl CheckedTemplate {
     }
 }
 
-fn planning_report(meter: &Meter, outcome: ProjectionOutcome) -> ProjectionReport {
+pub(super) fn planning_report(meter: &Meter, outcome: ProjectionOutcome) -> ProjectionReport {
     ProjectionReport {
         cutoff: (outcome == ProjectionOutcome::Checked(Verdict::Cutoff))
             .then_some(ProjectionCutoff::Planning),
@@ -117,14 +117,14 @@ fn planning_report(meter: &Meter, outcome: ProjectionOutcome) -> ProjectionRepor
     }
 }
 
-struct Certificate<'a> {
-    bound: &'a Bound<'a>,
-    image: &'a Image<'a>,
-    meter: &'a Meter,
+pub(super) struct Certificate<'a> {
+    pub(super) bound: &'a Bound<'a>,
+    pub(super) image: &'a Image<'a>,
+    pub(super) meter: &'a Meter,
 }
 
 impl Certificate<'_> {
-    fn prove(&self, property: &Expr) -> Result<(), Diagnostic> {
+    pub(super) fn prove(&self, property: &Expr) -> Result<(), Diagnostic> {
         let template = self.bound.template;
         template.variables.iter().try_fold(0, |size, sort| {
             words(sort, self.meter, 0)?;

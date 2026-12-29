@@ -4,7 +4,8 @@ use std::{fs, time::Instant};
 use model_workbench::{
     DiagnosticKind, Document, Outcome, PrefixCutoff, ProjectionCutoff, ProjectionOutcome,
     ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
-    study_fixed_ordered_safety, study_fixed_projected_payload_safety, study_fixed_safety_prefix,
+    study_fixed_ordered_safety, study_fixed_projected_payload_classes,
+    study_fixed_projected_payload_safety, study_fixed_safety_prefix,
     study_fixed_safety_projected_prefix, study_fixed_safety_projection,
 };
 use serde_json::{Value, json};
@@ -35,12 +36,31 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     let args: Vec<_> = args.collect();
     let swap = match (mode.as_str(), args.as_slice()) {
         ("projected-symmetry", [sort, first, second]) => Some((sort.as_str(), [first.as_str(), second.as_str()])),
-        ("ordered", [_, ..]) | ("ordinary" | "prefix" | "projected" | "projected-prefix", []) => None,
-        _ => return Err("usage: model-workbench-lab projection MODE MODEL SCENARIO PROPERTY LIMIT [SORT [FIRST SECOND]]".into()),
+        ("ordered" | "projected-classes", [_, ..]) | ("ordinary" | "prefix" | "projected" | "projected-prefix", []) => None,
+        _ => return Err("usage: model-workbench-lab projection MODE MODEL SCENARIO PROPERTY LIMIT [SORT [FIRST SECOND] | SORT:MEMBER,MEMBER ...]".into()),
+    };
+    let classes = if mode == "projected-classes" {
+        args.iter()
+            .map(|group| {
+                let (sort, members) = group
+                    .split_once(':')
+                    .ok_or("expected an enum class as SORT:MEMBER,MEMBER")?;
+                let members: Vec<_> = members.split(',').collect();
+                if sort.is_empty()
+                    || members.len() < 2
+                    || members.iter().any(|name| name.is_empty())
+                {
+                    return Err("expected an enum class as SORT:MEMBER,MEMBER");
+                }
+                Ok((sort, members))
+            })
+            .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
     };
     let representative = matches!(
         mode.as_str(),
-        "projected" | "projected-prefix" | "ordered" | "projected-symmetry"
+        "projected" | "projected-prefix" | "ordered" | "projected-symmetry" | "projected-classes"
     );
     if crate::heap::allocator() != "system" {
         return Err("projection comparison requires an ordinary system-allocator build".into());
@@ -65,6 +85,17 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             let (sort, variants) = swap.expect("the symmetric study requires an enum swap");
             let result = study_fixed_projected_payload_safety(
                 &document, &scenario, &property, sort, variants, limit,
+            )
+            .map_err(|error| error.to_string())?;
+            reduced_observation(result)
+        }
+        "projected-classes" => {
+            let groups = classes
+                .iter()
+                .map(|(sort, members)| (*sort, members.as_slice()))
+                .collect::<Vec<_>>();
+            let result = study_fixed_projected_payload_classes(
+                &document, &scenario, &property, &groups, limit,
             )
             .map_err(|error| error.to_string())?;
             reduced_observation(result)
@@ -115,6 +146,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     }
     if mode == "ordered" {
         report["anonymous_sorts"] = json!(args);
+    }
+    if mode == "projected-classes" {
+        report["atom_classes"] = json!(classes);
     }
     Ok(report)
 }
@@ -308,5 +342,34 @@ mod tests {
             .take(5)
             .map(str::to_owned);
         assert!(run(missing_sort).is_err());
+    }
+    #[test]
+    fn projected_classes_report_a_lifting_cutoff() {
+        let model = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/approval-recording/approval_recording.model"
+        );
+        let result = run([
+            "projected-classes",
+            model,
+            "Review",
+            "RecordedMatchesEndorsement",
+            "1",
+            "Reviewer:FirstReviewer,SecondReviewer",
+        ]
+        .into_iter()
+        .map(str::to_owned));
+        if crate::heap::allocator() != "system" {
+            assert!(result.unwrap_err().contains("system-allocator"));
+            return;
+        }
+        let cutoff = result.unwrap();
+        assert_eq!(cutoff["cutoff"], "planning");
+        assert_eq!(cutoff["states"], "0");
+        assert_eq!(cutoff["analysis_work"], cutoff["search_work"]);
+        assert_eq!(
+            cutoff["atom_classes"],
+            json!([["Reviewer", ["FirstReviewer", "SecondReviewer"]]])
+        );
     }
 }

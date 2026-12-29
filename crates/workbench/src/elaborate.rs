@@ -15,7 +15,7 @@ mod enums;
 #[cfg(feature = "behavioral-reduction-study")]
 mod ordered_payload;
 #[cfg(feature = "behavioral-reduction-study")]
-pub(crate) use ordered_payload::with_payload_transposition;
+pub(crate) use ordered_payload::{check_projected_payload_classes, with_payload_transposition};
 mod expressions;
 #[cfg(feature = "model-session-study")]
 mod session_predicates;

@@ -1,7 +1,10 @@
 //! Lift a source enum transposition through the lowered payload domains.
 use std::collections::BTreeMap;
 
-use model_workbench_core::{CheckedTemplate, Meter, OrderedAtomSwap, Query, StorageMode};
+use model_workbench_core::{
+    CheckedTemplate, Meter, OrderedAtomPartition, OrderedAtomSwap, ProjectionReport, Query,
+    StorageMode,
+};
 use model_workbench_syntax::Node;
 
 use super::enums::{EnumShape, Field, digits, ordinal};
@@ -23,6 +26,78 @@ pub(crate) fn with_payload_transposition<R>(
     ) -> Result<R, model_workbench_core::Diagnostic>,
 ) -> Result<R, Diagnostic> {
     let declarations = Elaboration::read(root)?;
+    let (model, query) = payload_model(&declarations, scenario, property)?;
+    let shapes = &declarations.declarations.enums;
+    let (base, ordinals) = source_class(shapes, sort, &variants)?;
+    let exchanges = lifted_exchanges(shapes, &model, base, [ordinals[0], ordinals[1]], meter)?;
+    run(&model, &query, &exchanges, meter).map_err(core_diagnostic)
+}
+
+pub(crate) fn check_projected_payload_classes(
+    root: Node<'_>,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    meter: &Meter,
+) -> Result<ProjectionReport, Diagnostic> {
+    let declarations = Elaboration::read(root)?;
+    let (model, query) = payload_model(&declarations, scenario, property)?;
+    let shapes = &declarations.declarations.enums;
+
+    // Core accepts partitions ordered by sort name and adjacent ordinals.
+    // The source experiment accepts one class of nullary variants per enum.
+    let mut requested = BTreeMap::new();
+    let mut generators = 0;
+    for &(sort, members) in groups {
+        let (base, ordinals) = source_class(shapes, sort, members)?;
+        for _ in &ordinals {
+            meter.charge().map_err(core_diagnostic)?;
+        }
+        generators += ordinals.len() - 1;
+        if generators > 16 || requested.insert(base, ordinals).is_some() {
+            return Err(unsupported(
+                "select one class per enum and at most 16 generators",
+            ));
+        }
+    }
+    let mut classes = Vec::new();
+    let mut lifts = Vec::new();
+    for (&base, ordinals) in &requested {
+        let labels = (0..shapes[base].atoms.len())
+            .map(|ordinal| {
+                meter.charge().map_err(core_diagnostic)?;
+                let label = if ordinals.binary_search(&ordinal).is_ok() {
+                    ordinals[0]
+                } else {
+                    ordinal
+                };
+                u8::try_from(label).map_err(|_| unsupported("enum is too wide for a partition"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        classes.push((base, labels));
+        for pair in ordinals.windows(2) {
+            lifts.push(lifted_exchanges(
+                shapes,
+                &model,
+                base,
+                [pair[0], pair[1]],
+                meter,
+            )?);
+        }
+    }
+    let partitions = classes
+        .iter()
+        .map(|&(sort, ref classes)| OrderedAtomPartition { sort, classes })
+        .collect::<Vec<_>>();
+    let lifts = lifts.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    Ok(model.study_fixed_projected_ordered_classes(&query, &partitions, &lifts, meter))
+}
+
+fn payload_model(
+    declarations: &Elaboration<'_>,
+    scenario: &str,
+    property: &str,
+) -> Result<(Box<CheckedTemplate>, Query), Diagnostic> {
     let selected = declarations.lower(scenario, property, StorageMode::Auto)?;
     let SelectedQuery::Behavior {
         model,
@@ -34,24 +109,45 @@ pub(crate) fn with_payload_transposition<R>(
     if selected.constants.iter().any(|(_, value)| value.is_none()) {
         return Err(unsupported("scenario constants must all be fixed"));
     }
-    let shapes = &declarations.declarations.enums;
-    let Some((base, shape)) = shapes.get_key_value(sort) else {
+    Ok((model, query))
+}
+
+fn source_class<'a>(
+    shapes: &BTreeMap<&'a str, EnumShape<'_>>,
+    sort: &str,
+    variants: &[&str],
+) -> Result<(&'a str, Vec<usize>), Diagnostic> {
+    let Some((&base, shape)) = shapes.get_key_value(sort) else {
         return Err(unsupported(format!("unknown enum {sort}")));
     };
-    if variants[0] == variants[1] {
-        return Err(unsupported("select two distinct variants"));
+    if !(2..=17).contains(&variants.len()) {
+        return Err(unsupported("select between two and 17 distinct variants"));
     }
-    let variant_index = |name| {
-        shape
+    let mut ordinals = Vec::new();
+    for name in variants {
+        let variant = shape
             .variant(name)
             .filter(|variant| variant.fields.is_empty())
-            .map(|variant| variant.first)
-            .ok_or_else(|| unsupported(format!("{name} must be a nullary variant of {sort}")))
-    };
-    let pair = [variant_index(variants[0])?, variant_index(variants[1])?];
-    let images = lifted_images(shapes, &model, base, pair, meter).map_err(core_diagnostic)?;
+            .ok_or_else(|| unsupported(format!("{name} must be a nullary variant of {sort}")))?;
+        ordinals.push(variant.first);
+    }
+    ordinals.sort_unstable();
+    if ordinals.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(unsupported("select distinct variants"));
+    }
+    Ok((base, ordinals))
+}
+
+fn lifted_exchanges<'a>(
+    shapes: &BTreeMap<&'a str, EnumShape<'_>>,
+    model: &CheckedTemplate,
+    base: &'a str,
+    pair: [usize; 2],
+    meter: &Meter,
+) -> Result<Vec<OrderedAtomSwap<'a>>, Diagnostic> {
+    let images = lifted_images(shapes, model, base, pair, meter).map_err(core_diagnostic)?;
     let mut exchanges = Vec::new();
-    for (sort, image) in &images {
+    for (&sort, image) in &images {
         if model.has_ordered_atom_sort(sort) {
             for (first, &second) in image.iter().enumerate() {
                 if first < second {
@@ -70,7 +166,7 @@ pub(crate) fn with_payload_transposition<R>(
             "the swap does not affect a sort used by the model",
         ));
     }
-    run(&model, &query, &exchanges, meter).map_err(core_diagnostic)
+    Ok(exchanges)
 }
 
 fn lifted_images<'a>(

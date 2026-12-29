@@ -1,0 +1,300 @@
+//! Certified ordered classes over the retained dependency projection.
+use std::collections::BTreeSet;
+
+use super::coupled_certificate::{Certificate, planning_report};
+use super::equivariance::{Image, bounded_arguments, coupled_image, fixed_constants};
+use super::{OrderedAtomPartition, OrderedAtomSwap, Swap, traversal};
+use crate::search::{
+    CheckedTemplate, ProjectionOutcome, ProjectionReport, Query, Verdict,
+    reduction::certified_slots,
+};
+use crate::{Diagnostic, Meter, Sort};
+
+const MAX_GENERATORS: usize = 16;
+
+impl CheckedTemplate {
+    /// Project a fixed safety query and admit representatives of certified
+    /// atom classes in the retained ordered state.
+    ///
+    /// Supply one full involution per adjacent pair in each class, ordered
+    /// by sort name, class's first ordinal, and lower ordinal within the
+    /// class. Each involution must restrict to precisely its adjacent
+    /// transposition on the retained slots. Additional swaps may lift that
+    /// transposition through payload ordinals in omitted slots.
+    pub fn study_fixed_projected_ordered_classes(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+    ) -> ProjectionReport {
+        let result = (|| {
+            let Query::Invariant(property) = query else {
+                return Err(Diagnostic::InvalidRead);
+            };
+            if cfg!(feature = "branch-observation-study")
+                || lifts.is_empty()
+                || lifts.len() > MAX_GENERATORS
+            {
+                return Err(Diagnostic::InvalidRead);
+            }
+            let constants = fixed_constants(self, meter)?;
+            let bound = self.bind(&constants);
+            match bound.preflight_fixed(query, meter) {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Ok(planning_report(
+                        meter,
+                        ProjectionOutcome::Checked(Verdict::NoInstance),
+                    ));
+                }
+                Err(verdict) => {
+                    return Ok(planning_report(meter, ProjectionOutcome::Checked(verdict)));
+                }
+            }
+            let slots = certified_slots(self, property, &constants, meter)?
+                .ok_or(Diagnostic::InvalidRead)?;
+            let plan = self.ordered_orbit_plan(partitions, meter)?;
+            let mut retained_sorts = BTreeSet::new();
+            for &slot in &slots {
+                collect_atom_sorts(&self.variables[slot], &mut retained_sorts, meter)?;
+            }
+            let mut generators = plan.generators();
+            for &lift in lifts {
+                let swap = generators.next().ok_or(Diagnostic::InvalidRead)?;
+                let image = coupled_image(self, lift, meter)?;
+                check_restriction(swap, &image, &retained_sorts, meter)?;
+                Certificate {
+                    bound: &bound,
+                    image: &image,
+                    meter,
+                }
+                .prove(property)?;
+            }
+            if generators.next().is_some() {
+                return Err(Diagnostic::InvalidRead);
+            }
+            let argument_nodes = bounded_arguments(self, meter)?;
+            Ok(traversal::run(
+                &bound,
+                query,
+                meter,
+                meter.work(),
+                argument_nodes,
+                |state, meter| {
+                    let key = plan.key_on_slots(state, &slots, meter)?;
+                    let words = key.0.len();
+                    Ok((key, words))
+                },
+            ))
+        })();
+        result.unwrap_or_else(|error| {
+            let outcome = if error == Diagnostic::WorkLimit {
+                ProjectionOutcome::Checked(Verdict::Cutoff)
+            } else {
+                ProjectionOutcome::Unsupported
+            };
+            planning_report(meter, outcome)
+        })
+    }
+}
+
+// The orbit planner bounds nesting and rejects unordered state before this walk.
+fn collect_atom_sorts<'a>(
+    sort: &'a Sort,
+    names: &mut BTreeSet<&'a str>,
+    meter: &Meter,
+) -> Result<(), Diagnostic> {
+    meter.charge()?;
+    match sort {
+        Sort::Atom { name, .. } => {
+            names.insert(name);
+        }
+        Sort::Record(fields) => {
+            for field in fields {
+                collect_atom_sorts(field, names, meter)?;
+            }
+        }
+        Sort::Seq(item, _) => collect_atom_sorts(item, names, meter)?,
+        _ => {}
+    }
+    Ok(())
+}
+
+fn check_restriction(
+    swap: Swap<'_>,
+    image: &Image<'_>,
+    retained_sorts: &BTreeSet<&str>,
+    meter: &Meter,
+) -> Result<(), Diagnostic> {
+    if !retained_sorts.contains(swap.sort)
+        || image.get(&(swap.sort, swap.first)) != Some(&swap.second)
+        || image.get(&(swap.sort, swap.second)) != Some(&swap.first)
+    {
+        return Err(Diagnostic::InvalidRead);
+    }
+    for &(sort, from) in image.keys() {
+        meter.charge()?;
+        if retained_sorts.contains(sort)
+            && (sort != swap.sort || (from != swap.first && from != swap.second))
+        {
+            return Err(Diagnostic::InvalidRead);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(test, not(feature = "branch-observation-study")))]
+mod tests {
+    use super::*;
+    use crate::{Action, Expr, Read, Step, Template, Value};
+
+    fn atom(name: &str, size: usize) -> Sort {
+        Sort::Atom {
+            name: name.into(),
+            size,
+        }
+    }
+
+    fn equal(left: Expr, right: Expr) -> Expr {
+        Expr::Eq(Box::new(left), Box::new(right))
+    }
+
+    #[test]
+    fn a_diagonal_automorphism_does_not_certify_a_single_axis() {
+        let a = Expr::Read(Read::Current(0));
+        let b = Expr::Field(Box::new(Expr::Read(Read::Current(1))), 0);
+        let a0 = Expr::Literal(atom("A", 2), Value::Atom("A".into(), 0));
+        let a1 = Expr::Literal(atom("A", 2), Value::Atom("A".into(), 1));
+        let b0 = Expr::Literal(atom("B", 2), Value::Atom("B".into(), 0));
+        let agreement = equal(equal(a.clone(), a0.clone()), equal(b, b0));
+        let template = Template {
+            constants: vec![],
+            variables: vec![atom("A", 2), Sort::Record(vec![atom("B", 2)])],
+            facts: vec![],
+            init: agreement.clone(),
+            actions: vec![Action {
+                name: "flip".into(),
+                parameters: vec![],
+                step: Step::Update {
+                    guard: Expr::Literal(Sort::Bool, Value::Bool(true)),
+                    writes: vec![(
+                        0,
+                        Expr::If(Box::new(equal(a, a0.clone())), Box::new(a1), Box::new(a0)),
+                    )],
+                },
+            }],
+        }
+        .check()
+        .unwrap();
+        let query = Query::Invariant(agreement);
+        let lift = [
+            OrderedAtomSwap {
+                sort: "A",
+                first: 0,
+                second: 1,
+            },
+            OrderedAtomSwap {
+                sort: "B",
+                first: 0,
+                second: 1,
+            },
+        ];
+        let diagonal = template.study_fixed_certified_coupled_safety(
+            &query,
+            &lift,
+            &Meter::new(Some(1_000_000)),
+        );
+        let ProjectionOutcome::Checked(Verdict::Violation(witness)) = diagonal.outcome else {
+            panic!("{diagonal:?}");
+        };
+        assert_eq!(witness.edges.len(), 1);
+        assert!(diagonal.replay_work > 0);
+
+        let report = template.study_fixed_projected_ordered_classes(
+            &query,
+            &[OrderedAtomPartition {
+                sort: "A",
+                classes: &[0, 0],
+            }],
+            &[&lift],
+            &Meter::new(Some(1_000_000)),
+        );
+        assert_eq!(report.outcome, ProjectionOutcome::Unsupported);
+        assert_eq!(report.stats.states, 0);
+    }
+
+    #[test]
+    fn a_three_atom_class_requires_both_generators() {
+        let a = Expr::Read(Read::Current(0));
+        let template = Template {
+            constants: vec![],
+            variables: vec![atom("A", 3)],
+            facts: vec![],
+            init: Expr::Literal(Sort::Bool, Value::Bool(true)),
+            actions: vec![],
+        }
+        .check()
+        .unwrap();
+        let query = Query::Invariant(equal(a.clone(), a));
+        let first = [OrderedAtomSwap {
+            sort: "A",
+            first: 0,
+            second: 1,
+        }];
+        let second = [OrderedAtomSwap {
+            sort: "A",
+            first: 1,
+            second: 2,
+        }];
+        let partitions = [OrderedAtomPartition {
+            sort: "A",
+            classes: &[0, 0, 0],
+        }];
+        let run = |lifts: &[&[OrderedAtomSwap<'_>]], limit| {
+            template.study_fixed_projected_ordered_classes(
+                &query,
+                &partitions,
+                lifts,
+                &Meter::new(Some(limit)),
+            )
+        };
+
+        let complete = run(&[&first, &second], 1_000_000);
+        assert_eq!(complete.outcome, ProjectionOutcome::Checked(Verdict::Holds));
+        assert_eq!(complete.stats.states, 1);
+        for wrong in [
+            &[first.as_slice()][..],
+            &[first.as_slice(), first.as_slice()][..],
+        ] {
+            let report = run(wrong, 1_000_000);
+            assert_eq!(report.outcome, ProjectionOutcome::Unsupported);
+            assert_eq!(report.stats.states, 0);
+        }
+        let pins_last = Query::Invariant(Expr::Not(Box::new(equal(
+            Expr::Read(Read::Current(0)),
+            Expr::Literal(atom("A", 3), Value::Atom("A".into(), 2)),
+        ))));
+        let only_first = template.study_fixed_certified_coupled_safety(
+            &pins_last,
+            &first,
+            &Meter::new(Some(1_000_000)),
+        );
+        assert!(matches!(
+            only_first.outcome,
+            ProjectionOutcome::Checked(Verdict::Violation(_))
+        ));
+        let whole_class = template.study_fixed_projected_ordered_classes(
+            &pins_last,
+            &partitions,
+            &[&first, &second],
+            &Meter::new(Some(1_000_000)),
+        );
+        assert_eq!(whole_class.outcome, ProjectionOutcome::Unsupported);
+        assert_eq!(whole_class.stats.states, 0);
+
+        let before = run(&[&first, &second], complete.analysis_work - 1);
+        assert_eq!(before.cutoff, Some(crate::ProjectionCutoff::Planning));
+        assert_eq!(before.stats.states, 0);
+    }
+}
