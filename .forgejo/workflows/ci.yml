@@ -327,6 +327,7 @@ jobs:
         env:
           CARGO_NET_OFFLINE: "true"
           INBOX_EVIDENCE: ${{ steps.inbox.outputs.directory }}
+          WORKBENCH_BROWSER_BATCH_PARITY: ${{ github.ref == 'refs/heads/validation/roadmap/authorization-native-workers' && '1' || '0' }}
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN

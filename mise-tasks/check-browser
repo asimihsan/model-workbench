@@ -40,6 +40,15 @@ fi
 # Keep the source and actual native report together through the browser tests.
 quality_fixture_dir=$(mktemp -d "$PWD/target/browser-coverage.XXXXXXXX")
 trap 'rm -rf -- "$quality_fixture_dir"' EXIT
+if [[ ${WORKBENCH_BROWSER_BATCH_PARITY:-0} == 1 ]]; then
+  python -I -B examples/authorization-scale/generate.py small > "$quality_fixture_dir/authorization-small.model"
+  export WORKBENCH_BROWSER_BATCH_FIXTURE="$quality_fixture_dir/worker-batch.json"
+  WORKBENCH_BROWSER_BATCH_REVISION=$(git rev-parse HEAD)
+  export WORKBENCH_BROWSER_BATCH_REVISION
+  cargo run --locked --quiet --release -p model-workbench-wasm \
+    --example worker_batch_fixtures -- "$quality_fixture_dir/authorization-small.model" \
+    > "$WORKBENCH_BROWSER_BATCH_FIXTURE"
+fi
 export WORKBENCH_BROWSER_QUALITY_FIXTURE="$quality_fixture_dir/blocked"
 python -I -B examples/rollback/coverage_control.py "$WORKBENCH_BROWSER_QUALITY_FIXTURE"
 quality_status=0
