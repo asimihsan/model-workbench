@@ -1,0 +1,120 @@
+model BenOrOneRound {
+  enum Replica { A, B, C, D, E, F }
+  enum Response { Silent, Proposed, Uncertain, EndorsedZero, EndorsedOne }
+  enum Choice { Pending, Zero, One }
+
+  const faulty: Set<Replica>
+  const ones: Set<Replica>
+  const strictEndorse: Bool
+  const strictDecide: Bool
+  const decisionsEnabled: Bool
+
+  var sent: TotalMap<Replica, Response>
+  var decision: TotalMap<Replica, Choice>
+
+  // Faulty proposals are modeled in receive views, never as honest inputs.
+  fact HonestInputs = all p in faulty: not (p in ones)
+
+  init {
+    sent == (map p in Replica: Silent)
+    and decision == (map p in Replica: Pending)
+  }
+
+  fn atLeastThree(support: Set<Replica>): Bool =
+    any p in support: not atMostOne({q in support | q != p})
+  fn atLeastFour(support: Set<Replica>): Bool =
+    not atLeastThree({p in Replica | not (p in support)})
+
+  fn reachesThreshold(support: Set<Replica>, strict: Bool): Bool =
+    if strict then atLeastFour(support) else atLeastThree(support)
+
+  action propose(p: Replica) when not (p in faulty) and sent[p] == Silent {
+    sent := put(sent, p, Proposed)
+  }
+
+  // A receive view contains five distinct senders, including any faulty
+  // senders that choose to supply a message to this recipient.
+  predicate CanReceiveProposals =
+    atMostOne({p in Replica | not (p in faulty) and sent[p] == Silent})
+  fn proposalSupport(value: Bool): Set<Replica> =
+    {p in Replica | p in faulty or (sent[p] != Silent and (p in ones) == value)}
+
+  action endorseZero(p: Replica) when not (p in faulty) and sent[p] == Proposed
+    and CanReceiveProposals and reachesThreshold(proposalSupport(false), strictEndorse) {
+    sent := put(sent, p, EndorsedZero)
+  }
+  action endorseOne(p: Replica) when not (p in faulty) and sent[p] == Proposed
+    and CanReceiveProposals and reachesThreshold(proposalSupport(true), strictEndorse) {
+    sent := put(sent, p, EndorsedOne)
+  }
+  // With a threshold of four, a 2–3 split permits an uncertain reply.
+  // With a threshold of three, every five-message binary view has a majority.
+  action unsure(p: Replica) when not (p in faulty) and sent[p] == Proposed
+    and strictEndorse and CanReceiveProposals
+    and not atMostOne(proposalSupport(false)) and not atMostOne(proposalSupport(true)) {
+    sent := put(sent, p, Uncertain)
+  }
+
+  fn replied(p: Replica): Bool = sent[p] != Silent and sent[p] != Proposed
+  predicate CanReceiveReplies =
+    atMostOne({p in Replica | not (p in faulty) and not replied(p)})
+  fn replySupport(value: Response): Set<Replica> =
+    {p in Replica | p in faulty or sent[p] == value}
+
+  action decideZero(p: Replica) when decisionsEnabled and not (p in faulty)
+    and replied(p) and decision[p] == Pending
+    and CanReceiveReplies and reachesThreshold(replySupport(EndorsedZero), strictDecide) {
+    decision := put(decision, p, Zero)
+  }
+  action decideOne(p: Replica) when decisionsEnabled and not (p in faulty)
+    and replied(p) and decision[p] == Pending
+    and CanReceiveReplies and reachesThreshold(replySupport(EndorsedOne), strictDecide) {
+    decision := put(decision, p, One)
+  }
+
+  invariant Agreement =
+    not ((any p in Replica: decision[p] == Zero) and (any p in Replica: decision[p] == One))
+  invariant UnanimousValidity =
+    ((all p in Replica: p in faulty or p in ones) implies
+      (all p in Replica: decision[p] != Zero))
+    and ((all p in Replica: not (p in ones)) implies
+      (all p in Replica: decision[p] != One))
+  predicate SomeoneDecides = any p in Replica: decision[p] != Pending
+  predicate EveryoneDecides = all p in Replica: p in faulty or decision[p] != Pending
+
+  scenario AllInputs {
+    bind faulty = {F}
+    bind strictEndorse = true
+    bind strictDecide = true
+    bind decisionsEnabled = true
+  }
+  scenario AllEarlyEndorse extends AllInputs { bind strictEndorse = false }
+  scenario AllEarlyDecide extends AllInputs { bind strictDecide = false }
+  scenario AllEarlyBoth extends AllEarlyDecide { bind strictEndorse = false }
+  scenario AllTwoFaults extends AllInputs { bind faulty = {E, F} }
+
+  scenario Default extends AllInputs { bind ones = {A, B} }
+  scenario EarlyEndorse extends Default { bind strictEndorse = false }
+  scenario EarlyDecide extends Default { bind strictDecide = false }
+  scenario EarlyBoth extends EarlyDecide { bind strictEndorse = false }
+  scenario TwoFaults extends Default { bind faulty = {E, F} }
+  scenario NoDecisions extends Default { bind decisionsEnabled = false }
+
+  check Agreement in Default expect holds
+  check Agreement in EarlyEndorse expect holds
+  check Agreement in EarlyDecide expect holds
+  check Agreement in EarlyBoth expect violation
+  check Agreement in TwoFaults expect violation
+  check Agreement in NoDecisions expect holds
+  check UnanimousValidity in AllInputs expect holds
+  find reachable SomeoneDecides in Default expect found
+  find reachable EveryoneDecides in Default expect found
+  find reachable SomeoneDecides in NoDecisions expect unreachable
+  find reachable EveryoneDecides in NoDecisions expect unreachable
+
+  check Agreement in AllInputs expect holds
+  check Agreement in AllEarlyEndorse expect holds
+  check Agreement in AllEarlyDecide expect holds
+  check Agreement in AllEarlyBoth expect violation
+  check Agreement in AllTwoFaults expect violation
+}
