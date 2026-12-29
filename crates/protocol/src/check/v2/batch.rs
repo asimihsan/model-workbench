@@ -134,6 +134,17 @@ impl<W: Write> BatchWriter<W> {
         Ok(())
     }
 
+    /// Deliver buffered bytes without closing the report. A flush failure
+    /// leaves an incomplete stream.
+    pub fn flush(&mut self) -> io::Result<()> {
+        if matches!(self.rows, RowState::Failed) {
+            return Err(failed_stream());
+        }
+        self.out
+            .flush()
+            .inspect_err(|_| self.rows = RowState::Failed)
+    }
+
     /// Close the report and return the writer. The caller owns flushing it.
     pub fn finish(mut self, totals: &Totals) -> io::Result<W> {
         if matches!(self.rows, RowState::Failed) {
@@ -147,7 +158,7 @@ impl<W: Write> BatchWriter<W> {
 }
 
 fn failed_stream() -> io::Error {
-    io::Error::other("the batch stream previously failed while writing a row")
+    io::Error::other("the batch stream previously failed")
 }
 
 #[cfg(feature = "report-schema")]

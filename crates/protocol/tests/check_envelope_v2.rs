@@ -331,3 +331,30 @@ fn a_partial_row_write_cannot_be_retried_or_finished() {
     assert!(writer.write_row(&envelope.rows[1]).is_err());
     assert!(writer.finish(&envelope.totals).is_err());
 }
+
+#[test]
+fn a_flush_failure_cannot_be_retried_or_finished() {
+    struct FailsOnce(bool);
+    impl Write for FailsOnce {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            if std::mem::take(&mut self.0) {
+                Err(io::Error::other("injected flush failure"))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    let input = batch();
+    let envelope = Envelope::decode(&serde_json::to_vec(&input).unwrap()).unwrap();
+    let mut writer = BatchWriter::begin(FailsOnce(true), &envelope.header).unwrap();
+    writer.write_row(&envelope.rows[0]).unwrap();
+    assert!(writer.flush().is_err());
+    assert!(writer.flush().is_err());
+    assert!(writer.write_row(&envelope.rows[1]).is_err());
+    assert!(writer.finish(&envelope.totals).is_err());
+}
