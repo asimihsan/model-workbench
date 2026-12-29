@@ -575,6 +575,26 @@ cargo run --locked -p model-workbench-protocol \
 ```
 
 
+## Certified safety reduction
+
+Use `check MODEL --scenario S --property P --reduce-safety` in a standard
+native installation. Select a declared state invariant and a scenario
+with fixed constants and guarded action updates. To request symmetry, use
+`--symmetry-class SORT=MEMBER,MEMBER` with distinct fieldless variants
+from the same enum. You can request one class per enum. A class of
+`n` members uses `n - 1` adjacent swaps, with a limit of 16 swaps across
+all classes. Workbench checks each swap before using symmetry. If it
+cannot certify the reduction, the command declines the request.
+
+The result counts representative states and generated named edges.
+Add `--json` for the `model-workbench/reduced-safety-check/v1` schema.
+A resource cutoff identifies the phase that did not complete. Use
+`--trace PATH` to save a concrete violation and `replay MODEL TRACE`
+to check the trace against the original model. Ordinary checking uses
+the labeled state space when you omit the reduction flags. See the
+[authorization benchmark](https://github.com/asimihsan/model-workbench/tree/main/examples/authorization-scale#try-certified-reduction-through-the-cli)
+for runnable examples.
+
 ## Limits and coverage
 
 The [completion and cutoff explanation](foundations.md#completion-cutoff-and-replay)

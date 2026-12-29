@@ -187,6 +187,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             Some("--property") if command == "check" => {
                 filters.properties.push(text(&mut args, "--property")?);
             }
+            #[cfg(not(feature = "behavioral-reduction-study"))]
+            Some("--reduce-safety" | "--symmetry-class") if command == "check" => {
+                return Err(input(
+                    "this CLI was built without certified safety reduction support",
+                ));
+            }
             #[cfg(feature = "behavioral-reduction-study")]
             Some("--reduce-safety") if command == "check" && !reduce_safety => {
                 reduce_safety = true;

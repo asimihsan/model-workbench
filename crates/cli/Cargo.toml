@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = ["owned-structural-solver", "branch-coverage"]
+default = ["owned-structural-solver", "branch-coverage", "behavioral-reduction-study"]
 owned-structural-solver = ["model-workbench/owned-structural-solver"]
 branch-coverage = ["model-workbench/branch-observation-study"]
 behavioral-reduction-study = ["model-workbench/behavioral-reduction-study"]

@@ -10,13 +10,11 @@ if [[ "$(git rev-parse HEAD)" != "$revision" ]]; then
   echo 'The requested revision must match the checkout HEAD.' >&2
   exit 2
 fi
-features=()
 oracle=()
 reduced=false
 for arg in "$@"; do
   if [[ "$arg" == --reduced-check ]]; then
     reduced=true
-    features=(--features behavioral-reduction-study)
   fi
 done
 if [[ "$reduced" == false ]]; then
@@ -28,7 +26,7 @@ if [[ -z "$cli" ]]; then
     echo 'Set WORKBENCH_AUTHORIZATION_BENCHMARK_CLI to a revision-stamped release build on utility-host.' >&2
     exit 2
   fi
-  MODEL_WORKBENCH_REVISION="$revision" cargo build --release --locked --offline -p model-workbench-cli "${features[@]}"
+  MODEL_WORKBENCH_REVISION="$revision" cargo build --release --locked --offline -p model-workbench-cli
   cli=${CARGO_TARGET_DIR:-target}/release/model-workbench
 fi
 mkdir -p -- "$(dirname -- "$evidence")"

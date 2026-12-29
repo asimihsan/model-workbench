@@ -325,12 +325,11 @@ complete within the budget.
 
 ## Try certified reduction through the CLI
 
-A CLI compiled with the `behavioral-reduction-study` feature accepts an
-explicit reduced safety check. The request must select one declared state
-invariant and a scenario with fixed constants.
+The standard native CLI accepts explicit reduced safety checks. Select
+one declared state invariant and a scenario with fixed constants.
 
 ```sh
-cargo build --release --locked -p model-workbench-cli --features behavioral-reduction-study
+cargo build --release --locked -p model-workbench-cli
 python3 examples/authorization-scale/generate.py medium > /tmp/authorization-medium.model
 target/release/model-workbench check /tmp/authorization-medium.model \
   --scenario Repaired --property AuthorizationSafe --reduce-safety \
