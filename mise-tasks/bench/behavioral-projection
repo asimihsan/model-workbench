@@ -104,6 +104,33 @@ elif [[ $# -eq 1 && $1 == --indexed-empty-cache ]]; then
   compare "$evidence/replay-cutoff" "${indexed[@]}" --empty-cache-limits 16384,1048576 \
     --scope small --joint --repeat 1 --work "$work" --require-replay-cutoff \
     --completed-pair "$evidence/joint"
+  # Pin the last revision before per-action planning changed expansion.
+  baseline=d8dbf22080b7f4373afbb4dec4f9d11ec3f58ea0
+  git merge-base --is-ancestor "$baseline" "$revision"
+  baseline_lab=${WORKBENCH_EXPANSION_BASELINE_LAB:-}
+  if [[ -z "$baseline_lab" ]]; then
+    if [[ -r /etc/utility-codex/environment.json ]]; then
+      echo 'Set WORKBENCH_EXPANSION_BASELINE_LAB to the release build at the pinned baseline.' >&2
+      exit 2
+    fi
+    scratch=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/workbench-expansion.XXXXXXXX")
+    cleanup_baseline() {
+      git worktree remove --force "$scratch/source"
+      rm -rf -- "$scratch"
+    }
+    git worktree add --detach "$scratch/source" "$baseline"
+    trap cleanup_baseline EXIT
+    baseline_lab="$(
+      cd "$scratch/source"
+      WORKBENCH_SOURCE_REVISION="$baseline" CARGO_TARGET_DIR="$scratch/target" \
+        cargo build --release --locked --offline -p model-workbench-lab \
+          --features "$features" --message-format=json-render-diagnostics |
+        python "$MISE_PROJECT_ROOT/scripts/cargo_binary.py" --from-build
+    )"
+  fi
+  python -B examples/authorization-scale/compare_expansion_builds.py \
+    --before-lab "$baseline_lab" --before-revision "$baseline" \
+    --after-lab "$lab" --after-revision "$revision" --output "$evidence/expansion"
 elif [[ $# -eq 1 && $1 == --delta-cache ]]; then
   mkdir -p -- "$evidence"
   for scope in small medium large; do
