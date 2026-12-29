@@ -20,6 +20,25 @@ if [[ -z "$lab" ]]; then
     --features behavioral-reduction-study --message-format=json-render-diagnostics |
     uv run --locked python scripts/cargo_binary.py --from-build)"
 fi
-mkdir -p -- "$(dirname -- "$evidence")"
-python -B examples/authorization-scale/compare_projection.py \
-  --revision "$revision" --lab "$lab" --output "$evidence" "$@"
+compare() {
+  local destination=$1
+  shift
+  python -B examples/authorization-scale/compare_projection.py \
+    --revision "$revision" --lab "$lab" --output "$destination" "$@"
+}
+if [[ $# -eq 1 && $1 == --qualification ]]; then
+  mkdir -p -- "$evidence"
+  for candidate in projected prefix; do
+    label=
+    if [[ "$candidate" == prefix ]]; then
+      label=prefix-
+    fi
+    compare "$evidence/${label}tiny" --candidate "$candidate" --scope tiny --repeat 2 --require-completion
+    compare "$evidence/${label}joint" --candidate "$candidate" --scope small --joint --repeat 2 --require-completion
+    compare "$evidence/${label}small" --candidate "$candidate" --scope small --repeat 3
+    compare "$evidence/${label}medium" --candidate "$candidate" --scope medium --repeat 3
+  done
+else
+  mkdir -p -- "$(dirname -- "$evidence")"
+  compare "$evidence" "$@"
+fi
