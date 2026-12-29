@@ -21,12 +21,13 @@ pub use search::{
     TemporalCutoffPhase, TemporalGraphSession, TemporalQuery, TemporalReport, TemporalStep,
     TemporalVerdict, Verdict, Witness,
 };
-pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 #[cfg(feature = "behavioral-reduction-study")]
 pub use search::{
-    BooleanSafety, BooleanSafetyAdmission, FixedSafetyAudit, PrefixCutoff, PrefixSuccessors,
-    PrefixTraversal, ProjectionCutoff, ProjectionOutcome, ProjectionReport, SafetyReadAudit,
+    ActionGroupCounts, BooleanSafety, BooleanSafetyAdmission, FixedSafetyAudit, PrefixCutoff,
+    PrefixSuccessors, PrefixTraversal, ProjectionCutoff, ProjectionOutcome, ProjectionReport,
+    SafetyReadAudit, TransitionReuseReport,
 };
+pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
 pub use search::{
     GroundedStepError, ObservationScanError, PinnedExecution, PinnedInvariant, PinnedResponse,

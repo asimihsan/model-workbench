@@ -28,6 +28,8 @@ impl Bound<'_> {
         }
         let meter = run.meter;
         for (id, action) in self.template.actions.iter().enumerate() {
+            #[cfg(feature = "behavioral-reduction-study")]
+            let mut group = transition_census::TransitionCensus::begin(run, id);
             let result =
                 visit_assignments(&self.template.parameter_widths[id], None, |ordinals, _| {
                     meter.charge()?;
@@ -36,6 +38,15 @@ impl Bound<'_> {
                         run.stats.named_edges = run.stats.named_edges.saturating_add(1);
                         #[cfg(feature = "branch-observation-study")]
                         meter.observe_action(id, source, &target);
+                        #[cfg(feature = "behavioral-reduction-study")]
+                        let mut visit = |run: &mut Run<'_>, edge| {
+                            let before = group.as_ref().map(|_| meter.work());
+                            let result = visit(run, edge);
+                            if let (Some(group), Some(before)) = (&mut group, before) {
+                                group.callback_work += meter.work() - before;
+                            }
+                            result
+                        };
                         visit(
                             run,
                             Edge {
@@ -49,7 +60,13 @@ impl Bound<'_> {
                 })?;
             match result.outcome {
                 VisitOutcome::Stopped(found) => return Ok(ControlFlow::Break(found)),
-                VisitOutcome::Exhausted => {}
+                VisitOutcome::Exhausted =>
+                {
+                    #[cfg(feature = "behavioral-reduction-study")]
+                    if let Some(group) = group {
+                        transition_census::TransitionCensus::complete(run, group);
+                    }
+                }
                 VisitOutcome::Cutoff => return Err(Diagnostic::WorkLimit),
             }
         }

@@ -29,8 +29,12 @@ pub use shared_safety::{
     SharedInstanceRequest, SharedSafetyBatch, SharedSafetyResult, SharedTraversal,
 };
 mod states;
+#[cfg(feature = "behavioral-reduction-study")]
+mod transition_census;
 mod transitions;
 pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, StateChoice};
+#[cfg(feature = "behavioral-reduction-study")]
+pub use transition_census::{ActionGroupCounts, TransitionReuseReport};
 mod temporal;
 #[cfg(feature = "behavioral-reduction-study")]
 pub use binding_prefix::{PrefixCutoff, PrefixSuccessors, PrefixTraversal};
@@ -230,6 +234,8 @@ struct Run<'a> {
     prefix_plan: Option<&'a binding_prefix::PrefixPlan<'a>>,
     #[cfg(feature = "behavioral-reduction-study")]
     prefix_counts: binding_prefix::PrefixCounts,
+    #[cfg(feature = "behavioral-reduction-study")]
+    transition_census: Option<transition_census::TransitionCensus>,
     initialized: bool,
     stats: Stats,
     states: States,
@@ -247,6 +253,8 @@ impl<'a> Run<'a> {
             prefix_plan: None,
             #[cfg(feature = "behavioral-reduction-study")]
             prefix_counts: Default::default(),
+            #[cfg(feature = "behavioral-reduction-study")]
+            transition_census: None,
             initialized: false,
             stats: Stats::default(),
             states: States::new(),
@@ -637,6 +645,10 @@ impl Bound<'_> {
                 observer.start_expansion();
             }
             let state = run.states.get(index);
+            #[cfg(feature = "behavioral-reduction-study")]
+            if let Some(census) = &mut run.transition_census {
+                census.source(index);
+            }
             let result = self
                 .visit_named(&state, run, |run, edge| {
                     visit_edge(&state, &edge);

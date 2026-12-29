@@ -152,6 +152,12 @@ impl<S: BuildHasher + Default> States<S> {
         (0..self.len()).map(|index| self.get(index))
     }
 
+    #[cfg(feature = "behavioral-reduction-study")]
+    pub(super) fn project_ordinals(&self, index: usize, slots: &[usize]) -> Vec<u32> {
+        let row = &self.rows.items[index];
+        slots.iter().map(|&slot| row[slot]).collect()
+    }
+
     /// Borrow a packed row for evaluation while the discovered states are immutable.
     pub fn view(&self, index: usize) -> crate::expression::Current<'_, Value> {
         crate::expression::Current::Interned {
