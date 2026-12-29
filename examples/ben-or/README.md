@@ -259,6 +259,45 @@ witnesses. Each step must follow the independent receive rules. This
 comparison covers the fixed decision schedule only. It establishes
 neither termination nor agreement across arbitrary schedules.
 
+## Check why the endorsement quorum preserves agreement
+
+The [quorum lemma](quorum_induction.model) isolates endorsement agreement
+in one round. Five honest senders can each endorse one value. A single
+faulty sender can endorse both values to different recipients and counts
+at most once toward each decision. Four votes therefore require three
+honest endorsements. Two such groups must share an honest sender, which
+cannot endorse both. Honest endorsements can take either value in this
+lemma. The one-round protocol above also checks proposals and requires
+receiving five messages before a decision.
+
+```sh
+model=examples/ben-or/quorum_induction.model
+model-workbench check "$model" --all
+model-workbench check "$model" --scenario ThreeVotes --property Agreement \
+  --trace quorum-disagreement.json
+model-workbench replay "$model" quorum-disagreement.json
+```
+
+With three required votes, two disjoint pairs of honest senders suffice.
+The faulty sender can endorse both values. The replay shows four honest
+endorsements and two conflicting decisions.
+
+The experimental Lab command can separately check one-step induction.
+
+```sh
+cargo run --locked -p model-workbench-lab --features checked-induction-study -- \
+  induction "$model" FourVotes BackedAgreement 1000000 1000000
+```
+
+`Agreement` holds under exhaustive checking. One-step induction starts
+from every state satisfying `Agreement`, including unreachable states
+that record a decision without the required endorsements.
+`BackedAgreement` also requires single endorsements and the evidence
+behind each decision. Workbench checks the initial state
+and every action's preservation proof independently. This lemma covers
+one endorsement round. The scheduled and independent-round examples
+cover message timing and progress through later rounds.
+
 ## Measure the investigation
 
 To check whether the three-round two-free search has finished, run the

@@ -1,0 +1,63 @@
+// A single endorsement round with five honest senders and one faulty sender.
+// The faulty sender can contribute one endorsement to either decision.
+model QuorumAgreement {
+  const loweredThreshold: Bool
+  var zeroA: Bool
+  var oneA: Bool
+  var zeroB: Bool
+  var oneB: Bool
+  var zeroC: Bool
+  var oneC: Bool
+  var zeroD: Bool
+  var oneD: Bool
+  var zeroE: Bool
+  var oneE: Bool
+  var decidedZero: Bool
+  var decidedOne: Bool
+
+  init {
+    not zeroA and not oneA and not zeroB and not oneB
+    and not zeroC and not oneC and not zeroD and not oneD
+    and not zeroE and not oneE and not decidedZero and not decidedOne
+  }
+
+  fn two(a: Bool, b: Bool, c: Bool, d: Bool, e: Bool): Bool =
+    (a and b) or ((a or b) and (c or d or e)) or (c and d) or (c and e) or (d and e)
+  fn three(a: Bool, b: Bool, c: Bool, d: Bool, e: Bool): Bool =
+    (a and b and (c or d or e))
+    or ((a or b) and ((c and d) or (c and e) or (d and e)))
+    or (c and d and e)
+  fn quorum(a: Bool, b: Bool, c: Bool, d: Bool, e: Bool): Bool =
+    if loweredThreshold then two(a, b, c, d, e) else three(a, b, c, d, e)
+
+  action endorseA(one: Bool) when not (zeroA or oneA) { zeroA := not one  oneA := one }
+  action endorseB(one: Bool) when not (zeroB or oneB) { zeroB := not one  oneB := one }
+  action endorseC(one: Bool) when not (zeroC or oneC) { zeroC := not one  oneC := one }
+  action endorseD(one: Bool) when not (zeroD or oneD) { zeroD := not one  oneD := one }
+  action endorseE(one: Bool) when not (zeroE or oneE) { zeroE := not one  oneE := one }
+  action decideZero() when not decidedZero and quorum(zeroA, zeroB, zeroC, zeroD, zeroE) {
+    decidedZero := true
+  }
+  action decideOne() when not decidedOne and quorum(oneA, oneB, oneC, oneD, oneE) {
+    decidedOne := true
+  }
+
+  predicate SingleDecision = not (decidedZero and decidedOne)
+  invariant Agreement = SingleDecision
+  invariant BackedAgreement = SingleDecision
+    and not (zeroA and oneA) and not (zeroB and oneB) and not (zeroC and oneC)
+    and not (zeroD and oneD) and not (zeroE and oneE)
+    and (decidedZero implies quorum(zeroA, zeroB, zeroC, zeroD, zeroE))
+    and (decidedOne implies quorum(oneA, oneB, oneC, oneD, oneE))
+  predicate ZeroDecision = decidedZero
+  predicate OneDecision = decidedOne
+
+  scenario FourVotes { bind loweredThreshold = false }
+  scenario ThreeVotes { bind loweredThreshold = true }
+  check Agreement in FourVotes expect holds
+  check BackedAgreement in FourVotes expect holds
+  find reachable ZeroDecision in FourVotes expect found
+  find reachable OneDecision in FourVotes expect found
+  check Agreement in ThreeVotes expect violation
+  check BackedAgreement in ThreeVotes expect violation
+}

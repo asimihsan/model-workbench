@@ -10,6 +10,9 @@ use model_workbench::satisfiability::{
 use model_workbench::{DiagnosticKind, Outcome, check, prepare};
 use proptest::prelude::*;
 
+#[path = "checked_induction/quorum.rs"]
+mod quorum;
+
 const LIMIT: u64 = 1_000_000;
 const INTERLOCK: &str = r#"
 model Interlock {
