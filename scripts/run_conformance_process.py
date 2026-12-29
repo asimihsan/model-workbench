@@ -1,40 +1,163 @@
 """Run a POSIX conformance adapter with a deadline for its process group."""
 
 import os
+import select
+import selectors
 import signal
 import subprocess
 import sys
-from contextlib import suppress
+import time
+from contextlib import closing, suppress
 from types import FrameType
+
+CAPTURE_BYTES = 256 * 1024
+
+
+class CaptureLimit(ValueError):
+    """The adapter produced more output than a recording may hold."""
 
 
 def interrupt(_signum: int, _frame: FrameType | None) -> None:
     raise InterruptedError("conformance adapter interrupted")
 
 
-def run(script: str, arguments: list[str], deadline: int) -> int:
-    signal.signal(signal.SIGTERM, interrupt)
-    child = subprocess.Popen([sys.executable, "-B", script, *arguments], start_new_session=True)
+def remaining(end: float, child: subprocess.Popen[bytes]) -> float:
+    left = end - time.monotonic()
+    if left <= 0:
+        raise subprocess.TimeoutExpired(child.args, 0)
+    return left
+
+
+def captured_output(child: subprocess.Popen[bytes], end: float) -> bytes:
+    stream = child.stdout
+    if stream is None:
+        raise RuntimeError("the adapter has no capture pipe")
+    result = bytearray()
+    with stream, selectors.DefaultSelector() as selector:
+        selector.register(stream, selectors.EVENT_READ)
+        while selector.select(remaining(end, child)):
+            block = os.read(stream.fileno(), min(16_384, CAPTURE_BYTES + 1 - len(result)))
+            if not block:
+                return bytes(result)
+            result.extend(block)
+            if len(result) > CAPTURE_BYTES:
+                raise CaptureLimit("conformance adapter exceeded the capture byte limit")
+    raise subprocess.TimeoutExpired(child.args, 0)
+
+
+def kill_group(child: subprocess.Popen[bytes]) -> None:
+    with suppress(ProcessLookupError):
+        os.killpg(child.pid, signal.SIGKILL)
+
+
+def await_adapter_exit(child: subprocess.Popen[bytes], end: float) -> None:
+    if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
+        options = os.WEXITED | os.WNOHANG | os.WNOWAIT
+        while True:
+            delay = min(0.01, remaining(end, child))
+            if os.waitid(os.P_PID, child.pid, options) is not None:
+                return
+            time.sleep(delay)
+    # macOS exposes process-exit notification through kqueue.
+    if sys.platform != "darwin":
+        raise RuntimeError("bounded capture requires POSIX process-exit notification")
+    with closing(select.kqueue()) as queue:
+        event = select.kevent(
+            child.pid,
+            filter=select.KQ_FILTER_PROC,
+            flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+            fflags=select.KQ_NOTE_EXIT,
+        )
+        try:
+            ready = queue.control([event], 1, remaining(end, child))
+        except ProcessLookupError:
+            # Registration may race with exit. Only this supervisor can
+            # wait on the child, whose PID remains reserved.
+            return
+        if not ready:
+            raise subprocess.TimeoutExpired(child.args, 0)
+
+
+def wait_captured(child: subprocess.Popen[bytes], end: float) -> int:
+    # Observe exit without releasing the PID, then clean up this owned
+    # group while the group ID is still reserved.
+    await_adapter_exit(child, end)
+    kill_group(child)
+    return child.wait()
+
+
+def stop(child: subprocess.Popen[bytes]) -> None:
+    kill_group(child)
+    with suppress(subprocess.TimeoutExpired):
+        child.wait(timeout=5)
+
+
+def run(script: str, arguments: list[str], deadline: int, *, capture_stdout: bool = False) -> int:
+    cancelled = False
+
+    def defer_interrupt(_signum: int, _frame: FrameType | None) -> None:
+        nonlocal cancelled
+        cancelled = True
+
+    signal.signal(signal.SIGTERM, defer_interrupt)
+    signal.signal(signal.SIGINT, defer_interrupt)
+    end = time.monotonic() + deadline
+    child = subprocess.Popen(
+        [sys.executable, "-B", script, *arguments],
+        stdout=subprocess.PIPE if capture_stdout else None,
+        start_new_session=True,
+    )
     try:
-        return child.wait(timeout=deadline)
-    except subprocess.TimeoutExpired, InterruptedError, KeyboardInterrupt:
-        with suppress(ProcessLookupError):
-            os.killpg(child.pid, signal.SIGKILL)
-        with suppress(subprocess.TimeoutExpired):
-            child.wait(timeout=5)
-        print("conformance adapter stopped before it completed", file=sys.stderr)
+        signal.signal(signal.SIGTERM, interrupt)
+        signal.signal(signal.SIGINT, interrupt)
+        if cancelled:
+            raise InterruptedError("conformance adapter interrupted during launch")
+        if capture_stdout:
+            if sys.stdin is not None:
+                os.close(sys.stdin.fileno())
+            output = captured_output(child, end)
+            status = wait_captured(child, end)
+        else:
+            output = None
+            status = child.wait(timeout=remaining(end, child))
+    except (subprocess.TimeoutExpired, InterruptedError, KeyboardInterrupt, CaptureLimit) as error:
+        stop(child)
+        message = (
+            str(error)
+            if isinstance(error, CaptureLimit)
+            else "conformance adapter stopped before it completed"
+        )
+        print(message, file=sys.stderr)
         return 3
+    except BaseException:
+        stop(child)
+        raise
+    if output is not None and status == 0:
+        sys.stdout.buffer.write(output)
+    return status
 
 
 def main() -> int:
     if len(sys.argv) < 3 or not sys.argv[1].isascii() or not sys.argv[1].isdecimal():
-        print("usage: run_conformance_process.py SECONDS SCRIPT [ARGS]", file=sys.stderr)
+        print(
+            "usage: run_conformance_process.py SECONDS [--capture-stdout] SCRIPT [ARGS]",
+            file=sys.stderr,
+        )
         return 2
     deadline = int(sys.argv[1])
-    if not 1 <= deadline <= 600 or os.name != "posix":
+    arguments = sys.argv[2:]
+    capture_stdout = arguments[0] == "--capture-stdout"
+    if capture_stdout:
+        arguments = arguments[1:]
+    if not 1 <= deadline <= 600 or os.name != "posix" or not arguments:
         print("expected a bounded POSIX process invocation", file=sys.stderr)
         return 2
-    return run(sys.argv[2], sys.argv[3:], deadline)
+    if capture_stdout and not (
+        (hasattr(os, "waitid") and hasattr(os, "WNOWAIT")) or sys.platform == "darwin"
+    ):
+        print("bounded capture requires POSIX process-exit notification", file=sys.stderr)
+        return 2
+    return run(arguments[0], arguments[1:], deadline, capture_stdout=capture_stdout)
 
 
 if __name__ == "__main__":
