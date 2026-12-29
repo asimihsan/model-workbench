@@ -1,5 +1,11 @@
 # Getting started
 
+Start with [Can an upgrade undo a rollback?](models/rollback.md)
+You can run the model on the page without installing anything.
+Predict which release the device will run, replay the failure, then
+test whether ordered delivery fixes it. Try stopping delivery altogether.
+Can a passing check hide a broken device?
+
 The {workbench}`browser workbench` needs no installation. Choose **Startup dependencies**, generate a graph, save its configuration, and compare properties on that same graph. A cutoff means the selected exploration is incomplete.
 
 ## Native command line

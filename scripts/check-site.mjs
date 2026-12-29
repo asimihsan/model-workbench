@@ -97,6 +97,53 @@ async function rollbackLesson(page) {
   return comparison.work;
 }
 
+async function replayEditedLesson(page, origin, mount) {
+  await page.goto(origin + mount + "docs/getting-started/");
+  await page.locator("article").getByRole("link", {name: "Can an upgrade undo a rollback?", exact: true}).click();
+  await expect(page).toHaveURL(origin + mount + "docs/models/rollback/");
+  await page.locator("#lesson-code summary").click();
+  const source = page.locator("#lesson-source");
+  const original = await source.inputValue();
+  const edited = "// Δ — rack 2\n" + original;
+  await source.fill(edited);
+  await page.locator("#lesson-run").click();
+  await expect(page.locator("#lesson-result")).toContainText("violation");
+  async function download(id, name, mimeType) {
+    const ready = page.waitForEvent("download");
+    await page.locator(id).click();
+    const file = await ready;
+    assert.equal(file.suggestedFilename(), name);
+    return {name, mimeType, buffer: await fs.readFile(await file.path())};
+  }
+  const model = await download("#lesson-model", "rollback.model", "text/plain");
+  const trace = await download("#lesson-download", "rollback.trace.json", "application/json");
+  assert.equal(model.buffer.toString(), edited);
+  const response = JSON.parse(await page.locator("#lesson-evidence").textContent());
+  assert.equal(trace.buffer.toString(), response.report.trace);
+  await page.locator("#rollback-lesson a").click();
+  await page.getByRole("link", {name: "browser workbench", exact: true}).click();
+  await expect(page).toHaveURL(origin + mount + "workbench/");
+  await expect(page.locator("#run")).toBeEnabled();
+  for (const buffer of [Buffer.from(original), model.buffer]) {
+    await page.locator("#source-file").setInputFiles({...model, buffer});
+    await expect(page.locator(".cm-content")).toContainText(buffer.toString().split("\n")[0]);
+    await expect(page.locator("#run")).toBeEnabled();
+    await page.locator("#trace-file").setInputFiles(trace);
+    await expect(page.locator("#trace-status")).toContainText("local trace is loaded");
+    await page.locator("#replay").click();
+    if (buffer === model.buffer) {
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
+      const state = page.locator("#step-index");
+      await state.fill("4");
+      await state.blur();
+      await expect(page.locator("#selected-step")).toContainText("4. deliver");
+      await expect(page.locator("#selected-step")).toContainText("Upgrade");
+    } else {
+      await expect(page.locator("#engine-error")).toContainText("trace source digest does not match this model");
+    }
+  }
+}
+
 async function partialContrast(page, work) {
   // Let the engine finish the path assessment but run short in the FIFO search.
   await page.evaluate(limit => {
@@ -323,6 +370,7 @@ async function journey(browser,browserName,mount,viewport){
       await lessonRecovery(browser, page.url());
     }
     await noOverflow(page);
+    await replayEditedLesson(page, origin, mount);
     await page.goto(origin+mount);
     await page.getByRole("link",{name:"Try Rollback in the browser",exact:true}).click();
     await expect(page).toHaveURL(origin+mount+"workbench/?example=rollback");

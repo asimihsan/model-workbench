@@ -28,17 +28,31 @@ invariant ConvergedWhenQuiescent = Quiescent implies running == intent
   <button id="lesson-cancel" type="button" hidden>Cancel</button>
   <button id="lesson-reset" type="button">Reset lesson</button>
   <pre id="lesson-result" role="status"></pre>
-  <button id="lesson-download" type="button" hidden>Download original trace</button>
+  <button id="lesson-model" type="button">Download current model</button>
+  <button id="lesson-download" type="button" hidden>Download failure trace</button>
+  <p><a href="#replay-the-failure">Replay your files in the full Workbench</a></p>
   <details><summary>Inspect the engine response</summary><pre id="lesson-evidence"></pre></details>
 </section>
 ```
 
 ## Replay the failure
 
-Open the example in the Workbench below. Select `reorderable` and
-`ConvergedWhenQuiescent`, then run the check. In the witness, the device
-receives the rollback first. The delayed upgrade then leaves the device on
-V2. Use **Replay trace** to verify the recorded sequence.
+The device receives the rollback first. The delayed upgrade then
+leaves the device on V2. To inspect the actions and states yourself,
+save the failure before changing the model.
+
+1. Choose **Run the check**, then **Download current model** and
+   **Download failure trace**. Keep the two files together.
+2. In the {workbench}`browser workbench`, choose **Open model** and
+   select the saved `.model` file. Wait for the model to load.
+3. Choose **Open trace**, select the saved `.json` file, then choose
+   **Replay trace**. In the witness, enter `4` in **State** and press Tab.
+   Which release did the last delivery install?
+
+Replay checks the exact source and saved actions. Even adding a comment
+changes the source digest. If you edit the model, run a new check and
+save a fresh pair of files. For the guided delivery edits, reset the
+lesson first.
 
 ## Check what ordered delivery fixes
 

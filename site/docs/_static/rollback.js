@@ -251,12 +251,16 @@ if (exercise) {
       fail("Could not start the exercise. Use the instructions below.");
     }
   };
-  download.onclick = () => {
+  function save(text, type, filename) {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([trace], {type: "application/json"}));
-    link.download = exercise.trace;
+    link.href = URL.createObjectURL(new Blob([text], {type}));
+    link.download = filename;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  byId("lesson-model").onclick = () => save(editor.value, "text/plain", exercise.model.split("/").at(-1));
+  download.onclick = () => {
+    if (trace) save(trace, "application/json", exercise.trace);
   };
   small.onchange = () => restart("Work limit changed. Run the check again.");
   editor.oninput = () => restart("Source changed. Run a new investigation.");
