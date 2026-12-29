@@ -465,3 +465,53 @@ fn projected_prefix_keeps_representatives_and_replays_the_same_failure() {
 
 #[path = "behavioral_reduction/ordered.rs"]
 mod ordered;
+
+#[cfg(feature = "shared-safety-study")]
+#[test]
+fn authorization_batches_share_only_equal_certified_projections() {
+    use model_workbench::{
+        ProjectionOutcome, ProjectionVerdict, study_fixed_projected_safety_batch,
+    };
+
+    let source = authorization(true);
+    let model = source.trim_end().strip_suffix('}').unwrap();
+    let source = format!(
+        "{model}  check NoUnexpectedAdmin in Repaired expect holds\n  \
+         check NoRevokedAcceptance in Repaired expect holds\n  \
+         check AccessIsLocal in Repaired expect holds\n}}"
+    );
+    let document = model_workbench::prepare(&source).unwrap();
+    let requests = [
+        ("NoUnexpectedAdmin", 100_000_000),
+        ("NoRevokedAcceptance", 100_000_000),
+        ("AccessIsLocal", 100_000_000),
+        ("AuthorizationSafe", 100_000_000),
+    ];
+    let shared =
+        study_fixed_projected_safety_batch(&document, "Repaired", &requests, true).unwrap();
+    let isolated =
+        study_fixed_projected_safety_batch(&document, "Repaired", &requests, false).unwrap();
+    assert_eq!(shared.traversals.len(), 1);
+    assert_eq!(shared.traversals[0].requests, [0, 1, 2, 3]);
+    for (property, limit) in requests {
+        let (audit, _) = model_workbench::audit_fixed_safety_dependencies(
+            &document, "Repaired", property, limit,
+        )
+        .unwrap();
+        assert_eq!(audit.unwrap().required_state, ["invitations", "grants"]);
+    }
+    assert!(isolated.traversals.is_empty());
+    for (shared, isolated) in shared.rows.into_iter().zip(isolated.rows) {
+        let shared = shared.unwrap();
+        let isolated = isolated.unwrap();
+        assert_eq!(
+            shared.outcome,
+            ProjectionOutcome::Checked(ProjectionVerdict::Holds)
+        );
+        assert_eq!(shared.outcome, isolated.outcome);
+        assert_eq!(shared.stats.work, isolated.stats.work);
+        assert_eq!(shared.stats.states, isolated.stats.states);
+        assert_eq!(shared.stats.named_edges, isolated.stats.named_edges);
+        assert_eq!(shared.analysis_work, isolated.analysis_work);
+    }
+}

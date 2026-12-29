@@ -260,6 +260,29 @@ The independent oracle counted 17,729 representatives and 95,414
 generated edges. The comparison reports cutoffs if either arm cannot
 complete within the budget.
 
+## Compare shared and isolated projection
+
+Build the lab with the `behavioral-reduction-study` and
+`shared-safety-study` features. The authorization batch fixture
+declares the three Repaired properties so the lab can select them.
+
+```sh
+PYTHONPATH=examples/authorization-scale mise exec -- python -B -c \
+  'from compare_safety_batch import source_for_scope; print(source_for_scope("small"), end="")' \
+  > authorization-batch.model
+"$LAB" batch-fixed projected-isolated authorization-batch.model Repaired \
+  500000000 NoUnexpectedAdmin NoRevokedAcceptance AccessIsLocal
+"$LAB" batch-fixed projected-shared authorization-batch.model Repaired \
+  500000000 NoUnexpectedAdmin NoRevokedAcceptance AccessIsLocal
+```
+
+Both modes apply the same projection and work allowance to each
+property. The shared report lists each group of checks whose
+certified projections coincide, and the physical work and named
+edges for that traversal. Each property retains its own logical work
+and any concrete witness must pass strict replay. A shared group can
+continue after one of its queries reaches a verdict or cutoff.
+
 ## Measure repeated inputs to action groups
 
 Build the lab with the `behavioral-reduction-study` feature. Give its

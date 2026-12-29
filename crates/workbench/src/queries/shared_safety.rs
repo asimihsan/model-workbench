@@ -119,3 +119,82 @@ fn convert(selection: &Selection, result: SharedSafetyResult) -> FixedSafetyChec
         witness,
     }
 }
+
+#[cfg(feature = "behavioral-reduction-study")]
+#[derive(Debug)]
+pub struct FixedProjectedSafetyBatch {
+    pub rows: Vec<Result<model_workbench_core::ProjectionReport, Diagnostic>>,
+    pub traversals: Vec<model_workbench_core::SharedProjectedTraversal>,
+}
+
+/// Compare isolated and shared dependency projection for a single exact
+/// scenario. Every query retains its own work limit and replay result.
+#[cfg(feature = "behavioral-reduction-study")]
+pub fn study_fixed_projected_safety_batch(
+    document: &Document,
+    scenario: &str,
+    requests: &[(&str, u64)],
+    share: bool,
+) -> Result<FixedProjectedSafetyBatch, Diagnostic> {
+    let elaboration = Elaboration::read(document.tree.root())?;
+    let mut rows = Vec::with_capacity(requests.len());
+    let mut selected = Vec::with_capacity(requests.len());
+    for (index, &(property, limit)) in requests.iter().enumerate() {
+        match elaboration.select(scenario, property, StorageMode::Auto) {
+            Ok(selection) if selection.constants.iter().all(|(_, value)| value.is_some()) => {
+                if let SelectedQuery::Behavior {
+                    model,
+                    query: query @ Query::Invariant(_),
+                } = selection.plan
+                {
+                    selected.push((index, model, query, limit));
+                    rows.push(None);
+                    continue;
+                }
+                rows.push(Some(Err(projected_batch_unsupported())));
+            }
+            Ok(_) => rows.push(Some(Err(projected_batch_unsupported()))),
+            Err(error) => rows.push(Some(Err(error))),
+        }
+    }
+    let mut traversals = Vec::new();
+    if share {
+        if let Some((_, first, _, _)) = selected.first() {
+            let queries: Vec<_> = selected
+                .iter()
+                .map(|(_, _, query, limit)| (query, *limit))
+                .collect();
+            // The shared model comes from the same source and fixed scenario.
+            // Workbench lowers the identical template before lowering each property.
+            let batch = first.study_shared_projected_safety(&queries);
+            for ((index, _, _, _), report) in selected.iter().zip(batch.results) {
+                rows[*index] = Some(Ok(report));
+            }
+            traversals = batch.traversals;
+            for traversal in &mut traversals {
+                for index in &mut traversal.requests {
+                    *index = selected[*index].0;
+                }
+            }
+        }
+    } else {
+        for (index, model, query, limit) in selected {
+            rows[index] = Some(Ok(model.study_fixed_safety_projection(&query, limit)));
+        }
+    }
+    Ok(FixedProjectedSafetyBatch {
+        rows: rows
+            .into_iter()
+            .map(|row| row.expect("completed projected safety row"))
+            .collect(),
+        traversals,
+    })
+}
+
+#[cfg(feature = "behavioral-reduction-study")]
+fn projected_batch_unsupported() -> Diagnostic {
+    Diagnostic::new(
+        DiagnosticKind::Unsupported,
+        "the projected safety batch requires declared state invariants and fixed scenario bindings",
+    )
+}

@@ -98,6 +98,11 @@ pub use queries::behavioral_reduction::{
 };
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;
+#[cfg(all(
+    feature = "shared-safety-study",
+    feature = "behavioral-reduction-study"
+))]
+pub use queries::shared_safety::{FixedProjectedSafetyBatch, study_fixed_projected_safety_batch};
 #[cfg(feature = "shared-safety-study")]
 pub use queries::shared_safety::{FixedSafetyBatch, FixedSafetyCheck, study_fixed_safety};
 #[cfg(feature = "branch-observation-study")]
