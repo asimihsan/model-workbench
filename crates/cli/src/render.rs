@@ -1,3 +1,5 @@
+mod map_delta;
+
 use std::io::{self, Write};
 
 use model_workbench::{Binding, CheckReport, Lasso, Outcome, ReplayReport, SelectionInfo, Witness};
@@ -252,7 +254,7 @@ pub(crate) fn replay(out: &mut impl Write, report: &ReplayReport) -> io::Result<
             bindings(report.instance.bindings.iter())
         )?;
     }
-    path(out, &report.witness, report.lasso.as_ref())
+    write_path(out, &report.witness, report.lasso.as_ref(), true)
 }
 
 pub(crate) fn replay_fairness(
@@ -397,6 +399,15 @@ pub(crate) fn path(
     witness: &Witness,
     lasso: Option<&Lasso>,
 ) -> io::Result<()> {
+    write_path(out, witness, lasso, false)
+}
+
+fn write_path(
+    out: &mut impl Write,
+    witness: &Witness,
+    lasso: Option<&Lasso>,
+    map_entries: bool,
+) -> io::Result<()> {
     if let Some(lasso) = lasso {
         writeln!(
             out,
@@ -418,7 +429,14 @@ pub(crate) fn path(
             }
         }
         let arguments = bindings(step.arguments.iter());
-        let changes = bindings(step.changes(previous));
+        let changes = if map_entries {
+            map_delta::changes(step.changes(previous).map(|binding| {
+                let before = model_workbench_protocol::state_field(previous, &binding.name);
+                (binding.name.as_str(), before, &binding.value)
+            }))
+        } else {
+            bindings(step.changes(previous))
+        };
         if changes.is_empty() {
             writeln!(
                 out,

@@ -1584,6 +1584,7 @@ dependencies = [
  "jsonschema",
  "model-workbench",
  "model-workbench-protocol",
+ "proptest",
  "same-file",
  "schemars",
  "serde",

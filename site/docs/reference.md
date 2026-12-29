@@ -885,6 +885,17 @@ the corresponding verdict strings `violation` and `holds`. Code that calls
 
 Guarded assignments update simultaneously and frame unwritten variables. Explicit relations constrain the whole next state; omitted variables remain unconstrained. Automatic execution never invents a frame rule for a partial relation. It retains enumeration whenever uniqueness or totality is uncertified.
 
+### Read map changes in a replay
+
+The first line of state shows the full initial map. Later steps show
+changed entries in key order. For example, `cached[Left]=true` changes
+one replica, leaving its peers unchanged. Nested changes include each
+key, as in `cached[Left][Request]=true`. An empty map is printed as
+`{}`. A removal is identified explicitly as `remove cached[Left]`.
+If entry paths would make a change exceptionally long, replay prints
+the complete updated field. The saved trace contains every complete
+destination state.
+
 (artifacts)=
 ## Artifacts
 
