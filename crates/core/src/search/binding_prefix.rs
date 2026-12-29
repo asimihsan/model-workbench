@@ -9,7 +9,7 @@ use constraint_solver_finite_search::{
 
 use super::{
     Bound, CheckedModel, CheckedTemplate, Edge, Query, ReplayError, ReplayFailure, Report, Run,
-    State, Step, Successors, Verdict, evaluation, replay::typed, tuple, write_target,
+    State, Stats, Step, Successors, Verdict, evaluation, replay::typed, tuple, write_target,
 };
 use crate::expression::dependencies::binding_prefix;
 use crate::{Diagnostic, Expr, Meter, Value};
@@ -24,9 +24,19 @@ pub struct PrefixSuccessors {
     pub work: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrefixCutoff {
+    Admission,
+    Planning,
+    Traversal,
+    Replay,
+}
+
 #[derive(Debug)]
 pub struct PrefixTraversal {
+    /// The fixed-template study leaves the discovered valuations internal.
     pub report: Report,
+    pub cutoff: Option<PrefixCutoff>,
     pub candidates_visited: u64,
     pub prefix_rejections: u64,
     pub analysis_work: u64,
@@ -39,10 +49,24 @@ pub(super) struct PrefixCounts {
     pub(super) rejections: u64,
 }
 
-pub(super) struct PrefixPlan(Vec<(usize, Option<Vec<usize>>)>);
+enum GuardOp<'expr> {
+    Enter,
+    Test {
+        expression: &'expr Expr,
+        prefix: usize,
+    },
+    Finish,
+}
 
-impl PrefixPlan {
-    fn build(template: &CheckedTemplate, meter: &Meter) -> Result<Self, Diagnostic> {
+struct ActionPrefix<'expr> {
+    id: usize,
+    guard: Option<Vec<GuardOp<'expr>>>,
+}
+
+pub(super) struct PrefixPlan<'expr>(Vec<ActionPrefix<'expr>>);
+
+impl<'expr> PrefixPlan<'expr> {
+    fn build(template: &'expr CheckedTemplate, meter: &Meter) -> Result<Self, Diagnostic> {
         let mut actions = Vec::new();
         let mut remaining = ANALYSIS_NODE_LIMIT;
         for (id, (action, widths)) in template
@@ -58,41 +82,62 @@ impl PrefixPlan {
             if widths.contains(&0) {
                 continue;
             }
-            let mut prefixes = None;
-            if arity > 0
-                && let Step::Update {
+            let guard = match &action.step {
+                Step::Update {
                     guard: Expr::And(parts),
                     ..
-                } = &action.step
-            {
-                let mut prefix = 0;
-                let mut certified = Vec::new();
-                for part in parts {
-                    meter.charge()?;
-                    let available = (remaining as u64).min(meter.remaining()) as usize;
-                    let mut budget = available;
-                    let analyzed = binding_prefix(part, arity, &mut prefix, &mut budget);
-                    let spent = available - budget;
-                    remaining -= spent;
-                    if !meter.try_charge(spent as u64) {
-                        return Err(Diagnostic::WorkLimit);
-                    }
-                    if analyzed.is_err() {
-                        // The ordinary visitor remains valid when a certificate cannot be built.
-                        certified.clear();
-                        break;
-                    }
-                    certified.push(prefix);
-                }
-                if certified.len() == parts.len() && certified.iter().any(|&prefix| prefix < arity)
-                {
-                    prefixes = Some(certified);
-                }
-            }
-            actions.push((id, prefixes));
+                } if arity != 0 => plan_guard(parts, arity, &mut remaining, meter)?,
+                _ => None,
+            };
+            actions.push(ActionPrefix { id, guard });
         }
         Ok(Self(actions))
     }
+}
+
+fn plan_guard<'expr>(
+    parts: &'expr [Expr],
+    arity: usize,
+    remaining: &mut usize,
+    meter: &Meter,
+) -> Result<Option<Vec<GuardOp<'expr>>>, Diagnostic> {
+    let mut frames = vec![parts.iter()];
+    let mut ops = vec![GuardOp::Enter];
+    let mut prefix = 0;
+    let mut can_prune = false;
+    while let Some(frame) = frames.last_mut() {
+        if *remaining == 0 {
+            return Ok(None);
+        }
+        *remaining -= 1;
+        meter.charge()?;
+        match frame.next() {
+            None => {
+                frames.pop();
+                ops.push(GuardOp::Finish);
+            }
+            Some(Expr::And(parts)) => {
+                frames.push(parts.iter());
+                ops.push(GuardOp::Enter);
+            }
+            Some(expression) => {
+                let available = (*remaining as u64).min(meter.remaining()) as usize;
+                let mut budget = available;
+                let analyzed = binding_prefix(expression, arity, &mut prefix, &mut budget);
+                let spent = available - budget;
+                *remaining -= spent;
+                if !meter.try_charge(spent as u64) {
+                    return Err(Diagnostic::WorkLimit);
+                }
+                if analyzed.is_err() {
+                    return Ok(None);
+                }
+                can_prune |= prefix < arity;
+                ops.push(GuardOp::Test { expression, prefix });
+            }
+        }
+    }
+    Ok(can_prune.then_some(ops))
 }
 
 impl CheckedModel {
@@ -142,63 +187,140 @@ impl CheckedModel {
         if cfg!(feature = "branch-observation-study") || !matches!(query, Query::Invariant(_)) {
             return Ok(None);
         }
+        self.bound()
+            .run_prefix_safety(query, &Meter::new(Some(limit)), true)
+            .map(Some)
+    }
+}
+
+impl CheckedTemplate {
+    /// Study ordered binding pruning for an already fixed state invariant.
+    /// Retains witness evidence and counters without exporting the visited valuations.
+    pub fn study_fixed_safety_prefix(
+        &self,
+        query: &Query,
+        limit: u64,
+    ) -> Result<Option<PrefixTraversal>, ReplayError> {
+        if cfg!(feature = "branch-observation-study") || !matches!(query, Query::Invariant(_)) {
+            return Ok(None);
+        }
         let meter = Meter::new(Some(limit));
-        let bound = self.bound();
-        let preflight = bound.preflight_fixed(query, &meter);
+        let mut constants = Vec::new();
+        for fixed in &self.static_part.fixed {
+            let Some(value) = fixed else {
+                return Ok(None);
+            };
+            if let Err(error) = meter
+                .charge()
+                .and_then(|()| value.account_nodes(&mut 0, Some(&meter)))
+            {
+                let verdict = evaluation(error);
+                return Ok(Some(PrefixTraversal {
+                    cutoff: (verdict == Verdict::Cutoff).then_some(PrefixCutoff::Admission),
+                    report: Report {
+                        verdict,
+                        stats: Stats {
+                            work: meter.work(),
+                            ..Stats::default()
+                        },
+                        states: Vec::new(),
+                    },
+                    candidates_visited: 0,
+                    prefix_rejections: 0,
+                    analysis_work: 0,
+                    replay_work: 0,
+                }));
+            }
+            constants.push(value.clone());
+        }
+        self.bind(&constants)
+            .run_prefix_safety(query, &meter, false)
+            .map(Some)
+    }
+}
+
+impl Bound<'_> {
+    fn run_prefix_safety(
+        &self,
+        query: &Query,
+        meter: &Meter,
+        retain_states: bool,
+    ) -> Result<PrefixTraversal, ReplayError> {
+        let preflight = self.preflight_fixed(query, meter);
         let before_analysis = meter.work();
+        let mut cutoff = None;
         let (plan, preliminary_verdict) = match preflight {
-            Ok(true) => match PrefixPlan::build(&self.template, &meter) {
+            Ok(true) => match PrefixPlan::build(self.template, meter) {
                 Ok(plan) => (Some(plan), None),
-                Err(error) => (None, Some(evaluation(error))),
+                Err(error) => {
+                    cutoff = (error == Diagnostic::WorkLimit).then_some(PrefixCutoff::Planning);
+                    (None, Some(evaluation(error)))
+                }
             },
             Ok(false) => (None, Some(Verdict::NoInstance)),
-            Err(verdict) => (None, Some(verdict)),
+            Err(verdict) => {
+                cutoff = (verdict == Verdict::Cutoff).then_some(PrefixCutoff::Admission);
+                (None, Some(verdict))
+            }
         };
         let analysis_work = meter.work() - before_analysis;
-        let mut run = Run::new(&meter);
+        let mut run = Run::new(meter);
         run.prefix_plan = plan.as_ref();
         let mut verdict = preliminary_verdict.unwrap_or_else(|| {
-            bound
-                .search(query, &mut run)
+            self.search(query, &mut run)
                 .unwrap_or_else(|verdict| verdict)
         });
+        if verdict == Verdict::Cutoff && cutoff.is_none() {
+            cutoff = Some(PrefixCutoff::Traversal);
+        }
         let before_replay = meter.work();
         if let Verdict::Violation(witness) = &verdict {
             match self.validate_path(
                 query,
                 &witness.initial,
                 witness.edges.iter().map(Ok::<_, Infallible>),
-                &meter,
+                meter,
             ) {
                 Ok(()) => {}
-                Err(ReplayFailure::Validation(ReplayError::Cutoff)) => verdict = Verdict::Cutoff,
+                Err(ReplayFailure::Validation(ReplayError::Cutoff)) => {
+                    verdict = Verdict::Cutoff;
+                    cutoff = Some(PrefixCutoff::Replay);
+                }
                 Err(ReplayFailure::Validation(error)) => return Err(error),
                 Err(ReplayFailure::Decode(impossible)) => match impossible {},
             }
         }
         let candidates_visited = run.prefix_counts.candidates;
         let prefix_rejections = run.prefix_counts.rejections;
-        Ok(Some(PrefixTraversal {
-            report: Bound::report(run, verdict),
+        run.stats.states = run.states.len();
+        run.stats.work = meter.work();
+        Ok(PrefixTraversal {
+            report: Report {
+                verdict,
+                stats: run.stats,
+                states: if retain_states {
+                    run.states.iter().collect()
+                } else {
+                    Vec::new()
+                },
+            },
+            cutoff,
             candidates_visited,
             prefix_rejections,
             analysis_work,
             replay_work: meter.work() - before_replay,
-        }))
+        })
     }
-}
-
-impl Bound<'_> {
     pub(super) fn visit_prefix_named<B>(
         &self,
         source: &State,
         run: &mut Run<'_>,
-        plan: &PrefixPlan,
+        plan: &PrefixPlan<'_>,
         mut visit: impl FnMut(&mut Run<'_>, Edge) -> Result<ControlFlow<B>, Diagnostic>,
     ) -> Result<ControlFlow<B>, Diagnostic> {
         let meter = run.meter;
-        for (id, prefixes) in &plan.0 {
-            let id = *id;
+        for planned in &plan.0 {
+            let id = planned.id;
             let action = &self.template.actions[id];
             let arity = action.parameters.len();
             let result = visit_assignments_with_pruning(
@@ -220,32 +342,33 @@ impl Bound<'_> {
                             },
                         )
                     };
-                    let result = if let (
-                        Some(prefixes),
-                        Step::Update {
-                            guard: Expr::And(parts),
-                            writes,
-                        },
-                    ) = (prefixes, &action.step)
+                    let result = if let (Some(guard), Step::Update { writes, .. }) =
+                        (&planned.guard, &action.step)
                     {
                         let mut cx = self
                             .context(source, &[], &bindings, Some(meter))
                             .with_binding_sorts(&action.parameters);
-                        meter.charge()?;
-                        for (part, &prefix) in parts.iter().zip(prefixes) {
-                            if !part.predicate(&mut cx)? {
-                                if prefix == arity {
-                                    return Ok(VisitDecision::Continue);
+                        for op in guard {
+                            match *op {
+                                GuardOp::Enter => meter.charge()?,
+                                GuardOp::Finish => {
+                                    Value::Bool(true).account_nodes(&mut 0, Some(meter))?
                                 }
-                                for _ in 0..=arity {
-                                    meter.charge()?;
+                                GuardOp::Test { expression, prefix } => {
+                                    if !expression.predicate(&mut cx)? {
+                                        if prefix == arity {
+                                            return Ok(VisitDecision::Continue);
+                                        }
+                                        for _ in 0..=arity {
+                                            meter.charge()?;
+                                        }
+                                        run.prefix_counts.rejections =
+                                            run.prefix_counts.rejections.saturating_add(1);
+                                        return Ok(VisitDecision::SkipPrefix(prefix));
+                                    }
                                 }
-                                run.prefix_counts.rejections =
-                                    run.prefix_counts.rejections.saturating_add(1);
-                                return Ok(VisitDecision::SkipPrefix(prefix));
                             }
                         }
-                        Value::Bool(true).account_nodes(&mut 0, Some(meter))?;
                         stream(write_target(source, writes, &mut cx)?)?
                     } else {
                         self.visit_targets(id, source, &bindings, meter, stream)?

@@ -204,7 +204,7 @@ impl Bound<'_> {
         }
     }
 
-    fn validate_path<T: Borrow<Edge>, E>(
+    pub(super) fn validate_path<T: Borrow<Edge>, E>(
         &self,
         query: &Query,
         initial: &State,

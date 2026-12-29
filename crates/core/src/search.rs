@@ -29,7 +29,7 @@ mod transitions;
 pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, StateChoice};
 mod temporal;
 #[cfg(feature = "behavioral-reduction-study")]
-pub use binding_prefix::{PrefixSuccessors, PrefixTraversal};
+pub use binding_prefix::{PrefixCutoff, PrefixSuccessors, PrefixTraversal};
 pub use contrast::{PinnedInvariant, ScheduleFailure, ScheduleOutcome, ScheduleReport};
 pub use execution::{ExecutionInfo, ExecutionMode, InitializationFallback};
 
@@ -222,7 +222,7 @@ struct GroundAction {
 struct Run<'a> {
     meter: &'a Meter,
     #[cfg(feature = "behavioral-reduction-study")]
-    prefix_plan: Option<&'a binding_prefix::PrefixPlan>,
+    prefix_plan: Option<&'a binding_prefix::PrefixPlan<'a>>,
     #[cfg(feature = "behavioral-reduction-study")]
     prefix_counts: binding_prefix::PrefixCounts,
     initialized: bool,

@@ -163,12 +163,12 @@ fn prefix_safety_stops_before_a_later_ground_call_and_replays_within_budget() {
             "attempt",
             3,
             Expr::And(vec![
-                parameter(0),
-                Expr::If(
+                Expr::And(vec![Expr::And(vec![]), parameter(0)]),
+                Expr::And(vec![Expr::If(
                     Box::new(parameter(2)),
                     Box::new(partial),
                     Box::new(boolean(true)),
-                ),
+                )]),
             ]),
             boolean(true),
         )],
