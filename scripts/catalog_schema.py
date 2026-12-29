@@ -1,6 +1,6 @@
 """Shared plain-text teaching metadata carried by the version-one example catalog."""
 
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 
 class Explanation(TypedDict):
@@ -34,6 +34,7 @@ class Guide(TypedDict):
 
 class Example(TypedDict):
     id: str
+    expected_outcome: Literal["holds", "violation", "instance_found", "found"]
     title: str
     source: str
     scenario: str

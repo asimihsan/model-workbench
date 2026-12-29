@@ -107,39 +107,19 @@ fn catalog_defaults_load_real_source_and_have_expected_outcomes() {
         serde_json::from_str(include_str!("../../../examples/catalog.json")).unwrap();
     assert_eq!(catalog["version"], 1);
     let entries = catalog["examples"].as_array().unwrap();
-    let mut expected = std::collections::BTreeMap::from([
-        ("ben-or", Outcome::Violation),
-        ("copied-logbook", Outcome::Violation),
-        ("durable-inbox", Outcome::Holds),
-        ("fair-lock", Outcome::Violation),
-        ("fencing", Outcome::Holds),
-        ("flexible-paxos", Outcome::InstanceFound),
-        ("library-enrollment", Outcome::Found),
-        ("museum-directory", Outcome::Violation),
-        ("numbered-tickets", Outcome::Violation),
-        ("order-delivery", Outcome::Violation),
-        ("packages", Outcome::Holds),
-        ("photo-submission", Outcome::Violation),
-        ("print-shop", Outcome::Found),
-        ("rack-failover", Outcome::Holds),
-        ("recipe-labels", Outcome::Violation),
-        ("replacement-binders", Outcome::Violation),
-        ("retry-ack", Outcome::Holds),
-        ("rollback", Outcome::Violation),
-        ("room-four", Outcome::Violation),
-        ("shortest-queue", Outcome::Violation),
-        ("startup", Outcome::InstanceFound),
-        ("transactional-outbox", Outcome::Violation),
-        ("two-phase-commit", Outcome::Holds),
-        ("weather-display", Outcome::Violation),
-        ("workshop-claims", Outcome::Holds),
-    ]);
+    assert!(entries.len() >= 25, "review any catalog inventory reduction");
+    let mut seen = std::collections::BTreeSet::new();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for entry in entries {
         let id = entry["id"].as_str().unwrap();
-        let outcome = expected
-            .remove(id)
-            .unwrap_or_else(|| panic!("unknown or duplicate catalog entry: {id}"));
+        assert!(seen.insert(id), "duplicate catalog entry: {id}");
+        let outcome = match entry["expected_outcome"].as_str() {
+            Some("violation") => Outcome::Violation,
+            Some("holds") => Outcome::Holds,
+            Some("instance_found") => Outcome::InstanceFound,
+            Some("found") => Outcome::Found,
+            value => panic!("missing or unsupported expected_outcome for {id}: {value:?}"),
+        };
         let source = std::fs::read_to_string(root.join(entry["source"].as_str().unwrap())).unwrap();
         assert!(source.len() <= model_workbench::SOURCE_BYTE_LIMIT);
         let document = prepare(&source).unwrap();
@@ -152,5 +132,4 @@ fn catalog_defaults_load_real_source_and_have_expected_outcomes() {
         .unwrap();
         assert_eq!(report.outcome, outcome, "catalog default {id}");
     }
-    assert!(expected.is_empty(), "missing catalog entries: {expected:?}");
 }

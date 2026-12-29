@@ -3,6 +3,7 @@
   "examples": [
     {
       "id": "packages",
+      "expected_outcome": "holds",
       "title": "Package installation",
       "source": "examples/pip/packages.model",
       "scenario": "guarded",
@@ -70,6 +71,7 @@
     },
     {
       "id": "rollback",
+      "expected_outcome": "violation",
       "title": "OTA rollback",
       "source": "examples/rollback/rollback.model",
       "scenario": "reorderable",
@@ -134,6 +136,7 @@
     },
     {
       "id": "order-delivery",
+      "expected_outcome": "violation",
       "title": "Order delivery and retries",
       "source": "examples/delivery-policy/order_delivery.model",
       "scenario": "ScheduledRetry",
@@ -190,6 +193,7 @@
     },
     {
       "id": "fair-lock",
+      "expected_outcome": "violation",
       "title": "Lock fairness",
       "source": "examples/fair-lock/fair_lock.model",
       "scenario": "Weak",
@@ -253,6 +257,7 @@
     },
     {
       "id": "retry-ack",
+      "expected_outcome": "holds",
       "title": "Retry and acknowledgement",
       "source": "examples/retry-ack/retry_ack.model",
       "scenario": "Strong",
@@ -337,6 +342,7 @@
     },
     {
       "id": "rack-failover",
+      "expected_outcome": "holds",
       "title": "Rack failover",
       "source": "examples/rack-failover/rack_failover.model",
       "scenario": "guarded",
@@ -395,6 +401,7 @@
     },
     {
       "id": "startup",
+      "expected_outcome": "instance_found",
       "title": "Startup dependencies",
       "source": "examples/startup/startup.model",
       "scenario": "Fair",
@@ -470,6 +477,7 @@
     },
     {
       "id": "fencing",
+      "expected_outcome": "holds",
       "title": "Lease fencing",
       "source": "examples/fencing/fencing.model",
       "scenario": "Safe",
@@ -543,6 +551,7 @@
     },
     {
       "id": "flexible-paxos",
+      "expected_outcome": "instance_found",
       "title": "Flexible Paxos quorum design",
       "source": "examples/flexible-paxos/quorums.model",
       "scenario": "Safe",
@@ -610,6 +619,7 @@
     },
     {
       "id": "two-phase-commit",
+      "expected_outcome": "holds",
       "title": "Two-phase commit",
       "source": "examples/two-phase-commit/two_phase_commit.model",
       "scenario": "Safe",
@@ -678,6 +688,7 @@
     },
     {
       "id": "workshop-claims",
+      "expected_outcome": "holds",
       "title": "Workshop claims",
       "source": "examples/workshop-claims/workshop_claims.model",
       "scenario": "SafeDesk",
@@ -756,6 +767,7 @@
     },
     {
       "id": "durable-inbox",
+      "expected_outcome": "holds",
       "title": "Durable request inbox",
       "source": "examples/durable-inbox/durable_inbox.model",
       "scenario": "Safe",
@@ -836,6 +848,7 @@
     },
     {
       "id": "print-shop",
+      "expected_outcome": "found",
       "title": "Print-shop recovery",
       "source": "examples/print-shop/print_shop.model",
       "scenario": "RoutineInspection",
@@ -906,6 +919,7 @@
     },
     {
       "id": "photo-submission",
+      "expected_outcome": "violation",
       "title": "Photo submission order",
       "source": "examples/photo-submission/photo_submission.model",
       "scenario": "CaptureTimeCursor",
@@ -968,6 +982,7 @@
     },
     {
       "id": "library-enrollment",
+      "expected_outcome": "found",
       "title": "Library bulletin enrollment",
       "source": "examples/library-enrollment/library_enrollment.model",
       "scenario": "MemberBookmark",
@@ -1038,6 +1053,7 @@
     },
     {
       "id": "numbered-tickets",
+      "expected_outcome": "violation",
       "title": "Numbered tickets",
       "source": "examples/numbered-tickets/numbered_tickets.model",
       "scenario": "HighestNumber",
@@ -1139,6 +1155,7 @@
     },
     {
       "id": "copied-logbook",
+      "expected_outcome": "violation",
       "title": "Copied logbook",
       "source": "examples/copied-logbook/copied_logbook.model",
       "scenario": "AnyCopy",
@@ -1235,6 +1252,7 @@
     },
     {
       "id": "replacement-binders",
+      "expected_outcome": "violation",
       "title": "Replacement binders",
       "source": "examples/replacement-binders/replacement_binders.model",
       "scenario": "AnyCourier",
@@ -1324,6 +1342,7 @@
     },
     {
       "id": "shortest-queue",
+      "expected_outcome": "violation",
       "title": "Shortest queue",
       "source": "examples/shortest-queue/shortest_queue.model",
       "scenario": "ShortestQueue",
@@ -1426,6 +1445,7 @@
     },
     {
       "id": "room-four",
+      "expected_outcome": "violation",
       "title": "Somebody is in room 4",
       "source": "examples/room-four/room_four.model",
       "scenario": "IsAnybodyThere",
@@ -1501,6 +1521,7 @@
     },
     {
       "id": "weather-display",
+      "expected_outcome": "violation",
       "title": "Weather Display",
       "source": "examples/weather-display/weather_display.model",
       "scenario": "TrustAnyReply",
@@ -1567,6 +1588,7 @@
     },
     {
       "id": "museum-directory",
+      "expected_outcome": "violation",
       "title": "Museum Directory",
       "source": "examples/museum-directory/museum_directory.model",
       "scenario": "AdvertiseCurrentHead",
@@ -1629,6 +1651,7 @@
     },
     {
       "id": "recipe-labels",
+      "expected_outcome": "violation",
       "title": "Recipe Labels",
       "source": "examples/recipe-labels/recipe_labels.model",
       "scenario": "PublishImmediately",
@@ -1703,6 +1726,7 @@
     },
     {
       "id": "transactional-outbox",
+      "expected_outcome": "violation",
       "title": "Transactional outbox",
       "source": "examples/transactional-outbox/outbox.model",
       "scenario": "SplitWrite",
@@ -1786,6 +1810,7 @@
     },
     {
       "id": "ben-or",
+      "expected_outcome": "violation",
       "title": "Ben-Or quorum thresholds",
       "source": "examples/ben-or/two_round_schedules.model",
       "scenario": "RelaxedDecision",
