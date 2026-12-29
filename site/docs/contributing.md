@@ -23,6 +23,10 @@ mise run site:build
 mise run web:test
 ```
 
+`mise run site:preflight` checks Sphinx anchors and references without building the native or WASM engine.
+Use `mise run ci:artifact-budget -- refs/heads/main` to check the public CI evidence limit.
+Pass the exact Forgejo validation ref to check a specialized release.
+
 Run `mise run ci:checks` for the ordinary checks in CI order. It requires
 the browser and oracle tools and saves its evidence in a fresh directory.
 Use `mise run ci:profile` on a prepared profiling runner with the repository
@@ -43,7 +47,6 @@ For engine or interface changes, explain the contract that changes and include a
 
 Install the pinned tools with `mise install --locked python vale`, then run
 `mise run site:lint`.
-mise run site:preflight
 The same check runs in CI. It scans maintained Markdown and reStructuredText
 and fails on new findings at every severity. The rules live under
 `.vale/styles/Personal`. Generated output and third-party notices are outside
@@ -51,9 +54,7 @@ the scan.
 
 Existing findings are tracked in `.vale/baseline.json`. Run
 `mise run site:lint -- --inventory` to see every finding and its location.
-mise run site:preflight
 After fixing the prose, run `mise run site:lint -- --prune` to remove resolved
-mise run site:preflight
 entries, then commit the smaller baseline with the fix. CI rejects new
 findings, stale entries and baseline additions. Validation branches compare
 against their merge base with `origin/main`. Published `main` compares against
