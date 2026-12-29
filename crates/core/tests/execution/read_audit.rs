@@ -344,3 +344,116 @@ fn grounded_total_helper_prefix_has_no_error_before_false_policy() {
         );
     }
 }
+
+#[test]
+fn potentially_failing_hidden_write_keeps_its_inputs_and_enabling_reads() {
+    let sequence = Sort::Seq(Box::new(Sort::Bool), 1);
+    let hidden_write = Expr::Head(Box::new(current(1)));
+    let model = |enabled| {
+        Model {
+            constants: vec![(Sort::Bool, Value::Bool(enabled))],
+            variables: vec![
+                Sort::Bool,
+                sequence.clone(),
+                Sort::Bool,
+                Sort::Bool,
+                Sort::Bool,
+            ],
+            facts: vec![],
+            init: boolean(true),
+            actions: vec![
+                Action {
+                    name: "hidden".into(),
+                    parameters: vec![],
+                    step: Step::Update {
+                        guard: Expr::And(vec![Expr::Read(Read::Constant(0)), current(2)]),
+                        writes: vec![(4, hidden_write.clone())],
+                    },
+                },
+                Action {
+                    name: "refresh".into(),
+                    parameters: vec![],
+                    step: Step::Update {
+                        guard: boolean(true),
+                        writes: vec![(
+                            1,
+                            Expr::If(
+                                Box::new(current(3)),
+                                Box::new(Expr::Literal(sequence.clone(), Value::Seq(vec![]))),
+                                Box::new(Expr::Literal(
+                                    sequence.clone(),
+                                    Value::Seq(vec![Value::Bool(true)]),
+                                )),
+                            ),
+                        )],
+                    },
+                },
+            ],
+        }
+        .check()
+        .unwrap()
+    };
+    let state = |queue, enabled| {
+        vec![
+            Value::Bool(true),
+            Value::Seq(queue),
+            Value::Bool(enabled),
+            Value::Bool(false),
+            Value::Bool(false),
+        ]
+    };
+    let enabled = model(true);
+    let query = Query::Invariant(current(0));
+    let (audit, _) = enabled.audit_safety_reads(&query, 1000).unwrap();
+    let audit = audit.unwrap();
+    assert_eq!(audit.possible_diagnostic_slots, BTreeSet::from([1, 2]));
+    assert_eq!(audit.transition_closure, BTreeSet::from([0, 1, 2, 3]));
+    assert!(matches!(
+        enabled.successors(&state(vec![], true), None),
+        Err(Verdict::EvaluationError(Diagnostic::EmptyHead))
+    ));
+    assert!(enabled.successors(&state(vec![], false), None).is_ok());
+    assert!(
+        enabled
+            .successors(&state(vec![Value::Bool(true)], true), None)
+            .is_ok()
+    );
+
+    let disabled = model(false);
+    let (audit, _) = disabled.audit_safety_reads(&query, 1000).unwrap();
+    let audit = audit.unwrap();
+    assert!(audit.possible_diagnostic_slots.is_empty());
+    assert_eq!(audit.transition_closure, BTreeSet::from([0]));
+}
+
+#[test]
+fn potentially_failing_hidden_guard_keeps_its_inputs_even_with_total_writes() {
+    let checked = fixed_model(
+        true,
+        vec![(Expr::And(vec![current(1), empty_head()]), 2, boolean(false))],
+    );
+    let (audit, _) = checked
+        .audit_safety_reads(&Query::Invariant(current(0)), 1000)
+        .unwrap();
+    let audit = audit.unwrap();
+    assert_eq!(audit.possible_diagnostic_slots, BTreeSet::from([1]));
+    assert_eq!(audit.transition_closure, BTreeSet::from([0, 1]));
+    let source = |guard_input| {
+        vec![
+            Value::Bool(true),
+            Value::Bool(guard_input),
+            Value::Bool(true),
+        ]
+    };
+    assert!(
+        checked
+            .successors(&source(false), None)
+            .unwrap()
+            .named
+            .is_empty()
+    );
+    assert!(matches!(
+        checked.successors(&source(true), None),
+        Err(Verdict::EvaluationError(Diagnostic::EmptyHead))
+    ));
+}

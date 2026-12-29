@@ -11,11 +11,15 @@ use fixed_guard::Truth;
 
 const ANALYSIS_WORK_LIMIT: u64 = 65_536;
 
-/// A diagnostic aid for the reduction study. These slots alone cannot
-/// certify state merging, since omitted actions can still produce errors.
+/// A diagnostic aid for the reduction study. Search still uses the full
+/// state. The study does not yet certify state merging.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SafetyReadAudit {
     pub property_slots: BTreeSet<usize>,
+    /// State slots mentioned by guards or writes whose totality is unproven,
+    /// including enabling reads for a potentially failing write.
+    pub possible_diagnostic_slots: BTreeSet<usize>,
+    /// Transitive transition dependencies of the property and diagnostic slots.
     pub transition_closure: BTreeSet<usize>,
     /// Actions whose guards always evaluate to false under these bindings,
     /// without a non-resource evaluation error.
@@ -52,6 +56,7 @@ impl CheckedModel {
         };
         let property_slots = read(predicate)?;
         let mut dependencies = Vec::new();
+        let mut possible_diagnostic_slots = BTreeSet::new();
         let mut fixed_disabled_actions = Vec::new();
         let mut total = Analysis::new_for_audit(&meter);
         total.begin_action_analysis();
@@ -75,22 +80,32 @@ impl CheckedModel {
                 meter.charge()?;
             }
             types.bindings.clone_from(&action.parameters);
-            if fixed_guard::truth(guard, &self.constants, &mut types, &mut total, &meter)
-                == Some(Truth::Constant(false))
-            {
+            let guard_truth =
+                fixed_guard::truth(guard, &self.constants, &mut types, &mut total, &meter);
+            if guard_truth == Some(Truth::Constant(false)) {
                 fixed_disabled_actions.push(id);
                 continue;
             }
             let guard = read(guard)?;
+            let mut observe_guard = guard_truth.is_none();
             let mut assignments = Vec::new();
             for (slot, rhs) in writes {
                 meter.charge()?;
-                assignments.push((*slot, read(rhs)?));
+                let rhs_reads = read(rhs)?;
+                if total.prove(rhs, &mut types).is_none() {
+                    observe_guard = true;
+                    extend_slots(&mut possible_diagnostic_slots, &rhs_reads, &meter)?;
+                }
+                assignments.push((*slot, rhs_reads));
+            }
+            if observe_guard {
+                extend_slots(&mut possible_diagnostic_slots, &guard, &meter)?;
             }
             dependencies.push((guard, assignments));
         }
         let mut transition_closure = property_slots.clone();
-        let mut pending = VecDeque::from_iter(property_slots.iter().copied());
+        extend_slots(&mut transition_closure, &possible_diagnostic_slots, &meter)?;
+        let mut pending = VecDeque::from_iter(transition_closure.iter().copied());
         while let Some(retained) = pending.pop_front() {
             for (guard, assignments) in &dependencies {
                 meter.charge()?;
@@ -111,10 +126,23 @@ impl CheckedModel {
         Ok((
             Some(SafetyReadAudit {
                 property_slots,
+                possible_diagnostic_slots,
                 transition_closure,
                 fixed_disabled_actions,
             }),
             meter.work(),
         ))
     }
+}
+
+fn extend_slots(
+    target: &mut BTreeSet<usize>,
+    source: &BTreeSet<usize>,
+    meter: &Meter,
+) -> Result<(), Diagnostic> {
+    for slot in source {
+        meter.charge()?;
+        target.insert(*slot);
+    }
+    Ok(())
 }
