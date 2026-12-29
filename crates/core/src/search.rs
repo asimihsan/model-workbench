@@ -429,7 +429,7 @@ impl CheckedTemplate {
         self.static_part.storage_mode()
     }
 
-    /// Select automatic unique-candidate execution or the original enumerator.
+    /// Select automatic certified execution or the original enumerator.
     pub fn set_execution(&mut self, mode: ExecutionMode) {
         self.execution.set(mode);
     }

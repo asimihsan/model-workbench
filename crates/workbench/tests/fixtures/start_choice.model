@@ -1,0 +1,14 @@
+// A post office with four parcels. Only `closedDay` is chosen at the start.
+model StartChoice {
+  enum Parcel { P1, P2, P3, P4 }
+  enum Place { Shelf, Van, Door, Lost, Returned }
+  enum Day { Monday, Tuesday, Never }
+  var at: TotalMap<Parcel, Place>
+  var plan: TotalMap<Parcel, Place>
+  var closedDay: Day
+  init { at == (map p in Parcel: Shelf) and plan == (map p in Parcel: Door) and closedDay in {Monday, Never} }
+  action deliver(p: Parcel) when at[p] == Shelf { at := put(at, p, plan[p]) }
+  invariant NothingLost = all p in Parcel: at[p] != Lost
+  scenario S { }
+  check NothingLost in S expect holds
+}

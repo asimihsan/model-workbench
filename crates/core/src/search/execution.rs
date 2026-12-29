@@ -1,4 +1,4 @@
-//! A unique candidate can replace valuation enumeration only after certification.
+//! Replace valuation enumeration only after certifying a complete candidate family.
 pub(super) mod total;
 
 use super::{Action, Bound, State, Step};
@@ -32,9 +32,19 @@ pub struct ExecutionInfo {
 pub(super) struct Candidate(Vec<Expr>);
 
 #[derive(Debug)]
+pub(super) enum Candidates {
+    Unique(Candidate),
+    // Exactly one missing write receives each distinct scalar in the set.
+    Choice {
+        set: Expr,
+        writes: Vec<Option<Expr>>,
+    },
+}
+
+#[derive(Debug)]
 pub(super) struct Plans {
     mode: ExecutionMode,
-    initial: Result<Candidate, InitializationFallback>,
+    initial: Result<Candidates, InitializationFallback>,
     actions: Vec<Option<Candidate>>,
     work: u64,
 }
@@ -67,7 +77,10 @@ impl Plans {
                 cx.bindings.clone_from(&action.parameters);
                 match &action.step {
                     Step::Relation(predicate) => {
-                        candidate(predicate, variables, false, &mut cx, &mut analysis).ok()
+                        match candidate(predicate, variables, false, &mut cx, &mut analysis) {
+                            Ok(Candidates::Unique(candidate)) => Some(candidate),
+                            _ => None,
+                        }
                     }
                     Step::Update { .. } => None,
                 }
@@ -101,7 +114,7 @@ impl Plans {
             },
         }
     }
-    pub fn initial(&self) -> Option<&Candidate> {
+    pub fn initial(&self) -> Option<&Candidates> {
         (self.mode == ExecutionMode::Auto)
             .then_some(self.initial.as_ref().ok())
             .flatten()
@@ -137,14 +150,18 @@ fn candidate(
     initial: bool,
     cx: &mut Context<'_, Sort>,
     analysis: &mut Analysis<'_>,
-) -> Result<Candidate, InitializationFallback> {
+) -> Result<Candidates, InitializationFallback> {
     use InitializationFallback::{UncertifiedDefinitions, UnprovenTotality};
 
-    analysis.prove(expr, cx).ok_or(UnprovenTotality)?;
+    // Speculative evaluation can observe a skipped branch or omit an
+    // observation made on a rejected valuation. Preserve predicate order.
+    if analysis.prove(expr, cx).ok_or(UnprovenTotality)?.observed {
+        return Err(UncertifiedDefinitions);
+    }
     let mut conjuncts = Vec::new();
     parts(expr, &mut conjuncts);
     let mut writes: Vec<Option<Expr>> = vec![None; variables.len()];
-    for part in conjuncts {
+    for &part in &conjuncts {
         if let Some((index, rhs)) = definition(part, initial) {
             let reads = analysis.prove(rhs, cx).ok_or(UnprovenTotality)?;
             if reads.next || (initial && reads.current) {
@@ -179,10 +196,32 @@ fn candidate(
             }
         }
     }
+    // Retain the original planning cost for fully defined states and actions.
+    if initial && writes.iter().filter(|slot| slot.is_none()).count() == 1 {
+        for part in conjuncts {
+            if let Expr::Contains(set, member) = part
+                && let Expr::Read(Read::Current(index)) = member.as_ref()
+                && writes[*index].is_none()
+                && matches!(
+                    set.as_ref(),
+                    Expr::MakeSet(Sort::Bool | Sort::Atom { .. }, _)
+                )
+            {
+                let reads = analysis.prove(set, cx).ok_or(UnprovenTotality)?;
+                if !reads.current && !reads.next {
+                    return Ok(Candidates::Choice {
+                        set: set.as_ref().clone(),
+                        writes,
+                    });
+                }
+            }
+        }
+    }
     writes
         .into_iter()
         .collect::<Option<_>>()
         .map(Candidate)
+        .map(Candidates::Unique)
         .ok_or(UncertifiedDefinitions)
 }
 

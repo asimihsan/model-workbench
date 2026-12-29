@@ -30,7 +30,7 @@ batch uses `check --all --solver auto`. Add `--json` for a machine-readable repo
 
 ## Compare execution strategies
 
-`--execution auto` constructs certified unique successors and initial states directly. `--execution enumerate` retains the original valuation enumerator. This choice is independent of structural generation and representative coverage. Replay always validates the original predicates.
+`--execution auto` can construct a unique successor or a certified set of initial states directly. `--execution enumerate` retains the original valuation enumerator. This choice is independent of structural generation and representative coverage. Replay always validates the original predicates.
 
 ## Find a finite failure
 

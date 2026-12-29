@@ -485,11 +485,27 @@ use the field.
 The check and batch v2 JSON reports include an optional
 `result.evidence.execution.initialization_fallback` field. It identifies
 requested enumeration, unproven expression totality, or insufficient
-definitions for a unique initial state. The field is absent when direct
+definitions for direct initialization. The field is absent when direct
 initialization applies or a reason is unavailable. Rust callers who
 construct the v2 protocol `ExecutionInfo` can set the field to `None`
 when they have no fallback reason. The v1 output keeps its original
 fields.
+
+Direct initialization can produce more than one state. For example,
+a parcel delivery model
+fixes the contents of two maps and leaves one choice open.
+
+```text
+closedDay in {Monday, Never}
+```
+
+With automatic execution, the checker can try each distinct member in
+domain order. It checks the full initial predicate each time. This works
+for one Boolean or atom variable constrained by a set literal in a
+top-level conjunction. The set may depend on constants. All other
+variables need direct definitions, and the checker must establish that
+evaluation is safe across the domain. Use `--execution enumerate` to
+compare with the full search on a small scope.
 
 For a total-map initializer, use an explicit mapping with one distinct
 literal key per entry or define the entries with `all k in Key`.

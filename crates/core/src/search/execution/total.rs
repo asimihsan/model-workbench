@@ -8,12 +8,14 @@ use crate::budget::StaticTypeBudget;
 pub(in crate::search) struct Reads {
     pub current: bool,
     pub next: bool,
+    pub observed: bool,
 }
 
 impl Reads {
     fn join(&mut self, other: Self) {
         self.current |= other.current;
         self.next |= other.next;
+        self.observed |= other.observed;
     }
 }
 
@@ -65,7 +67,9 @@ impl<'a> Analysis<'a> {
         #[cfg(feature = "branch-observation-study")]
         if let Expr::ObserveBranch(_, _, expression) | Expr::ObserveCondition(_, expression) = expr
         {
-            return self.prove(expression, cx);
+            let mut reads = self.prove(expression, cx)?;
+            reads.observed = true;
+            return Some(reads);
         }
         if self.depth >= 32 {
             return None;

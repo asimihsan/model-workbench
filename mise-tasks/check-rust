@@ -22,7 +22,7 @@ cargo test --locked -p model-workbench-core --features behavioral-reduction-stud
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study --test execution binding_membership
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study --lib projection::tests
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study --lib ordered_orbits
-cargo test --locked -p model-workbench-core --features behavioral-reduction-study,shared-safety-study --test shared_safety
+cargo test --locked -p model-workbench-core --features behavioral-reduction-study,shared-safety-study --test shared_safety --test choice_seeds
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study,shared-safety-study --lib shared_safety
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study,shared-safety-study --lib complete_projection_keys
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
