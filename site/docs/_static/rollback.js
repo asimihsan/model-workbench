@@ -1,0 +1,236 @@
+// Keep each exercise local to this document and its dedicated engine worker.
+const lesson = document.querySelector("#rollback-lesson");
+if (lesson) {
+  const byId = id => lesson.querySelector("#" + id);
+  const editor = byId("lesson-source");
+  const output = byId("lesson-result");
+  const raw = byId("lesson-evidence");
+  const run = byId("lesson-run");
+  const cancel = byId("lesson-cancel");
+  const reset = byId("lesson-reset");
+  const download = byId("lesson-download");
+  const prompt = byId("lesson-prompt");
+  const property = "ConvergedWhenQuiescent";
+  const limit = "5000000";
+  const guard = "when queueCanTake(pending, id, order == Fifo)";
+  const blocked = "when false and queueCanTake(pending, id, order == Fifo)";
+  const steps = [
+    ["Run the check", "Which release will run after both commands arrive?"],
+    ["Replay the trace", "Read the delivery order below. Can the same actions run again?"],
+    ["Try FIFO", "With first-in, first-out delivery (FIFO), which call will be blocked?"],
+    ["Check FIFO", "Blocking this trace answers one question. Check every reachable FIFO state."],
+    ["Find an empty queue", "Can the operator publish both commands and the device finish delivery?"],
+    ["Disable delivery and check", "What if delivery never runs? Predict whether the invariant will still hold."],
+    ["Check completion again", "Can the queue still empty after both commands are published?"],
+    ["Restore delivery and check", "Restore the guard and look for a completed delivery again."],
+  ];
+  let original, worker, timer, trace, pending;
+  let baseline;
+  let step = 0;
+  let serial = 0;
+
+  function stop() {
+    clearTimeout(timer);
+    worker?.terminate();
+    worker = pending = undefined;
+    cancel.hidden = true;
+    run.disabled = false;
+  }
+
+  function restart(message) {
+    stop();
+    trace = undefined;
+    download.hidden = true;
+    step = 0;
+    output.textContent = message;
+    raw.textContent = "";
+    advance();
+  }
+
+  function advance() {
+    run.hidden = step === steps.length;
+    if (run.hidden) {
+      prompt.textContent = "Explain why a passing check alone could hide a broken delivery worker.";
+    } else {
+      [run.textContent, prompt.textContent] = steps[step];
+    }
+  }
+
+  function calls(witness) {
+    return witness.steps.map((action, index) => {
+      const argument = action.arguments.map(arg => arg.value.value?.name ?? arg.name).join(", ");
+      return (index + 1) + ". " + action.action + "(" + argument + ")";
+    });
+  }
+
+  function show(response, request) {
+    raw.textContent = JSON.stringify(response, null, 2);
+    if (!response.ok) {
+      output.textContent = response.error.message;
+      return;
+    }
+    const report = response.report;
+    if (report.kind !== request.operation) throw Error("Unexpected response.");
+    if (step === 1) {
+      if (!baseline?.witness || JSON.stringify(report.witness) !== JSON.stringify(baseline.witness)
+          || JSON.stringify(report.selection) !== JSON.stringify(baseline.selection)) {
+        throw Error("Replay differs from the saved execution.");
+      }
+      output.textContent = ["Replay verified. The saved actions and states agree with this model.",
+        ...calls(report.witness)].join("\n");
+    } else if (step === 2) {
+      const call = report.assessment?.path?.blocked_step;
+      const replay = report.baseline?.replay;
+      if (report.mode !== "behavior" || report.property !== property
+          || report.baseline?.origin !== "supplied" || replay?.status !== "verified"
+          || replay.trace !== trace || report.alternative?.scenario !== "fifo"
+          || report.assessment?.status !== "complete"
+          || report.assessment.disposition !== "blocked" || !call) {
+        output.textContent = "The comparison did not establish a blocked call. Inspect the evidence below.";
+        return;
+      }
+      const saved = baseline.witness.steps[call.call - 1];
+      if (!Number.isSafeInteger(call.call) || !saved || saved.action !== call.action
+          || JSON.stringify(saved.arguments) !== JSON.stringify(call.arguments)) {
+        throw Error("Blocked call differs from saved trace.");
+      }
+      output.textContent = "Saved execution blocked at call " + call.call + ".\n"
+        + calls(baseline.witness)[call.call - 1];
+    } else {
+      if (request.scenario !== report.selection.scenario || request.property !== report.selection.property
+          || typeof report.stats.states !== "string" || !/^(0|[1-9][0-9]*)$/.test(report.stats.states)) {
+        throw Error("Unexpected selection or state count.");
+      }
+      if (["violation", "found"].includes(report.outcome)
+          && (!Array.isArray(report.witness?.steps) || typeof report.trace !== "string" || !report.trace)) {
+        throw Error("Missing execution evidence.");
+      }
+      const lines = [report.selection.scenario + " · " + report.selection.property,
+        report.outcome + " · " + report.stats.states + " states explored"];
+      if (report.witness) lines.push(...calls(report.witness));
+      output.textContent = lines.join("\n");
+      if (report.outcome === "cutoff") {
+        output.textContent += "\nThe check ran out of work. This question remains unresolved.";
+        return;
+      }
+      const expected = ["violation", null, null, "holds", "found", "holds", "unreachable", "found"];
+      if (report.outcome !== expected[step] || (step === 0 && !report.trace)) {
+        output.textContent += "\nThis result differs from the exercise. Inspect the source or reset the lesson.";
+        return;
+      }
+      if (step === 0) {
+        if (editor.value === original) {
+          const final = report.witness.steps.at(-1).destination;
+          const release = field => final.find(entry => entry.name === field).value.value[0][1].value.name;
+          output.textContent += "\nOperator requested " + release("intent") +
+            ". Device runs " + release("running") + ".";
+        }
+        baseline = report;
+        trace = report.trace;
+        download.hidden = false;
+      }
+      if (step === 6) {
+        output.textContent += "\nThe condition never occurs. The invariant can pass even if delivery is broken.";
+      }
+    }
+    step++;
+    advance();
+  }
+
+  function fail(message) {
+    stop();
+    output.textContent = message;
+  }
+
+  let currentRequest;
+  function execute(request) {
+    currentRequest = request;
+    const id = String(++serial);
+    pending = id;
+    run.disabled = true;
+    cancel.hidden = false;
+    output.textContent = "Checking…";
+    raw.textContent = "";
+    timer = setTimeout(() => fail("The worker timed out. Try again or use the CLI steps below."), 30000);
+    if (!worker) {
+      const instance = new Worker(new URL("../../workbench/pkg/engine-worker.js", import.meta.url),
+        {type: "module"});
+      worker = instance;
+      instance.onerror = () => {
+        if (worker === instance) fail("The browser engine could not load. Try again or use the CLI steps below.");
+      };
+      instance.onmessage = event => {
+        if (worker !== instance) return;
+        try {
+          const message = JSON.parse(event.data);
+          if (message.type === "error" && !message.id) return fail(message.message);
+          if (!pending || message.id !== pending || message.revision !== pending) return;
+          if (message.type === "error") return fail(message.message);
+          if (message.type !== "result") return;
+          clearTimeout(timer);
+          pending = undefined;
+          run.disabled = false;
+          cancel.hidden = true;
+          show(JSON.parse(message.response), currentRequest);
+        } catch {
+          fail("Could not interpret the engine response. Reset the lesson to retry.");
+        }
+      };
+    }
+    worker.postMessage(JSON.stringify({id, revision: id, request: JSON.stringify(request)}));
+  }
+
+  run.onclick = () => {
+    if (step === 5 || step === 7) {
+      const after = step === 5 ? blocked : guard;
+      const disabled = original.replace(guard, blocked);
+      if (original.split(guard).length !== 2 || ![original, disabled].includes(editor.value)) {
+        return fail("The guided edit requires the original model. Reset the lesson to try it.");
+      }
+      const next = step === 5 ? disabled : original;
+      if (editor.value !== next) {
+        editor.value = next;
+        trace = undefined;
+        download.hidden = true;
+      }
+      byId("lesson-code").open = true;
+      const start = editor.value.indexOf(after);
+      editor.setSelectionRange(start, start + after.length);
+      editor.scrollTop = (editor.value.slice(0, start).split("\n").length - 3)
+        * parseFloat(getComputedStyle(editor).lineHeight);
+    }
+    const source = editor.value;
+    try {
+      if (step === 1) execute({operation:"replay", source, trace, work_limit:limit});
+      else if (step === 2) execute({operation:"contrast", source, mode:"behavior",
+        baseline:"reorderable", alternative:"fifo", property, baseline_trace:trace, work_limit:limit});
+      else execute({operation:"check", source, scenario:step === 0 ? "reorderable" : "fifo",
+        property:[4,6,7].includes(step) ? "Quiescent" : property, options:{work_limit:limit}});
+    } catch {
+      fail("Could not start the exercise. Use the instructions below.");
+    }
+  };
+  download.onclick = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([trace], {type: "application/json"}));
+    link.download = "rollback.trace.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  editor.oninput = () => restart("Source changed. Run a new investigation.");
+  cancel.onclick = () => fail("Cancelled. Run this step again when ready.");
+  reset.onclick = () => {
+    editor.value = original;
+    restart("");
+  };
+  try {
+    const response = await fetch(new URL("../../examples/rollback/rollback.model", import.meta.url));
+    if (!response.ok) throw Error();
+    original = await response.text();
+    editor.value = original;
+    restart("");
+    lesson.hidden = false;
+  } catch {
+    // The static walkthrough and source remain available offline.
+  }
+}

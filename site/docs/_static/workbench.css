@@ -3,3 +3,35 @@ a { text-underline-offset: .15em; }
 .content { max-width: 76rem; }
 article p, article li { line-height: 1.65; }
 table { font-size: .94rem; }
+
+#rollback-lesson {
+  border: 1px solid var(--color-background-border);
+  border-left: .25rem solid var(--color-brand-primary);
+  padding: 1rem;
+  margin-block: 1rem 2rem;
+}
+#rollback-lesson textarea, #rollback-lesson pre {
+  box-sizing: border-box;
+  width: 100%;
+  font: .88rem/1.55 var(--font-stack--monospace, monospace);
+  background: var(--color-background-secondary);
+  color: inherit;
+  padding: .8rem;
+  overflow: auto;
+  max-height: 22rem;
+}
+#rollback-lesson pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#rollback-lesson pre:empty { display: none; }
+#rollback-lesson summary { cursor: pointer; margin-block: .5rem; }
+#rollback-lesson button {
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: .35rem;
+  font: inherit;
+  padding: .5rem .8rem;
+  margin: 0 .5rem .5rem 0;
+  cursor: pointer;
+}
+#rollback-lesson #lesson-run { background: #165d55; color: white; }
+#rollback-lesson button:disabled { opacity: .6; cursor: wait; }

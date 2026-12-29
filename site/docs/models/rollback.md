@@ -5,6 +5,29 @@ and sends an instruction to install it. After finding a bug, the operator
 sends a rollback to return to V1. Predict which version should run once
 both instructions arrive.
 
+Try the investigation here. Your changes stay in this browser.
+The model checks the release once both instructions have arrived.
+
+```text
+invariant ConvergedWhenQuiescent = Quiescent implies running == intent
+```
+
+```{raw} html
+<section id="rollback-lesson" aria-label="Interactive rollback investigation" hidden>
+  <details id="lesson-code">
+    <summary>Inspect or edit the complete model</summary>
+    <textarea id="lesson-source" aria-label="Rollback model" spellcheck="false" wrap="off" rows="10"></textarea>
+  </details>
+  <p id="lesson-prompt" aria-live="polite"></p>
+  <button id="lesson-run" type="button"></button>
+  <button id="lesson-cancel" type="button" hidden>Cancel</button>
+  <button id="lesson-reset" type="button">Reset lesson</button>
+  <pre id="lesson-result" role="status"></pre>
+  <button id="lesson-download" type="button" hidden>Download original trace</button>
+  <details><summary>Inspect the engine response</summary><pre id="lesson-evidence"></pre></details>
+</section>
+```
+
 ## Replay the failure
 
 Open the example in the Workbench below. Select `reorderable` and

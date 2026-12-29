@@ -45,6 +45,85 @@ async function imagesLoaded(page,count){
     assert(await image.getAttribute("alt"),"diagram requires descriptive alternative text");
   }
 }
+async function rollbackLesson(page) {
+  const run = page.locator("#lesson-run");
+  const output = page.locator("#lesson-result");
+  const result = async (label, expected) => {
+    await expect(run).toHaveText(label);
+    await run.click();
+    await expect(output).toContainText(expected);
+    await noOverflow(page);
+    return JSON.parse(await page.locator("#lesson-evidence").textContent()).report;
+  };
+  const first = await result("Run the check", "4. deliver(Upgrade)");
+  await expect(output).toContainText("Operator requested V1. Device runs V2.");
+  await expect(page.locator("#lesson-download")).toBeVisible();
+  assert.equal(first.outcome, "violation");
+  assert.equal(first.stats.states, "8");
+  const replay = await result("Replay the trace", "Replay verified");
+  assert.deepEqual(replay.witness, first.witness);
+  const comparison = await result("Try FIFO", "blocked at call 3");
+  await expect(output).toContainText("3. deliver(RollbackCommand)");
+  assert.equal(comparison.baseline.origin, "supplied");
+  assert.equal(comparison.baseline.replay.trace, first.trace);
+  await result("Check FIFO", "holds · 6 states");
+  await result("Find an empty queue", "found");
+  await result("Disable delivery and check", "holds · 3 states");
+  await expect(page.locator("#lesson-download")).toBeHidden();
+  await result("Check completion again", "unreachable");
+  await result("Restore delivery and check", "found");
+  await expect(run).toBeHidden();
+  await page.locator("#lesson-source").fill("model Broken {");
+  await expect(output).toContainText("Source changed");
+  await expect(page.locator("#lesson-evidence")).toBeEmpty();
+  await page.locator("#lesson-reset").click();
+  await expect(run).toHaveText("Run the check");
+}
+
+async function malformedLessonResults(context, url) {
+  const page = await context.newPage();
+  try {
+    await page.addInitScript(() => {
+      const NativeWorker = window.Worker;
+      window.Worker = class extends NativeWorker {
+        postMessage(data) {
+          const envelope = JSON.parse(data);
+          const request = JSON.parse(envelope.request);
+          let report;
+          if (request.operation === "check" && !sessionStorage.getItem("sentBrokenCheck")) {
+            sessionStorage.setItem("sentBrokenCheck", "yes");
+            report = {
+              kind: "check", outcome: "violation", trace: "{}",
+              selection: {scenario: request.scenario, property: request.property},
+              stats: {states: "8"},
+            };
+          } else if (request.operation === "replay") {
+            report = {kind: "replay"};
+          } else {
+            return super.postMessage(data);
+          }
+          const response = JSON.stringify({ok: true, report});
+          const event = {type: "result", id: envelope.id, revision: envelope.revision, response};
+          this.dispatchEvent(new MessageEvent("message", {data: JSON.stringify(event)}));
+        }
+      };
+    });
+    await page.goto(url);
+    const run = page.locator("#lesson-run");
+    await run.click();
+    await expect(page.locator("#lesson-result")).toContainText("Could not interpret");
+    await expect(page.locator("#lesson-download")).toBeHidden();
+    await expect(run).toHaveText("Run the check");
+    await run.click();
+    await expect(run).toHaveText("Replay the trace");
+    await run.click();
+    await expect(page.locator("#lesson-result")).toContainText("Could not interpret");
+    await expect(run).toHaveText("Replay the trace");
+  } finally {
+    await page.close();
+  }
+}
+
 async function journey(browser,browserName,mount,viewport){
   const name=`${browserName}-${viewport.width<500?"mobile":"desktop"}-${mount==="/"?"root":"nested"}`;
   const directory=path.join(artifacts,name);
@@ -68,6 +147,8 @@ async function journey(browser,browserName,mount,viewport){
     await page.getByRole("link",{name:"Read the Rollback walkthrough",exact:true}).click();
     await expect(page).toHaveURL(origin+mount+"docs/models/rollback/");
     await expect(page.locator("article")).toContainText("Both messages can arrive");
+    await rollbackLesson(page);
+    if (mount === "/" && viewport.width > 500) await malformedLessonResults(context, page.url());
     await noOverflow(page);
     await page.goto(origin+mount);
     await page.getByRole("link",{name:"Try Rollback in the browser",exact:true}).click();

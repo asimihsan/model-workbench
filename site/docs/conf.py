@@ -21,3 +21,5 @@ source_byte_limit = int((ROOT / "source-limit.bytes").read_text(encoding="utf-8"
 myst_substitutions = {"source_limit": f"{source_byte_limit // 1024:,} KiB"}
 html_theme_options = {"source_repository": None}
 html_context = {"build_revision": os.environ.get("WORKBENCH_BUILD_REVISION", "local")}
+
+html_js_files = [("rollback.js", {"type": "module"})]
