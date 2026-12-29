@@ -651,12 +651,15 @@ mise run bench:behavioral-projection -- \
 
 The campaign alternates fresh processes on one CPU. It checks Medium,
 Large, and the held-out spread placement, plus the Approval Recording
-control, which falls back to prefix pruning. Both arms must report the
-same work, verdicts, graph counts, binding counts, and prefix
-rejections. JointPromotion must return the same replayed failure, and
-both arms must stop during replay when the budget falls one unit
-short. These initial pairs support an exploratory performance
-comparison.
+control, which falls back to prefix pruning. The Index Cache Control
+checks both index activation and cache reuse, including runs with
+zero keys or zero ordinals.
+
+Both arms must report the same work, verdicts, graph counts, binding
+counts, and prefix rejections. JointPromotion must return the same
+replayed failure. Both arms must stop during replay when the budget
+falls one unit short. These initial pairs support an exploratory
+performance comparison.
 
 For cache comparisons, Lab reports the requested cache strategy and
 whether the engine prepared it. A ready cache reports the number of

@@ -19,6 +19,11 @@ from typing import cast
 from compare_safety_batch import decimal, sha256
 from generate import LEVELS, near_small, source_for
 from measure_process import Measurement, run_process
+from projection_activation import (
+    INDEX_CACHE_SCOPE,
+    verify_index_cache_control,
+    verify_indexed_pair_activity,
+)
 from repaired_counts import repaired_class_counts, repaired_class_totals, repaired_counts
 
 SCHEMA = "model-workbench-lab/safety-projection/v1"
@@ -57,6 +62,7 @@ PLACEMENT_SCOPES = {
 AUTHORIZATION_SCOPES = LEVELS | PLACEMENT_SCOPES
 SYMMETRY_CLASSES = {
     APPROVAL_SCOPE: (("Reviewer", ("FirstReviewer", "SecondReviewer")),),
+    INDEX_CACHE_SCOPE: (("Peer", ("First", "Second")),),
     "small": (("Role", ("Viewer", "Role2")),),
     "medium": (("User", ("U2", "U3")), ("Role", ("Viewer", "Role2", "Role3"))),
     "large": (("User", ("U2", "U3", "U4", "U5")), ("Role", ("Viewer", "Role2", "Role3"))),
@@ -155,6 +161,12 @@ CACHE_CONTROLS: dict[str, CacheControl] = {
 
 SOURCE_CONTROLS: dict[str, SourceControl] = {
     **CACHE_CONTROLS,
+    INDEX_CACHE_SCOPE: SourceControl(
+        "examples/authorization-scale/index_cache_control.model",
+        "Queued",
+        "DeliveryRequiresTicket",
+        (2, 2),
+    ),
     APPROVAL_SCOPE: SourceControl(
         "examples/authorization-scale/approval_membership_control.model",
         "Review",
@@ -533,6 +545,14 @@ def validate(
         and (candidates, rejections) != (14, 5)
     ):
         raise ValueError("indexed cache changed the independently counted Approval bindings")
+    if request.scope == INDEX_CACHE_SCOPE:
+        retention = cache_limits or RetentionLimits(16_384, 1_048_576)
+        verify_index_cache_control(
+            row,
+            cached=mode == INDEXED_CACHE,
+            keys=retention.keys,
+            ordinals=retention.ordinals,
+        )
     if request.scope == "stress":
         if mode == "projected":
             raise ValueError("Stress projection alone cannot exhaust within its retention ceiling")
@@ -781,6 +801,8 @@ def main() -> None:
         args.candidate not in {CLASS_MEMBERSHIP, INDEXED_CACHE} or args.joint
     ):
         parser.error("Approval Recording is the no-index control for class membership")
+    if args.scope == INDEX_CACHE_SCOPE and (args.candidate != INDEXED_CACHE or args.joint):
+        parser.error("the positive index control requires the indexed empty-cache comparison")
     if args.candidate in CLASS_MODES and args.scope not in SYMMETRY_CLASSES:
         parser.error("symmetry classes have no oracle for this scope")
     if args.observe_reuse and (args.joint or args.candidate != "projected-classes"):
@@ -910,6 +932,21 @@ def main() -> None:
                     require_named_replay=args.candidate in CLASS_MODES,
                     cache_limits=cache_limits if mode in BOUNDED_CLASS_CACHES else None,
                 )
+                if (
+                    args.candidate == INDEXED_CACHE
+                    and report.outcome == "holds"
+                    and request.scope != INDEX_CACHE_SCOPE
+                ):
+                    # The generated templates index revoke, accept and remove.
+                    # Approval Recording has two actions and neither can index.
+                    approval = request.scope == APPROVAL_SCOPE
+                    verify_indexed_pair_activity(
+                        raw,
+                        states=report.states,
+                        indexed_actions=0 if approval else 3,
+                        actions=2 if approval else 10,
+                        cached=mode == INDEXED_CACHE,
+                    )
                 if args.completed_pair is not None:
                     completed_report = json_object(
                         (args.completed_pair / f"000-{mode}.json").read_bytes()

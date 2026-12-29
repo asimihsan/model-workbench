@@ -91,6 +91,12 @@ elif [[ $# -eq 1 && $1 == --indexed-empty-cache ]]; then
   done
   compare "$evidence/approval-membership" "${indexed[@]}" \
     --scope approval-membership --repeat 6 --require-completion
+  compare "$evidence/index-cache-control" "${indexed[@]}" \
+    --scope index-cache-control --repeat 2 --require-completion
+  for caps in 0,0 16,0; do
+    compare "$evidence/index-cache-control-${caps/,/-}" "${indexed[@]}" \
+      --scope index-cache-control --empty-cache-limits "$caps" --repeat 1 --require-completion
+  done
   compare "$evidence/joint" "${indexed[@]}" --empty-cache-limits 16384,1048576 \
     --scope small --joint --repeat 2 --require-completion
   work=$(python -c 'import json, sys; print(int(json.load(sys.stdin)["work"]) - 1)' \

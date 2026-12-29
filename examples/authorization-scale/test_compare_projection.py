@@ -25,6 +25,7 @@ from compare_projection import (
     validate_membership_pair,
     validate_replay_boundary,
 )
+from projection_activation import INDEX_CACHE_SCOPE, verify_indexed_pair_activity
 
 REQUEST = Request("f" * 40, "d" * 64, "tiny", "Repaired", "AuthorizationSafe", 1000)
 
@@ -261,6 +262,136 @@ class ProjectionReceipt(unittest.TestCase):
         self.assertEqual(validate(INDEXED_CACHE, request, disabled, cache_limits=limits), expected)
         with self.assertRaisesRegex(ValueError, "accounting"):
             validate(INDEXED_CACHE, request, disabled | {"empty_cache": cache}, cache_limits=limits)
+
+    def test_positive_index_control_requires_both_algorithms_and_exact_caps(self) -> None:
+        request = replace(
+            REQUEST,
+            scope=INDEX_CACHE_SCOPE,
+            scenario="Queued",
+            property="DeliveryRequiresTicket",
+        )
+        starts = {"enumerate": "0", "prefix": "0", "membership": "4"}
+        bindings = {
+            "requested": "membership",
+            "planned_actions": {"enumerate": "0", "prefix": "0", "membership": "2"},
+            "started_groups": starts,
+        }
+        limits = RetentionLimits(16, 0)
+        member = row(CLASS_MEMBERSHIP, request) | {
+            "states": "2",
+            "generated_named_edges": "2",
+            "binding_candidates": "2",
+            "prefix_rejections": "0",
+            "atom_classes": [["Peer", ["First", "Second"]]],
+            "binding_execution": bindings,
+        }
+        cache = {"hits": "1", "charged_work": "4", "retained_keys": "1", "retained_ordinals": "1"}
+        execution = {
+            "requested": "empty_groups",
+            "availability": {
+                "status": "ready",
+                "eligible_actions": "2",
+                "retention_disabled": False,
+            },
+            "retention_limited_groups": "0",
+        }
+        indexed = member | {
+            "mode": INDEXED_CACHE,
+            "binding_execution": bindings | {"started_groups": starts | {"membership": "3"}},
+            "cache_execution": execution,
+            "empty_cache": cache,
+        }
+        expected = validate(CLASS_MEMBERSHIP, request, member)
+        self.assertEqual(validate(INDEXED_CACHE, request, indexed), expected)
+        wrong = [
+            {"binding_execution": bindings},
+            {"binding_execution": None},
+            {"cache_execution": execution | {"retention_limited_groups": "1"}},
+            {"cache_execution": None},
+            {"empty_cache": cache | {"retained_ordinals": "0"}},
+            {"empty_cache": cache | {"charged_work": "850"}},
+            {
+                "cache_execution": execution
+                | {
+                    "availability": {
+                        "status": "ready",
+                        "eligible_actions": "2",
+                        "retention_disabled": 0,
+                    },
+                }
+            },
+        ]
+        for changed in wrong:
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                validate(INDEXED_CACHE, request, indexed | changed)
+        capped = indexed | {
+            "binding_execution": bindings,
+            "empty_cache_limits": limits.receipt(),
+            "cache_execution": execution | {"retention_limited_groups": "2"},
+            "empty_cache": dict.fromkeys(cache, "0"),
+        }
+        self.assertEqual(validate(INDEXED_CACHE, request, capped, cache_limits=limits), expected)
+        with self.assertRaisesRegex(ValueError, "availability or retention"):
+            validate(
+                INDEXED_CACHE, request, capped | {"cache_execution": execution}, cache_limits=limits
+            )
+        zero = RetentionLimits(0, 0)
+        disabled = capped | {
+            "empty_cache_limits": zero.receipt(),
+            "cache_execution": execution
+            | {
+                "availability": {
+                    "status": "ready",
+                    "eligible_actions": "2",
+                    "retention_disabled": True,
+                },
+            },
+        }
+        self.assertEqual(validate(INDEXED_CACHE, request, disabled, cache_limits=zero), expected)
+
+    def test_generated_indexed_pairs_cannot_silently_fall_back(self) -> None:
+        planned = {"enumerate": "3", "prefix": "4", "membership": "3"}
+        started = {"enumerate": "6", "prefix": "8", "membership": "6"}
+        evidence = {
+            "requested": "membership",
+            "planned_actions": planned,
+            "started_groups": started,
+        }
+        baseline = {"binding_execution": evidence}
+        verify_indexed_pair_activity(
+            baseline, states=2, indexed_actions=3, actions=10, cached=False
+        )
+
+        cached = {
+            "binding_execution": evidence | {"started_groups": started | {"membership": "5"}},
+            "empty_cache": {"hits": "1"},
+        }
+        verify_indexed_pair_activity(cached, states=2, indexed_actions=3, actions=10, cached=True)
+        with self.assertRaisesRegex(ValueError, "lacks binding execution evidence"):
+            verify_indexed_pair_activity({}, states=2, indexed_actions=3, actions=10, cached=True)
+
+        fallback = {
+            "binding_execution": evidence
+            | {
+                "planned_actions": planned | {"enumerate": "6", "membership": "0"},
+                "started_groups": started | {"enumerate": "12", "membership": "0"},
+            },
+            "empty_cache": {"hits": "0"},
+        }
+        wrong_starts = cached | {
+            "binding_execution": evidence
+            | {
+                "started_groups": started | {"prefix": "6", "membership": "7"},
+            }
+        }
+        for invalid in (fallback, cached | {"empty_cache": {"hits": "2"}}, wrong_starts):
+            with (
+                self.subTest(invalid=invalid),
+                self.assertRaisesRegex(ValueError, "independent action inventory"),
+            ):
+                verify_indexed_pair_activity(
+                    invalid, states=2, indexed_actions=3, actions=10, cached=True
+                )
 
     def test_indexed_replay_cutoff_requires_the_exact_completed_search(self) -> None:
         request = replace(
