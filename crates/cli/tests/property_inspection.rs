@@ -66,7 +66,7 @@ model Sample {
     let upstream = run(&["--influence", "--json"]);
     assert!(upstream.status.success(), "{upstream:?}");
     let upstream: Value = serde_json::from_slice(&upstream.stdout).unwrap();
-    let influence_schema = SchemaSettings::draft202012()
+    let influence_schema = SchemaSettings::draft2020_12()
         .into_generator()
         .into_root_schema_for::<property_influence::Report>();
     let influence_schema = serde_json::to_value(influence_schema).unwrap();

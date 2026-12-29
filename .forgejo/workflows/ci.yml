@@ -71,7 +71,7 @@ jobs:
           github.ref == 'refs/heads/validation/roadmap/shared-safety-workbench' ||
           github.ref == 'refs/heads/validation/roadmap/shared-safety-cli' ||
           github.ref == 'refs/heads/validation/roadmap/shared-safety-cli-repair' ||
-          github.ref == 'refs/heads/validation/roadmap/authorization-membership-retry')
+          github.ref == 'refs/heads/validation/roadmap/authorization-membership-schema-repair')
         env:
           CARGO_NET_OFFLINE: "true"
           PROPTEST_RNG_SEED: "901811"
@@ -98,7 +98,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Compare isolated and shared safety through the CLI
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/authorization-membership-retry'
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/authorization-membership-schema-repair'
         id: shared_safety_cli
         timeout-minutes: 20
         env:
@@ -128,7 +128,7 @@ jobs:
           github.ref == 'refs/heads/validation/roadmap/authorization-projected-comparison' ||
           github.ref == 'refs/heads/validation/roadmap/authorization-delta-cache' ||
           github.ref == 'refs/heads/validation/roadmap/authorization-delta-cache-retry' ||
-          github.ref == 'refs/heads/validation/roadmap/authorization-membership-retry' ||
+          github.ref == 'refs/heads/validation/roadmap/authorization-membership-schema-repair' ||
           github.ref == 'refs/heads/validation/roadmap/checked-boolean-induction' ||
           github.ref == 'refs/heads/validation/roadmap/projected-order-classes')
         id: behavioral_projection
@@ -147,7 +147,7 @@ jobs:
           elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-delta-cache ||
                     "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-delta-cache-retry ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --delta-cache
-          elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-membership-retry ]]; then
+          elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-membership-schema-repair ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --membership
           elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/projected-order-classes ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --ordered-classes
@@ -393,7 +393,7 @@ jobs:
             WORKBENCH_AUTHORIZATION_BENCHMARK=projected-comparison
           elif [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-medium-completion ]; then
             WORKBENCH_AUTHORIZATION_BENCHMARK=medium-completion
-          elif [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-membership-retry ]; then
+          elif [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-membership-schema-repair ]; then
             WORKBENCH_AUTHORIZATION_BENCHMARK=placement-comparison
           fi
           evidence=$(mktemp -d)/two-phase-tlc
