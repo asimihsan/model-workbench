@@ -121,6 +121,63 @@ class ClauseExportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expected scope"):
             comparator["read_inputs"](out, self.revision, PROFILE["digest"](path))
 
+    def test_failover_controls_bind_inventory_and_proof_phase(self) -> None:
+        comparator = runpy.run_path(
+            str(Path(__file__).resolve().parent / "forgejo/compare-paxos-clauses.py")
+        )
+        source = PROFILE["FAILOVER_SOURCE"]
+        controls = PROFILE["failover_controls"]()
+        declarations = re.findall(
+            r"^  (?:find instance|check) (\w+) in (\w+)",
+            source.read_text(encoding="utf-8"),
+            re.MULTILINE,
+        )
+        self.assertEqual([(case.property, case.scenario) for case in controls], declarations)
+        self.assertEqual(len(controls), 8)
+        destination = self.root / "failover"
+        identities = self.identities | {"source_sha256": PROFILE["digest"](source)}
+        with patch.object(
+            subprocess,
+            "check_output",
+            side_effect=[FACTS, b"p cnf 1 2\n1 0\n1 0\n"] * len(controls),
+        ) as emitted:
+            PROFILE["export_clauses"](
+                self.probe,
+                destination,
+                self.revision,
+                identities,
+                source,
+                PROFILE["FAILOVER_SCHEMA"],
+                controls,
+            )
+        self.assertEqual(
+            [call.args[0] for call in emitted.call_args_list],
+            [
+                [self.probe, source, scenario, property_name, phase]
+                for property_name, scenario in declarations
+                for phase in ("facts", "target")
+            ],
+        )
+        manifest = destination / "manifest.json"
+        formulas = comparator["read_inputs"](
+            destination, self.revision, PROFILE["digest"](manifest)
+        )
+        self.assertEqual(
+            [(f.scenario, f.property, f.phase) for f in formulas if f.expected == "unsat"],
+            [
+                ("Normal", "NoStandby", "target"),
+                ("Outage", "LocalPlan", "target"),
+                ("LocalOnly", "Feasible", "facts"),
+                ("LocalOnly", "Feasible", "target"),
+                ("Rezone", "NoStandby", "target"),
+            ],
+        )
+        receipt = json.loads(manifest.read_bytes())
+        receipt["inputs"][10]["expected"] = "sat"
+        manifest.write_text(json.dumps(receipt), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "expected scope"):
+            comparator["read_inputs"](destination, self.revision, PROFILE["digest"](manifest))
+
     def test_rejects_cutoff_target_or_modified_facts_without_a_manifest(self) -> None:
         for ordinal, target in enumerate(
             (

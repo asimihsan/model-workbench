@@ -37,6 +37,10 @@ CAPACITY_SOURCE = (
 )
 PAXOS_SCHEMA = "model-workbench/paxos-dimacs/v1"
 CAPACITY_SCHEMA = "model-workbench/worker-capacity-dimacs/v1"
+FAILOVER_SOURCE = (
+    Path(__file__).resolve().parents[2] / "examples/failover-admission/failover_admission.model"
+)
+FAILOVER_SCHEMA = "model-workbench/failover-admission-dimacs/v1"
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,24 @@ def capacity_controls() -> tuple[ClauseControl, ...]:
             )
         )
     return tuple(controls)
+
+
+def failover_controls() -> tuple[ClauseControl, ...]:
+    # Counts proven by the independent used-slot oracle in failover_admission.rs.
+    # A universal target searches for a violating placement.
+    return tuple(
+        ClauseControl(*phase)
+        for phase in (
+            ("Normal", "Feasible", "sat", "sat"),
+            ("Normal", "NoStandby", "sat", "unsat"),
+            ("Outage", "Feasible", "sat", "sat"),
+            ("Outage", "LocalPlan", "sat", "unsat"),
+            ("Outage", "NoStandby", "sat", "sat"),
+            ("LocalOnly", "Feasible", "unsat", "unsat"),
+            ("Rezone", "Feasible", "sat", "sat"),
+            ("Rezone", "NoStandby", "sat", "unsat"),
+        )
+    )
 
 
 def require(condition: object, message: str) -> None:
@@ -323,22 +345,29 @@ if __name__ == "__main__":
     exports = parser.add_mutually_exclusive_group()
     exports.add_argument("--clauses", type=Path)
     exports.add_argument("--worker-capacity-clauses", type=Path)
+    exports.add_argument("--failover-admission-clauses", type=Path)
     args = parser.parse_args()
     cli, probe = args.cli.resolve(strict=True), args.probe.resolve(strict=True)
-    if args.worker_capacity_clauses is None:
-        study(cli, probe, args.revision, args.trials, args.clauses)
-    else:
-        identities = {
-            "source_sha256": digest(CAPACITY_SOURCE),
-            "cli_sha256": digest(cli),
-            "probe_sha256": digest(probe),
-        }
-        export_clauses(
-            probe,
+    if args.worker_capacity_clauses is not None:
+        output, source, schema, controls = (
             args.worker_capacity_clauses,
-            args.revision,
-            identities,
             CAPACITY_SOURCE,
             CAPACITY_SCHEMA,
             capacity_controls(),
         )
+    elif args.failover_admission_clauses is not None:
+        output, source, schema, controls = (
+            args.failover_admission_clauses,
+            FAILOVER_SOURCE,
+            FAILOVER_SCHEMA,
+            failover_controls(),
+        )
+    else:
+        study(cli, probe, args.revision, args.trials, args.clauses)
+        raise SystemExit(0)
+    identities = {
+        "source_sha256": digest(source),
+        "cli_sha256": digest(cli),
+        "probe_sha256": digest(probe),
+    }
+    export_clauses(probe, output, args.revision, identities, source, schema, controls)

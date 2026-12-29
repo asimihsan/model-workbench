@@ -58,6 +58,9 @@ def read_inputs(root: Path, revision: str, expected_sha: str) -> list[Formula]:
     elif schema == PROFILE["CAPACITY_SCHEMA"]:
         source = PROFILE["CAPACITY_SOURCE"]
         controls = PROFILE["capacity_controls"]()
+    elif schema == PROFILE["FAILOVER_SCHEMA"]:
+        source = PROFILE["FAILOVER_SOURCE"]
+        controls = PROFILE["failover_controls"]()
     else:
         raise ValueError("unsupported public clause inventory")
     require(
@@ -376,11 +379,13 @@ def compare(args: argparse.Namespace) -> None:
         "solver or proof-checker executable changed during the benchmark",
     )
     report = {
-        "schema": (
-            "model-workbench/worker-capacity-same-clause-comparison/v1"
-            if formulas[0].input_schema == PROFILE["CAPACITY_SCHEMA"]
-            else "model-workbench/paxos-same-clause-comparison/v1"
-        ),
+        "schema": {
+            PROFILE["PAXOS_SCHEMA"]: "model-workbench/paxos-same-clause-comparison/v1",
+            PROFILE["CAPACITY_SCHEMA"]: "model-workbench/worker-capacity-same-clause-comparison/v1",
+            PROFILE[
+                "FAILOVER_SCHEMA"
+            ]: "model-workbench/failover-admission-same-clause-comparison/v1",
+        }[formulas[0].input_schema],
         "engine_revision": args.revision,
         "clause_manifest_sha256": args.manifest_sha256,
         "platform": platform.platform(),

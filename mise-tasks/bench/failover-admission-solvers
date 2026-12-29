@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+#MISE description="Compare native solvers on exact zone-constrained Failover Admission clauses"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+revision=${1:?expected the exact Workbench revision}
+output=${2:?expected a new evidence directory}
+test "$(git rev-parse HEAD)" = "$revision"
+test -z "$(git status --porcelain --untracked-files=all)"
+if [[ -r /etc/utility-codex/environment.json ]]; then
+  echo 'Use exact Forgejo CI for the native comparison on utility-host.' >&2
+  exit 2
+fi
+mkdir -p -- "$(dirname -- "$output")"
+mkdir -- "$output"
+unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+export MODEL_WORKBENCH_REVISION="$revision"
+python -B -m unittest discover -s scripts -p '*paxos*test.py'
+cargo test --locked --offline -p model-workbench --features owned-structural-solver --test failover_admission
+cli=$(cargo build --release --locked --offline -p model-workbench-cli \
+  --message-format=json-render-diagnostics | \
+  uv run --locked python scripts/cargo_binary.py --from-build --binary-name model-workbench)
+probe=$(cargo build --release --locked --offline -p model-workbench --example structural_clause_probe \
+  --message-format=json-render-diagnostics | \
+  uv run --locked python scripts/cargo_binary.py --from-build --binary-name structural_clause_probe)
+[[ $("$cli" --version) == *"(revision $revision)" ]]
+python -I -B scripts/forgejo/profile-flexible-paxos-phases.py \
+  "$cli" "$probe" "$revision" --failover-admission-clauses "$output/dimacs"
+mise run bench:flexible-paxos-native-comparison -- "$revision" "$output/dimacs" "$output/native" 50000000
