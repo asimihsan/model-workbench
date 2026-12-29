@@ -5,10 +5,10 @@ import unittest
 from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
-from itertools import product
+from itertools import permutations, product
 
-from generate import LEVELS, Scope
-from repaired_counts import Phase, repaired_counts
+from generate import LEVELS, Scope, near_small
+from repaired_counts import Phase, repaired_class_counts, repaired_counts
 
 type Identity = tuple[int, int]
 type Ticket = tuple[int, int, Phase]
@@ -124,6 +124,45 @@ def walk(
     return Search(len(admitted), generated, None)
 
 
+def walk_repaired_classes(scope: Scope) -> tuple[int, int]:
+    """Explore concrete representatives and mark every equivalent projected state."""
+    users = range(2, scope.users)
+    roles = (0, *range(2, scope.roles))
+    renamings = tuple(
+        ((0, 1, *mapped_users), dict(zip(roles, mapped_roles, strict=True)))
+        for mapped_users, mapped_roles in product(permutations(users), permutations(roles))
+    )
+    initial = State()
+    queue = deque([initial])
+    admitted = {initial}
+    representatives, edges = 1, 0
+    while queue:
+        source = queue.popleft()
+        for _, target in successors(source, scope, joint=False):
+            edges += 1
+            if target.violates:
+                raise AssertionError("Repaired admitted an administrator grant")
+            key = State(tickets=target.tickets, grants=target.grants)
+            if key in admitted:
+                continue
+            representatives += 1
+            queue.append(target)
+            for user_ids, role_ids in renamings:
+                admitted.add(
+                    State(
+                        tickets=tuple(
+                            (user_ids[user], workspace, phase)
+                            for user, workspace, phase in target.tickets
+                        ),
+                        grants=tuple(
+                            (user_ids[user], channel, role_ids[role])
+                            for user, channel, role in target.grants
+                        ),
+                    )
+                )
+    return representatives, edges
+
+
 class ProjectionControls(unittest.TestCase):
     def test_joint_promotion_has_a_shortest_violation(self) -> None:
         witness = walk(LEVELS["small"], joint=True).shortest_failure
@@ -164,3 +203,14 @@ class ProjectionControls(unittest.TestCase):
                 scope = LEVELS[level]
                 states, edges = repaired_counts(scope)
                 self.assertEqual(walk(scope, joint=False), Search(states, edges, None))
+
+    def test_repaired_classes_agree_on_held_out_channel_placements(self) -> None:
+        scopes = near_small()
+        for name in ("small-plus-workspaces-fixed-homes", "small-plus-workspaces-spread-homes"):
+            with self.subTest(scope=name):
+                scope = scopes[name]
+                self.assertEqual(repaired_class_counts(scope), walk_repaired_classes(scope))
+
+    def test_repaired_classes_agree_with_both_nontrivial_renamings(self) -> None:
+        scope = near_small()["small-plus-users"]
+        self.assertEqual(repaired_class_counts(scope), walk_repaired_classes(scope))
