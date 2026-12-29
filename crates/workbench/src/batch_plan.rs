@@ -183,13 +183,43 @@ impl BatchCheckPlan {
         document: &'a Document,
     ) -> Result<SequentialBatch<'a>, Diagnostic> {
         self.require_source(document)?;
-        Ok(SequentialBatch {
+        Ok(self.sequential_range(document, 0, self.selected.indices.len()))
+    }
+
+    /// Evaluate one bounded candidate group at the selected report position.
+    ///
+    /// Each row retains its own allowance. If a candidate declines sharing,
+    /// the evaluator checks that row independently and can share its suffix.
+    pub fn sequential_group<'a>(
+        &'a self,
+        document: &'a Document,
+        position: usize,
+    ) -> Result<SequentialBatch<'a>, Diagnostic> {
+        self.require_source(document)?;
+        let len = self.proposed_group_len(position);
+        if len == 0 {
+            return Err(Diagnostic::new(
+                DiagnosticKind::Input,
+                "batch group position is out of range",
+            ));
+        }
+        Ok(self.sequential_range(document, position, position + len))
+    }
+
+    fn sequential_range<'a>(
+        &'a self,
+        document: &'a Document,
+        position: usize,
+        end: usize,
+    ) -> SequentialBatch<'a> {
+        SequentialBatch {
             plan: self,
             document,
-            position: 0,
+            position,
+            end,
             #[cfg(feature = "shared-safety-study")]
             pending: Vec::new().into_iter(),
-        })
+        }
     }
 }
 
@@ -200,6 +230,7 @@ pub struct SequentialBatch<'a> {
     plan: &'a BatchCheckPlan,
     document: &'a Document,
     position: usize,
+    end: usize,
     #[cfg(feature = "shared-safety-study")]
     pending: std::vec::IntoIter<Checked>,
 }
@@ -208,6 +239,9 @@ impl<'a> Iterator for SequentialBatch<'a> {
     type Item = (&'a QueryDescription, Checked);
 
     fn next(&mut self) -> Option<Self::Item> {
+        if self.position >= self.end {
+            return None;
+        }
         let plan = self.plan;
         let query = plan.query(self.position)?;
         #[cfg(feature = "shared-safety-study")]
@@ -227,7 +261,10 @@ impl SequentialBatch<'_> {
         if let Some(ready) = self.pending.next() {
             return Some(ready);
         }
-        let count = self.plan.proposed_group_len(self.position);
+        let count = self
+            .plan
+            .proposed_group_len(self.position)
+            .min(self.end - self.position);
         if count < 2 {
             return None;
         }

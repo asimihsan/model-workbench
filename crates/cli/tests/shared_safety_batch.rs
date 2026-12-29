@@ -68,14 +68,15 @@ fn shared_cli_preserves_versioned_rows_traces_fallback_and_cutoff_evidence() {
     .into_iter()
     .enumerate()
     {
-        let run = |shared: bool, directory: &Path| {
+        let run = |shared: bool, jobs: &str, directory: &Path| {
             let mut command = Command::new(env!("CARGO_BIN_EXE_model-workbench"));
             command
                 .args(["check"])
                 .arg(&source)
                 .args(["--all", "--json", "--trace-dir"])
                 .arg(directory)
-                .args(extra);
+                .args(extra)
+                .args(["--jobs", jobs]);
             if shared {
                 command.arg("--share-safety");
             }
@@ -83,8 +84,8 @@ fn shared_cli_preserves_versioned_rows_traces_fallback_and_cutoff_evidence() {
         };
         let ordinary_dir = root.path().join(format!("ordinary-{index}"));
         let shared_dir = root.path().join(format!("shared-{index}"));
-        let ordinary = run(false, &ordinary_dir);
-        let shared = run(true, &shared_dir);
+        let ordinary = run(false, "1", &ordinary_dir);
+        let shared = run(true, "1", &shared_dir);
         assert_eq!(shared.status.code(), ordinary.status.code(), "{extra:?}");
         assert_eq!(shared.stdout, ordinary.stdout, "{extra:?}");
         assert_eq!(shared.stderr, ordinary.stderr, "{extra:?}");
@@ -92,6 +93,14 @@ fn shared_cli_preserves_versioned_rows_traces_fallback_and_cutoff_evidence() {
         assert!(report["rows"].is_array(), "{report:?}");
         let traces = trace_bytes(&shared_dir);
         assert_eq!(traces, trace_bytes(&ordinary_dir), "{extra:?}");
+        for jobs in ["2", "4", "8"] {
+            let parallel_dir = root.path().join(format!("parallel-{index}-{jobs}"));
+            let parallel = run(true, jobs, &parallel_dir);
+            assert_eq!(parallel.status, shared.status, "{extra:?}, jobs={jobs}");
+            assert_eq!(parallel.stdout, shared.stdout, "{extra:?}, jobs={jobs}");
+            assert_eq!(parallel.stderr, shared.stderr, "{extra:?}, jobs={jobs}");
+            assert_eq!(traces, trace_bytes(&parallel_dir), "{extra:?}, jobs={jobs}");
+        }
         if index == 0 {
             assert_eq!(report["rows"].as_array().unwrap().len(), 8);
             assert!(traces.len() >= 2);
@@ -115,20 +124,21 @@ fn ordinary_automatic_text_keeps_its_output_when_the_traversal_is_shared() {
     fs::write(&source, SOURCE).unwrap();
 
     for selection in [&[][..], &["--solver", "auto"]] {
-        let run = |shared: bool| {
+        let run = |shared: bool, jobs: &str| {
             let mut command = Command::new(env!("CARGO_BIN_EXE_model-workbench"));
             command
                 .arg("check")
                 .arg(&source)
                 .arg("--all")
-                .args(selection);
+                .args(selection)
+                .args(["--jobs", jobs]);
             if shared {
                 command.arg("--share-safety");
             }
             command.output().unwrap()
         };
-        let before = run(false);
-        let after = run(true);
+        let before = run(false, "1");
+        let after = run(true, "4");
         assert_eq!(before.status, after.status);
         assert_eq!(before.stdout, after.stdout);
         assert_eq!(before.stderr, after.stderr);

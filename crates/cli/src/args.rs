@@ -384,11 +384,6 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             "--jobs requires --all with automatic text or v2 JSON",
         ));
     }
-    if jobs.is_some_and(|jobs| jobs.get() > 1) && share_safety {
-        return Err(input(
-            "parallel jobs require independent checks; omit --share-safety",
-        ));
-    }
     let incompatible = [
         (json, "--json-v1"),
         (ad_hoc || derived_model.is_some(), "ad hoc queries"),

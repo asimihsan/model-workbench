@@ -575,7 +575,12 @@ and supports automatic text and v2 JSON output. Query results and
 trace publication stay in declared order, and each query keeps its
 own work allowance. Parallel workers use separate search memory, so
 total memory can grow with worker count. One job uses the ordinary
-sequential path. Use a single job when you request `--share-safety`.
+sequential path.
+
+With `--share-safety`, a worker takes up to eight consecutive safety
+queries in the same scenario. If shared checking is unavailable, that
+worker evaluates those queries individually. Groups finish independently,
+and results and saved traces still appear in declared order.
 
 
 `describe` and the JSON `check` report carry `expectation`, the declared outcome spelled like `outcome`; `describe` omits it for a query without a clause, and `check` reports `null`.

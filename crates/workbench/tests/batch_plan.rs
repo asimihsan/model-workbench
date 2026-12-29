@@ -120,15 +120,42 @@ fn shared_plan_bounds_groups_and_stops_at_other_query_kinds() {
     assert_eq!(plan.proposed_group_len(8), 2);
     assert_eq!(plan.proposed_group_len(10), 1);
     assert_eq!(plan.proposed_group_len(11), 0);
+    let changed = prepare(&format!("{source}\n")).unwrap();
+    assert!(
+        matches!(plan.sequential_group(&changed, 0), Err(error) if error.kind == DiagnosticKind::Input)
+    );
+    assert!(
+        matches!(plan.sequential_group(&document, 11), Err(error) if error.kind == DiagnosticKind::Input)
+    );
+
+    let grouped = [0, 8, 10].map(|start| {
+        plan.sequential_group(&document, start)
+            .unwrap()
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(grouped.each_ref().map(Vec::len), [8, 2, 1]);
+    let semantic = |result: &model_workbench::SolverCheckReport| {
+        serde_json::to_value(model_workbench_protocol::check::v2::CheckResultV2::from(
+            result,
+        ))
+        .unwrap()
+    };
     let actual = plan.sequential(&document).unwrap().collect::<Vec<_>>();
     assert_eq!(actual.len(), 11);
-    for (index, (query, report)) in actual.into_iter().enumerate() {
+    for (index, ((query, report), (group_query, group_report))) in actual
+        .into_iter()
+        .zip(grouped.into_iter().flatten())
+        .enumerate()
+    {
         assert_eq!(query, plan.query(index).unwrap());
+        assert_eq!(query, group_query);
         let expected = if index == 10 {
             Outcome::Found
         } else {
             Outcome::Holds
         };
-        assert_eq!(report.unwrap().verdict(), SolverVerdict::Query(expected));
+        let report = report.unwrap();
+        assert_eq!(report.verdict(), SolverVerdict::Query(expected));
+        assert_eq!(semantic(&report), semantic(&group_report.unwrap()));
     }
 }

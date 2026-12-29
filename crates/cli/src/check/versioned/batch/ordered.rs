@@ -1,4 +1,4 @@
-//! Run independent checks with one outstanding result per worker.
+//! Run independent units of work with one outstanding result per worker.
 
 use std::{
     io,

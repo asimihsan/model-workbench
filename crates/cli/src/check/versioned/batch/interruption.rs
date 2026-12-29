@@ -37,6 +37,12 @@ fn interrupted_shared_output_does_not_publish_buffered_sibling_traces() {
     interrupt_batch(true, NonZeroUsize::MIN);
 }
 
+#[cfg(feature = "shared-safety-study")]
+#[test]
+fn interrupted_parallel_shared_output_leaves_later_witnesses_unpublished() {
+    interrupt_batch(true, NonZeroUsize::new(2).unwrap());
+}
+
 #[test]
 fn interrupted_sequential_output_does_not_publish_later_traces() {
     interrupt_batch(false, NonZeroUsize::MIN);
@@ -57,8 +63,11 @@ model Interrupt {
     invariant First = ready
     invariant Later = ready
     scenario S {}
+    scenario T {}
     check First in S
     check Later in S
+    check First in T
+    check Later in T
 }
 ";
     std::fs::write(&model, source).unwrap();
@@ -77,18 +86,23 @@ model Interrupt {
     };
     let full = dir.path().join("full");
     run(Vec::new(), request(full.clone())).unwrap();
-    assert!(full.join(name(0)).is_file());
-    assert!(full.join(name(1)).is_file());
+    for index in 0..4 {
+        assert!(full.join(name(index)).is_file());
+    }
 
     let partial = dir.path().join("partial");
     let error = run(DisconnectAfterHeader(0), request(partial.clone())).unwrap_err();
     assert!(error.message.contains("reader closed"));
     assert!(partial.join(name(0)).is_file());
-    assert!(!partial.join(name(1)).exists());
+    for index in 1..4 {
+        assert!(!partial.join(name(index)).exists());
+    }
 
     let flushed = dir.path().join("flushed");
     let error = run(DisconnectOnFlush, request(flushed.clone())).unwrap_err();
     assert!(error.message.contains("reader closed on flush"));
     assert!(flushed.join(name(0)).is_file());
-    assert!(!flushed.join(name(1)).exists());
+    for index in 1..4 {
+        assert!(!flushed.join(name(index)).exists());
+    }
 }

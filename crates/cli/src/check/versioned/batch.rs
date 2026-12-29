@@ -53,11 +53,39 @@ fn visit(
     mut emit: impl FnMut(&QueryDescription, Checked) -> Result<(), Diagnostic>,
 ) -> Result<(), Diagnostic> {
     let count = plan.selection().indices.len();
-    if jobs.get() == 1 || count < 2 {
+    if jobs.get() == 1
+        || count < 2
+        || (plan.options().share_safety && plan.proposed_group_len(0) == count)
+    {
         for (query, result) in plan.sequential(document)? {
             emit(query, result)?;
         }
         return Ok(());
+    }
+    if plan.options().share_safety {
+        let starts: Vec<_> = std::iter::successors(Some(0), |&start| {
+            let next = start + plan.proposed_group_len(start);
+            (next < count).then_some(next)
+        })
+        .collect();
+        let starts = &starts;
+        return ordered::visit(
+            starts.len(),
+            jobs,
+            || {
+                move |group| {
+                    plan.sequential_group(document, starts[group])
+                        .map(|rows| rows.collect::<Vec<_>>())
+                }
+            },
+            |_, results| {
+                for (query, result) in results? {
+                    emit(query, result)?;
+                }
+                Ok(())
+            },
+        )
+        .map_err(worker_error);
     }
     ordered::visit(
         count,
@@ -68,7 +96,11 @@ fn visit(
             emit(query, result)
         },
     )
-    .map_err(|failure| match failure {
+    .map_err(worker_error)
+}
+
+fn worker_error(failure: ordered::Failure<Diagnostic>) -> Diagnostic {
+    match failure {
         ordered::Failure::Start(error) => {
             args::input(format!("cannot start a batch worker: {error}"))
         }
@@ -77,7 +109,7 @@ fn visit(
         }
         ordered::Failure::WorkerPanicked => args::input("a batch worker panicked"),
         ordered::Failure::Output(error) => error,
-    })
+    }
 }
 
 pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
