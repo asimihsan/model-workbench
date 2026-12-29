@@ -8,6 +8,7 @@ mod observe_prefix;
 mod path_table;
 mod refinement;
 mod replay;
+mod response_cost;
 mod rows;
 mod rule_set;
 mod scc;
@@ -27,6 +28,7 @@ pub use replay::{
     ReplayFairnessRule, ReplayGuard, TemporalCall, TemporalScheduleObservations,
     TemporalScheduleReport,
 };
+pub use response_cost::{MaximumResponseCost, ResponseOperationCost};
 
 use std::{ops::ControlFlow, rc::Rc};
 
@@ -782,11 +784,11 @@ impl Bound<'_> {
                     graph,
                     clause,
                     &bindings,
-                    |triggered, seeds| {
+                    |triggers, seeds| {
                         observe(TemporalObservation::CompletedScan {
                             clause: response,
-                            triggered,
-                            seeds,
+                            triggered: triggers != 0,
+                            seeds: seeds.len(),
                             bindings: &bindings,
                         });
                         observe(TemporalObservation::Phase(Some(

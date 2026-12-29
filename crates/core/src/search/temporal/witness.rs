@@ -18,7 +18,7 @@ impl Suffix {
         graph: &Graph,
         response: &Response,
         bindings: &[Value],
-        observe: impl FnOnce(bool, usize),
+        observe: impl FnOnce(usize, &VecDeque<usize>),
     ) -> Result<Self, Diagnostic> {
         Self::build_with_view(
             bound,
@@ -38,7 +38,7 @@ impl Suffix {
         response: &Response,
         bindings: &[Value],
         view: impl Fn(usize) -> crate::expression::Current<'a, Value>,
-        observe: impl FnOnce(bool, usize),
+        observe: impl FnOnce(usize, &VecDeque<usize>),
     ) -> Result<Self, Diagnostic> {
         #[cfg(feature = "instrumentation")]
         let _phase = crate::observe::span(crate::observe::Phase::TemporalSuffix);
@@ -49,7 +49,7 @@ impl Suffix {
         // trigger or a destination on a suffix whose response is still unmet.
         let mut q_free = vec![None; run.states.len()];
         let mut queue = VecDeque::new();
-        let mut triggered = false;
+        let mut triggers = 0;
         for (ordinal, cached) in q_free.iter_mut().enumerate() {
             meter.charge()?;
             let mut context = bound
@@ -57,7 +57,7 @@ impl Suffix {
                 .with_binding_sorts(&response.binders);
             parents.push(None);
             if response.trigger.predicate(&mut context)? {
-                triggered = true;
+                triggers += 1;
                 let lacks_response = !response.response.predicate(&mut context)?;
                 *cached = Some(lacks_response);
                 if lacks_response {
@@ -66,7 +66,7 @@ impl Suffix {
                 }
             }
         }
-        observe(triggered, queue.len());
+        observe(triggers, &queue);
         let mut suffix = Self { allowed, parents };
         suffix.follow(graph, meter, queue, |target| {
             if let Some(cached) = q_free[target] {

@@ -44,6 +44,26 @@ fn components_with_scratch(
     #[cfg(test)] dense: Option<&mut TouchedSlots<()>>,
     mode: StorageMode,
 ) -> Result<Vec<Members>, Diagnostic> {
+    let mut result = topological_components(
+        graph,
+        allowed,
+        meter,
+        #[cfg(test)]
+        dense,
+        mode,
+    )?;
+    result.sort_by_key(|part| part.first().copied());
+    Ok(result)
+}
+
+/// Condensation order with source components before their successors.
+pub(super) fn topological_components(
+    graph: &Graph,
+    allowed: &Members,
+    meter: &Meter,
+    #[cfg(test)] dense: Option<&mut TouchedSlots<()>>,
+    mode: StorageMode,
+) -> Result<Vec<Members>, Diagnostic> {
     #[cfg(test)]
     let mut seen = Seen::new(dense);
     #[cfg(not(test))]
@@ -89,7 +109,6 @@ fn components_with_scratch(
         }
         result.push(Members::new(part, mode));
     }
-    result.sort_by_key(|part| part.first().copied());
     Ok(result)
 }
 

@@ -5,9 +5,9 @@ use crate::search::replay::{ReplayError, typed};
 
 /// A typed response and its configuration, checked before observing states.
 pub struct PinnedResponse<'a> {
-    bound: Bound<'a>,
-    response: &'a Response,
-    grounding: &'a [Value],
+    pub(super) bound: Bound<'a>,
+    pub(super) response: &'a Response,
+    pub(super) grounding: &'a [Value],
 }
 
 impl CheckedTemplate {

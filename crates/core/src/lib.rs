@@ -15,12 +15,13 @@ pub use search::{
     CheckedModel, CheckedStaticTemplate, CheckedTemplate, Edge, ExecutionInfo, ExecutionMode,
     Fairness, FairnessKind, GenerationMode, GraphReuseStats, GroundedFairnessRule,
     InitializationFallback, InstanceReport, InstanceStats, Lasso, LassoAssessment, LassoStart,
-    Model, PROPERTY_INFLUENCE_WORK_LIMIT, PropertyInfluence, Query, ReplayDisablingEdges,
-    ReplayError, ReplayFailure, ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule,
-    ReplayGuard, Report, Response, ResponseCoverage, State, StaticReport, StaticTemplate,
-    StaticVerdict, StaticVisit, Stats, Step, Successors, Template, TemporalChoices,
-    TemporalContinuation, TemporalCoverage, TemporalCutoffPhase, TemporalGraphSession,
-    TemporalQuery, TemporalReport, TemporalStep, TemporalVerdict, Verdict, Witness,
+    MaximumResponseCost, Model, PROPERTY_INFLUENCE_WORK_LIMIT, PropertyInfluence, Query,
+    ReplayDisablingEdges, ReplayError, ReplayFailure, ReplayFairness, ReplayFairnessPosition,
+    ReplayFairnessRule, ReplayGuard, Report, Response, ResponseCoverage, ResponseOperationCost,
+    State, StaticReport, StaticTemplate, StaticVerdict, StaticVisit, Stats, Step, Successors,
+    Template, TemporalChoices, TemporalContinuation, TemporalCoverage, TemporalCutoffPhase,
+    TemporalGraphSession, TemporalQuery, TemporalReport, TemporalStep, TemporalVerdict, Verdict,
+    Witness,
 };
 #[cfg(feature = "behavioral-reduction-study")]
 pub use search::{

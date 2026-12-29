@@ -205,3 +205,47 @@ fn unwrap(mut node: Node<'_>) -> Node<'_> {
     }
     node
 }
+
+#[cfg(test)]
+mod response_cost_tests {
+    use crate::elaborate::{SelectedQuery, elaborate};
+    use model_workbench_core::{MaximumResponseCost, Meter, ResponseOperationCost, Value};
+
+    #[test]
+    fn fair_lock_guarantees_progress_but_has_no_finite_acquisition_bound() {
+        let source = include_str!("../../../../examples/fair-lock/fair_lock.model");
+        let document = crate::prepare(source).unwrap();
+        for (scenario, outcome) in [
+            ("Weak", crate::Outcome::Violation),
+            ("Strong", crate::Outcome::Holds),
+        ] {
+            let checked = crate::check(&document, scenario, "NoStarvation", None).unwrap();
+            assert_eq!(checked.outcome, outcome);
+            assert_eq!((checked.stats.states, checked.stats.named_edges), (8, 14));
+
+            let selected = elaborate(document.tree.root(), scenario, "NoStarvation").unwrap();
+            let SelectedQuery::Temporal { model, query, .. } = selected.plan else {
+                panic!("expected the lock response");
+            };
+            let action = selected
+                .actions
+                .iter()
+                .position(|action| action.name == "acquire")
+                .unwrap();
+            let client = selected.atoms["Client"]
+                .iter()
+                .position(|name| name == "alice")
+                .unwrap();
+            let alice = [Value::Atom("Client".into(), client)];
+            let meter = Meter::new(Some(50_000));
+            let grounded = model.pinned_response(&query, &[], &alice, &meter).unwrap();
+            assert_eq!(
+                grounded.operation_cost(&[action], &meter),
+                Ok(ResponseOperationCost::Discharges {
+                    minimum: 1,
+                    maximum: MaximumResponseCost::Unbounded,
+                })
+            );
+        }
+    }
+}
