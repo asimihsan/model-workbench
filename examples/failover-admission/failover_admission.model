@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MPL-2.0
+model FailoverAdmission {
+  sig Service
+  sig Worker
+  enum Zone { East, West, Standby }
+
+  const available: Set<Worker>
+  const serviceZone: TotalMap<Service, Zone>
+  const workerZone: TotalMap<Worker, Zone>
+  const allowStandby: Bool
+  const assignment: Rel<Service, Worker>
+
+  fact EveryServiceAssigned =
+    all s in Service: any w in Worker: (s, w) in assignment
+  fact OneWorkerPerService =
+    all s in Service: all a in Worker: all b in Worker:
+      ((s, a) in assignment and (s, b) in assignment) implies a == b
+  fact OneServicePerWorker =
+    all w in Worker: all a in Service: all b in Service:
+      ((a, w) in assignment and (b, w) in assignment) implies a == b
+  fact EligibleWorkers =
+    all s in Service: all w in Worker:
+      (s, w) in assignment implies (
+        w in available
+        and (workerZone[w] == serviceZone[s]
+          or (allowStandby and workerZone[w] == Standby))
+      )
+
+  predicate Feasible = true
+  predicate LocalPlan =
+    all s in Service: all w in Worker:
+      (s, w) in assignment implies workerZone[w] == serviceZone[s]
+  invariant NoStandby =
+    all s in Service: all w in Worker:
+      (s, w) in assignment implies workerZone[w] != Standby
+
+  scenario Normal {
+    scope Service = {a0, a1, a2, a3, a4, b0, b1, b2, b3, b4}
+    scope Worker = {e0, e1, e2, e3, e4, w0, w1, w2, w3, w4, w5, r0, r1, r2}
+    bind serviceZone = {
+      a0: East, a1: East, a2: East, a3: East, a4: East,
+      b0: West, b1: West, b2: West, b3: West, b4: West
+    }
+    bind workerZone = {
+      e0: East, e1: East, e2: East, e3: East, e4: East,
+      w0: West, w1: West, w2: West, w3: West, w4: West, w5: West,
+      r0: Standby, r1: Standby, r2: Standby
+    }
+    bind available = {e0, e1, e2, e3, e4, w0, w1, w2, w3, w4}
+    bind allowStandby = true
+  }
+  scenario Outage extends Normal {
+    bind available = {e0, e1, e2, e3, w0, w1, w2, w3, w4, w5, r0, r1, r2}
+  }
+  scenario LocalOnly extends Outage { bind allowStandby = false }
+  scenario Rezone extends LocalOnly {
+    bind serviceZone = {
+      a0: East, a1: East, a2: East, a3: East, a4: West,
+      b0: West, b1: West, b2: West, b3: West, b4: West
+    }
+  }
+
+  find instance Feasible in Normal expect found
+  check NoStandby in Normal expect holds
+  find instance Feasible in Outage expect found
+  find instance LocalPlan in Outage expect not_found
+  check NoStandby in Outage expect violation
+  find instance Feasible in LocalOnly
+  find instance Feasible in Rezone expect found
+  check NoStandby in Rezone expect holds
+}
