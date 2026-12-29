@@ -68,6 +68,9 @@ jobs:
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run site:preflight
       - name: Install locked Rust tools
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise install --locked rust
+      - name: Check workspace Rust formatting
+        if: matrix.lane == 'checks'
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:rust -- --format-only
       - name: Fetch locked dependencies from Forgejo
         id: fetch
         env:

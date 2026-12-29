@@ -107,7 +107,10 @@ fn catalog_defaults_load_real_source_and_have_expected_outcomes() {
         serde_json::from_str(include_str!("../../../examples/catalog.json")).unwrap();
     assert_eq!(catalog["version"], 1);
     let entries = catalog["examples"].as_array().unwrap();
-    assert!(entries.len() >= 25, "review any catalog inventory reduction");
+    assert!(
+        entries.len() >= 25,
+        "review any catalog inventory reduction"
+    );
     let mut seen = std::collections::BTreeSet::new();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for entry in entries {
