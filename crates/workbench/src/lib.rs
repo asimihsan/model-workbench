@@ -18,6 +18,7 @@ mod quality;
 mod queries;
 mod refinement;
 mod report;
+mod response_operations;
 mod rule_sensitivity;
 #[doc(hidden)]
 pub mod satisfiability;
@@ -61,7 +62,10 @@ pub use core::{
     InvariantProgress,
 };
 pub use core::{LassoAssessment, OrderFailureSteps};
-pub use core::{ResponseCoverage, TemporalCoverage, TemporalCutoffPhase, observe};
+pub use core::{
+    MaximumResponseCost, ResponseCoverage, ResponseOperationCost, TemporalCoverage,
+    TemporalCutoffPhase, observe,
+};
 pub use description::{ModelDescription, QueryDescription, QueryKind, describe, describe_query};
 pub use expectation::{Expectation, Judgement};
 pub use fairness_assumptions::{
@@ -140,6 +144,9 @@ pub use queries::{
 pub use queries::{
     ScenarioCheck, ScenarioSelection, check, check_instance, check_instance_with_options,
     check_scenario_selection, check_with_options, check_with_trigger_coverage, select_query_inputs,
+};
+pub use response_operations::{
+    ResponseOperationOptions, ResponseOperationReport, analyze_response_operations,
 };
 mod enumeration;
 pub use enumeration::{

@@ -79,3 +79,60 @@ target/release/model-workbench quality examples/fair-lock/coverage-controls.mode
 exits with status 1 because the duplicate fails the entity expectation,
 even though its pending counts still agree. The targeted acquisition
 fault above independently demonstrates the missing progress guarantee.
+
+## Count acquisitions before Alice gets the lock
+
+The Rust API can answer a separate question about the completed paths.
+How many acquisitions occur between Alice beginning to wait and her
+getting the lock? This example counts every acquisition, including
+Alice's. The minimum is one. The maximum is unbounded because Bob can
+acquire and release the lock an arbitrary finite number of times
+before Alice acquires. The result is the same for the weak and strong
+fairness scenarios. Strong fairness rules out an infinite wait.
+
+Prepare the source and bind the quantified client to Alice. Pass the
+binding and the name of the action to count.
+
+```rust
+use model_workbench::{
+    Atom, Binding, MaximumResponseCost, ResponseOperationCost,
+    ResponseOperationOptions, Value, analyze_response_operations, prepare,
+};
+
+let document = prepare(include_str!("fair_lock.model"))?;
+let alice = [Binding {
+    name: "c".into(),
+    value: Value::Atom(Atom {
+        sort: "Client".into(),
+        name: "alice".into(),
+    }),
+}];
+let report = analyze_response_operations(
+    &document,
+    "Strong",
+    "NoStarvation",
+    &ResponseOperationOptions {
+        grounding: &alice,
+        actions: &["acquire"],
+        ..Default::default()
+    },
+)?;
+assert_eq!(
+    report.cost,
+    ResponseOperationCost::Discharges {
+        minimum: 1,
+        maximum: MaximumResponseCost::Unbounded,
+    }
+);
+```
+
+The count is for modeled operations. The minimum excludes the edge that
+enters the waiting state and includes the edge that discharges the
+obligation. Paths that never discharge do not contribute to either
+bound. Keep the separate temporal verdict when deciding whether progress
+is guaranteed. The API reports an exhausted work allowance as a cutoff
+without a bound.
+
+From the repository root, run
+`cargo test --locked -p model-workbench --test response_operations`
+to execute the Fair Lock comparison and its boundary controls.
