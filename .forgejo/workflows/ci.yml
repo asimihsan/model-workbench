@@ -386,6 +386,25 @@ jobs:
           path: ${{ steps.ben_or_timing.outputs.directory }}
           if-no-files-found: error
           retention-days: 14
+      - name: Compare Ben-Or quorum guards with finite set cardinality
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/set-cardinality'
+        id: ben_or_cardinality
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN WORKBENCH_BEN_OR_CLI
+          evidence=$(mktemp -d)/ben-or-cardinality
+          printf 'directory=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+          mise run bench:ben-or-cardinality -- "$GITHUB_SHA" "$evidence"
+      - name: Retain Ben-Or cardinality comparison
+        if: always() && steps.ben_or_cardinality.outputs.directory != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: ben-or-cardinality-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.ben_or_cardinality.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Check opt-in structural solving in Chromium and WebKit
         if: matrix.lane == 'checks'
         env:

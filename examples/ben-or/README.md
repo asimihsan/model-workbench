@@ -137,6 +137,14 @@ The campaign checks the browser results against the native receipts.
 It measures representative cases at each of the documented budgets and
 runs the complete input qualification separately.
 
+Compare the existing quorum guards with equivalent `cardinality`
+guards using
+`mise run bench:ben-or-cardinality -- REVISION NEW_EVIDENCE_DIR`.
+Both variants use the same native executable, work limits and selected
+queries. The comparison checks graph counters and strictly replays
+both versions of each counterexample. The saved report includes logical
+work, wall time, CPU time and peak process RSS for each arm.
+
 The example draws on [Ben-Or's 1983
 paper](https://doi.org/10.1145/800221.806707) and [Igor Konnov's
 Apalache case study](https://protocols-made-fun.com/ben-or.html).
