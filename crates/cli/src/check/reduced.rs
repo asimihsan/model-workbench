@@ -4,7 +4,7 @@ use std::{io::Write, path::PathBuf};
 
 use model_workbench::{
     DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Outcome, ProjectionCutoff, ProjectionOutcome,
-    ProjectionVerdict, ReducedSafetyCheck, WorkUnits, check_reduced_safety,
+    ProjectionVerdict, ReducedSafetyCheck, WorkUnits, check_reduced_safety_with_analysis_limit,
 };
 use model_workbench_protocol::reduced_safety as wire;
 
@@ -20,6 +20,7 @@ pub(crate) struct Request {
     pub(crate) scenario: String,
     pub(crate) property: String,
     pub(crate) work_limit: Option<u64>,
+    pub(crate) analysis_work_limit: Option<u64>,
     pub(crate) classes: Vec<(String, Vec<String>)>,
     pub(crate) trace: Option<PathBuf>,
     pub(crate) replace_trace: bool,
@@ -71,6 +72,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             scenario: request.scenario.as_str().into(),
             property: request.property.as_str().into(),
             work_limit: WorkUnits(limit),
+            analysis_work_limit: request.analysis_work_limit.map(WorkUnits),
             classes: request
                 .classes
                 .iter()
@@ -119,13 +121,14 @@ fn search(
         trace_output::check_aliases(path, [request.model.as_path()])?;
     }
     with_class_refs(&request.classes, |classes| {
-        check_reduced_safety(
+        check_reduced_safety_with_analysis_limit(
             doc,
             &request.scenario,
             &request.property,
             classes,
             limit,
             request.trace.is_some(),
+            request.analysis_work_limit,
         )
     })
 }

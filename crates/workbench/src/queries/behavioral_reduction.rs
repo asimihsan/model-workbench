@@ -24,7 +24,8 @@ pub use shared::{SharedReducedSafetyBatch, try_check_shared_reduced_safety};
 
 mod explain;
 pub use counterexample::{
-    ReducedSafetyCheck, check_reduced_safety, study_fixed_projected_counterexample,
+    ReducedSafetyCheck, check_reduced_safety, check_reduced_safety_with_analysis_limit,
+    study_fixed_projected_counterexample,
 };
 pub use explain::{
     ReducedSearchPlan, ReductionDecision, ReductionDecline, inspect_reduced_safety,

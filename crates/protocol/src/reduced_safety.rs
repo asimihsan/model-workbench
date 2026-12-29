@@ -37,6 +37,8 @@ pub struct Request<'a> {
     pub scenario: Cow<'a, str>,
     pub property: Cow<'a, str>,
     pub work_limit: WorkUnits,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analysis_work_limit: Option<WorkUnits>,
     pub classes: Vec<AtomClass<'a>>,
     pub trace_requested: bool,
 }
@@ -127,6 +129,28 @@ impl Report<'static> {
                 .is_some_and(|source| !valid_digest(source))
         {
             return false;
+        }
+        if let (Some(cap), Check::Checked { result }) =
+            (self.request.analysis_work_limit, &self.check)
+        {
+            // Symmetry analysis includes additional planning phases.
+            if self.request.classes.is_empty() && result.work.analysis.0 > cap.0 {
+                return false;
+            }
+            match result.verdict {
+                Verdict::Cutoff {
+                    reason: Cutoff::DependencyAnalysis,
+                } if result.work.used.0 <= cap.0
+                    || result.work.used.0 >= self.request.work_limit.0 =>
+                {
+                    return false;
+                }
+                Verdict::Cutoff {
+                    reason: Cutoff::Planning | Cutoff::DependencyAnalysis,
+                } => {}
+                _ if cap.0 == 0 => return false,
+                _ => {}
+            }
         }
         (self.source_sha256.is_some() || matches!(self.check, Check::Error { .. }))
             && consistent_check(

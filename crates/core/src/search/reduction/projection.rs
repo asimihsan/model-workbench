@@ -65,6 +65,23 @@ impl CheckedTemplate {
         self.study_projected(query, work_limit, RETAINED_NODE_LIMIT, false)
     }
 
+    /// Check with an explicit dependency ceiling inside the total work limit.
+    pub fn study_fixed_safety_projection_with_analysis_limit(
+        &self,
+        query: &Query,
+        work_limit: u64,
+        analysis_work_limit: u64,
+    ) -> ProjectionReport {
+        self.study_projected_with_cache(
+            query,
+            work_limit,
+            RETAINED_NODE_LIMIT,
+            false,
+            None,
+            analysis_work_limit,
+        )
+    }
+
     /// Combine the same certified state key with ordered binding pruning.
     /// Returned violations still require ordinary concrete replay.
     pub fn study_fixed_safety_projected_prefix(
@@ -88,6 +105,7 @@ impl CheckedTemplate {
             RETAINED_NODE_LIMIT,
             false,
             Some(ProjectionCache::Delta(&mut cache)),
+            ANALYSIS_WORK_LIMIT,
         );
         ProjectedDeltaCacheReport { reference, cache }
     }
@@ -105,6 +123,7 @@ impl CheckedTemplate {
             RETAINED_NODE_LIMIT,
             false,
             Some(ProjectionCache::Empty(&mut cache)),
+            ANALYSIS_WORK_LIMIT,
         );
         ProjectedEmptyCacheReport { reference, cache }
     }
@@ -122,6 +141,7 @@ impl CheckedTemplate {
             retained_node_limit,
             prune_bindings,
             None,
+            ANALYSIS_WORK_LIMIT,
         )
     }
 
@@ -132,9 +152,15 @@ impl CheckedTemplate {
         retained_node_limit: usize,
         prune_bindings: bool,
         cache: Option<ProjectionCache<'_>>,
+        analysis_work_limit: u64,
     ) -> ProjectionReport {
         let meter = Meter::new(Some(work_limit));
-        let (mut report, prepared, _) = self.prepare_projection(query, &meter, prune_bindings);
+        let (mut report, prepared, _) = self.prepare_projection_with_analysis_limit(
+            query,
+            &meter,
+            prune_bindings,
+            analysis_work_limit,
+        );
         let cache_kind = match &cache {
             Some(ProjectionCache::Empty(_)) => Some(TransitionCacheKind::EmptyGroups),
             Some(ProjectionCache::Delta(_)) => Some(TransitionCacheKind::Deltas),
@@ -220,6 +246,10 @@ impl CheckedTemplate {
         }
     }
 
+    #[cfg(any(
+        feature = "shared-safety-study",
+        all(test, not(feature = "branch-observation-study"))
+    ))]
     pub(in crate::search) fn prepare_projection(
         &self,
         query: &Query,

@@ -826,11 +826,11 @@ plan is ready, 2 reports a decline or an error, and 3 reports a resource
 cutoff. The work count covers planning. The inspection visits no states.
 
 Use `--analysis-work-limit N` to change the dependency certification
-allowance for this inspection. The default is 65,536 work units. These
+allowance for this inspection or a single `check --reduce-safety`. The
+default is 65,536 work units. These
 units also count toward `--work-limit`. The JSON request records an
 explicit cap. If both allowances run out together, the report attributes
-the cutoff to the overall planning allowance. Use the same default cap
-when comparing an inspection with a check that uses default options.
+the cutoff to the overall planning allowance. Carry the same cap and selection from inspection into the check.
 
 For Rust consumers, use the protocol crate's `reduction_plan::Report::decode`,
 `reduced_safety::Report::decode`, or `reduced_safety_batch::Envelope::decode`.

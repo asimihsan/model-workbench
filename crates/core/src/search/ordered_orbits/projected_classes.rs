@@ -35,6 +35,26 @@ impl CheckedTemplate {
             .0
     }
 
+    /// Check a certified class plan with an explicit dependency ceiling.
+    pub fn study_fixed_projected_ordered_classes_with_analysis_limit(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+        analysis_work_limit: u64,
+    ) -> ProjectionReport {
+        self.projected_ordered_classes_with_analysis_limit(
+            query,
+            partitions,
+            lifts,
+            meter,
+            ExecutionRequest::default(),
+            analysis_work_limit,
+        )
+        .0
+    }
+
     /// Measure repeated concrete inputs after certified projection and symmetry.
     /// The observation has its own analysis and storage caps. All validation,
     /// traversal charges and mandatory witness replay use the ordinary quotient.
@@ -189,6 +209,25 @@ impl CheckedTemplate {
         meter: &Meter,
         request: ExecutionRequest,
     ) -> (ProjectionReport, Option<TransitionCensus>) {
+        self.projected_ordered_classes_with_analysis_limit(
+            query,
+            partitions,
+            lifts,
+            meter,
+            request,
+            super::super::reduction::ANALYSIS_WORK_LIMIT,
+        )
+    }
+
+    fn projected_ordered_classes_with_analysis_limit(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+        request: ExecutionRequest,
+        analysis_work_limit: u64,
+    ) -> (ProjectionReport, Option<TransitionCensus>) {
         let Some(supported) = request.supported() else {
             return (planning_report(meter, ProjectionOutcome::Unsupported), None);
         };
@@ -198,7 +237,7 @@ impl CheckedTemplate {
                 partitions,
                 lifts,
                 meter,
-                super::super::reduction::ANALYSIS_WORK_LIMIT,
+                analysis_work_limit,
                 |bound, plan, slots, argument_nodes| {
                     traversal::run_planned(
                         bound,

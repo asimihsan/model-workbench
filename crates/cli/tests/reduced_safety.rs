@@ -77,6 +77,70 @@ fn reduced_authorization_is_decisive_only_with_complete_evidence() {
             .contains("Expected holds (unresolved).")
     );
 
+    let dependency_cutoff = check(
+        &source,
+        "Repaired",
+        "AuthorizationSafe",
+        &["--analysis-work-limit", "0"],
+    );
+    assert_eq!(
+        dependency_cutoff.status.code(),
+        Some(3),
+        "{dependency_cutoff:?}"
+    );
+    assert!(
+        String::from_utf8(dependency_cutoff.stdout)
+            .unwrap()
+            .contains("Stopped at dependency analysis limit.")
+    );
+
+    let json_cutoff = check(
+        &source,
+        "Repaired",
+        "AuthorizationSafe",
+        &["--analysis-work-limit", "0", "--json"],
+    );
+    assert_eq!(json_cutoff.status.code(), Some(3), "{json_cutoff:?}");
+    use model_workbench_protocol::reduced_safety::Report;
+    Report::decode(&json_cutoff.stdout).unwrap();
+    let mut inconsistent: serde_json::Value = serde_json::from_slice(&json_cutoff.stdout).unwrap();
+    inconsistent["request"]["analysis_work_limit"] =
+        inconsistent["check"]["result"]["work"]["used"].clone();
+    assert!(Report::decode(&serde_json::to_vec(&inconsistent).unwrap()).is_err());
+
+    let class_cutoff = check(
+        &source,
+        "Repaired",
+        "AuthorizationSafe",
+        &[
+            "--symmetry-class",
+            "Role=Viewer,Role2",
+            "--analysis-work-limit",
+            "0",
+            "--json",
+        ],
+    );
+    assert_eq!(class_cutoff.status.code(), Some(3), "{class_cutoff:?}");
+    let class_report: serde_json::Value = serde_json::from_slice(&class_cutoff.stdout).unwrap();
+    Report::decode(&class_cutoff.stdout).unwrap();
+    assert_eq!(
+        class_report["check"]["result"]["verdict"]["reason"],
+        "dependency_analysis"
+    );
+
+    let json_completed = check(
+        &source,
+        "JointPromotion",
+        "NoUnexpectedAdmin",
+        &["--analysis-work-limit", "131072", "--json"],
+    );
+    assert!(json_completed.status.success(), "{json_completed:?}");
+    Report::decode(&json_completed.stdout).unwrap();
+    let mut inconsistent: serde_json::Value =
+        serde_json::from_slice(&json_completed.stdout).unwrap();
+    inconsistent["request"]["analysis_work_limit"] = serde_json::json!("1");
+    assert!(Report::decode(&serde_json::to_vec(&inconsistent).unwrap()).is_err());
+
     for (scenario, property, expected) in [
         (
             "JointPromotion",
@@ -97,6 +161,8 @@ fn reduced_authorization_is_decisive_only_with_complete_evidence() {
             &[
                 "--work-limit",
                 "50000000",
+                "--analysis-work-limit",
+                "131072",
                 "--trace",
                 path.to_str().unwrap(),
             ],

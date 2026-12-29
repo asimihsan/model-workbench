@@ -133,8 +133,12 @@ fn render(out: &mut impl Write, report: &wire::Report<'_>) -> io::Result<()> {
             required_state,
             omitted_state,
         } => {
-            if report.request.analysis_work_limit.is_some() {
-                writeln!(out, "Certified with this inspection's analysis limit.")?;
+            if let Some(cap) = report.request.analysis_work_limit {
+                writeln!(
+                    out,
+                    "Reduced search can start. Use check --reduce-safety --analysis-work-limit {} with the same selection.",
+                    cap.0
+                )?;
             } else {
                 writeln!(
                     out,

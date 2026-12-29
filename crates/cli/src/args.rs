@@ -170,7 +170,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut share_safety = false;
     let mut jobs = None;
     #[cfg(feature = "behavioral-reduction-study")]
-    let (mut reduce_safety, mut classes) = (false, Vec::new());
+    let (mut reduce_safety, mut classes, mut analysis_work_limit) = (false, Vec::new(), None);
     let mut progress = false;
     let mut json = false;
     let mut json_v2 = false;
@@ -191,7 +191,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 filters.properties.push(text(&mut args, "--property")?);
             }
             #[cfg(not(feature = "behavioral-reduction-study"))]
-            Some("--reduce-safety" | "--symmetry-class") if command == "check" => {
+            Some("--reduce-safety" | "--symmetry-class" | "--analysis-work-limit")
+                if command == "check" =>
+            {
                 return Err(input(
                     "this CLI was built without certified safety reduction support",
                 ));
@@ -206,6 +208,16 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                     &mut args,
                     "--symmetry-class",
                 )?)?);
+            }
+            #[cfg(feature = "behavioral-reduction-study")]
+            Some("--analysis-work-limit")
+                if command == "check" && analysis_work_limit.is_none() =>
+            {
+                analysis_work_limit = Some(
+                    text(&mut args, "--analysis-work-limit")?
+                        .parse()
+                        .map_err(|_| input("--analysis-work-limit requires an unsigned integer"))?,
+                );
             }
             Some("--jobs") if command == "check" && jobs.is_none() => {
                 jobs = Some(versioned::batch_jobs(&text(&mut args, "--jobs")?)?);
@@ -414,6 +426,11 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         if !classes.is_empty() && !reduce_safety {
             return Err(input("--symmetry-class requires --reduce-safety"));
         }
+        if analysis_work_limit.is_some() && (!reduce_safety || all) {
+            return Err(input(
+                "--analysis-work-limit requires a single --reduce-safety check",
+            ));
+        }
         if reduce_safety {
             let reduced_conflicts = [
                 (pinned_v2, "--json-v2"),
@@ -462,6 +479,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 scenario: scenario.ok_or_else(|| input("--reduce-safety requires --scenario"))?,
                 property: property.ok_or_else(|| input("--reduce-safety requires --property"))?,
                 work_limit,
+                analysis_work_limit,
                 classes,
                 trace,
                 replace_trace,

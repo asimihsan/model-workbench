@@ -51,6 +51,27 @@ pub fn check_reduced_safety(
     work_limit: u64,
     include_trace: bool,
 ) -> Result<ReducedSafetyCheck, Diagnostic> {
+    check_reduced_safety_with_analysis_limit(
+        document,
+        scenario,
+        property,
+        groups,
+        work_limit,
+        include_trace,
+        None,
+    )
+}
+
+/// Run reduced checking with an explicit dependency pass limit.
+pub fn check_reduced_safety_with_analysis_limit(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    work_limit: u64,
+    include_trace: bool,
+    analysis_work_limit: Option<u64>,
+) -> Result<ReducedSafetyCheck, Diagnostic> {
     let finish = |selection: &Selection, projection: ProjectionReport| {
         finish_check(
             document,
@@ -73,7 +94,12 @@ pub fn check_reduced_safety(
         };
         finish(
             &selected,
-            model.study_fixed_safety_projection(query, work_limit),
+            match analysis_work_limit {
+                Some(cap) => {
+                    model.study_fixed_safety_projection_with_analysis_limit(query, work_limit, cap)
+                }
+                None => model.study_fixed_safety_projection(query, work_limit),
+            },
         )
     } else {
         let meter = Meter::new(Some(work_limit));
@@ -86,7 +112,15 @@ pub fn check_reduced_safety(
             |model, query, selected, partitions, lifts| {
                 finish(
                     selected,
-                    model.study_fixed_projected_ordered_classes(query, partitions, lifts, &meter),
+                    match analysis_work_limit {
+                        Some(cap) => model
+                            .study_fixed_projected_ordered_classes_with_analysis_limit(
+                                query, partitions, lifts, &meter, cap,
+                            ),
+                        None => model.study_fixed_projected_ordered_classes(
+                            query, partitions, lifts, &meter,
+                        ),
+                    },
                 )
             },
         )?;
