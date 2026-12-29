@@ -1,0 +1,19 @@
+// A picnic. Each switch lets one thing go wrong. Two of them together spoil it.
+model WeatherEvents {
+  const rain: Bool
+  const wind: Bool
+  const ants: Bool
+  const lateGuests: Bool
+  var wet: Bool
+  var blown: Bool
+  var crawling: Bool
+  var waiting: Bool
+  init { not wet and not blown and not crawling and not waiting }
+  action rains() when rain { wet := true }
+  action blows() when wind { blown := true }
+  action crawls() when ants { crawling := true }
+  action waits() when lateGuests { waiting := true }
+  invariant PicnicGoesOn = not (wet and blown)
+  scenario Everything { bind rain = true bind wind = true bind ants = true bind lateGuests = true }
+  check PicnicGoesOn in Everything expect violation
+}

@@ -1,17 +1,19 @@
 use std::{ffi::OsString, io::Write, num::NonZeroUsize, path::PathBuf};
 
 use model_workbench::{
-    Diagnostic, DiagnosticKind, FaultActivation, Instance, MAX_SENSITIVITY_JOBS, Outcome,
-    QualityFinding, RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence,
+    Diagnostic, DiagnosticKind, EventSwitch, FaultActivation, Instance, MAX_SENSITIVITY_JOBS,
+    Outcome, QualityFinding, RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence,
     RuleSensitivityExecution, RuleSensitivityOptions, RuleSettingIdentity, SelectionInfo,
-    WorkUnits, compare_rule_sensitivity_with_jobs, compare_rule_subsets_with_jobs,
-    recreate_rule_setting, sweep_rule_parameter_with_jobs,
+    WorkUnits, compare_event_subsets, compare_rule_sensitivity_with_jobs,
+    compare_rule_subsets_with_jobs, recreate_rule_setting, sweep_rule_parameter_with_jobs,
 };
+use model_workbench_protocol::event_subsets::EventSummary;
 use model_workbench_protocol::rule_subsets::SubsetSummary;
 use serde::Serialize;
 
 mod explain;
 mod subsets;
+mod text;
 
 use crate::{args, files, output_error};
 
@@ -28,6 +30,7 @@ pub(crate) struct Request {
 }
 
 enum Experiment {
+    Events(Vec<EventSwitch>),
     Rules(String),
     Subsets(String),
     Sweep {
@@ -39,6 +42,7 @@ enum Experiment {
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
     let model = args::required(&mut args, "MODEL")?.into();
     let (mut rules, mut total, mut cell, mut trace_dir) = (None, None, None, None);
+    let mut events = None;
     let mut parameter = None;
     let mut values = Vec::new();
     let mut jobs = None;
@@ -57,6 +61,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             Some("--property") => properties.push(args::text(&mut args, "--property")?),
             Some("--activation-invariant") => {
                 activations.push(args::text(&mut args, "--activation-invariant")?);
+            }
+            Some("--events") if events.is_none() => {
+                events = Some(args::text(&mut args, "--events")?)
             }
             Some("--rules") if rules.is_none() => rules = Some(args::text(&mut args, "--rules")?),
             Some("--sweep") if parameter.is_none() => {
@@ -105,19 +112,51 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             "--subsets requires --rules and cannot use --pairs, --sweep, --value, or --json-v1",
         ));
     }
-    let experiment = match (rules, parameter) {
-        (Some(rules), None) if subsets => Experiment::Subsets(rules),
-        (Some(rules), None) if values.is_empty() => Experiment::Rules(rules),
-        (None, Some(constant)) if !pairs && !legacy && !values.is_empty() => {
-            Experiment::Sweep { constant, values }
-        }
-        (_, Some(_)) => {
+    let experiment = if let Some(events) = events {
+        if rules.is_some()
+            || parameter.is_some()
+            || pairs
+            || subsets
+            || legacy
+            || !values.is_empty()
+        {
             return Err(args::input(
-                "--sweep requires one or more --value flags and cannot use --rules, --pairs, or --json-v1",
+                "--events cannot use --rules, --pairs, --subsets, --sweep, --value, or --json-v1",
             ));
         }
-        _ if !values.is_empty() => return Err(args::input("--value requires --sweep")),
-        _ => return Err(args::input("sensitivity requires --rules or --sweep")),
+        let switches = events
+            .split(',')
+            .map(|item| {
+                let (name, value) = item.split_once('=').unwrap_or((item, "true"));
+                let enabled_when = value.trim().parse::<bool>().map_err(|_| {
+                    args::input("use --events NAME,OTHER=false with Boolean bindings")
+                })?;
+                Ok(EventSwitch {
+                    name: name.trim().into(),
+                    enabled_when,
+                })
+            })
+            .collect::<Result<_, Diagnostic>>()?;
+        Experiment::Events(switches)
+    } else {
+        match (rules, parameter) {
+            (Some(rules), None) if subsets => Experiment::Subsets(rules),
+            (Some(rules), None) if values.is_empty() => Experiment::Rules(rules),
+            (None, Some(constant)) if !pairs && !legacy && !values.is_empty() => {
+                Experiment::Sweep { constant, values }
+            }
+            (_, Some(_)) => {
+                return Err(args::input(
+                    "--sweep requires one or more --value flags and cannot use --rules, --pairs, or --json-v1",
+                ));
+            }
+            _ if !values.is_empty() => return Err(args::input("--value requires --sweep")),
+            _ => {
+                return Err(args::input(
+                    "sensitivity requires --rules, --events or --sweep",
+                ));
+            }
+        }
     };
     let defaults = RuleSensitivityOptions::default();
     Ok(Request {
@@ -152,6 +191,8 @@ struct Report<'a> {
     rows: Vec<Row<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     subsets: Option<&'a SubsetSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    events: Option<&'a EventSummary>,
 }
 
 #[derive(Serialize)]
@@ -272,7 +313,20 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         limits: request.limits,
         jobs: request.jobs,
     };
+    let mut events = None;
     let (checked, schema, summary) = match &request.experiment {
+        Experiment::Events(switches) => {
+            let result = compare_event_subsets(
+                &document,
+                &scenarios,
+                &properties,
+                &activations,
+                switches,
+                execution,
+            )?;
+            events = Some(result.summary);
+            (result.checked, "model-workbench/event-sensitivity/v1", None)
+        }
         Experiment::Subsets(rules) => {
             let rules: Vec<_> = rules.split(',').map(str::trim).collect();
             let result = compare_rule_subsets_with_jobs(
@@ -328,6 +382,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         charged_work: WorkUnits(checked.charged_work),
         rows: Vec::with_capacity(checked.rows.len()),
         subsets: summary.as_ref(),
+        events: events.as_ref(),
     };
     let mut tally = crate::exit::Tally::default();
     for (row_index, row) in checked.rows.iter().enumerate() {
@@ -413,85 +468,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             .map_err(|error| args::input(format!("could not write sensitivity report: {error}")))?;
         writeln!(out).map_err(output_error)?;
     } else {
-        text(out, &report, request.trace_dir.as_deref())?;
+        text::write(out, &report, request.trace_dir.as_deref())?;
     }
     Ok(tally.code())
-}
-
-fn text(
-    out: &mut impl Write,
-    report: &Report<'_>,
-    trace_dir: Option<&std::path::Path>,
-) -> Result<(), Diagnostic> {
-    let column = if report.rows[0].identity.parameter.is_some() {
-        "Setting"
-    } else {
-        "Disabled"
-    };
-    write!(out, "Scenario\t{column}").map_err(output_error)?;
-    for cell in &report.rows[0].cells {
-        write!(out, "\t{}", cell.property).map_err(output_error)?;
-    }
-    writeln!(out).map_err(output_error)?;
-    for row in &report.rows {
-        let removed = &row.identity.removed;
-        let label = if let Some(parameter) = &row.identity.parameter {
-            let baseline = if row.identity.scenario == row.identity.derived_scenario {
-                " (baseline)"
-            } else {
-                ""
-            };
-            format!("{}={}{baseline}", parameter.name, parameter.value)
-        } else if removed.is_empty() {
-            "Baseline".to_owned()
-        } else {
-            removed.join(", ")
-        };
-        write!(out, "{}\t{label}", row.identity.scenario).map_err(output_error)?;
-        for cell in &row.cells {
-            let label = match cell.fault_activation {
-                Some(FaultActivation::Exercised) => "Fault exercised",
-                Some(FaultActivation::Unexercised) => "Fault unexercised",
-                _ => cell.status.label(),
-            };
-            write!(out, "\t{label}").map_err(output_error)?;
-            if cell.fault_activation == Some(FaultActivation::Unknown) {
-                write!(out, " (fault activation unknown)").map_err(output_error)?;
-            }
-            if matches!(cell.evidence, Evidence::Incomplete { .. }) {
-                write!(out, " (evidence incomplete)").map_err(output_error)?;
-            }
-            if matches!(cell.trigger, Trigger::Absent) {
-                write!(out, " (trigger absent)").map_err(output_error)?;
-            }
-            if let Some(interaction) = cell.interaction {
-                write!(out, " ({})", explain::label(interaction)).map_err(output_error)?;
-            }
-        }
-        writeln!(out).map_err(output_error)?;
-    }
-    for row in &report.rows {
-        for cell in &row.cells {
-            if let Evidence::Verified {
-                artifact_error: Some(error),
-                ..
-            } = &cell.evidence
-            {
-                writeln!(
-                    out,
-                    "{} in {}: {error}",
-                    cell.property, row.identity.derived_scenario
-                )
-                .map_err(output_error)?;
-            }
-        }
-    }
-    explain::write(out, report, trace_dir).map_err(output_error)?;
-    subsets::write(out, report, trace_dir).map_err(output_error)?;
-    writeln!(
-        out,
-        "Charged work {} of {}",
-        report.charged_work.0, report.work_limit.0
-    )
-    .map_err(output_error)
 }

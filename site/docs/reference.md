@@ -343,6 +343,51 @@ by complete comparisons.
 model and verified trace for replay. Generate the policy summary's
 JSON Schema with `mise run schemas:generate -- OUTPUT.json rule-subsets-v3`.
 
+### Find minimal failing event sets
+
+Which combinations of weather conditions can spoil a picnic? In the
+[weather model](https://github.com/asimihsan/model-workbench/blob/main/crates/cli/tests/fixtures/weather_events.model),
+rain can soak the picnic and wind can blow the food away. The guarantee
+fails when both have happened. Run this from the repository root.
+
+```sh
+traces=$(mktemp -d)
+model-workbench sensitivity crates/cli/tests/fixtures/weather_events.model \
+  --scenario Everything --property PicnicGoesOn \
+  --events rain,wind,ants,lateGuests --trace-dir "$traces"
+```
+
+Expect exit code 1. Of the sixteen settings, four allow a violation.
+Only one failing set is minimal, `rain, wind`. The empty set, rain alone
+and wind alone all pass. Replay the printed model and trace together
+with `model-workbench replay MODEL TRACE` to see what actually happened.
+An enabled switch permits an event. It does not prove that the event
+occurred or caused the failure.
+
+Use `--events` with fully bound Boolean constants. Each name defaults to
+enabled when true. Write `sheltered=false` if false permits exposure.
+The command tries both values for every selected switch and preserves
+the other scenario bindings. It rejects changes to fairness dependencies.
+Choose this mode separately from rule removal and parameter sweeps.
+The limit is 512 cells across all settings, scenarios, guarantees and
+activation probes.
+
+Each scenario and guarantee gets its own result. A minimal failing set
+requires a replayed violation and a holding result for every proper
+subset. A violation with every selected event disabled gives the empty
+minimum. An unrelated cutoff can leave a verified minimum in a partial
+report. Unresolved smaller sets prevent certification. Review absent
+triggers before relying on a holding result. Activation probes describe
+separate executions and do not count as guarantees.
+
+With `--json`, `model-workbench/event-sensitivity/v1` records the actual
+Boolean assignments in each row's `identity.event_bindings`. The
+`events` summary lists switch polarities and groups results by scenario
+and property. Each minimum points to a zero-based row and cell. A group's
+`complete` flag covers that guarantee across all settings. Generate the
+summary schema with
+`mise run schemas:generate -- OUTPUT.json event-subsets-v1`.
+
 (inspect-property-reads-and-influence)=
 
 ## Inspect a property's reads
