@@ -631,6 +631,26 @@ exhaust the expected graph. The single-query case measures the fallback
 path. Process limits and disagreements fail the campaign and retain the
 observed trial.
 
+The native campaign at
+[`15e8868`](https://github.com/asimihsan/model-workbench/commit/15e88688a085df37f74e2dcbc363a7b011333615)
+completed all 21 pairs. These are median wall times on one CPU.
+
+| Workload | Pairs | Isolated checks | Requested sharing |
+| --- | ---: | ---: | ---: |
+| Tiny, three checks | 6 | 22.19 ms | 16.00 ms |
+| Small, one check | 3 | 4.15 s | 4.14 s |
+| Small, two checks | 3 | 8.29 s | 4.36 s |
+| Small, three checks | 3 | 12.95 s | 5.07 s |
+| Durable Inbox, three checks | 6 | 7.60 ms | 6.62 ms |
+
+Both arms emitted byte-identical reports for each workload. On Small,
+every property retained the same logical work allowance and exhausted
+the same 40,325 states and 96,426 named edges. Requesting sharing
+reduced median CPU time for the three-check batch from 12.89 s to 5.04 s. The
+single-query result measures the cost of requesting sharing when there
+is one check to run. These measurements cover the declared workloads
+and the experimental native build.
+
 Read elapsed time and CPU time separately. The sampled child RSS reports
 only trials with a sample. The Linux process maximum is an upper bound
 that may include memory inherited during launch. The CLI can fall back
