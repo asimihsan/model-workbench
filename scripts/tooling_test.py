@@ -9,7 +9,7 @@ from pathlib import Path
 from check_workspace import Metadata, validate
 from mutate_production import mutate
 from teaching import NOTES, annotated_source
-from tutorial_cases import CASES, render
+from tutorial_cases import CASES, RollbackExercise, render
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -79,6 +79,34 @@ class ToolingTests(unittest.TestCase):
                 source.write_text(body)
                 with self.assertRaisesRegex(ValueError, "exactly one production branch"):
                     mutate(source, mutant, "work >= maximum", "work > maximum")
+
+    def test_rollback_selection_and_trace_stay_together(self) -> None:
+        lesson = RollbackExercise(
+            "test.model", "Old", "Repaired", "Safe", "Done", 17, "example.json"
+        )
+        original, replay, contrast, safety, completion = lesson.native()
+        path = "{artifacts}/example.json"
+        for step in (original, replay, contrast, safety, completion):
+            self.assertEqual(step.args[1], "test.model")
+            self.assertEqual(step.args[step.args.index("--work-limit") + 1], "17")
+        self.assertEqual(original.args[2:6], ("--scenario", "Old", "--property", "Safe"))
+        self.assertEqual(original.args[-2:], ("--trace", path))
+        self.assertEqual(replay.args[2], path)
+        self.assertEqual(
+            contrast.args[4:-2],
+            (
+                "--property",
+                "Safe",
+                "--baseline",
+                "Old",
+                "--alternative",
+                "Repaired",
+                "--baseline-trace",
+                path,
+            ),
+        )
+        self.assertEqual(safety.args[2:6], ("--scenario", "Repaired", "--property", "Safe"))
+        self.assertEqual(completion.args[2:6], ("--scenario", "Repaired", "--property", "Done"))
 
     def test_teaching_anchors_and_tutorial_case_contract(self) -> None:
         catalog = json.loads((ROOT / "examples/catalog.json").read_text())

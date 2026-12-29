@@ -1,6 +1,7 @@
 // Acceptance for the assembled static site and its real production WASM engine.
 // This owns an ephemeral localhost server: no existing server, mocks or uploads.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
@@ -55,6 +56,10 @@ async function rollbackLesson(page) {
     await noOverflow(page);
     return JSON.parse(await page.locator("#lesson-evidence").textContent()).report;
   };
+  const model = "examples/rollback/rollback.model";
+  const original = await fs.readFile(path.join(root, model), "utf8");
+  assert.equal(await fs.readFile(path.join(dist, model), "utf8"), original);
+  await expect(page.locator("#lesson-source")).toHaveValue(original);
   const small = page.locator("#lesson-small");
   await small.check();
   await run.click();
@@ -69,6 +74,7 @@ async function rollbackLesson(page) {
   await expect(output).toContainText("Operator requested V1. Device runs V2.");
   await expect(page.locator("#lesson-download")).toBeVisible();
   assert.equal(first.outcome, "violation");
+  assert.equal(JSON.parse(first.trace).payload.source_sha256, createHash("sha256").update(original).digest("hex"));
   assert.equal(first.stats.states, "8");
   const replay = await result("Replay the trace", "Replay verified");
   assert.deepEqual(replay.witness, first.witness);
@@ -205,6 +211,37 @@ async function malformedLessonResults(context, url) {
   }
 }
 
+async function damagedExercise(context, url) {
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  try {
+    for (const payload of ["{}", "{", "stale"]) {
+      await page.route(url, async route => {
+        const response = await route.fetch();
+        const html = await response.text();
+        const body = html.replace(/(<div hidden id="rollback-exercise">)(.*?)(<\/div>)/s,
+          (_, start, data, end) => start + (payload === "stale"
+            ? data.replace(/[a-f0-9]{64}/, "0".repeat(64)) : payload) + end);
+        assert.notEqual(body, html);
+        await route.fulfill({response, body});
+      }, {times: 1});
+      await page.goto(url);
+      if (payload === "stale") {
+        await page.locator("#lesson-run").click();
+        await expect(page.locator("#lesson-result")).toContainText("Could not interpret");
+        await expect(page.locator("#lesson-download")).toBeHidden();
+      } else {
+        await expect(page.locator("#rollback-lesson")).toBeHidden();
+      }
+      await expect(page.locator("#lesson-fallback a")).toBeVisible();
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
 async function lessonRecovery(browser, url) {
   const offline = await browser.newContext({javaScriptEnabled: false});
   try {
@@ -282,6 +319,7 @@ async function journey(browser,browserName,mount,viewport){
       await partialContrast(page, work);
       await delayedLessonResult(context, page.url());
       await malformedLessonResults(context, page.url());
+      await damagedExercise(context, page.url());
       await lessonRecovery(browser, page.url());
     }
     await noOverflow(page);

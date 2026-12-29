@@ -1,6 +1,9 @@
 """Render checked catalog sources and shared executable tutorial commands."""
 
+import hashlib
 import json
+from dataclasses import asdict
+from html import escape
 from pathlib import Path, PurePosixPath
 
 from catalog_schema import Catalog, Guide
@@ -10,7 +13,7 @@ from sphinx.application import Sphinx
 from sphinx.environment import BuildEnvironment
 from sphinx.util.docutils import SphinxDirective
 from teaching import NOTES, annotated_source
-from tutorial_cases import render
+from tutorial_cases import ROLLBACK, render
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -37,7 +40,28 @@ class Tutorial(SphinxDirective):
 
     def run(self) -> list[nodes.Node]:
         self.env.note_dependency(str(ROOT / "scripts/tutorial_cases.py"))
-        return [nodes.literal_block(text=render(self.arguments[0]), language="fish")]
+        name = self.arguments[0]
+        commands = nodes.literal_block(text=render(name), language="fish")
+        if name != "rollback":
+            return [commands]
+        [example] = [item for item in load_catalog(self)["examples"] if item["id"] == name]
+        if (example["source"], example["scenario"], example["property"]) != (
+            ROLLBACK.model,
+            ROLLBACK.baseline,
+            ROLLBACK.invariant,
+        ):
+            raise self.error("The Rollback exercise differs from the catalog selection")
+        source = ROOT / ROLLBACK.model
+        self.env.note_dependency(str(source))
+        content = source.read_bytes()
+        payload = {
+            **asdict(ROLLBACK),
+            "source": content.decode("utf-8"),
+            "source_sha256": hashlib.sha256(content).hexdigest(),
+        }
+        data = escape(json.dumps(payload, sort_keys=True))
+        manifest = nodes.raw("", f'<div hidden id="rollback-exercise">{data}</div>', format="html")
+        return [commands, manifest]
 
 
 class CatalogIndex(SphinxDirective):

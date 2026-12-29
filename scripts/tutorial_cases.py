@@ -13,8 +13,68 @@ class Step:
     stdout_markers: tuple[str, ...] = ()
 
 
-ROLLBACK = "examples/rollback/rollback.model"
-CONVERGENCE = "ConvergedWhenQuiescent"
+@dataclass(frozen=True)
+class RollbackExercise:
+    model: str = "examples/rollback/rollback.model"
+    baseline: str = "reorderable"
+    alternative: str = "fifo"
+    invariant: str = "ConvergedWhenQuiescent"
+    completion: str = "Quiescent"
+    work: int = 5_000_000
+    trace: str = "rollback.trace.json"
+
+    def native(self) -> tuple[Step, ...]:
+        limit = ("--work-limit", str(self.work))
+        trace = "{artifacts}/" + self.trace
+        return (
+            Step(
+                "Expose reordered delivery",
+                check(self.model, self.baseline, self.invariant, *limit, "--trace", trace),
+                1,
+                "violation",
+            ),
+            Step("Replay the failure", ("replay", self.model, trace, *limit), 0, "valid-replay"),
+            Step(
+                "Try the saved execution under FIFO",
+                (
+                    "contrast",
+                    self.model,
+                    "--mode",
+                    "behavior",
+                    "--property",
+                    self.invariant,
+                    "--baseline",
+                    self.baseline,
+                    "--alternative",
+                    self.alternative,
+                    "--baseline-trace",
+                    trace,
+                    *limit,
+                ),
+                0,
+                "blocked",
+                (
+                    "baseline origin=supplied verdict=violation replay=verified",
+                    "blocked call=3 source_state=2 action=deliver(",
+                    "alternative verdict=holds states=6",
+                ),
+            ),
+            Step(
+                "Check FIFO independently",
+                check(self.model, self.alternative, self.invariant, *limit),
+                0,
+                "holds",
+            ),
+            Step(
+                "Find a completed delivery",
+                check(self.model, self.alternative, self.completion, *limit),
+                0,
+                "found",
+            ),
+        )
+
+
+ROLLBACK = RollbackExercise()
 STARTUP = "examples/startup/startup.model"
 FENCING = "examples/fencing/fencing.model"
 TWO_PHASE_COMMIT = "examples/two-phase-commit/two_phase_commit.model"
@@ -53,35 +113,7 @@ def recorded(
 
 
 CASES: dict[str, tuple[Step, ...]] = {
-    "rollback": (
-        *recorded(ROLLBACK, "reorderable", CONVERGENCE, "failure", broken=True),
-        Step(
-            "Try the saved execution under FIFO",
-            (
-                "contrast",
-                ROLLBACK,
-                "--mode",
-                "behavior",
-                "--property",
-                CONVERGENCE,
-                "--baseline",
-                "reorderable",
-                "--alternative",
-                "fifo",
-                "--baseline-trace",
-                "{artifacts}/failure.json",
-            ),
-            0,
-            "blocked",
-            (
-                "baseline origin=supplied verdict=violation replay=verified",
-                "blocked call=3 source_state=2 action=deliver(",
-                "alternative verdict=holds states=6",
-            ),
-        ),
-        Step("Check FIFO independently", check(ROLLBACK, "fifo", CONVERGENCE), 0, "holds"),
-        Step("Find a completed delivery", check(ROLLBACK, "fifo", "Quiescent"), 0, "found"),
-    ),
+    "rollback": ROLLBACK.native(),
     "ben-or-faults": (
         *recorded(BEN_OR, "Default", "SomeoneDecides", "ben-or-decision", work_limit=25_000_000),
         Step(

@@ -1,6 +1,19 @@
 // Keep each exercise local to this document and its dedicated engine worker.
 const lesson = document.querySelector("#rollback-lesson");
-if (lesson) {
+function readExercise() {
+  try {
+    const data = JSON.parse(document.getElementById("rollback-exercise").textContent);
+    const fields = ["model", "baseline", "alternative", "invariant", "completion", "trace", "source", "source_sha256"];
+    if (fields.every(key => typeof data[key] === "string" && data[key].trim())
+        && /^[a-f0-9]{64}$/.test(data.source_sha256)
+        && Number.isSafeInteger(data.work) && data.work > 0) return data;
+  } catch {
+    // Keep the native walkthrough available if the embedded exercise is missing or damaged.
+  }
+}
+
+const exercise = lesson && readExercise();
+if (exercise) {
   const byId = id => lesson.querySelector("#" + id);
   const fallback = document.getElementById("lesson-fallback");
   const editor = byId("lesson-source");
@@ -11,10 +24,10 @@ if (lesson) {
   const reset = byId("lesson-reset");
   const download = byId("lesson-download");
   const prompt = byId("lesson-prompt");
-  const property = "ConvergedWhenQuiescent";
+  const {invariant: property, alternative, completion, source: original} = exercise;
   const small = byId("lesson-small");
   const unresolved = "The check ran out of work. This question remains unresolved.";
-  const limit = "5000000";
+  const limit = String(exercise.work);
   const guard = "when queueCanTake(pending, id, order == Fifo)";
   const blocked = "when false and queueCanTake(pending, id, order == Fifo)";
   const steps = [
@@ -27,7 +40,7 @@ if (lesson) {
     ["Check completion again", "Can the queue still empty after both commands are published?"],
     ["Restore delivery and check", "Restore the guard and look for a completed delivery again."],
   ];
-  let original, worker, timer, trace, pending;
+  let worker, timer, trace, pending;
   let baseline;
   let step = 0;
   let serial = 0;
@@ -101,7 +114,7 @@ if (lesson) {
       const replay = report.baseline?.replay;
       if (report.mode !== "behavior" || report.property !== property
           || report.baseline?.origin !== "supplied" || replay?.status !== "verified"
-          || replay.trace !== trace || report.alternative?.scenario !== "fifo"
+          || replay.trace !== trace || report.alternative?.scenario !== alternative
           || report.assessment?.status !== "complete"
           || report.assessment.disposition !== "blocked" || !call) {
         output.textContent = "The comparison did not establish a blocked call. Inspect the evidence below.";
@@ -122,6 +135,13 @@ if (lesson) {
       if (["violation", "found"].includes(report.outcome)
           && (!Array.isArray(report.witness?.steps) || typeof report.trace !== "string" || !report.trace)) {
         throw Error("Missing execution evidence.");
+      }
+      if (report.trace && request.source === original) {
+        const {payload} = JSON.parse(report.trace);
+        if (payload.source_sha256 !== exercise.source_sha256
+            || payload.scenario !== request.scenario || payload.property !== request.property) {
+          throw Error("Trace does not belong to this exercise.");
+        }
       }
       const lines = [report.selection.scenario + " · " + report.selection.property,
         report.outcome + " · " + report.stats.states + " states explored"];
@@ -224,9 +244,9 @@ if (lesson) {
     try {
       if (step === 1) execute({operation:"replay", source, trace, work_limit:limit});
       else if (step === 2) execute({operation:"contrast", source, mode:"behavior",
-        baseline:"reorderable", alternative:"fifo", property, baseline_trace:trace, work_limit:limit});
-      else execute({operation:"check", source, scenario:step === 0 ? "reorderable" : "fifo",
-        property:[4,6,7].includes(step) ? "Quiescent" : property, options:{work_limit:step === 0 && small.checked ? "1" : limit}});
+        baseline:exercise.baseline, alternative, property, baseline_trace:trace, work_limit:limit});
+      else execute({operation:"check", source, scenario:step === 0 ? exercise.baseline : alternative,
+        property:[4,6,7].includes(step) ? completion : property, options:{work_limit:step === 0 && small.checked ? "1" : limit}});
     } catch {
       fail("Could not start the exercise. Use the instructions below.");
     }
@@ -234,7 +254,7 @@ if (lesson) {
   download.onclick = () => {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([trace], {type: "application/json"}));
-    link.download = "rollback.trace.json";
+    link.download = exercise.trace;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
@@ -246,15 +266,8 @@ if (lesson) {
     editor.value = original;
     restart("");
   };
-  try {
-    const response = await fetch(new URL("../../examples/rollback/rollback.model", import.meta.url));
-    if (!response.ok) throw Error();
-    original = await response.text();
-    editor.value = original;
-    restart("");
-    fallback.hidden = true;
-    lesson.hidden = false;
-  } catch {
-    // The static walkthrough and source remain available offline.
-  }
+  editor.value = original;
+  restart("");
+  fallback.hidden = true;
+  lesson.hidden = false;
 }
