@@ -380,3 +380,6 @@ fn projected_class_binding_studies_preserve_the_graph_and_replay_the_same_failur
         }
     }
 }
+
+#[path = "binding_membership/composition.rs"]
+mod composition;
