@@ -76,6 +76,46 @@ analysis completed, exit 2 means an error, and exit 3 means a cutoff. A
 publication error takes precedence over a cutoff. The envelope's status
 continues to describe the semantic analysis.
 
+(distinguishing-schedules)=
+### Distinguishing schedules
+
+Use `contrast --mode distinguish` with one baseline, one alternative
+and a declared state invariant. Both scenarios must fix all constants,
+share one unique safe initial state and have compatible state and action
+layouts. Every action must use a deterministic guarded update. The
+[parcel example](how-to.md#distinguish-failures) shows both directions.
+
+The search follows the same grounded calls in both scenarios. It stops a
+path at the first baseline failure. An earlier alternative failure rules
+out that path even if the alternative later recovers. Once the alternative
+blocks a call, only the baseline continues. Breadth-first order gives a
+shortest distinguishing schedule by call count.
+
+With `--json`, read `model-workbench/distinguishing-schedule/v1`.
+Generate its schema with
+`mise run schemas:generate -- schedule.json distinguishing-schedule-v1`.
+
+| `result.status` | Interpretation |
+| --- | --- |
+| `distinguished` | `result.witness` failed strict safety checking on the baseline and replay confirmed the violation. Read `result.verification.assessment.disposition` for `blocked` or `no_violation_on_path`. |
+| `exhausted` | No distinguishing schedule exists in this direction within the selected model. Shared failures remain possible. |
+| `cutoff` | `result.phase` names the unfinished search or verification stage. No distinction or absence claim follows. |
+| `error` | Read `result.diagnostic` before interpreting the investigation. |
+
+The nested contrast report takes the baseline trace as supplied evidence.
+Its independent alternative check can fail or run out of work after the
+schedule has been verified. Inspect its own status and verdict. Use
+`--trace-dir DIR` to save verified traces. Exit 0 means complete analysis,
+2 means an error including publication failure and 3 means a cutoff.
+
+The CLI retains at most 100,000 safe pairs and one million logical value
+nodes across their states and incoming arguments. These limits do not
+bound process memory. The search and verification share `--work-limit`.
+Add `progress.search_work` and `progress.verification_charge` for the
+charge. A failed replay with unknown cost reserves the remaining work.
+The `shared_failures` count covers examined edges that fail simultaneously,
+not every possible history.
+
 (model-quality-reports)=
 ## Model quality reports
 

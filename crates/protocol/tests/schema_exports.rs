@@ -272,3 +272,12 @@ fn write_rule_subsets_schema() {
 fn write_event_subsets_schema() {
     export(model_workbench_protocol::event_subsets::schema(), false);
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_distinguishing_schedule_schema() {
+    export(
+        reference_schema::<contrast::distinguish::Report<'static>>(),
+        false,
+    );
+}

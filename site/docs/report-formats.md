@@ -98,6 +98,7 @@ with `mise run schemas:generate -- OUTPUT.json FORMAT`.
 | Report | Rust reader | Schema format |
 | --- | --- | --- |
 | Fairness | `fairness::v1::Report::decode` | `fairness-v1` |
+| Distinguishing schedule | `contrast::distinguish::Report::decode` | `distinguishing-schedule-v1` |
 | Single contrast | `contrast::v1::Report::decode` | `contrast-v1` |
 | Batch contrast | `contrast::v1::BatchReport::decode` | `contrast-batch-v1` |
 | Exhaustive enumeration | `enumeration::Report::decode` | `enumeration-v1` |

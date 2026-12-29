@@ -23,6 +23,27 @@ pub(super) fn document(
     publication: &Publication,
     diagram: Option<wire::DiagramPublication<'_>>,
 ) -> Value {
+    serde_json::to_value(typed(
+        request,
+        source_sha256,
+        original_sha256,
+        instance,
+        result,
+        publication,
+        diagram,
+    ))
+    .expect("serialize the contrast wire report")
+}
+
+pub(super) fn typed<'a>(
+    request: &'a Request,
+    source_sha256: Option<String>,
+    original_sha256: Option<String>,
+    instance: Option<&'a Instance>,
+    result: Result<&'a ContrastReport, &'a Diagnostic>,
+    publication: &'a Publication,
+    diagram: Option<wire::DiagramPublication<'a>>,
+) -> wire::Report<'a> {
     let (status, diagnostic) = match result {
         Ok(report) => match &report.status {
             ContrastStatus::Complete => (wire::ReportStatus::Complete, None),
@@ -49,7 +70,7 @@ pub(super) fn document(
         },
         |report| report.baseline.origin,
     );
-    let document = wire::Report {
+    wire::Report {
         schema: wire::Schema::ContrastV1,
         engine: versioned::engine(),
         source_sha256: source_sha256.map(Cow::Owned),
@@ -61,7 +82,10 @@ pub(super) fn document(
             instance: instance.map(Cow::Borrowed),
             instance_requested: request.instance.is_some(),
             baseline_origin: origin(baseline_origin),
-            work_limit: WorkUnits(request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT)),
+            work_limit: WorkUnits(report.map_or_else(
+                || request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
+                |r| r.work_limit,
+            )),
             trace_publication_requested: publication.requested,
             derived_source: request.ad_hoc.then_some(wire::AdHoc {
                 ad_hoc: true,
@@ -94,8 +118,7 @@ pub(super) fn document(
         input_changes: report.and_then(input_changes),
         assessment: report.map(contrast_evidence),
         diagram,
-    };
-    serde_json::to_value(document).expect("serialize the contrast wire report")
+    }
 }
 
 pub(super) fn write(mut out: impl Write, document: &Value) -> Result<(), Diagnostic> {

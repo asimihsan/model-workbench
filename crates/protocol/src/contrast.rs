@@ -1,5 +1,7 @@
 //! Portable types for contrast stage outcomes.
 
+pub mod distinguish;
+
 pub mod v1 {
     mod assessment;
     mod assumptions;

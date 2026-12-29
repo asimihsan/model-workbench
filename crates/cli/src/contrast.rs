@@ -2,6 +2,7 @@ mod ad_hoc;
 mod batch;
 mod behavior_text;
 mod diagram;
+mod distinguish;
 mod json;
 mod publication;
 mod request;
@@ -35,6 +36,7 @@ pub(crate) struct Request {
     baseline_trace: Option<PathBuf>,
     trace_dir: Option<PathBuf>,
     mode: ContrastMode,
+    distinguish: bool,
     observables: Vec<String>,
     json: bool,
     ad_hoc: bool,
@@ -50,6 +52,9 @@ impl Request {
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
+    if request.distinguish {
+        return distinguish::run(out, &request);
+    }
     if !request.additional_alternatives.is_empty() {
         return batch::run(out, &request);
     }

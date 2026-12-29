@@ -10,6 +10,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let (mut property, mut baseline, mut work_limit) = (None, None, None);
     let mut alternatives = Vec::new();
     let mut mode = None;
+    let mut distinguish = false;
     let mut instance = None;
     let mut baseline_trace = None;
     let mut trace_dir = None;
@@ -79,7 +80,15 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                 mode = Some(match args::text(&mut args, "--mode")?.as_str() {
                     "fairness" => ContrastMode::Fairness,
                     "behavior" => ContrastMode::Behavior,
-                    _ => return Err(args::input("contrast --mode requires fairness or behavior")),
+                    "distinguish" => {
+                        distinguish = true;
+                        ContrastMode::Behavior
+                    }
+                    _ => {
+                        return Err(args::input(
+                            "contrast --mode requires fairness, behavior or distinguish",
+                        ));
+                    }
                 });
             }
             _ => {
@@ -90,6 +99,18 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         }
     }
     let mode = mode.unwrap_or(ContrastMode::Fairness);
+    if distinguish
+        && (alternatives.len() != 1
+            || ad_hoc
+            || instance.is_some()
+            || baseline_trace.is_some()
+            || mermaid.is_some()
+            || !observables.is_empty())
+    {
+        return Err(args::input(
+            "--mode distinguish requires one alternative and supports only --work-limit, --json and --trace-dir with the named selections",
+        ));
+    }
     if ad_hoc && mode != ContrastMode::Behavior {
         return Err(args::input("--ad-hoc requires --mode behavior"));
     }
@@ -156,6 +177,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         baseline_trace,
         trace_dir,
         mode,
+        distinguish,
         observables,
         json,
         ad_hoc,

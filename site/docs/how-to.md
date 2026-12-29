@@ -248,6 +248,42 @@ Replay the saved trace against that derived source. A batch saves each
 row's evidence in its numbered subdirectory under `--trace-dir`.
 
 
+(distinguish-failures)=
+### Find a failure that only one policy allows
+
+A clerk signs for a parcel and closes the delivery for both parcels.
+The old rule blocks signing if either parcel is wet. Does removing that
+guard introduce a failure? Both versions can lose a torn parcel, so
+the first counterexample alone can miss the difference.
+
+```sh
+model=examples/parcel-signature/two_reasons.model
+model-workbench contrast "$model" --property NothingLost \
+  --baseline New --alternative Old --mode behavior
+traces=$(mktemp -d)
+model-workbench contrast "$model" --property NothingLost \
+  --baseline New --alternative Old --mode distinguish --trace-dir "$traces"
+model-workbench replay "$model" "$traces/01-baseline.trace.json"
+```
+
+The first command finds a tear that defeats both policies. The second
+finds a different three-call execution. One parcel gets wet, the clerk
+takes the other, then signs for it. The old guard blocks the signature.
+The independent check still finds a violation under the old policy.
+Restoring the guard prevents this loss but leaves the tear unresolved.
+
+Reverse the question to look for losses that only the old policy permits.
+
+```sh
+model-workbench contrast "$model" --property NothingLost \
+  --baseline Old --alternative New --mode distinguish
+```
+
+This search exhausts the reachable pairs. It finds no distinguishing
+first failure in that direction. Neither policy keeps every parcel safe.
+See the [report contract](reference.md#distinguishing-schedules) for the
+supported models and how to interpret a cutoff.
+
 (check-model-quality)=
 ## Check model quality
 
