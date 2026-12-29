@@ -24,19 +24,7 @@ pub(crate) fn check(out: &mut impl Write, report: &CheckReport) -> io::Result<()
         "execution={execution} direct_initialization={} direct_actions={}",
         report.execution.direct_initialization, report.execution.direct_actions
     )?;
-    if let Some(fallback) = report.initialization_fallback {
-        use model_workbench::InitializationFallback;
-        let reason = match fallback {
-            InitializationFallback::RequestedEnumeration => "enumeration requested",
-            InitializationFallback::UnprovenTotality => {
-                "initializer totality could not be certified"
-            }
-            InitializationFallback::UncertifiedDefinitions => {
-                "initializer does not have a certified unique definition for every variable"
-            }
-        };
-        writeln!(out, "initialization fallback: {reason}")?;
-    }
+    initialization(out, report, false)?;
     let outcome = verdict(report.outcome);
     writeln!(
         out,
@@ -59,6 +47,48 @@ pub(crate) fn check(out: &mut impl Write, report: &CheckReport) -> io::Result<()
     }
     if let Some(witness) = &report.witness {
         path(out, witness, report.lasso.as_ref())?;
+    }
+    Ok(())
+}
+
+fn initialization(out: &mut impl Write, report: &CheckReport, inline: bool) -> io::Result<()> {
+    if let Some(count) = report.initialization_cutoff {
+        let prefix = if inline { " " } else { "" };
+        write!(
+            out,
+            "{prefix}phase=initialization initial_states_complete=false stored_initial_states={count} active_instance_named_edges=0"
+        )?;
+        if !inline {
+            writeln!(out)?;
+        }
+    }
+    if let Some(fallback) = report.initialization_fallback {
+        use model_workbench::InitializationFallback;
+        let (key, reason) = match fallback {
+            InitializationFallback::RequestedEnumeration => {
+                ("requested_enumeration", "enumeration requested")
+            }
+            InitializationFallback::UnprovenTotality => (
+                "unproven_totality",
+                "initializer totality could not be certified",
+            ),
+            InitializationFallback::UncertifiedDefinitions => (
+                "uncertified_definitions",
+                "initializer lacks certified direct definitions",
+            ),
+        };
+        if inline {
+            write!(out, " initialization_fallback={key}")?;
+        } else {
+            writeln!(out, "initialization fallback: {reason}")?;
+        }
+    }
+    Ok(())
+}
+
+fn cutoff_details(out: &mut impl Write, report: &CheckReport) -> io::Result<()> {
+    if report.outcome == Outcome::Cutoff {
+        initialization(out, report, true)?;
     }
     Ok(())
 }
@@ -162,6 +192,7 @@ pub(crate) fn verdict_row(
         report.stats.work,
         report.stats.states,
     )?;
+    cutoff_details(out, report)?;
     if let (Some(expectation), Some(judged)) = (report.expectation, report.judgement()) {
         write!(
             out,
@@ -190,13 +221,15 @@ pub(crate) fn check_summary(
     let expect = report
         .expectation
         .map_or("none", |item| verdict(item.outcome()));
-    writeln!(
+    write!(
         out,
         "{word:<10} {label} verdict={} expect={expect} work={} states={}",
         verdict(report.outcome),
         report.stats.work,
         report.stats.states,
-    )
+    )?;
+    cutoff_details(out, report)?;
+    writeln!(out)
 }
 
 /// A declared query as it is written in the model, without its `expect` clause.

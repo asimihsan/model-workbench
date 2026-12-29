@@ -271,6 +271,7 @@ struct Run<'a> {
     #[cfg(feature = "behavioral-reduction-study")]
     transition_census: Option<transition_census::TransitionCensus>,
     initialized: bool,
+    initialization_cutoff: bool,
     stats: Stats,
     states: States,
     /// How each state was first reached: the source state and the action taken.
@@ -292,6 +293,7 @@ impl<'a> Run<'a> {
             #[cfg(feature = "behavioral-reduction-study")]
             transition_census: None,
             initialized: false,
+            initialization_cutoff: false,
             stats: Stats::default(),
             states: States::new(),
             parents: vec![],
@@ -671,6 +673,7 @@ impl Bound<'_> {
                 }
                 Ok(ControlFlow::Continue(()))
             })
+            .inspect_err(|error| run.initialization_cutoff = *error == Diagnostic::WorkLimit)
             .map_err(evaluation)?;
         if let ControlFlow::Break(index) = seed {
             let witness = run.witness(index, &self.template.actions);

@@ -654,6 +654,7 @@ fn start_check(
     meter: &core::Meter,
 ) -> Result<CheckStart, Diagnostic> {
     let mut report = CheckReport {
+        initialization_cutoff: None,
         execution: crate::ExecutionInfo {
             mode: options.execution,
             ..Default::default()
@@ -711,6 +712,7 @@ fn apply_behavior_result(
     report: &mut CheckReport,
     checked: core::InstanceReport,
 ) -> Result<(core::InstanceStats, Option<Vec<core::Value>>), Diagnostic> {
+    report.initialization_cutoff = checked.initialization_cutoff;
     let (outcome, witness) = match checked.verdict {
         core::Verdict::Found(witness) => (Outcome::Found, Some(witness)),
         core::Verdict::Violation(witness) => (Outcome::Violation, Some(witness)),

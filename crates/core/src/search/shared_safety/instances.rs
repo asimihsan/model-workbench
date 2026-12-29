@@ -78,6 +78,9 @@ impl CheckedTemplate {
                     instances.transition_work = checked.stats.work - instances.structural_work;
                     instances.initialized = u64::from(slot.initialized);
                     InstanceReport {
+                        initialization_cutoff: (slot.initializing
+                            && checked.verdict == Verdict::Cutoff)
+                            .then_some(checked.stats.states),
                         constants: matches!(&checked.verdict, Verdict::Violation(_))
                             .then(|| constants.clone()),
                         verdict: checked.verdict,

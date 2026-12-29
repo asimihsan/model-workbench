@@ -29,6 +29,7 @@ struct Slot<'a> {
     meter: Meter,
     finished: Option<SharedSafetyResult>,
     state_hit: bool,
+    initializing: bool,
     initialized: bool,
 }
 
@@ -39,6 +40,7 @@ impl<'query> Slot<'query> {
             meter: Meter::new(Some(limit)),
             finished: None,
             state_hit: false,
+            initializing: false,
             initialized: false,
         }
     }
@@ -279,6 +281,9 @@ impl Bound<'_> {
         batch: &mut Batch<'_>,
         mut admit: impl FnMut(&State, &Meter) -> Result<bool, Diagnostic>,
     ) -> Result<Verdict, Diagnostic> {
+        for slot in batch.active() {
+            slot.initializing = true;
+        }
         let seeds = self.visit_initial(run.meter, |state| {
             batch.synchronize(run, run.stats.named_edges);
             for slot in batch.active() {
@@ -303,6 +308,10 @@ impl Bound<'_> {
             return Ok(Verdict::Holds);
         }
         batch.synchronize(run, run.stats.named_edges);
+        // A finished slot retains its own cutoff phase even if other rows continue.
+        for slot in batch.active() {
+            slot.initializing = false;
+        }
         if run.states.is_empty() {
             return Ok(Verdict::NoInitialState);
         }

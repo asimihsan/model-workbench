@@ -212,6 +212,13 @@ proptest! {
             prop_assert_eq!(&observed.instances, &ordinary.instances);
             prop_assert_eq!(&observed.constants, &ordinary.constants);
 
+            let interrupted = progress.as_ref()
+                .and_then(|snapshot| snapshot.active.as_ref())
+                .filter(|active| !active.initial_states_complete)
+                .map(|active| active.discovered as usize);
+            prop_assert_eq!(ordinary.initialization_cutoff, interrupted);
+            prop_assert_eq!(observed.initialization_cutoff, interrupted);
+
             if ordinary.verdict == Verdict::Cutoff {
                 let progress = progress.expect("missing cutoff progress");
                 prop_assert_eq!(progress.completed_instances, 0);
@@ -286,9 +293,15 @@ fn progress_clears_between_instances_and_retains_only_recent_layers() {
     let mut saw_between = false;
     let mut saw_long_chain = false;
     for limit in 0..complete.stats.work {
-        let (_, progress) =
+        let (report, progress) =
             checker.run_with_invariant_progress(&query, None, &Meter::new(Some(limit)));
         let Some(progress) = progress else { continue };
+        let interrupted = progress
+            .active
+            .as_ref()
+            .filter(|active| !active.initial_states_complete)
+            .map(|active| active.discovered as usize);
+        assert_eq!(report.initialization_cutoff, interrupted);
         if progress.completed_instances == 1 && progress.active.is_none() {
             saw_between = true;
         }

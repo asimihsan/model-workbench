@@ -58,6 +58,8 @@ pub struct InstanceStats {
 
 #[derive(Debug)]
 pub struct InstanceReport {
+    /// Initial states stored for the interrupted instance, only on a seed-phase cutoff.
+    pub initialization_cutoff: Option<usize>,
     pub verdict: Verdict,
     pub stats: Stats,
     pub constants: Option<Vec<Value>>,

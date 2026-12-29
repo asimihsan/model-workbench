@@ -463,6 +463,7 @@ pub fn study_fixed_transition_reuse(
         }
         return Ok(TransitionReuseReport {
             reference: InstanceReport {
+                initialization_cutoff: None,
                 verdict: Verdict::Cutoff,
                 stats: Stats {
                     work: meter.work(),

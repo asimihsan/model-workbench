@@ -86,6 +86,7 @@ impl CheckedTemplate {
             Ok(plan) => plan,
             Err(Diagnostic::WorkLimit) => {
                 return Ok(InstanceReport {
+                    initialization_cutoff: None,
                     verdict: Verdict::Cutoff,
                     stats: Stats {
                         work: meter.work(),
@@ -127,6 +128,7 @@ impl CheckedTemplate {
         let mut instances = InstanceStats::default();
         let mut stats = Stats::default();
         let mut evidence = None;
+        let mut initialization_cutoff = None;
         let invariant = query.is_invariant();
         let verdict = if let Err(error) = self.preflight_behavior(query, pinned.is_none(), meter) {
             invalid(error)
@@ -141,6 +143,9 @@ impl CheckedTemplate {
                     let mut run = Run::new(meter);
                     let bound = self.bind_with_storage(constants, std::rc::Rc::clone(&storage));
                     let verdict = search(&bound, &mut run).unwrap_or_else(|verdict| verdict);
+                    if run.initialization_cutoff {
+                        initialization_cutoff = Some(run.states.len());
+                    }
                     instances.transition_work = instances
                         .transition_work
                         .saturating_add(meter.work() - before);
@@ -175,6 +180,7 @@ impl CheckedTemplate {
         stats.work = meter.work();
         instances.structural_work = stats.work.saturating_sub(instances.transition_work);
         InstanceReport {
+            initialization_cutoff,
             verdict,
             stats,
             constants: evidence,

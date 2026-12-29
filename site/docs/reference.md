@@ -476,6 +476,21 @@ concrete prefix and recomputes the selected obligation against both sources.
 
 ## Initialization reports
 
+When a behavioral safety or reachability check runs out of work during
+initialization, the text report shows `phase=initialization` and
+`initial_states_complete=false`. The count in `stored_initial_states`
+covers only the interrupted configuration. This phase includes evaluating
+the property on candidate initial states. Earlier configurations can
+contribute to the overall state and edge counts. The active configuration
+has yet to explore a transition. Batch summaries keep these details on the
+query line. A fallback reason describes the chosen execution strategy.
+It does not establish where the check stopped.
+
+Rust callers can read the same count in `CheckReport::initialization_cutoff`
+and Core's `InstanceReport::initialization_cutoff`. Use `None` when
+constructing an instance report without a measured initialization cutoff.
+Use `..` in patterns that ignore this field. The JSON formats remain unchanged.
+
 Rust callers can inspect `CheckReport::initialization_fallback` after an
 ordinary check. The Core `ExecutionInfo` also includes this field. Add
 `initialization_fallback: None` or `..Default::default()` when constructing

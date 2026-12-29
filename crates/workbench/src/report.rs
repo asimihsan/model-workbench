@@ -36,6 +36,8 @@ pub const STUTTER_ACTION: &str = "@stutter";
 
 #[derive(Debug)]
 pub struct CheckReport {
+    /// Stored initial states in the active instance when behavioral initialization ran out of work.
+    pub initialization_cutoff: Option<usize>,
     pub execution: crate::ExecutionInfo,
     pub initialization_fallback: Option<crate::InitializationFallback>,
     pub selection: SelectionInfo,

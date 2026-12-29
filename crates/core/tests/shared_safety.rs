@@ -291,6 +291,10 @@ fn ordinary_admission_and_initialized_prefix_counts_match_at_every_cutoff() {
                         );
                         assert_eq!(checked.stats, ordinary.stats, "budget {limit}, {query:?}");
                         assert_eq!(
+                            checked.initialization_cutoff, ordinary.initialization_cutoff,
+                            "budget {limit}, {query:?}"
+                        );
+                        assert_eq!(
                             checked.instances, ordinary.instances,
                             "budget {limit}, {query:?}"
                         );
