@@ -1,8 +1,83 @@
 # Generate, save, check, and replay
 
-Suppose several services must start in dependency order. A web service needs an API, and the API needs a database. Starting every service eventually is useful, but it is not enough: starting the web service before its API can already violate the requirement. We want to distinguish a valid graph, a safe startup rule, a possible completion order and a guarantee of eventual completion.
+Suppose an API needs its database to be running before it can serve
+requests. The machine boots both services independently. Which one can
+start first?
 
-The startup example makes these separate questions executable. Read [the foundations](foundations.md) first if configuration, state or fairness are unfamiliar. {workbench}`Open the browser workbench` to explore the same model interactively, selecting **Startup dependencies**.
+## Write a startup rule in the browser
+
+Draw one arrow from Api to Database. It means “needs”. Keep that
+requirement fixed while you change how the API starts.
+
+Download {download}`the two-service model <startup-pair.model>`.
+In the {workbench}`browser workbench`, choose **Open model** and select
+the file. Both services start out stopped. Each action adds a service
+to the set called `running`. The condition after `when` is its guard.
+The action can run only when its guard is true.
+
+```{literalinclude} startup-pair.model
+:language: text
+```
+
+1. Choose `Pair` and `Ready`, then **Run check**. Set **State** to `1`.
+   Which service is missing? Replay the failure before editing the model.
+2. In the editor, change the guard of `startApi()` to require its
+   database. Keep the existing condition that prevents a second start.
+   Leave `Ready` alone. Run `Ready` again.
+3. Select `Serving` and run it. This asks whether the API can start at
+   all. Find the first action in the witness. Does finding one startup
+   order guarantee that every execution eventually starts the API?
+
+```{raw} html
+<details><summary>Check the guard and both results</summary>
+<p>Append <code> and Database in running</code> to the line that starts
+with <code>action startApi()</code>. The original guard lets the API
+start alone. The repair keeps that state out of reach. Ready holds and
+Serving has a two-step witness, database first. The model has no
+scheduling guarantee. The system could wait forever.</p>
+</details>
+```
+
+Try appending ` and false` to the original guard instead. Predict both
+results before you run them. How would you catch this broken repair
+during review?
+
+```{raw} html
+<details><summary>Check the disabled guard</summary>
+<p>The database can still start, but the API cannot. Ready holds because
+the system never has to test the database while the API is running.
+Serving is unreachable. Keep that reachability check alongside Ready
+to catch a repair that disables the API.</p>
+</details>
+```
+
+Restore the database guard for the next exercise.
+
+### Write a claim of your own
+
+A teammate reads the dependency arrow backwards. They claim that if
+the database is running, the API must already be running too. Write a
+second invariant called `Reverse` beside `Ready`. Add `check Reverse in Pair`
+before the final brace. Run it and explain which state settles the question.
+
+```{raw} html
+<details><summary>Compare your claim with one solution</summary>
+<p><code>invariant Reverse = Database in running implies Api in running</code>
+fails as soon as the database starts alone. That state is necessary for
+the repaired API to start.</p>
+</details>
+```
+
+If you get stuck, reopen the downloaded file to start over. A cutoff
+leaves the selected question open.
+
+## Move from one dependency to a generated graph
+
+Now use **Startup dependencies** in the browser example selector.
+This larger example lets you save the graph and compare policies on it.
+Read [the foundations](foundations.md) if configuration, state or fairness
+are unfamiliar. The terminal walkthrough below needs a checkout,
+the [native CLI](getting-started.md) and Fish.
 
 ## 1. Decide what the graph means
 

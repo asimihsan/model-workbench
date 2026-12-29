@@ -1,0 +1,18 @@
+model StartupPair {
+  enum Service { Api, Database }
+  var running: Set<Service>
+  init { running == {} }
+
+  action startDatabase() when not (Database in running)
+  { running := running union {Database} }
+
+  action startApi() when not (Api in running)
+  { running := running union {Api} }
+
+  predicate Serving = Api in running
+  invariant Ready = Api in running implies Database in running
+
+  scenario Pair {}
+  find reachable Serving in Pair
+  check Ready in Pair
+}
