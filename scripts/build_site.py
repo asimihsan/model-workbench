@@ -91,6 +91,10 @@ def render_docs(destination: Path) -> None:
         (source / "worker-a.model").write_bytes(retry)
         (source / "worker-b.model").write_bytes(retry.replace(update, b"completed := completed"))
         shutil.copyfile(ROOT / "examples/delivery-policy/delivery.model", source / "delivery.model")
+        shutil.copyfile(
+            ROOT / "examples/authorization-scale/invitation_reissue.model",
+            source / "invitation_reissue.model",
+        )
         research = (
             (ROOT / "docs/research-catalog.md")
             .read_text()

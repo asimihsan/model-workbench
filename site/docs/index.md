@@ -17,6 +17,7 @@ getting-started
 tutorial
 retry-backlog-tutorial
 delivery-policy-tutorial
+invitation-tutorial
 ben-or-tutorial
 recording-tutorial
 rust-conformance-tutorial

@@ -1,7 +1,7 @@
 // Acceptance for the assembled static site and its real production WASM engine.
 // This owns an ephemeral localhost server: no existing server, mocks or uploads.
 import { investigateDelivery } from "./site-delivery-exercise.mjs";
-import { investigateFence } from "./site-identity-exercise.mjs";
+import { investigateFence, investigateInvitations } from "./site-identity-exercise.mjs";
 import { authorStartup } from "./site-startup-exercise.mjs";
 import { compareWorkers } from "./site-retry-exercise.mjs";
 import assert from "node:assert/strict";
@@ -421,7 +421,7 @@ async function journey(browser,browserName,mount,viewport){
     await page.getByRole("heading",{level:1}).scrollIntoViewIfNeeded();
     await shot("tutorial");
     await authorStartup(page, expect);
-    await page.goto(origin+mount+"docs/fencing/");
+    await investigateInvitations(page, expect, origin, mount);
     await imagesLoaded(page,1);
     await expect(article).toContainText("illustrative");
     await expect(article).toContainText("Teaching comments");
