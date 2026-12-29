@@ -581,6 +581,9 @@ With `--share-safety`, a worker takes up to eight consecutive safety
 queries in the same scenario. If shared checking is unavailable, that
 worker evaluates those queries individually. Groups finish independently,
 and results and saved traces still appear in declared order.
+If all queries fit in one group, extra workers stay idle. Try independent
+workers for lower latency or sharing to save CPU time. With several
+groups, workers can explore different scenarios at the same time.
 
 
 `describe` and the JSON `check` report carry `expectation`, the declared outcome spelled like `outcome`; `describe` omits it for a query without a clause, and `check` reports `null`.

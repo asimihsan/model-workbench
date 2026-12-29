@@ -616,6 +616,29 @@ checks in three different scenarios. All arms must produce identical
 reports. The evidence records elapsed and CPU time, peak process RSS,
 and the time when the supervisor first saw a complete JSON row.
 
+To see when sharing helps parallel checks, run the same queries with
+one and four workers, each with sharing off and on.
+
+```sh
+mise run bench:parallel-cli -- "$(git rev-parse HEAD)" shared-worker-evidence --combined
+```
+
+The four-core pilot at `fc7be15` measured these median elapsed times
+in seconds across four trials per setting.
+
+| Small workload | One worker | One sharing | Four workers | Four sharing |
+| --- | ---: | ---: | ---: | ---: |
+| One scenario | 20.961 | 7.116 | 5.847 | 7.116 |
+| Mixed scenarios | 30.787 | 21.554 | 11.273 | 11.717 |
+| Two groups | 41.846 | 14.215 | 11.675 | 7.104 |
+
+With one group, sharing gives a single worker all the checks. Four
+independent workers finished sooner but used 20.90 CPU seconds against
+7.12 with sharing. With two groups, workers could explore both graphs
+at once and share work within each group. This halved elapsed time
+compared with sequential sharing, with similar CPU use. Measure your
+own query order and scenarios before choosing a worker count.
+
 Use `--reduced` to compare certified projection with one or four
 independent workers and one or four workers assigned to sharing groups.
 
@@ -623,7 +646,7 @@ independent workers and one or four workers assigned to sharing groups.
 mise run bench:parallel-cli -- "$(git rev-parse HEAD)" reduced-worker-evidence --reduced
 ```
 
-This adds a workload with two adjacent groups in different scenarios.
+Both comparisons include two adjacent groups in different scenarios.
 The single-scenario workload exercises the serial shortcut. Compare
 parallel elapsed time against the faster sequential mode for each
 workload. The campaign verifies that all modes charge the same work and
