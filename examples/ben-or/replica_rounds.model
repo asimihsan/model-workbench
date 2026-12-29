@@ -1,0 +1,131 @@
+model ReplicaRounds {
+  enum Replica { A, B, C, D, E, F }
+  enum Vote { Pending, Zero, One, Uncertain }
+  enum Horizon { First, Second, Third }
+
+  const horizon: Horizon
+  const independent: Set<Replica>
+  const strict: Bool
+
+  fact Prefix = not (F in independent)
+    and (B in independent implies A in independent)
+    and (C in independent implies B in independent)
+    and (D in independent implies C in independent)
+    and (E in independent implies D in independent)
+
+  // A response also supplies the proposal for the next round.
+  // Keep prior messages available to lagging recipients.
+  var first: TotalMap<Replica, Vote>
+  var sent2: TotalMap<Replica, Vote>
+  var second: TotalMap<Replica, Vote>
+  var sent3: TotalMap<Replica, Vote>
+  var third: TotalMap<Replica, Vote>
+  var decision: TotalMap<Replica, Vote>
+
+  init {
+    first == (map p in Replica: Pending)
+    and sent2 == (map p in Replica: Pending)
+    and second == (map p in Replica: Pending)
+    and sent3 == (map p in Replica: Pending)
+    and third == (map p in Replica: Pending)
+    and decision == (map p in Replica: Pending)
+  }
+
+  fn previous(p: Replica): Replica = match p {
+    A => F, B => A, C => B, D => C, E => D, F => E
+  }
+  fn ready(p: Replica, sent: TotalMap<Replica, Vote>): Bool =
+    p != F and sent[p] == Pending and
+    (p == A or p in independent or previous(p) in independent
+      or sent[previous(p)] != Pending)
+
+  // The first ten sends follow DecisionPressure. A sees three Zero
+  // endorsements. B through E see one Zero and four Uncertain votes.
+  action finishFirst(p: Replica, v: Vote) when ready(p, first)
+    and v in {Zero, One} and (p != A or v == Zero) {
+    first := put(first, p, v)
+    decision := if p == A and not strict then put(decision, p, Zero) else decision
+  }
+
+  // A hears the five correct proposals. B through E can progress
+  // without A using F's Zero in round two and One in round three.
+  fn hears(p: Replica, q: Replica): Bool = if p == A then q != F else q != A
+  fn available(p: Replica, sent: TotalMap<Replica, Vote>): Bool =
+    all q in Replica: not hears(p, q) or q == F or sent[q] != Pending
+  fn support(p: Replica, sent: TotalMap<Replica, Vote>, fault: Vote, v: Vote): Set<Replica> =
+    {q in Replica | hears(p, q) and (if q == F then fault else sent[q]) == v}
+  fn endorsed(p: Replica, sent: TotalMap<Replica, Vote>, fault: Vote): Vote =
+    if 3 < cardinality(support(p, sent, fault, Zero)) then Zero
+    else if 3 < cardinality(support(p, sent, fault, One)) then One else Uncertain
+
+  action endorseSecond(p: Replica) when horizon != First
+    and ready(p, sent2) and available(p, first) {
+    sent2 := put(sent2, p, endorsed(p, first, Zero))
+  }
+  action endorseThird(p: Replica) when horizon == Third
+    and ready(p, sent3) and available(p, second) {
+    sent3 := put(sent3, p, endorsed(p, second, One))
+  }
+
+  // A responder needs five current endorsements from A through E.
+  fn replies(sent: TotalMap<Replica, Vote>, v: Vote): Set<Replica> =
+    {p in Replica | p != F and sent[p] == v}
+  fn choose(sent: TotalMap<Replica, Vote>, v: Vote): Bool =
+    v in {Zero, One} and (all q in Replica: q == F or sent[q] != Pending)
+    and (1 < cardinality(replies(sent, v)) or
+      (cardinality(replies(sent, Zero)) < 2 and cardinality(replies(sent, One)) < 2))
+  fn decides(sent: TotalMap<Replica, Vote>, v: Vote): Bool =
+    if strict then 3 < cardinality(replies(sent, v))
+    else 2 < cardinality(replies(sent, v))
+
+  action finishSecond(p: Replica, v: Vote) when horizon != First
+    and ready(p, second) and choose(sent2, v) {
+    second := put(second, p, v)
+    decision := if decision[p] == Pending and decides(sent2, v)
+      then put(decision, p, v) else decision
+  }
+  action finishThird(p: Replica, v: Vote) when horizon == Third
+    and ready(p, third) and choose(sent3, v) {
+    third := put(third, p, v)
+    decision := if decision[p] == Pending and decides(sent3, v)
+      then put(decision, p, v) else decision
+  }
+
+  invariant Agreement =
+    not ((any p in Replica: decision[p] == Zero) and (any p in Replica: decision[p] == One))
+  predicate Continued = (all p in Replica: p == F or third[p] != Pending)
+    and (all p in Replica: p == F or decision[p] != Pending)
+    and (any p in Replica: decides(sent2, second[p]) and second[p] != Pending)
+  // A can receive enough One votes in round two after deciding Zero.
+  predicate KeptDecision = decides(sent2, One) and second[A] == One and decision[A] == Zero
+  predicate Ahead = second[A] == Pending and sent3[B] != Pending
+
+  scenario OneOrdered { bind horizon = First bind independent = {} bind strict = true }
+  scenario OneFree extends OneOrdered { bind independent = {A, B} }
+  scenario OneAll extends OneOrdered { bind independent = {A, B, C, D, E} }
+  scenario TwoOrdered extends OneOrdered { bind horizon = Second }
+  scenario ThreeOrdered extends OneOrdered { bind horizon = Third }
+  scenario TwoFree extends TwoOrdered { bind independent = {A, B} }
+  scenario TwoAll extends TwoOrdered { bind independent = {A, B, C, D, E} }
+  scenario ThreeFree extends TwoFree { bind horizon = Third }
+  scenario ThreeAll extends TwoAll { bind horizon = Third }
+  scenario WeakOne extends OneOrdered { bind strict = false }
+  scenario WeakTwo extends TwoFree { bind strict = false }
+  scenario WeakThree extends ThreeFree { bind strict = false }
+
+  check Agreement in OneOrdered expect holds
+  check Agreement in OneFree expect holds
+  check Agreement in OneAll expect holds
+  check Agreement in TwoOrdered expect holds
+  check Agreement in TwoFree expect holds
+  check Agreement in TwoAll expect holds
+  check Agreement in ThreeOrdered expect holds
+  check Agreement in ThreeFree expect holds
+  check Agreement in ThreeAll expect holds
+  check Agreement in WeakOne expect holds
+  check Agreement in WeakTwo expect violation
+  check Agreement in WeakThree expect violation
+  find reachable KeptDecision in WeakTwo expect found
+  find reachable Continued in ThreeOrdered expect found
+  find reachable Ahead in ThreeFree expect found
+}

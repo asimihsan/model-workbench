@@ -163,6 +163,62 @@ The experiment fixes the receive views and follows only B's second
 response. It demonstrates premature progress. It makes no claim
 about conflicting decisions or eventual agreement across schedules.
 
+## What changes when each replica advances independently?
+
+The [replica rounds model](replica_rounds.model) starts after the
+same ten sends. Each participant finishes its own round and immediately
+offers its next proposal. Old proposals remain available to participants
+that still need them. After round one, A hears the five correct
+proposals. B through E hear one another and F. F proposes zero in
+round two and one in round three. Every later response uses five
+current endorsements from A through E.
+
+Run the following checks with a native build. The first invocation
+returns exit code 3 when it reaches the work limit. Inspect the completed
+rows and the unresolved rows separately.
+
+```sh
+model=examples/ben-or/replica_rounds.model
+model-workbench check "$model" --all --solver exhaustive --work-limit 50000000
+model-workbench check "$model" --scenario ThreeAll --property Agreement \
+  --solver exhaustive --work-limit 700000000
+model-workbench check "$model" --scenario WeakTwo --property KeptDecision \
+  --solver exhaustive --work-limit 50000000 --trace kept.json
+model-workbench replay "$model" kept.json
+```
+
+Compare the number of states in the completed agreement searches.
+Each row adds a round. Each column releases more replicas from the
+per-phase ordering. In the middle column, A and B progress independently
+while C, D and E retain their relative order.
+
+| Rounds | Ordered | A and B free | All five free |
+| --- | ---: | ---: | ---: |
+| One | 32 | 90 | 162 |
+| Two | 762 | 1,872 | 3,504 |
+| Three | 15,422 | 36,614 | 68,406 |
+
+With 50 million work units the first two rows complete. The last row
+requires more work in each column. A larger budget of 700 million
+units completes all three. These counts cover the specified receive
+views and coin choices. Arbitrary sender sets and unbounded termination
+remain outside this experiment.
+
+The weaker rule lets A decide zero in round one. By step 11, B can
+decide one. A separate execution tests whether A keeps its earlier
+decision even after receiving enough votes to decide one. Merely
+showing that A adopted one as its next estimate would be insufficient.
+A coin toss can produce that estimate without a decision quorum.
+
+Run `mise run bench:ben-or-rounds -- REVISION NEW_EVIDENCE_DIR` to
+measure each check in a fresh process and replay the five witnesses.
+The task compares the results with independent local histories, then
+tests a mutant that overwrites a prior decision. It records elapsed
+time, CPU time, peak memory and deterministic work. Each process has
+a 768 MiB sampled memory ceiling. Checks have 60 seconds and replays
+have 30 seconds. These are single observations for locating a resource
+boundary. Use repeated matched trials for performance comparisons.
+
 ## Check the decision schedule in TLA+
 
 At the checkout root, use the pinned Apalache installation and TLC
