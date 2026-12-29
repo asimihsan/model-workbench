@@ -15,7 +15,7 @@ const RETAINED_NODES: usize = 4_194_304;
 pub(super) enum Study<'a, 'expr> {
     Baseline,
     Census(&'a mut Option<TransitionCensus>),
-    Bindings(&'a PrefixPlan<'expr>),
+    Bindings(&'a PrefixPlan<'expr>, &'a mut Option<TransitionCensus>),
 }
 
 pub(super) fn run<K: Eq + Hash>(
@@ -63,9 +63,10 @@ pub(super) fn run_study<K: Eq + Hash>(
             run.transition_census = counts.take();
             Some(counts)
         }
-        Study::Bindings(plan) => {
+        Study::Bindings(plan, counts) => {
             run.prefix_plan = Some(plan);
-            None
+            run.transition_census = counts.take();
+            Some(counts)
         }
         Study::Baseline => None,
     };

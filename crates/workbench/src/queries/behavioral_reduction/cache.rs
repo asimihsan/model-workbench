@@ -48,6 +48,34 @@ pub fn study_fixed_projected_payload_empty_cache_with_limits(
     work_limit: u64,
     limits: EmptyGroupCacheLimits,
 ) -> Result<model_workbench_core::ProjectedEmptyCacheReport, Diagnostic> {
+    class_empty_cache(
+        document, scenario, property, groups, work_limit, limits, false,
+    )
+}
+
+/// Measure empty-group reuse after ordered binding generation and indexing.
+pub fn study_fixed_projected_payload_indexed_empty_cache(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    work_limit: u64,
+    limits: EmptyGroupCacheLimits,
+) -> Result<model_workbench_core::ProjectedEmptyCacheReport, Diagnostic> {
+    class_empty_cache(
+        document, scenario, property, groups, work_limit, limits, true,
+    )
+}
+
+fn class_empty_cache(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    work_limit: u64,
+    limits: EmptyGroupCacheLimits,
+    indexed: bool,
+) -> Result<model_workbench_core::ProjectedEmptyCacheReport, Diagnostic> {
     use model_workbench_core::ProjectedEmptyCacheReport;
 
     let meter = model_workbench_core::Meter::new(Some(work_limit));
@@ -58,13 +86,25 @@ pub fn study_fixed_projected_payload_empty_cache_with_limits(
         groups,
         &meter,
         |model, query, partitions, lifts, meter| {
-            model.study_fixed_projected_ordered_class_empty_cache_with_limits(
-                query, partitions, lifts, meter, limits,
-            )
+            if indexed {
+                model.study_fixed_projected_ordered_class_indexed_empty_cache(
+                    query, partitions, lifts, meter, limits,
+                )
+            } else {
+                model.study_fixed_projected_ordered_class_empty_cache_with_limits(
+                    query, partitions, lifts, meter, limits,
+                )
+            }
         },
     ) {
         Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ProjectedEmptyCacheReport {
-            reference: payload_lifting_cutoff(&meter),
+            reference: {
+                let mut report = payload_lifting_cutoff(&meter);
+                if indexed {
+                    report.binding_counts = Some(Default::default());
+                }
+                report
+            },
             cache: None,
         }),
         result => result,

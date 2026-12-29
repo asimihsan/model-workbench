@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use super::transition_delta::{Capture, DeltaGroup};
 
-use super::{CheckedTemplate, InstanceReport, ProjectionReport, Query, Run, Step};
+use super::{CheckedTemplate, InstanceReport, PrefixCounts, ProjectionReport, Query, Run, Step};
 use crate::expression::dependencies::current_slots;
 use crate::{Diagnostic, Meter};
 
@@ -106,10 +106,17 @@ pub struct ProjectedDeltaCacheReport {
     pub cache: Option<DeltaGroupCacheStats>,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct EmptyCost {
+    work: u64,
+    bindings: PrefixCounts,
+}
+
 #[derive(Debug)]
 enum Keys {
     Observed(HashSet<Vec<u32>>),
     EmptyCosts(HashMap<Vec<u32>, u64>),
+    IndexedEmptyCosts(HashMap<Vec<u32>, EmptyCost>),
     Deltas(HashMap<Vec<u32>, Rc<DeltaGroup>>),
 }
 
@@ -137,6 +144,7 @@ pub(super) struct Group {
     key: Vec<u32>,
     start_work: u64,
     start_edges: u64,
+    start_bindings: PrefixCounts,
     pub(super) callback_work: u64,
     pub(super) capture: Option<Capture>,
 }
@@ -188,6 +196,15 @@ impl TransitionCensus {
         Self::with_keys(template, retention, || Keys::EmptyCosts(HashMap::new()))
     }
 
+    pub(super) fn indexed_empty_cache(
+        template: &CheckedTemplate,
+        retention: EmptyGroupCacheLimits,
+    ) -> Result<Self, Diagnostic> {
+        Self::with_keys(template, retention, || {
+            Keys::IndexedEmptyCosts(HashMap::new())
+        })
+    }
+
     pub(super) fn delta_cache(template: &CheckedTemplate) -> Result<Self, Diagnostic> {
         Self::with_keys(template, EmptyGroupCacheLimits::default(), || {
             Keys::Deltas(HashMap::new())
@@ -209,7 +226,7 @@ impl TransitionCensus {
             };
             let keys = keys();
             let mut reads = current_slots(guard, &mut remaining)?;
-            if !matches!(&keys, Keys::EmptyCosts(_)) {
+            if !matches!(&keys, Keys::EmptyCosts(_) | Keys::IndexedEmptyCosts(_)) {
                 for (_, write) in writes {
                     reads.extend(current_slots(write, &mut remaining)?);
                 }
@@ -277,6 +294,23 @@ impl TransitionCensus {
         self.source = Some(index);
     }
 
+    pub(super) fn begin_indexed_empty(run: &Run<'_>, action: usize) -> Option<Group> {
+        let keys = &run
+            .transition_census
+            .as_ref()?
+            .actions
+            .get(action)?
+            .as_ref()?
+            .keys;
+        // The empty cache needs only the guard's reads, which include the
+        // source sequence used to enumerate indexed candidates.
+        if matches!(keys, Keys::IndexedEmptyCosts(_)) {
+            Self::begin(run, action)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn begin(run: &Run<'_>, action: usize) -> Option<Group> {
         let census = run.transition_census.as_ref()?;
         if census.retention.keys == 0 {
@@ -300,6 +334,7 @@ impl TransitionCensus {
             key,
             start_work: run.meter.work(),
             start_edges: run.stats.named_edges,
+            start_bindings: run.prefix_counts,
             callback_work: 0,
             capture,
         })
@@ -312,19 +347,32 @@ impl TransitionCensus {
         let Some(action) = &census.actions[group.action] else {
             return false;
         };
-        let Keys::EmptyCosts(entries) = &action.keys else {
-            return false;
+        let cost = match &action.keys {
+            Keys::EmptyCosts(entries) => entries.get(&group.key).map(|&work| EmptyCost {
+                work,
+                bindings: PrefixCounts::default(),
+            }),
+            Keys::IndexedEmptyCosts(entries) => entries.get(&group.key).copied(),
+            _ => None,
         };
-        let Some(&cost) = entries.get(&group.key) else {
+        let Some(cost) = cost else {
             return false;
         };
         // Fall through to ordinary generation if the whole charge does not
         // fit. It establishes the same exact prefix and cutoff as a miss.
-        if !run.meter.try_charge(cost) {
+        if !run.meter.try_charge(cost.work) {
             return false;
         }
         census.cache_hits += 1;
-        census.cache_work += cost;
+        census.cache_work += cost.work;
+        run.prefix_counts.candidates = run
+            .prefix_counts
+            .candidates
+            .saturating_add(cost.bindings.candidates);
+        run.prefix_counts.rejections = run
+            .prefix_counts
+            .rejections
+            .saturating_add(cost.bindings.rejections);
         true
     }
 
@@ -365,14 +413,26 @@ impl TransitionCensus {
             return;
         }
         let Keys::Observed(seen) = &mut action.keys else {
-            if let Keys::EmptyCosts(entries) = &mut action.keys
-                && edges == 0
-                && may_retain
-                && (entries.len() < entries.capacity() || entries.try_reserve(1).is_ok())
-            {
+            if edges == 0 && may_retain {
                 let ordinals = group.key.len();
-                if let std::collections::hash_map::Entry::Vacant(entry) = entries.entry(group.key) {
-                    entry.insert(generated);
+                let inserted = match &mut action.keys {
+                    Keys::EmptyCosts(entries) => retain_empty(entries, group.key, generated),
+                    Keys::IndexedEmptyCosts(entries) => retain_empty(
+                        entries,
+                        group.key,
+                        EmptyCost {
+                            work: generated,
+                            bindings: PrefixCounts {
+                                candidates: run.prefix_counts.candidates
+                                    - group.start_bindings.candidates,
+                                rejections: run.prefix_counts.rejections
+                                    - group.start_bindings.rejections,
+                            },
+                        },
+                    ),
+                    _ => false,
+                };
+                if inserted {
                     census.keys += 1;
                     census.ordinals += ordinals;
                 }
@@ -403,4 +463,15 @@ impl TransitionCensus {
             counts.untracked = counts.untracked.saturating_add(1);
         }
     }
+}
+
+fn retain_empty<V>(entries: &mut HashMap<Vec<u32>, V>, key: Vec<u32>, cost: V) -> bool {
+    if entries.len() == entries.capacity() && entries.try_reserve(1).is_err() {
+        return false;
+    }
+    let std::collections::hash_map::Entry::Vacant(entry) = entries.entry(key) else {
+        return false;
+    };
+    entry.insert(cost);
+    true
 }

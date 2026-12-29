@@ -8,7 +8,8 @@ use model_workbench::{
     study_fixed_ordered_safety, study_fixed_projected_counterexample,
     study_fixed_projected_payload_bindings, study_fixed_projected_payload_classes,
     study_fixed_projected_payload_delta_cache,
-    study_fixed_projected_payload_empty_cache_with_limits, study_fixed_projected_payload_safety,
+    study_fixed_projected_payload_empty_cache_with_limits,
+    study_fixed_projected_payload_indexed_empty_cache, study_fixed_projected_payload_safety,
     study_fixed_safety_prefix, study_fixed_safety_projected_prefix, study_fixed_safety_projection,
     study_fixed_safety_projection_delta_cache, study_fixed_safety_projection_empty_cache,
 };
@@ -40,6 +41,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         .parse::<u64>()
         .map_err(|_| "invalid work limit")?;
     const CLASS_CACHE: &str = "projected-classes-empty-cache";
+    const INDEXED_CACHE: &str = "projected-classes-indexed-empty-cache";
     const PROJECTED_CACHE: &str = "projected-empty-cache";
     const CLASS_DELTA: &str = "projected-classes-delta-cache";
     const PROJECTED_DELTA: &str = "projected-delta-cache";
@@ -49,9 +51,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     let mut cache_limits = None;
     for arg in args {
         if let Some(value) = arg.strip_prefix("--empty-cache-limits=") {
-            if mode != CLASS_CACHE || cache_limits.is_some() {
+            if !matches!(mode.as_str(), CLASS_CACHE | INDEXED_CACHE) || cache_limits.is_some() {
                 return Err(
-                    "--empty-cache-limits requires one projected-classes-empty-cache request"
+                    "--empty-cache-limits requires a class empty-cache mode and may be supplied once"
                         .into(),
                 );
             }
@@ -63,11 +65,16 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     let args = positional;
     let class_mode = matches!(
         mode.as_str(),
-        "projected-classes" | CLASS_CACHE | CLASS_DELTA | CLASS_PREFIX | CLASS_MEMBERSHIP
+        "projected-classes"
+            | CLASS_CACHE
+            | INDEXED_CACHE
+            | CLASS_DELTA
+            | CLASS_PREFIX
+            | CLASS_MEMBERSHIP
     );
     let swap = match (mode.as_str(), args.as_slice()) {
         ("projected-symmetry", [sort, first, second]) => Some((sort.as_str(), [first.as_str(), second.as_str()])),
-        ("ordered" | "projected-classes" | CLASS_CACHE | CLASS_DELTA | CLASS_PREFIX | CLASS_MEMBERSHIP, [_, ..]) | ("ordinary" | "prefix" | "projected" | "projected-prefix" | PROJECTED_CACHE | PROJECTED_DELTA, []) => None,
+        ("ordered" | "projected-classes" | CLASS_CACHE | INDEXED_CACHE | CLASS_DELTA | CLASS_PREFIX | CLASS_MEMBERSHIP, [_, ..]) | ("ordinary" | "prefix" | "projected" | "projected-prefix" | PROJECTED_CACHE | PROJECTED_DELTA, []) => None,
         _ => return Err("usage: model-workbench-lab projection MODE MODEL SCENARIO PROPERTY LIMIT [SORT [FIRST SECOND] | SORT:MEMBER,MEMBER ...]".into()),
     };
     let classes = if class_mode {
@@ -83,6 +90,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             | "projected-symmetry"
             | "projected-classes"
             | CLASS_CACHE
+            | INDEXED_CACHE
             | PROJECTED_CACHE
             | CLASS_DELTA
             | PROJECTED_DELTA
@@ -128,19 +136,23 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             .map_err(|error| error.to_string())?;
             reduced_observation(result)
         }
-        "projected-classes" | CLASS_CACHE | CLASS_DELTA | CLASS_PREFIX | CLASS_MEMBERSHIP => {
+        "projected-classes" | CLASS_CACHE | INDEXED_CACHE | CLASS_DELTA | CLASS_PREFIX
+        | CLASS_MEMBERSHIP => {
             let groups = classes
                 .iter()
                 .map(|(sort, members)| (*sort, members.as_slice()))
                 .collect::<Vec<_>>();
-            if mode == CLASS_CACHE {
+            if matches!(mode.as_str(), CLASS_CACHE | INDEXED_CACHE) {
                 let limits = cache_limits
                     .map(|(limits, _, _)| limits)
                     .unwrap_or_default();
-                let result = study_fixed_projected_payload_empty_cache_with_limits(
-                    &document, &scenario, &property, &groups, limit, limits,
-                )
-                .map_err(|error| error.to_string())?;
+                let check = if mode == INDEXED_CACHE {
+                    study_fixed_projected_payload_indexed_empty_cache
+                } else {
+                    study_fixed_projected_payload_empty_cache_with_limits
+                };
+                let result = check(&document, &scenario, &property, &groups, limit, limits)
+                    .map_err(|error| error.to_string())?;
                 return empty_cache_observation(result);
             }
             if mode == CLASS_DELTA {
@@ -227,7 +239,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     if class_mode {
         report["atom_classes"] = json!(classes);
     }
-    if matches!(mode.as_str(), CLASS_CACHE | PROJECTED_CACHE) {
+    if matches!(mode.as_str(), CLASS_CACHE | INDEXED_CACHE | PROJECTED_CACHE) {
         report["empty_cache"] = sample.empty_cache.map_or(Value::Null, |cache| {
             json!({
                 "hits": cache.hits.to_string(),

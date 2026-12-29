@@ -10,7 +10,7 @@ use constraint_solver_finite_search::{
 use super::{
     Bound, CheckedModel, CheckedTemplate, Edge, Query, ReplayError, ReplayFailure, Report, Run,
     State, Stats, Step, Successors, Verdict, binding_membership::MembershipPlan, evaluation,
-    replay::typed, tuple, write_target,
+    replay::typed, transition_census::TransitionCensus, tuple, write_target,
 };
 use crate::expression::dependencies::binding_prefix;
 use crate::{Diagnostic, Expr, Meter, Value};
@@ -364,6 +364,13 @@ impl Bound<'_> {
         let meter = run.meter;
         for planned in &plan.0 {
             let id = planned.id;
+            let empty_group = TransitionCensus::begin_indexed_empty(run, id);
+            if empty_group
+                .as_ref()
+                .is_some_and(|group| TransitionCensus::use_empty_hit(run, group))
+            {
+                continue;
+            }
             let action = &self.template.actions[id];
             let arity = action.parameters.len();
             let candidates = planned
@@ -439,7 +446,11 @@ impl Bound<'_> {
             })?;
             match result.outcome {
                 VisitOutcome::Stopped(found) => return Ok(ControlFlow::Break(found)),
-                VisitOutcome::Exhausted => {}
+                VisitOutcome::Exhausted => {
+                    if let Some(group) = empty_group {
+                        TransitionCensus::complete(run, group);
+                    }
+                }
                 VisitOutcome::Cutoff => return Err(Diagnostic::WorkLimit),
             }
         }

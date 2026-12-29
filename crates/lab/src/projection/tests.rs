@@ -225,6 +225,27 @@ fn class_membership_preserves_fallback_counts_and_exposes_planning_cutoffs() {
     assert_eq!(cutoff["cutoff"], "planning");
     assert_eq!(cutoff["binding_candidates"], "0");
     assert_eq!(cutoff["prefix_rejections"], "0");
+
+    let cached = measure("projected-classes-indexed-empty-cache", "1000000").unwrap();
+    for key in [
+        "outcome",
+        "states",
+        "generated_named_edges",
+        "work",
+        "analysis_work",
+        "replay_work",
+        "binding_candidates",
+        "prefix_rejections",
+    ] {
+        assert_eq!(cached[key], indexed[key], "{key}");
+    }
+    assert_eq!(cached["empty_cache"]["hits"], "4");
+    assert_eq!(cached["empty_cache"]["retained_keys"], "3");
+    assert_eq!(cached["empty_cache"]["retained_ordinals"], "5");
+    let cutoff = measure("projected-classes-indexed-empty-cache", "1").unwrap();
+    assert_eq!(cutoff["cutoff"], "planning");
+    assert_eq!(cutoff["binding_candidates"], "0");
+    assert!(cutoff["empty_cache"].is_null());
 }
 
 #[test]

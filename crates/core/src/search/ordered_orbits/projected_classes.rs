@@ -14,6 +14,7 @@ use planning::ClassPlanningFailure;
 enum Study<'a> {
     Observe(&'a mut Option<TransitionReuseCounts>),
     CacheEmpty(&'a mut Option<EmptyGroupCacheStats>, EmptyGroupCacheLimits),
+    IndexedCacheEmpty(&'a mut Option<EmptyGroupCacheStats>, EmptyGroupCacheLimits),
     CacheDelta(&'a mut Option<DeltaGroupCacheStats>),
     Bindings { index_membership: bool },
 }
@@ -97,6 +98,27 @@ impl CheckedTemplate {
         ProjectedEmptyCacheReport { reference, cache }
     }
 
+    /// Combine indexed binding generation with bounded empty-group caching.
+    pub fn study_fixed_projected_ordered_class_indexed_empty_cache(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+        limits: EmptyGroupCacheLimits,
+    ) -> ProjectedEmptyCacheReport {
+        let mut cache = None;
+        let mut reference = self.projected_ordered_classes(
+            query,
+            partitions,
+            lifts,
+            meter,
+            Some(Study::IndexedCacheEmpty(&mut cache, limits)),
+        );
+        reference.binding_counts.get_or_insert_default();
+        ProjectedEmptyCacheReport { reference, cache }
+    }
+
     /// Replay bounded nonempty action groups within the certified quotient.
     pub fn study_fixed_projected_ordered_class_delta_cache(
         &self,
@@ -155,19 +177,25 @@ impl CheckedTemplate {
                     Some(Study::CacheEmpty(_, limits)) => {
                         TransitionCensus::empty_cache(self, *limits).ok()
                     }
+                    Some(Study::IndexedCacheEmpty(_, limits)) => {
+                        TransitionCensus::indexed_empty_cache(self, *limits).ok()
+                    }
                     Some(Study::CacheDelta(_)) => TransitionCensus::delta_cache(self).ok(),
                     Some(Study::Bindings { .. }) | None => None,
                 };
-                let prefix = match study.as_ref() {
-                    Some(Study::Bindings { index_membership }) => Some(
-                        PrefixPlan::build_for(self, meter, *index_membership).map_err(|error| {
-                            ClassPlanningFailure::at(ReductionDecline::ArgumentLayout, error)
-                        })?,
-                    ),
+                let index_membership = match study.as_ref() {
+                    Some(Study::Bindings { index_membership }) => Some(*index_membership),
+                    Some(Study::IndexedCacheEmpty(..)) => Some(true),
                     _ => None,
                 };
+                let prefix = index_membership
+                    .map(|index| PrefixPlan::build_for(self, meter, index))
+                    .transpose()
+                    .map_err(|error| {
+                        ClassPlanningFailure::at(ReductionDecline::ArgumentLayout, error)
+                    })?;
                 let traversal_study = match prefix.as_ref() {
-                    Some(prefix) => traversal::Study::Bindings(prefix),
+                    Some(prefix) => traversal::Study::Bindings(prefix, &mut census),
                     None => traversal::Study::Census(&mut census),
                 };
                 let reference = traversal::run_study(
@@ -187,7 +215,7 @@ impl CheckedTemplate {
                     Some(Study::Observe(counts)) => {
                         *counts = census.map(TransitionCensus::into_counts);
                     }
-                    Some(Study::CacheEmpty(cache, _)) => {
+                    Some(Study::CacheEmpty(cache, _) | Study::IndexedCacheEmpty(cache, _)) => {
                         *cache = census.as_ref().map(TransitionCensus::cache_stats);
                     }
                     Some(Study::CacheDelta(cache)) => {
