@@ -122,7 +122,8 @@ jobs:
         if: >-
           matrix.lane == 'checks' &&
           (github.ref == 'refs/heads/validation/roadmap/authorization-native-workers' ||
-          github.ref == 'refs/heads/validation/roadmap/authorization-parallel-sharing')
+          github.ref == 'refs/heads/validation/roadmap/authorization-parallel-sharing' ||
+          github.ref == 'refs/heads/validation/roadmap/authorization-reduced-workers')
         id: parallel_cli
         timeout-minutes: 20
         env:
@@ -133,11 +134,13 @@ jobs:
           unset WORKBENCH_PARALLEL_CLI
           evidence=$(mktemp -d "$RUNNER_TEMP/workbench-parallel.XXXXXXXX")
           printf 'directory=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
-          if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-parallel-sharing ]]; then
-            mise run bench:parallel-cli -- "$GITHUB_SHA" "$evidence/campaign" --combined
-          else
-            mise run bench:parallel-cli -- "$GITHUB_SHA" "$evidence/campaign"
-          fi
+          case "$GITHUB_REF" in
+            refs/heads/validation/roadmap/authorization-parallel-sharing)
+              mise run bench:parallel-cli -- "$GITHUB_SHA" "$evidence/campaign" --combined ;;
+            refs/heads/validation/roadmap/authorization-reduced-workers)
+              mise run bench:parallel-cli -- "$GITHUB_SHA" "$evidence/campaign" --reduced ;;
+            *) mise run bench:parallel-cli -- "$GITHUB_SHA" "$evidence/campaign" ;;
+          esac
       - name: Retain native worker measurements
         if: always() && steps.parallel_cli.outputs.directory != ''
         uses: actions/upload-artifact@v3

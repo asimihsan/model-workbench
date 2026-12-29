@@ -18,9 +18,11 @@ from compare_parallel_cli import (
     arm_order,
     campaign_source,
     run_case,
+    verify_reduced_report,
     verify_report,
     workloads,
 )
+from compare_safety_batch import SMALL_PROJECTED_GRAPH
 from measure_process import Measurement
 
 REVISION = "a" * 40
@@ -89,6 +91,38 @@ def report(case_name: str, *, combined: bool = False) -> dict[str, Any]:
             "no_admissible_configuration": "0",
         },
     }
+
+
+def reduced_report(case_name: str, *, shared: bool) -> dict[str, Any]:
+    result = report(case_name, combined=True)
+    result["schema"] = "model-workbench/reduced-safety-batch/v1"
+    result["model"] = "WorkspaceAccess"
+    result["engine"]["version"] = "0.1.0"
+    request = result["request"]
+    del request["solver"]
+    request.update(share_safety=shared, save_traces=False, classes=[])
+    for row in result["rows"]:
+        row.pop("result")
+        row.pop("status")
+        row["query"].pop("bindings", None)
+        row["query"].update(kind="invariant", expectation="holds")
+        row["trace"] = None
+        states, edges = (
+            (209, 652) if row["query"]["scenario"] == "DenyAll" else SMALL_PROJECTED_GRAPH
+        )
+        row["check"] = {
+            "status": "checked",
+            "result": {
+                "verdict": {"kind": "holds"},
+                "expectation": "holds",
+                "judgement": "met",
+                "representatives": str(states),
+                "generated_named_edges": str(edges),
+                "work": {"used": "20", "analysis": "10", "replay": "0"},
+            },
+        }
+    request["selection"]["declared"] = [row["query"].copy() for row in result["rows"]]
+    return result
 
 
 class ParallelMeasurementTests(unittest.TestCase):
@@ -194,6 +228,68 @@ class ParallelMeasurementTests(unittest.TestCase):
                                 self.assertEqual(
                                     row["mode_flags"], ["--share-safety", "--jobs", "4"]
                                 )
+
+    def test_reduced_report_checks_sharing_flag_and_projected_counts(self) -> None:
+        name = "grouped-scenarios"
+        case = workloads(combined=True)[name]
+        documented = reduced_report(name, shared=True)
+        self.assertEqual(
+            verify_reduced_report(documented, case, REVISION, DIGEST, shared=True), [20] * 8
+        )
+        with self.assertRaisesRegex(ValueError, "changed identity"):
+            verify_reduced_report(documented, case, REVISION, DIGEST, shared=False)
+        documented["request"]["selection"]["declared"].pop()
+        with self.assertRaisesRegex(ValueError, "declared queries"):
+            verify_reduced_report(documented, case, REVISION, DIGEST, shared=True)
+        for workload, position in (("grouped-scenarios", 4), ("mixed-scenarios", 3)):
+            damaged = reduced_report(workload, shared=True)
+            damaged["rows"][position]["check"]["result"]["representatives"] = "1"
+            with self.subTest(workload=workload), self.assertRaisesRegex(ValueError, "graph"):
+                verify_reduced_report(
+                    damaged, workloads(combined=True)[workload], REVISION, DIGEST, shared=True
+                )
+
+    def test_reduced_campaign_ignores_only_the_requested_sharing_flag(self) -> None:
+        name = "grouped-scenarios"
+        case = workloads(combined=True)[name]
+
+        def fake_process(
+            command: Sequence[str | Path],
+            _directory: Path,
+            stdout: Path,
+            stderr: Path,
+            _seconds: float,
+            _rss: int | None,
+            *,
+            observe_stdout: Callable[[float], None],
+        ) -> Measurement:
+            shared = "--share-safety" in command
+            candidate = reduced_report(name, shared=shared)
+            if fault and shared:
+                candidate["rows"][0]["check"]["result"]["work"]["used"] = "21"
+            stdout.write_text(json.dumps(candidate, separators=(",", ":")), encoding="utf-8")
+            stderr.write_bytes(b"")
+            observe_stdout(0.125)
+            return Measurement(0, None, 0.5, 0.75, 0.1, 1024, 1000, 200)
+
+        for fault in (False, True):
+            with (
+                self.subTest(fault=fault),
+                tempfile.TemporaryDirectory() as temporary,
+                patch("compare_parallel_cli.run_process", side_effect=fake_process),
+            ):
+                directory = Path(temporary) / "reports"
+                if fault:
+                    with self.assertRaisesRegex(ValueError, "changed with the execution mode"):
+                        run_case(
+                            ["fake"], directory, case, REVISION, DIGEST, combined=True, reduced=True
+                        )
+                else:
+                    results = run_case(
+                        ["fake"], directory, case, REVISION, DIGEST, combined=True, reduced=True
+                    )
+                    self.assertEqual(set(results), {"one", "four", "shared", "combined"})
+                    self.assertEqual(len((directory / "trials.jsonl").read_text().splitlines()), 16)
 
 
 if __name__ == "__main__":

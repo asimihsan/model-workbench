@@ -616,6 +616,20 @@ checks in three different scenarios. All arms must produce identical
 reports. The evidence records elapsed and CPU time, peak process RSS,
 and the time when the supervisor first saw a complete JSON row.
 
+Use `--reduced` to compare certified projection with one or four
+independent workers and one or four workers assigned to sharing groups.
+
+```sh
+mise run bench:parallel-cli -- "$(git rev-parse HEAD)" reduced-worker-evidence --reduced
+```
+
+This adds a workload with two adjacent groups in different scenarios.
+The single-scenario workload exercises the serial shortcut. Compare
+parallel elapsed time against the faster sequential mode for each
+workload. The campaign verifies that all modes charge the same work and
+exhaust the expected representative graphs. Treat first-row times as
+estimates at the supervisor's 10 ms sampling resolution.
+
 ## Measure bounded transition-cache growth
 
 Compare the same certified traversal with and without empty-group caching:

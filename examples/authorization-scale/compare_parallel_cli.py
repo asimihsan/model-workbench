@@ -11,7 +11,13 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-from compare_safety_batch import PROPERTIES, decimal, sha256, source_for_scope
+from compare_safety_batch import (
+    PROPERTIES,
+    SMALL_PROJECTED_GRAPH,
+    decimal,
+    sha256,
+    source_for_scope,
+)
 from compare_shared_cli import RSS_KIB, WALL_SECONDS, WORK_LIMIT
 from generate import LEVELS
 from measure_process import run_process
@@ -182,6 +188,77 @@ def verify_report(report: dict[str, Any], batch: Batch, revision: str, digest: s
     return work
 
 
+def verify_reduced_report(
+    report: dict[str, Any], batch: Batch, revision: str, digest: str, *, shared: bool
+) -> list[int]:
+    request = report["request"]
+    totals = report["totals"]
+    if (
+        report["schema"] != "model-workbench/reduced-safety-batch/v1"
+        or report["model"] != "WorkspaceAccess"
+        or not isinstance(report["engine"]["version"], str)
+        or not report["engine"]["version"]
+        or report["diagnostic"] is not None
+        or report["source_sha256"] != digest
+        or report["engine"]["revision"] != revision
+        or request["work_limit_scope"] != "per_query"
+        or decimal(request["work_limit"]) != WORK_LIMIT
+        or request["share_safety"] is not shared
+        or request["save_traces"] is not False
+        or request["classes"] != []
+        or request["selection"]["filters"]
+        != {"scenarios": list(batch.scenarios), "properties": list(batch.properties)}
+        or decimal(request["selection"]["missing_combinations"])
+        != len(batch.scenarios) * len(batch.properties) - len(batch.queries)
+        or any(
+            decimal(totals[name]) != len(batch.queries)
+            for name in ("queries", "completed", "passed")
+        )
+        or any(
+            decimal(totals[name])
+            for name in ("failed", "cutoffs", "diagnostics", "no_admissible_configuration")
+        )
+    ):
+        raise ValueError("Reduced batch changed identity, coverage or completion")
+
+    declared = request["selection"]["declared"]
+    if not isinstance(declared, list) or [row["query"] for row in report["rows"]] != [
+        query
+        for query in declared
+        if query["scenario"] in batch.scenarios and query["property"] in batch.properties
+    ]:
+        raise ValueError("Reduced batch selection does not match the declared queries")
+
+    work = []
+    for row, query in zip(report["rows"], batch.queries, strict=True):
+        checked = row["check"]
+        result = checked["result"]
+        spent = decimal(result["work"]["used"])
+        states = decimal(result["representatives"])
+        edges = decimal(result["generated_named_edges"])
+        if (
+            row["query"]
+            != {
+                "scenario": query.scenario,
+                "property": query.property,
+                "kind": "invariant",
+                "expectation": "holds",
+            }
+            or checked["status"] != "checked"
+            or result["verdict"] != {"kind": "holds"}
+            or result["expectation"] != "holds"
+            or result["judgement"] != "met"
+            or row["trace"] is not None
+            or not 0 < decimal(result["work"]["analysis"]) <= spent <= WORK_LIMIT
+            or decimal(result["work"]["replay"]) != 0
+            or (states, edges)
+            != ((209, 652) if query.scenario == "DenyAll" else SMALL_PROJECTED_GRAPH)
+        ):
+            raise ValueError("Unexpected reduced batch row, graph or result")
+        work.append(spent)
+    return work
+
+
 def cpu_capacity() -> tuple[list[tuple[int, str]], list[str]]:
     """Use distinct allowed cores and record any visible cgroup v2 quotas."""
     distinct: dict[str, int] = {}
@@ -227,6 +304,7 @@ def run_case(
     digest: str,
     *,
     combined: bool = False,
+    reduced: bool = False,
 ) -> dict[str, Any]:
     directory.mkdir()
     reference: tuple[bytes, bytes] | None = None
@@ -267,7 +345,17 @@ def run_case(
                     raise ValueError(f"{directory.name}/{stem} did not complete")
                 observed = stdout.read_bytes(), stderr.read_bytes()
                 try:
-                    row["work"] = verify_report(json.loads(observed[0]), batch, revision, digest)
+                    report = json.loads(observed[0])
+                    if reduced:
+                        row["work"] = verify_reduced_report(
+                            report, batch, revision, digest, shared="--share-safety" in extra
+                        )
+                        # The request records whether sharing was requested.
+                        # Every result and all other metadata must agree.
+                        report["request"]["share_safety"] = False
+                        observed = json.dumps(report).encode(), observed[1]
+                    else:
+                        row["work"] = verify_report(report, batch, revision, digest)
                     if reference is not None and observed != reference:
                         raise ValueError("Batch report changed with the execution mode")
                     if arrival.seconds is None:
@@ -297,8 +385,11 @@ def main() -> None:
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--combined", action="store_true")
+    strategy = parser.add_mutually_exclusive_group()
+    strategy.add_argument("--combined", action="store_true")
+    strategy.add_argument("--reduced", action="store_true")
     args = parser.parse_args()
+    combined = args.combined or args.reduced
     revision = args.revision
     if re.fullmatch(r"[a-f0-9]{40}", revision) is None:
         parser.error("expected an exact Workbench revision")
@@ -319,7 +410,7 @@ def main() -> None:
     output = args.output.resolve()
     output.mkdir()
     source = output / "authorization-small.model"
-    source.write_text(campaign_source(combined=args.combined), encoding="utf-8")
+    source.write_text(campaign_source(combined=combined), encoding="utf-8")
     digest = sha256(source)
     (output / "campaign.json").write_text(
         json.dumps(
@@ -336,7 +427,13 @@ def main() -> None:
                 "rss_kib": RSS_KIB,
                 "trials": TRIALS,
                 "first_row_basis": "sampled complete JSON row",
-                **({"strategy": "parallel-shared"} if args.combined else {}),
+                **(
+                    {"strategy": "parallel-shared-reduced"}
+                    if args.reduced
+                    else {"strategy": "parallel-shared"}
+                    if args.combined
+                    else {}
+                ),
             },
             indent=2,
         )
@@ -349,14 +446,15 @@ def main() -> None:
         str(source),
         "--all",
         "--json",
-        "--solver",
-        "exhaustive",
+        *(["--reduce-safety"] if args.reduced else ["--solver", "exhaustive"]),
         "--work-limit",
         str(WORK_LIMIT),
     ]
     results = {
-        name: run_case(command, output / name, batch, revision, digest, combined=args.combined)
-        for name, batch in workloads(combined=args.combined).items()
+        name: run_case(
+            command, output / name, batch, revision, digest, combined=combined, reduced=args.reduced
+        )
+        for name, batch in workloads(combined=combined).items()
     }
     if (sha256(binary), sha256(source)) != (binary_digest, digest):
         raise ValueError("Benchmark input changed during measurement")
