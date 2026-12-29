@@ -1,0 +1,21 @@
+// Track which effects have been recorded for submitted requests.
+model EffectLedger {
+  enum Request { First, Second }
+  var submitted: Set<Request>
+  var recorded: Set<Request>
+
+  init { submitted == {} and recorded == {} }
+
+  action submit(r: Request) when not (r in submitted) {
+    submitted := submitted union {r}
+  }
+
+  action recordEffect(r: Request) when r in submitted {
+    recorded := recorded union {r}
+  }
+
+  invariant EffectWasSubmitted = all r in recorded: r in submitted
+
+  scenario Ledger {}
+  check EffectWasSubmitted in Ledger expect holds
+}

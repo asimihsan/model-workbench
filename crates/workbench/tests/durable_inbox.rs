@@ -3,6 +3,8 @@
 mod activation;
 #[path = "fixtures/teaching_graph.rs"]
 mod oracle;
+#[path = "durable_inbox/refinement.rs"]
+mod refinement;
 #[cfg(feature = "model-session-study")]
 #[path = "durable_inbox/session.rs"]
 mod session;

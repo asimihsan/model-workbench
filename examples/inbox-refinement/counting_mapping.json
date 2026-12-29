@@ -1,0 +1,93 @@
+{
+  "schema": "model-workbench/refinement-mapping/v1",
+  "mapping": {
+    "fields": [
+      {
+        "concrete": "requests",
+        "abstract_field": "submitted"
+      },
+      {
+        "concrete": "effects",
+        "abstract_field": "recorded"
+      },
+      {
+        "concrete": "applications",
+        "abstract_field": "effectCounts"
+      }
+    ],
+    "actions": [
+      {
+        "concrete": "submit",
+        "target": {
+          "kind": "named",
+          "action": "submit",
+          "arguments": [
+            {
+              "kind": "action_argument",
+              "name": "r"
+            }
+          ],
+          "allow_stutter": false
+        }
+      },
+      {
+        "concrete": "commit",
+        "target": {
+          "kind": "named",
+          "action": "recordEffect",
+          "arguments": [
+            {
+              "kind": "action_argument",
+              "name": "r"
+            }
+          ],
+          "allow_stutter": false
+        }
+      },
+      {
+        "concrete": "apply",
+        "target": {
+          "kind": "named",
+          "action": "recordEffect",
+          "arguments": [
+            {
+              "kind": "action_argument",
+              "name": "r"
+            }
+          ],
+          "allow_stutter": false
+        }
+      },
+      {
+        "concrete": "recordMarker",
+        "target": {
+          "kind": "stutter"
+        }
+      },
+      {
+        "concrete": "duplicate",
+        "target": {
+          "kind": "stutter"
+        }
+      },
+      {
+        "concrete": "ack",
+        "target": {
+          "kind": "stutter"
+        }
+      },
+      {
+        "concrete": "crash",
+        "target": {
+          "kind": "stutter"
+        }
+      },
+      {
+        "concrete": "recover",
+        "target": {
+          "kind": "stutter"
+        }
+      }
+    ]
+  }
+}

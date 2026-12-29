@@ -558,6 +558,47 @@ three obligations in that scenario. See the
 [refinement reference](reference.md#bounded-refinement) for the scope of
 the result.
 
+### Check which inbox guarantees survive a projection
+
+Durable Inbox applies each request and saves a marker to recognize retries.
+`Forgotten` loses that marker on restart. It can apply the same request a
+second time. An abstract ledger that stores only the set of completed
+requests records the same set after both applications.
+
+Run both ledger comparisons from the repository root:
+
+```sh
+inbox=examples/durable-inbox/durable_inbox.model
+ledger=examples/inbox-refinement
+out=$(mktemp -d)
+mkdir "$out/effects" "$out/counts"
+model-workbench refine "$inbox" "$ledger/effect_ledger.model" \
+  "$ledger/effect_mapping.json" --scenario Forgotten --property AtMostOnce \
+  --abstract-scenario Ledger --abstract-property EffectWasSubmitted \
+  --evidence-dir "$out/effects"
+model-workbench refine "$inbox" "$ledger/counting_ledger.model" \
+  "$ledger/counting_mapping.json" --scenario Forgotten --property AtMostOnce \
+  --abstract-scenario Ledger --abstract-property CountedOnce \
+  --evidence-dir "$out/counts"
+```
+
+Both commands return exit 1 for different reasons. The effect ledger
+allows every step, including the repeated application as an idempotent
+record operation. Its projection hides the `AtMostOnce` failure in
+56 reachable states. The counting ledger retains the distinction and
+rejects 48 concrete transitions that would increment an effect again.
+Replay each failure against the ledger that reported it.
+
+```sh
+model-workbench replay-refinement "$inbox" "$ledger/effect_ledger.model" \
+  "$out/effects/safety.refinement.json"
+model-workbench replay-refinement "$inbox" "$ledger/counting_ledger.model" \
+  "$out/counts/transition.refinement.json"
+```
+
+With `--scenario Safe`, both mappings pass. The example tests also check
+each abstract guarantee on its own reachable states.
+
 ## Try one fairness relaxation at a time
 
 With a labeled temporal scenario, run the baseline and try each assumption
