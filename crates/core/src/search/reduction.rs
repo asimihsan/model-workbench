@@ -1,9 +1,13 @@
 //! Audit the syntactic enabling and write dependencies of a safety query.
 use std::collections::{BTreeSet, VecDeque};
 
+mod fixed_guard;
+
+use super::execution::total::Analysis;
 use super::{CheckedModel, Query, Step};
-use crate::expression::dependencies::current_slots;
+use crate::expression::{Context, Current, dependencies::current_slots};
 use crate::{Diagnostic, Meter};
+use fixed_guard::Truth;
 
 const ANALYSIS_WORK_LIMIT: u64 = 65_536;
 
@@ -13,6 +17,9 @@ const ANALYSIS_WORK_LIMIT: u64 = 65_536;
 pub struct SafetyReadAudit {
     pub property_slots: BTreeSet<usize>,
     pub transition_closure: BTreeSet<usize>,
+    /// Actions whose guards always evaluate to false under these bindings,
+    /// without a non-resource evaluation error.
+    pub fixed_disabled_actions: Vec<usize>,
 }
 
 impl CheckedModel {
@@ -45,11 +52,35 @@ impl CheckedModel {
         };
         let property_slots = read(predicate)?;
         let mut dependencies = Vec::new();
-        for action in &template.actions {
+        let mut fixed_disabled_actions = Vec::new();
+        let mut total = Analysis::new_for_audit(&meter);
+        total.begin_action_analysis();
+        let mut types = Context {
+            constants: &template.static_part.sorts,
+            current: Current::Slice(&template.variables),
+            next: &[],
+            bindings: Vec::new(),
+            scope: Default::default(),
+            meter: None,
+            typing: None,
+            runtime: Default::default(),
+            storage: None,
+        };
+        for (id, action) in template.actions.iter().enumerate() {
             meter.charge()?;
             let Step::Update { guard, writes } = &action.step else {
                 return Ok((None, meter.work()));
             };
+            for _ in &action.parameters {
+                meter.charge()?;
+            }
+            types.bindings.clone_from(&action.parameters);
+            if fixed_guard::truth(guard, &self.constants, &mut types, &mut total, &meter)
+                == Some(Truth::Constant(false))
+            {
+                fixed_disabled_actions.push(id);
+                continue;
+            }
             let guard = read(guard)?;
             let mut assignments = Vec::new();
             for (slot, rhs) in writes {
@@ -81,6 +112,7 @@ impl CheckedModel {
             Some(SafetyReadAudit {
                 property_slots,
                 transition_closure,
+                fixed_disabled_actions,
             }),
             meter.work(),
         ))

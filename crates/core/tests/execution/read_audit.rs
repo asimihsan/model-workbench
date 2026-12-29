@@ -127,3 +127,220 @@ fn simultaneous_writes_keep_each_rhs_separate() {
         .unwrap();
     assert!(audit.is_none());
 }
+
+fn empty_head() -> Expr {
+    Expr::Head(Box::new(Expr::Literal(
+        Sort::Seq(Box::new(Sort::Bool), 1),
+        Value::Seq(vec![]),
+    )))
+}
+
+fn fixed_model(fixed: bool, rows: Vec<(Expr, usize, Expr)>) -> CheckedModel {
+    Model {
+        constants: vec![(Sort::Bool, Value::Bool(fixed))],
+        variables: vec![Sort::Bool; 3],
+        facts: vec![],
+        init: boolean(true),
+        actions: rows
+            .into_iter()
+            .enumerate()
+            .map(|(index, (guard, slot, rhs))| Action {
+                name: format!("step{index}").into(),
+                parameters: vec![],
+                step: Step::Update {
+                    guard,
+                    writes: vec![(slot, rhs)],
+                },
+            })
+            .collect(),
+    }
+    .check()
+    .unwrap()
+}
+
+#[test]
+fn fixed_guard_specialization_preserves_prefix_errors_and_eager_arguments() {
+    let policy = Expr::Read(Read::Constant(0));
+    let enabled = Expr::And(vec![current(1), policy.clone(), current(2)]);
+    let prefix_error = Expr::And(vec![
+        Expr::Call(vec![empty_head()], std::sync::Arc::new(boolean(true))),
+        policy.clone(),
+    ]);
+    let disabled = Expr::And(vec![current(1), policy, empty_head()]);
+    let rows = vec![
+        (enabled, 0, boolean(false)),
+        (disabled, 0, empty_head()),
+        (prefix_error, 0, boolean(false)),
+    ];
+    let query = Query::Invariant(current(0));
+    let repaired = fixed_model(false, rows.clone());
+    let active = fixed_model(true, rows);
+    let (audit, work) = repaired.audit_safety_reads(&query, 1_000).unwrap();
+    let audit = audit.unwrap();
+    assert_eq!(audit.fixed_disabled_actions, [0, 1]);
+    assert_eq!(audit.transition_closure, BTreeSet::from([0]));
+    assert!(matches!(
+        repaired.successors(&vec![Value::Bool(true); 3], None),
+        Err(Verdict::EvaluationError(Diagnostic::EmptyHead))
+    ));
+    assert_eq!(
+        repaired.audit_safety_reads(&query, work - 1),
+        Err(Diagnostic::WorkLimit)
+    );
+    assert_eq!(
+        repaired.audit_safety_reads(&query, work),
+        Ok((Some(audit), work))
+    );
+    let (other, _) = active.audit_safety_reads(&query, 1_000).unwrap();
+    let other = other.unwrap();
+    assert!(other.fixed_disabled_actions.is_empty());
+    assert_eq!(other.transition_closure, BTreeSet::from([0, 1, 2]));
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Term {
+    False,
+    True,
+    State,
+    Fixed,
+    Partial,
+}
+
+fn term(index: usize) -> Term {
+    [
+        Term::False,
+        Term::True,
+        Term::State,
+        Term::Fixed,
+        Term::Partial,
+    ][index]
+}
+
+impl Term {
+    fn expression(self) -> Expr {
+        match self {
+            Self::False => boolean(false),
+            Self::True => boolean(true),
+            Self::State => current(1),
+            Self::Fixed => Expr::Read(Read::Constant(0)),
+            Self::Partial => empty_head(),
+        }
+    }
+
+    fn evaluate(self, state: bool, policy: bool) -> Option<bool> {
+        match self {
+            Self::False => Some(false),
+            Self::True => Some(true),
+            Self::State => Some(state),
+            Self::Fixed => Some(policy),
+            Self::Partial => None,
+        }
+    }
+}
+
+proptest::proptest! {
+    #[test]
+    fn fixed_disabled_guards_are_total_and_false_on_all_boolean_inputs(
+        indices in proptest::collection::vec(0usize..5, 0..6),
+        policy in proptest::prelude::any::<bool>(),
+        disjunction in proptest::prelude::any::<bool>(),
+        negate in proptest::prelude::any::<bool>(),
+    ) {
+        let terms: Vec<_> = indices.into_iter().map(term).collect();
+        let expressions = terms.iter().map(|term| term.expression()).collect();
+        let mut guard = if disjunction { Expr::Or(expressions) } else { Expr::And(expressions) };
+        if negate {
+            guard = no(guard);
+        }
+        let checked = fixed_model(policy, vec![(guard, 0, boolean(false))]);
+        let (audit, _) = checked.audit_safety_reads(&Query::Invariant(current(0)), 1000).unwrap();
+        if audit.unwrap().fixed_disabled_actions == [0] {
+            for state in [false, true] {
+                let mut expected = Some(!disjunction);
+                for term in &terms {
+                    expected = term.evaluate(state, policy);
+                    if expected != Some(!disjunction) {
+                        break;
+                    }
+                }
+                proptest::prop_assert_eq!(expected.map(|value| value ^ negate), Some(false), "state={:?}", state);
+            }
+        }
+    }
+}
+
+#[test]
+fn fixed_conditional_only_skips_errors_when_no_evaluated_branch_fails() {
+    let conditional =
+        |condition, yes, no| Expr::If(Box::new(condition), Box::new(yes), Box::new(no));
+    let checked = fixed_model(
+        false,
+        vec![
+            (
+                conditional(Expr::Read(Read::Constant(0)), empty_head(), boolean(false)),
+                0,
+                boolean(false),
+            ),
+            (
+                conditional(current(1), boolean(false), boolean(false)),
+                0,
+                boolean(false),
+            ),
+            (
+                conditional(current(2), empty_head(), boolean(false)),
+                0,
+                boolean(false),
+            ),
+            (
+                conditional(empty_head(), boolean(false), boolean(false)),
+                0,
+                boolean(false),
+            ),
+        ],
+    );
+    let (audit, _) = checked
+        .audit_safety_reads(&Query::Invariant(current(0)), 1000)
+        .unwrap();
+    let audit = audit.unwrap();
+    assert_eq!(audit.fixed_disabled_actions, [0, 1]);
+    assert_eq!(audit.transition_closure, BTreeSet::from([0, 2]));
+}
+
+#[test]
+fn grounded_total_helper_prefix_has_no_error_before_false_policy() {
+    let argument = Expr::Read(Read::Binding(0));
+    let nested = Expr::Call(
+        vec![argument.clone()],
+        std::sync::Arc::new(eq(argument.clone(), current(1))),
+    );
+    let helper = Expr::Call(vec![argument], std::sync::Arc::new(nested));
+    let checked = Model {
+        constants: vec![(Sort::Bool, Value::Bool(false))],
+        variables: vec![Sort::Bool; 2],
+        facts: vec![],
+        init: boolean(true),
+        actions: vec![Action {
+            name: "guarded".into(),
+            parameters: vec![Sort::Bool],
+            step: Step::Update {
+                guard: Expr::And(vec![helper, Expr::Read(Read::Constant(0))]),
+                writes: vec![(0, empty_head())],
+            },
+        }],
+    }
+    .check()
+    .unwrap();
+    let (audit, _) = checked
+        .audit_safety_reads(&Query::Invariant(current(0)), 1000)
+        .unwrap();
+    assert_eq!(audit.unwrap().fixed_disabled_actions, [0]);
+    for flag in [false, true] {
+        assert!(
+            checked
+                .successors(&vec![Value::Bool(false), Value::Bool(flag)], None)
+                .unwrap()
+                .named
+                .is_empty()
+        );
+    }
+}

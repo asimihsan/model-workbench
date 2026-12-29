@@ -1,5 +1,5 @@
 //! A unique candidate can replace valuation enumeration only after certification.
-mod total;
+pub(super) mod total;
 
 use super::{Action, Bound, State, Step};
 use crate::expression::Context;
@@ -46,7 +46,8 @@ impl Plans {
         init: &Expr,
         actions: &[Action],
     ) -> Self {
-        let mut analysis = Analysis::new();
+        let meter = Meter::new(Some(65_536));
+        let mut analysis = Analysis::new(&meter);
         let mut cx = Context {
             constants,
             current: crate::expression::Current::Slice(variables),
@@ -135,7 +136,7 @@ fn candidate(
     variables: &[Sort],
     initial: bool,
     cx: &mut Context<'_, Sort>,
-    analysis: &mut Analysis,
+    analysis: &mut Analysis<'_>,
 ) -> Result<Candidate, InitializationFallback> {
     use InitializationFallback::{UncertifiedDefinitions, UnprovenTotality};
 
@@ -205,7 +206,7 @@ fn collect_map_writes(
     expression: &Expr,
     variables: &[Sort],
     cx: &mut Context<'_, Sort>,
-    analysis: &mut Analysis,
+    analysis: &mut Analysis<'_>,
     writes: &mut [Option<Expr>],
 ) -> Option<()> {
     if let Expr::And(children) = expression {
@@ -226,7 +227,7 @@ fn map_definition(
     body: &Expr,
     variables: &[Sort],
     cx: &mut Context<'_, Sort>,
-    analysis: &mut Analysis,
+    analysis: &mut Analysis<'_>,
 ) -> Option<(usize, Expr)> {
     let Expr::Eq(left, right) = body else {
         return None;

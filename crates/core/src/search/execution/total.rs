@@ -5,7 +5,7 @@ use super::*;
 use crate::budget::StaticTypeBudget;
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct Reads {
+pub(in crate::search) struct Reads {
     pub current: bool,
     pub next: bool,
 }
@@ -17,18 +17,30 @@ impl Reads {
     }
 }
 
-pub(super) struct Analysis {
-    meter: Meter,
+pub(in crate::search) struct Analysis<'a> {
+    meter: &'a Meter,
     depth: usize,
     allow_map_literals: bool,
+    #[cfg(feature = "behavioral-reduction-study")]
+    charge_context_copies: bool,
 }
 
-impl Analysis {
-    pub fn new() -> Self {
+impl<'a> Analysis<'a> {
+    pub fn new(meter: &'a Meter) -> Self {
         Self {
-            meter: Meter::new(Some(65_536)),
+            meter,
             depth: 0,
             allow_map_literals: true,
+            #[cfg(feature = "behavioral-reduction-study")]
+            charge_context_copies: false,
+        }
+    }
+
+    #[cfg(feature = "behavioral-reduction-study")]
+    pub fn new_for_audit(meter: &'a Meter) -> Self {
+        Self {
+            charge_context_copies: true,
+            ..Self::new(meter)
         }
     }
 
@@ -155,6 +167,13 @@ impl Analysis {
     }
 
     fn sort(&self, expr: &Expr, cx: &Context<'_, Sort>) -> Option<Sort> {
+        #[cfg(feature = "behavioral-reduction-study")]
+        if self.charge_context_copies {
+            let slots = cx.bindings.len().checked_add(cx.scope.len())?;
+            if !self.meter.try_charge(u64::try_from(slots).ok()?) {
+                return None;
+            }
+        }
         let typing = StaticTypeBudget::new();
         expr.sort(&mut Context {
             constants: cx.constants,
@@ -162,7 +181,7 @@ impl Analysis {
             next: cx.next,
             bindings: cx.bindings.clone(),
             scope: cx.scope.clone(),
-            meter: Some(&self.meter),
+            meter: Some(self.meter),
             typing: Some(&typing),
             runtime: Default::default(),
             storage: None,
