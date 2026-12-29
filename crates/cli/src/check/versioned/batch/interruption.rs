@@ -38,6 +38,11 @@ fn interrupted_shared_output_does_not_publish_buffered_sibling_traces() {
 }
 
 #[test]
+fn interrupted_sequential_output_does_not_publish_later_traces() {
+    interrupt_batch(false, NonZeroUsize::MIN);
+}
+
+#[test]
 fn interrupted_parallel_output_does_not_publish_other_workers_traces() {
     interrupt_batch(false, NonZeroUsize::new(2).unwrap());
 }
@@ -81,11 +86,9 @@ model Interrupt {
     assert!(partial.join(name(0)).is_file());
     assert!(!partial.join(name(1)).exists());
 
-    if jobs.get() > 1 {
-        let flushed = dir.path().join("flushed");
-        let error = run(DisconnectOnFlush, request(flushed.clone())).unwrap_err();
-        assert!(error.message.contains("reader closed on flush"));
-        assert!(flushed.join(name(0)).is_file());
-        assert!(!flushed.join(name(1)).exists());
-    }
+    let flushed = dir.path().join("flushed");
+    let error = run(DisconnectOnFlush, request(flushed.clone())).unwrap_err();
+    assert!(error.message.contains("reader closed on flush"));
+    assert!(flushed.join(name(0)).is_file());
+    assert!(!flushed.join(name(1)).exists());
 }

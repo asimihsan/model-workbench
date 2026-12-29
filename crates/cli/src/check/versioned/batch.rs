@@ -205,14 +205,11 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                 )
                 .map_err(output_error)?,
             }
-            if request.jobs.get() > 1 {
-                match &mut output {
-                    Output::Json(batch) => batch.flush(),
-                    Output::Text(out) => out.flush(),
-                }
-                .map_err(output_error)?;
+            match &mut output {
+                Output::Json(batch) => batch.flush(),
+                Output::Text(out) => out.flush(),
             }
-            Ok(())
+            .map_err(output_error)
         })?;
     }
     let totals = Totals {
