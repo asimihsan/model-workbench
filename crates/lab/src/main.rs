@@ -7,6 +7,8 @@ mod batch_fixed;
 mod buffers;
 mod heap;
 mod identity;
+#[cfg(feature = "checked-induction-study")]
+mod induction;
 #[cfg(feature = "behavioral-reduction-study")]
 mod payload_audit;
 mod phases;
@@ -183,6 +185,15 @@ fn run() -> Result<(), String> {
     #[cfg(feature = "behavioral-reduction-study")]
     if command == "transition-reuse" {
         println!("{}", transition_reuse::run(arguments)?);
+        return Ok(());
+    }
+    #[cfg(feature = "checked-induction-study")]
+    if command == "induction" {
+        let observation = induction::run(arguments)?;
+        println!(
+            "{}",
+            serde_json::to_string(&observation).map_err(|error| error.to_string())?
+        );
         return Ok(());
     }
     if command == "batch-baseline" {

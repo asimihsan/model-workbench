@@ -1,0 +1,31 @@
+// The transaction commits the application change and its outbox entry together.
+// The fault permits a relay to see an entry before the transaction commits.
+model InductiveOutbox {
+  const earlyEnqueue: Bool
+  var committed: Bool
+  var queued: Bool
+  var sent: Bool
+
+  init { not committed and not queued and not sent }
+
+  action commit() when not committed {
+    committed := true
+    queued := true
+  }
+  action stage() when earlyEnqueue and not committed and not queued {
+    queued := true
+  }
+  action relay() when queued {
+    queued := false
+    sent := true
+  }
+
+  invariant DurablePublication = sent implies committed
+  invariant DurableQueue = (queued or sent) implies committed
+
+  scenario Atomic { bind earlyEnqueue = false }
+  scenario Speculative { bind earlyEnqueue = true }
+  check DurablePublication in Atomic expect holds
+  check DurableQueue in Atomic expect holds
+  check DurablePublication in Speculative expect violation
+}

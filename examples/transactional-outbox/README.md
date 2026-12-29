@@ -77,3 +77,51 @@ the effect atomically. The example therefore leaves consumer failures
 and ordering among multiple orders for separate models.
 
 [Background on the transactional outbox pattern](https://microservices.io/patterns/data/transactional-outbox.html)
+
+## Check durable publication with Boolean induction
+
+The Boolean model isolates the publication guarantee. The Atomic
+scenario commits an application change and its outbox entry
+together. The relay publishes a queued entry. Speculative permits
+an early enqueue, so the relay can publish before commit.
+
+Build the diagnostic lab with the `checked-induction-study` feature.
+Run these checks with separate limits for search and proof verification.
+
+```sh
+"$LAB" induction examples/transactional-outbox/inductive_outbox.model Atomic \
+  DurablePublication 1000000 1000000
+"$LAB" induction examples/transactional-outbox/inductive_outbox.model Atomic \
+  DurableQueue 1000000 1000000
+"$LAB" induction examples/transactional-outbox/inductive_outbox.model Speculative \
+  DurablePublication 1000000 1000000
+```
+
+| Scenario and check | Result | Evidence |
+| --- | --- | --- |
+| Atomic, DurablePublication | Non-inductive | The relay can leave a state with a queued entry and an uncommitted transaction. Atomic search never reaches that state. |
+| Atomic, DurableQueue | Holds | The initial state and every declared action preserve the stronger guarantee. Each contradiction was independently checked. |
+| Speculative, DurablePublication | Non-inductive | Replaying the ordinary counterexample reaches the same problematic relay step through an early enqueue. |
+
+Use ordinary checking and strict replay to establish a reachable failure.
+
+```sh
+evidence=$(mktemp -d)
+model=examples/transactional-outbox/inductive_outbox.model
+model-workbench check "$model" --scenario Speculative \
+  --property DurablePublication --trace "$evidence/early-publication.json"
+model-workbench replay "$model" "$evidence/early-publication.json"
+```
+
+The report identifies obligations by source action order. A search or
+verification cutoff carries its phase. Search work covers admission,
+lowering, solving and checks during solving. Verification recompiles
+the same obligations and independently checks the retained clauses
+against the exact model and property. The report is a summary for
+this experiment. Verification takes place within the command.
+
+The native regression also adds 16 independent one-way status
+changes. The Atomic model can then reach 196,608 combinations.
+The test requires the ordinary checker to reach traversal and hit
+its limit, then requires induction and verification together to stay
+within that same work allowance.

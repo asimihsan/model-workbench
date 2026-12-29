@@ -9,6 +9,7 @@ publish.workspace = true
 [features]
 default = []
 behavioral-reduction-study = ["model-workbench/behavioral-reduction-study"]
+checked-induction-study = ["behavioral-reduction-study", "model-workbench/owned-structural-solver"]
 phase-events = ["model-workbench/instrumentation"]
 shared-safety-study = ["model-workbench/shared-safety-study"]
 dhat-heap-profiler = ["dep:dhat", "phase-events"]
