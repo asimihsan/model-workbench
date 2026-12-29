@@ -105,6 +105,7 @@ jobs:
           (github.ref == 'refs/heads/validation/roadmap/behavioral-projection-measure' ||
           github.ref == 'refs/heads/validation/roadmap/authorization-projected-comparison' ||
           github.ref == 'refs/heads/validation/roadmap/authorization-delta-cache' ||
+          github.ref == 'refs/heads/validation/roadmap/authorization-delta-cache-retry' ||
           github.ref == 'refs/heads/validation/roadmap/checked-boolean-induction' ||
           github.ref == 'refs/heads/validation/roadmap/projected-order-classes')
         id: behavioral_projection
@@ -120,7 +121,8 @@ jobs:
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --composition
           elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-projected-comparison ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --empty-group-cache
-          elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-delta-cache ]]; then
+          elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-delta-cache ||
+                    "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-delta-cache-retry ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --delta-cache
           elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/projected-order-classes ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --ordered-classes

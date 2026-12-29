@@ -146,7 +146,9 @@ class ProjectionReceipt(unittest.TestCase):
         }
         self.assertEqual(validate(CLASS_DELTA, request, stopped).cutoff, "traversal")
         with self.assertRaises(ValueError):
-            validate(CLASS_DELTA, request, stopped | {"delta_cache": cache | {"replayed_edges": "7"}})
+            validate(
+                CLASS_DELTA, request, stopped | {"delta_cache": cache | {"replayed_edges": "7"}}
+            )
         with self.assertRaises(ValueError):
             validate("projected-classes", request, baseline | {"delta_cache": cache})
         unique = Request("f" * 40, "d" * 64, "unique-guard", "Measure", "Defined", 500_000_000)

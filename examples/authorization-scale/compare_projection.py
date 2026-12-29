@@ -352,7 +352,11 @@ def validate(
         raise ValueError("unexpected empty-cache counters")
     if mode in DELTA_MODES:
         validate_delta_cache(
-            row["delta_cache"], request, states, edges, cutoff,
+            row["delta_cache"],
+            request,
+            states,
+            edges,
+            cutoff,
             traversal_work=search - (analysis or 0) if outcome == "holds" else None,
         )
     elif "delta_cache" in row:
