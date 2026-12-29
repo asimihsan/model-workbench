@@ -603,6 +603,28 @@ the labeled state space when you omit the reduction flags. See the
 [authorization benchmark](https://github.com/asimihsan/model-workbench/tree/main/examples/authorization-scale#try-certified-reduction-through-the-cli)
 for runnable examples.
 
+### Reduce a batch of safety checks
+
+Use `--all --reduce-safety` to request reduction for each selected query.
+
+```sh
+model-workbench check design.model --all --reduce-safety \
+  --scenario Repaired --property Safe --property NoDoubleWrite \
+  --trace-dir traces --json
+```
+
+Each row uses its own work allowance and carries its own outcome.
+Workbench replays each reduced violation before returning it. If a
+selected query falls outside the supported
+fragment, Workbench reports a diagnostic for that row and continues with
+the rest of the batch. The `--json` report uses
+`model-workbench/reduced-safety-batch/v1`.
+
+A build with `shared-safety-study` can add `--share-safety` to a reduced
+batch. It shares traversal only among fixed state invariants with the
+same certified projection in the same scenario. Use independent reduced
+checks for requested symmetry classes.
+
 ### Inspect a reduction before searching
 
 Use the same scenario, property, and optional symmetry classes you plan to

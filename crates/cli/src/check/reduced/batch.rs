@@ -1,0 +1,302 @@
+//! Execute explicit reduced batch checks in declared order.
+
+use std::{io::Write, path::PathBuf};
+
+use model_workbench::{
+    BatchCheckOptions, BatchCheckPlan, CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic,
+    DiagnosticKind, Document, QueryDescription, ReducedSafetyCheck, WorkUnits,
+    check_reduced_safety,
+};
+use model_workbench_protocol::{
+    check::v2::{
+        ArtifactPublication, BatchFilters, QueryDescription as WireQuery, Totals, WorkLimitScope,
+    },
+    reduced_safety::{AtomClass, Check},
+    reduced_safety_batch as wire,
+};
+
+use crate::{args, check::selection, output_error, result_json};
+
+use super::{DisplayQuery, checked_result, text, trace_output, versioned, with_class_refs};
+
+pub(crate) struct Request {
+    pub(crate) model: PathBuf,
+    pub(crate) json: bool,
+    pub(crate) filters: BatchFilters,
+    pub(crate) classes: Vec<(String, Vec<String>)>,
+    pub(crate) work_limit: Option<u64>,
+    pub(crate) share_safety: bool,
+    pub(crate) trace_dir: Option<PathBuf>,
+}
+
+enum Output<W> {
+    Json(wire::BatchWriter<W>),
+    Text(W),
+}
+
+pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
+    let limit = request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
+    let trace_dir = request.trace_dir.as_deref();
+    let mut digest = None;
+    let prepared = result_json::source(&request.model, Some(&mut digest)).and_then(|document| {
+        let plan = BatchCheckPlan::prepare(
+            &document,
+            request.filters,
+            BatchCheckOptions {
+                check: CheckOptions {
+                    work_limit: Some(limit),
+                    ..Default::default()
+                },
+                share_safety: request.share_safety,
+                save_traces: trace_dir.is_some(),
+                ..Default::default()
+            },
+        )?;
+        if let Some(directory) = trace_dir {
+            std::fs::create_dir_all(directory).map_err(|error| {
+                args::input(format!("cannot create {}: {error}", directory.display()))
+            })?;
+        }
+        Ok((document, plan))
+    });
+    let header = wire::Header {
+        schema: wire::Schema::V1,
+        engine: versioned::engine(),
+        source_sha256: digest.as_deref().map(Into::into),
+        model: prepared.as_ref().ok().map(|(_, plan)| plan.model().into()),
+        request: wire::Request {
+            work_limit_scope: WorkLimitScope::PerQuery,
+            work_limit: WorkUnits(limit),
+            classes: request
+                .classes
+                .iter()
+                .map(|(sort, members)| AtomClass {
+                    sort: sort.as_str().into(),
+                    members: members
+                        .iter()
+                        .map(|member| member.as_str().into())
+                        .collect(),
+                })
+                .collect(),
+            share_safety: request.share_safety,
+            save_traces: trace_dir.is_some(),
+            selection: prepared
+                .as_ref()
+                .ok()
+                .and_then(|(_, plan)| plan.selection().selection.clone()),
+        },
+        diagnostic: prepared.as_ref().err().map(versioned::diagnostic),
+    };
+    let mut output = if request.json {
+        Output::Json(wire::BatchWriter::begin(out, &header).map_err(output_error)?)
+    } else {
+        if let Err(error) = &prepared {
+            return Err(error.clone());
+        }
+        Output::Text(out)
+    };
+
+    let mut totals = Totals::default();
+    let mut fatal = false;
+    if let Ok((document, plan)) = &prepared {
+        totals.queries = Some(WorkUnits(plan.selection().indices.len() as u64));
+        with_class_refs(&request.classes, |groups| {
+            visit(
+                document,
+                plan,
+                groups,
+                limit,
+                trace_dir.is_some(),
+                |query, reduced| {
+                    let checked = reduced.and_then(checked_result);
+                    let receipt = trace_dir.map(|directory| {
+                        let path = trace_output::batch_path(directory, query);
+                        match checked.as_ref().ok().and_then(|row| row.trace.as_ref()) {
+                            Some(Ok(bytes)) => {
+                                trace_output::publish(&path, bytes, true, [request.model.as_path()])
+                                    .map(Some)
+                            }
+                            Some(Err(error)) => Err(error.clone()),
+                            None => {
+                                trace_output::note_existing(&path);
+                                Ok(None)
+                            }
+                        }
+                    });
+                    let row = wire::Row {
+                        query: WireQuery {
+                            scenario: query.scenario.as_str().into(),
+                            property: query.property.as_str().into(),
+                            kind: query.kind,
+                            expectation: query.expectation.map(Into::into),
+                        },
+                        check: match &checked {
+                            Ok(checked) => Check::Checked {
+                                result: checked.evidence.clone(),
+                            },
+                            Err(error) => Check::Error {
+                                diagnostic: versioned::diagnostic(error),
+                            },
+                        },
+                        trace: receipt.as_ref().map(versioned::artifact::publication),
+                    };
+                    fatal |= checked
+                        .as_ref()
+                        .is_err_and(|error| error.kind != DiagnosticKind::Cutoff)
+                        || matches!(receipt, Some(Err(_)));
+                    row.record(&mut totals);
+                    match &mut output {
+                        Output::Json(batch) => {
+                            batch.write_row(&row).map_err(output_error)?;
+                            batch.flush().map_err(output_error)?;
+                        }
+                        Output::Text(out) => {
+                            match &checked {
+                                Ok(checked) => text(
+                                    out,
+                                    &DisplayQuery {
+                                        scenario: &query.scenario,
+                                        property: &query.property,
+                                        limit,
+                                        symmetry: !groups.is_empty(),
+                                    },
+                                    checked,
+                                )
+                                .map_err(output_error)?,
+                                Err(error) => writeln!(
+                                    out,
+                                    "{} in {}: {error}",
+                                    query.property, query.scenario
+                                )
+                                .map_err(output_error)?,
+                            }
+                            render_trace(out, row.trace.as_ref()).map_err(output_error)?;
+                            out.flush().map_err(output_error)?;
+                        }
+                    }
+                    Ok(())
+                },
+            )
+        })?;
+    }
+    match output {
+        Output::Json(batch) => {
+            let mut out = batch.finish(&totals).map_err(output_error)?;
+            writeln!(out).map_err(output_error)?;
+        }
+        Output::Text(mut out) => {
+            writeln!(
+                out,
+                "queries={} ok={} failed={} cutoff={} diagnostics={}",
+                totals.queries.map_or(0, |count| count.0),
+                totals.passed.0,
+                totals.failed.0,
+                totals.cutoffs.0,
+                totals.diagnostics.0,
+            )
+            .map_err(output_error)?;
+            if let Ok((_, plan)) = &prepared {
+                selection::write_summary(plan.selection(), &mut out).map_err(output_error)?;
+            }
+        }
+    }
+    prepared.map(|_| {
+        if fatal {
+            2
+        } else if totals.failed.0 > 0 {
+            1
+        } else if totals.cutoffs.0 > 0 {
+            3
+        } else {
+            0
+        }
+    })
+}
+
+fn render_trace(
+    out: &mut impl Write,
+    receipt: Option<&ArtifactPublication<'_>>,
+) -> std::io::Result<()> {
+    match receipt {
+        Some(ArtifactPublication::Saved { sha256 }) => writeln!(out, "trace: saved ({sha256})"),
+        Some(ArtifactPublication::Failed { diagnostic }) => {
+            writeln!(out, "trace: {}", diagnostic.message)
+        }
+        _ => Ok(()),
+    }
+}
+
+type Checked = Result<ReducedSafetyCheck, Diagnostic>;
+
+fn visit(
+    document: &Document,
+    plan: &BatchCheckPlan,
+    groups: &[(&str, &[&str])],
+    limit: u64,
+    include_trace: bool,
+    mut emit: impl FnMut(&QueryDescription, Checked) -> Result<(), Diagnostic>,
+) -> Result<(), Diagnostic> {
+    let mut pending = Vec::new().into_iter();
+    for position in 0..plan.selection().indices.len() {
+        let query = plan.query(position).expect("selected reduced batch query");
+        let result = pending
+            .next()
+            .or_else(|| {
+                pending = shared(document, plan, position, limit, include_trace)?.into_iter();
+                pending.next()
+            })
+            .unwrap_or_else(|| {
+                check_reduced_safety(
+                    document,
+                    &query.scenario,
+                    &query.property,
+                    groups,
+                    limit,
+                    include_trace,
+                )
+            });
+        emit(query, result)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "shared-safety-study")]
+fn shared(
+    document: &Document,
+    plan: &BatchCheckPlan,
+    position: usize,
+    limit: u64,
+    include_trace: bool,
+) -> Option<Vec<Checked>> {
+    use model_workbench::QueryKind;
+
+    let count = plan.proposed_group_len(position);
+    if count < 2 {
+        return None;
+    }
+    let query = plan.query(position)?;
+    let members = (position..position + count)
+        .map(|index| {
+            plan.query(index)
+                .expect("selected reduced sharing candidate")
+        })
+        .take_while(|query| query.kind == QueryKind::Invariant)
+        .map(|query| query.property.as_str())
+        .collect::<Vec<_>>();
+    if members.len() < 2 {
+        return None;
+    }
+    model_workbench::try_check_shared_reduced_safety(
+        document,
+        &query.scenario,
+        &members,
+        limit,
+        include_trace,
+    )
+    .map(|batch| batch.rows)
+}
+
+#[cfg(not(feature = "shared-safety-study"))]
+fn shared(_: &Document, _: &BatchCheckPlan, _: usize, _: u64, _: bool) -> Option<Vec<Checked>> {
+    None
+}

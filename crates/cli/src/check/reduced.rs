@@ -12,6 +12,8 @@ use crate::{args::input, exit::Status, output_error, render, result_json};
 
 use super::{trace_output, versioned};
 
+pub(crate) mod batch;
+
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
     pub(crate) json: bool,
@@ -28,17 +30,12 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     let limit = request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
     let checked = result_json::source(&request.model, Some(&mut source_sha256))
         .and_then(|doc| search(&doc, &request, limit))
-        .and_then(|mut report| {
-            let outcome = report.outcome()?;
-            let evidence = evidence(&report, outcome)?;
-            let judgement = report.expectation.map(|expected| expected.judge(outcome));
-            Ok((evidence, outcome, judgement, report.trace.take()))
-        });
+        .and_then(checked_result);
     let mut publication = request.trace.as_ref().map(|_| Ok(None));
-    if let Ok((_, _, _, trace)) = &checked
+    if let Ok(checked) = &checked
         && let Some(path) = request.trace.as_deref()
     {
-        publication = Some(match trace {
+        publication = Some(match &checked.trace {
             Some(Ok(bytes)) => trace_output::publish(
                 path,
                 bytes,
@@ -59,8 +56,8 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         .as_ref()
         .and_then(|result| result.as_ref().err());
     let check = match &checked {
-        Ok((evidence, _, _, _)) => wire::Check::Checked {
-            result: evidence.clone(),
+        Ok(checked) => wire::Check::Checked {
+            result: checked.evidence.clone(),
         },
         Err(error) => wire::Check::Error {
             diagnostic: versioned::diagnostic(error),
@@ -93,8 +90,14 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     if request.json {
         serde_json::to_writer(&mut *out, &report).map_err(|error| output_error(error.into()))?;
         writeln!(out).map_err(output_error)?;
-    } else if let Ok((evidence, outcome, judgement, _)) = &checked {
-        text(out, &request, evidence, *outcome, *judgement).map_err(output_error)?;
+    } else if let Ok(checked) = &checked {
+        let display = DisplayQuery {
+            scenario: &request.scenario,
+            property: &request.property,
+            limit,
+            symmetry: !request.classes.is_empty(),
+        };
+        text(out, &display, checked).map_err(output_error)?;
     }
     if let Some(error) = publication_failed {
         if !request.json {
@@ -102,7 +105,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         }
         return Ok(2);
     }
-    checked.map(|(_, outcome, judgement, _)| Status::from_verdict(outcome, judgement).code())
+    checked.map(|checked| Status::from_verdict(checked.outcome, checked.judgement).code())
 }
 
 fn search(
@@ -174,21 +177,44 @@ fn evidence(
     })
 }
 
-fn text(
-    out: &mut impl Write,
-    request: &Request,
-    evidence: &wire::ResultEvidence,
+struct Checked {
+    evidence: wire::ResultEvidence,
     outcome: Outcome,
     judgement: Option<model_workbench::Judgement>,
+    trace: Option<Result<Vec<u8>, Diagnostic>>,
+}
+
+fn checked_result(mut report: ReducedSafetyCheck) -> Result<Checked, Diagnostic> {
+    let outcome = report.outcome()?;
+    Ok(Checked {
+        evidence: evidence(&report, outcome)?,
+        outcome,
+        judgement: report.expectation.map(|expected| expected.judge(outcome)),
+        trace: report.trace.take(),
+    })
+}
+
+struct DisplayQuery<'a> {
+    scenario: &'a str,
+    property: &'a str,
+    limit: u64,
+    symmetry: bool,
+}
+
+fn text(
+    out: &mut impl Write,
+    request: &DisplayQuery<'_>,
+    checked: &Checked,
 ) -> std::io::Result<()> {
+    let evidence = &checked.evidence;
     writeln!(
         out,
         "{} in {}: {}",
         request.property,
         request.scenario,
-        render::verdict(outcome)
+        render::verdict(checked.outcome)
     )?;
-    let method = if request.classes.is_empty() {
+    let method = if !request.symmetry {
         "dependency projection"
     } else {
         "dependency projection and ordered symmetry"
@@ -202,10 +228,7 @@ fn text(
     writeln!(
         out,
         "Work: {} of {} (analysis {}, concrete replay {}).",
-        evidence.work.used.0,
-        request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
-        evidence.work.analysis.0,
-        evidence.work.replay.0,
+        evidence.work.used.0, request.limit, evidence.work.analysis.0, evidence.work.replay.0,
     )?;
     if let wire::Verdict::Cutoff { reason } = evidence.verdict {
         let reason = match reason {
@@ -217,7 +240,7 @@ fn text(
         };
         writeln!(out, "Stopped at {reason}.")?;
     }
-    if let (Some(expected), Some(judgement)) = (evidence.expectation, judgement) {
+    if let (Some(expected), Some(judgement)) = (evidence.expectation, checked.judgement) {
         let expected = match expected {
             model_workbench_protocol::check::v2::Expectation::Holds => "holds",
             model_workbench_protocol::check::v2::Expectation::Violation => "violation",

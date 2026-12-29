@@ -1,0 +1,304 @@
+#![cfg(feature = "behavioral-reduction-study")]
+
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+
+use model_workbench_protocol::reduced_safety_batch::{Envelope, schema};
+use serde_json::{Value, json};
+
+const SOURCE: &str = r"
+model Delivery {
+    enum Peer { A, B, C }
+    const enabled: Bool
+    fact Legal = enabled
+    var ready: Bool
+    var ignored: Bool
+    var peer: Peer
+    init { not ready and not ignored }
+    action mark(p: Peer) when enabled {
+        ready := true
+        peer := p
+    }
+    action toggleIgnored() when true { ignored := not ignored }
+    invariant BooleanReady = ready or not ready
+    invariant NeverReady = not ready
+    invariant BooleanIgnored = ignored or not ignored
+    invariant NamedPeer = peer == peer
+    predicate Ready = ready
+    predicate Configured = enabled
+    temporal EventuallyReady = always(not ready implies eventually(ready))
+    scenario S { bind enabled = true }
+    scenario Free {}
+    scenario Blocked { bind enabled = false }
+    check BooleanReady in S expect holds
+    check NeverReady in S expect violation
+    check BooleanIgnored in S expect holds
+    find reachable Ready in S expect found
+    check EventuallyReady in S expect violation
+    find instance Configured in S expect found
+    check NamedPeer in S expect holds
+    check BooleanReady in Free
+    check BooleanReady in Blocked
+}
+";
+
+fn run(model: &Path, options: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("check")
+        .arg(model)
+        .args(options)
+        .output()
+        .unwrap()
+}
+
+fn batch(model: &Path, extra: &[&str]) -> (i32, Value) {
+    let output = run(
+        model,
+        &[&["--all", "--reduce-safety", "--json"], extra].concat(),
+    );
+    let report = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"));
+    let schema = serde_json::to_value(schema()).unwrap();
+    jsonschema::draft202012::new(&schema)
+        .unwrap()
+        .validate(&report)
+        .unwrap();
+    Envelope::decode(&output.stdout).unwrap();
+    (output.status.code().unwrap(), report)
+}
+
+#[test]
+fn mixed_batch_retains_each_single_verdict_decline_and_trace() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("delivery.model");
+    fs::write(&model, SOURCE).unwrap();
+    let traces = dir.path().join("traces");
+
+    let (status, report) = batch(&model, &["--trace-dir", traces.to_str().unwrap()]);
+    assert_eq!(status, 2);
+    assert_eq!(
+        report["totals"],
+        json!({
+            "queries":"9", "completed":"5", "passed":"4", "failed":"0", "cutoffs":"0",
+            "diagnostics":"4", "no_admissible_configuration":"1"
+        })
+    );
+    let rows = report["rows"].as_array().unwrap();
+    for (index, row) in rows.iter().enumerate() {
+        let scenario = row["query"]["scenario"].as_str().unwrap();
+        let property = row["query"]["property"].as_str().unwrap();
+        let path = dir.path().join(format!("single-{index}.trace.json"));
+        let singles = run(
+            &model,
+            &[
+                "--scenario",
+                scenario,
+                "--property",
+                property,
+                "--reduce-safety",
+                "--json",
+                "--trace",
+                path.to_str().unwrap(),
+            ],
+        );
+        let single: Value = serde_json::from_slice(&singles.stdout).unwrap();
+        assert_eq!(row["check"], single["check"], "{scenario}/{property}");
+        assert_eq!(row["trace"], single["trace"], "{scenario}/{property}");
+        if index == 1 {
+            assert_eq!(row["check"]["result"]["verdict"]["replayed_steps"], "1");
+            let batch_trace = traces.join("S-NeverReady.trace.json");
+            assert_eq!(fs::read(&batch_trace).unwrap(), fs::read(path).unwrap());
+            let replay = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+                .arg("replay")
+                .arg(&model)
+                .arg(batch_trace)
+                .output()
+                .unwrap();
+            assert!(replay.status.success(), "{replay:?}");
+        }
+    }
+    let ordinary = run(&model, &["--all", "--json"]);
+    let labeled: Value = serde_json::from_slice(&ordinary.stdout).unwrap();
+    for index in [0, 1, 2, 6] {
+        assert_eq!(
+            rows[index]["check"]["result"]["verdict"]["kind"],
+            labeled["rows"][index]["result"]["verdict"],
+        );
+    }
+}
+
+#[test]
+fn filtered_cuts_and_class_selection_keep_their_query_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("delivery.model");
+    fs::write(&model, SOURCE).unwrap();
+    let (status, report) = batch(
+        &model,
+        &[
+            "--scenario",
+            "S",
+            "--property",
+            "NeverReady",
+            "--property",
+            "BooleanReady",
+            "--work-limit",
+            "0",
+        ],
+    );
+    assert_eq!(status, 3);
+    assert_eq!(report["totals"]["cutoffs"], "2");
+    assert_eq!(report["totals"]["completed"], "0");
+    assert_eq!(report["rows"][0]["query"]["property"], "BooleanReady");
+
+    let (status, report) = batch(
+        &model,
+        &[
+            "--scenario",
+            "S",
+            "--property",
+            "NamedPeer",
+            "--symmetry-class",
+            "Peer=A,B,C",
+        ],
+    );
+    assert_eq!(status, 0, "{report:?}");
+    assert_eq!(report["totals"]["passed"], "1");
+    assert_eq!(report["rows"][0]["query"]["property"], "NamedPeer");
+    assert_eq!(report["rows"][0]["check"]["result"]["representatives"], "1");
+
+    let (status, unstarted) = batch(&model, &["--scenario", "Unknown"]);
+    assert_eq!(status, 2);
+    assert!(unstarted["diagnostic"].is_object());
+    assert_eq!(unstarted["rows"], json!([]));
+}
+
+#[cfg(feature = "shared-safety-study")]
+#[test]
+fn shared_batch_preserves_independent_results_at_multiple_work_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("delivery.model");
+    fs::write(&model, SOURCE).unwrap();
+    let doc = model_workbench::prepare(SOURCE).unwrap();
+    let properties = ["BooleanReady", "NeverReady", "BooleanIgnored"];
+    let exact =
+        model_workbench::check_reduced_safety(&doc, "S", "NeverReady", &[], 5_000_000, true)
+            .unwrap()
+            .projection
+            .stats
+            .work;
+    for limit in [exact - 1, exact] {
+        let group =
+            model_workbench::try_check_shared_reduced_safety(&doc, "S", &properties, limit, true)
+                .expect("fixed state invariants enter projected sharing");
+        assert_eq!(group.rows.len(), properties.len());
+        assert!(
+            group
+                .traversals
+                .iter()
+                .any(|traversal| traversal.requests == [0, 1])
+        );
+        let path = group.rows.into_iter().nth(1).unwrap().unwrap();
+        let ordinary =
+            model_workbench::check_reduced_safety(&doc, "S", "NeverReady", &[], limit, true)
+                .unwrap();
+        assert_eq!(path.projection.outcome, ordinary.projection.outcome);
+        assert_eq!(path.projection.stats, ordinary.projection.stats);
+        assert_eq!(path.trace, ordinary.trace);
+    }
+    assert!(
+        model_workbench::try_check_shared_reduced_safety(
+            &doc,
+            "S",
+            &["BooleanReady", "EventuallyReady"],
+            exact,
+            true,
+        )
+        .is_none()
+    );
+    assert!(
+        model_workbench::try_check_shared_reduced_safety(
+            &doc,
+            "Free",
+            &["BooleanReady"],
+            exact,
+            true,
+        )
+        .is_none()
+    );
+
+    for limit in ["0", "40", "70", "100", "5000000"] {
+        let isolated_dir = dir.path().join(format!("isolated-{limit}"));
+        let shared_dir = dir.path().join(format!("shared-{limit}"));
+        let (sequential_status, sequential) = batch(
+            &model,
+            &[
+                "--work-limit",
+                limit,
+                "--trace-dir",
+                isolated_dir.to_str().unwrap(),
+            ],
+        );
+        let (shared_status, shared) = batch(
+            &model,
+            &[
+                "--work-limit",
+                limit,
+                "--trace-dir",
+                shared_dir.to_str().unwrap(),
+                "--share-safety",
+            ],
+        );
+        assert_eq!(shared_status, sequential_status, "work {limit}");
+        assert_eq!(shared["rows"], sequential["rows"], "work {limit}");
+        assert_eq!(shared["totals"], sequential["totals"], "work {limit}");
+    }
+
+    let invalid = run(
+        &model,
+        &[
+            "--all",
+            "--reduce-safety",
+            "--share-safety",
+            "--symmetry-class",
+            "Peer=A,B",
+        ],
+    );
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(
+        String::from_utf8(invalid.stderr)
+            .unwrap()
+            .contains("--share-safety with symmetry classes")
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn a_trace_collision_keeps_the_violation_and_protects_the_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("delivery.model");
+    fs::write(&model, SOURCE).unwrap();
+    let trace = dir.path().join("S-NeverReady.trace.json");
+    fs::hard_link(&model, &trace).unwrap();
+    let (status, report) = batch(
+        &model,
+        &[
+            "--scenario",
+            "S",
+            "--property",
+            "NeverReady",
+            "--trace-dir",
+            dir.path().to_str().unwrap(),
+        ],
+    );
+    assert_eq!(status, 2);
+    assert_eq!(report["totals"]["passed"], "1");
+    assert_eq!(
+        report["rows"][0]["check"]["result"]["verdict"]["kind"],
+        "violation"
+    );
+    assert_eq!(report["rows"][0]["trace"]["status"], "failed");
+    assert_eq!(fs::read_to_string(&model).unwrap(), SOURCE);
+    assert_eq!(fs::read_to_string(trace).unwrap(), SOURCE);
+}

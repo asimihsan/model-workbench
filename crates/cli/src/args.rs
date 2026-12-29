@@ -60,6 +60,8 @@ pub(crate) enum Command {
     VerifiedCheck(crate::check::versioned::Request),
     #[cfg(feature = "behavioral-reduction-study")]
     ReducedCheck(crate::check::reduced::Request),
+    #[cfg(feature = "behavioral-reduction-study")]
+    ReducedBatch(crate::check::reduced::batch::Request),
     /// Every declared query, in source order.
     CheckAll(crate::check::BatchRequest),
     VerifiedBatch(crate::check::versioned::batch::Request),
@@ -412,9 +414,13 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         }
         if reduce_safety {
             let reduced_conflicts = [
-                (all, "--all"),
                 (pinned_v2, "--json-v2"),
-                (share_safety, "--share-safety"),
+                (share_safety && !all, "--share-safety"),
+                (
+                    share_safety && !classes.is_empty(),
+                    "--share-safety with symmetry classes",
+                ),
+                (jobs.is_some(), "--jobs"),
                 (quality, "--quality"),
                 (solver.is_some(), "--solver"),
                 (generation.is_some(), "--generation"),
@@ -423,7 +429,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 (proof_out.is_some(), "--proof-out"),
                 (instance.is_some(), "--instance"),
                 (instance_out.is_some(), "--instance-out"),
-                (trace_dir.is_some(), "--trace-dir"),
+                (trace_dir.is_some() && !all, "--trace-dir"),
+                (trace.is_some() && all, "--trace"),
             ];
             if let Some((_, option)) = reduced_conflicts
                 .into_iter()
@@ -433,6 +440,19 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
                 return Err(input(format!(
                     "--reduce-safety cannot be combined with {option}"
                 )));
+            }
+            if all {
+                return Ok(Command::ReducedBatch(
+                    crate::check::reduced::batch::Request {
+                        model,
+                        json: json_v2,
+                        filters,
+                        classes,
+                        work_limit,
+                        share_safety,
+                        trace_dir,
+                    },
+                ));
             }
             return Ok(Command::ReducedCheck(crate::check::reduced::Request {
                 model,
