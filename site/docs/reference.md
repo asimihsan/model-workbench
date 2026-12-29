@@ -559,6 +559,7 @@ shortest concrete prefix for each failed obligation. Each file uses
 scenarios, invariants and the mapping. `replay-refinement` checks the
 concrete prefix and recomputes the selected obligation against both sources.
 
+(initialization-reports)=
 ## Initialization reports
 
 When a behavioral safety or reachability check runs out of work during
