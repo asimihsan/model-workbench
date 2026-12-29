@@ -168,4 +168,60 @@ mod tests {
         };
         assert_eq!(size.value(&state).unwrap_err().kind, DiagnosticKind::Cutoff);
     }
+
+    #[test]
+    fn oversized_trace_preserves_the_replayed_violation() {
+        use crate::{ProjectionOutcome, ProjectionVerdict, check_reduced_safety};
+
+        // This counter reaches the prohibited value in 255 steps. The
+        // repeated action name alone exceeds the trace publication cap.
+        let action = "a".repeat(70_000);
+        let bits = (0..8)
+            .map(|index| format!("bit{index}"))
+            .collect::<Vec<_>>();
+        let declarations = bits
+            .iter()
+            .map(|bit| format!("var {bit}: Bool"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let initial = bits
+            .iter()
+            .map(|bit| format!("not {bit}"))
+            .collect::<Vec<_>>()
+            .join(" and ");
+        let final_state = bits.join(" and ");
+        let mut writes = vec!["bit0 := not bit0".to_owned()];
+        for (index, bit) in bits.iter().enumerate().skip(1) {
+            let carry = bits[..index].join(" and ");
+            writes.push(format!("{bit} := if {carry} then not {bit} else {bit}"));
+        }
+        let writes = writes.join("\n");
+        let source = format!(
+            "model Counter {{
+                {declarations}
+                init {{ {initial} }}
+                action {action}() when not ({final_state}) {{ {writes} }}
+                invariant BeforeOverflow = not ({final_state})
+                scenario Fixed {{}}
+                check BeforeOverflow in Fixed
+            }}"
+        );
+        let document = crate::prepare(&source).unwrap();
+        let report =
+            check_reduced_safety(&document, "Fixed", "BeforeOverflow", &[], 50_000_000, true)
+                .unwrap();
+        let ProjectionOutcome::Checked(ProjectionVerdict::Violation(witness)) =
+            report.projection.outcome
+        else {
+            panic!("expected a replayed safety violation");
+        };
+        assert_eq!(witness.edges.len(), 255);
+        assert_eq!(report.projection.stats.states, 256);
+        assert!(report.projection.replay_work > 0);
+        assert_eq!(report.projection.cutoff, None);
+        assert_eq!(
+            report.trace.unwrap().unwrap_err().kind,
+            DiagnosticKind::Cutoff
+        );
+    }
 }
