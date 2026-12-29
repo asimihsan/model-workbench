@@ -448,7 +448,16 @@ model-workbench sensitivity crates/workbench/tests/fixtures/device_log.model \
 
 The baseline and both single removals hold. Removing both safeguards
 lets the device move its log position backward. The command labels this
-a joint violation. Replay that pair against its saved model.
+a joint violation and lists the four results for `NeverBack` in
+`Proposed`. Follow the model and trace paths on the violating row to
+replay the pair.
+
+A masked violation is a different result. A single removal exposes a
+failure, and removing both rules makes the check hold. Read the
+counterexamples from the failing single removals. The holding pair may
+have removed the conditions needed to expose the defect. A report can
+identify an interaction even if the counterexample replay runs out of
+work. Only a verified, saved counterexample has replay paths.
 
 ```sh
 model-workbench replay pair-evidence/003.model pair-evidence/003-000.trace.json

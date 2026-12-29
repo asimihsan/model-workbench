@@ -8,6 +8,8 @@ use model_workbench::{
 };
 use serde::Serialize;
 
+mod explain;
+
 use crate::{args, files, output_error};
 
 pub(crate) struct Request {
@@ -357,12 +359,16 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             .map_err(|error| args::input(format!("could not write sensitivity report: {error}")))?;
         writeln!(out).map_err(output_error)?;
     } else {
-        text(out, &report)?;
+        text(out, &report, request.trace_dir.as_deref())?;
     }
     Ok(tally.code())
 }
 
-fn text(out: &mut impl Write, report: &Report<'_>) -> Result<(), Diagnostic> {
+fn text(
+    out: &mut impl Write,
+    report: &Report<'_>,
+    trace_dir: Option<&std::path::Path>,
+) -> Result<(), Diagnostic> {
     let column = if report.rows[0].identity.parameter.is_some() {
         "Setting"
     } else {
@@ -405,11 +411,7 @@ fn text(out: &mut impl Write, report: &Report<'_>) -> Result<(), Diagnostic> {
                 write!(out, " (trigger absent)").map_err(output_error)?;
             }
             if let Some(interaction) = cell.interaction {
-                let label = match interaction {
-                    RuleInteraction::JointViolation => "joint violation",
-                    RuleInteraction::MaskedViolation => "masked violation",
-                };
-                write!(out, " ({label})").map_err(output_error)?;
+                write!(out, " ({})", explain::label(interaction)).map_err(output_error)?;
             }
         }
         writeln!(out).map_err(output_error)?;
@@ -430,6 +432,7 @@ fn text(out: &mut impl Write, report: &Report<'_>) -> Result<(), Diagnostic> {
             }
         }
     }
+    explain::write(out, report, trace_dir).map_err(output_error)?;
     writeln!(
         out,
         "Charged work {} of {}",
