@@ -132,6 +132,24 @@ jobs:
           path: ${{ steps.behavioral_projection.outputs.directory }}
           if-no-files-found: error
           retention-days: 14
+      - name: Measure total-map initialization on a native CPU
+        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/map-initialization'
+        id: map_initialization
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN CARGO_GIT_READ_TOKEN
+          evidence=$(mktemp -d "$RUNNER_TEMP/workbench-map-initialization.XXXXXXXX")
+          printf 'directory=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
+          mise run bench:map-initialization -- "$GITHUB_SHA" "$evidence"
+      - name: Retain total-map initialization measurements
+        if: always() && steps.map_initialization.outputs.directory != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: map-initialization-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.map_initialization.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Check Rust and reference examples
         if: matrix.lane == 'checks'
         id: check_examples
