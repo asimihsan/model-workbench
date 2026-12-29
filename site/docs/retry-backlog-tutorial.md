@@ -100,6 +100,9 @@ completion once overload clears. The model permits overload to continue
 indefinitely. The result covers one worker, two slots, one fresh request,
 and a continuing supply of expired retries.
 
+Try [Order delivery and retries](models/order-delivery.md) in the browser.
+Can you change one decision and still leave the customer waiting?
+
 Continue with [Check whether a repair solves the whole problem](delivery-policy-tutorial.md)
 to see two repairs that exclude the same loop and differ in their
 independent checks. Try the [Startup tutorial](tutorial.md) to explore
