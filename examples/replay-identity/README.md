@@ -138,6 +138,13 @@ schedule, the reduced schedule, and both runs against the repaired
 receiver. Its generation check rejects the acknowledgment and leaves
 the cursor empty.
 
+The model test takes the original 12-command seed-three schedule and
+tries ordered subsequences from length zero upward. It checks legality
+and the selected stale-acknowledgment path for each candidate. The first match has eight commands and matches the
+deletion reducer's schedule. This bound covers ordered subsequences
+of that recorded schedule. The fresh receiver runs establish that
+the selected failure and its repair reproduce.
+
 ## Rerun the saved regression
 
 Keep the campaign file after generating a failure. Rerun its minimized
