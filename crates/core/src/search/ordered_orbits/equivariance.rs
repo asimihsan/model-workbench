@@ -2,9 +2,9 @@
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
-use super::{OrderedAtomPartition, checked_size, words};
+use super::{OrderedAtomPartition, Swap, checked_size, words};
 use crate::search::{Bound, CheckedModel, Edge, Query, Run, State};
-use crate::{Diagnostic, Expr, Meter, Value, ValueRef};
+use crate::{Diagnostic, Expr, Meter, Value};
 
 const MAX_STATES: usize = 2_048;
 const MAX_EDGES_PER_SOURCE: usize = 1_024;
@@ -18,13 +18,6 @@ pub enum OrderedEquivariance {
     TransitionMismatch,
     NoInstance,
     NoInitialState,
-}
-
-#[derive(Clone, Copy)]
-struct Swap<'a> {
-    sort: &'a str,
-    first: usize,
-    second: usize,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -58,19 +51,7 @@ impl CheckedModel {
                 .iter()
                 .try_fold(0, |size, sort| checked_size(size, words(sort, meter, 0)?))?;
         }
-        let generators = plan
-            .axes
-            .iter()
-            .flat_map(|(sort, axis)| {
-                axis.choices.iter().flat_map(move |ordinals| {
-                    ordinals.windows(2).map(move |pair| Swap {
-                        sort,
-                        first: pair[0] as usize,
-                        second: pair[1] as usize,
-                    })
-                })
-            })
-            .collect::<Vec<_>>();
+        let generators = plan.generators().collect::<Vec<_>>();
         for _ in &generators {
             meter.charge()?;
         }
@@ -211,36 +192,6 @@ fn count_nodes<'a>(
         total += nodes;
     }
     Ok(total)
-}
-
-impl Swap<'_> {
-    fn values(self, values: &[Value], meter: &Meter) -> Result<Vec<Value>, Diagnostic> {
-        meter.charge()?;
-        values
-            .iter()
-            .map(|value| self.value(value, meter))
-            .collect()
-    }
-
-    fn value(self, value: &Value, meter: &Meter) -> Result<Value, Diagnostic> {
-        meter.charge()?;
-        match value.kind() {
-            ValueRef::Atom(name, ordinal) if name.as_ref() == self.sort => {
-                let image = if ordinal == self.first {
-                    self.second
-                } else if ordinal == self.second {
-                    self.first
-                } else {
-                    ordinal
-                };
-                Ok(Value::Atom(name.clone(), image))
-            }
-            ValueRef::Bool(_) | ValueRef::Atom(_, _) => Ok(value.clone()),
-            ValueRef::Record(values) => Ok(Value::Record(self.values(values, meter)?)),
-            ValueRef::Seq(values) => Ok(Value::Seq(self.values(values, meter)?)),
-            _ => Err(Diagnostic::InvalidRead),
-        }
-    }
 }
 
 #[cfg(test)]

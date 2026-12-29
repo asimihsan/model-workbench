@@ -10,6 +10,8 @@ use crate::search::{
 };
 use crate::{Diagnostic, Expr, Meter, Read, Sort, Value, ValueRef};
 
+mod fixed_map;
+
 const RETAINED_NODES: usize = 4_194_304;
 
 impl CheckedModel {
@@ -211,8 +213,7 @@ fn certify(
         storage: None,
     };
     for (sort, value) in cx.constants.iter().zip(constants) {
-        words(sort, meter, 0)?;
-        fixed_value(value, plan, meter)?;
+        fixed_literal(sort, value, plan, meter)?;
     }
     let mut total = Analysis::new_for_audit(meter);
     check(&template.init, plan, &mut total, &mut cx, meter)?;
@@ -333,6 +334,25 @@ fn check(
     Ok(())
 }
 
+fn fixed_literal(
+    sort: &Sort,
+    value: &Value,
+    plan: &OrderedOrbitPlan<'_>,
+    meter: &Meter,
+) -> Result<(), Diagnostic> {
+    match (sort, value.kind()) {
+        (Sort::Map(key, item), ValueRef::Map(map)) => {
+            fixed_map::certify(sort, key, item, map, plan, meter)
+        }
+        _ => {
+            if *sort != Sort::Nat {
+                words(sort, meter, 0)?;
+            }
+            fixed_value(value, plan, meter)
+        }
+    }
+}
+
 fn fixed_value(
     value: &Value,
     plan: &OrderedOrbitPlan<'_>,
@@ -370,15 +390,10 @@ fn equivariant(
     use Expr::*;
     let visit = |arg| equivariant(arg, plan, meter, depth + 1);
     match expr {
-        Literal(sort, value) => {
-            if *sort != Sort::Nat {
-                words(sort, meter, 0)?;
-            }
-            fixed_value(value, plan, meter)
-        }
+        Literal(sort, value) => fixed_literal(sort, value, plan, meter),
         Read(_) => Ok(()),
         Not(arg) | Field(arg, _) | Length(arg) | QueueHasRoom(arg, _) => visit(arg),
-        Eq(a, b) | Less(a, b) | Contains(a, b) => {
+        Eq(a, b) | Less(a, b) | Contains(a, b) | Get(a, b) => {
             visit(a)?;
             visit(b)
         }

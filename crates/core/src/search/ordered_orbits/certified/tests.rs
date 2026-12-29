@@ -317,3 +317,93 @@ fn fixed_template_admission_meters_compound_bindings() {
     assert_eq!(complete.outcome, ProjectionOutcome::Checked(Verdict::Holds));
     assert_eq!(complete.stats.states, 1);
 }
+
+#[test]
+fn fixed_lookup_requires_key_and_value_to_rename_together() {
+    let worker = atom(3);
+    let value = |ordinal| Value::Atom("Worker".into(), ordinal);
+    let permutations = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    for encoded in 0..27 {
+        let outputs = [encoded % 3, encoded / 3 % 3, encoded / 9];
+        let routes = Value::Map(
+            outputs
+                .iter()
+                .enumerate()
+                .map(|(request, &destination)| (value(request), value(destination)))
+                .collect(),
+        );
+        let sort = Sort::Map(Box::new(worker.clone()), Box::new(worker.clone()));
+        let packed = crate::expression::StorageContext::new(crate::StorageMode::Auto)
+            .pack(routes.clone(), &sort);
+        assert!(packed.has_dense_storage());
+        let model = Model {
+            constants: vec![(sort.clone(), routes.clone())],
+            variables: vec![Sort::Seq(Box::new(worker.clone()), 2)],
+            facts: vec![],
+            init: equals(queue(), sequence(3, vec![])),
+            actions: vec![Action {
+                name: "route".into(),
+                parameters: vec![worker.clone()],
+                step: Step::Update {
+                    guard: equals(queue(), sequence(3, vec![])),
+                    writes: vec![(
+                        0,
+                        sequence(
+                            3,
+                            vec![
+                                Expr::Read(Read::Binding(0)),
+                                Expr::Get(
+                                    Box::new(Expr::Read(Read::Constant(0))),
+                                    Box::new(Expr::Read(Read::Binding(0))),
+                                ),
+                            ],
+                        ),
+                    )],
+                },
+            }],
+        }
+        .check()
+        .unwrap();
+        let query = Query::Invariant(boolean(true));
+        for classes in [[0, 0, 0], [0, 1, 1], [0, 1, 0], [0, 1, 2]] {
+            let expected = permutations
+                .iter()
+                .filter(|p| (0..3).all(|key| classes[key] == classes[p[key]]))
+                .all(|p| (0..3).all(|key| outputs[p[key]] == p[outputs[key]]));
+            let plan = model
+                .template
+                .ordered_orbit_plan(
+                    &[OrderedAtomPartition {
+                        sort: "Worker",
+                        classes: &classes,
+                    }],
+                    &Meter::new(None),
+                )
+                .unwrap();
+            let tree_meter = Meter::new(None);
+            let dense_meter = Meter::new(None);
+            assert_eq!(
+                fixed_literal(&sort, &routes, &plan, &tree_meter),
+                fixed_literal(&sort, &packed, &plan, &dense_meter)
+            );
+            assert_eq!(tree_meter.work(), dense_meter.work());
+            let reduced = study(&model, &query, &classes, 100_000);
+            assert_eq!(
+                reduced.outcome,
+                if expected {
+                    ProjectionOutcome::Checked(Verdict::Holds)
+                } else {
+                    ProjectionOutcome::Unsupported
+                },
+                "routes {outputs:?}, partition {classes:?}",
+            );
+        }
+    }
+}

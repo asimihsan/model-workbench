@@ -116,7 +116,56 @@ impl Rename<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Swap<'a> {
+    sort: &'a str,
+    first: usize,
+    second: usize,
+}
+
+impl Swap<'_> {
+    fn values(self, values: &[Value], meter: &Meter) -> Result<Vec<Value>, Diagnostic> {
+        meter.charge()?;
+        values
+            .iter()
+            .map(|value| self.value(value, meter))
+            .collect()
+    }
+
+    fn value(self, value: &Value, meter: &Meter) -> Result<Value, Diagnostic> {
+        meter.charge()?;
+        match value.kind() {
+            ValueRef::Atom(name, ordinal) if name.as_ref() == self.sort => {
+                let image = if ordinal == self.first {
+                    self.second
+                } else if ordinal == self.second {
+                    self.first
+                } else {
+                    ordinal
+                };
+                Ok(Value::Atom(name.clone(), image))
+            }
+            ValueRef::Bool(_) | ValueRef::Atom(_, _) => Ok(value.clone()),
+            ValueRef::Record(values) => Ok(Value::Record(self.values(values, meter)?)),
+            ValueRef::Seq(values) => Ok(Value::Seq(self.values(values, meter)?)),
+            _ => Err(Diagnostic::InvalidRead),
+        }
+    }
+}
+
 impl OrderedOrbitPlan<'_> {
+    fn generators(&self) -> impl Iterator<Item = Swap<'_>> {
+        self.axes.iter().flat_map(|(sort, axis)| {
+            axis.choices.iter().flat_map(move |ordinals| {
+                ordinals.windows(2).map(move |pair| Swap {
+                    sort,
+                    first: pair[0] as usize,
+                    second: pair[1] as usize,
+                })
+            })
+        })
+    }
+
     /// Compute a key with one consistent renaming per sort across the whole
     /// state. Compare keys only from the same plan.
     pub fn key(&self, state: &[Value], meter: &Meter) -> Result<OrderedOrbitKey, Diagnostic> {

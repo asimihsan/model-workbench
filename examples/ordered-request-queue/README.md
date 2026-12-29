@@ -14,7 +14,8 @@ model-workbench check "$model" --scenario Deduplicated --property NoDuplicates
 
 The open policy admits the same request twice in two submissions.
 The deduplicated policy rejects submissions for requests already in
-the queue. Delivery always removes the first request.
+the queue. The intake desk can also pause submissions through a fixed
+desk policy map, independently of which request is submitted. Delivery always removes the first request.
 
 ## Compare ordinary and symmetric exploration
 

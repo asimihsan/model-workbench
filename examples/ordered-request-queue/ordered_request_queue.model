@@ -2,12 +2,14 @@
 // can put the same request in the queue twice unless admission deduplicates.
 model OrderedRequestQueue {
   sig Request
+  enum Desk { Intake, Help }
+  const accepting: TotalMap<Desk, Bool>
   const deduplicate: Bool
   var pending: Seq<Request, 2>
 
   init { pending == [] }
 
-  action submit(r: Request) when queueHasRoom(pending)
+  action submit(r: Request) when accepting[Intake] and queueHasRoom(pending)
     and (not deduplicate or not contains(pending, r)) {
     pending := append(pending, r)
   }
@@ -21,19 +23,27 @@ model OrderedRequestQueue {
 
   scenario Open {
     scope Request = exactly 3
+    bind accepting = {Intake: true, Help: true}
     bind deduplicate = false
   }
   scenario Deduplicated {
     scope Request = exactly 3
+    bind accepting = {Intake: true, Help: true}
     bind deduplicate = true
   }
   scenario Named {
     scope Request = {First, Second, Third}
+    bind accepting = {Intake: true, Help: true}
     bind deduplicate = false
+  }
+
+  scenario Paused extends Open {
+    bind accepting = {Intake: false, Help: true}
   }
 
   check WithinCapacity in Open expect holds
   check NoDuplicates in Open expect violation
   check NoDuplicates in Deduplicated expect holds
   check WithinCapacity in Named expect holds
+  check NoDuplicates in Paused expect holds
 }

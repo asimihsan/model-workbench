@@ -15,6 +15,7 @@ fn ordered_request_queue_preserves_the_fifo_graph_and_duplicate_failure() {
     for (scenario, property, full_counts, reduced_counts) in [
         ("Open", "WithinCapacity", (13, 24), (4, 9)),
         ("Deduplicated", "NoDuplicates", (10, 18), (3, 7)),
+        ("Paused", "NoDuplicates", (1, 0), (1, 0)),
     ] {
         let ordinary = check(&document, scenario, property, Some(limit)).unwrap();
         assert_eq!(ordinary.outcome, Outcome::Holds);
