@@ -14,6 +14,8 @@ use serde::Serialize;
 mod clock_reduction;
 #[path = "fence_controlled/device.rs"]
 mod device;
+#[path = "fence_controlled/guidance.rs"]
+mod guidance;
 #[cfg(test)]
 #[path = "fence_controlled/schedule_substitution.rs"]
 mod schedule_substitution;
@@ -225,7 +227,14 @@ fn experiment() -> Result<Vec<Evidence>, Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    println!("{}", serde_json::to_string(&experiment()?)?);
+    let mut arguments = std::env::args().skip(1);
+    match (arguments.next().as_deref(), arguments.next()) {
+        (None, None) => println!("{}", serde_json::to_string(&experiment()?)?),
+        (Some("--guidance"), None) => {
+            println!("{}", serde_json::to_string(&guidance::experiment()?)?)
+        }
+        _ => return Err("expected --guidance or no arguments".into()),
+    }
     Ok(())
 }
 

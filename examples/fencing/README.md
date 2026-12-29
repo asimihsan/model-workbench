@@ -70,3 +70,21 @@ The separate acceptance receipt makes the stale write observable. The
 atomic variant also permits legitimate writes before acknowledgement.
 The simulation covers one delayed worker, one restart, and the listed
 boundaries. Its disk models persistence across restarts in memory.
+
+### Target the acknowledgement and restart windows
+
+Compare seeded schedule selection with selection that prioritizes
+windows the current trial has yet to exercise.
+
+```sh
+cargo run --quiet --locked -p model-workbench --features model-session-study \
+  --example fence_controlled -- --guidance > fencing-guidance.json
+```
+
+Both campaigns select four distinct legal schedules per policy and seed,
+with identical command and model work limits. Selection uses caller
+commands, so it cannot see which writes the implementation accepts.
+The report records which windows each trial covered, including whether
+the durable fence preceded or followed restart. It retains the first
+stale write's receipts and replay-checked model path. These comparisons
+apply to the schedules exercised by the simulation.
