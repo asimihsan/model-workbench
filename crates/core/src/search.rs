@@ -125,6 +125,7 @@ pub struct CheckedTemplate {
     actions: Vec<Action>,
     widths: Vec<usize>,
     parameter_widths: Vec<Vec<usize>>,
+    successor_writes: Vec<Option<Box<[usize]>>>,
     scope: BTreeMap<Arc<str>, usize>,
 }
 
@@ -653,7 +654,7 @@ impl Bound<'_> {
                             }
                         }
                     }
-                    let row = run.states.row(&edge.target)?;
+                    let row = self.successor_row(run, index, &edge)?;
                     if run.states.contains(&row) {
                         return Ok(ControlFlow::Continue(()));
                     }

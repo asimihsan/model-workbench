@@ -296,7 +296,7 @@ impl Bound<'_> {
                 batch.synchronize(run, run.stats.named_edges.saturating_sub(1));
                 batch.examine_edge(self, run, source_index, &source, &edge);
                 if batch.live() {
-                    let row = run.states.row(&edge.target)?;
+                    let row = self.successor_row(run, source_index, &edge)?;
                     if !run.states.contains(&row) {
                         batch.examine_state(self, run, &edge.target);
                         if batch.live() {

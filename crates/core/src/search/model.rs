@@ -77,6 +77,7 @@ impl Template {
         }
         require(self.init.sort(&mut context)?, &Sort::Bool)?;
         let mut parameter_widths = Vec::new();
+        let mut successor_writes = Vec::with_capacity(self.actions.len());
         for action in &self.actions {
             parameter_widths.push(axis_widths(&action.parameters)?);
             context.bindings.clone_from(&action.parameters);
@@ -91,8 +92,15 @@ impl Template {
                         }
                         require(value.sort(&mut context)?, sort)?;
                     }
+                    // Keep the same slot order as full-row numbering, without
+                    // changing evaluation order in the action itself.
+                    successor_writes.push(
+                        (assigned.len() < self.variables.len())
+                            .then(|| assigned.into_iter().collect()),
+                    );
                 }
                 Step::Relation(predicate) => {
+                    successor_writes.push(None);
                     context.next = &self.variables;
                     require(predicate.sort(&mut context)?, &Sort::Bool)?;
                     context.next = &[];
@@ -114,6 +122,7 @@ impl Template {
             actions: self.actions,
             widths,
             parameter_widths,
+            successor_writes,
             scope,
         })
     }

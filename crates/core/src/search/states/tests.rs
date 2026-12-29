@@ -296,3 +296,134 @@ fn a_search_that_runs_out_of_numbers_never_finishes() {
         }
     }
 }
+
+#[test]
+fn sparse_successor_interns_novel_values_in_slot_order_at_the_limit() {
+    let source = vec![Value::Bool(false); 3];
+    let target = vec![Value::Bool(true), Value::Bool(false), Value::Seq(vec![])];
+    let mut reference = States::<RandomState>::numbered_to(1);
+    let mut sparse = States::<RandomState>::numbered_to(1);
+    let reference_row = reference.row(&source).unwrap();
+    reference.insert(reference_row).unwrap();
+    let sparse_row = sparse.row(&source).unwrap();
+    let parent = sparse.insert(sparse_row).unwrap();
+
+    assert!(matches!(
+        reference.row(&target),
+        Err(Diagnostic::StateLimit)
+    ));
+    assert!(matches!(
+        sparse.row_after_update(parent, &target, &[0, 2]),
+        Err(Diagnostic::StateLimit)
+    ));
+    assert_eq!(sparse.values.items, reference.values.items);
+    assert_eq!(sparse.values.get(&Value::Bool(true)), Some(1));
+    assert_eq!(sparse.get(parent), source);
+}
+
+proptest! {
+    #[test]
+    fn sparse_successor_matches_full_rows_with_collisions_and_mixed_storage(
+        seed in any::<u64>(),
+        updates in prop::collection::vec(any::<(bool, u64)>(), 10),
+        source_storage in storage(),
+        target_storage in storage(),
+    ) {
+        let sorts = sorts();
+        let mut reference = States::<Colliding>::numbered_to(u32::MAX);
+        let mut sparse = States::<Colliding>::numbered_to(u32::MAX);
+        let source: Vec<_> = sorts.iter().map(|sort| {
+            decode(sort, (seed % sort.width().unwrap() as u64) as usize, source_storage)
+        }).collect();
+        let mut target = source.clone();
+        let mut writes = Vec::new();
+        for (index, (written, ordinal)) in updates.into_iter().enumerate() {
+            if written {
+                let sort = &sorts[index];
+                target[index] = decode(
+                    sort,
+                    (ordinal % sort.width().unwrap() as u64) as usize,
+                    target_storage,
+                );
+                writes.push(index);
+            }
+        }
+        let full_seed = reference.row(&source).unwrap();
+        let sparse_seed = sparse.row(&source).unwrap();
+        let full_parent = reference.insert(full_seed).unwrap();
+        let parent = sparse.insert(sparse_seed).unwrap();
+        prop_assert_eq!(full_parent, parent);
+        let full = reference.row(&target).unwrap();
+        let partial = sparse.row_after_update(parent, &target, &writes).unwrap();
+        prop_assert_eq!(&full.0, &partial.0);
+        prop_assert_eq!(&reference.values.items, &sparse.values.items);
+        let full_id = reference.insert(full).unwrap();
+        let partial_id = sparse.insert(partial).unwrap();
+        prop_assert_eq!(full_id, partial_id);
+        prop_assert_eq!(sparse.get(parent), source);
+        prop_assert_eq!(sparse.get(partial_id), target);
+    }
+}
+
+#[test]
+fn reusing_ordinals_keeps_work_and_replay_after_a_relational_step() {
+    let literal = |value| Expr::Literal(Sort::Bool, Value::Bool(value));
+    let read = |slot| Expr::Read(Read::Current(slot));
+    let next = |slot| Expr::Read(Read::Next(slot));
+    let negated = |expression| Expr::Not(Box::new(expression));
+    let equal = |left, right| Expr::Eq(Box::new(left), Box::new(right));
+    let model = crate::Model {
+        constants: vec![],
+        variables: vec![Sort::Bool; 3],
+        facts: vec![],
+        init: Expr::And(vec![negated(read(0)), negated(read(1)), read(2)]),
+        actions: vec![
+            Action {
+                name: "prepare".into(),
+                parameters: vec![],
+                step: Step::Relation(Expr::And(vec![
+                    negated(read(0)),
+                    next(0),
+                    equal(read(1), next(1)),
+                    equal(read(2), next(2)),
+                ])),
+            },
+            Action {
+                name: "finish".into(),
+                parameters: vec![],
+                step: Step::Update {
+                    guard: Expr::And(vec![read(0), negated(read(1))]),
+                    writes: vec![(1, literal(true))],
+                },
+            },
+        ],
+    };
+    let sparse = model.clone().check().unwrap();
+    let mut reference = model.check().unwrap();
+    reference.template.successor_writes.fill(None);
+    let query = Query::Invariant(negated(read(1)));
+    let report = sparse.run(&query, None);
+    let Verdict::Violation(witness) = &report.verdict else {
+        panic!("{report:?}");
+    };
+    assert_eq!(witness.edges.len(), 2);
+    assert_eq!(witness.edges[0].name.as_ref(), "prepare");
+    assert_eq!(witness.edges[1].name.as_ref(), "finish");
+    assert_eq!(sparse.validate_witness(&query, witness, None).0, Ok(()));
+    for limit in [
+        report.stats.work - 1,
+        report.stats.work,
+        report.stats.work + 1,
+    ] {
+        let actual = sparse.run(&query, Some(limit));
+        let full = reference.run(&query, Some(limit));
+        assert_eq!(actual.verdict, full.verdict);
+        assert_eq!(actual.stats, full.stats);
+        assert_eq!(actual.states, full.states);
+        if limit < report.stats.work {
+            assert_eq!(actual.verdict, Verdict::Cutoff);
+        } else {
+            assert_eq!(actual.verdict, report.verdict);
+        }
+    }
+}

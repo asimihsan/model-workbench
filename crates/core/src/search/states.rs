@@ -90,12 +90,33 @@ impl<S: BuildHasher + Default> States<S> {
     pub fn row(&mut self, state: &[Value]) -> Result<Row, Diagnostic> {
         let mut row = Vec::with_capacity(state.len());
         for value in state {
-            row.push(match self.values.get(value) {
-                Some(number) => number,
-                None => self.values.insert(Rc::new(value.clone()))?,
-            });
+            row.push(self.value_number(value)?);
         }
         Ok(Row(row))
+    }
+
+    /// Number only explicitly written slots. The caller supplies the concrete
+    /// parent and a complete, ascending list of writes from the update action.
+    pub(super) fn row_after_update(
+        &mut self,
+        parent: usize,
+        state: &[Value],
+        written: &[usize],
+    ) -> Result<Row, Diagnostic> {
+        let mut row = self.rows.items[parent].to_vec();
+        debug_assert_eq!(row.len(), state.len());
+        debug_assert!(written.windows(2).all(|pair| pair[0] < pair[1]));
+        for &slot in written {
+            row[slot] = self.value_number(&state[slot])?;
+        }
+        Ok(Row(row))
+    }
+
+    fn value_number(&mut self, value: &Value) -> Result<u32, Diagnostic> {
+        match self.values.get(value) {
+            Some(number) => Ok(number),
+            None => self.values.insert(Rc::new(value.clone())),
+        }
     }
 
     pub fn contains(&self, row: &Row) -> bool {

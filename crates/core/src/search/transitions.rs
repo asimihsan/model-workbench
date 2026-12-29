@@ -2,6 +2,19 @@
 use super::*;
 
 impl Bound<'_> {
+    pub(super) fn successor_row(
+        &self,
+        run: &mut Run<'_>,
+        parent: usize,
+        edge: &Edge,
+    ) -> Result<Row, Diagnostic> {
+        if let Some(writes) = &self.template.successor_writes[edge.action] {
+            run.states.row_after_update(parent, &edge.target, writes)
+        } else {
+            run.states.row(&edge.target)
+        }
+    }
+
     pub(super) fn visit_named<B>(
         &self,
         source: &State,
