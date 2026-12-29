@@ -426,7 +426,7 @@ impl Membership {
 
 #[cfg(all(test, not(feature = "branch-observation-study")))]
 mod tests {
-    use super::*;
+    use super::{super::audit, *};
     use crate::{Action, Expr, Read, Sort, Step, Template};
     use std::collections::{BTreeSet, VecDeque};
 
