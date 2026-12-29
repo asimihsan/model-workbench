@@ -13,6 +13,13 @@ model EventRecovery {
     dropped := dropped union {event}
   }
 
+  // Forgetting the drop ends the current recovery obligation.
+  action forgetDrop(event: Event) when true {
+    dropped := if event == Alpha and Beta in dropped then {Beta}
+               else if event == Beta and Alpha in dropped then {Alpha}
+               else {}
+  }
+
   // The caller can request replay without making anything visible yet.
   action requestReplay(event: Event) when replayEnabled {
     visible := visible

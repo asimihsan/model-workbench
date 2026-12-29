@@ -9,6 +9,9 @@ use proptest::prelude::*;
 #[path = "action_history/membership.rs"]
 mod membership;
 
+#[path = "action_history/outstanding.rs"]
+mod outstanding;
+
 const LIMIT: u64 = 1_000_000;
 const SOURCE: &str = include_str!("../../../examples/event-recovery/event_recovery.model");
 

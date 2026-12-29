@@ -115,3 +115,25 @@ direction `MembershipDirection::Added`. This compares membership just
 before and after the matched action. The same pattern then rejects a
 replay that leaves Alpha visible without changing the set. The report
 describes the observed change within that verified prefix.
+
+A sequence of matching actions can still cross two recovery attempts.
+In the same fixture, `forgetDrop(event)` removes an outstanding event.
+If a new drop follows, an earlier replay request belongs to the old
+attempt. Use `SessionInstance::observe_history` when the claim depends
+on what remains true between selected actions.
+
+The `action_history` tests include an observer that resets when Alpha
+leaves `dropped`. It records a recovery only when replay both follows
+a request in the current attempt and adds Alpha to `visible`.
+Dropping an already outstanding Alpha leaves the current attempt in
+place. Forgetting Beta leaves Alpha's attempt in place.
+
+| Supplied execution for Alpha | Recovery observed |
+| --- | --- |
+| Drop, request, forget, drop, replay | No |
+| Drop, request, forget, drop, request, replay | At step 6 |
+| Drop, request, snapshot, replay | No |
+
+This checks one observed recovery attempt against the model. To
+correlate an actual reply with a particular network request, include a
+request or attempt identifier in the model and observations.
