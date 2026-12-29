@@ -1,0 +1,20 @@
+// Signing closes both parcels. The old guard blocks a signature if either
+// parcel is wet. Both policies can still lose a torn parcel.
+model TwoReasons {
+  enum Parcel { P1, P2 }
+  enum State { Coming, Torn, Wet, Taken }
+  const newRule: Bool
+  var state: TotalMap<Parcel, State>
+  var signed: Set<Parcel>
+  init { state == (map p in Parcel: Coming) and signed == {} }
+  action tear(p: Parcel) when state[p] == Coming { state := put(state, p, Torn) }
+  action soak(p: Parcel) when state[p] == Coming { state := put(state, p, Wet) }
+  action take(p: Parcel) when state[p] == Coming { state := put(state, p, Taken) }
+  action sign(p: Parcel) when state[p] == Taken and signed == {}
+    and (newRule or (all o in Parcel: state[o] != Wet)) { signed := {P1, P2} }
+  invariant NothingLost = signed == {} or (all p in Parcel: state[p] == Taken or state[p] == Coming)
+  scenario Old { bind newRule = false }
+  scenario New extends Old { bind newRule = true }
+  check NothingLost in Old expect violation
+  check NothingLost in New expect violation
+}

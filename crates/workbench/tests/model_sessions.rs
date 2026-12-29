@@ -370,3 +370,6 @@ fn borrowed_lookup_does_not_select_a_duplicate_or_drop_an_empty_value() {
     ]);
     assert_eq!(repeated.map_entry(&key), None);
 }
+
+#[path = "model_sessions/parcel_signatures.rs"]
+mod parcel_signatures;
