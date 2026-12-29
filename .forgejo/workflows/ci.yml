@@ -103,6 +103,7 @@ jobs:
         if: >-
           matrix.lane == 'checks' &&
           (github.ref == 'refs/heads/validation/roadmap/behavioral-projection-measure' ||
+          github.ref == 'refs/heads/validation/roadmap/authorization-projected-comparison' ||
           github.ref == 'refs/heads/validation/roadmap/checked-boolean-induction' ||
           github.ref == 'refs/heads/validation/roadmap/projected-order-classes')
         id: behavioral_projection
@@ -116,6 +117,8 @@ jobs:
           printf 'directory=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/checked-boolean-induction ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --composition
+          elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-projected-comparison ]]; then
+            mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --empty-group-cache
           elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/projected-order-classes ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --ordered-classes
           else

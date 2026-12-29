@@ -2,11 +2,11 @@
 use std::{fs, time::Instant};
 
 use model_workbench::{
-    DiagnosticKind, Document, Outcome, PrefixCutoff, ProjectionCutoff, ProjectionOutcome,
-    ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
+    DiagnosticKind, Document, EmptyGroupCacheStats, Outcome, PrefixCutoff, ProjectionCutoff,
+    ProjectionOutcome, ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
     study_fixed_ordered_safety, study_fixed_projected_payload_classes,
-    study_fixed_projected_payload_safety, study_fixed_safety_prefix,
-    study_fixed_safety_projected_prefix, study_fixed_safety_projection,
+    study_fixed_projected_payload_empty_cache, study_fixed_projected_payload_safety,
+    study_fixed_safety_prefix, study_fixed_safety_projected_prefix, study_fixed_safety_projection,
 };
 use serde_json::{Value, json};
 
@@ -21,6 +21,7 @@ struct Observation {
     replay_work: Option<u64>,
     witness_actions: Option<Vec<String>>,
     binding_counts: Option<(u64, u64)>,
+    empty_cache: Option<EmptyGroupCacheStats>,
 }
 
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
@@ -34,19 +35,26 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         .parse::<u64>()
         .map_err(|_| "invalid work limit")?;
     let args: Vec<_> = args.collect();
+    const EMPTY_CACHE: &str = "projected-classes-empty-cache";
+    let class_mode = matches!(mode.as_str(), "projected-classes" | EMPTY_CACHE);
     let swap = match (mode.as_str(), args.as_slice()) {
         ("projected-symmetry", [sort, first, second]) => Some((sort.as_str(), [first.as_str(), second.as_str()])),
-        ("ordered" | "projected-classes", [_, ..]) | ("ordinary" | "prefix" | "projected" | "projected-prefix", []) => None,
+        ("ordered" | "projected-classes" | EMPTY_CACHE, [_, ..]) | ("ordinary" | "prefix" | "projected" | "projected-prefix", []) => None,
         _ => return Err("usage: model-workbench-lab projection MODE MODEL SCENARIO PROPERTY LIMIT [SORT [FIRST SECOND] | SORT:MEMBER,MEMBER ...]".into()),
     };
-    let classes = if mode == "projected-classes" {
+    let classes = if class_mode {
         parse_classes(&args)?
     } else {
         Vec::new()
     };
     let representative = matches!(
         mode.as_str(),
-        "projected" | "projected-prefix" | "ordered" | "projected-symmetry" | "projected-classes"
+        "projected"
+            | "projected-prefix"
+            | "ordered"
+            | "projected-symmetry"
+            | "projected-classes"
+            | EMPTY_CACHE
     );
     if crate::heap::allocator() != "system" {
         return Err("projection comparison requires an ordinary system-allocator build".into());
@@ -75,11 +83,20 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             .map_err(|error| error.to_string())?;
             reduced_observation(result)
         }
-        "projected-classes" => {
+        "projected-classes" | EMPTY_CACHE => {
             let groups = classes
                 .iter()
                 .map(|(sort, members)| (*sort, members.as_slice()))
                 .collect::<Vec<_>>();
+            if mode == EMPTY_CACHE {
+                let result = study_fixed_projected_payload_empty_cache(
+                    &document, &scenario, &property, &groups, limit,
+                )
+                .map_err(|error| error.to_string())?;
+                let mut sample = reduced_observation(result.reference)?;
+                sample.empty_cache = result.cache;
+                return Ok(sample);
+            }
             let result = study_fixed_projected_payload_classes(
                 &document, &scenario, &property, &groups, limit,
             )
@@ -136,8 +153,18 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     if mode == "ordered" {
         report["anonymous_sorts"] = json!(args);
     }
-    if mode == "projected-classes" {
+    if class_mode {
         report["atom_classes"] = json!(classes);
+    }
+    if mode == EMPTY_CACHE {
+        report["empty_cache"] = sample.empty_cache.map_or(Value::Null, |cache| {
+            json!({
+                "hits": cache.hits.to_string(),
+                "charged_work": cache.charged_work.to_string(),
+                "retained_keys": cache.retained_keys.to_string(),
+                "retained_ordinals": cache.retained_ordinals.to_string(),
+            })
+        });
     }
     Ok(report)
 }
@@ -266,6 +293,7 @@ fn reduced_observation(report: ProjectionReport) -> Result<Observation, String> 
         analysis_work: Some(report.analysis_work),
         replay_work: Some(report.replay_work),
         witness_actions,
+        empty_cache: None,
         binding_counts: report
             .binding_counts
             .map(|counts| (counts.candidates, counts.rejections)),
@@ -327,6 +355,7 @@ fn prefix(
         replay_work: Some(report.replay_work),
         witness_actions,
         binding_counts: Some((report.candidates_visited, report.prefix_rejections)),
+        empty_cache: None,
     })
 }
 

@@ -51,6 +51,14 @@ elif [[ $# -eq 1 && $1 == --composition ]]; then
   compare "$evidence/medium" --reference projected --candidate projected-prefix --scope medium --repeat 3
   compare "$evidence/symmetry-joint" --reference projected --candidate projected-symmetry --scope small --joint --repeat 2 --require-completion
   compare "$evidence/symmetry-medium" --reference projected --candidate projected-symmetry --scope medium --repeat 3
+elif [[ $# -eq 1 && $1 == --empty-group-cache ]]; then
+  mkdir -p -- "$evidence"
+  for scope in small medium large; do
+    compare "$evidence/$scope" --reference projected-classes --candidate projected-classes-empty-cache \
+      --scope "$scope" --repeat 3 --require-completion
+  done
+  compare "$evidence/joint" --reference projected-classes --candidate projected-classes-empty-cache \
+    --scope small --joint --repeat 3 --require-completion
 elif [[ $# -eq 1 && $1 == --ordered-classes ]]; then
   mkdir -p -- "$evidence"
   compare "$evidence/small" --reference projected --candidate projected-classes --scope small --repeat 2 --require-completion

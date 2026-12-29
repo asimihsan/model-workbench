@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from compare_projection import SCHEMA, Request, frozen_product_source, validate
+from compare_projection import EMPTY_CACHE, SCHEMA, Request, frozen_product_source, validate
 
 REQUEST = Request("f" * 40, "d" * 64, "tiny", "Repaired", "AuthorizationSafe", 1000)
 
@@ -51,6 +51,48 @@ class ProjectionReceipt(unittest.TestCase):
                 ):
                     with self.assertRaises(ValueError):
                         validate(mode, REQUEST, receipt | changed)
+
+    def test_empty_cache_receipt_must_fit_the_same_certified_search(self) -> None:
+        request = Request(
+            "f" * 40, "d" * 64, "medium", "Repaired", "AuthorizationSafe", 500_000_000
+        )
+        baseline = row("projected-classes", request) | {
+            "states": "4145",
+            "generated_named_edges": "18695",
+            "work": "71926318",
+            "search_work": "71926318",
+            "analysis_work": "62725",
+            "atom_classes": [["User", ["U2", "U3"]], ["Role", ["Viewer", "Role2", "Role3"]]],
+        }
+        cache = {
+            "hits": "100",
+            "charged_work": "100000",
+            "retained_keys": "30",
+            "retained_ordinals": "120",
+        }
+        receipt = baseline | {"mode": EMPTY_CACHE, "empty_cache": cache}
+        self.assertEqual(
+            validate(EMPTY_CACHE, request, receipt),
+            validate("projected-classes", request, baseline),
+        )
+        for invalid in [
+            None,
+            cache | {"retained_keys": "16385"},
+            cache | {"retained_ordinals": "1048577"},
+            cache | {"retained_ordinals": "121"},
+            cache | {"charged_work": "71926318"},
+            cache | {"charged_work": "0"},
+            cache | {"hits": "0"},
+            cache | {"hits": "41451", "charged_work": "1000000"},
+            dict.fromkeys(cache, "0"),
+            cache | {"retained_keys": "0"},
+        ]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validate(EMPTY_CACHE, request, receipt | {"empty_cache": invalid})
+        with self.assertRaises(ValueError):
+            validate("projected-classes", request, baseline | {"empty_cache": cache})
+        with self.assertRaisesRegex(ValueError, "empty-cache accounting"):
+            validate(EMPTY_CACHE, request, receipt | {"search_work": "400000", "work": "400000"})
 
     def test_prefix_requires_labeled_counts_and_binding_work(self) -> None:
         receipt = row("ordinary") | {

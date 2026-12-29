@@ -377,3 +377,21 @@ and the checker finds a path that accepts the replacement.
 `AccountBlock` also prevents revoked approvals, but makes accepting
 the replacement unreachable. The replacement check establishes
 availability for this one reissue under the declared scope.
+
+## Measure an empty-action-group cache
+
+This experiment reuses a completed deterministic action group only when
+every guard rejected its binding. Both arms use the same certified
+projected classes, executable, and work allowance. A cached group pays
+the original logical charge. If that full charge does not fit, the
+checker evaluates the group to preserve the exact cutoff.
+
+```sh
+mise run bench:behavioral-projection -- "$(git rev-parse HEAD)" evidence/empty-group-cache \
+  --empty-group-cache
+```
+
+The harness compares Small, Medium, and Large and strictly replays the
+five-action JointPromotion failure. The cache report records hits,
+charged work, and retained keys and ordinals. Use the paired elapsed
+time, CPU time, and peak RSS to evaluate the cache.

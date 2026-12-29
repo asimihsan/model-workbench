@@ -265,6 +265,35 @@ pub fn study_fixed_projected_payload_reuse(
     }
 }
 
+/// Compare complete empty-group caching with the same certified class traversal.
+pub fn study_fixed_projected_payload_empty_cache(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    work_limit: u64,
+) -> Result<model_workbench_core::ProjectedEmptyCacheReport, Diagnostic> {
+    use model_workbench_core::ProjectedEmptyCacheReport;
+
+    let meter = model_workbench_core::Meter::new(Some(work_limit));
+    match crate::elaborate::with_payload_classes(
+        document.tree.root(),
+        scenario,
+        property,
+        groups,
+        &meter,
+        |model, query, partitions, lifts, meter| {
+            model.study_fixed_projected_ordered_class_empty_cache(query, partitions, lifts, meter)
+        },
+    ) {
+        Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ProjectedEmptyCacheReport {
+            reference: payload_lifting_cutoff(&meter),
+            cache: None,
+        }),
+        result => result,
+    }
+}
+
 fn payload_lifting_cutoff(meter: &model_workbench_core::Meter) -> ProjectionReport {
     use model_workbench_core::{ProjectionCutoff, ProjectionOutcome, Stats, Verdict};
     ProjectionReport {

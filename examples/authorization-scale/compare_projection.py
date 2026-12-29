@@ -22,7 +22,16 @@ from measure_process import Measurement, run_process
 from repaired_counts import repaired_class_counts, repaired_counts
 
 SCHEMA = "model-workbench-lab/safety-projection/v1"
-CANDIDATES = ("projected", "prefix", "projected-prefix", "projected-symmetry", "projected-classes")
+EMPTY_CACHE = "projected-classes-empty-cache"
+CLASS_MODES = {"projected-classes", EMPTY_CACHE}
+CANDIDATES = (
+    "projected",
+    "prefix",
+    "projected-prefix",
+    "projected-symmetry",
+    "projected-classes",
+    EMPTY_CACHE,
+)
 REPRESENTATIVE_MODES = set(CANDIDATES) - {"prefix"}
 SYMMETRY_SWAPS = {"small": ("Role", "Viewer", "Role2"), "medium": ("User", "U2", "U3")}
 SYMMETRIC_GRAPHS = {"small": (1_573, 6_862), "medium": (16_381, 69_215)}
@@ -217,7 +226,7 @@ def validate(
             raise ValueError("projection study used a different atom swap")
     elif "atom_swap" in row:
         raise ValueError("unexpected atom swap")
-    if mode == "projected-classes":
+    if mode in CLASS_MODES:
         classes = [[sort, list(members)] for sort, members in SYMMETRY_CLASSES[request.scope]]
         if row.get("atom_classes") != classes:
             raise ValueError("projection study used different atom classes")
@@ -241,6 +250,44 @@ def validate(
     elif analysis is None or analysis > search:
         raise ValueError("projection analysis work is missing or exceeds search work")
 
+    states = decimal(row.get("states"))
+    edges = decimal(row.get("generated_named_edges"))
+    if mode == EMPTY_CACHE:
+        cache = row["empty_cache"]
+        if cache is None:
+            if cutoff != "planning":
+                raise ValueError("empty-cache traversal did not report cache accounting")
+        elif isinstance(cache, dict) and set(cache) == {
+            "hits",
+            "charged_work",
+            "retained_keys",
+            "retained_ordinals",
+        }:
+            hits = decimal(cache["hits"])
+            charged = decimal(cache["charged_work"])
+            keys = decimal(cache["retained_keys"])
+            ordinals = decimal(cache["retained_ordinals"])
+            scope = LEVELS[request.scope]
+            minimum_group_work = scope.users * min(scope.workspaces, scope.channels)
+            binding_work = (
+                states * scope.users * (5 * scope.workspaces + scope.channels * (scope.roles + 4))
+            )
+            if (
+                cutoff == "planning"
+                or (cutoff is None and hits == 0)
+                or not hits * minimum_group_work <= charged <= search - (analysis or 0)
+                or hits + keys > 10 * states
+                or (outcome == "holds" and search - (analysis or 0) < binding_work)
+                or (hits == 0 and charged != 0)
+                or (keys == 0 and (hits != 0 or ordinals != 0))
+                or keys > 16_384
+                or ordinals > min(4 * keys, 1_048_576)
+            ):
+                raise ValueError("empty-cache accounting exceeds the traversal or storage bounds")
+        else:
+            raise ValueError("expected bounded empty-cache counters")
+    elif "empty_cache" in row:
+        raise ValueError("unexpected empty-cache counters")
     if search > request.limit:
         raise ValueError("search exceeded the work allowance")
     if replay is None or work is None:
@@ -255,8 +302,6 @@ def validate(
     elif work != search + replay or work > request.limit:
         raise ValueError("work phases disagree or exceed the work allowance")
 
-    states = decimal(row.get("states"))
-    edges = decimal(row.get("generated_named_edges"))
     candidates, rejections = None, None
     if mode in PRUNED_MODES:
         candidates = decimal(row.get("binding_candidates"))
@@ -275,6 +320,7 @@ def validate(
             "projected-prefix": {"planning", "traversal", "retention", "replay"},
             "projected-symmetry": {"planning", "traversal", "retention", "replay"},
             "projected-classes": {"planning", "traversal", "retention", "replay"},
+            EMPTY_CACHE: {"planning", "traversal", "retention", "replay"},
         }[mode]
         if not isinstance(cutoff, str) or cutoff not in reasons or depth is not None:
             raise ValueError("cutoff must identify its phase and withhold any unchecked witness")
@@ -285,7 +331,7 @@ def validate(
         ):
             raise ValueError("cutoff claims work from a later phase")
         if (
-            mode in {"projected-symmetry", "projected-classes"}
+            mode in {"projected-symmetry", *CLASS_MODES}
             and cutoff == "planning"
             and analysis != search
         ):
@@ -308,7 +354,7 @@ def validate(
     if request.scenario == "JointPromotion":
         if outcome != "violation" or depth != 5 or replay is None or replay < 1:
             raise ValueError("JointPromotion must produce a strictly replayed five-action failure")
-        if (require_named_replay or mode == "projected-classes" or "witness_actions" in row) and (
+        if (require_named_replay or mode in CLASS_MODES or "witness_actions" in row) and (
             row.get("witness_actions") != JOINT_WITNESS
         ):
             raise ValueError("JointPromotion changed the replayed action sequence")
@@ -323,7 +369,7 @@ def validate(
     elif mode == "projected-symmetry":
         if (states, edges) != SYMMETRIC_GRAPHS[request.scope]:
             raise ValueError("symmetric representative graph differs from independent counts")
-    elif mode == "projected-classes":
+    elif mode in CLASS_MODES:
         if (states, edges) != repaired_class_counts(LEVELS[request.scope]):
             raise ValueError("class representative graph differs from independent counts")
     elif states != REPRESENTATIVES[request.scope] or (
@@ -404,7 +450,9 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scope", choices=LEVELS, default="medium")
     parser.add_argument("--candidate", choices=CANDIDATES, default="projected")
-    parser.add_argument("--reference", choices=("ordinary", "projected"), default="ordinary")
+    parser.add_argument(
+        "--reference", choices=("ordinary", "projected", "projected-classes"), default="ordinary"
+    )
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--work", type=int)
@@ -422,7 +470,9 @@ def main() -> None:
         parser.error("a projected reference requires a composed candidate")
     if args.candidate == "projected-symmetry" and args.scope not in SYMMETRY_SWAPS:
         parser.error("symmetry is qualified at Small and Medium")
-    if args.candidate == "projected-classes" and args.scope not in SYMMETRY_CLASSES:
+    if (args.reference == "projected-classes") != (args.candidate == EMPTY_CACHE):
+        parser.error("empty caching requires the same projected-classes reference")
+    if args.candidate in CLASS_MODES and args.scope not in SYMMETRY_CLASSES:
         parser.error("symmetry classes have no oracle for this scope")
     if args.observe_reuse and (args.joint or args.candidate != "projected-classes"):
         parser.error("reuse observation requires the Repaired projected-classes comparison")
@@ -474,7 +524,9 @@ def main() -> None:
             f"{sort}:{','.join(members)}" for sort, members in SYMMETRY_CLASSES.get(args.scope, ())
         ),
     }
+    symmetry_args[EMPTY_CACHE] = symmetry_args["projected-classes"]
     observed: dict[str, Result] = {}
+    cache_observed: object = None
     completed: dict[str, list[Measurement]] = {mode: [] for mode in modes}
     cutoffs: dict[str, Counter[str]] = {mode: Counter() for mode in modes}
     with (output / "trials.jsonl").open("x", encoding="utf-8") as index:
@@ -517,12 +569,17 @@ def main() -> None:
                     continue
                 if trial_metrics.exit_code != 0:
                     raise ValueError(f"{prefix} failed; see {stderr.name}")
+                raw = json_object(stdout.read_text())
                 report = validate(
                     mode,
                     request,
-                    json_object(stdout.read_text()),
-                    require_named_replay=args.candidate == "projected-classes",
+                    raw,
+                    require_named_replay=args.candidate in CLASS_MODES,
                 )
+                if mode == EMPTY_CACHE:
+                    if mode in observed and cache_observed != raw["empty_cache"]:
+                        raise ValueError("cache accounting was not deterministic across repeats")
+                    cache_observed = raw["empty_cache"]
                 prior = observed.setdefault(mode, report)
                 if report != prior:
                     raise ValueError(f"{mode} was not deterministic under equal work limits")
@@ -544,6 +601,12 @@ def main() -> None:
             candidate.depth,
         ):
             raise ValueError("ordered binding pruning changed the traversal")
+    if (
+        args.candidate == EMPTY_CACHE
+        and all(mode in observed for mode in modes)
+        and observed["projected-classes"] != observed[EMPTY_CACHE]
+    ):
+        raise ValueError("empty-group caching changed the certified traversal")
     if args.observe_reuse:
         observe_reuse(
             request,

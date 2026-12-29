@@ -679,3 +679,64 @@ fn projected_transition_reuse_preserves_the_small_graph_and_joint_replay() {
         assert!(observed.counts.is_some());
     }
 }
+
+#[test]
+fn empty_group_cache_preserves_joint_promotion_and_its_replay_budget() {
+    use model_workbench::{
+        ProjectionCutoff, study_fixed_projected_payload_classes,
+        study_fixed_projected_payload_empty_cache,
+    };
+    use model_workbench_core::Verdict;
+
+    let document = prepare(&super::authorization(true)).unwrap();
+    let groups: &[(&str, &[&str])] = &[("Role", &["Viewer", "Role2"])];
+    let check = |budget| {
+        study_fixed_projected_payload_classes(
+            &document,
+            "JointPromotion",
+            "NoUnexpectedAdmin",
+            groups,
+            budget,
+        )
+        .unwrap()
+    };
+    let cached = |budget| {
+        study_fixed_projected_payload_empty_cache(
+            &document,
+            "JointPromotion",
+            "NoUnexpectedAdmin",
+            groups,
+            budget,
+        )
+        .unwrap()
+    };
+    let expected = check(5_000_000);
+    let ProjectionOutcome::Checked(Verdict::Violation(witness)) = &expected.outcome else {
+        panic!("expected a checked JointPromotion failure");
+    };
+    let names: Vec<_> = witness
+        .edges
+        .iter()
+        .map(|edge| edge.name.as_ref())
+        .collect();
+    assert_eq!(names, ["issue", "accept", "delegate", "review", "promote"]);
+    assert!(expected.replay_work > 0);
+
+    let limit = expected.stats.work;
+    let exact = cached(limit);
+    assert!(exact.cache.unwrap().hits > 0);
+    assert_eq!(exact.reference.outcome, expected.outcome);
+    assert_eq!(exact.reference.stats, expected.stats);
+    assert_eq!(exact.reference.replay_work, expected.replay_work);
+
+    let short = cached(limit - 1);
+    assert!(short.cache.unwrap().hits > 0);
+    assert_eq!(short.reference.cutoff, Some(ProjectionCutoff::Replay));
+    assert_eq!(
+        short.reference.outcome,
+        ProjectionOutcome::Checked(Verdict::Cutoff)
+    );
+    let ordinary = check(limit - 1);
+    assert_eq!(short.reference.stats, ordinary.stats);
+    assert_eq!(short.reference.replay_work, ordinary.replay_work);
+}
