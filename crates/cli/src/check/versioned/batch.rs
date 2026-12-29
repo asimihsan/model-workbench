@@ -237,10 +237,11 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
         diagnostics: WorkUnits(tally.check_diagnostics as u64),
         no_admissible_configuration: WorkUnits(no_admissible as u64),
     };
-    match output {
+    let mut out = match output {
         Output::Json(batch) => {
             let mut out = batch.finish(&totals).map_err(output_error)?;
             writeln!(out).map_err(output_error)?;
+            out
         }
         Output::Text(mut out) => {
             write!(
@@ -261,8 +262,10 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
             if let Ok((_, plan)) = &prepared {
                 selection::write_summary(plan.selection(), &mut out).map_err(output_error)?;
             }
+            out
         }
-    }
+    };
+    out.flush().map_err(output_error)?;
     prepared.map(|_| if trace_errors == 0 { tally.code() } else { 2 })
 }
 

@@ -186,10 +186,11 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
             )
         })?;
     }
-    match output {
+    let mut out = match output {
         Output::Json(batch) => {
             let mut out = batch.finish(&totals).map_err(output_error)?;
             writeln!(out).map_err(output_error)?;
+            out
         }
         Output::Text(mut out) => {
             writeln!(
@@ -205,8 +206,10 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
             if let Ok((_, plan)) = &prepared {
                 selection::write_summary(plan.selection(), &mut out).map_err(output_error)?;
             }
+            out
         }
-    }
+    };
+    out.flush().map_err(output_error)?;
     prepared.map(|_| {
         if fatal {
             2

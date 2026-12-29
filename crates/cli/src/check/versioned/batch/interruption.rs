@@ -106,3 +106,85 @@ model Interrupt {
         assert!(!flushed.join(name(index)).exists());
     }
 }
+
+// An accepting buffered writer can first report a failure when draining totals.
+#[derive(Default)]
+struct RejectSummary(Vec<u8>);
+
+impl Write for RejectSummary {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if self.0.starts_with(b"queries=")
+            || self
+                .0
+                .windows(9)
+                .any(|s| s == b"\"totals\":" || s == b"\nqueries=")
+        {
+            return Err(io::Error::other("summary not delivered"));
+        }
+        self.0.clear();
+        Ok(())
+    }
+}
+
+#[test]
+fn batch_completion_requires_delivering_totals() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("summary.model");
+    std::fs::write(&model, "model Summary { var ready: Bool init { ready } invariant Safe = ready scenario S {} scenario T {} check Safe in S check Safe in T }").unwrap();
+    for json in [false, true] {
+        let error = crate::check::run_batch(
+            RejectSummary::default(),
+            crate::check::BatchRequest {
+                model: model.clone(),
+                json,
+                verdict_words: false,
+                quality: false,
+                options: CheckOptions::default(),
+                trace_dir: None,
+                filters: BatchFilters::default(),
+            },
+        )
+        .unwrap_err();
+        assert!(error.message.contains("summary not delivered"), "{error:?}");
+        let jobs = NonZeroUsize::new(2).unwrap();
+        let error = run(
+            RejectSummary::default(),
+            Request {
+                model: model.clone(),
+                json,
+                share_safety: false,
+                jobs,
+                solver: None,
+                options: CheckOptions::default(),
+                trace_dir: None,
+                filters: BatchFilters::default(),
+            },
+        )
+        .unwrap_err();
+        assert!(error.message.contains("summary not delivered"), "{error:?}");
+        #[cfg(feature = "behavioral-reduction-study")]
+        {
+            use crate::check::reduced::batch;
+            let error = batch::run(
+                RejectSummary::default(),
+                batch::Request {
+                    model: model.clone(),
+                    json,
+                    share_safety: false,
+                    jobs,
+                    classes: Vec::new(),
+                    work_limit: None,
+                    trace_dir: None,
+                    filters: BatchFilters::default(),
+                },
+            )
+            .unwrap_err();
+            assert!(error.message.contains("summary not delivered"), "{error:?}");
+        }
+    }
+}

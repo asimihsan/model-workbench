@@ -205,5 +205,6 @@ pub(crate) fn run_batch(
     if !json {
         selection::write_summary(&queries, &mut out).map_err(output_error)?;
     }
+    out.flush().map_err(output_error)?;
     Ok(tally.code())
 }
