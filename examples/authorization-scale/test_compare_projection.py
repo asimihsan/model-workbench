@@ -132,6 +132,48 @@ class ProjectionReceipt(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate(PLAIN_CACHE, request, receipt | {"empty_cache": inverse})
 
+    def test_stress_requires_grounding_work_and_cannot_exhaust_projection_alone(self) -> None:
+        request = Request(
+            "f" * 40, "d" * 64, "stress", "Repaired", "AuthorizationSafe", 7_000_000_000
+        )
+        report = row("projected-classes", request) | {
+            "states": "17729",
+            "generated_named_edges": "95414",
+            "atom_classes": [
+                ["User", ["U2", "U3", "U4", "U5", "U6", "U7"]],
+                ["Role", ["Viewer", "Role2", "Role3", "Role4", "Role5"]],
+            ],
+        }
+        boundary = 880 * 17729 + 50
+        self.assertEqual(
+            validate(
+                "projected-classes",
+                request,
+                report | {"work": str(boundary), "search_work": str(boundary)},
+            ).outcome,
+            "holds",
+        )
+        with self.assertRaisesRegex(ValueError, "undercharged grounded bindings"):
+            validate(
+                "projected-classes",
+                request,
+                report
+                | {
+                    "work": str(boundary - 1),
+                    "search_work": str(boundary - 1),
+                },
+            )
+        with self.assertRaisesRegex(ValueError, "retention ceiling"):
+            validate(
+                "projected",
+                request,
+                row("projected", request)
+                | {
+                    "states": "1943621",
+                    "generated_named_edges": "8324932",
+                },
+            )
+
     def test_prefix_requires_labeled_counts_and_binding_work(self) -> None:
         receipt = row("ordinary") | {
             "mode": "prefix",

@@ -421,6 +421,11 @@ def validate(
         )
     if outcome != "holds" or depth is not None or replay != 0:
         raise ValueError("repaired authorization must exhaust without a witness")
+    if request.scope == "stress":
+        if mode == "projected":
+            raise ValueError("Stress projection alone cannot exhaust within its retention ceiling")
+        if mode == "projected-classes" and search - (analysis or 0) < 880 * states:
+            raise ValueError("Stress class traversal undercharged grounded bindings")
     if mode not in REPRESENTATIVE_MODES:
         if (states, edges) != repaired_counts(LEVELS[request.scope]):
             raise ValueError("labeled graph differs from independent counts")

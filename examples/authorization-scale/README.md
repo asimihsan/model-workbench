@@ -399,3 +399,11 @@ queues 12 distinct slots in any order. Each guard input is distinct,
 so it completes with one retained empty group and zero hits. Use
 paired elapsed time, CPU time, and peak RSS to evaluate the cache
 on each workload.
+
+The qualification task also runs one separate Stress pair with
+projection alone and projected classes. That pair uses the
+seven-billion-work, five-minute and 768 MiB per-process limits.
+Projection alone cannot retain the full Stress graph within its
+internal retained-node ceiling. The run records which limit stops
+it and whether projected classes complete. Repeat any completed
+arms before comparing wall time.

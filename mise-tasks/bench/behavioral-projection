@@ -63,6 +63,8 @@ elif [[ $# -eq 1 && $1 == --empty-group-cache ]]; then
     compare "$evidence/$control" --reference projected --candidate projected-empty-cache \
       --scope "$control" --repeat 6 --require-completion
   done
+  compare "$evidence/stress" --reference projected --candidate projected-classes \
+    --scope stress --repeat 1
 elif [[ $# -eq 1 && $1 == --ordered-classes ]]; then
   mkdir -p -- "$evidence"
   compare "$evidence/small" --reference projected --candidate projected-classes --scope small --repeat 2 --require-completion

@@ -107,7 +107,7 @@ jobs:
           github.ref == 'refs/heads/validation/roadmap/checked-boolean-induction' ||
           github.ref == 'refs/heads/validation/roadmap/projected-order-classes')
         id: behavioral_projection
-        timeout-minutes: 15
+        timeout-minutes: 30
         env:
           CARGO_NET_OFFLINE: "true"
         run: |
