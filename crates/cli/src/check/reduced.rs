@@ -2,14 +2,19 @@
 
 use std::{io::Write, path::PathBuf};
 
-use model_workbench::{DEFAULT_WORK_LIMIT, Diagnostic, ProjectionCutoff, check_reduced_safety};
+use model_workbench::{
+    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Outcome, ProjectionCutoff, ProjectionOutcome,
+    ProjectionVerdict, ReducedSafetyCheck, WorkUnits, check_reduced_safety,
+};
+use model_workbench_protocol::reduced_safety as wire;
 
-use crate::{args::input, exit::Status, files, output_error, render};
+use crate::{args::input, exit::Status, output_error, render, result_json};
 
-use super::trace_output;
+use super::{trace_output, versioned};
 
 pub(crate) struct Request {
     pub(crate) model: PathBuf,
+    pub(crate) json: bool,
     pub(crate) scenario: String,
     pub(crate) property: String,
     pub(crate) work_limit: Option<u64>,
@@ -19,7 +24,92 @@ pub(crate) struct Request {
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
-    let doc = files::source(&request.model)?;
+    let mut source_sha256 = None;
+    let limit = request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
+    let checked = result_json::source(&request.model, Some(&mut source_sha256))
+        .and_then(|doc| search(&doc, &request, limit))
+        .and_then(|mut report| {
+            let outcome = report.outcome()?;
+            let evidence = evidence(&report, outcome)?;
+            let judgement = report.expectation.map(|expected| expected.judge(outcome));
+            Ok((evidence, outcome, judgement, report.trace.take()))
+        });
+    let mut publication = request.trace.as_ref().map(|_| Ok(None));
+    if let Ok((_, _, _, trace)) = &checked
+        && let Some(path) = request.trace.as_deref()
+    {
+        publication = Some(match trace {
+            Some(Ok(bytes)) => trace_output::publish(
+                path,
+                bytes,
+                request.replace_trace,
+                [request.model.as_path()],
+            )
+            .map(Some),
+            Some(Err(error)) => Err(error.clone()),
+            None => {
+                if !request.json {
+                    trace_output::note_existing(path);
+                }
+                Ok(None)
+            }
+        });
+    }
+    let publication_failed = publication
+        .as_ref()
+        .and_then(|result| result.as_ref().err());
+    let check = match &checked {
+        Ok((evidence, _, _, _)) => wire::Check::Checked {
+            result: evidence.clone(),
+        },
+        Err(error) => wire::Check::Error {
+            diagnostic: versioned::diagnostic(error),
+        },
+    };
+    let report = wire::Report {
+        schema: wire::Schema::V1,
+        engine: versioned::engine(),
+        source_sha256: source_sha256.as_deref().map(Into::into),
+        request: wire::Request {
+            scenario: request.scenario.as_str().into(),
+            property: request.property.as_str().into(),
+            work_limit: WorkUnits(limit),
+            classes: request
+                .classes
+                .iter()
+                .map(|(sort, members)| wire::AtomClass {
+                    sort: sort.as_str().into(),
+                    members: members
+                        .iter()
+                        .map(|member| member.as_str().into())
+                        .collect(),
+                })
+                .collect(),
+            trace_requested: request.trace.is_some(),
+        },
+        check,
+        trace: publication.as_ref().map(versioned::artifact::publication),
+    };
+    if request.json {
+        serde_json::to_writer(&mut *out, &report).map_err(|error| output_error(error.into()))?;
+        writeln!(out).map_err(output_error)?;
+    } else if let Ok((evidence, outcome, judgement, _)) = &checked {
+        text(out, &request, evidence, *outcome, *judgement).map_err(output_error)?;
+    }
+    if let Some(error) = publication_failed {
+        if !request.json {
+            crate::note(&format!("trace publication failed: {error}"));
+        }
+        return Ok(2);
+    }
+    checked.map(|(_, outcome, judgement, _)| Status::from_verdict(outcome, judgement).code())
+}
+
+fn search(
+    doc: &model_workbench::Document,
+    request: &Request,
+    limit: u64,
+) -> Result<ReducedSafetyCheck, Diagnostic> {
     if request.replace_trace
         && let Some(path) = request.trace.as_deref()
     {
@@ -39,83 +129,123 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         .iter()
         .map(|(sort, members)| (*sort, members.as_slice()))
         .collect::<Vec<_>>();
-    let limit = request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
-    let report = check_reduced_safety(
-        &doc,
+    check_reduced_safety(
+        doc,
         &request.scenario,
         &request.property,
         &classes,
         limit,
         request.trace.is_some(),
-    )?;
-    let outcome = report.outcome()?;
-    let stats = &report.projection.stats;
+    )
+}
+
+fn evidence(
+    report: &ReducedSafetyCheck,
+    outcome: Outcome,
+) -> Result<wire::ResultEvidence, Diagnostic> {
+    let search = &report.projection;
+    let verdict = match (&search.outcome, search.cutoff) {
+        (ProjectionOutcome::Checked(ProjectionVerdict::Holds), None) => wire::Verdict::Holds,
+        (ProjectionOutcome::Checked(ProjectionVerdict::Violation(witness)), None) => {
+            wire::Verdict::Violation {
+                replayed_steps: WorkUnits(witness.edges.len() as u64),
+            }
+        }
+        (ProjectionOutcome::Checked(ProjectionVerdict::Cutoff), Some(reason)) => {
+            wire::Verdict::Cutoff {
+                reason: match reason {
+                    ProjectionCutoff::Planning => wire::Cutoff::Planning,
+                    ProjectionCutoff::DependencyAnalysis => wire::Cutoff::DependencyAnalysis,
+                    ProjectionCutoff::Traversal => wire::Cutoff::Traversal,
+                    ProjectionCutoff::Retention => wire::Cutoff::Retention,
+                    ProjectionCutoff::Replay => wire::Cutoff::Replay,
+                },
+            }
+        }
+        _ => {
+            return Err(Diagnostic {
+                kind: DiagnosticKind::Evaluation,
+                message: "inconsistent reduced safety result".into(),
+                span: None,
+            });
+        }
+    };
+    Ok(wire::ResultEvidence {
+        verdict,
+        expectation: report.expectation.map(Into::into),
+        judgement: report
+            .expectation
+            .map(|expected| expected.judge(outcome).into()),
+        representatives: WorkUnits(search.stats.states as u64),
+        generated_named_edges: WorkUnits(search.stats.named_edges),
+        work: wire::Work {
+            used: WorkUnits(search.stats.work),
+            analysis: WorkUnits(search.analysis_work),
+            replay: WorkUnits(search.replay_work),
+        },
+    })
+}
+
+fn text(
+    out: &mut impl Write,
+    request: &Request,
+    evidence: &wire::ResultEvidence,
+    outcome: Outcome,
+    judgement: Option<model_workbench::Judgement>,
+) -> std::io::Result<()> {
     writeln!(
         out,
         "{} in {}: {}",
         request.property,
         request.scenario,
         render::verdict(outcome)
-    )
-    .map_err(output_error)?;
-    let method = if classes.is_empty() {
+    )?;
+    let method = if request.classes.is_empty() {
         "dependency projection"
     } else {
         "dependency projection and ordered symmetry"
     };
-    writeln!(out, "Reduced safety search ({method})").map_err(output_error)?;
+    writeln!(out, "Reduced safety search ({method})")?;
     writeln!(
         out,
         "Representatives: {}. Generated named edges: {}.",
-        stats.states, stats.named_edges
-    )
-    .map_err(output_error)?;
+        evidence.representatives.0, evidence.generated_named_edges.0
+    )?;
     writeln!(
         out,
-        "Work: {} of {limit} (analysis {}, concrete replay {}).",
-        stats.work, report.projection.analysis_work, report.projection.replay_work
-    )
-    .map_err(output_error)?;
-    if let Some(cutoff) = report.projection.cutoff {
-        let reason = match cutoff {
-            ProjectionCutoff::Planning => "resource limit during planning",
-            ProjectionCutoff::DependencyAnalysis => "dependency analysis limit",
-            ProjectionCutoff::Traversal => "work limit during traversal",
-            ProjectionCutoff::Retention => "representative retention limit",
-            ProjectionCutoff::Replay => "work limit during concrete replay",
+        "Work: {} of {} (analysis {}, concrete replay {}).",
+        evidence.work.used.0,
+        request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
+        evidence.work.analysis.0,
+        evidence.work.replay.0,
+    )?;
+    if let wire::Verdict::Cutoff { reason } = evidence.verdict {
+        let reason = match reason {
+            wire::Cutoff::Planning => "resource limit during planning",
+            wire::Cutoff::DependencyAnalysis => "dependency analysis limit",
+            wire::Cutoff::Traversal => "work limit during traversal",
+            wire::Cutoff::Retention => "representative retention limit",
+            wire::Cutoff::Replay => "work limit during concrete replay",
         };
-        writeln!(out, "Stopped at {reason}.").map_err(output_error)?;
+        writeln!(out, "Stopped at {reason}.")?;
     }
-    let judgement = report.expectation.map(|expected| expected.judge(outcome));
-    if let (Some(expected), Some(judgement)) = (report.expectation, judgement) {
+    if let (Some(expected), Some(judgement)) = (evidence.expectation, judgement) {
+        let expected = match expected {
+            model_workbench_protocol::check::v2::Expectation::Holds => "holds",
+            model_workbench_protocol::check::v2::Expectation::Violation => "violation",
+            _ => {
+                return Err(std::io::Error::other(
+                    "unexpected reduced safety expectation",
+                ));
+            }
+        };
         writeln!(
             out,
-            "Expected {} ({}).",
-            expected.word(),
+            "Expected {expected} ({}).",
             render::judgement(judgement)
-        )
-        .map_err(output_error)?;
+        )?;
     }
-    if let Some(path) = request.trace.as_deref() {
-        match report.trace {
-            Some(Ok(bytes)) => {
-                trace_output::publish(
-                    path,
-                    &bytes,
-                    request.replace_trace,
-                    [request.model.as_path()],
-                )?;
-            }
-            Some(Err(error)) => {
-                // A completed check with failed evidence publication uses
-                // the same error status as the versioned ordinary check.
-                crate::note(&format!("trace encoding failed: {error}"));
-                return Ok(2);
-            }
-            None => trace_output::note_existing(path),
-        }
-    }
-    Ok(Status::from_verdict(outcome, judgement).code())
+    Ok(())
 }
 
 pub(crate) fn class(value: &str) -> Result<(String, Vec<String>), Diagnostic> {

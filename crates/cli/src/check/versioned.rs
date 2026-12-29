@@ -17,7 +17,7 @@ use crate::{
     files, output_error, result_json,
 };
 
-mod artifact;
+pub(super) mod artifact;
 pub(crate) mod batch;
 mod proof;
 mod text;

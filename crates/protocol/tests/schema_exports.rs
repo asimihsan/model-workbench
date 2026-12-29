@@ -239,3 +239,9 @@ fn write_property_influence_schema() {
         false,
     );
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_reduced_safety_schema() {
+    export(model_workbench_protocol::reduced_safety::schema(), false);
+}

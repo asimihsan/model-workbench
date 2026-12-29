@@ -387,7 +387,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
         if reduce_safety {
             let reduced_conflicts = [
                 (all, "--all"),
-                (json_v2, "--json or --json-v2"),
+                (pinned_v2, "--json-v2"),
                 (share_safety, "--share-safety"),
                 (quality, "--quality"),
                 (solver.is_some(), "--solver"),
@@ -410,6 +410,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             }
             return Ok(Command::ReducedCheck(crate::check::reduced::Request {
                 model,
+                json: json_v2,
                 scenario: scenario.ok_or_else(|| input("--reduce-safety requires --scenario"))?,
                 property: property.ok_or_else(|| input("--reduce-safety requires --property"))?,
                 work_limit,

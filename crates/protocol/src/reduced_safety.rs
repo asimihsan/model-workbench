@@ -1,0 +1,182 @@
+//! Versioned results of an explicitly requested reduced behavioral check.
+
+use std::borrow::Cow;
+
+use serde::{Deserialize, Serialize};
+
+use crate::check::v2::{ArtifactPublication, DiagnosticReport, Engine, Expectation, Judgement};
+use crate::{WorkUnits, configuration::valid_digest};
+
+pub const REPORT_BYTE_LIMIT: usize = 4 * 1024 * 1024;
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+pub enum Schema {
+    #[serde(rename = "model-workbench/reduced-safety-check/v1")]
+    V1,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Report<'a> {
+    pub schema: Schema,
+    pub engine: Engine<'a>,
+    pub source_sha256: Option<Cow<'a, str>>,
+    pub request: Request<'a>,
+    pub check: Check<'a>,
+    pub trace: Option<ArtifactPublication<'a>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Request<'a> {
+    pub scenario: Cow<'a, str>,
+    pub property: Cow<'a, str>,
+    pub work_limit: WorkUnits,
+    pub classes: Vec<AtomClass<'a>>,
+    pub trace_requested: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct AtomClass<'a> {
+    pub sort: Cow<'a, str>,
+    pub members: Vec<Cow<'a, str>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Check<'a> {
+    Checked { result: ResultEvidence },
+    Error { diagnostic: DiagnosticReport<'a> },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ResultEvidence {
+    pub verdict: Verdict,
+    pub expectation: Option<Expectation>,
+    pub judgement: Option<Judgement>,
+    pub representatives: WorkUnits,
+    pub generated_named_edges: WorkUnits,
+    pub work: Work,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Verdict {
+    Holds,
+    Violation { replayed_steps: WorkUnits },
+    Cutoff { reason: Cutoff },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Cutoff {
+    Planning,
+    DependencyAnalysis,
+    Traversal,
+    Retention,
+    Replay,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Work {
+    pub used: WorkUnits,
+    pub analysis: WorkUnits,
+    pub replay: WorkUnits,
+}
+
+impl Report<'static> {
+    /// Decode bounded evidence and check internal consistency.
+    /// Replay remains necessary to establish the validity of a saved trace.
+    pub fn decode(bytes: &[u8]) -> Result<Self, serde_json::Error> {
+        if bytes.len() > REPORT_BYTE_LIMIT {
+            return Err(serde::de::Error::custom(
+                "reduced safety report exceeds its byte limit",
+            ));
+        }
+        let crate::strict_json::Strict(value) = serde_json::from_slice(bytes)?;
+        let report = Self::deserialize(&value)?;
+        // Internally tagged unit variants can ignore surplus fields. Match
+        // the value to the emitted shape before checking its relationships.
+        if serde_json::to_value(&report)? != value || !report.is_consistent() {
+            return Err(serde::de::Error::custom(
+                "inconsistent reduced safety report",
+            ));
+        }
+        Ok(report)
+    }
+
+    fn is_consistent(&self) -> bool {
+        if self.request.trace_requested != self.trace.is_some()
+            || self
+                .source_sha256
+                .as_deref()
+                .is_some_and(|source| !valid_digest(source))
+        {
+            return false;
+        }
+        let Check::Checked { result } = &self.check else {
+            return matches!(self.trace, None | Some(ArtifactPublication::Unavailable));
+        };
+        let violation = matches!(result.verdict, Verdict::Violation { .. });
+        let trace_valid = match &self.trace {
+            Some(ArtifactPublication::Saved { sha256 }) => violation && valid_digest(sha256),
+            Some(ArtifactPublication::Failed { .. }) => violation,
+            Some(ArtifactPublication::Unavailable) => !violation,
+            None => true,
+        };
+        let judgement = match (result.expectation, result.verdict) {
+            (None, _) => None,
+            (Some(Expectation::Holds | Expectation::Violation), Verdict::Cutoff { .. }) => {
+                Some(Judgement::Unresolved)
+            }
+            (Some(Expectation::Holds), Verdict::Holds)
+            | (Some(Expectation::Violation), Verdict::Violation { .. }) => Some(Judgement::Met),
+            (Some(Expectation::Holds), Verdict::Violation { .. })
+            | (Some(Expectation::Violation), Verdict::Holds) => Some(Judgement::Unmet),
+            _ => return false,
+        };
+        let replay_valid = match result.verdict {
+            Verdict::Holds => result.representatives.0 > 0 && result.work.replay.0 == 0,
+            Verdict::Violation { replayed_steps } => {
+                replayed_steps.0 < result.representatives.0
+                    && replayed_steps.0 <= result.generated_named_edges.0
+                    && replayed_steps.0 < result.work.replay.0
+            }
+            Verdict::Cutoff {
+                reason: Cutoff::Replay,
+            } => true,
+            Verdict::Cutoff { .. } => result.work.replay.0 == 0,
+        };
+        self.source_sha256.is_some()
+            && trace_valid
+            && replay_valid
+            && result.judgement == judgement
+            && result.work.used.0 <= self.request.work_limit.0
+            && result
+                .work
+                .analysis
+                .0
+                .checked_add(result.work.replay.0)
+                .is_some_and(|subtotal| subtotal <= result.work.used.0)
+    }
+}
+
+#[cfg(feature = "report-schema")]
+pub fn schema() -> schemars::Schema {
+    schemars::generate::SchemaSettings::draft2020_12()
+        .for_serialize()
+        .into_generator()
+        .into_root_schema_for::<Report<'static>>()
+}

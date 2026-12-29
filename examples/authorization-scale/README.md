@@ -359,9 +359,19 @@ target/release/model-workbench replay /tmp/authorization-small.model \
 ```
 
 The trace uses the ordinary replay format and is bound to the model
-source and scenario. Reduced checks currently render text. Use the
-ordinary check for versioned JSON, batch checking, and other query
-kinds.
+source and scenario. Add `--json` to a reduced check to emit
+`model-workbench/reduced-safety-check/v1`. Its result reports work as
+decimal strings and records the cutoff reason when the search is
+inconclusive. Trace publication has its own status and digest. For
+example, a trace path collision keeps the verification result and
+causes exit status 2. Use the ordinary check for batch checking,
+other query kinds and the existing pinned JSON versions.
+
+Generate the reduced-check reference schema with Mise.
+
+```sh
+mise run schemas:generate -- reduced-safety-check.json reduced-safety-check-v1
+```
 
 ## Compare projection with ordinary checking and TLC
 

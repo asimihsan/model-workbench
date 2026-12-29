@@ -11,9 +11,9 @@ pub(super) use model_workbench_protocol::check::v2::ArtifactPublication as Publi
 use super::diagnostic;
 use crate::{check::trace_output, files, result_json};
 
-pub(super) type Export = Result<Option<String>, Diagnostic>;
+pub(in crate::check) type Export = Result<Option<String>, Diagnostic>;
 
-pub(super) fn publication(export: &Export) -> Publication<'_> {
+pub(in crate::check) fn publication(export: &Export) -> Publication<'_> {
     match export {
         Ok(Some(sha256)) => Publication::Saved {
             sha256: sha256.as_str().into(),

@@ -156,7 +156,8 @@ fn reduced_check_rejects_incompatible_options_and_protects_model_replacement() {
     let model = model();
     fs::write(&source, &model).unwrap();
     for flags in [
-        &["--json"][..],
+        &["--json-v1"][..],
+        &["--json-v2"],
         &["--solver", "exhaustive"],
         &["--symmetry-class", "Role=Viewer,"],
         &["--trace", source.to_str().unwrap(), "--replace-trace"],
@@ -166,4 +167,68 @@ fn reduced_check_rejects_incompatible_options_and_protects_model_replacement() {
         assert!(output.stdout.is_empty(), "{output:?}");
     }
     assert_eq!(fs::read_to_string(source).unwrap(), model);
+}
+
+#[test]
+fn reduced_json_keeps_verdict_work_and_trace_publication_separate() {
+    use model_workbench_protocol::reduced_safety::{Report, schema};
+    use serde_json::{Value, json};
+
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("access.model");
+    fs::write(&source, model()).unwrap();
+    let trace = directory.path().join("joint.trace.json");
+    let validator = jsonschema::draft202012::new(&serde_json::to_value(schema()).unwrap()).unwrap();
+    let read = |output: Output, status| {
+        assert_eq!(output.status.code(), Some(status), "{output:?}");
+        Report::decode(&output.stdout).unwrap();
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        validator.validate(&report).unwrap();
+        report
+    };
+    let run = |extra: &[&str]| check(&source, "JointPromotion", "NoUnexpectedAdmin", extra);
+    let trace_path = trace.to_str().unwrap();
+    let saved = read(
+        run(&["--json", "--work-limit", "50000000", "--trace", trace_path]),
+        0,
+    );
+    let original_trace = fs::read(&trace).unwrap();
+    assert_eq!(saved["schema"], "model-workbench/reduced-safety-check/v1");
+    assert_eq!(
+        saved["check"]["result"]["verdict"],
+        json!({"kind":"violation","replayed_steps":"5"})
+    );
+    assert_eq!(saved["trace"]["status"], "saved");
+    assert_eq!(saved["check"]["result"]["judgement"], "met");
+
+    let collision = read(
+        run(&["--json", "--work-limit", "50000000", "--trace", trace_path]),
+        2,
+    );
+    assert_eq!(collision["check"], saved["check"]);
+    assert_eq!(collision["trace"]["status"], "failed");
+    assert_eq!(fs::read(&trace).unwrap(), original_trace);
+
+    let cutoff = read(
+        run(&[
+            "--json",
+            "--work-limit",
+            "0",
+            "--trace",
+            trace_path,
+            "--replace-trace",
+        ]),
+        3,
+    );
+    assert_eq!(
+        cutoff["check"]["result"]["verdict"],
+        json!({"kind":"cutoff","reason":"planning"})
+    );
+    assert_eq!(cutoff["check"]["result"]["judgement"], "unresolved");
+    assert_eq!(cutoff["trace"]["status"], "unavailable");
+    assert_eq!(fs::read(&trace).unwrap(), original_trace);
+
+    let unsupported = read(check(&source, "Repaired", "Unknown", &["--json"]), 2);
+    assert_eq!(unsupported["check"]["status"], "error");
+    assert!(unsupported["source_sha256"].is_string());
 }
