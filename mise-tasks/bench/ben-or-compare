@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#MISE description="Compare native Workbench and bounded Apalache on independent Ben-Or rounds"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+revision=${1:?expected Workbench revision}
+evidence=${2:?expected new evidence directory}
+shift 2
+test "$(git rev-parse HEAD)" = "$revision"
+test -z "$(git status --porcelain --untracked-files=all)"
+binary=${WORKBENCH_BEN_OR_CLI:?set a revision-stamped Workbench release binary}
+distribution=$(mise where 'github:apalache-mc/apalache')
+export PYTHONPATH="$PWD/examples/authorization-scale"
+python -B -m unittest discover -s examples/ben-or -p test_compare_rounds.py
+exec python -B examples/ben-or/compare_rounds.py \
+  "$binary" "$revision" "$evidence" --java "$(command -v java)" \
+  --jar "$distribution/lib/apalache.jar" "$@"

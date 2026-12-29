@@ -7,6 +7,7 @@ import re
 import subprocess
 from dataclasses import asdict
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 from apalache_schedule import read_trace
@@ -27,7 +28,14 @@ CASES = tuple(
 
 
 def check_case(
-    java: Path, jar: Path, cli: Path | None, root: Path, case: Case, source: str
+    java: Path,
+    jar: Path,
+    cli: Path | None,
+    root: Path,
+    case: Case,
+    source: str,
+    *,
+    retain_cutoff: bool = False,
 ) -> dict[str, Any]:
     name = case.query.policy
     scope = SCOPES[name]
@@ -71,12 +79,30 @@ def check_case(
         60,
         768 * 1024,
     )
-    require(sample.limit is None, f"{folder.name} incomplete")
     require(
         sha256(module) == source_digest and sha256(config) == config_digest,
         "Changed Apalache source or configuration",
     )
     log = stdout.read_text(encoding="utf-8")
+    cutoff = sample.limit
+    if (
+        cutoff is None
+        and sample.exit_code
+        and "java.lang.OutOfMemoryError"
+        in (log + (folder / "check.stderr").read_text(encoding="utf-8"))
+    ):
+        cutoff = "java_heap_cutoff"
+    if cutoff is not None:
+        require(retain_cutoff, f"{folder.name} incomplete")
+        return {
+            "scenario": name,
+            "bound": case.length,
+            "outcome": cutoff,
+            "scope": asdict(scope),
+            "module_sha256": source_digest,
+            "config_sha256": config_digest,
+            "measurement": asdict(sample),
+        }
     require(f"APALACHE version: {VERSION} " in log, "Unexpected Apalache version")
     outcome = bounded_result(log, sample.exit_code, case)
     require((outcome == "violation") == case.violation, "Unexpected bounded result")
@@ -87,6 +113,7 @@ def check_case(
     replay = None
     rejected = []
     if traces:
+        start = monotonic()
         raw = traces[0].read_bytes()
         trace_digest = hashlib.sha256(raw).hexdigest()
         trace = read_trace(raw)
@@ -94,12 +121,15 @@ def check_case(
         require(len(actions) == earliest, "The witness does not match the first failing depth")
         accepted = folder / "workbench-trace.json"
         changed = folder / "wrong-recipient-trace.json"
-        accepted_bytes, changed_bytes = envelope(payload), envelope(swap_last_receiver(payload))
+        accepted_bytes = envelope(payload)
         accepted.write_bytes(accepted_bytes)
+        translation_seconds = monotonic() - start
+        changed_bytes = envelope(swap_last_receiver(payload))
         changed.write_bytes(changed_bytes)
         replay = {
             "trace_sha256": hashlib.sha256(accepted_bytes).hexdigest(),
             "negative_trace_sha256": hashlib.sha256(changed_bytes).hexdigest(),
+            "translation_seconds": translation_seconds,
             "native": replay_pair(cli, MODEL, accepted, changed, name) if cli is not None else None,
         }
         require(

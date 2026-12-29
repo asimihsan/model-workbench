@@ -318,5 +318,27 @@ that full revision in its build stamp. The task also changes the last
 recipient while preserving the original destination and requires
 Workbench to reject that edge.
 
-These checks qualify the scopes and transition meanings for a later
-latency comparison.
+### Compare fresh-process solving latency
+
+Run the matched comparison from a clean checkout with its revision-stamped
+native release binary and the pinned Apalache distribution.
+
+```bash
+mise install --locked 'github:apalache-mc/apalache'
+WORKBENCH_BEN_OR_CLI=/path/to/model-workbench \
+  mise run bench:ben-or-compare -- "$(git rev-parse HEAD)" /tmp/round-comparison
+```
+
+Each trial alternates which checker starts first. Both run on one CPU
+with a 60-second wall allowance and a 768 MiB sampled RSS ceiling.
+Apalache also has a 512 MiB Java heap limit. Workbench uses an exhaustive
+search with a separate deterministic work allowance.
+
+For the weakened rules, compare time to solve and validate the first
+disagreement at depth 11. Use the positive translation or validation
+time and the strict replay time alongside the checker process time.
+The mutated-recipient replay is a separate control. For the strict
+rules, compare completed checks only. The external queries cover the
+15- and 25-action horizons established by the independent history
+oracle. Workbench reports complete graph exhaustion separately. An
+unfinished check stays in the receipt with its resource boundary.

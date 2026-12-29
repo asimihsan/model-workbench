@@ -93,7 +93,15 @@ def check_witness(witness: dict[str, Any], scope: Scope, prop: str, depth: int) 
     require(prop in observations(history, scope), "Missing claimed observation")
 
 
-def verify(result: dict[str, Any], name: str, prop: str, limit: int, digest: str) -> None:
+def verify(
+    result: dict[str, Any],
+    name: str,
+    prop: str,
+    limit: int,
+    digest: str,
+    *,
+    retain_cutoff: bool = False,
+) -> None:
     scope = SCOPES[name]
     states, edges, first = reference(scope)
     check_selection(result["selection"], name, prop)
@@ -111,9 +119,11 @@ def verify(result: dict[str, Any], name: str, prop: str, limit: int, digest: str
     expected = ("violation" if prop in first else "holds") if prop == "Agreement" else "found"
     if result["verdict"] == "cutoff":
         require(
-            limit == 50_000_000
+            (
+                retain_cutoff
+                or (limit == 50_000_000 and name in {"ThreeOrdered", "ThreeFree", "ThreeAll"})
+            )
             and stats["work"] == str(limit)
-            and name in {"ThreeOrdered", "ThreeFree", "ThreeAll"}
             and prop == "Agreement"
             and result["judgement"] == "unresolved"
             and evidence["witness"] is None
