@@ -6,15 +6,25 @@ use crate::elaborate::{
 };
 use crate::quality::action_activity_report;
 use crate::{
-    ActionActivityReport, CheckOptions, Coverage, Document, InvariantBranchCoverage, ObservedCheck,
-    Outcome, QueryDescription, QueryKind, TriggerCoverage, report,
+    ActionActivityReport, Atom, CheckOptions, Coverage, Document, InvariantBranchCoverage,
+    ObservedCheck, Outcome, QueryDescription, QueryKind, TriggerCoverage, Value, report,
 };
+
+/// An example of a named atom that never triggered one response clause.
+#[derive(Debug)]
+pub struct AtomTriggerExample {
+    /// Zero-based position of the response clause.
+    pub clause: usize,
+    pub atom: Atom,
+}
 
 #[derive(Debug)]
 pub struct QualityCheck {
     pub check: ObservedCheck,
     pub branches: Option<InvariantBranchCoverage>,
     pub actions: Option<ActionActivityReport>,
+    /// Bounded examples from an exhaustive check of one initialized configuration.
+    pub atom_trigger_absences: Vec<AtomTriggerExample>,
 }
 
 /// Collect evidence from the states and edges encountered by a fresh ordinary check.
@@ -33,6 +43,7 @@ pub fn check_with_quality_coverage(
     let mut initialized = 0;
     let mut actions = None;
     let mut work = 0;
+    let mut absences = Vec::new();
     let mut observe_branches = query.kind == QueryKind::Invariant;
     let selected = if observe_branches {
         match elaborate_invariant_branches(root, scenario, property, options.storage, &mut sites) {
@@ -71,6 +82,7 @@ pub fn check_with_quality_coverage(
             Some(Observation::Quality {
                 triggers: &mut triggers,
                 initialized: &mut initialized,
+                atom_trigger_absences: &mut absences,
             }),
         );
         work = meter.work();
@@ -96,6 +108,24 @@ pub fn check_with_quality_coverage(
         }
         result
     });
+    let atom_trigger_absences = result.as_ref().map_or_else(
+        |_| Vec::new(),
+        |check| {
+            absences
+                .into_iter()
+                .filter_map(|absence| {
+                    let Value::Atom(atom) = report::named(&check.selection.scope, absence.atom)
+                    else {
+                        return None;
+                    };
+                    Some(AtomTriggerExample {
+                        clause: absence.clause,
+                        atom,
+                    })
+                })
+                .collect()
+        },
+    );
     QualityCheck {
         check: ObservedCheck {
             result,
@@ -104,5 +134,6 @@ pub fn check_with_quality_coverage(
         },
         branches,
         actions,
+        atom_trigger_absences,
     }
 }

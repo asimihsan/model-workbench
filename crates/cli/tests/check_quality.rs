@@ -383,3 +383,54 @@ model Immediate {
     );
     assert!(!report.contains(" review:"), "{report}");
 }
+
+#[cfg(feature = "branch-coverage")]
+#[test]
+fn quality_names_an_untriggered_fair_lock_client_only_after_exhaustion() {
+    let source = include_str!("../../../examples/fair-lock/coverage-controls.model");
+    let (exit, partial) = review_one(source, "Strong", "AliceOnly");
+    assert_eq!(exit, Some(0), "{partial}");
+    assert!(
+        partial.contains("response 1 trigger absent for Client.bob"),
+        "{partial}"
+    );
+    assert!(!partial.contains("trigger absent for Client.alice"));
+    let (exit, complete) = review_one(source, "Strong", "NoStarvation");
+    assert_eq!(exit, Some(0), "{complete}");
+    assert!(!complete.contains("trigger absent for"), "{complete}");
+    let (exit, early) = review_one(source, "Weak", "AliceOnly");
+    assert_eq!(exit, Some(0), "{early}");
+    assert!(!early.contains("trigger absent for"), "{early}");
+}
+
+#[cfg(feature = "branch-coverage")]
+#[test]
+fn quality_bounds_atom_examples_and_does_not_mix_configurations() {
+    let names = (0..20).map(|index| format!("P{index}")).collect::<Vec<_>>();
+    let source = format!(
+        "model TriggerSamples {{
+            enum Person {{ {} }}
+            const active: Person
+            var ready: Bool
+            init {{ ready }}
+            temporal Responds = all p in Person:
+                always((ready and p == active) implies eventually(ready))
+            scenario Fixed {{ bind active = P19 }}
+            scenario All {{}}
+            check Responds in Fixed expect holds
+            check Responds in All expect holds
+        }}",
+        names.join(", ")
+    );
+    let (exit, fixed) = review_one(&source, "Fixed", "Responds");
+    assert_eq!(exit, Some(0), "{fixed}");
+    assert!(fixed.contains("absent=19 immediate=1"));
+    assert_eq!(fixed.matches("trigger absent for Person.").count(), 16);
+    assert!(fixed.contains("trigger absent for Person.P0"));
+    assert!(!fixed.contains("trigger absent for Person.P19"));
+
+    let (exit, all) = review_one(&source, "All", "Responds");
+    assert_eq!(exit, Some(0), "{all}");
+    assert!(all.contains("absent=380 immediate=20"));
+    assert!(!all.contains("trigger absent for"), "{all}");
+}

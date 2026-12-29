@@ -12,6 +12,8 @@ pub(super) struct Observation {
     branches: Option<workbench::InvariantBranchCoverage>,
     #[cfg(feature = "branch-coverage")]
     actions: Option<workbench::ActionActivityReport>,
+    #[cfg(feature = "branch-coverage")]
+    atom_trigger_absences: Vec<workbench::AtomTriggerExample>,
     #[cfg(not(feature = "branch-coverage"))]
     branches_unavailable: bool,
     #[cfg(not(feature = "branch-coverage"))]
@@ -35,6 +37,7 @@ pub(super) fn check(
                 triggers,
                 branches: observed.branches,
                 actions: observed.actions,
+                atom_trigger_absences: observed.atom_trigger_absences,
             }),
         )
     }
@@ -73,6 +76,15 @@ impl Observation {
         }
         #[cfg(feature = "branch-coverage")]
         {
+            for example in &self.atom_trigger_absences {
+                writeln!(
+                    out,
+                    "  response {} trigger absent for {}.{}",
+                    example.clause + 1,
+                    example.atom.sort,
+                    example.atom.name,
+                )?;
+            }
             if let Some(coverage) = &self.branches {
                 render_branches(out, label, coverage)?;
             }

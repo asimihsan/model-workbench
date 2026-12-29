@@ -155,13 +155,22 @@ impl TemporalCutoffPhase {
     }
 }
 
-enum TemporalObservation {
+enum TemporalObservation<'a> {
     Phase(Option<TemporalCutoffPhase>),
     CompletedScan {
         clause: usize,
         triggered: bool,
         seeds: usize,
+        bindings: &'a [Value],
     },
+}
+
+/// An atom binding whose completed response scan found no trigger.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AtomTriggerAbsence {
+    /// Zero-based position of the response clause.
+    pub clause: usize,
+    pub atom: Value,
 }
 
 /// Counts for one response clause across the instances and bindings visited.
@@ -239,7 +248,7 @@ impl TemporalGraphSession {
         meter: &Meter,
     ) -> (TemporalReport, TemporalCoverage) {
         self.model
-            .temporal_with_coverage(query, pinned, meter, Some(&mut self.cache))
+            .temporal_with_coverage(query, pinned, meter, Some(&mut self.cache), |_, _| {})
     }
 }
 
@@ -457,7 +466,38 @@ impl CheckedTemplate {
         pinned: Option<&[Value]>,
         meter: &Meter,
     ) -> (TemporalReport, TemporalCoverage) {
-        self.temporal_with_coverage(query, pinned, meter, None)
+        self.temporal_with_coverage(query, pinned, meter, None, |_, _| {})
+    }
+
+    /// Retain up to 16 absent atom bindings from an exhaustive check of one
+    /// admissible, initialized configuration. Collection adds no logical work.
+    pub fn run_temporal_with_atom_trigger_absences(
+        &self,
+        query: &TemporalQuery,
+        pinned: Option<&[Value]>,
+        meter: &Meter,
+    ) -> (TemporalReport, TemporalCoverage, Vec<AtomTriggerAbsence>) {
+        const MAX_EXAMPLES: usize = 16;
+        let mut examples = Vec::new();
+        let (report, scans) =
+            self.temporal_with_coverage(query, pinned, meter, None, |clause, bindings| {
+                if examples.len() < MAX_EXAMPLES
+                    && let [atom] = bindings
+                    && matches!(atom.kind(), crate::value::ValueRef::Atom(..))
+                {
+                    examples.push(AtomTriggerAbsence {
+                        clause,
+                        atom: atom.clone(),
+                    });
+                }
+            });
+        if !scans.exhaustive
+            || report.instances.admissible != 1
+            || report.instances.initialized != 1
+        {
+            examples.clear();
+        }
+        (report, scans, examples)
     }
 
     fn temporal_with_coverage(
@@ -466,6 +506,7 @@ impl CheckedTemplate {
         pinned: Option<&[Value]>,
         meter: &Meter,
         cache: Option<&mut GraphCache>,
+        mut observe_absence: impl FnMut(usize, &[Value]),
     ) -> (TemporalReport, TemporalCoverage) {
         let mut responses = vec![ResponseCoverage::default(); query.responses.len()];
         let report = self.run_temporal_with(query, pinned, meter, cache, |observation| {
@@ -473,6 +514,7 @@ impl CheckedTemplate {
                 clause,
                 triggered,
                 seeds,
+                bindings,
             } = observation
             {
                 let coverage = &mut responses[clause];
@@ -483,6 +525,7 @@ impl CheckedTemplate {
                     coverage.immediate = coverage.immediate.saturating_add(1);
                 } else {
                     coverage.no_trigger = coverage.no_trigger.saturating_add(1);
+                    observe_absence(clause, bindings);
                 }
             }
         });
@@ -502,7 +545,7 @@ impl CheckedTemplate {
         pinned: Option<&[Value]>,
         meter: &Meter,
         mut cache: Option<&mut GraphCache>,
-        mut observe: impl FnMut(TemporalObservation),
+        mut observe: impl FnMut(TemporalObservation<'_>),
     ) -> TemporalReport {
         let storage = std::rc::Rc::new(crate::expression::StorageContext::new(self.storage_mode()));
         let mut instances = InstanceStats::default();
@@ -638,7 +681,7 @@ impl Bound<'_> {
         constants: &[Value],
         mut cache: Option<&mut GraphCache>,
         fair: &mut bool,
-        observe: &mut impl FnMut(TemporalObservation),
+        observe: &mut impl FnMut(TemporalObservation<'_>),
     ) -> InstanceSearch {
         if let Some(entry) = cache
             .as_deref_mut()
@@ -709,7 +752,7 @@ impl Bound<'_> {
         graph: &graph::Graph,
         initialized: bool,
         fair: &mut bool,
-        observe: &mut impl FnMut(TemporalObservation),
+        observe: &mut impl FnMut(TemporalObservation<'_>),
     ) -> Result<Option<Lasso>, Diagnostic> {
         let meter = run.meter;
         let _phase = crate::observe::span(crate::observe::Phase::Fairness);
@@ -744,6 +787,7 @@ impl Bound<'_> {
                             clause: response,
                             triggered,
                             seeds,
+                            bindings: &bindings,
                         });
                         observe(TemporalObservation::Phase(Some(
                             TemporalCutoffPhase::SuffixReachability,

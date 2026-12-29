@@ -75,6 +75,54 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
     #[test]
+    fn named_trigger_absence_agrees_with_a_fixed_atom_mask(
+        active in proptest::collection::vec(any::<bool>(), 1..=8),
+    ) {
+        let model = Template {
+            constants: vec![],
+            variables: vec![Sort::Bool],
+            facts: vec![],
+            init: Expr::Read(Read::Current(0)),
+            actions: vec![],
+        }.check().unwrap();
+        let binder = Sort::Atom { name: "Entity".into(), size: active.len() };
+        let atom = |index| Value::Atom("Entity".into(), index);
+        let trigger = Expr::Or(active.iter().enumerate().filter(|&(_, active)| *active)
+            .map(|(index, _)| Expr::Eq(
+                Box::new(Expr::Read(Read::Binding(0))),
+                Box::new(Expr::Literal(binder.clone(), atom(index))),
+            )).collect());
+        let query = TemporalQuery {
+            responses: vec![Response {
+                binders: vec![binder],
+                trigger,
+                response: literal(true),
+            }],
+            fairness: vec![],
+        };
+        let expected: Vec<_> = active.iter().enumerate().filter(|&(_, active)| !active)
+            .map(|(index, _)| AtomTriggerAbsence { clause: 0, atom: atom(index) }).collect();
+        let full = model.run_temporal(&query, &Meter::new(None));
+        prop_assert_eq!(&full.verdict, &TemporalVerdict::Holds);
+        prop_assert!(full.stats.work <= 1_000);
+        for cap in 0..=full.stats.work {
+            let (ordinary, coverage) =
+                model.run_temporal_with_coverage(&query, None, &Meter::new(Some(cap)));
+            let (observed, scans, examples) = model.run_temporal_with_atom_trigger_absences(
+                &query, None, &Meter::new(Some(cap)),
+            );
+            prop_assert_eq!(&observed.verdict, &ordinary.verdict);
+            prop_assert_eq!(&observed.stats, &ordinary.stats);
+            prop_assert_eq!(&scans, &coverage);
+            if cap == full.stats.work {
+                prop_assert_eq!(&examples, &expected);
+            } else {
+                prop_assert!(examples.is_empty(), "cap {}", cap);
+            }
+        }
+    }
+
+    #[test]
     fn temporal_progress_preserves_verdict_and_work_at_every_small_budget(
         reset in any::<bool>(),
         all_initial in any::<bool>(),
@@ -107,6 +155,53 @@ proptest! {
             prop_assert!(phase.is_none() || observed.verdict == TemporalVerdict::Cutoff);
         }
     }
+}
+
+#[test]
+fn atom_examples_skip_tuple_bindings_and_retain_clause_positions() {
+    let model = Template {
+        constants: vec![],
+        variables: vec![Sort::Bool],
+        facts: vec![],
+        init: Expr::Read(Read::Current(0)),
+        actions: vec![],
+    }
+    .check()
+    .unwrap();
+    let atom = Sort::Atom {
+        name: "Entity".into(),
+        size: 2,
+    };
+    let query = TemporalQuery {
+        responses: [vec![atom.clone(), atom.clone()], vec![atom]]
+            .into_iter()
+            .map(|binders| Response {
+                binders,
+                trigger: literal(false),
+                response: literal(true),
+            })
+            .collect(),
+        fairness: vec![],
+    };
+    let (result, coverage, examples) =
+        model.run_temporal_with_atom_trigger_absences(&query, None, &Meter::new(None));
+    assert_eq!(result.verdict, TemporalVerdict::Holds);
+    assert_eq!(coverage.responses[0].no_trigger, 4);
+    assert_eq!(coverage.responses[1].no_trigger, 2);
+    assert_eq!(
+        examples,
+        [0, 1].map(|index| AtomTriggerAbsence {
+            clause: 1,
+            atom: Value::Atom("Entity".into(), index),
+        })
+    );
+    let (stopped, _, examples) = model.run_temporal_with_atom_trigger_absences(
+        &query,
+        None,
+        &Meter::new(Some(result.stats.work - 1)),
+    );
+    assert_eq!(stopped.verdict, TemporalVerdict::Cutoff);
+    assert!(examples.is_empty());
 }
 
 #[test]

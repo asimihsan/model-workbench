@@ -18,7 +18,7 @@ pub use branch_observation::{
 };
 pub(crate) use policy::{axis_limit, configure};
 #[cfg(feature = "branch-observation-study")]
-pub use quality_observation::{QualityCheck, check_with_quality_coverage};
+pub use quality_observation::{AtomTriggerExample, QualityCheck, check_with_quality_coverage};
 #[cfg(feature = "shared-safety-study")]
 pub(crate) use shared_instances::shared_declared_safety;
 #[cfg(test)]
@@ -295,6 +295,7 @@ pub(crate) fn observe_selection(
             Some(Observation::Temporal(TemporalObservation {
                 trigger_coverage: &mut trigger_coverage,
                 graph_reuse,
+                atom_trigger_absences: None,
             })),
         )
     });
@@ -408,6 +409,7 @@ enum Observation<'a> {
     Quality {
         triggers: &'a mut TriggerCoverage,
         initialized: &'a mut u64,
+        atom_trigger_absences: &'a mut Vec<core::AtomTriggerAbsence>,
     },
     Temporal(TemporalObservation<'a>),
     CutoffProgress {
@@ -421,6 +423,7 @@ enum Observation<'a> {
 struct TemporalObservation<'a> {
     trigger_coverage: &'a mut TriggerCoverage,
     graph_reuse: Option<&'a mut crate::comparison::GraphReuse>,
+    atom_trigger_absences: Option<&'a mut Vec<core::AtomTriggerAbsence>>,
 }
 
 fn run_selected(
@@ -437,11 +440,13 @@ fn run_selected(
         Some(Observation::Quality {
             triggers,
             initialized,
+            atom_trigger_absences,
         }) => (
             Some(initialized),
             Some(Observation::Temporal(TemporalObservation {
                 trigger_coverage: triggers,
                 graph_reuse: None,
+                atom_trigger_absences: Some(atom_trigger_absences),
             })),
         ),
         other => (None, other),
@@ -556,12 +561,19 @@ fn run_selected(
         } => {
             let checked = match (observation, pinned.as_deref()) {
                 (Some(Observation::Temporal(observation)), pinned) => {
-                    let (checked, scans) = match observation.graph_reuse {
-                        Some(reuse) => reuse
-                            .session(model, &selected.constants)
-                            .check(query, pinned, meter),
-                        None => model.run_temporal_with_coverage(query, pinned, meter),
-                    };
+                    let (checked, scans) =
+                        match (observation.graph_reuse, observation.atom_trigger_absences) {
+                            (Some(reuse), _) => reuse
+                                .session(model, &selected.constants)
+                                .check(query, pinned, meter),
+                            (None, Some(absences)) => {
+                                let (checked, scans, examples) = model
+                                    .run_temporal_with_atom_trigger_absences(query, pinned, meter);
+                                *absences = examples;
+                                (checked, scans)
+                            }
+                            (None, None) => model.run_temporal_with_coverage(query, pinned, meter),
+                        };
                     *observation.trigger_coverage = TriggerCoverage::Observed {
                         admissible_instances: checked.instances.admissible,
                         initialized_instances: checked.instances.initialized,

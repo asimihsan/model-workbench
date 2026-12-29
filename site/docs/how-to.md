@@ -342,6 +342,24 @@ fails. A trigger satisfied immediately still counts as exercised. The quality ro
 They leave the verification verdict and its work allowance unchanged.
 Use an explicit quality manifest to enforce a coverage expectation in CI.
 
+### Find an unexercised entity in a response
+
+```sh
+model-workbench check examples/fair-lock/coverage-controls.model \
+  --scenario Strong --property AliceOnly --quality
+```
+
+`AliceOnly` holds. The quality report shows that `Client.bob` never
+triggered the response. Check `NoStarvation` in the same scenario to
+exercise both clients. For one complete configuration, the report can
+show up to 16 absent bindings from single-atom response quantifiers.
+The response counts still cover all completed scans.
+
+Coverage describes the actual predicate. If a model uses `phase[alice]`
+for every binding, every binding can appear exercised. Use the
+[entity projection check](reference.md#model-quality-reports) to verify
+that the predicate reads each entity's own state.
+
 ### See which invariant conditions were exercised
 
 ```sh

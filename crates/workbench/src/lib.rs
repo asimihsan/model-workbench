@@ -127,8 +127,8 @@ pub use queries::shared_safety::{FixedProjectedSafetyBatch, study_fixed_projecte
 pub use queries::shared_safety::{FixedSafetyBatch, FixedSafetyCheck, study_fixed_safety};
 #[cfg(feature = "branch-observation-study")]
 pub use queries::{
-    BranchKind, DiscoveredBranch, InvariantBranchCoverage, InvariantBranchReport,
-    ObservedInvariantBranches, QualityCheck, check_with_branch_coverage,
+    AtomTriggerExample, BranchKind, DiscoveredBranch, InvariantBranchCoverage,
+    InvariantBranchReport, ObservedInvariantBranches, QualityCheck, check_with_branch_coverage,
     check_with_quality_coverage, observe_invariant_branch_attempt, observe_invariant_branches,
 };
 pub use queries::{
