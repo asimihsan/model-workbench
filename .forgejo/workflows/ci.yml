@@ -371,7 +371,10 @@ jobs:
           export WORKBENCH_BROWSER_RECORDING_FIXTURE="${INBOX_EVIDENCE:?}/inbox-recording-exports"
           mise run check:browser -- 164
       - name: Measure Ben-Or checks and replay in native, Chromium and WebKit
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/ben-or-tutorial'
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/ben-or-tutorial' ||
+          github.ref == 'refs/heads/validation/roadmap/authorization-reduced-workers')
         id: ben_or_timing
         env:
           CARGO_NET_OFFLINE: "true"
@@ -390,7 +393,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Compare Ben-Or quorum guards with finite set cardinality
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/set-cardinality'
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/set-cardinality' ||
+          github.ref == 'refs/heads/validation/roadmap/authorization-reduced-workers')
         id: ben_or_cardinality
         env:
           CARGO_NET_OFFLINE: "true"
