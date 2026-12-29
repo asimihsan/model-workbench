@@ -448,6 +448,20 @@ wall time and observed resident memory only for completed matched
 trials. Use the separate prefix and membership comparison to isolate
 indexing costs.
 
+In the single-CPU pilot at `15e8868`, every engine established the
+invariant in all six trials per placement. These are median elapsed
+seconds across the six execution orders under the limits above.
+
+| Channel placement | Ordinary CLI | TLC | Lab with projection and symmetry |
+| --- | ---: | ---: | ---: |
+| Fixed homes | 7.091 | 5.727 | 0.357 |
+| Spread homes | 3.103 | 3.340 | 0.274 |
+
+Moving one channel changed the graph enough to reverse the timing order
+of TLC and the ordinary CLI. Keep the placement in any benchmark report.
+The reduced Lab finished fastest in both cases. These measurements cover
+two placements of one model and include the cost of starting each process.
+
 ## Compare shared and isolated projection
 
 Build the lab with the `behavioral-reduction-study` and
