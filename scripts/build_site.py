@@ -83,6 +83,13 @@ def render_docs(destination: Path) -> None:
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("__pycache__"),
         )
+        # Sphinx packages the exact pair as local downloads, including the faulty update.
+        retry = (ROOT / "examples/retry-backlog/retry_backlog.model").read_bytes()
+        update = b"completed := completed or head(queue) == Fresh"
+        if retry.count(update) != 1:
+            raise ValueError("Retry Backlog needs one completion update for the exercise")
+        (source / "worker-a.model").write_bytes(retry)
+        (source / "worker-b.model").write_bytes(retry.replace(update, b"completed := completed"))
         research = (
             (ROOT / "docs/research-catalog.md")
             .read_text()

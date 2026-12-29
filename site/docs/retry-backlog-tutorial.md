@@ -11,6 +11,43 @@ finish? In [Rollback](models/rollback.md), you checked what could happen
 after both commands arrived. Here you will check whether something has
 to happen at all.
 
+(compare-workers)=
+## Would you deploy either worker?
+
+Try this in a browser before reading the command-line walkthrough.
+Two workers reserve space for the fresh request. Both claim that a
+request can finish only after it enters the queue. Is that enough
+reason to deploy either one?
+
+1. Download {download}`Worker A <worker-a.model>` and
+   {download}`Worker B <worker-b.model>`.
+2. In the {workbench}`browser workbench`, choose **Open model**.
+   Load one file, select `ReservedCapacity`, and run
+   `CompletionRequiresAdmission`. Repeat for the other file.
+3. Find a check that distinguishes the workers. Explain what its result
+   establishes for each worker. If you see a cutoff, leave the question
+   open.
+
+```{raw} html
+<details><summary>First hint</summary>
+<p>When does the rule apply? Read <code>completed implies admitted</code>. What would the rule
+say about a worker that never reports a completion?</p></details>
+<details><summary>Second hint</summary>
+<p>Which state would exercise the rule? Run <code>FreshCompleted</code> on each worker. Look for a witness
+where <code>completed</code> becomes true.</p></details>
+<details><summary>Check your reasoning</summary>
+<p>Both admission checks hold over ten states. Worker A can finish
+the request. Worker B takes work off the queue but leaves
+<code>completed</code> unchanged. Its search exhausts ten states without
+a completion. The admission rule passes because its condition never
+becomes true.</p>
+<p>Now run <code>FreshCompletes</code>. Under the scheduling assumptions
+in <code>ReservedCapacity</code>, Worker A guarantees completion once
+overload clears. Worker B has a failing loop. One loop shows a possible
+failure. The exhausted reachability check establishes that Worker B
+cannot finish in any execution in this model.</p></details>
+```
+
 ## Find a successful run
 
 Build the [CLI from a local checkout](getting-started.md).

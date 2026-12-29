@@ -118,3 +118,28 @@ fn scheduling_and_admission_exclude_the_same_replayed_retry_loop() {
         );
     }
 }
+
+#[test]
+fn admission_safety_can_hold_without_any_completed_request() {
+    let assignment = "completed := completed or head(queue) == Fresh";
+    assert_eq!(SOURCE.matches(assignment).count(), 1);
+    let broken = SOURCE.replace(assignment, "completed := completed");
+    for (source, reachability, progress) in [
+        (SOURCE, Outcome::Found, Outcome::Holds),
+        (broken.as_str(), Outcome::Unreachable, Outcome::Violation),
+    ] {
+        let document = prepare(source).unwrap();
+        for (property, expected) in [
+            ("CompletionRequiresAdmission", Outcome::Holds),
+            ("FreshCompleted", reachability),
+            (PROPERTY, progress),
+        ] {
+            let report = check(&document, "ReservedCapacity", property, None).unwrap();
+            assert_eq!(report.outcome, expected, "{property}");
+            if matches!(expected, Outcome::Found | Outcome::Violation) {
+                let trace = encode_trace(&report).unwrap();
+                replay(&document, &trace, None).unwrap();
+            }
+        }
+    }
+}

@@ -1,0 +1,57 @@
+// Exercise the public downloads and compare both workers through the real UI.
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+
+export async function compareWorkers(page, expect) {
+  await page.getByRole("link", {name: "Compare the workers", exact: true}).click();
+  const exercise = page.locator("#compare-workers");
+  await expect(exercise).toBeInViewport();
+  const answer = exercise.locator("details").last();
+  await expect(answer.locator("p").first()).toBeHidden();
+  const original = await fs.readFile(new URL("../examples/retry-backlog/retry_backlog.model", import.meta.url), "utf8");
+  const models = [];
+  for (const id of ["A", "B"]) {
+    const pending = page.waitForEvent("download");
+    await exercise.getByRole("link", {name: "Worker " + id, exact: true}).click();
+    const file = await pending;
+    const name = file.suggestedFilename();
+    assert.equal(name, "worker-" + id.toLowerCase() + ".model");
+    const buffer = await fs.readFile(await file.path());
+    const text = buffer.toString("utf8");
+    if (id === "A") {
+      assert.equal(text, original);
+    } else {
+      assert.notEqual(text, original);
+      assert.equal(text.replace("completed := completed", "completed := completed or head(queue) == Fresh"), original);
+    }
+    models.push({name, buffer, mimeType: "text/plain"});
+  }
+  await answer.locator("summary").click();
+  await expect(answer).toContainText("Both admission checks hold over ten states");
+  await exercise.getByRole("link", {name: "browser workbench"}).click();
+  await expect(page.locator("#run")).toBeEnabled();
+  for (const [index, model] of models.entries()) {
+    await page.locator("#source-file").setInputFiles(model);
+    // The two files have the same model name but distinct byte lengths.
+    await expect(page.locator(".source-size")).toHaveText(new RegExp("^" + model.buffer.length + " / "));
+    await expect(page.locator("#run")).toBeEnabled();
+    await expect(page.locator(".cm-content")).toContainText("model RetryBacklog");
+    await page.locator("#scenario").selectOption("ReservedCapacity");
+    for (const [property, expected] of [
+      ["CompletionRequiresAdmission", "holds"],
+      ["FreshCompleted", index === 0 ? "found" : "unreachable"],
+      ["FreshCompletes", index === 0 ? "holds" : "violation"],
+    ]) {
+      await page.locator("#property").selectOption(property);
+      await page.locator("#run").click();
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", expected);
+      if (property === "CompletionRequiresAdmission" || expected === "unreachable") {
+        await expect(page.locator("#stat-states")).toHaveText("10");
+      }
+      if (expected === "violation" || expected === "found") {
+        await page.locator("#replay").click();
+        await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
+      }
+    }
+  }
+}

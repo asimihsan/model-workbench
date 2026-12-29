@@ -1,5 +1,6 @@
 // Acceptance for the assembled static site and its real production WASM engine.
 // This owns an ephemeral localhost server: no existing server, mocks or uploads.
+import { compareWorkers } from "./site-retry-exercise.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
@@ -370,6 +371,7 @@ async function journey(browser,browserName,mount,viewport){
       await lessonRecovery(browser, page.url());
     }
     await noOverflow(page);
+    await compareWorkers(page, expect);
     await replayEditedLesson(page, origin, mount);
     await page.goto(origin+mount);
     await page.getByRole("link",{name:"Open Rollback in Workbench",exact:true}).click();

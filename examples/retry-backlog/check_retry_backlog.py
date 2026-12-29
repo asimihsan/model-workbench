@@ -92,6 +92,21 @@ def verify() -> None:
     assert starvation_support(original, True) is None
     assert starvation_support(reserved, False) is None
 
+    # Completion is never read by queue guards or updates. Erasing the
+    # marker leaves every service step intact, including serving fresh work.
+    def unmarked(state: State) -> State:
+        return state[0], state[1], state[2], False
+
+    broken = {
+        unmarked(source): {action: unmarked(target) for action, target in edges.items()}
+        for source, edges in reserved.items()
+    }
+    assert len(broken) == len(reserved)  # No distinct queue states were merged.
+    assert all(not state[3] or state[2] for state in broken)
+    assert not any(state[3] for state in broken)
+    assert broken[("f", True, True, False)]["serve"] == ("", True, True, False)
+    assert starvation_support(broken, False)
+
     full = original[INITIAL]["clearOverload"]
     partial = original[full]["serve"]
     assert original[partial]["enqueueRetry"] == full

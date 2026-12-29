@@ -78,6 +78,12 @@ device ends up on V1.
 Both messages can arrive, and the model also permits waiting forever.
 The guarantee applies once both instructions arrive on this device.
 
+## Try a different problem
+
+Two queue workers pass the same safety check. Can you tell whether
+either one finishes a request? [Compare the workers](../retry-backlog-tutorial.md#compare-workers)
+in your browser. Try to explain the difference before opening the hints.
+
 ## Run the checks locally
 
 From the repository root, use the [release build](../getting-started.md)
