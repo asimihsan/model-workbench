@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+#MISE description="Measure ordered parallel authorization batches against sequential checking"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+revision=${1:?expected Workbench revision}
+evidence=${2:?expected new evidence directory}
+test "$(git rev-parse HEAD)" = "$revision"
+binary=${WORKBENCH_PARALLEL_CLI:-}
+if [[ -z "$binary" ]]; then
+  if [[ -r /etc/utility-codex/environment.json ]]; then
+    echo 'Set WORKBENCH_PARALLEL_CLI to a revision-stamped release build on utility-host.' >&2
+    exit 2
+  fi
+  export MODEL_WORKBENCH_REVISION="$revision"
+  binary="$(cargo build --release --locked --offline -p model-workbench-cli \
+    --features shared-safety-study --message-format=json-render-diagnostics |
+    uv run --locked python scripts/cargo_binary.py --from-build --binary-name model-workbench)"
+fi
+exec python -B examples/authorization-scale/compare_parallel_cli.py \
+  --binary "$binary" --revision "$revision" --output "$evidence"

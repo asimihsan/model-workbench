@@ -599,3 +599,19 @@ that may include memory inherited during launch. The CLI can fall back
 to isolated checks, so this campaign measures the effect of requesting
 shared checks. The fixed-safety Lab campaign measures physical work
 directly.
+
+## Compare native batch workers
+
+Run the pilot on a Linux machine with four distinct CPU cores available
+to the job.
+
+```sh
+mise run bench:parallel-cli -- "$(git rev-parse HEAD)" native-worker-evidence
+```
+
+The campaign interleaves one, two, and four independent workers with
+shared sequential checking. Both workloads use Small authorization.
+One selects four guarantees in the same scenario. The other adds
+checks in three different scenarios. All arms must produce identical
+reports. The evidence records elapsed and CPU time, peak process RSS,
+and the time when the supervisor first saw a complete JSON row.

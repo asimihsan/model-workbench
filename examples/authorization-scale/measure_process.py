@@ -7,7 +7,7 @@ import select
 import signal
 import subprocess
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +43,8 @@ def run_process(
     stderr: Path,
     seconds: float,
     rss_kib: int | None = None,
+    *,
+    observe_stdout: Callable[[float], None] | None = None,
 ) -> Measurement:
     supervisor_rss = rss_field(os.getpid(), "VmRSS")
     if rss_kib is not None and rss_kib <= supervisor_rss:
@@ -67,7 +69,10 @@ def run_process(
                 poller = select.poll()
                 poller.register(pidfd, select.POLLIN)
                 while True:
-                    remaining = start + seconds - time.monotonic()
+                    elapsed = time.monotonic() - start
+                    remaining = seconds - elapsed
+                    if observe_stdout is not None:
+                        observe_stdout(elapsed)
                     sampled_peak = max(sampled_peak, rss_field(process.pid, "VmHWM"))
                     if remaining <= 0:
                         limit = "wall_cutoff"
@@ -89,6 +94,8 @@ def run_process(
             raise
         wall = time.monotonic() - start
         process.returncode = os.waitstatus_to_exitcode(status)
+        if observe_stdout is not None:
+            observe_stdout(wall)
         if limit is None:
             if wall > seconds:
                 limit = "wall_cutoff"
