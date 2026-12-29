@@ -5,6 +5,7 @@ use std::{
     io::{self, Write},
 };
 
+use super::batch_stream::RowStream;
 #[cfg(feature = "report-schema")]
 use super::envelope::trace_requires_witness;
 use super::{
@@ -67,7 +68,7 @@ pub struct Row<'a> {
     pub trace: Option<ArtifactPublication<'a>>,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct Totals {
     pub queries: Option<WorkUnits>,
@@ -94,71 +95,28 @@ pub struct Envelope<'a> {
 }
 
 /// Stream a v2 batch without buffering rows or retaining the header.
-pub struct BatchWriter<W> {
-    out: W,
-    rows: RowState,
-}
-
-#[derive(Clone, Copy)]
-enum RowState {
-    Empty,
-    Written,
-    Failed,
-}
+pub struct BatchWriter<W>(RowStream<W>);
 
 impl<W: Write> BatchWriter<W> {
     /// Write the batch header and open the row array.
-    pub fn begin(mut out: W, header: &Header<'_>) -> io::Result<Self> {
-        let bytes = serde_json::to_vec(header)?;
-        let prefix = bytes
-            .strip_suffix(b"}")
-            .expect("a batch header serializes to a JSON object");
-        out.write_all(prefix)?;
-        out.write_all(b",\"rows\":[")?;
-        Ok(Self {
-            out,
-            rows: RowState::Empty,
-        })
+    pub fn begin(out: W, header: &Header<'_>) -> io::Result<Self> {
+        RowStream::begin(out, header).map(Self)
     }
 
     /// Write one complete row. If writing fails, the stream cannot be resumed.
     pub fn write_row(&mut self, row: &Row<'_>) -> io::Result<()> {
-        let state = std::mem::replace(&mut self.rows, RowState::Failed);
-        match state {
-            RowState::Empty => {}
-            RowState::Written => self.out.write_all(b",")?,
-            RowState::Failed => return Err(failed_stream()),
-        }
-        serde_json::to_writer(&mut self.out, row)?;
-        self.rows = RowState::Written;
-        Ok(())
+        self.0.write_row(row)
     }
 
-    /// Deliver buffered bytes without closing the report. A flush failure
-    /// leaves an incomplete stream.
+    /// Deliver buffered bytes without closing the report.
     pub fn flush(&mut self) -> io::Result<()> {
-        if matches!(self.rows, RowState::Failed) {
-            return Err(failed_stream());
-        }
-        self.out
-            .flush()
-            .inspect_err(|_| self.rows = RowState::Failed)
+        self.0.flush()
     }
 
     /// Close the report and return the writer. The caller owns flushing it.
-    pub fn finish(mut self, totals: &Totals) -> io::Result<W> {
-        if matches!(self.rows, RowState::Failed) {
-            return Err(failed_stream());
-        }
-        self.out.write_all(b"],\"totals\":")?;
-        serde_json::to_writer(&mut self.out, totals)?;
-        self.out.write_all(b"}")?;
-        Ok(self.out)
+    pub fn finish(self, totals: &Totals) -> io::Result<W> {
+        self.0.finish(totals)
     }
-}
-
-fn failed_stream() -> io::Error {
-    io::Error::other("the batch stream previously failed")
 }
 
 #[cfg(feature = "report-schema")]

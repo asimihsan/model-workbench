@@ -317,7 +317,7 @@ fn has_witness(result: Option<&CheckResultV2<'_>>) -> bool {
     })
 }
 
-fn validate_diagnostic(report: &DiagnosticReport<'_>) -> Result<(), Error> {
+pub(crate) fn validate_diagnostic(report: &DiagnosticReport<'_>) -> Result<(), Error> {
     require(
         report
             .span

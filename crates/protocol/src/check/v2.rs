@@ -3,9 +3,11 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
 mod batch;
+pub(crate) mod batch_stream;
 mod decode;
 mod envelope;
 mod envelope_decode;
+pub(crate) use envelope_decode::validate_diagnostic;
 mod policy;
 mod selection;
 mod structural_sat;

@@ -2,7 +2,7 @@
 #MISE description="Generate a check report JSON Schema at a new path"
 set -euo pipefail
 if [[ $# -lt 1 || $# -gt 2 || -z $1 ]]; then
-  echo "Usage: mise run schemas:generate -- OUTPUT.json [legacy-result|check-v2|check-all-v2|recording|recording-mapping|recording-report|quality-manifest|quality-action-activity|quality-report|owned-enumeration-v1|fairness-v1|contrast-v1|contrast-batch-v1|enumeration-v1|proof-replay-v1|refinement-v1|refinement-mapping-v1|property-observations-v1|property-influence-v1|reduced-safety-check-v1|reduction-plan-v1]" >&2
+  echo "Usage: mise run schemas:generate -- OUTPUT.json [legacy-result|check-v2|check-all-v2|recording|recording-mapping|recording-report|quality-manifest|quality-action-activity|quality-report|owned-enumeration-v1|fairness-v1|contrast-v1|contrast-batch-v1|enumeration-v1|proof-replay-v1|refinement-v1|refinement-mapping-v1|property-observations-v1|property-influence-v1|reduced-safety-check-v1|reduction-plan-v1|reduced-safety-batch-v1]" >&2
   exit 2
 fi
 target=(-p model-workbench-protocol --features report-schema --test schema_exports)
@@ -31,6 +31,7 @@ case ${2:-legacy-result} in
   property-influence-v1) export_test=write_property_influence_schema ;;
   reduced-safety-check-v1) export_test=write_reduced_safety_schema ;;
   reduction-plan-v1) export_test=write_reduction_plan_schema ;;
+  reduced-safety-batch-v1) export_test=write_reduced_safety_batch_schema ;;
   *) echo "Unknown schema: $2" >&2; exit 2 ;;
 esac
 export MODEL_WORKBENCH_SCHEMA_OUT

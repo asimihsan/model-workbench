@@ -251,3 +251,12 @@ fn write_reduced_safety_schema() {
 fn write_reduction_plan_schema() {
     export(model_workbench_protocol::reduction_plan::schema(), false);
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_reduced_safety_batch_schema() {
+    export(
+        model_workbench_protocol::reduced_safety_batch::schema(),
+        false,
+    );
+}

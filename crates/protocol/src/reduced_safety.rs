@@ -4,7 +4,9 @@ use std::borrow::Cow;
 
 use serde::{Deserialize, Serialize};
 
-use crate::check::v2::{ArtifactPublication, DiagnosticReport, Engine, Expectation, Judgement};
+use crate::check::v2::{
+    ArtifactPublication, DiagnosticReport, Engine, Expectation, Judgement, validate_diagnostic,
+};
 use crate::{WorkUnits, configuration::valid_digest};
 
 pub const REPORT_BYTE_LIMIT: usize = 4 * 1024 * 1024;
@@ -126,60 +128,74 @@ impl Report<'static> {
         {
             return false;
         }
-        let Check::Checked { result } = &self.check else {
-            return matches!(self.trace, None | Some(ArtifactPublication::Unavailable));
-        };
-        let violation = matches!(result.verdict, Verdict::Violation { .. });
-        let trace_valid = match &self.trace {
-            Some(ArtifactPublication::Saved { sha256 }) => violation && valid_digest(sha256),
-            Some(ArtifactPublication::Failed { .. }) => violation,
-            Some(ArtifactPublication::Unavailable) => !violation,
-            None => true,
-        };
-        let judgement = match (result.expectation, result.verdict) {
-            (None, _) => None,
-            (Some(Expectation::Holds | Expectation::Violation), Verdict::Cutoff { .. }) => {
-                Some(Judgement::Unresolved)
-            }
-            (Some(Expectation::Holds), Verdict::Holds)
-            | (Some(Expectation::Violation), Verdict::Violation { .. }) => Some(Judgement::Met),
-            (Some(Expectation::Holds), Verdict::Violation { .. })
-            | (Some(Expectation::Violation), Verdict::Holds) => Some(Judgement::Unmet),
-            _ => return false,
-        };
-        let replay_valid = match result.verdict {
-            Verdict::Holds => result.representatives.0 > 0 && result.work.replay.0 == 0,
-            Verdict::Violation { replayed_steps } => {
-                replayed_steps.0 < result.representatives.0
-                    && replayed_steps.0 <= result.generated_named_edges.0
-                    && replayed_steps.0 < result.work.replay.0
-            }
-            Verdict::Cutoff {
-                reason: Cutoff::Replay,
-            } => true,
-            Verdict::Cutoff { .. } => result.work.replay.0 == 0,
-        };
-        let traversal_valid = !matches!(
-            result.verdict,
-            Verdict::Cutoff {
-                reason: Cutoff::Planning | Cutoff::DependencyAnalysis,
-            },
-        ) || (result.representatives.0 == 0
-            && result.generated_named_edges.0 == 0);
-
-        self.source_sha256.is_some()
-            && trace_valid
-            && traversal_valid
-            && replay_valid
-            && result.judgement == judgement
-            && result.work.used.0 <= self.request.work_limit.0
-            && result
-                .work
-                .analysis
-                .0
-                .checked_add(result.work.replay.0)
-                .is_some_and(|subtotal| subtotal <= result.work.used.0)
+        (self.source_sha256.is_some() || matches!(self.check, Check::Error { .. }))
+            && consistent_check(&self.check, self.trace.as_ref(), self.request.work_limit)
     }
+}
+
+pub(crate) fn consistent_check(
+    check: &Check<'_>,
+    trace: Option<&ArtifactPublication<'_>>,
+    work_limit: WorkUnits,
+) -> bool {
+    let result = match check {
+        Check::Checked { result } => result,
+        Check::Error { diagnostic } => {
+            return validate_diagnostic(diagnostic).is_ok()
+                && matches!(trace, None | Some(ArtifactPublication::Unavailable));
+        }
+    };
+    let violation = matches!(result.verdict, Verdict::Violation { .. });
+    let trace_valid = match trace {
+        Some(ArtifactPublication::Saved { sha256 }) => violation && valid_digest(sha256),
+        Some(ArtifactPublication::Failed { diagnostic }) => {
+            violation && validate_diagnostic(diagnostic).is_ok()
+        }
+        Some(ArtifactPublication::Unavailable) => !violation,
+        None => true,
+    };
+    let judgement = match (result.expectation, result.verdict) {
+        (None, _) => None,
+        (Some(Expectation::Holds | Expectation::Violation), Verdict::Cutoff { .. }) => {
+            Some(Judgement::Unresolved)
+        }
+        (Some(Expectation::Holds), Verdict::Holds)
+        | (Some(Expectation::Violation), Verdict::Violation { .. }) => Some(Judgement::Met),
+        (Some(Expectation::Holds), Verdict::Violation { .. })
+        | (Some(Expectation::Violation), Verdict::Holds) => Some(Judgement::Unmet),
+        _ => return false,
+    };
+    let replay_valid = match result.verdict {
+        Verdict::Holds => result.representatives.0 > 0 && result.work.replay.0 == 0,
+        Verdict::Violation { replayed_steps } => {
+            replayed_steps.0 < result.representatives.0
+                && replayed_steps.0 <= result.generated_named_edges.0
+                && replayed_steps.0 < result.work.replay.0
+        }
+        Verdict::Cutoff {
+            reason: Cutoff::Replay,
+        } => true,
+        Verdict::Cutoff { .. } => result.work.replay.0 == 0,
+    };
+    let traversal_valid = !matches!(
+        result.verdict,
+        Verdict::Cutoff {
+            reason: Cutoff::Planning | Cutoff::DependencyAnalysis,
+        },
+    ) || (result.representatives.0 == 0
+        && result.generated_named_edges.0 == 0);
+
+    trace_valid
+        && traversal_valid
+        && replay_valid
+        && result.judgement == judgement
+        && result.work.used.0 <= work_limit.0
+        && result
+            .work
+            .analysis
+            .0
+            .checked_add(result.work.replay.0)
+            .is_some_and(|subtotal| subtotal <= result.work.used.0)
 }
 
 #[cfg(feature = "report-schema")]
