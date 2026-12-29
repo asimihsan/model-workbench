@@ -2,7 +2,9 @@
 
 use model_workbench_core::Sort;
 
-use crate::{Atom, Diagnostic, DiagnosticKind, Step, Value, elaborate::SelectedQuery};
+use crate::{
+    Atom, Diagnostic, DiagnosticKind, State, Step, Value, elaborate::SelectedQuery, state_field,
+};
 
 use super::{HistoryStatus, HistoryUpdate, SessionError, SessionInstance, SessionPrefix};
 
@@ -20,6 +22,22 @@ pub struct HistoryStage {
 pub struct ActionHistoryPattern {
     pub identity: Atom,
     pub stages: Vec<HistoryStage>,
+}
+
+/// How the selected identity's membership changes across a matched transition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MembershipDirection {
+    Added,
+    Removed,
+}
+
+/// Require an observed change in a set of the pattern's identity sort.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryMembershipChange {
+    /// One-based stage of the pattern, independent of transition positions.
+    pub stage: usize,
+    pub variable: String,
+    pub direction: MembershipDirection,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,23 +64,47 @@ struct Match {
     steps: [usize; ACTION_HISTORY_STAGE_LIMIT],
 }
 
+struct CheckedStage<'a> {
+    selector: &'a HistoryStage,
+    position: usize,
+    change: Option<&'a HistoryMembershipChange>,
+}
+
 impl Match {
     fn observe(
         mut self,
-        stages: &[HistoryStage],
-        positions: &[usize],
+        stages: &[CheckedStage<'_>],
         identity: &Atom,
+        source: &State,
         step: &Step,
         number: usize,
     ) -> Self {
         if let Some(stage) = stages.get(self.next)
-            && stage.action == step.action
-            && matches!(&step.arguments[positions[self.next]].value, Value::Atom(value) if value == identity)
+            && stage.selector.action == step.action
+            && matches!(&step.arguments[stage.position].value, Value::Atom(value) if value == identity)
+            && stage
+                .change
+                .is_none_or(|change| change.matches(identity, source, &step.destination))
         {
             self.steps[self.next] = number;
             self.next += 1;
         }
         self
+    }
+}
+
+impl HistoryMembershipChange {
+    fn matches(&self, identity: &Atom, source: &State, destination: &State) -> bool {
+        let contains = |state: &State| {
+            let Some(Value::Set(values)) = state_field(state, &self.variable) else {
+                unreachable!("verified state contains the checked set variable");
+            };
+            values
+                .iter()
+                .any(|value| matches!(value, Value::Atom(atom) if atom == identity))
+        };
+        let after = self.direction == MembershipDirection::Added;
+        contains(source) != after && contains(destination) == after
     }
 }
 
@@ -84,23 +126,40 @@ impl SessionInstance<'_> {
         model_work_limit: u64,
         observation_step_limit: usize,
     ) -> Result<ActionHistoryReport, SessionError> {
-        let positions = self.history_positions(pattern)?;
+        self.match_action_history_with_membership(
+            prefix,
+            pattern,
+            &[],
+            model_work_limit,
+            observation_step_limit,
+        )
+    }
+
+    /// Match an ordered history and require a set membership change at selected stages.
+    ///
+    /// Each listed stage must change membership of the pattern's scoped identity
+    /// on that transition. For example, a replay that leaves an already-visible
+    /// event visible does not satisfy an `Added` requirement. The complete
+    /// prefix must replay even when the earliest match is near its start.
+    pub fn match_action_history_with_membership(
+        &self,
+        prefix: &SessionPrefix,
+        pattern: &ActionHistoryPattern,
+        changes: &[HistoryMembershipChange],
+        model_work_limit: u64,
+        observation_step_limit: usize,
+    ) -> Result<ActionHistoryReport, SessionError> {
+        let stages = self.history_stages(pattern, changes)?;
         let mut number = 0;
         let result = self.observe_history(
             prefix,
             model_work_limit,
             observation_step_limit,
             |_| Match::default(),
-            |history, _, step| {
+            |history, source, step| {
                 number += 1;
                 HistoryUpdate {
-                    history: history.observe(
-                        &pattern.stages,
-                        &positions,
-                        &pattern.identity,
-                        step,
-                        number,
-                    ),
+                    history: history.observe(&stages, &pattern.identity, source, step, number),
                     alarm: false,
                 }
             },
@@ -125,7 +184,11 @@ impl SessionInstance<'_> {
         })
     }
 
-    fn history_positions(&self, pattern: &ActionHistoryPattern) -> Result<Vec<usize>, Diagnostic> {
+    fn history_stages<'a>(
+        &self,
+        pattern: &'a ActionHistoryPattern,
+        changes: &'a [HistoryMembershipChange],
+    ) -> Result<Vec<CheckedStage<'a>>, Diagnostic> {
         if pattern.stages.is_empty() || pattern.stages.len() > ACTION_HISTORY_STAGE_LIMIT {
             return Err(input(format!(
                 "action history requires 1 to {ACTION_HISTORY_STAGE_LIMIT} stages"
@@ -144,7 +207,42 @@ impl SessionInstance<'_> {
         let SelectedQuery::Behavior { model, .. } = &selected.plan else {
             unreachable!("session preparation selects only behavioral queries");
         };
-        pattern.stages.iter().map(|stage| {
+        let mut by_stage = [None; ACTION_HISTORY_STAGE_LIMIT];
+        if changes.len() > pattern.stages.len() {
+            return Err(input(
+                "action history permits one membership change per stage",
+            ));
+        }
+        for change in changes {
+            let Some(index) = change
+                .stage
+                .checked_sub(1)
+                .filter(|&index| index < pattern.stages.len())
+            else {
+                return Err(input(
+                    "membership change refers to an unknown history stage",
+                ));
+            };
+            if by_stage[index].replace(change).is_some() {
+                return Err(input(
+                    "action history permits one membership change per stage",
+                ));
+            }
+            let position = selected
+                .variables
+                .iter()
+                .position(|name| name == &change.variable)
+                .ok_or_else(|| input(format!("unknown history set {}", change.variable)))?;
+            if !matches!(&model.variable_sorts()[position], Sort::Set(item)
+                if matches!(item.as_ref(), Sort::Atom { name, .. } if name.as_ref() == pattern.identity.sort.as_str()))
+            {
+                return Err(input(format!(
+                    "history variable {} must be a set of {}",
+                    change.variable, pattern.identity.sort
+                )));
+            }
+        }
+        pattern.stages.iter().zip(by_stage).map(|(stage, change)| {
             let (index, action) = selected.actions.iter().enumerate()
                 .find(|(_, action)| action.name == stage.action)
                 .ok_or_else(|| input(format!("unknown history action {}", stage.action)))?;
@@ -157,7 +255,7 @@ impl SessionInstance<'_> {
                     stage.action, stage.identity_parameter, pattern.identity.sort
                 )));
             }
-            Ok(position)
+            Ok(CheckedStage { selector: stage, position, change })
         }).collect()
     }
 }

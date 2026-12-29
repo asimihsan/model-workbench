@@ -6,6 +6,9 @@ use model_workbench::{
 };
 use proptest::prelude::*;
 
+#[path = "action_history/membership.rs"]
+mod membership;
+
 const LIMIT: u64 = 1_000_000;
 const SOURCE: &str = include_str!("../../../examples/event-recovery/event_recovery.model");
 
@@ -272,6 +275,8 @@ proptest! {
         prop_assert_eq!(report.finding, expected);
         prop_assert_eq!(report.observed_steps, observed);
     }
+
+
 }
 
 #[test]

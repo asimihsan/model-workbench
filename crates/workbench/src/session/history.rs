@@ -3,7 +3,7 @@
 mod ordered;
 pub use ordered::{
     ACTION_HISTORY_STAGE_LIMIT, ActionHistoryFinding, ActionHistoryPattern, ActionHistoryReport,
-    HistoryStage,
+    HistoryMembershipChange, HistoryStage, MembershipDirection,
 };
 
 use std::mem::size_of;

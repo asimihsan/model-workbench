@@ -106,3 +106,12 @@ unchanged. When observation stops early without a match, the result is
 unresolved. A fully observed prefix without a match establishes absence
 only in that prefix. Use a separate search to ask whether a matching
 execution is reachable in the model.
+
+A replay action can also run after a snapshot has already made Alpha
+visible. To check that the replay transition added Alpha to `visible`,
+call `SessionInstance::match_action_history_with_membership` with a
+`HistoryMembershipChange` for stage three, variable `visible`, and
+direction `MembershipDirection::Added`. This compares membership just
+before and after the matched action. The same pattern then rejects a
+replay that leaves Alpha visible without changing the set. The report
+describes the observed change within that verified prefix.

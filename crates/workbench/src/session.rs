@@ -11,7 +11,8 @@ pub use frontier::{
 };
 pub use history::{
     ACTION_HISTORY_STAGE_LIMIT, ActionHistoryFinding, ActionHistoryPattern, ActionHistoryReport,
-    HistoryObservation, HistoryStage, HistoryStatus, HistoryUpdate,
+    HistoryMembershipChange, HistoryObservation, HistoryStage, HistoryStatus, HistoryUpdate,
+    MembershipDirection,
 };
 pub use model_workbench_protocol::state_field;
 pub use recording::*;
