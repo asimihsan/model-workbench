@@ -1,10 +1,22 @@
 # Check a Rust inbox with Cargo tests
 
-A request can arrive twice when a client misses a reply. In this example,
-the inbox keeps an effect log and uses a marker to recognize a duplicate
-request. A deliberately faulty worker loses its markers on restart.
-The test compares observations from that worker with the Durable Inbox
-model.
+A worker accepts a payment, crashes and forgets which requests it
+already processed. The effect log survives. When can you first tell
+that something went wrong if you can read only replies and the log?
+
+Open `examples/rust-conformance/regressions/minimized.json`. Follow
+request `First` through these five commands on paper.
+
+1. Submit the request.
+2. Deliver it.
+3. Crash the worker.
+4. Restart it.
+5. Deliver the same request again.
+
+Predict the number of effects after each command. Try again with
+a worker that keeps its duplicate markers across restarts. Both
+workers reply `accepted` to every command in this schedule. Would
+checking only the replies catch a second charge?
 
 ## Run the regression
 
@@ -13,6 +25,24 @@ From a checkout of Model Workbench, use the pinned Rust toolchain and run:
 ```sh
 cargo test --locked --manifest-path examples/rust-conformance/Cargo.toml
 ```
+
+Look for `saved_retry_regression_detects_and_explains_the_first_duplicate_effect`.
+Why does that test pass even with a faulty worker?
+
+```{raw} html
+<details><summary>Compare your predictions with the regression</summary>
+<p>The faulty worker produces 0, 1, 1, 1, 2 effects. The repaired worker
+produces 0, 1, 1, 1, 1. Both accept the retry. Only the faulty worker
+applies it again. The recording labels two or more effects as
+<code>Repeated</code>. The test also checks the exact log directly.
+It requires Workbench to detect this discrepancy
+and then accept the repaired run. Either mistake fails the test.</p>
+</details>
+```
+
+In `examples/rust-conformance/src/lib.rs`, find the line that clears
+the markers. Which command loses information? Which later command makes
+that loss visible to this test?
 
 The inbox is a separate Cargo package. Its source uses only the standard
 library. Its test dependencies use Workbench's public recording API and

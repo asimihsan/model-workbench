@@ -330,6 +330,20 @@ fn saved_retry_regression_detects_and_explains_the_first_duplicate_effect() -> T
     );
 
     let repaired = harness.capture(&minimized, Worker::Repaired, None)?;
+    // The tutorial asks what an observer can infer without seeing markers.
+    let faulty = decode_recording(&minimized_bytes)?;
+    for (run, durable, last) in [(&faulty, false, 2), (&repaired, true, 1)] {
+        let mut inbox = Inbox::new(durable);
+        assert_eq!(run.steps.len(), 5);
+        for (i, count) in [0, 1, 1, 1, last].into_iter().enumerate() {
+            assert_eq!(minimized[i].execute(&mut inbox)?, "accepted");
+            assert_eq!(inbox.effect_log(), vec![Request::First; count]);
+            let step = &run.steps[i];
+            assert_eq!(step.reply.as_deref(), Some("accepted"));
+            let label = ["Never", "Once", "Repeated"][count];
+            assert_eq!(step.destination, Some(applications(label, "Never")));
+        }
+    }
     let repaired_bytes = serde_json::to_vec_pretty(&repaired)?;
     let repaired_report = harness.check(&repaired_bytes, &minimized, Worker::Repaired, LIMIT)?;
     require_match(&repaired_report, 5);

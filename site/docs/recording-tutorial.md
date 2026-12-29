@@ -205,3 +205,6 @@ The original report still describes all seven commands.
 Keep the raw capture, mapping and reports with the regression. To
 instrument another receiver, follow the
 [SQLite adapter guide](recording-how-to.md).
+
+Next, [test a Rust receiver](rust-conformance-tutorial.md) whose marker
+is hidden from the test. Predict when the fault becomes visible.
