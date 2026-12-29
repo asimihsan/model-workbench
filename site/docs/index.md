@@ -18,6 +18,7 @@ tutorial
 retry-backlog-tutorial
 delivery-policy-tutorial
 recording-tutorial
+rust-conformance-tutorial
 ```
 
 ```{toctree}

@@ -53,3 +53,4 @@ authenticated_fetch() (
 
 authenticated_fetch cargo fetch --locked
 authenticated_fetch cargo fetch --locked --target wasm32-unknown-unknown
+authenticated_fetch cargo fetch --locked --manifest-path examples/rust-conformance/Cargo.toml

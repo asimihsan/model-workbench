@@ -1,0 +1,16 @@
+[package]
+name = "inbox-conformance-example"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MPL-2.0"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+model-workbench = { path = "../../crates/workbench", features = ["model-session-study"] }
+model-workbench-conformance = { path = "../../crates/conformance" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"

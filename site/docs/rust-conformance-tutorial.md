@@ -1,0 +1,80 @@
+# Check a Rust inbox with Cargo tests
+
+A request can arrive twice when a client misses a reply. In this example,
+the inbox keeps an effect log and uses a marker to recognize a duplicate
+request. A deliberately faulty worker loses its markers on restart.
+The test compares observations from that worker with the Durable Inbox
+model.
+
+## Run the regression
+
+From a checkout of Model Workbench, use the pinned Rust toolchain and run:
+
+```sh
+cargo test --locked --manifest-path examples/rust-conformance/Cargo.toml
+```
+
+The inbox is a separate Cargo package. Its source uses only the standard
+library. Its test dependencies use Workbench's public recording API and
+the conformance crate's schedule reducer. The manifest uses path
+dependencies on this checkout.
+
+The regression starts with seven commands. It submits and delivers two
+requests, crashes the worker, restarts it, and retries the first
+request. The fault appears at command seven. The effect log contains two
+entries for the first request, and the model allows only one. The
+reducer removes the unrelated request to leave a five-command schedule.
+The test runs that schedule again with durable markers. The repaired run
+matches all five observations and has one effect for the first request.
+
+The worker models a crash in memory. The adapter observes the public
+reply and counts identities in the effect log. The marker set is
+internal to the worker, so this test exposes the fault when the duplicate
+effect appears after restart. The
+[SQLite recording tutorial](recording-tutorial.md) observes persistent
+storage and can detect a split write earlier.
+
+## Save and check the recordings
+
+Use a new directory for the original, minimized, and repaired recordings:
+
+```sh
+evidence=$(mktemp -d)/rust-inbox
+mise run conformance:rust -- "$evidence"
+```
+
+With the Workbench CLI installed, recheck the minimized recording:
+
+```sh
+status=0
+model-workbench check-recording examples/durable-inbox/durable_inbox.model \
+  --scenario Safe --mapping "$evidence/mapping.json" \
+  --recording "$evidence/minimized.recording.json" || status=$?
+test "$status" -eq 1
+```
+
+The report identifies command five as the first disagreement. Check the
+fixed worker with the same commands:
+
+```sh
+model-workbench check-recording examples/durable-inbox/durable_inbox.model \
+  --scenario Safe --mapping "$evidence/mapping.json" \
+  --recording "$evidence/repaired.recording.json"
+```
+
+The repaired recording matches and the command exits successfully.
+Keep the model, mapping, and schedules with the test so you can rerun
+it when the implementation changes.
+
+## Adapt the pattern
+
+Put your application behind caller-facing commands and observe its
+replies and effects after each command. In this example, the adapter
+sends `deliver`, which can map to a first delivery or a duplicate.
+The worker chooses which effect actually occurs.
+
+The tests also cover a deadline at a command boundary, a missing
+observation, and an exhausted verification budget. Each leaves the
+result unresolved. A matching recording describes one observed
+execution. Check the model's invariant separately to establish what
+the design permits across its declared scope.

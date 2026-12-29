@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+#MISE description="Check the independent Rust inbox consumer and its saved schedules"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+if [[ $# -gt 1 ]]; then
+  echo 'Usage: mise run conformance:rust -- [NEW_EVIDENCE_DIRECTORY]' >&2
+  exit 2
+fi
+if [[ $# -eq 1 ]]; then
+  mkdir -- "$1"
+  export INBOX_CONFORMANCE_EVIDENCE
+  INBOX_CONFORMANCE_EVIDENCE=$(realpath -- "$1")
+fi
+manifest=examples/rust-conformance/Cargo.toml
+cargo fmt --manifest-path "$manifest" -- --check
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy \
+  --locked --manifest-path "$manifest" --all-targets -- -D warnings
+cargo test --locked --manifest-path "$manifest"

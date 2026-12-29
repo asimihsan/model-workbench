@@ -224,6 +224,25 @@ jobs:
           path: ${{ steps.check_examples.outputs.report_contracts }}
           if-no-files-found: error
           retention-days: 14
+      - name: Check the independent Rust inbox consumer
+        if: matrix.lane == 'checks'
+        id: rust_inbox
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
+          evidence_dir=$(mktemp -d)/rust-inbox
+          mise run conformance:rust -- "$evidence_dir"
+          printf 'directory=%s/\n' "$evidence_dir" >> "$GITHUB_OUTPUT"
+      - name: Retain Rust inbox conformance recordings
+        if: steps.rust_inbox.outputs.directory != ''
+        uses: actions/upload-artifact@v3
+        with:
+          name: rust-inbox-conformance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.rust_inbox.outputs.directory }}
+          if-no-files-found: error
+          retention-days: 14
       - name: Check the structural solver
         if: matrix.lane == 'checks'
         env:

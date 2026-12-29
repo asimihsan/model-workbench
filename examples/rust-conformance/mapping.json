@@ -1,0 +1,100 @@
+{
+  "schema": "model-workbench/observation-mapping/v1",
+  "revision": "rust-inbox-effects-v1",
+  "fields": [
+    {
+      "field": "applications",
+      "required": true
+    }
+  ],
+  "commands": [
+    {
+      "command": "submit",
+      "parameters": [
+        "request"
+      ],
+      "alternatives": [
+        {
+          "action": "submit",
+          "when": [],
+          "arguments": [
+            {
+              "parameter": "r",
+              "input": "request"
+            }
+          ],
+          "reply": {
+            "kind": "literal",
+            "value": "accepted"
+          }
+        }
+      ]
+    },
+    {
+      "command": "deliver",
+      "parameters": [
+        "request"
+      ],
+      "alternatives": [
+        {
+          "action": "commit",
+          "when": [],
+          "arguments": [
+            {
+              "parameter": "r",
+              "input": "request"
+            }
+          ],
+          "reply": {
+            "kind": "literal",
+            "value": "accepted"
+          }
+        },
+        {
+          "action": "duplicate",
+          "when": [],
+          "arguments": [
+            {
+              "parameter": "r",
+              "input": "request"
+            }
+          ],
+          "reply": {
+            "kind": "literal",
+            "value": "accepted"
+          }
+        }
+      ]
+    },
+    {
+      "command": "crash",
+      "parameters": [],
+      "alternatives": [
+        {
+          "action": "crash",
+          "when": [],
+          "arguments": [],
+          "reply": {
+            "kind": "literal",
+            "value": "accepted"
+          }
+        }
+      ]
+    },
+    {
+      "command": "restart",
+      "parameters": [],
+      "alternatives": [
+        {
+          "action": "recover",
+          "when": [],
+          "arguments": [],
+          "reply": {
+            "kind": "literal",
+            "value": "accepted"
+          }
+        }
+      ]
+    }
+  ]
+}
