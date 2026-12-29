@@ -1,6 +1,7 @@
 //! Check the independently captured Replay Identity SQLite recording through Rust.
 use std::error::Error;
 use std::path::Path;
+use std::process::ExitCode;
 
 use model_workbench::{DEFAULT_WORK_LIMIT as LIMIT, SessionInstance, SessionModel, prepare};
 use model_workbench_conformance::{choices, deletions};
@@ -115,7 +116,7 @@ fn controls(
     Ok(cases.len())
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn run() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let (Some(directory), Some(revision), None) = (args.next(), args.next(), args.next()) else {
         return Err("usage: replay_identity_frontier EVIDENCE_DIRECTORY REVISION | --campaign REVISION | --replay-campaign FILE".into());
@@ -163,4 +164,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         })?
     );
     Ok(())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            if error.is::<campaign::UnresolvedCampaign>() {
+                ExitCode::from(3)
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+    }
 }

@@ -101,9 +101,7 @@ fn verify_and_rerun(
     {
         return Err("saved model identity or schedule differs from the rebuilt path".into());
     }
-    let check = |observations: &Json, faulty| {
-        matches_capture(observations, &expected, faulty) && matches_lifecycle(observations)
-    };
+    let check = |observations: &Json, faulty| matches_capture(observations, &expected, faulty);
     if !check(&trial.faulty, true) || !check(&saved.minimized_repair, false) {
         return Err("saved observations disagree with the selected failure or repair".into());
     }
@@ -129,7 +127,7 @@ fn verify_and_rerun(
     })
 }
 
-fn matches_lifecycle(capture: &Json) -> bool {
+pub(super) fn matches_lifecycle(capture: &Json) -> bool {
     let Some(rows) = capture["history"].as_array() else {
         return false;
     };
@@ -137,16 +135,19 @@ fn matches_lifecycle(capture: &Json) -> bool {
         return false;
     }
     let mut previous_pid = None;
+    let mut down = false;
     for row in rows {
         let Some(pid) = row["pid"].as_u64().filter(|pid| *pid > 0) else {
             return false;
         };
         let action = row["action"].as_str();
-        let expected_exit = if action == Some("crash") {
-            Json::from(-9)
-        } else {
-            Json::Null
-        };
+        match action {
+            Some("crash") if !down => down = true,
+            Some("restart") if down => down = false,
+            Some("crash" | "restart") => return false,
+            _ => {}
+        }
+        let expected_exit = if down { Json::from(-9) } else { Json::Null };
         if previous_pid.is_some_and(|previous| (pid != previous) != (action == Some("restart")))
             || row.get("exitcode") != Some(&expected_exit)
             || (action != Some(STALE) && row.get("acknowledgment") != Some(&Json::Null))
@@ -164,6 +165,32 @@ mod tests {
 
     use super::*;
     use crate::campaign::generate;
+
+    #[test]
+    fn reads_between_a_crash_and_restart_retain_the_terminal_status() {
+        for reads in [1, 2] {
+            let mut history = vec![
+                json!({"action":null, "exitcode":null, "pid":13, "acknowledgment":null}),
+                json!({"action":"crash", "exitcode":-9, "pid":13, "acknowledgment":null}),
+            ];
+            history.extend(
+                (0..reads).map(
+                    |_| json!({"action":READ, "exitcode":-9, "pid":13, "acknowledgment":null}),
+                ),
+            );
+            history.push(
+                json!({"action":"restart", "exitcode":null, "pid":21, "acknowledgment":null}),
+            );
+            let observed = json!({"next_after_case": null, "history": history});
+            assert!(matches_lifecycle(&observed));
+            let mut missing_status = observed.clone();
+            missing_status["history"][2]["exitcode"] = Json::Null;
+            assert!(!matches_lifecycle(&missing_status));
+            let mut wrong_pid = observed;
+            wrong_pid["history"][2]["pid"] = json!(21);
+            assert!(!matches_lifecycle(&wrong_pid));
+        }
+    }
 
     #[test]
     fn rebinding_or_changing_saved_evidence_cannot_dispatch_the_receivers() {

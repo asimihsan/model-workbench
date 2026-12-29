@@ -130,6 +130,12 @@ seed. It can add read-only observations between commands. Every
 candidate schedule is checked against the model before a fresh SQLite
 receiver executes it.
 
+Each capture has a 120-second process deadline
+and a 256 KiB output limit. A receiver barrier timeout or capture limit
+leaves the attempt unresolved and the command exits with status 3.
+Reads between crash and restart retain the crashed worker's process ID
+and exit status. A restart must report a different process ID.
+
 The faulty receiver accepts a late acknowledgment from the original
 generation and advances the cursor from empty to the second event.
 The reducer removes contiguous sections only when a fresh receiver

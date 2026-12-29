@@ -1,7 +1,5 @@
 //! Generate caller schedules and minimize a reproducible stale acknowledgment.
 use std::error::Error;
-use std::io::Write;
-use std::process::{Command, Stdio};
 
 use model_workbench::{
     CommandPlan, CompatiblePath, DiagnosticKind, FrontierCall, FrontierStatus, SessionError,
@@ -11,6 +9,11 @@ use serde::Serialize;
 use serde_json::Value as Json;
 
 use crate::{LIMIT, SOURCE, choices, deletions};
+
+#[path = "campaign/capture.rs"]
+mod capture;
+pub(crate) use capture::UnresolvedCampaign;
+use capture::capture;
 
 #[path = "campaign/saved.rs"]
 mod saved;
@@ -167,34 +170,6 @@ fn schedule(path: &CompatiblePath) -> Result<Json, serde_json::Error> {
     })
 }
 
-fn capture(schedule: &Json, variant: &str) -> Result<Json, Box<dyn Error>> {
-    let input = serde_json::to_vec(schedule)?;
-    let driver = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../examples/replay-identity/conformance/campaign.py",
-    );
-    let mut process = Command::new("python")
-        .args(["-B", driver, variant])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let sent = process
-        .stdin
-        .take()
-        .ok_or("missing campaign input pipe")?
-        .write_all(&input);
-    if let Err(error) = sent {
-        let _ = process.kill();
-        let _ = process.wait();
-        return Err(error.into());
-    }
-    let output = process.wait_with_output()?;
-    if !output.status.success() {
-        return Err(format!("Replay Identity receiver exited with {}", output.status).into());
-    }
-    Ok(serde_json::from_slice(&output.stdout)?)
-}
-
 fn expected_state(bindings: &Json) -> Option<Json> {
     let mut fields = serde_json::Map::new();
     for binding in bindings.as_array()? {
@@ -228,6 +203,7 @@ fn matches_capture(recording: &Json, schedule: &Json, faulty: bool) -> bool {
         || recording["matched"].as_bool() != Some(!faulty)
         || rows.len() != steps.len() + 1
         || steps.is_empty()
+        || !saved::matches_lifecycle(recording)
     {
         return false;
     }
@@ -292,14 +268,28 @@ fn trial(
         Err(error) => return Err(error.into()),
     };
     let schedule = schedule(&path)?;
-    let faulty = capture(&schedule, "unbound")?;
+    let faulty = match capture(&schedule, "unbound") {
+        Ok(capture) => capture,
+        Err(error) if error.is::<UnresolvedCampaign>() => {
+            return Ok(Trial::Unresolved("process_limit"));
+        }
+        Err(error) => return Err(error),
+    };
     if !matches_capture(&faulty, &schedule, true) {
         return Err(
             "faulty receiver evidence differs from the stale acknowledgment schedule".into(),
         );
     }
-    let repeated = capture(&schedule, "unbound")?;
-    if without_pids(repeated) != without_pids(faulty.clone()) {
+    let repeated = match capture(&schedule, "unbound") {
+        Ok(capture) => capture,
+        Err(error) if error.is::<UnresolvedCampaign>() => {
+            return Ok(Trial::Unresolved("process_limit"));
+        }
+        Err(error) => return Err(error),
+    };
+    if !matches_capture(&repeated, &schedule, true)
+        || without_pids(repeated) != without_pids(faulty.clone())
+    {
         return Ok(Trial::Unresolved("not_reproducible"));
     }
     Ok(Trial::SameFailure(TrialReceipt {
@@ -327,18 +317,16 @@ pub(crate) fn run(revision: &str) -> Result<(), Box<dyn Error>> {
                 return Err("generated stale acknowledgment did not reproduce".into());
             }
             deletions::Trial::Unresolved(reason) => {
-                return Err(format!("original campaign unresolved: {reason}").into());
+                return Err(UnresolvedCampaign(reason).into());
             }
         };
         let reduced = deletions::reduce(&commands, ATTEMPT_LIMIT, |candidate| {
             trial(&instance, candidate)
         })?;
-        if reduced.stop != deletions::Stop::NoFurtherDeletion {
-            return Err(format!(
-                "Replay Identity reduction stopped early: {:?}",
-                reduced.stop
-            )
-            .into());
+        match reduced.stop {
+            deletions::Stop::NoFurtherDeletion => {}
+            deletions::Stop::AttemptLimit => return Err(UnresolvedCampaign("attempt_limit").into()),
+            deletions::Stop::Unresolved(reason) => return Err(UnresolvedCampaign(reason).into()),
         }
         let (minimal, reduced_receipt) = reduced.reduced.ok_or("no stale failure reduction")?;
         if minimal.len() != REDUCED_STEPS || minimal.contains(&READ) {
@@ -461,10 +449,11 @@ mod tests {
             "steps": [{"action": STALE, "state": bindings}],
         });
         let repaired = json!({
-            "variant": "bound", "matched": true,
+            "variant": "bound", "matched": true, "next_after_case": null,
             "history": [
-                {"position":0,"action":null,"expected":state,"observed":state},
-                {"position":1,"action":STALE,"expected":state,"observed":state,
+                {"position":0,"action":null,"expected":state,"observed":state,
+                 "pid":101,"exitcode":null,"acknowledgment":null},
+                {"position":1,"action":STALE,"expected":state,"observed":state,"pid":101,"exitcode":null,
                 "acknowledgment":{"generation":"Original","position":"Second","disposition":"rejected"}},
             ],
         });
@@ -474,6 +463,16 @@ mod tests {
             &schedule,
             false
         ));
+        let mut missing_pid = repaired.clone();
+        missing_pid["history"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("pid");
+        assert_eq!(
+            without_pids(missing_pid.clone()),
+            without_pids(repaired.clone())
+        );
+        assert!(!matches_capture(&missing_pid, &schedule, false));
         let mut reordered = repaired.clone();
         reordered["history"].as_array_mut().unwrap().swap(0, 1);
         assert!(!matches_capture(&reordered, &schedule, false));

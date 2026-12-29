@@ -11,7 +11,7 @@ from replay_conformance import execute
 from replay_records import Schedule
 
 
-def main() -> None:
+def main() -> int:
     """Read a bounded schedule from the Rust campaign and return observations."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("variant", choices=("bound", "unbound"))
@@ -22,10 +22,17 @@ def main() -> None:
     schedule = cast("Schedule", json.loads(raw))
     if len(schedule["steps"]) > 16:
         raise ValueError("Campaign schedule exceeds the step limit")
-    with tempfile.TemporaryDirectory() as directory:
-        result = execute(Path(directory) / "receiver.db", args.variant, schedule, probe_end=False)
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            result = execute(
+                Path(directory) / "receiver.db", args.variant, schedule, probe_end=False
+            )
+    except TimeoutError:
+        print("Replay Identity receiver did not complete a process barrier", file=sys.stderr)
+        return 3
     print(json.dumps(result))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
