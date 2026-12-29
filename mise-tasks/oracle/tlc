@@ -62,7 +62,8 @@ if [[ -n "$authorization" ]]; then
           uv run --locked python scripts/cargo_binary.py --from-build)"
       fi
       if [[ "$WORKBENCH_AUTHORIZATION_BENCHMARK" == reduced-check-comparison ]]; then
-        mise run bench:authorization-scale -- "$revision" "$authorization/reduced-check-comparison" \
+        env -u WORKBENCH_AUTHORIZATION_BENCHMARK_CLI mise run bench:authorization-scale -- \
+          "$revision" "$authorization/reduced-check-comparison" \
           --scope medium --repeat 30 --projection-lab "$lab" --reduced-check \
           --require-projected-completion
       elif [[ "$WORKBENCH_AUTHORIZATION_BENCHMARK" == placement-comparison ]]; then
