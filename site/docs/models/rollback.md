@@ -21,6 +21,8 @@ invariant ConvergedWhenQuiescent = Quiescent implies running == intent
     <summary>Inspect or edit the complete model</summary>
     <textarea id="lesson-source" aria-label="Rollback model" spellcheck="false" wrap="off" rows="10"></textarea>
   </details>
+  <p id="lesson-budget"><label><input type="checkbox" id="lesson-small">
+    Try the first check with just one work unit</label></p>
   <p id="lesson-prompt" aria-live="polite"></p>
   <button id="lesson-run" type="button"></button>
   <button id="lesson-cancel" type="button" hidden>Cancel</button>

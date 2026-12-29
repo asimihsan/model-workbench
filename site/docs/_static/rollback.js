@@ -12,6 +12,8 @@ if (lesson) {
   const download = byId("lesson-download");
   const prompt = byId("lesson-prompt");
   const property = "ConvergedWhenQuiescent";
+  const small = byId("lesson-small");
+  const unresolved = "The check ran out of work. This question remains unresolved.";
   const limit = "5000000";
   const guard = "when queueCanTake(pending, id, order == Fifo)";
   const blocked = "when false and queueCanTake(pending, id, order == Fifo)";
@@ -33,14 +35,14 @@ if (lesson) {
   function stop() {
     clearTimeout(timer);
     worker?.terminate();
-    worker = pending = undefined;
+    worker = pending = currentRequest = undefined;
     cancel.hidden = true;
     run.disabled = false;
   }
 
   function restart(message) {
     stop();
-    trace = undefined;
+    trace = baseline = undefined;
     download.hidden = true;
     step = 0;
     output.textContent = message;
@@ -49,6 +51,7 @@ if (lesson) {
   }
 
   function advance() {
+    byId("lesson-budget").hidden = step !== 0;
     run.hidden = step === steps.length;
     if (run.hidden) {
       prompt.textContent = "Explain why a passing check alone could hide a broken delivery worker.";
@@ -64,9 +67,17 @@ if (lesson) {
     });
   }
 
+  function explainCutoff() {
+    output.textContent = unresolved;
+    if (step === 0 && small.checked) {
+      output.textContent += " Clear the one-unit limit and run the check again.";
+    }
+  }
+
   function show(response, request) {
     raw.textContent = JSON.stringify(response, null, 2);
     if (!response.ok) {
+      if (response.error.kind === "cutoff" && request.operation === "check") return explainCutoff();
       output.textContent = response.error.message;
       return;
     }
@@ -80,6 +91,12 @@ if (lesson) {
       output.textContent = ["Replay verified. The saved actions and states agree with this model.",
         ...calls(report.witness)].join("\n");
     } else if (step === 2) {
+      if (report.status !== "complete") {
+        output.textContent = report.status === "cutoff"
+          ? "The comparison remains unresolved. It ran out of work. Try this step again."
+          : "The comparison did not complete. Inspect the evidence below.";
+        return;
+      }
       const call = report.assessment?.path?.blocked_step;
       const replay = report.baseline?.replay;
       if (report.mode !== "behavior" || report.property !== property
@@ -111,7 +128,7 @@ if (lesson) {
       if (report.witness) lines.push(...calls(report.witness));
       output.textContent = lines.join("\n");
       if (report.outcome === "cutoff") {
-        output.textContent += "\nThe check ran out of work. This question remains unresolved.";
+        explainCutoff();
         return;
       }
       const expected = ["violation", null, null, "holds", "found", "holds", "unreachable", "found"];
@@ -175,6 +192,7 @@ if (lesson) {
           run.disabled = false;
           cancel.hidden = true;
           show(JSON.parse(message.response), currentRequest);
+          currentRequest = undefined;
         } catch {
           fail("Could not interpret the engine response. Reset the lesson to retry.");
         }
@@ -193,7 +211,7 @@ if (lesson) {
       const next = step === 5 ? disabled : original;
       if (editor.value !== next) {
         editor.value = next;
-        trace = undefined;
+        trace = baseline = undefined;
         download.hidden = true;
       }
       byId("lesson-code").open = true;
@@ -208,7 +226,7 @@ if (lesson) {
       else if (step === 2) execute({operation:"contrast", source, mode:"behavior",
         baseline:"reorderable", alternative:"fifo", property, baseline_trace:trace, work_limit:limit});
       else execute({operation:"check", source, scenario:step === 0 ? "reorderable" : "fifo",
-        property:[4,6,7].includes(step) ? "Quiescent" : property, options:{work_limit:limit}});
+        property:[4,6,7].includes(step) ? "Quiescent" : property, options:{work_limit:step === 0 && small.checked ? "1" : limit}});
     } catch {
       fail("Could not start the exercise. Use the instructions below.");
     }
@@ -220,9 +238,11 @@ if (lesson) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
+  small.onchange = () => restart("Work limit changed. Run the check again.");
   editor.oninput = () => restart("Source changed. Run a new investigation.");
   cancel.onclick = () => fail("Cancelled. Run this step again when ready.");
   reset.onclick = () => {
+    small.checked = false;
     editor.value = original;
     restart("");
   };

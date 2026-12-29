@@ -55,6 +55,16 @@ async function rollbackLesson(page) {
     await noOverflow(page);
     return JSON.parse(await page.locator("#lesson-evidence").textContent()).report;
   };
+  const small = page.locator("#lesson-small");
+  await small.check();
+  await run.click();
+  await expect(output).toContainText("unresolved");
+  const cutoff = JSON.parse(await page.locator("#lesson-evidence").textContent());
+  assert.equal(cutoff.ok ? cutoff.report.outcome : cutoff.error.kind, "cutoff");
+  await expect(run).toHaveText("Run the check");
+  await expect(page.locator("#lesson-download")).toBeHidden();
+  await small.uncheck();
+  await expect(page.locator("#lesson-evidence")).toBeEmpty();
   const first = await result("Run the check", "4. deliver(Upgrade)");
   await expect(output).toContainText("Operator requested V1. Device runs V2.");
   await expect(page.locator("#lesson-download")).toBeVisible();
@@ -78,6 +88,77 @@ async function rollbackLesson(page) {
   await expect(page.locator("#lesson-evidence")).toBeEmpty();
   await page.locator("#lesson-reset").click();
   await expect(run).toHaveText("Run the check");
+  return comparison.work;
+}
+
+async function partialContrast(page, work) {
+  // Let the engine finish the path assessment but run short in the FIFO search.
+  await page.evaluate(limit => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function(data) {
+      const envelope = JSON.parse(data);
+      const request = JSON.parse(envelope.request);
+      if (request.operation === "contrast") {
+        Worker.prototype.postMessage = send;
+        envelope.request = JSON.stringify({...request, work_limit: limit});
+      }
+      return send.call(this, JSON.stringify(envelope));
+    };
+  }, String(BigInt(work) - 1n));
+  const run = page.locator("#lesson-run");
+  for (const label of ["Run the check", "Replay the trace", "Try FIFO"]) {
+    await expect(run).toHaveText(label);
+    await run.click();
+  }
+  await expect(page.locator("#lesson-result")).toContainText("comparison remains unresolved");
+  const {report} = JSON.parse(await page.locator("#lesson-evidence").textContent());
+  assert.equal(report.status, "cutoff");
+  assert.equal(report.alternative.search_status, "cutoff");
+  assert.equal(report.assessment.path.blocked_step.call, 3);
+  await expect(run).toHaveText("Try FIFO");
+  await run.click();
+  await expect(run).toHaveText("Check FIFO");
+}
+
+async function delayedLessonResult(context, url) {
+  const page = await context.newPage();
+  try {
+    await page.addInitScript(() => {
+      const NativeWorker = window.Worker;
+      window.Worker = class extends NativeWorker {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener("message", event => {
+            if (JSON.parse(event.data).type !== "result" || window.releaseResult) return;
+            event.stopImmediatePropagation();
+            window.releaseResult = () => this.onmessage(event);
+          });
+        }
+      };
+    });
+    await page.goto(url);
+    const run = page.locator("#lesson-run");
+    await run.click();
+    await page.waitForFunction(() => typeof window.releaseResult === "function", null, {timeout: 15000});
+    await page.locator("#lesson-small").check();
+    await run.click();
+    await expect(page.locator("#lesson-result")).toContainText("unresolved");
+    await page.evaluate(() => window.releaseResult());
+    await expect(page.locator("#lesson-result")).toContainText("unresolved");
+    await expect(run).toHaveText("Run the check");
+    await expect(page.locator("#lesson-download")).toBeHidden();
+    await page.locator("#lesson-reset").click();
+    await expect(page.locator("#lesson-small")).not.toBeChecked();
+    await run.click();
+    await expect(run).toHaveText("Replay the trace");
+    await page.locator("#lesson-code summary").click();
+    await page.locator("#lesson-source").fill("model Changed {");
+    await expect(run).toHaveText("Run the check");
+    await expect(page.locator("#lesson-download")).toBeHidden();
+    await expect(page.locator("#lesson-evidence")).toBeEmpty();
+  } finally {
+    await page.close();
+  }
 }
 
 async function malformedLessonResults(context, url) {
@@ -196,8 +277,10 @@ async function journey(browser,browserName,mount,viewport){
     await page.getByRole("link",{name:"Read the Rollback walkthrough",exact:true}).click();
     await expect(page).toHaveURL(origin+mount+"docs/models/rollback/");
     await expect(page.locator("article")).toContainText("Both messages can arrive");
-    await rollbackLesson(page);
+    const work = await rollbackLesson(page);
     if (mount === "/" && viewport.width > 500) {
+      await partialContrast(page, work);
+      await delayedLessonResult(context, page.url());
       await malformedLessonResults(context, page.url());
       await lessonRecovery(browser, page.url());
     }
