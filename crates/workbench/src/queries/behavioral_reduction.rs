@@ -81,6 +81,23 @@ pub fn study_fixed_safety_projection(
     projected(document, scenario, property, work_limit, false)
 }
 
+/// Compare empty-group caching on the same dependency projection.
+pub fn study_fixed_safety_projection_empty_cache(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work_limit: u64,
+) -> Result<model_workbench_core::ProjectedEmptyCacheReport, Diagnostic> {
+    let selected =
+        elaborate_with_storage(document.tree.root(), scenario, property, StorageMode::Auto)?;
+    match selected.plan {
+        SelectedQuery::Behavior { model, query } => {
+            Ok(model.study_fixed_safety_projection_empty_cache(&query, work_limit))
+        }
+        _ => Err(unsupported()),
+    }
+}
+
 /// Compare certified projection with the same quotient using ordered binding pruning.
 pub fn study_fixed_safety_projected_prefix(
     document: &Document,

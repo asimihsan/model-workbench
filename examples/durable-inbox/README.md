@@ -77,3 +77,24 @@ The shortened schedule still applies the same request twice when the
 deduplication record disappears on restart. The atomic receiver applies
 it once under each schedule. The task retains the independent observations
 in `inbox-sqlite-minimization.json`.
+
+## Compare cached and uncached safety checks
+
+The research Lab can compare the same dependency projection with and
+without caching action groups that generate no successors. Build
+the Lab with `behavioral-reduction-study` and set `LAB` to that
+executable. Run the two arms with the same work allowance.
+
+```sh
+model=examples/durable-inbox/durable_inbox.model
+"$LAB" projection projected "$model" Safe AtMostOnce 5000000
+"$LAB" projection projected-empty-cache "$model" Safe AtMostOnce 5000000
+"$LAB" projection projected "$model" Forgotten AtMostOnce 5000000
+"$LAB" projection projected-empty-cache "$model" Forgotten AtMostOnce 5000000
+```
+
+The regression checks equal results and logical work, and requires
+strict replay of the failure in `Forgotten`. The cached report
+also shows how many empty groups were reused and their logical
+charge. Use elapsed time and resident memory from matched fresh
+processes to evaluate the implementation cost.

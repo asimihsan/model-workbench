@@ -515,3 +515,6 @@ fn authorization_batches_share_only_equal_certified_projections() {
         assert_eq!(shared.analysis_work, isolated.analysis_work);
     }
 }
+
+#[path = "behavioral_reduction/empty_cache.rs"]
+mod empty_cache;

@@ -2,11 +2,13 @@
 use std::{fs, time::Instant};
 
 use model_workbench::{
-    DiagnosticKind, Document, EmptyGroupCacheStats, Outcome, PrefixCutoff, ProjectionCutoff,
-    ProjectionOutcome, ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
-    study_fixed_ordered_safety, study_fixed_projected_payload_classes,
-    study_fixed_projected_payload_empty_cache, study_fixed_projected_payload_safety,
-    study_fixed_safety_prefix, study_fixed_safety_projected_prefix, study_fixed_safety_projection,
+    DiagnosticKind, Document, EmptyGroupCacheStats, Outcome, PrefixCutoff,
+    ProjectedEmptyCacheReport, ProjectionCutoff, ProjectionOutcome, ProjectionReport,
+    ProjectionVerdict, check, encode_trace, prepare, replay, study_fixed_ordered_safety,
+    study_fixed_projected_payload_classes, study_fixed_projected_payload_empty_cache,
+    study_fixed_projected_payload_safety, study_fixed_safety_prefix,
+    study_fixed_safety_projected_prefix, study_fixed_safety_projection,
+    study_fixed_safety_projection_empty_cache,
 };
 use serde_json::{Value, json};
 
@@ -35,11 +37,12 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         .parse::<u64>()
         .map_err(|_| "invalid work limit")?;
     let args: Vec<_> = args.collect();
-    const EMPTY_CACHE: &str = "projected-classes-empty-cache";
-    let class_mode = matches!(mode.as_str(), "projected-classes" | EMPTY_CACHE);
+    const CLASS_CACHE: &str = "projected-classes-empty-cache";
+    const PROJECTED_CACHE: &str = "projected-empty-cache";
+    let class_mode = matches!(mode.as_str(), "projected-classes" | CLASS_CACHE);
     let swap = match (mode.as_str(), args.as_slice()) {
         ("projected-symmetry", [sort, first, second]) => Some((sort.as_str(), [first.as_str(), second.as_str()])),
-        ("ordered" | "projected-classes" | EMPTY_CACHE, [_, ..]) | ("ordinary" | "prefix" | "projected" | "projected-prefix", []) => None,
+        ("ordered" | "projected-classes" | CLASS_CACHE, [_, ..]) | ("ordinary" | "prefix" | "projected" | "projected-prefix" | PROJECTED_CACHE, []) => None,
         _ => return Err("usage: model-workbench-lab projection MODE MODEL SCENARIO PROPERTY LIMIT [SORT [FIRST SECOND] | SORT:MEMBER,MEMBER ...]".into()),
     };
     let classes = if class_mode {
@@ -54,7 +57,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             | "ordered"
             | "projected-symmetry"
             | "projected-classes"
-            | EMPTY_CACHE
+            | CLASS_CACHE
+            | PROJECTED_CACHE
     );
     if crate::heap::allocator() != "system" {
         return Err("projection comparison requires an ordinary system-allocator build".into());
@@ -75,6 +79,12 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             limit,
             mode == "projected-prefix",
         ),
+        PROJECTED_CACHE => {
+            let result =
+                study_fixed_safety_projection_empty_cache(&document, &scenario, &property, limit)
+                    .map_err(|error| error.to_string())?;
+            empty_cache_observation(result)
+        }
         "projected-symmetry" => {
             let (sort, variants) = swap.expect("the symmetric study requires an enum swap");
             let result = study_fixed_projected_payload_safety(
@@ -83,19 +93,17 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
             .map_err(|error| error.to_string())?;
             reduced_observation(result)
         }
-        "projected-classes" | EMPTY_CACHE => {
+        "projected-classes" | CLASS_CACHE => {
             let groups = classes
                 .iter()
                 .map(|(sort, members)| (*sort, members.as_slice()))
                 .collect::<Vec<_>>();
-            if mode == EMPTY_CACHE {
+            if mode == CLASS_CACHE {
                 let result = study_fixed_projected_payload_empty_cache(
                     &document, &scenario, &property, &groups, limit,
                 )
                 .map_err(|error| error.to_string())?;
-                let mut sample = reduced_observation(result.reference)?;
-                sample.empty_cache = result.cache;
-                return Ok(sample);
+                return empty_cache_observation(result);
             }
             let result = study_fixed_projected_payload_classes(
                 &document, &scenario, &property, &groups, limit,
@@ -156,7 +164,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     if class_mode {
         report["atom_classes"] = json!(classes);
     }
-    if mode == EMPTY_CACHE {
+    if matches!(mode.as_str(), CLASS_CACHE | PROJECTED_CACHE) {
         report["empty_cache"] = sample.empty_cache.map_or(Value::Null, |cache| {
             json!({
                 "hits": cache.hits.to_string(),
@@ -261,6 +269,12 @@ fn projected(
     }
     .map_err(|error| error.to_string())?;
     reduced_observation(report)
+}
+
+fn empty_cache_observation(report: ProjectedEmptyCacheReport) -> Result<Observation, String> {
+    let mut sample = reduced_observation(report.reference)?;
+    sample.empty_cache = report.cache;
+    Ok(sample)
 }
 
 fn reduced_observation(report: ProjectionReport) -> Result<Observation, String> {
@@ -428,6 +442,49 @@ mod tests {
         assert_eq!(
             cutoff["atom_classes"],
             json!([["Reviewer", ["FirstReviewer", "SecondReviewer"]]])
+        );
+    }
+
+    #[test]
+    fn projection_only_cache_reports_representatives_without_a_class_argument() {
+        let source = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/durable-inbox/durable_inbox.model"
+        );
+        let arguments = [
+            "projected-empty-cache",
+            source,
+            "Safe",
+            "AtMostOnce",
+            "5000000",
+        ];
+        let sample = run(arguments.into_iter().map(str::to_owned));
+        if crate::heap::allocator() != "system" {
+            assert!(sample.unwrap_err().contains("system-allocator"));
+            return;
+        }
+        let report = sample.unwrap();
+        assert_eq!(report["outcome"], "holds");
+        assert_eq!(report["count_basis"], "representative");
+        assert_eq!(report["states"], "27");
+        assert_eq!(report["generated_named_edges"], "72");
+        assert!(report.get("atom_classes").is_none());
+        let cache = &report["empty_cache"];
+        assert!(cache["hits"].as_str().unwrap().parse::<u64>().unwrap() > 0);
+        assert!(
+            cache["charged_work"]
+                .as_str()
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+                > 0
+        );
+        assert!(
+            run(arguments
+                .into_iter()
+                .chain(["Request:First,Second"])
+                .map(str::to_owned))
+            .is_err()
         );
     }
 }

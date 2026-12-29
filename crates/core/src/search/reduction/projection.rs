@@ -5,9 +5,11 @@ use std::ops::ControlFlow;
 use std::rc::Rc;
 
 use super::super::{
-    CheckedTemplate, InstanceStats, Query, ReplayError, ReplayFailure, Run, State, Stats, Verdict,
+    CheckedTemplate, EmptyGroupCacheStats, InstanceStats, ProjectedEmptyCacheReport, Query,
+    ReplayError, ReplayFailure, Run, State, Stats, Verdict,
     binding_prefix::{PrefixCounts, PrefixPlan},
     evaluation, invalid,
+    transition_census::TransitionCensus,
 };
 use super::{ANALYSIS_WORK_LIMIT, audit};
 use crate::expression::StorageContext;
@@ -64,12 +66,46 @@ impl CheckedTemplate {
         self.study_projected(query, work_limit, RETAINED_NODE_LIMIT, true)
     }
 
+    /// Compare empty-group caching on dependency projection without atom symmetry.
+    pub fn study_fixed_safety_projection_empty_cache(
+        &self,
+        query: &Query,
+        work_limit: u64,
+    ) -> ProjectedEmptyCacheReport {
+        let mut cache = None;
+        let reference = self.study_projected_with_cache(
+            query,
+            work_limit,
+            RETAINED_NODE_LIMIT,
+            false,
+            Some(&mut cache),
+        );
+        ProjectedEmptyCacheReport { reference, cache }
+    }
+
     pub(in crate::search) fn study_projected(
         &self,
         query: &Query,
         work_limit: u64,
         retained_node_limit: usize,
         prune_bindings: bool,
+    ) -> ProjectionReport {
+        self.study_projected_with_cache(
+            query,
+            work_limit,
+            retained_node_limit,
+            prune_bindings,
+            None,
+        )
+    }
+
+    fn study_projected_with_cache(
+        &self,
+        query: &Query,
+        work_limit: u64,
+        retained_node_limit: usize,
+        prune_bindings: bool,
+        cache: Option<&mut Option<EmptyGroupCacheStats>>,
     ) -> ProjectionReport {
         let meter = Meter::new(Some(work_limit));
         let (mut report, prepared) = self.prepare_projection(query, &meter, prune_bindings);
@@ -81,6 +117,9 @@ impl CheckedTemplate {
         let bound = self.bind_with_storage(&prepared.constants, prepared.storage);
         let mut run = Run::new(&meter);
         run.prefix_plan = prepared.prefix.as_ref();
+        if cache.is_some() {
+            run.transition_census = TransitionCensus::empty_cache(self).ok();
+        }
         let verdict = bound
             .search_with(
                 query,
@@ -89,6 +128,13 @@ impl CheckedTemplate {
                 None,
             )
             .unwrap_or_else(|verdict| verdict);
+        if let Some(cache) = cache {
+            *cache = run
+                .transition_census
+                .take()
+                .as_ref()
+                .map(TransitionCensus::cache_stats);
+        }
         if prune_bindings {
             report.binding_counts = Some(run.prefix_counts);
         }
