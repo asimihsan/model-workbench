@@ -1,14 +1,17 @@
 //! Certified ordered classes over the retained dependency projection.
 use std::collections::BTreeSet;
 
-use super::coupled_certificate::{Certificate, planning_report};
+use super::coupled_certificate::{Certificate, dependency_analysis_cutoff, planning_report};
 use super::equivariance::{Image, bounded_arguments, coupled_image, fixed_constants};
 use super::{OrderedAtomPartition, OrderedAtomSwap, Swap, traversal};
 use crate::search::{
     CheckedTemplate, DeltaGroupCacheStats, EmptyGroupCacheStats, ProjectedDeltaCacheReport,
     ProjectedEmptyCacheReport, ProjectedTransitionReuseReport, ProjectionOutcome, ProjectionReport,
-    Query, TransitionReuseCounts, Verdict, binding_prefix::PrefixPlan, invalid,
-    reduction::certified_slots, transition_census::TransitionCensus,
+    Query, TransitionReuseCounts, Verdict,
+    binding_prefix::PrefixPlan,
+    invalid,
+    reduction::{DependencyPlan, certified_slots},
+    transition_census::TransitionCensus,
 };
 use crate::{Diagnostic, Meter, Sort};
 
@@ -164,8 +167,11 @@ impl CheckedTemplate {
                     return Ok(planning_report(meter, ProjectionOutcome::Checked(verdict)));
                 }
             }
-            let slots = certified_slots(self, property, &constants, meter)?
-                .ok_or(Diagnostic::InvalidRead)?;
+            let slots = match certified_slots(self, property, &constants, meter)? {
+                DependencyPlan::Certified(slots) => slots,
+                DependencyPlan::Unsupported => return Err(Diagnostic::InvalidRead),
+                DependencyPlan::AnalysisLimit => return Ok(dependency_analysis_cutoff(meter)),
+            };
             let plan = self.ordered_orbit_plan(partitions, meter)?;
             let mut retained_sorts = BTreeSet::new();
             for &slot in &slots {

@@ -10,8 +10,10 @@ use crate::domain::axis_widths;
 use crate::expression::{Context, Current, dependencies::current_slots};
 use crate::search::{
     Bound, CheckedTemplate, ProjectionCutoff, ProjectionOutcome, ProjectionReport, Query, Stats,
-    Step, Verdict, VisitOutcome, execution::total::Analysis, reduction::certified_slots, tuple,
-    visit_assignments,
+    Step, Verdict, VisitOutcome,
+    execution::total::Analysis,
+    reduction::{DependencyPlan, certified_slots},
+    tuple, visit_assignments,
 };
 use crate::{Diagnostic, Expr, Meter, Sort, Value, ValueRef};
 
@@ -74,10 +76,11 @@ impl CheckedTemplate {
             };
             certificate.prove(property)?;
             let selected = if project {
-                Some(
-                    certified_slots(self, property, &constants, meter)?
-                        .ok_or(Diagnostic::InvalidRead)?,
-                )
+                match certified_slots(self, property, &constants, meter)? {
+                    DependencyPlan::Certified(slots) => Some(slots),
+                    DependencyPlan::Unsupported => return Err(Diagnostic::InvalidRead),
+                    DependencyPlan::AnalysisLimit => return Ok(dependency_analysis_cutoff(meter)),
+                }
             } else {
                 None
             };
@@ -100,6 +103,12 @@ impl CheckedTemplate {
             planning_report(meter, outcome)
         })
     }
+}
+
+pub(super) fn dependency_analysis_cutoff(meter: &Meter) -> ProjectionReport {
+    let mut report = planning_report(meter, ProjectionOutcome::Checked(Verdict::Cutoff));
+    report.cutoff = Some(ProjectionCutoff::DependencyAnalysis);
+    report
 }
 
 pub(super) fn planning_report(meter: &Meter, outcome: ProjectionOutcome) -> ProjectionReport {

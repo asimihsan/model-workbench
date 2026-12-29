@@ -138,20 +138,36 @@ impl CheckedModel {
     }
 }
 
-/// Establish the same fixed projection under a caller's remaining allowance.
+pub(super) enum DependencyPlan {
+    Certified(BTreeSet<usize>),
+    Unsupported,
+    AnalysisLimit,
+}
+
+/// Charge dependency analysis to the caller. If the caller has more
+/// work available than the analysis cap, exhausting that cap remains
+/// distinguishable from exhausting the caller's work.
 pub(super) fn certified_slots(
     template: &CheckedTemplate,
     predicate: &Expr,
     constants: &[Value],
     meter: &Meter,
-) -> Result<Option<BTreeSet<usize>>, Diagnostic> {
-    let limit = meter.remaining_capped(ANALYSIS_WORK_LIMIT as usize) as u64;
+) -> Result<DependencyPlan, Diagnostic> {
+    let remaining = meter.remaining_capped(ANALYSIS_WORK_LIMIT as usize + 1) as u64;
+    let limit = remaining.min(ANALYSIS_WORK_LIMIT);
     let analysis = Meter::new(Some(limit));
     let result = audit(template, predicate, constants, &analysis, limit);
     if !meter.try_charge(analysis.work()) {
         return Err(Diagnostic::WorkLimit);
     }
-    result.map(|plan| plan.map(|plan| plan.transition_closure))
+    match result {
+        Ok(Some(plan)) => Ok(DependencyPlan::Certified(plan.transition_closure)),
+        Ok(None) => Ok(DependencyPlan::Unsupported),
+        Err(Diagnostic::WorkLimit) if remaining > ANALYSIS_WORK_LIMIT => {
+            Ok(DependencyPlan::AnalysisLimit)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn audit(

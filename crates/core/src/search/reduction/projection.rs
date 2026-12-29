@@ -12,7 +12,7 @@ use super::super::{
     evaluation, invalid,
     transition_census::TransitionCensus,
 };
-use super::{ANALYSIS_WORK_LIMIT, audit};
+use super::{DependencyPlan, certified_slots};
 use crate::expression::StorageContext;
 use crate::{Diagnostic, Meter, Value};
 
@@ -22,6 +22,7 @@ const KEY_NODE_LIMIT: usize = 16_384;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectionCutoff {
     Planning,
+    DependencyAnalysis,
     Traversal,
     Retention,
     Replay,
@@ -220,17 +221,22 @@ impl CheckedTemplate {
                 &mut InstanceStats::default(),
                 &storage,
                 |constants, _| {
-                    let limit = meter.remaining().min(ANALYSIS_WORK_LIMIT);
-                    let analysis_meter = Meter::new(Some(limit));
-                    let plan = audit(self, predicate, constants, &analysis_meter, limit);
-                    report.analysis_work = analysis_meter.work();
-                    if !meter.try_charge(report.analysis_work) {
-                        return Err(Diagnostic::WorkLimit);
-                    }
-                    let Some(plan) = plan? else {
-                        return Ok(ControlFlow::Break(Preparation::Finished(
-                            ProjectionOutcome::Unsupported,
-                        )));
+                    let before = meter.work();
+                    let plan = certified_slots(self, predicate, constants, meter);
+                    report.analysis_work = meter.work() - before;
+                    let slots = match plan? {
+                        DependencyPlan::Certified(slots) => slots,
+                        DependencyPlan::Unsupported => {
+                            return Ok(ControlFlow::Break(Preparation::Finished(
+                                ProjectionOutcome::Unsupported,
+                            )));
+                        }
+                        DependencyPlan::AnalysisLimit => {
+                            report.cutoff = Some(ProjectionCutoff::DependencyAnalysis);
+                            return Ok(ControlFlow::Break(Preparation::Finished(
+                                ProjectionOutcome::Checked(Verdict::Cutoff),
+                            )));
+                        }
                     };
                     let Some(argument_nodes) = max_argument_nodes(self, meter)? else {
                         return Ok(ControlFlow::Break(Preparation::Finished(
@@ -245,7 +251,7 @@ impl CheckedTemplate {
                     Ok(ControlFlow::Break(Preparation::Ready(PreparedProjection {
                         constants: constants.to_vec(),
                         storage: Rc::clone(&storage),
-                        slots: plan.transition_closure.into_iter().collect(),
+                        slots: slots.into_iter().collect(),
                         argument_nodes,
                         prefix: prefix?,
                     })))
@@ -262,7 +268,7 @@ impl CheckedTemplate {
             Err(error) => ProjectionOutcome::Checked(evaluation(error)),
         };
         if report.outcome == ProjectionOutcome::Checked(Verdict::Cutoff) {
-            report.cutoff = Some(ProjectionCutoff::Planning);
+            report.cutoff.get_or_insert(ProjectionCutoff::Planning);
         }
         (report, None)
     }

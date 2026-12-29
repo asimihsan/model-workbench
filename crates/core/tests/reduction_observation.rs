@@ -2,8 +2,8 @@
 #![cfg(feature = "behavioral-reduction-study")]
 
 use model_workbench_core::{
-    Action, CheckedTemplate, Expr, Meter, OrderedAtomPartition, OrderedAtomSwap, ProjectionOutcome,
-    ProjectionReport, Query, Read, Sort, Step, Template, Value, Verdict,
+    Action, CheckedTemplate, Expr, Meter, OrderedAtomPartition, OrderedAtomSwap, ProjectionCutoff,
+    ProjectionOutcome, ProjectionReport, Query, Read, Sort, Step, Template, Value, Verdict,
 };
 
 const LIMIT: u64 = 100_000;
@@ -83,6 +83,67 @@ fn plain_projection_and_classes_respect_every_budget_boundary() {
             assert_eq!(report.stats, complete.stats);
         }
     }
+}
+
+#[test]
+fn internal_dependency_cap_is_distinct_from_the_callers_work_limit() {
+    let template = template().check().unwrap();
+    let query = Query::Invariant(Expr::And(vec![truth(); 65_536]));
+    let project = |limit| template.study_fixed_safety_projection(&query, limit);
+    let quotient = |limit| classes(&template, &query, &Meter::new(Some(limit)));
+
+    for run in [&project as &dyn Fn(u64) -> _, &quotient] {
+        let capped = run(1_000_000);
+        assert_eq!(capped.outcome, ProjectionOutcome::Checked(Verdict::Cutoff));
+        assert_eq!(capped.cutoff, Some(ProjectionCutoff::DependencyAnalysis));
+        assert_eq!(capped.stats.states, 0);
+        assert_eq!(capped.replay_work, 0);
+        assert!(capped.stats.work < 1_000_000);
+
+        // When both ceilings are reached together, report the user's budget.
+        for limit in [capped.stats.work - 1, capped.stats.work] {
+            let limited = run(limit);
+            assert_eq!(limited.outcome, ProjectionOutcome::Checked(Verdict::Cutoff));
+            assert_eq!(limited.cutoff, Some(ProjectionCutoff::Planning));
+            assert_eq!(limited.stats.work, limit);
+        }
+        let beyond = run(capped.stats.work + 1);
+        assert_eq!(beyond.cutoff, capped.cutoff);
+        assert_eq!(beyond.stats, capped.stats);
+    }
+}
+
+#[test]
+#[cfg(not(feature = "branch-observation-study"))]
+fn coupled_certificate_keeps_dependency_analysis_limit_distinct() {
+    let mut input = template();
+    // Small guards keep each equivariance check within its own limit.
+    // Together the actions exceed the global dependency analysis allowance.
+    let idle = input.actions.pop().unwrap();
+    input.actions = (0..24_000)
+        .map(|index| Action {
+            name: format!("idle_{index}").into(),
+            ..idle.clone()
+        })
+        .collect();
+    let template = input.check().unwrap();
+    let query = Query::Invariant(property());
+    let swap = [OrderedAtomSwap {
+        sort: "Peer",
+        first: 0,
+        second: 1,
+    }];
+    let run = |limit| {
+        template.study_fixed_projected_coupled_safety(&query, &swap, &Meter::new(Some(limit)))
+    };
+    let capped = run(2_000_000);
+    assert_eq!(capped.outcome, ProjectionOutcome::Checked(Verdict::Cutoff));
+    assert_eq!(capped.cutoff, Some(ProjectionCutoff::DependencyAnalysis));
+    assert_eq!(capped.stats.states, 0);
+    assert_eq!(
+        run(capped.stats.work).cutoff,
+        Some(ProjectionCutoff::Planning)
+    );
 }
 
 #[cfg(feature = "branch-observation-study")]

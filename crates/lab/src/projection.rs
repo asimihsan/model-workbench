@@ -398,7 +398,8 @@ fn reduced_observation(report: ProjectionReport) -> Result<Observation, String> 
 
 pub(crate) fn projection_cutoff(reason: ProjectionCutoff) -> &'static str {
     match reason {
-        ProjectionCutoff::Planning => "planning",
+        // Lab v1 groups all pre-traversal cutoffs under planning.
+        ProjectionCutoff::Planning | ProjectionCutoff::DependencyAnalysis => "planning",
         ProjectionCutoff::Traversal => "traversal",
         ProjectionCutoff::Retention => "retention",
         ProjectionCutoff::Replay => "replay",
