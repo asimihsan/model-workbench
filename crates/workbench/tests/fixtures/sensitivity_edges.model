@@ -1,0 +1,31 @@
+model SensitivityEdges {
+  const allowed: Bool
+  const rises: Bool
+  const falls: Bool
+  const idlesLow: Bool
+  const idlesHigh: Bool
+  var high: Bool
+  var probe: Seq<Bool, 1>
+
+  init { not high and probe == [] }
+
+  action rise() when allowed and rises and not high { high := true }
+  action fall() when allowed and falls and high { high := false }
+  action idleLow() when allowed and idlesLow and not high { high := false }
+  action idleHigh() when allowed and idlesHigh and high { high := true }
+
+  action invariant ReadsOnlyOnLiveEdges =
+    (not high and not high') implies head(probe)
+  action invariant RejectFall = high implies high'
+  action invariant RejectHighIdle = not (high and high')
+
+  scenario Baseline {
+    bind allowed = true
+    bind rises = true
+    bind falls = true
+    bind idlesLow = true
+    bind idlesHigh = true
+  }
+  scenario Removed extends Baseline { bind allowed = false }
+  check ReadsOnlyOnLiveEdges in Baseline
+}

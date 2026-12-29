@@ -193,3 +193,122 @@ fn sensitivity_rejects_a_declared_reachability_query() {
             .contains("sensitivity requires a state invariant")
     );
 }
+
+#[test]
+fn transition_sensitivity_matches_every_two_state_named_graph() {
+    use model_workbench::DiagnosticKind;
+
+    const TEMPLATE: &str = include_str!("fixtures/sensitivity_edges.model");
+    const GUARANTEES: &[&str] = &["ReadsOnlyOnLiveEdges", "RejectFall", "RejectHighIdle"];
+    const EXPRESSION: &str = "(not high and not high') implies head(probe)";
+    let expr = TEMPLATE.find(EXPRESSION).unwrap();
+    for mask in 0u8..16 {
+        let [rise, fall, idle_low, idle_high] = [1, 2, 4, 8].map(|bit| mask & bit != 0);
+        let source = [
+            ("rises", rise),
+            ("falls", fall),
+            ("idlesLow", idle_low),
+            ("idlesHigh", idle_high),
+        ]
+        .into_iter()
+        .fold(TEMPLATE.to_string(), |source, (rule, on)| {
+            source.replace(
+                &format!("bind {rule} = true"),
+                &format!("bind {rule} = {on}"),
+            )
+        });
+        let document = prepare(&source).unwrap();
+        let direct_source = format!(
+            "{}\n  check RejectFall in Baseline\n  check RejectHighIdle in Baseline\n  check ReadsOnlyOnLiveEdges in Removed\n  check RejectFall in Removed\n  check RejectHighIdle in Removed\n}}",
+            source.trim_end().strip_suffix('}').unwrap(),
+        );
+        let direct_document = prepare(&direct_source).unwrap();
+        let matrix = check_rule_sensitivity(
+            &document,
+            "Baseline",
+            GUARANTEES,
+            &["allowed"],
+            RuleSensitivityOptions::default(),
+        )
+        .unwrap();
+        let [baseline, removed] = matrix.rows.as_slice() else {
+            panic!("expected the baseline and one removal");
+        };
+        assert!(baseline.identity.removed.is_empty());
+        assert_eq!(removed.identity.removed, ["allowed"]);
+        for (row, scenario) in [(baseline, "Baseline"), (removed, "Removed")] {
+            let active = scenario == "Baseline";
+            assert_eq!(row.cells.len(), GUARANTEES.len());
+            let expected_count = (
+                1 + u64::from(active && rise),
+                if active {
+                    u64::from(idle_low)
+                        + u64::from(rise)
+                        + if rise {
+                            u64::from(fall) + u64::from(idle_high)
+                        } else {
+                            0
+                        }
+                } else {
+                    0
+                },
+            );
+            for (cell, property) in row.cells.iter().zip(GUARANTEES.iter().copied()) {
+                assert_eq!(cell.property, property);
+                let observed = cell.check.as_ref().unwrap();
+                assert_eq!(observed.trigger_coverage, TriggerCoverage::NotApplicable);
+                let direct = check(&direct_document, scenario, &cell.property, None);
+                if property == "ReadsOnlyOnLiveEdges" && active && idle_low {
+                    for error in [
+                        observed.result.as_ref().unwrap_err(),
+                        direct.as_ref().unwrap_err(),
+                    ] {
+                        assert_eq!(error.kind, DiagnosticKind::Evaluation);
+                        assert!(error.message.contains("EmptyHead"));
+                        assert_eq!(error.span, Some(expr..expr + EXPRESSION.len()));
+                    }
+                    assert!(matches!(
+                        &cell.evidence,
+                        RuleSensitivityEvidence::NotApplicable
+                    ));
+                    continue;
+                }
+                let observed = observed.result.as_ref().unwrap();
+                let direct = direct.unwrap();
+                assert_eq!(observed.stats, direct.stats);
+                let rejected_action = match property {
+                    "RejectFall" if active && rise && fall => Some("fall"),
+                    "RejectHighIdle" if active && rise && idle_high => Some("idleHigh"),
+                    _ => None,
+                };
+                if let Some(rejected_action) = rejected_action {
+                    assert_eq!(observed.outcome, Outcome::Violation);
+                    assert_eq!(direct.outcome, Outcome::Violation);
+                    let RuleSensitivityEvidence::Verified { trace, .. } = &cell.evidence else {
+                        panic!("expected a verified transition failure");
+                    };
+                    let replay =
+                        replay_rule_setting(&document, &row.identity, trace, None).unwrap();
+                    let actions: Vec<_> = replay
+                        .witness
+                        .steps
+                        .iter()
+                        .map(|step| step.action.as_str())
+                        .collect();
+                    assert_eq!(actions, ["rise", rejected_action]);
+                } else {
+                    assert_eq!(observed.outcome, Outcome::Holds);
+                    assert_eq!(direct.outcome, Outcome::Holds);
+                    assert_eq!(
+                        (observed.stats.states, observed.stats.named_edges),
+                        expected_count
+                    );
+                    assert!(matches!(
+                        &cell.evidence,
+                        RuleSensitivityEvidence::NotApplicable
+                    ));
+                }
+            }
+        }
+    }
+}
