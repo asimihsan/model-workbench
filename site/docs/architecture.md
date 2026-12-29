@@ -6,7 +6,7 @@ A native lab calls the production APIs for benchmarks and profiling. Optional ob
 
 ## Conservative execution plans
 
-Checked relations can use a unique-candidate plan only when every next-state variable is defined and all relevant expressions are certified total. Original predicates remain the final acceptance test. Initializers may combine whole-variable equalities and complete quantified map definitions with one [finite choice](reference.md#initialization-reports). Partial operations, dependencies on other next-state values, conflicting definitions, and bounded-analysis exhaustion retain enumeration.
+Checked relations can use a unique-candidate plan only when every next-state variable is defined and all relevant expressions are certified total. Original predicates remain the final acceptance test. Initializers may combine whole-variable equalities and complete quantified map definitions with [finite choices](reference.md#initialization-reports). Partial operations, dependencies on other next-state values, conflicting definitions, and bounded-analysis exhaustion retain enumeration.
 
 The fairness checker builds the full labeled reachable graph. Production retains the Generic graph/fairness algorithms; private dense candidates preserve action bindings, original enabledness, stuttering semantics, and lasso replay. Partial-order reduction and behavioral symmetry require separate correctness work.
 

@@ -1,6 +1,11 @@
 //! Shared initialization for safety, reachability and the temporal graph.
 use super::*;
 
+enum SeedField<'a> {
+    Fixed(&'a Expr),
+    Choice(Vec<Value>),
+}
+
 impl Bound<'_> {
     pub(super) fn visit_initial<B>(
         &self,
@@ -19,44 +24,62 @@ impl Bound<'_> {
                 Ok(ControlFlow::Continue(()))
             }
         };
-        match self.template.execution.initial() {
-            Some(execution::Candidates::Unique(plan)) => {
+        use execution::{Candidates, InitialField};
+
+        let result = match self.template.execution.initial() {
+            Some(Candidates::Unique(plan)) => {
                 return admit(plan.evaluate(self, &[], &[], &[], meter)?);
             }
-            Some(execution::Candidates::Choice { set, writes }) => {
+            Some(Candidates::Choices(fields)) => {
                 let mut cx = self.context(&[], &[], &[], Some(meter));
-                let choices = set.eval(&mut cx)?;
-                let crate::ValueRef::Set(items) = choices.kind() else {
-                    return Err(Diagnostic::TypeMismatch);
-                };
-                // Bool and atom set order agrees with finite-domain order.
-                // All other fields are fixed, so this preserves the first witness.
-                for item in items.iter() {
-                    meter.charge()?;
-                    let state = writes
-                        .iter()
-                        .map(|write| match write {
-                            Some(rhs) => rhs.eval(&mut cx),
-                            None => Ok(item.clone()),
-                        })
-                        .collect::<Result<State, Diagnostic>>()?;
-                    if let ControlFlow::Break(found) = admit(state)? {
-                        return Ok(ControlFlow::Break(found));
+                let mut prepared = Vec::with_capacity(fields.len());
+                for field in fields {
+                    match field {
+                        InitialField::Fixed(rhs) => prepared.push(SeedField::Fixed(rhs)),
+                        InitialField::Choice(set) => {
+                            let value = set.eval(&mut cx)?;
+                            let crate::ValueRef::Set(items) = value.kind() else {
+                                return Err(Diagnostic::TypeMismatch);
+                            };
+                            if items.is_empty() {
+                                return Ok(ControlFlow::Continue(()));
+                            }
+                            prepared.push(SeedField::Choice(items.iter().cloned().collect()));
+                        }
                     }
                 }
-                return Ok(ControlFlow::Continue(()));
+                // Variable order, with Bool and atom sets in their finite domain
+                // order, preserves the order of admissible states and witnesses.
+                let widths: Vec<_> = prepared
+                    .iter()
+                    .map(|field| match field {
+                        SeedField::Fixed(_) => 1,
+                        SeedField::Choice(items) => items.len(),
+                    })
+                    .collect();
+                visit_assignments(&widths, None, |ordinals, _| {
+                    meter.charge()?;
+                    let state = prepared
+                        .iter()
+                        .zip(ordinals)
+                        .map(|(field, &ordinal)| match field {
+                            SeedField::Fixed(rhs) => rhs.eval(&mut cx),
+                            SeedField::Choice(items) => Ok(items[ordinal].clone()),
+                        })
+                        .collect::<Result<State, Diagnostic>>()?;
+                    admit(state)
+                })?
             }
-            None => {}
-        }
-        let result = visit_assignments(&self.template.widths, None, |ordinals, _| {
-            meter.charge()?;
-            admit(tuple(
-                &self.template.variables,
-                ordinals,
-                meter,
-                &self.storage,
-            )?)
-        })?;
+            None => visit_assignments(&self.template.widths, None, |ordinals, _| {
+                meter.charge()?;
+                admit(tuple(
+                    &self.template.variables,
+                    ordinals,
+                    meter,
+                    &self.storage,
+                )?)
+            })?,
+        };
         match result.outcome {
             VisitOutcome::Stopped(found) => Ok(ControlFlow::Break(found)),
             VisitOutcome::Exhausted => Ok(ControlFlow::Continue(())),

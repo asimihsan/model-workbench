@@ -73,11 +73,90 @@ proptest! {
     }
 }
 
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+    #[test]
+    fn constrained_product_matches_ordered_domain_and_independent_filter(
+        left in prop::collection::vec(any::<bool>(), 0..6),
+        right in prop::collection::vec(any::<bool>(), 0..6),
+        additional_left in prop::option::of(prop::collection::vec(any::<bool>(), 0..5)),
+        relation in prop::option::of(any::<bool>()),
+        fixed in any::<bool>(),
+        first in 0usize..4,
+    ) {
+        let choices = |slot, items: &[bool]| membership(slot, items.iter().copied().map(boolean).collect());
+        let mut terms = vec![
+            choices(2, &right),
+            Expr::Eq(Box::new(variable(1)), Box::new(boolean(fixed))),
+            choices(0, &left),
+        ];
+        if let Some(equal) = relation {
+            let comparison = Expr::Eq(Box::new(variable(0)), Box::new(variable(2)));
+            terms.push(if equal { comparison } else { Expr::Not(Box::new(comparison)) });
+        }
+        let shift = first % terms.len();
+        terms.rotate_left(shift);
+        if let Some(items) = &additional_left {
+            terms.push(choices(0, items));
+        }
+
+        let mut expected = Vec::new();
+        for a in [false, true] {
+            for b in [false, true] {
+                if left.contains(&a)
+                    && right.contains(&b)
+                    && additional_left.as_ref().is_none_or(|items| items.contains(&a))
+                    && relation.is_none_or(|equal| (a == b) == equal)
+                {
+                    expected.push([a, fixed, b].into_iter().map(Value::Bool).collect::<State>());
+                }
+            }
+        }
+
+        let mut model = template(3, Expr::And(terms));
+        prop_assert!(model.execution_info().direct_initialization);
+        let query = Query::Invariant(boolean(false));
+        for mode in [ExecutionMode::Auto, ExecutionMode::Enumerate] {
+            model.set_execution(mode);
+            let session = model.pinned_execution(&query, &[], &Meter::new(None)).unwrap();
+            prop_assert_eq!(session.initial_states(&Meter::new(None)).unwrap(), expected.clone());
+            for state in &expected {
+                session.validate_initial(state, &Meter::new(None)).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn large_product_can_stop_after_the_second_seed() {
+    // The product of 65 Boolean axes exceeds u64::MAX. The session should
+    // neither compute that product nor enumerate beyond the second seed.
+    let init = Expr::And(
+        (0..65)
+            .rev()
+            .map(|field| membership(field, vec![boolean(true), boolean(false)]))
+            .collect(),
+    );
+    let model = template(65, init);
+    assert!(model.execution_info().direct_initialization);
+    let query = Query::Invariant(boolean(true));
+    let session = model
+        .pinned_execution(&query, &[], &Meter::new(None))
+        .unwrap();
+    assert_eq!(
+        session.unique_initial(&Meter::new(Some(10_000))),
+        Ok(StateChoice::Ambiguous)
+    );
+}
+
 #[test]
 fn every_incomplete_prefix_is_a_cutoff() {
     let model = template(
-        1,
-        membership(0, vec![boolean(true), boolean(false), boolean(true)]),
+        2,
+        Expr::And(vec![
+            membership(1, vec![boolean(true), boolean(false)]),
+            membership(0, vec![boolean(true), boolean(false), boolean(true)]),
+        ]),
     );
     let query = Query::Invariant(boolean(true));
     let session = model
@@ -151,11 +230,17 @@ fn each_binding_supplies_its_own_set_and_collapsed_duplicates_are_unique() {
 
 #[test]
 fn second_seed_remains_visible_to_temporal_and_reduced_search() {
-    let mut model = template(1, membership(0, vec![boolean(true), boolean(false)]));
+    let mut model = template(
+        2,
+        Expr::And(vec![
+            membership(0, vec![boolean(false)]),
+            membership(1, vec![boolean(true), boolean(false)]),
+        ]),
+    );
     let temporal = TemporalQuery {
         responses: vec![Response {
             binders: vec![],
-            trigger: variable(0),
+            trigger: variable(1),
             response: boolean(false),
         }],
         fairness: vec![],
@@ -164,7 +249,7 @@ fn second_seed_remains_visible_to_temporal_and_reduced_search() {
     assert!(matches!(first.verdict, TemporalVerdict::Violation(_)));
     #[cfg(feature = "behavioral-reduction-study")]
     {
-        let query = Query::Invariant(Expr::Not(Box::new(variable(0))));
+        let query = Query::Invariant(Expr::Not(Box::new(variable(1))));
         let reduced = model.study_fixed_safety_projection(&query, 10_000);
         assert!(matches!(
             reduced.outcome,
@@ -184,9 +269,12 @@ fn second_seed_remains_visible_to_temporal_and_reduced_search() {
 fn shared_search_retains_per_property_seed_order_and_work() {
     let model = Model {
         constants: vec![],
-        variables: vec![Sort::Bool],
+        variables: vec![Sort::Bool; 2],
         facts: vec![],
-        init: membership(0, vec![boolean(true), boolean(false)]),
+        init: Expr::And(vec![
+            membership(0, vec![boolean(true), boolean(false)]),
+            membership(1, vec![boolean(true), boolean(false)]),
+        ]),
         actions: vec![],
     }
     .check()

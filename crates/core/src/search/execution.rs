@@ -34,11 +34,13 @@ pub(super) struct Candidate(Vec<Expr>);
 #[derive(Debug)]
 pub(super) enum Candidates {
     Unique(Candidate),
-    // Exactly one missing write receives each distinct scalar in the set.
-    Choice {
-        set: Expr,
-        writes: Vec<Option<Expr>>,
-    },
+    Choices(Vec<InitialField>),
+}
+
+#[derive(Debug)]
+pub(super) enum InitialField {
+    Fixed(Expr),
+    Choice(Expr),
 }
 
 #[derive(Debug)]
@@ -164,8 +166,13 @@ fn candidate(
     for &part in &conjuncts {
         if let Some((index, rhs)) = definition(part, initial) {
             let reads = analysis.prove(rhs, cx).ok_or(UnprovenTotality)?;
-            if reads.next || (initial && reads.current) {
+            if reads.next {
                 return Err(UncertifiedDefinitions);
+            }
+            // A relation between initial fields constrains a candidate. It cannot
+            // supply an independent value for either field.
+            if initial && reads.current {
+                continue;
             }
             let slot = writes.get_mut(index).ok_or(UncertifiedDefinitions)?;
             if slot.replace(rhs.clone()).is_some() {
@@ -196,32 +203,43 @@ fn candidate(
             }
         }
     }
-    // Retain the original planning cost for fully defined states and actions.
-    if initial && writes.iter().filter(|slot| slot.is_none()).count() == 1 {
-        for part in conjuncts {
-            if let Expr::Contains(set, member) = part
-                && let Expr::Read(Read::Current(index)) = member.as_ref()
-                && writes[*index].is_none()
-                && matches!(
-                    set.as_ref(),
-                    Expr::MakeSet(Sort::Bool | Sort::Atom { .. }, _)
-                )
-            {
-                let reads = analysis.prove(set, cx).ok_or(UnprovenTotality)?;
-                if !reads.current && !reads.next {
-                    return Ok(Candidates::Choice {
-                        set: set.as_ref().clone(),
-                        writes,
-                    });
+    if !initial || writes.iter().all(Option::is_some) {
+        return writes
+            .into_iter()
+            .collect::<Option<_>>()
+            .map(Candidate)
+            .map(Candidates::Unique)
+            .ok_or(UncertifiedDefinitions);
+    }
+
+    let mut fields: Vec<_> = writes
+        .into_iter()
+        .map(|write| write.map(InitialField::Fixed))
+        .collect();
+    let mut missing = fields.iter().filter(|field| field.is_none()).count();
+    for part in conjuncts {
+        if let Expr::Contains(set, member) = part
+            && let Expr::Read(Read::Current(index)) = member.as_ref()
+            && fields[*index].is_none()
+            && matches!(
+                set.as_ref(),
+                Expr::MakeSet(Sort::Bool | Sort::Atom { .. }, _)
+            )
+        {
+            let reads = analysis.prove(set, cx).ok_or(UnprovenTotality)?;
+            if !reads.current && !reads.next {
+                fields[*index] = Some(InitialField::Choice(set.as_ref().clone()));
+                missing -= 1;
+                if missing == 0 {
+                    break;
                 }
             }
         }
     }
-    writes
+    fields
         .into_iter()
         .collect::<Option<_>>()
-        .map(Candidate)
-        .map(Candidates::Unique)
+        .map(Candidates::Choices)
         .ok_or(UncertifiedDefinitions)
 }
 

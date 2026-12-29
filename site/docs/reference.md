@@ -592,26 +592,30 @@ construct the v2 protocol `ExecutionInfo` can set the field to `None`
 when they have no fallback reason. The v1 output keeps its original
 fields.
 
-Direct initialization can produce more than one state. For example,
-a parcel delivery model
-fixes the contents of two maps and leaves one choice open.
+Direct initialization can produce more than one state. A parcel delivery
+model can fix the contents of two maps and leave the closing day and van
+readiness open.
 
 ```text
 closedDay in {Monday, Never}
+and vanReady in {true, false}
+and (vanReady implies closedDay == Monday)
 ```
 
-With automatic execution, the checker can try each distinct member in
-domain order. It checks the full initial predicate each time. This works
-for one Boolean or atom variable constrained by a set literal in a
-top-level conjunction. The set may depend on constants. All other
-variables need direct definitions, and the checker must establish that
-evaluation is safe across the domain. Use `--execution enumerate` to
-compare with the full search on a small scope.
+The first two conditions describe each field's possible values. The
+last leaves three admissible combinations. The checker visits candidate
+states in domain order and evaluates the full initial predicate for each.
+A finite choice uses a set literal for a Boolean or atom variable in a
+top-level conjunction. Its values can depend on constants. The checker
+must independently define every other field and establish that predicate
+evaluation is safe across the domain. Compare with the full search on a
+small scope using `--execution enumerate`.
 
 For a total-map initializer, use an explicit mapping with one distinct
 literal key per entry or define the entries with `all k in Key`.
-Computed keys can use enumeration when the direct initialization
-analysis cannot establish that the map is complete. Run the
+The checker can use enumeration when it cannot certify a complete,
+independent map definition. This can occur with computed keys or with
+map entries that depend on other state fields. Run the
 [ten-key example](https://github.com/asimihsan/model-workbench/blob/main/examples/map-initialization/map_initialization.model)
 with `model-workbench check examples/map-initialization/map_initialization.model --all`.
 

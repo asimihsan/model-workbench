@@ -38,6 +38,92 @@ fn two_initial_days_allow_all_delivery_orders_under_the_default_budget() {
     }
 }
 
+#[test]
+fn correlated_parcel_choices_complete_across_scopes() {
+    for parcels in 1..=10 {
+        let names = (1..=parcels)
+            .map(|p| format!("P{p}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let source = PARCELS
+            .replace("P1, P2, P3, P4", &names)
+            .replace(
+                "var closedDay: Day",
+                "var closedDay: Day\n  var vanReady: Bool",
+            )
+            .replace(
+                "closedDay in {Monday, Never}",
+                concat!(
+                    "closedDay in {Monday, Never} and vanReady in {true, false}",
+                    " and (vanReady implies closedDay == Monday)",
+                ),
+            );
+        let document = prepare(&source).unwrap();
+        let report = check(&document, "S", "NothingLost", None).unwrap();
+        assert!(report.execution.direct_initialization, "{parcels}");
+        assert_eq!(report.outcome, Outcome::Holds, "{parcels}");
+        // Independently, only three day/readiness pairs meet the constraint.
+        // Within each pair any subset of parcels can be delivered, and each
+        // parcel enables one delivery in half of those subsets.
+        assert_eq!(report.stats.states, 3 * (1 << parcels), "{parcels}");
+        assert_eq!(
+            report.stats.named_edges,
+            3 * parcels * (1 << (parcels - 1)),
+            "{parcels}"
+        );
+        eprintln!("{parcels} parcels: {} work", report.stats.work);
+        if parcels <= 2 {
+            let independent =
+                check_with_options(&document, "S", "NothingLost", &exhaustive()).unwrap();
+            assert_eq!(report.outcome, independent.outcome);
+            assert_eq!(report.stats.states, independent.stats.states);
+            assert_eq!(report.stats.named_edges, independent.stats.named_edges);
+        }
+    }
+}
+
+#[test]
+fn dependent_map_is_a_filter_only_with_an_independent_definition() {
+    for (definition, seeds, first_y) in [("", 4, false), ("and m == {A: false, B: true}", 1, true)]
+    {
+        let source = format!(
+            r"
+model MapChoices {{
+  enum Key {{ A, B }}
+  var x: Bool
+  var m: TotalMap<Key, Bool>
+  var y: Bool
+  init {{
+    y in {{true, false}} and x in {{true, false}} and m == {{A: x, B: y}}
+    {definition}
+  }}
+  invariant Pass = true
+  invariant Fail = false
+  scenario S {{}}
+  check Pass in S
+  check Fail in S
+}}"
+        );
+        let document = prepare(&source).unwrap();
+        let report = check(&document, "S", "Pass", None).unwrap();
+        assert_eq!(
+            report.execution.direct_initialization,
+            !definition.is_empty()
+        );
+        assert_eq!(report.outcome, Outcome::Holds);
+        assert_eq!(report.stats.states, seeds);
+
+        let violation = check(&document, "S", "Fail", None).unwrap();
+        let enumerated = check_with_options(&document, "S", "Fail", &exhaustive()).unwrap();
+        assert_eq!(violation.witness, enumerated.witness);
+        let verified = replay(&document, &encode_trace(&violation).unwrap(), None).unwrap();
+        assert_eq!(
+            verified.witness.initial[2].value,
+            model_workbench::Value::Bool(first_y)
+        );
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
     #[test]
