@@ -132,7 +132,7 @@ impl StructuralFormula {
     }
 }
 
-pub(super) fn record_search(
+pub(in crate::satisfiability) fn record_search(
     formula: &BooleanFormula,
     work: NonZeroU64,
 ) -> Result<LearningProof, Diagnostic> {
@@ -154,7 +154,7 @@ pub(super) fn record_search(
         .map_err(|error| Diagnostic::new(DiagnosticKind::Evaluation, error))
 }
 
-pub(super) fn checker_limits(work: u64) -> ProofLimits {
+pub(in crate::satisfiability) fn checker_limits(work: u64) -> ProofLimits {
     ProofLimits {
         work,
         clauses: CLAUSE_LIMIT,
@@ -163,7 +163,7 @@ pub(super) fn checker_limits(work: u64) -> ProofLimits {
     }
 }
 
-fn proof_error(error: ProofError) -> Diagnostic {
+pub(in crate::satisfiability) fn proof_error(error: ProofError) -> Diagnostic {
     let kind = match error {
         ProofError::Limit(_) | ProofError::Cutoff { .. } => DiagnosticKind::Cutoff,
         _ => DiagnosticKind::InvalidReplay,

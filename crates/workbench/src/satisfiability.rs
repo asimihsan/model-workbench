@@ -2,6 +2,19 @@
 
 mod circuit;
 mod domain;
+#[cfg(all(
+    feature = "behavioral-reduction-study",
+    feature = "owned-structural-solver"
+))]
+mod induction;
+#[cfg(all(
+    feature = "behavioral-reduction-study",
+    feature = "owned-structural-solver"
+))]
+pub use induction::{
+    InductionEvidence, InductionObligation, InductionOutcome, InductionProof, InductionReport,
+    check_induction, verify_induction,
+};
 mod lower;
 mod proof;
 mod timing;

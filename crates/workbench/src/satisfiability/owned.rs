@@ -22,7 +22,7 @@ pub use enumeration_study::{
     enumerate_owned_page, enumerate_owned_study,
 };
 
-mod proof;
+pub(super) mod proof;
 pub use proof::CheckedStructuralProof;
 mod verified;
 #[cfg(all(feature = "instrumentation", not(target_family = "wasm")))]
@@ -90,7 +90,10 @@ fn solve_formula(
     Ok(answer)
 }
 
-fn bounded_formula(variables: usize, clauses: &[Vec<i32>]) -> Result<BooleanFormula, Diagnostic> {
+pub(super) fn bounded_formula(
+    variables: usize,
+    clauses: &[Vec<i32>],
+) -> Result<BooleanFormula, Diagnostic> {
     BooleanFormula::new(
         variables,
         clauses,

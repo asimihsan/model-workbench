@@ -40,6 +40,11 @@ pub(super) struct Lowerer {
     pub(super) circuit: Circuit,
     constants: Vec<Rc<Choice>>,
     bindings: Vec<Term>,
+    #[cfg(all(
+        feature = "behavioral-reduction-study",
+        feature = "owned-structural-solver"
+    ))]
+    current: Vec<Literal>,
     candidate_budget: CandidateBudget,
     remaining: u64,
 }
@@ -55,9 +60,24 @@ impl Lowerer {
             circuit,
             constants,
             bindings: Vec::new(),
+            #[cfg(all(
+                feature = "behavioral-reduction-study",
+                feature = "owned-structural-solver"
+            ))]
+            current: Vec::new(),
             candidate_budget,
             remaining: work,
         }
+    }
+
+    #[cfg(all(
+        feature = "behavioral-reduction-study",
+        feature = "owned-structural-solver"
+    ))]
+    pub(super) fn set_boolean_frame(&mut self, state: &[Literal], parameters: &[Literal]) {
+        self.current.clear();
+        self.current.extend_from_slice(state);
+        self.bindings = parameters.iter().copied().map(Term::Bool).collect();
     }
 
     pub(super) fn predicate(&mut self, expr: &Expr) -> Result<Literal, Diagnostic> {
@@ -66,6 +86,11 @@ impl Lowerer {
     }
 
     fn charge(&mut self) -> Result<(), Diagnostic> {
+        #[cfg(all(
+            feature = "behavioral-reduction-study",
+            feature = "owned-structural-solver"
+        ))]
+        self.circuit.charge_lowering(1)?;
         self.remaining = self.remaining.checked_sub(1).ok_or_else(|| {
             Diagnostic::new(
                 DiagnosticKind::Cutoff,
@@ -85,6 +110,16 @@ impl Lowerer {
                     .get(*index)
                     .cloned()
                     .ok_or_else(|| unsupported("invalid constant read"))?,
+            ),
+            #[cfg(all(
+                feature = "behavioral-reduction-study",
+                feature = "owned-structural-solver"
+            ))]
+            Read(model_workbench_core::Read::Current(index)) => Term::Bool(
+                *self
+                    .current
+                    .get(*index)
+                    .ok_or_else(|| unsupported("invalid state read"))?,
             ),
             Read(model_workbench_core::Read::Binding(index)) => self
                 .bindings

@@ -1,6 +1,11 @@
 //! Bounded, shared Boolean circuit lowering for finite structural queries.
 
 use std::collections::BTreeMap;
+#[cfg(all(
+    feature = "behavioral-reduction-study",
+    feature = "owned-structural-solver"
+))]
+use std::{cell::Cell, rc::Rc};
 
 use crate::{Diagnostic, DiagnosticKind};
 
@@ -41,6 +46,11 @@ pub(super) struct Circuit {
     limits: Limits,
     formula: Clauses,
     conjunctions: BTreeMap<Vec<Literal>, Literal>,
+    #[cfg(all(
+        feature = "behavioral-reduction-study",
+        feature = "owned-structural-solver"
+    ))]
+    work: Option<Rc<Cell<u64>>>,
 }
 
 impl Circuit {
@@ -53,11 +63,41 @@ impl Circuit {
                 literal_occurrences: 0,
             },
             conjunctions: BTreeMap::new(),
+            #[cfg(all(
+                feature = "behavioral-reduction-study",
+                feature = "owned-structural-solver"
+            ))]
+            work: None,
         };
         let truth = circuit.variable()?;
         debug_assert_eq!(truth, Literal::TRUE);
         circuit.assert(truth)?;
         Ok(circuit)
+    }
+
+    #[cfg(all(
+        feature = "behavioral-reduction-study",
+        feature = "owned-structural-solver"
+    ))]
+    pub(super) fn set_work_limit(&mut self, work: Rc<Cell<u64>>) -> Result<(), Diagnostic> {
+        self.work = Some(work);
+        // Account for the truth variable and its unit clause created by new().
+        self.charge_lowering(3)
+    }
+
+    #[cfg(all(
+        feature = "behavioral-reduction-study",
+        feature = "owned-structural-solver"
+    ))]
+    pub(super) fn charge_lowering(&self, cost: u64) -> Result<(), Diagnostic> {
+        if let Some(work) = &self.work {
+            work.set(
+                work.get()
+                    .checked_sub(cost)
+                    .ok_or_else(|| cutoff("lowering work"))?,
+            );
+        }
+        Ok(())
     }
 
     pub(super) fn variable(&mut self) -> Result<Literal, Diagnostic> {
@@ -69,12 +109,22 @@ impl Circuit {
         if next > self.limits.variables || next > i32::MAX as u32 {
             return Err(cutoff("variables"));
         }
+        #[cfg(all(
+            feature = "behavioral-reduction-study",
+            feature = "owned-structural-solver"
+        ))]
+        self.charge_lowering(1)?;
         self.formula.variables = next;
         Ok(Literal(next as i32))
     }
 
     pub(super) fn assert(&mut self, literal: Literal) -> Result<(), Diagnostic> {
         self.reserve_clauses(1, 1, 1)?;
+        #[cfg(all(
+            feature = "behavioral-reduction-study",
+            feature = "owned-structural-solver"
+        ))]
+        self.charge_lowering(2)?;
         self.formula.clauses.push(vec![literal]);
         self.formula.literal_occurrences += 1;
         Ok(())
@@ -89,6 +139,14 @@ impl Circuit {
         &mut self,
         mut literals: Vec<Literal>,
     ) -> Result<Literal, Diagnostic> {
+        #[cfg(all(
+            feature = "behavioral-reduction-study",
+            feature = "owned-structural-solver"
+        ))]
+        {
+            let len = literals.len() as u64;
+            self.charge_lowering(len.saturating_mul(4 + 2 * u64::from(len.max(1).ilog2())))?;
+        }
         literals.retain(|literal| *literal != Literal::TRUE);
         literals.sort_unstable();
         literals.dedup();
@@ -118,6 +176,11 @@ impl Circuit {
             .ok_or_else(|| cutoff("literal occurrences"))?;
         // Check every limit before adding the gate or any of its clauses.
         self.reserve_clauses(width, occurrences, width)?;
+        #[cfg(all(
+            feature = "behavioral-reduction-study",
+            feature = "owned-structural-solver"
+        ))]
+        self.charge_lowering(width as u64 + occurrences as u64)?;
         let gate = self.variable()?;
         for &literal in &literals {
             self.formula.clauses.push(vec![gate.negated(), literal]);
