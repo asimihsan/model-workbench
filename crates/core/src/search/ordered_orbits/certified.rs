@@ -7,8 +7,8 @@ use crate::search::{
 };
 use crate::{Diagnostic, Expr, Meter, Sort, Value, ValueRef};
 
-mod fixed_map;
-mod queue;
+pub(super) mod fixed_map;
+pub(super) mod queue;
 
 impl CheckedModel {
     /// Explore a fixed invariant using only partitions proved equivariant
@@ -178,7 +178,9 @@ fn certify(
         cx.bindings.clone_from(&action.parameters);
         check(guard, plan, &mut total, &mut cx, meter)?;
         for (_, output) in writes {
-            queue::certify_write(output, guard, template, plan, &mut total, &mut cx, meter)?;
+            queue::certify_write(output, guard, template, meter, |value| {
+                check(value, plan, &mut total, &mut cx, meter)
+            })?;
         }
     }
     Ok(argument_nodes)

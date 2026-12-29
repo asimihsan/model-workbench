@@ -57,6 +57,15 @@ impl Meter {
         self.limit().expect("finite search meter") - self.work()
     }
 
+    #[cfg(feature = "behavioral-reduction-study")]
+    pub(crate) fn remaining_capped(&self, cap: usize) -> usize {
+        self.limit().map_or(cap, |limit| {
+            usize::try_from(limit - self.work())
+                .unwrap_or(usize::MAX)
+                .min(cap)
+        })
+    }
+
     #[cfg(feature = "shared-safety-study")]
     pub(crate) fn bound_remaining(&self, remaining: u64) {
         self.limit.set(Some(self.work().saturating_add(remaining)));

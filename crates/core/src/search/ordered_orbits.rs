@@ -9,6 +9,7 @@ use std::sync::Arc;
 use super::CheckedTemplate;
 use crate::{Diagnostic, Meter, Sort, Value, ValueRef};
 mod certified;
+mod coupled_certificate;
 mod equivariance;
 mod traversal;
 pub use equivariance::{CoupledSafetyStudy, OrderedAtomSwap, OrderedEquivariance};

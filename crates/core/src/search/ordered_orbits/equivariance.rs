@@ -20,7 +20,7 @@ pub struct OrderedAtomSwap<'a> {
     pub second: usize,
 }
 
-type Image<'a> = BTreeMap<(&'a str, usize), usize>;
+pub(super) type Image<'a> = BTreeMap<(&'a str, usize), usize>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrderedEquivariance {
@@ -153,29 +153,7 @@ impl CheckedTemplate {
             Err(error) => return Err(error),
         };
         let bound = self.bind(&constants);
-        let rename = |sort: &str, ordinal| image.get(&(sort, ordinal)).copied().unwrap_or(ordinal);
-        study.reduced = Some(super::traversal::run(
-            &bound,
-            query,
-            meter,
-            meter.work(),
-            argument_nodes,
-            |state, meter| {
-                let swapped = rename_values(state, meter, &rename)?;
-                let mut nodes = 0;
-                for value in state {
-                    let mut field_nodes = 0;
-                    value.account_nodes(&mut field_nodes, Some(meter))?;
-                    nodes += field_nodes;
-                }
-                let key = if swapped < *state {
-                    swapped
-                } else {
-                    state.clone()
-                };
-                Ok((key, nodes))
-            },
-        ));
+        study.reduced = Some(reduce(&bound, query, meter, &image, argument_nodes));
         Ok(study)
     }
 
@@ -185,7 +163,42 @@ impl CheckedTemplate {
     }
 }
 
-fn bounded_arguments(template: &CheckedTemplate, meter: &Meter) -> Result<usize, Diagnostic> {
+pub(super) fn reduce(
+    bound: &Bound<'_>,
+    query: &Query,
+    meter: &Meter,
+    image: &Image<'_>,
+    argument_nodes: usize,
+) -> ProjectionReport {
+    let rename = |sort: &str, ordinal| image.get(&(sort, ordinal)).copied().unwrap_or(ordinal);
+    super::traversal::run(
+        bound,
+        query,
+        meter,
+        meter.work(),
+        argument_nodes,
+        |state, meter| {
+            let swapped = rename_values(state, meter, &rename)?;
+            let mut nodes = 0;
+            for value in state {
+                let mut field_nodes = 0;
+                value.account_nodes(&mut field_nodes, Some(meter))?;
+                nodes += field_nodes;
+            }
+            let key = if swapped < *state {
+                swapped
+            } else {
+                state.clone()
+            };
+            Ok((key, nodes))
+        },
+    )
+}
+
+pub(super) fn bounded_arguments(
+    template: &CheckedTemplate,
+    meter: &Meter,
+) -> Result<usize, Diagnostic> {
     let mut argument_nodes = 0;
     for action in &template.actions {
         meter.charge()?;
@@ -202,7 +215,7 @@ fn bounded_arguments(template: &CheckedTemplate, meter: &Meter) -> Result<usize,
     Ok(argument_nodes)
 }
 
-fn coupled_input<'a>(
+pub(super) fn coupled_input<'a>(
     template: &CheckedTemplate,
     exchanges: &[OrderedAtomSwap<'a>],
     meter: &Meter,

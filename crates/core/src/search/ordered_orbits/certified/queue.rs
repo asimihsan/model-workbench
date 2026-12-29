@@ -1,9 +1,6 @@
 //! Prove partial queue writes total from necessary positive guard terms.
-use super::super::{MAX_DEPTH, OrderedOrbitPlan};
-use super::check;
-use crate::expression::Context;
-use crate::search::execution::total::Analysis;
-use crate::{CheckedTemplate, Diagnostic, Expr, Meter, Read, Sort};
+use super::super::MAX_DEPTH;
+use crate::{CheckedTemplate, Diagnostic, Expr, Meter, Read};
 
 enum Frame<'a> {
     Root,
@@ -13,14 +10,12 @@ enum Frame<'a> {
     },
 }
 
-pub(super) fn certify_write(
+pub(in crate::search::ordered_orbits) fn certify_write(
     output: &Expr,
     guard: &Expr,
     template: &CheckedTemplate,
-    plan: &OrderedOrbitPlan<'_>,
-    total: &mut Analysis<'_>,
-    cx: &mut Context<'_, Sort>,
     meter: &Meter,
+    mut check: impl FnMut(&Expr) -> Result<(), Diagnostic>,
 ) -> Result<(), Diagnostic> {
     let item = match output {
         Expr::Append(queue, item, capacity) => {
@@ -28,7 +23,7 @@ pub(super) fn certify_write(
                 // Removing an entry from the old bounded queue guarantees
                 // there is space for one replacement of the same item type.
                 require_present(guard, old, removed, template, meter)?;
-                check(removed, plan, total, cx, meter)?;
+                check(removed)?;
             } else {
                 check_queue(queue, template, meter)?;
                 let room = |expr: &Expr, frame: &Frame<'_>| {
@@ -49,7 +44,7 @@ pub(super) fn certify_write(
         }
         _ => output,
     };
-    check(item, plan, total, cx, meter)
+    check(item)
 }
 
 fn check_queue(queue: &Expr, template: &CheckedTemplate, meter: &Meter) -> Result<(), Diagnostic> {
