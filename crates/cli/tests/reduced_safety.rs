@@ -1,0 +1,169 @@
+#![cfg(feature = "behavioral-reduction-study")]
+
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+
+fn model() -> String {
+    [
+        ("@@USERS@@", "U0, U1, U2"),
+        ("@@WORKSPACES@@", "space0, space1"),
+        ("@@CHANNELS@@", "channel0, channel1, channel2"),
+        ("@@EXTRA_ROLES@@", ", Role2"),
+        (
+            "@@HOME@@",
+            "channel0: space0, channel1: space1, channel2: space0",
+        ),
+        ("@@CROSS_VERDICT@@", "violation"),
+    ]
+    .into_iter()
+    .fold(
+        include_str!("../../../examples/authorization-scale/workspace.model.in").to_owned(),
+        |source, (marker, value)| source.replace(marker, value),
+    )
+}
+
+fn check(source: &Path, scenario: &str, property: &str, flags: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("check")
+        .arg(source)
+        .args([
+            "--scenario",
+            scenario,
+            "--property",
+            property,
+            "--reduce-safety",
+        ])
+        .args(flags)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn reduced_authorization_is_decisive_only_with_complete_evidence() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("access.model");
+    let model = model();
+    fs::write(&source, &model).unwrap();
+    let held = check(
+        &source,
+        "Repaired",
+        "AuthorizationSafe",
+        &[
+            "--symmetry-class",
+            "Role=Viewer,Role2",
+            "--work-limit",
+            "50000000",
+        ],
+    );
+    assert!(held.status.success(), "{held:?}");
+    let text = String::from_utf8(held.stdout).unwrap();
+    assert!(text.contains("AuthorizationSafe in Repaired: holds"));
+    assert!(text.contains("Representatives: 1573. Generated named edges: 6862."));
+    assert!(text.contains("Expected holds (met)."));
+
+    let cutoff = check(
+        &source,
+        "Repaired",
+        "AuthorizationSafe",
+        &["--symmetry-class", "Role=Viewer,Role2", "--work-limit", "0"],
+    );
+    assert_eq!(cutoff.status.code(), Some(3), "{cutoff:?}");
+    assert!(
+        String::from_utf8(cutoff.stdout)
+            .unwrap()
+            .contains("Expected holds (unresolved).")
+    );
+
+    for (scenario, property, expected) in [
+        (
+            "JointPromotion",
+            "NoUnexpectedAdmin",
+            &["issue", "accept", "delegate", "review", "promote"][..],
+        ),
+        (
+            "CrossWorkspace",
+            "AccessIsLocal",
+            &["issue", "accept", "grantOrdinary"][..],
+        ),
+    ] {
+        let path = directory.path().join(format!("{scenario}.trace.json"));
+        let output = check(
+            &source,
+            scenario,
+            property,
+            &[
+                "--work-limit",
+                "50000000",
+                "--trace",
+                path.to_str().unwrap(),
+            ],
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .contains("Expected violation (met).")
+        );
+        let replay = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("replay")
+            .arg(&source)
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(replay.status.success(), "{replay:?}");
+        let bytes = fs::read(&path).unwrap();
+        let document = model_workbench::prepare(&model).unwrap();
+        let replayed = model_workbench::replay(&document, &bytes, None).unwrap();
+        assert_eq!(
+            replayed
+                .witness
+                .steps
+                .iter()
+                .map(|step| step.action.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+
+        let cutoff = check(
+            &source,
+            scenario,
+            property,
+            &[
+                "--work-limit",
+                "0",
+                "--trace",
+                path.to_str().unwrap(),
+                "--replace-trace",
+            ],
+        );
+        assert_eq!(cutoff.status.code(), Some(3), "{cutoff:?}");
+        assert!(
+            String::from_utf8(cutoff.stdout)
+                .unwrap()
+                .contains("Stopped at resource limit during planning.")
+        );
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn reduced_check_rejects_incompatible_options_and_protects_model_replacement() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("access.model");
+    let model = model();
+    fs::write(&source, &model).unwrap();
+    for flags in [
+        &["--json"][..],
+        &["--solver", "exhaustive"],
+        &["--symmetry-class", "Role=Viewer,"],
+        &["--trace", source.to_str().unwrap(), "--replace-trace"],
+    ] {
+        let output = check(&source, "JointPromotion", "NoUnexpectedAdmin", flags);
+        assert_eq!(output.status.code(), Some(2), "{flags:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+    }
+    assert_eq!(fs::read_to_string(source).unwrap(), model);
+}

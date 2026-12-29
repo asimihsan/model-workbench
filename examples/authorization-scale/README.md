@@ -323,6 +323,46 @@ The independent oracle counted 17,729 representatives and 95,414
 generated edges. The comparison reports cutoffs if either arm cannot
 complete within the budget.
 
+## Try certified reduction through the CLI
+
+A CLI compiled with the `behavioral-reduction-study` feature accepts an
+explicit reduced safety check. The request must select one declared state
+invariant and a scenario with fixed constants.
+
+```sh
+cargo build --release --locked -p model-workbench-cli --features behavioral-reduction-study
+python3 examples/authorization-scale/generate.py medium > /tmp/authorization-medium.model
+target/release/model-workbench check /tmp/authorization-medium.model \
+  --scenario Repaired --property AuthorizationSafe --reduce-safety \
+  --symmetry-class User=U2,U3 --symmetry-class Role=Viewer,Role2,Role3 \
+  --work-limit 500000000
+```
+
+The certificate uses the selected property's dependencies and checks each
+requested symmetry class. The report gives representative counts and
+generated named edges. A cutoff identifies the phase or internal limit
+that prevented a definitive result. Use the ordinary check command
+without reduction flags to inspect the labeled search with its own
+resource allowance.
+
+To investigate a failure, generate the Small model and ask Workbench to
+save a concrete trace.
+
+```sh
+python3 examples/authorization-scale/generate.py small > /tmp/authorization-small.model
+target/release/model-workbench check /tmp/authorization-small.model \
+  --scenario JointPromotion --property NoUnexpectedAdmin --reduce-safety \
+  --symmetry-class Role=Viewer,Role2 --work-limit 50000000 \
+  --trace /tmp/authorization-joint.trace.json
+target/release/model-workbench replay /tmp/authorization-small.model \
+  /tmp/authorization-joint.trace.json
+```
+
+The trace uses the ordinary replay format and is bound to the model
+source and scenario. Reduced checks currently render text. Use the
+ordinary check for versioned JSON, batch checking, and other query
+kinds.
+
 ## Compare projection with ordinary checking and TLC
 
 Give the TLC harness a revision-stamped, system-allocator release Lab

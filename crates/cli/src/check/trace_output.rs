@@ -27,14 +27,22 @@ pub(crate) fn write<'a>(
         note_existing(path);
         return Ok(None);
     };
-    let bytes = encode_trace(report)?;
+    publish(path, &encode_trace(report)?, replace, protected).map(Some)
+}
+
+pub(super) fn publish<'a>(
+    path: &Path,
+    bytes: &[u8],
+    replace: bool,
+    protected: impl IntoIterator<Item = &'a Path>,
+) -> Result<String, Diagnostic> {
     if replace {
         check_replacement(path, protected)?;
-        files::replace(path, &bytes)?;
+        files::replace(path, bytes)?;
     } else {
-        files::publish(path, &bytes)?;
+        files::publish(path, bytes)?;
     }
-    Ok(Some(result_json::sha256(&bytes)))
+    Ok(result_json::sha256(bytes))
 }
 
 pub(super) fn note_existing(path: &Path) {

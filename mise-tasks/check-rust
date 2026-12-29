@@ -34,6 +34,9 @@ cargo test --locked -p model-workbench-core --features branch-observation-study 
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   -p model-workbench --features behavioral-reduction-study --lib --test behavioral_reduction -- -D warnings
 cargo test --locked -p model-workbench --features behavioral-reduction-study --test behavioral_reduction
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
+  -p model-workbench-cli --features behavioral-reduction-study --bin model-workbench --test reduced_safety -- -D warnings
+cargo test --locked -p model-workbench-cli --features behavioral-reduction-study --test reduced_safety
 cargo test --locked -p model-workbench --features behavioral-reduction-study --lib trace::projected
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   -p model-workbench --features behavioral-reduction-study,owned-structural-solver --lib --test checked_induction -- -D warnings

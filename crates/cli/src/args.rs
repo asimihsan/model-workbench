@@ -58,6 +58,8 @@ pub(crate) enum Command {
     Bundle(crate::bundle::Request),
     Check(crate::check::Request),
     VerifiedCheck(crate::check::versioned::Request),
+    #[cfg(feature = "behavioral-reduction-study")]
+    ReducedCheck(crate::check::reduced::Request),
     /// Every declared query, in source order.
     CheckAll(crate::check::BatchRequest),
     VerifiedBatch(crate::check::versioned::batch::Request),
@@ -164,6 +166,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
     let mut detail: Option<DiagramDetail> = None;
     let mut all = false;
     let mut share_safety = false;
+    #[cfg(feature = "behavioral-reduction-study")]
+    let (mut reduce_safety, mut classes) = (false, Vec::new());
     let mut progress = false;
     let mut json = false;
     let mut json_v2 = false;
@@ -182,6 +186,17 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             }
             Some("--property") if command == "check" => {
                 filters.properties.push(text(&mut args, "--property")?);
+            }
+            #[cfg(feature = "behavioral-reduction-study")]
+            Some("--reduce-safety") if command == "check" && !reduce_safety => {
+                reduce_safety = true;
+            }
+            #[cfg(feature = "behavioral-reduction-study")]
+            Some("--symmetry-class") if command == "check" => {
+                classes.push(crate::check::reduced::class(&text(
+                    &mut args,
+                    "--symmetry-class",
+                )?)?);
             }
             Some("--share-safety") if command == "check" && !share_safety => {
                 if !cfg!(feature = "shared-safety-study") {
@@ -364,6 +379,46 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             "diagram options",
         ),
     ];
+    #[cfg(feature = "behavioral-reduction-study")]
+    {
+        if !classes.is_empty() && !reduce_safety {
+            return Err(input("--symmetry-class requires --reduce-safety"));
+        }
+        if reduce_safety {
+            let reduced_conflicts = [
+                (all, "--all"),
+                (json_v2, "--json or --json-v2"),
+                (share_safety, "--share-safety"),
+                (quality, "--quality"),
+                (solver.is_some(), "--solver"),
+                (generation.is_some(), "--generation"),
+                (symmetry.is_some(), "--canonical-keys"),
+                (execution.is_some(), "--execution"),
+                (proof_out.is_some(), "--proof-out"),
+                (instance.is_some(), "--instance"),
+                (instance_out.is_some(), "--instance-out"),
+                (trace_dir.is_some(), "--trace-dir"),
+            ];
+            if let Some((_, option)) = reduced_conflicts
+                .into_iter()
+                .chain(incompatible)
+                .find(|(present, _)| *present)
+            {
+                return Err(input(format!(
+                    "--reduce-safety cannot be combined with {option}"
+                )));
+            }
+            return Ok(Command::ReducedCheck(crate::check::reduced::Request {
+                model,
+                scenario: scenario.ok_or_else(|| input("--reduce-safety requires --scenario"))?,
+                property: property.ok_or_else(|| input("--reduce-safety requires --property"))?,
+                work_limit,
+                classes,
+                trace,
+                replace_trace,
+            }));
+        }
+    }
     let default_verified =
         solver.is_none() && !quality && !incompatible.iter().any(|(present, _)| *present);
     let automatic_text = command == "check"

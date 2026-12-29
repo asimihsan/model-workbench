@@ -5,12 +5,13 @@ use model_workbench_core::{
 };
 
 use crate::elaborate::{SelectedQuery, Selection, elaborate_with_storage, with_trace_classes};
-use crate::{Diagnostic, DiagnosticKind, Document, trace};
+use crate::{Diagnostic, DiagnosticKind, Document, Expectation, Outcome, trace};
 
 /// The reduced traversal and its optional ordinary trace, produced by one search.
 #[derive(Debug)]
 pub struct ReducedSafetyCheck {
     pub projection: ProjectionReport,
+    pub expectation: Option<Expectation>,
     /// Encoding failure leaves the semantic verdict and counts available.
     pub trace: Option<Result<Vec<u8>, Diagnostic>>,
 }
@@ -26,12 +27,16 @@ pub fn study_fixed_projected_counterexample(
     work_limit: u64,
 ) -> Result<Option<Vec<u8>>, Diagnostic> {
     let checked = check_reduced_safety(document, scenario, property, groups, work_limit, true)?;
-    match checked.projection.outcome {
-        ProjectionOutcome::Checked(Verdict::Violation(_) | Verdict::Holds) => {
-            checked.trace.transpose()
-        }
-        _ => Err(trace_diagnostic(checked.projection)),
+    if checked.outcome()? == Outcome::Cutoff {
+        return Err(Diagnostic::new(
+            DiagnosticKind::Cutoff,
+            format!(
+                "projected safety check stopped during {:?}",
+                checked.projection.cutoff
+            ),
+        ));
     }
+    checked.trace.transpose()
 }
 
 /// Run a fixed-scenario state-invariant check with certified dependency
@@ -68,7 +73,11 @@ pub fn check_reduced_safety(
             }
             _ => None,
         };
-        Ok(ReducedSafetyCheck { projection, trace })
+        Ok(ReducedSafetyCheck {
+            projection,
+            expectation: selected.expectation,
+            trace,
+        })
     };
     if groups.is_empty() {
         let selected =
@@ -86,7 +95,7 @@ pub fn check_reduced_safety(
         )
     } else {
         let meter = Meter::new(Some(work_limit));
-        match with_trace_classes(
+        let (expectation, planned) = with_trace_classes(
             document.tree.root(),
             scenario,
             property,
@@ -98,9 +107,11 @@ pub fn check_reduced_safety(
                     model.study_fixed_projected_ordered_classes(query, partitions, lifts, &meter),
                 )
             },
-        )? {
+        )?;
+        match planned {
             Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ReducedSafetyCheck {
                 projection: super::payload_lifting_cutoff(&meter),
+                expectation,
                 trace: None,
             }),
             result => result?,
@@ -108,32 +119,32 @@ pub fn check_reduced_safety(
     }
 }
 
-fn trace_diagnostic(projection: ProjectionReport) -> Diagnostic {
-    match projection.outcome {
-        ProjectionOutcome::Checked(Verdict::NoInstance) => {
-            Diagnostic::new(DiagnosticKind::NoInstance, "no admissible configuration")
-        }
-        ProjectionOutcome::Checked(Verdict::NoInitialState) => {
-            Diagnostic::new(DiagnosticKind::NoInitialState, "no initial state")
-        }
-        ProjectionOutcome::Checked(Verdict::Cutoff) => Diagnostic::new(
-            DiagnosticKind::Cutoff,
-            format!(
-                "projected safety check stopped during {:?}",
-                projection.cutoff
+impl ReducedSafetyCheck {
+    /// Interpret the search independently of trace encoding and publication.
+    pub fn outcome(&self) -> Result<Outcome, Diagnostic> {
+        let error = match &self.projection.outcome {
+            ProjectionOutcome::Checked(Verdict::Holds) => return Ok(Outcome::Holds),
+            ProjectionOutcome::Checked(Verdict::Violation(_)) => return Ok(Outcome::Violation),
+            ProjectionOutcome::Checked(Verdict::Cutoff) => return Ok(Outcome::Cutoff),
+            ProjectionOutcome::Checked(Verdict::NoInstance) => {
+                Diagnostic::new(DiagnosticKind::NoInstance, "no admissible configuration")
+            }
+            ProjectionOutcome::Checked(Verdict::NoInitialState) => {
+                Diagnostic::new(DiagnosticKind::NoInitialState, "no initial state")
+            }
+            ProjectionOutcome::Unsupported => super::unsupported(),
+            ProjectionOutcome::ReplayRejected(error) => {
+                trace::replay_error(*error, self.projection.replay_work)
+            }
+            ProjectionOutcome::Checked(Verdict::Invalid(error)) => super::super::invalid(*error),
+            ProjectionOutcome::Checked(Verdict::EvaluationError(error)) => {
+                super::super::evaluation(*error, self.projection.stats.work)
+            }
+            _ => Diagnostic::new(
+                DiagnosticKind::Evaluation,
+                "unexpected reduced safety verdict",
             ),
-        ),
-        ProjectionOutcome::Unsupported => super::unsupported(),
-        ProjectionOutcome::ReplayRejected(error) => {
-            trace::replay_error(error, projection.replay_work)
-        }
-        ProjectionOutcome::Checked(Verdict::Invalid(error)) => super::super::invalid(error),
-        ProjectionOutcome::Checked(Verdict::EvaluationError(error)) => {
-            super::super::evaluation(error, projection.stats.work)
-        }
-        _ => Diagnostic::new(
-            DiagnosticKind::Evaluation,
-            "unexpected verdict when exporting a projected safety counterexample",
-        ),
+        };
+        Err(error)
     }
 }

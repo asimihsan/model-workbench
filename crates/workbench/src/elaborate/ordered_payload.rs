@@ -66,7 +66,7 @@ pub(crate) fn with_trace_classes<R>(
         &[OrderedAtomPartition<'_>],
         &[&[OrderedAtomSwap<'_>]],
     ) -> R,
-) -> Result<Result<R, Diagnostic>, Diagnostic> {
+) -> Result<(Option<crate::Expectation>, Result<R, Diagnostic>), Diagnostic> {
     let declarations = Elaboration::read(root)?;
     let selected = declarations.lower(scenario, property, StorageMode::Auto)?;
     validate_payload_selection(&selected)?;
@@ -74,13 +74,11 @@ pub(crate) fn with_trace_classes<R>(
         unreachable!("validated fixed behavioral selection");
     };
     // Preserve source elaboration errors separately from metered class planning.
-    Ok(with_class_partitions(
-        &declarations,
-        model,
-        groups,
-        meter,
-        |partitions, lifts| run(model, query, &selected, partitions, lifts),
-    ))
+    let planned =
+        with_class_partitions(&declarations, model, groups, meter, |partitions, lifts| {
+            run(model, query, &selected, partitions, lifts)
+        });
+    Ok((selected.expectation, planned))
 }
 
 fn with_class_partitions<R>(

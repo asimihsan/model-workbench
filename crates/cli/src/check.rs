@@ -11,6 +11,8 @@ use crate::{
 };
 
 mod batch;
+#[cfg(feature = "behavioral-reduction-study")]
+pub(crate) mod reduced;
 pub(crate) mod selection;
 mod trace_output;
 pub(crate) mod versioned;

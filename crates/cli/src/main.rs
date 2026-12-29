@@ -46,6 +46,8 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
     match command {
         Command::Help => {
             writeln!(out, "{}", args::USAGE).map_err(output_error)?;
+            #[cfg(feature = "behavioral-reduction-study")]
+            writeln!(out, "     model-workbench check MODEL --scenario S --property P --reduce-safety [--symmetry-class SORT=MEMBER,MEMBER ...] [--work-limit N] [--trace PATH [--replace-trace]]").map_err(output_error)?;
             Ok(0)
         }
         Command::Version => {
@@ -73,6 +75,8 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
         Command::Compare(request) => scenario_compare::run(&mut out, request),
         Command::CompareRuns { before, after } => compare_runs::run(&mut out, &before, &after),
         Command::Check(request) => check::run(&mut out, request),
+        #[cfg(feature = "behavioral-reduction-study")]
+        Command::ReducedCheck(request) => check::reduced::run(&mut out, request),
         Command::VerifiedCheck(request) => check::versioned::run(&mut out, request),
         Command::CheckAll(request) => check::run_batch(&mut out, request),
         Command::VerifiedBatch(request) => check::versioned::batch::run(&mut out, request),
