@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from collections import Counter
+from collections.abc import Callable, Sequence
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -122,7 +123,16 @@ class ParallelMeasurementTests(unittest.TestCase):
         case_name = "shared-scenario"
         model = workloads()[case_name]
 
-        def fake_process(command, directory, stdout, stderr, seconds, rss, *, observe_stdout):
+        def fake_process(
+            command: Sequence[str | Path],
+            _directory: Path,
+            stdout: Path,
+            stderr: Path,
+            _seconds: float,
+            _rss: int | None,
+            *,
+            observe_stdout: Callable[[float], None],
+        ) -> Measurement:
             candidate = report(case_name)
             if fault and command[-2:] == ["--jobs", "4"]:
                 candidate["rows"][0]["result"]["evidence"]["stats"]["work"] = "21"
