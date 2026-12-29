@@ -95,6 +95,9 @@ def render_docs(destination: Path) -> None:
             ROOT / "examples/authorization-scale/invitation_reissue.model",
             source / "invitation_reissue.model",
         )
+        shutil.copyfile(
+            ROOT / "examples/durable-inbox/durable_inbox.model", source / "durable_inbox.model"
+        )
         research = (
             (ROOT / "docs/research-catalog.md")
             .read_text()

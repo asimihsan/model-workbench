@@ -2,6 +2,7 @@
 // This owns an ephemeral localhost server: no existing server, mocks or uploads.
 import { investigateDelivery } from "./site-delivery-exercise.mjs";
 import { investigateFence, investigateInvitations } from "./site-identity-exercise.mjs";
+import { inspectInbox } from "./site-inbox-exercise.mjs";
 import { authorStartup } from "./site-startup-exercise.mjs";
 import { compareWorkers } from "./site-retry-exercise.mjs";
 import assert from "node:assert/strict";
@@ -421,6 +422,7 @@ async function journey(browser,browserName,mount,viewport){
     await page.getByRole("heading",{level:1}).scrollIntoViewIfNeeded();
     await shot("tutorial");
     await authorStartup(page, expect);
+    await inspectInbox(page, expect, origin, mount);
     await investigateInvitations(page, expect, origin, mount);
     await imagesLoaded(page,1);
     await expect(article).toContainText("illustrative");

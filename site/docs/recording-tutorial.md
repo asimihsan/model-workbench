@@ -1,17 +1,79 @@
 # Find a duplicate effect after a restart
 
-Suppose your service charges an order when it receives a request. The
-client may send the same request again if it loses the reply. The
-receiver needs to remember that it already applied the charge, even
-after a crash. It can save a marker under the request identity alongside
-the charge.
+A client retries a charge after the receiver crashes. You see two
+charges for the same request. When did the receiver first depart from
+the design? Could you detect the mistake before the retry?
 
-In Durable Inbox, a SQLite row stands for the charge. You will record a
-receiver that writes the row and marker separately. Then you will check
-where that run first disagrees with a model that requires one transaction
-for both writes.
+## Investigate a saved run in the browser
+
+Each charge here is a row in a SQLite database. A second row, the
+marker, tells the receiver to skip a request it has already processed.
+The `Safe` design commits the charge and marker together.
+
+Download the {download}`inbox model <durable_inbox.model>` and the
+recording and report for each case below. The files come from
+[the same tested revision](https://github.com/asimihsan/model-workbench/commit/14b2657a8f9f26082d1e61023cf5c0fce5162d46).
+A recording contains observations. A report contains the result of
+checking them against a particular model and scenario.
+
+| Case | Observations | Saved result |
+| --- | --- | --- |
+| A | {download}`Recording A <inbox-sample/a.recording.json>` | {download}`Report A <inbox-sample/a.check.json>` |
+| B | {download}`Recording B <inbox-sample/b.recording.json>` | {download}`Report B <inbox-sample/b.check.json>` |
+| C | {download}`Recording C <inbox-sample/c.recording.json>` | {download}`Report C <inbox-sample/c.check.json>` |
+
+1. In the {workbench}`browser workbench`, choose **Open model** and
+   load the inbox model. Under **Implementation recording**, choose
+   **Open recording** for Recording A and **Open recording check report**
+   for Report A. Which command first disagrees? Compare the observed
+   reply with the expected example.
+2. Choose **Previous observation** to see the last matching command.
+   Return with **Next observation** and choose **Save observations
+   through mismatch**. Keep that short recording as a regression case.
+3. Load Recording B. The old report no longer fits. Load Report B.
+   Start at the initial observation and choose **Next observation**
+   five times. What reply did the receiver give on retry? In
+   `applications`, read the count for `First`.
+4. Load Recording C and Report C. These are the same five observations
+   as A checked against `Split`, which lets the receiver commit the charge
+   separately. Advance to command 5 and compare the count for `First`
+   with case B. If this recording matches, is that design safe?
+5. Choose **Use recorded configuration**. Confirm `Split` and
+   `AtMostOnce`, then choose **Run check**. Replay any violation.
+   A cutoff leaves the design question open.
+
+```{raw} html
+<details><summary>Explain the first disagreement and the repair</summary>
+<p>In A the second command commits the charge without the marker.
+The reply is <code>effect_committed</code> where Safe expects
+<code>applied</code>. A crash and retry expose the duplicate later.
+In B the repaired receiver commits both rows together and reports
+<code>deduplicated</code> at command 5. The count stays at Once.
+All seven commands match.</p>
+<p>C shows Repeated for First at command 5. It matches all five commands
+because Split permits the gap.
+The separate model check finds a violation of AtMostOnce. An
+implementation can follow its design exactly and still charge twice.</p>
+</details>
+```
+
+The browser displays saved comparisons and checks their association
+with the files you opened. **Run check** explores the design. To
+recheck the observations themselves, use the native CLI with the
+{download}`observation mapping <inbox-sample/mapping.json>`. In the
+directory containing the downloads, run this command with
+`model-workbench` on your path. The expected mismatch exits with status 1.
+
+```sh
+model-workbench check-recording durable_inbox.model --scenario Safe \
+  --mapping mapping.json --recording a.recording.json
+```
 
 ## Capture what the receiver did
+
+To reproduce the experiment from scratch, capture a receiver that
+writes the row and marker separately and one that commits both together.
+Use a new directory for this run so you keep the original evidence.
 
 Run these commands from the repository root on Linux or macOS. Install
 Rust and use the Python version pinned in `mise.toml`, with SQLite
@@ -73,19 +135,21 @@ the observed reply and an expected example. Choose **Previous
 observation** to see the submit command that led to it.
 
 Save the observations before the mismatch and through it as two
-separate recordings. Check each downloaded file with the same model,
-scenario, and mapping.
+separate recordings. Copy the download ending in `through-1.json`
+to `$evidence/before.json` and the one ending in `through-2.json` to
+`$evidence/through.json`. Use downloads from this fresh capture.
 
 ```sh
+"$cli" check-recording "$model" --scenario Safe --mapping "$mapping" \
+  --recording "$evidence/before.json" --json > "$evidence/before.check.json"
 status=0
 "$cli" check-recording "$model" --scenario Safe --mapping "$mapping" \
-  --recording "$prefix_file" --json > "$prefix_file.check.json" || status=$?
-test "$status" -le 1
+  --recording "$evidence/through.json" --json > "$evidence/through.check.json" || status=$?
+test "$status" -eq 1
 ```
 
-Set `prefix_file` to the download you want to verify. The first file
-ends after submit and matches. The second also includes the delivery
-and repeats the disagreement at command 2, returning exit code 1.
+The first file ends after submit and matches. The second also includes
+the delivery and repeats the disagreement at command 2, returning exit code 1.
 Open the selected prefix and its new report together in the browser.
 Keep the original capture and report for the full investigation.
 
