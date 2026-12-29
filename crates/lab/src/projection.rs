@@ -5,10 +5,11 @@ use model_workbench::{
     DeltaGroupCacheStats, DiagnosticKind, Document, EmptyGroupCacheStats, Outcome, PrefixCutoff,
     ProjectedDeltaCacheReport, ProjectedEmptyCacheReport, ProjectionCutoff, ProjectionOutcome,
     ProjectionReport, ProjectionVerdict, check, encode_trace, prepare, replay,
-    study_fixed_ordered_safety, study_fixed_projected_payload_bindings,
-    study_fixed_projected_payload_classes, study_fixed_projected_payload_delta_cache,
-    study_fixed_projected_payload_empty_cache, study_fixed_projected_payload_safety,
-    study_fixed_safety_prefix, study_fixed_safety_projected_prefix, study_fixed_safety_projection,
+    study_fixed_ordered_safety, study_fixed_projected_counterexample,
+    study_fixed_projected_payload_bindings, study_fixed_projected_payload_classes,
+    study_fixed_projected_payload_delta_cache, study_fixed_projected_payload_empty_cache,
+    study_fixed_projected_payload_safety, study_fixed_safety_prefix,
+    study_fixed_safety_projected_prefix, study_fixed_safety_projection,
     study_fixed_safety_projection_delta_cache, study_fixed_safety_projection_empty_cache,
 };
 use serde_json::{Value, json};
@@ -224,6 +225,31 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         });
     }
     Ok(report)
+}
+
+pub(crate) fn counterexample_trace(
+    mut args: impl Iterator<Item = String>,
+) -> Result<Vec<u8>, String> {
+    const USAGE: &str = "usage: model-workbench-lab projection-trace MODEL SCENARIO PROPERTY LIMIT [SORT:MEMBER,MEMBER ...]";
+    let model = args.next().ok_or(USAGE)?;
+    let scenario = args.next().ok_or(USAGE)?;
+    let property = args.next().ok_or(USAGE)?;
+    let limit = args
+        .next()
+        .ok_or(USAGE)?
+        .parse::<u64>()
+        .map_err(|_| "invalid work limit")?;
+    let raw_groups: Vec<_> = args.collect();
+    let groups = parse_classes(&raw_groups)?;
+    let borrowed: Vec<_> = groups
+        .iter()
+        .map(|(sort, members)| (*sort, members.as_slice()))
+        .collect();
+    let source = fs::read_to_string(model).map_err(|error| error.to_string())?;
+    let document = prepare(&source).map_err(|error| error.to_string())?;
+    study_fixed_projected_counterexample(&document, &scenario, &property, &borrowed, limit)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "projected safety check held without a counterexample".to_owned())
 }
 
 pub(crate) fn parse_classes(args: &[String]) -> Result<Vec<(&str, Vec<&str>)>, String> {

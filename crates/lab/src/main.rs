@@ -178,6 +178,18 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     #[cfg(feature = "behavioral-reduction-study")]
+    if command == "projection-trace" {
+        use std::io::Write;
+
+        let bytes = projection::counterexample_trace(arguments)?;
+        let mut output = std::io::stdout().lock();
+        output
+            .write_all(&bytes)
+            .and_then(|()| output.flush())
+            .map_err(|error| error.to_string())?;
+        return Ok(());
+    }
+    #[cfg(feature = "behavioral-reduction-study")]
     if command == "payload-audit" {
         println!("{}", payload_audit::run(arguments)?);
         return Ok(());

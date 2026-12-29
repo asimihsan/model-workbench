@@ -7,7 +7,7 @@ use model_workbench_core::{
 use model_workbench_syntax::Node;
 
 use super::enums::{EnumShape, Field, digits, ordinal};
-use super::{Elaboration, SelectedQuery};
+use super::{Elaboration, SelectedQuery, Selection};
 use crate::{Diagnostic, DiagnosticKind};
 
 pub(crate) fn with_payload_transposition<R>(
@@ -48,8 +48,44 @@ pub(crate) fn with_payload_classes<R>(
 ) -> Result<R, Diagnostic> {
     let declarations = Elaboration::read(root)?;
     let (model, query) = payload_model(&declarations, scenario, property)?;
-    let shapes = &declarations.declarations.enums;
+    with_class_partitions(&declarations, &model, groups, meter, |partitions, lifts| {
+        run(&model, &query, partitions, lifts, meter)
+    })
+}
 
+pub(crate) fn with_trace_classes<R>(
+    root: Node<'_>,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    meter: &Meter,
+    run: impl FnOnce(
+        &CheckedTemplate,
+        &Query,
+        &Selection,
+        &[OrderedAtomPartition<'_>],
+        &[&[OrderedAtomSwap<'_>]],
+    ) -> R,
+) -> Result<R, Diagnostic> {
+    let declarations = Elaboration::read(root)?;
+    let selected = declarations.lower(scenario, property, StorageMode::Auto)?;
+    validate_payload_selection(&selected)?;
+    let SelectedQuery::Behavior { model, query } = &selected.plan else {
+        unreachable!("validated fixed behavioral selection");
+    };
+    with_class_partitions(&declarations, model, groups, meter, |partitions, lifts| {
+        run(model, query, &selected, partitions, lifts)
+    })
+}
+
+fn with_class_partitions<R>(
+    declarations: &Elaboration<'_>,
+    model: &CheckedTemplate,
+    groups: &[(&str, &[&str])],
+    meter: &Meter,
+    run: impl FnOnce(&[OrderedAtomPartition<'_>], &[&[OrderedAtomSwap<'_>]]) -> R,
+) -> Result<R, Diagnostic> {
+    let shapes = &declarations.declarations.enums;
     // Core accepts partitions ordered by sort name and adjacent ordinals.
     // The source experiment accepts one class of nullary variants per enum.
     let mut requested = BTreeMap::new();
@@ -84,7 +120,7 @@ pub(crate) fn with_payload_classes<R>(
         for pair in ordinals.windows(2) {
             lifts.push(lifted_exchanges(
                 shapes,
-                &model,
+                model,
                 base,
                 [pair[0], pair[1]],
                 meter,
@@ -96,7 +132,7 @@ pub(crate) fn with_payload_classes<R>(
         .map(|&(sort, ref classes)| OrderedAtomPartition { sort, classes })
         .collect::<Vec<_>>();
     let lifts = lifts.iter().map(Vec::as_slice).collect::<Vec<_>>();
-    Ok(run(&model, &query, &partitions, &lifts, meter))
+    Ok(run(&partitions, &lifts))
 }
 
 fn payload_model(
@@ -105,17 +141,27 @@ fn payload_model(
     property: &str,
 ) -> Result<(Box<CheckedTemplate>, Query), Diagnostic> {
     let selected = declarations.lower(scenario, property, StorageMode::Auto)?;
-    let SelectedQuery::Behavior {
-        model,
-        query: query @ Query::Invariant(_),
-    } = selected.plan
-    else {
-        return Err(unsupported("a declared state invariant is required"));
+    validate_payload_selection(&selected)?;
+    let SelectedQuery::Behavior { model, query } = selected.plan else {
+        unreachable!("validated fixed behavioral selection");
     };
+    Ok((model, query))
+}
+
+fn validate_payload_selection(selected: &Selection) -> Result<(), Diagnostic> {
+    if !matches!(
+        selected.plan,
+        SelectedQuery::Behavior {
+            query: Query::Invariant(_),
+            ..
+        }
+    ) {
+        return Err(unsupported("a declared state invariant is required"));
+    }
     if selected.constants.iter().any(|(_, value)| value.is_none()) {
         return Err(unsupported("scenario constants must all be fixed"));
     }
-    Ok((model, query))
+    Ok(())
 }
 
 fn source_class<'a>(

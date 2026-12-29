@@ -16,6 +16,8 @@ pub struct SafetyDependencyAudit {
 }
 
 mod cache;
+mod counterexample;
+pub use counterexample::study_fixed_projected_counterexample;
 
 pub use cache::{
     study_fixed_projected_payload_delta_cache, study_fixed_projected_payload_empty_cache,

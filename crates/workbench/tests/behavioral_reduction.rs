@@ -205,6 +205,18 @@ model FixedAudit {
             .0
             .is_none()
     );
+    assert_eq!(
+        model_workbench::study_fixed_projected_counterexample(
+            &document,
+            "Impossible",
+            "Safe",
+            &[],
+            65_536,
+        )
+        .unwrap_err()
+        .kind,
+        DiagnosticKind::NoInstance
+    );
     let impossible = study_fixed_safety_prefix(&document, "Impossible", "Safe", 65_536).unwrap();
     assert_eq!(impossible.report.verdict, Verdict::NoInstance);
     assert_eq!(impossible.report.stats.states, 0);
@@ -213,6 +225,18 @@ model FixedAudit {
     assert_eq!(stopped.report.verdict, Verdict::Cutoff);
     assert_eq!(stopped.cutoff, Some(PrefixCutoff::Admission));
     for (scenario, property) in [("Free", "Safe"), ("Legal", "Active")] {
+        assert_eq!(
+            model_workbench::study_fixed_projected_counterexample(
+                &document,
+                scenario,
+                property,
+                &[],
+                65_536,
+            )
+            .unwrap_err()
+            .kind,
+            DiagnosticKind::Unsupported
+        );
         assert_eq!(
             audit_fixed_safety_dependencies(&document, scenario, property, 65_536)
                 .unwrap_err()
@@ -540,3 +564,78 @@ fn authorization_batches_share_only_equal_certified_projections() {
 
 #[path = "behavioral_reduction/empty_cache.rs"]
 mod empty_cache;
+
+#[test]
+fn projected_counterexample_uses_the_ordinary_source_bound_trace() {
+    use model_workbench::{
+        study_fixed_projected_counterexample, study_fixed_projected_payload_classes,
+    };
+    use model_workbench_core::Verdict;
+
+    let source = authorization(true);
+    let document = prepare(&source).unwrap();
+    let changed_document = prepare(&format!("{source}\n")).unwrap();
+    let scenario = "JointPromotion";
+    let property = "NoUnexpectedAdmin";
+    let role_class = [("Role", &["Viewer", "Role2"][..])];
+    let ordinary = check(&document, scenario, property, Some(50_000_000)).unwrap();
+    let expected = replay(
+        &document,
+        &encode_trace(&ordinary).unwrap(),
+        Some(50_000_000),
+    )
+    .unwrap();
+
+    for groups in [&[][..], &role_class] {
+        let bytes =
+            study_fixed_projected_counterexample(&document, scenario, property, groups, 50_000_000)
+                .unwrap()
+                .unwrap();
+        let verified = replay(&document, &bytes, Some(50_000_000)).unwrap();
+        assert_eq!(verified.selection, expected.selection);
+        assert_eq!(verified.instance, expected.instance);
+        assert_eq!(verified.witness, expected.witness);
+        assert_eq!(
+            replay(&changed_document, &bytes, Some(50_000_000))
+                .unwrap_err()
+                .kind,
+            DiagnosticKind::InvalidReplay
+        );
+    }
+
+    let classes = |limit| {
+        study_fixed_projected_payload_classes(&document, scenario, property, &role_class, limit)
+            .unwrap()
+    };
+    let checked = classes(50_000_000);
+    assert!(checked.replay_work > 0);
+    assert!(matches!(
+        checked.outcome,
+        ProjectionOutcome::Checked(Verdict::Violation(_))
+    ));
+    let limit = checked.stats.work - 1;
+    let cut = classes(limit);
+    assert_eq!(cut.cutoff, Some(model_workbench::ProjectionCutoff::Replay));
+    assert_eq!(
+        study_fixed_projected_counterexample(&document, scenario, property, &role_class, limit)
+            .unwrap_err()
+            .kind,
+        DiagnosticKind::Cutoff
+    );
+    assert!(
+        study_fixed_projected_counterexample(&document, scenario, property, &role_class, limit + 1)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        study_fixed_projected_counterexample(
+            &document,
+            "Repaired",
+            "AuthorizationSafe",
+            &role_class,
+            50_000_000,
+        )
+        .unwrap()
+        .is_none()
+    );
+}

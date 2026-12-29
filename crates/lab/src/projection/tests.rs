@@ -209,3 +209,26 @@ fn class_membership_preserves_fallback_counts_and_exposes_planning_cutoffs() {
     assert_eq!(cutoff["binding_candidates"], "0");
     assert_eq!(cutoff["prefix_rejections"], "0");
 }
+
+#[test]
+fn trace_command_reports_cutoff_and_writes_a_replayable_path_only_on_failure() {
+    let model = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/durable-inbox/durable_inbox.model"
+    );
+    let source = fs::read_to_string(model).unwrap();
+    let trace = |scenario, limit| {
+        counterexample_trace(
+            [model, scenario, "AtMostOnce", limit]
+                .into_iter()
+                .map(str::to_owned),
+        )
+    };
+    assert!(trace("Safe", "5000000").unwrap_err().contains("held"));
+    assert!(trace("Forgotten", "0").unwrap_err().contains("Planning"));
+    let bytes = trace("Forgotten", "5000000").unwrap();
+    let document = prepare(&source).unwrap();
+    let checked = replay(&document, &bytes, Some(5_000_000)).unwrap();
+    assert_eq!(checked.selection.scenario, "Forgotten");
+    assert!(!checked.witness.steps.is_empty());
+}

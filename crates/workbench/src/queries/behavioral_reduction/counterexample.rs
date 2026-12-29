@@ -1,0 +1,106 @@
+//! Export a concrete reduced-search witness through the ordinary trace protocol.
+
+use model_workbench_core::{
+    Meter, ProjectionOutcome, ProjectionReport, Query, StorageMode, Verdict,
+};
+
+use crate::elaborate::{SelectedQuery, Selection, elaborate_with_storage, with_trace_classes};
+use crate::{Diagnostic, DiagnosticKind, Document, trace};
+
+/// Find a fixed-scenario safety violation and export its strictly replayed path.
+/// An empty class list selects dependency projection alone.
+/// Returns `None` after the reduced search exhausts and establishes safety.
+pub fn study_fixed_projected_counterexample(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    work_limit: u64,
+) -> Result<Option<Vec<u8>>, Diagnostic> {
+    let finish = |selected: &Selection, projection| {
+        encode_counterexample(document, scenario, property, selected, projection)
+    };
+    if groups.is_empty() {
+        let selected =
+            elaborate_with_storage(document.tree.root(), scenario, property, StorageMode::Auto)?;
+        let SelectedQuery::Behavior {
+            model,
+            query: query @ Query::Invariant(_),
+        } = &selected.plan
+        else {
+            return Err(super::unsupported());
+        };
+        finish(
+            &selected,
+            model.study_fixed_safety_projection(query, work_limit),
+        )
+    } else {
+        let meter = Meter::new(Some(work_limit));
+        with_trace_classes(
+            document.tree.root(),
+            scenario,
+            property,
+            groups,
+            &meter,
+            |model, query, selected, partitions, lifts| {
+                finish(
+                    selected,
+                    model.study_fixed_projected_ordered_classes(query, partitions, lifts, &meter),
+                )
+            },
+        )?
+    }
+}
+
+fn encode_counterexample(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    selected: &Selection,
+    projection: ProjectionReport,
+) -> Result<Option<Vec<u8>>, Diagnostic> {
+    let error = match projection.outcome {
+        ProjectionOutcome::Checked(Verdict::Violation(witness)) => {
+            return trace::encode_projected_trace(
+                document.source_sha256(),
+                scenario,
+                property,
+                selected,
+                witness,
+            )
+            .map(Some);
+        }
+        ProjectionOutcome::Checked(Verdict::Holds) => return Ok(None),
+        ProjectionOutcome::Checked(Verdict::NoInstance) => {
+            Diagnostic::new(DiagnosticKind::NoInstance, "no admissible configuration")
+        }
+        ProjectionOutcome::Checked(Verdict::NoInitialState) => {
+            Diagnostic::new(DiagnosticKind::NoInitialState, "no initial state")
+        }
+        ProjectionOutcome::Checked(Verdict::Cutoff) => Diagnostic::new(
+            DiagnosticKind::Cutoff,
+            format!(
+                "projected safety check stopped during {:?}",
+                projection.cutoff
+            ),
+        ),
+        ProjectionOutcome::Unsupported => super::unsupported(),
+        ProjectionOutcome::ReplayRejected(error) => {
+            trace::replay_error(error, projection.replay_work)
+        }
+        ProjectionOutcome::Checked(Verdict::Invalid(error)) => super::super::invalid(error),
+        ProjectionOutcome::Checked(Verdict::EvaluationError(error)) => {
+            super::super::evaluation(error, projection.stats.work)
+        }
+        ProjectionOutcome::Checked(Verdict::TransitionPredicateError(error)) => {
+            let mut diagnostic = super::super::evaluation(error, projection.stats.work);
+            diagnostic.span = selected.transition_span.clone();
+            diagnostic
+        }
+        ProjectionOutcome::Checked(Verdict::Found(_) | Verdict::Unreachable) => Diagnostic::new(
+            DiagnosticKind::Evaluation,
+            "projected safety check returned a reachability verdict",
+        ),
+    };
+    Err(error)
+}

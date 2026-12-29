@@ -247,6 +247,26 @@ and `shared-safety-study` enabled. It records the resources and phase
 of any Medium or Large cutoff. The Large trial allows 60 seconds and
 two billion work units per process, with the same 768 MiB memory cap.
 
+### Save a concrete counterexample from a reduced search
+
+The experimental Lab can export a standard Workbench trace after it
+strictly replays a violation. Generate the Small model, then ask whether
+the joint approval policy can grant unexpected administration.
+
+```sh
+mise exec -- python examples/authorization-scale/generate.py small > authorization-small.model
+"$LAB" projection-trace authorization-small.model JointPromotion NoUnexpectedAdmin \
+  50000000 Role:Viewer,Role2 > joint-promotion.trace.json
+model-workbench replay authorization-small.model joint-promotion.trace.json
+```
+
+The replay should show `issue`, `accept`, `delegate`, `review`, and
+`promote` in order. The trace contains the concrete states and grounded
+arguments. Edit the model and replay rejects the source mismatch.
+Omit the enum class to use dependency projection alone. If the check
+holds, reaches a limit, or declines the reduction, the command exits
+with a diagnostic before writing trace bytes.
+
 ### Compare binding indexes across channel placements
 
 The same three users, three workspaces, three channels, and three roles
