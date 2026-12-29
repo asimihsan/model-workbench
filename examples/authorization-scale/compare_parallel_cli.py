@@ -44,11 +44,11 @@ class Batch:
         ]
 
 
-def workloads() -> dict[str, Batch]:
+def workloads(*, combined: bool = False) -> dict[str, Batch]:
     graph = repaired_counts(LEVELS["small"])
     repaired = tuple(Query("Repaired", name, graph) for name in ("AuthorizationSafe", *PROPERTIES))
     properties = tuple(query.property for query in repaired)
-    return {
+    cases = {
         "shared-scenario": Batch(("Repaired",), properties, repaired),
         "mixed-scenarios": Batch(
             ("Repaired", "DelegateOnly", "ReviewOnly", "DenyAll"),
@@ -62,6 +62,28 @@ def workloads() -> dict[str, Batch]:
             ),
         ),
     }
+    if combined:
+        sites = ("ParallelA", "ParallelB")
+        cases["grouped-scenarios"] = Batch(
+            sites,
+            properties,
+            tuple(Query(scenario, prop, graph) for scenario in sites for prop in properties),
+        )
+    return cases
+
+
+def campaign_source(*, combined: bool = False) -> str:
+    source = source_for_scope("small")
+    if not combined:
+        return source
+    batch = workloads(combined=True)["grouped-scenarios"]
+    extra = "  scenario ParallelA extends Repaired {}\n"
+    extra += "  scenario ParallelB extends DelegateOnly {}\n"
+    extra += "".join(
+        f"  check {query.property} in {query.scenario} expect holds\n" for query in batch.queries
+    )
+    prefix = source.rstrip().removesuffix("}")
+    return f"{prefix}{extra}}}\n"
 
 
 @dataclass
@@ -140,6 +162,22 @@ def verify_report(report: dict[str, Any], batch: Batch, revision: str, digest: s
             or not 0 < spent <= WORK_LIMIT
         ):
             raise ValueError("Unexpected batch row order, graph or result")
+        if query.scenario in ("ParallelA", "ParallelB"):
+            for name, expected in (
+                ("delegatePromotion", query.scenario == "ParallelB"),
+                ("reviewPromotion", False),
+            ):
+                selected = [
+                    binding["value"]
+                    for binding in result["selection"]["bindings"]
+                    if binding["name"] == name
+                ]
+                if (
+                    len(selected) != 1
+                    or selected[0]["kind"] != "bool"
+                    or selected[0]["value"] is not expected
+                ):
+                    raise ValueError("Grouped scope changed the selected promotion bindings")
         work.append(spent)
     return work
 
@@ -175,9 +213,9 @@ def cpu_capacity() -> tuple[list[tuple[int, str]], list[str]]:
     return [(cpu, group) for group, cpu in distinct.items()][:allowed], quotas
 
 
-def arm_order(trial: int) -> tuple[str, ...]:
+def arm_order(trial: int, *, combined: bool = False) -> tuple[str, ...]:
     # Balance each arm's position and immediate predecessor across four trials.
-    arms = ("one", "two", "four", "shared")
+    arms = ("one", "combined" if combined else "two", "four", "shared")
     return tuple(arms[(trial + index) % len(arms)] for index in (0, 1, 3, 2))
 
 
@@ -187,21 +225,22 @@ def run_case(
     batch: Batch,
     revision: str,
     digest: str,
+    *,
+    combined: bool = False,
 ) -> dict[str, Any]:
     directory.mkdir()
     reference: tuple[bytes, bytes] | None = None
-    samples: dict[str, list[dict[str, Any]]] = {arm: [] for arm in arm_order(0)}
+    samples: dict[str, list[dict[str, Any]]] = {arm: [] for arm in arm_order(0, combined=combined)}
     with (directory / "trials.jsonl").open("x", encoding="utf-8") as index:
         for trial in range(TRIALS):
-            for arm in arm_order(trial):
-                extra = (
-                    ["--share-safety"]
-                    if arm == "shared"
-                    else [
-                        "--jobs",
-                        str({"one": 1, "two": 2, "four": 4}[arm]),
-                    ]
-                )
+            for arm in arm_order(trial, combined=combined):
+                extra = {
+                    "shared": ["--share-safety"],
+                    "one": ["--jobs", "1"],
+                    "two": ["--jobs", "2"],
+                    "four": ["--jobs", "4"],
+                    "combined": ["--share-safety", "--jobs", "4"],
+                }[arm]
                 stem = f"{trial:02d}-{arm}"
                 stdout, stderr = directory / f"{stem}.json", directory / f"{stem}.stderr"
                 arrival = RowArrival(stdout)
@@ -221,6 +260,7 @@ def run_case(
                     "stderr": stderr.name,
                     "measurement": asdict(measured),
                     "first_row_seconds": arrival.seconds,
+                    **({"mode_flags": extra} if combined else {}),
                 }
                 if measured.limit is not None or measured.exit_code != 0:
                     index.write(json.dumps(row) + "\n")
@@ -257,6 +297,7 @@ def main() -> None:
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--combined", action="store_true")
     args = parser.parse_args()
     revision = args.revision
     if re.fullmatch(r"[a-f0-9]{40}", revision) is None:
@@ -278,7 +319,7 @@ def main() -> None:
     output = args.output.resolve()
     output.mkdir()
     source = output / "authorization-small.model"
-    source.write_text(source_for_scope("small"), encoding="utf-8")
+    source.write_text(campaign_source(combined=args.combined), encoding="utf-8")
     digest = sha256(source)
     (output / "campaign.json").write_text(
         json.dumps(
@@ -295,6 +336,7 @@ def main() -> None:
                 "rss_kib": RSS_KIB,
                 "trials": TRIALS,
                 "first_row_basis": "sampled complete JSON row",
+                **({"strategy": "parallel-shared"} if args.combined else {}),
             },
             indent=2,
         )
@@ -313,8 +355,8 @@ def main() -> None:
         str(WORK_LIMIT),
     ]
     results = {
-        name: run_case(command, output / name, batch, revision, digest)
-        for name, batch in workloads().items()
+        name: run_case(command, output / name, batch, revision, digest, combined=args.combined)
+        for name, batch in workloads(combined=args.combined).items()
     }
     if (sha256(binary), sha256(source)) != (binary_digest, digest):
         raise ValueError("Benchmark input changed during measurement")

@@ -4,6 +4,7 @@ set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
 revision=${1:?expected Workbench revision}
 evidence=${2:?expected new evidence directory}
+shift 2
 test "$(git rev-parse HEAD)" = "$revision"
 binary=${WORKBENCH_PARALLEL_CLI:-}
 if [[ -z "$binary" ]]; then
@@ -17,4 +18,4 @@ if [[ -z "$binary" ]]; then
     uv run --locked python scripts/cargo_binary.py --from-build --binary-name model-workbench)"
 fi
 exec python -B examples/authorization-scale/compare_parallel_cli.py \
-  --binary "$binary" --revision "$revision" --output "$evidence"
+  --binary "$binary" --revision "$revision" --output "$evidence" "$@"

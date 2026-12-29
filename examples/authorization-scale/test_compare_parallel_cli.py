@@ -16,6 +16,7 @@ from compare_parallel_cli import (
     WORK_LIMIT,
     RowArrival,
     arm_order,
+    campaign_source,
     run_case,
     verify_report,
     workloads,
@@ -26,12 +27,20 @@ REVISION = "a" * 40
 DIGEST = "b" * 64
 
 
-def report(case_name: str) -> dict[str, Any]:
-    case = workloads()[case_name]
+def report(case_name: str, *, combined: bool = False) -> dict[str, Any]:
+    case = workloads(combined=combined)[case_name]
     count = len(case.queries)
     rows = []
     for query in case.queries:
         selection = {"scenario": query.scenario, "property": query.property}
+        if query.scenario in ("ParallelA", "ParallelB"):
+            selection["bindings"] = [
+                {
+                    "name": "delegatePromotion",
+                    "value": {"kind": "bool", "value": query.scenario == "ParallelB"},
+                },
+                {"name": "reviewPromotion", "value": {"kind": "bool", "value": False}},
+            ]
         rows.append(
             {
                 "query": selection,
@@ -100,11 +109,26 @@ class ParallelMeasurementTests(unittest.TestCase):
             self.assertEqual(row.seconds, 0.09)
 
     def test_every_position_and_predecessor_is_balanced(self) -> None:
-        orders = [arm_order(trial) for trial in range(TRIALS)]
-        self.assertTrue(all(len(set(position)) == 4 for position in zip(*orders, strict=True)))
-        counts = Counter(neighbor for order in orders for neighbor in pairwise(order))
-        self.assertEqual(len(counts), 12)
-        self.assertEqual(set(counts.values()), {1})
+        for combined in (False, True):
+            orders = [arm_order(trial, combined=combined) for trial in range(TRIALS)]
+            self.assertTrue(all(len(set(position)) == 4 for position in zip(*orders, strict=True)))
+            counts = Counter(neighbor for order in orders for neighbor in pairwise(order))
+            self.assertEqual(len(counts), 12)
+            self.assertEqual(set(counts.values()), {1})
+
+    def test_combined_campaign_defines_two_complete_adjacent_groups(self) -> None:
+        original = campaign_source()
+        combined = campaign_source(combined=True)
+        self.assertTrue(combined.startswith(original.removesuffix("}\n") + "  scenario ParallelA"))
+        self.assertTrue(combined.endswith("  check AccessIsLocal in ParallelB expect holds\n}\n"))
+        case = workloads(combined=True)["grouped-scenarios"]
+        self.assertEqual(
+            [query.scenario for query in case.queries], ["ParallelA"] * 4 + ["ParallelB"] * 4
+        )
+        self.assertEqual(
+            verify_report(report("grouped-scenarios", combined=True), case, REVISION, DIGEST),
+            [20] * 8,
+        )
 
     def test_rejects_reordered_rows_and_missing_queries(self) -> None:
         case_name = "mixed-scenarios"
@@ -120,9 +144,6 @@ class ParallelMeasurementTests(unittest.TestCase):
             verify_report(original, case, REVISION, DIGEST)
 
     def test_campaign_keeps_exact_bytes_and_catches_distinct_work(self) -> None:
-        case_name = "shared-scenario"
-        model = workloads()[case_name]
-
         def fake_process(
             command: Sequence[str | Path],
             _directory: Path,
@@ -133,28 +154,46 @@ class ParallelMeasurementTests(unittest.TestCase):
             *,
             observe_stdout: Callable[[float], None],
         ) -> Measurement:
-            candidate = report(case_name)
-            if fault and command[-2:] == ["--jobs", "4"]:
+            candidate = report(case_name, combined=combined)
+            if (
+                fault
+                and command[-2:] == ["--jobs", "4"]
+                and (not combined or "--share-safety" in command)
+            ):
                 candidate["rows"][0]["result"]["evidence"]["stats"]["work"] = "21"
             stdout.write_text(json.dumps(candidate, separators=(",", ":")), encoding="utf-8")
             stderr.write_bytes(b"")
             observe_stdout(0.125)
             return Measurement(0, None, 0.5, 0.75, 0.1, 1024, 1000, 200)
 
-        for fault in (False, True):
-            with (
-                self.subTest(fault=fault),
-                tempfile.TemporaryDirectory() as temporary,
-                patch("compare_parallel_cli.run_process", side_effect=fake_process),
-            ):
-                directory = Path(temporary) / "reports"
-                if fault:
-                    with self.assertRaisesRegex(ValueError, "changed with the execution mode"):
-                        run_case(["fake"], directory, model, REVISION, DIGEST)
-                else:
-                    results = run_case(["fake"], directory, model, REVISION, DIGEST)
-                    self.assertEqual(results["four"]["first_row_seconds_median"], 0.125)
-                    self.assertEqual(len((directory / "trials.jsonl").read_text().splitlines()), 16)
+        for combined, case_name in ((False, "shared-scenario"), (True, "grouped-scenarios")):
+            model = workloads(combined=combined)[case_name]
+            for fault in (False, True):
+                with (
+                    self.subTest(fault=fault, combined=combined),
+                    tempfile.TemporaryDirectory() as temporary,
+                    patch("compare_parallel_cli.run_process", side_effect=fake_process),
+                ):
+                    directory = Path(temporary) / "reports"
+                    if fault:
+                        with self.assertRaisesRegex(ValueError, "changed with the execution mode"):
+                            run_case(
+                                ["fake"], directory, model, REVISION, DIGEST, combined=combined
+                            )
+                    else:
+                        results = run_case(
+                            ["fake"], directory, model, REVISION, DIGEST, combined=combined
+                        )
+                        self.assertEqual(results["four"]["first_row_seconds_median"], 0.125)
+                        rows = (directory / "trials.jsonl").read_text().splitlines()
+                        self.assertEqual(len(rows), 16)
+                        if combined:
+                            combined_rows = [json.loads(row) for row in rows if '"combined"' in row]
+                            self.assertEqual(len(combined_rows), 4)
+                            for row in combined_rows:
+                                self.assertEqual(
+                                    row["mode_flags"], ["--share-safety", "--jobs", "4"]
+                                )
 
 
 if __name__ == "__main__":

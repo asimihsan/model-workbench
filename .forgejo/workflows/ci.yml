@@ -118,8 +118,11 @@ jobs:
           path: ${{ steps.shared_safety_cli.outputs.directory }}
           if-no-files-found: error
           retention-days: 14
-      - name: Compare one, two, and four batch workers against shared checking
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/authorization-native-workers'
+      - name: Compare native batch workers and shared checking
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/authorization-native-workers' ||
+          github.ref == 'refs/heads/validation/roadmap/authorization-parallel-sharing')
         id: parallel_cli
         timeout-minutes: 20
         env:
@@ -130,7 +133,11 @@ jobs:
           unset WORKBENCH_PARALLEL_CLI
           evidence=$(mktemp -d "$RUNNER_TEMP/workbench-parallel.XXXXXXXX")
           printf 'directory=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
-          mise run bench:parallel-cli -- "$GITHUB_SHA" "$evidence/campaign"
+          if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-parallel-sharing ]]; then
+            mise run bench:parallel-cli -- "$GITHUB_SHA" "$evidence/campaign" --combined
+          else
+            mise run bench:parallel-cli -- "$GITHUB_SHA" "$evidence/campaign"
+          fi
       - name: Retain native worker measurements
         if: always() && steps.parallel_cli.outputs.directory != ''
         uses: actions/upload-artifact@v3
@@ -140,7 +147,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Measure native sensitivity workers and replay evidence
-        if: matrix.lane == 'checks' && github.ref == 'refs/heads/validation/roadmap/sensitivity-workers'
+        if: >-
+          matrix.lane == 'checks' &&
+          (github.ref == 'refs/heads/validation/roadmap/sensitivity-workers' ||
+          github.ref == 'refs/heads/validation/roadmap/authorization-parallel-sharing')
         id: sensitivity_workers
         timeout-minutes: 18
         env:
