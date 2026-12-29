@@ -151,6 +151,7 @@ jobs:
           github.ref == 'refs/heads/validation/roadmap/authorization-delta-cache-retry' ||
           github.ref == 'refs/heads/validation/roadmap/authorization-native-workers' ||
           github.ref == 'refs/heads/validation/roadmap/authorization-membership-schema-repair' ||
+          github.ref == 'refs/heads/validation/roadmap/behavioral-execution-plan' ||
           github.ref == 'refs/heads/validation/roadmap/checked-boolean-induction' ||
           github.ref == 'refs/heads/validation/roadmap/projected-order-classes')
         id: behavioral_projection
@@ -173,6 +174,8 @@ jobs:
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --cache-growth
           elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/authorization-membership-schema-repair ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --membership
+          elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/behavioral-execution-plan ]]; then
+            mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --indexed-empty-cache
           elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/projected-order-classes ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --ordered-classes
           else
