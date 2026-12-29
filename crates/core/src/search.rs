@@ -1,5 +1,9 @@
 #[cfg(feature = "behavioral-reduction-study")]
 mod binding_prefix;
+#[cfg(feature = "behavioral-reduction-study")]
+mod boolean_safety;
+#[cfg(feature = "behavioral-reduction-study")]
+pub use boolean_safety::{BooleanSafety, BooleanSafetyAdmission};
 mod contrast;
 mod execution;
 mod exhaustion;
