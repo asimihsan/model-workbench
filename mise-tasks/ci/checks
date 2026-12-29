@@ -10,6 +10,7 @@ evidence=$(mktemp -d "$PWD/target/ci-checks.XXXXXXXX")
 printf 'Check evidence: %s\n' "$evidence"
 mise run check:python
 mise run check:prose -- --baseline-ref "$baseline"
+mise run site:preflight
 mise run check:examples
 mise run solver:test
 mise run solver:differential

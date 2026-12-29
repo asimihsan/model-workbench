@@ -57,6 +57,9 @@ jobs:
           fi
           mise install --locked python vale
           mise run check:prose -- --baseline-ref "$baseline_ref"
+      - name: Check documentation anchors and references
+        if: matrix.lane == 'checks'
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run site:preflight
       - name: Install locked Rust tools
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise install --locked rust
       - name: Fetch locked dependencies from Forgejo

@@ -69,22 +69,14 @@ def landing(catalog: Catalog, revision: str) -> str:
 <footer><span>Model Workbench · source {escape(revision[:12])}</span><a href="docs/performance/">Performance and profiling</a><a href="LICENSE">License</a><a href="workbench/THIRD-PARTY-NOTICES.txt">Editor notices</a><a href="workbench/notices/rust.txt">Rust dependency notices</a><a href="workbench/notices/rust-stdlib.html">Rust standard-library notices</a><a href="workbench/notices/two-phase-commit/README.txt">Two-phase commit notices</a><a href="notices/documentation/README.txt">Documentation notices</a></footer></body></html>"""
 
 
-def build() -> None:
+def render_docs(destination: Path) -> None:
+    """Run the same strict Sphinx build for preflight and site assembly."""
     ROOT.joinpath("target").mkdir(exist_ok=True)
-    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    subprocess.run(
-        ["bash", "mise-tasks/web/build"],
-        cwd=ROOT,
-        check=True,
-        env={**os.environ, "MISE_PROJECT_ROOT": str(ROOT)},
-    )
-    catalog: Catalog = json.loads((ROOT / "examples/catalog.json").read_text())
     with (
         tempfile.TemporaryDirectory(prefix="site-source-", dir=ROOT / "target") as source_dir,
-        tempfile.TemporaryDirectory(prefix="site-output-", dir=ROOT / "target") as output_dir,
         tempfile.TemporaryDirectory(prefix="site-doctrees-", dir=ROOT / "target") as doctree_dir,
     ):
-        source, output = Path(source_dir), Path(output_dir)
+        source = Path(source_dir)
         shutil.copytree(
             ROOT / "site/docs",
             source,
@@ -112,11 +104,32 @@ def build() -> None:
                 "-d",
                 doctree_dir,
                 str(source),
-                str(output / "docs"),
+                str(destination),
             ],
             cwd=ROOT,
             check=True,
         )
+
+
+def check_docs() -> None:
+    ROOT.joinpath("target").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="site-preflight-", dir=ROOT / "target") as output:
+        render_docs(Path(output))
+
+
+def build() -> None:
+    ROOT.joinpath("target").mkdir(exist_ok=True)
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    subprocess.run(
+        ["bash", "mise-tasks/web/build"],
+        cwd=ROOT,
+        check=True,
+        env={**os.environ, "MISE_PROJECT_ROOT": str(ROOT)},
+    )
+    catalog: Catalog = json.loads((ROOT / "examples/catalog.json").read_text())
+    with tempfile.TemporaryDirectory(prefix="site-output-", dir=ROOT / "target") as output_dir:
+        output = Path(output_dir)
+        render_docs(output / "docs")
         shutil.copytree(ROOT / "target/web", output / "workbench")
         shutil.copytree(ROOT / "target/web/examples", output / "examples")
         shutil.copyfile(ROOT / "semantics.md", output / "semantics.md")
@@ -142,6 +155,13 @@ def build() -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", type=Path)
+    mode.add_argument("--docs-only", action="store_true")
     args = parser.parse_args()
-    check_links(args.check.resolve()) if args.check else build()
+    if args.check:
+        check_links(args.check.resolve())
+    elif args.docs_only:
+        check_docs()
+    else:
+        build()

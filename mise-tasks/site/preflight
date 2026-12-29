@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Check documentation anchors with strict Sphinx before building the engine"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+uv run --locked python scripts/build_site.py --docs-only
