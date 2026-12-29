@@ -1,7 +1,7 @@
 // Measure an exact production Worker against the native campaign receipts.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { appendFile, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
 import { arch, platform, release } from "node:os";
@@ -15,7 +15,8 @@ assert(/^[a-f0-9]{40}$/.test(revision ?? "") && distribution && evidence
 const native = JSON.parse(await readFile(path.join(evidence, "native.json")));
 assert.equal(native.revision, revision);
 assert(native.trial_count >= 1 && native.trial_count <= 30 && native.cases.length === 7);
-const build = JSON.parse(await readFile(path.join(distribution, "build.json")));
+const buildBytes = await readFile(path.join(distribution, "build.json"));
+const build = JSON.parse(buildBytes);
 assert.equal(build.schema_version, 1);
 assert.equal(build.engine, "model-workbench-wasm");
 assert.equal(build.revision, revision);
@@ -26,12 +27,17 @@ const assets = new Map([
   ["/capacity-worker.mjs", ["text/javascript", instrumentation]],
 ]);
 const workerAssets = {};
+const packaged = path.join(evidence, "browser-build");
+await mkdir(packaged);
+await mkdir(path.join(packaged, "pkg"));
+await writeFile(path.join(packaged, "build.json"), buildBytes, { flag: "wx" });
 for (const name of ["engine-worker.js", "engine.js", "engine_bg.wasm"]) {
   const key = `pkg/${name}`;
   const bytes = await readFile(path.join(distribution, key));
   const digest = hash(bytes);
   assert.equal(digest, build.artifacts_sha256[key], key);
   workerAssets[key] = digest;
+  await writeFile(path.join(packaged, key), bytes, { flag: "wx" });
   assets.set(`/${key}`, [name.endsWith(".wasm") ? "application/wasm" : "text/javascript", bytes]);
 }
 
