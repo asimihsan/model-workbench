@@ -3,7 +3,10 @@ use std::error::Error;
 use std::path::Path;
 use std::process::ExitCode;
 
-use model_workbench::{DEFAULT_WORK_LIMIT as LIMIT, SessionInstance, SessionModel, prepare};
+use model_workbench::{
+    DEFAULT_WORK_LIMIT as LIMIT, Diagnostic, DiagnosticKind, SessionError, SessionInstance,
+    SessionModel, prepare,
+};
 use model_workbench_conformance::{choices, deletions};
 use serde::Serialize;
 
@@ -119,13 +122,16 @@ fn controls(
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let (Some(directory), Some(revision), None) = (args.next(), args.next(), args.next()) else {
-        return Err("usage: replay_identity_frontier EVIDENCE_DIRECTORY REVISION | --campaign REVISION | --replay-campaign FILE".into());
+        return Err("usage: replay_identity_frontier EVIDENCE_DIRECTORY REVISION | --campaign REVISION | --replay-campaign FILE | --qualify-campaign-workers REVISION".into());
     };
     if directory == "--campaign" {
         return campaign::run(&revision);
     }
     if directory == "--replay-campaign" {
         return campaign::replay(Path::new(&revision));
+    }
+    if directory == "--qualify-campaign-workers" {
+        return campaign::qualify_workers(&revision);
     }
     let (envelope, recording_sha256) = evidence::load(Path::new(&directory), &revision, SOURCE)?;
     let document = prepare(SOURCE)?;
@@ -171,11 +177,48 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
-            if error.is::<campaign::UnresolvedCampaign>() {
-                ExitCode::from(3)
-            } else {
-                ExitCode::FAILURE
-            }
+            error_status(error.as_ref())
         }
     }
+}
+
+fn error_status(error: &(dyn Error + 'static)) -> ExitCode {
+    let diagnostic =
+        error
+            .downcast_ref::<Diagnostic>()
+            .or_else(|| match error.downcast_ref::<SessionError>() {
+                Some(SessionError::Diagnostic(diagnostic)) => Some(diagnostic),
+                _ => None,
+            });
+    if error.is::<campaign::UnresolvedCampaign>()
+        || diagnostic.is_some_and(|diagnostic| diagnostic.kind == DiagnosticKind::Cutoff)
+    {
+        ExitCode::from(3)
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn model_cutoffs_have_the_unresolved_exit_status() {
+    let document = prepare(SOURCE).unwrap();
+    let model = SessionModel::prepare(&document, "Bound", "CursorWithinReplay").unwrap();
+    let instance = model.bind(None, LIMIT).unwrap();
+    let cutoff = match instance.observation_frontier(0, 8, |_| Ok(Some(()))) {
+        Err(failure) => failure.error,
+        Ok(frontier) => frontier
+            .command_enabled(&[model_workbench::FrontierCall::named(
+                "sendOriginalSecond",
+                [],
+            )])
+            .unwrap_err(),
+    };
+    assert_eq!(error_status(&cutoff), ExitCode::from(3));
+    let invalid = Diagnostic {
+        kind: DiagnosticKind::InvalidReplay,
+        message: "invalid recording".into(),
+        span: None,
+    };
+    assert_eq!(error_status(&invalid), ExitCode::FAILURE);
 }

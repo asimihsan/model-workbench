@@ -24,3 +24,5 @@ cargo run --locked --offline --quiet -p model-workbench --features model-session
   > "$output/replay-identity-campaign.json"
 "$bin_root/examples/replay_identity_frontier" --replay-campaign \
   "$output/replay-identity-campaign.json" > "$output/replay-identity-regression.json"
+"$bin_root/examples/replay_identity_frontier" --qualify-campaign-workers "$revision" \
+  > "$output/replay-identity-campaign-workers.json"

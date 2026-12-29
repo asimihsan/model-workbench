@@ -15,6 +15,10 @@ mod capture;
 pub(crate) use capture::UnresolvedCampaign;
 use capture::capture;
 
+#[path = "campaign/parallel.rs"]
+mod parallel;
+pub(super) use parallel::qualify_workers;
+
 #[path = "campaign/saved.rs"]
 mod saved;
 pub(super) use saved::replay;

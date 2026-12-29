@@ -34,7 +34,7 @@ fn capture_bytes(input: &[u8], variant: &str) -> Result<Vec<u8>, Box<dyn Error>>
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/replay-identity/conformance/campaign.py",
     );
-    let mut process = Command::new("python")
+    let mut process = Command::new("python3")
         .args(["-B", wrapper, "120", "--capture-stdout", driver, variant])
         .env_remove("GITHUB_TOKEN")
         .env_remove("FORGEJO_TOKEN")
