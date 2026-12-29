@@ -3,13 +3,28 @@
 #MISE alias=["check:order-delivery-review"]
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
-cli=${1:?"Usage: mise run check:order-delivery-review -- WORKBENCH_CLI"}
-model=examples/delivery-policy/order_delivery.model
-evidence=$(mktemp -d)
-trap 'rm -rf -- "$evidence"' EXIT
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+  printf 'Usage: mise run check:order-delivery-review -- WORKBENCH_CLI [NEW_EVIDENCE_DIRECTORY]\n' >&2
+  exit 2
+fi
+cli=$1
+if [[ $# -eq 2 ]]; then
+  evidence=$2
+  if [[ $evidence != /* ]]; then
+    evidence="$PWD/$evidence"
+  fi
+  mkdir -- "$evidence"
+else
+  evidence=$(mktemp -d)
+  trap 'rm -rf -- "$evidence"' EXIT
+fi
 
-cargo test --locked --offline -p model-workbench --example order_retry_trace
-cargo run --locked --offline --quiet -p model-workbench --example order_retry_trace \
+model="$evidence/order_delivery.model"
+cp -- examples/delivery-policy/order_delivery.model "$model"
+git rev-parse HEAD > "$evidence/revision.txt"
+
+cargo test --locked -p model-workbench --example order_retry_trace
+cargo run --locked --quiet -p model-workbench --example order_retry_trace \
   > "$evidence/queued.trace.json"
 "$cli" replay "$model" "$evidence/queued.trace.json" --mermaid "$evidence/queued.mmd"
 grep -q RetryQueued "$evidence/queued.mmd"
@@ -26,3 +41,6 @@ grep -q Forgotten "$evidence/forgotten.mmd"
 "$cli" check "$model" --scenario NeverForget --property DeliveredAfterAcceptance \
   | tee "$evidence/never-forget.txt"
 grep -q '^verdict=holds ' "$evidence/never-forget.txt"
+if [[ $# -eq 2 ]]; then
+  printf 'Verified order delivery evidence saved in %s\n' "$evidence"
+fi

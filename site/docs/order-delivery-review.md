@@ -32,21 +32,22 @@ for `retry(parcel)`. `BestEffort` and `ScheduledRetry` both bind
 ## Reproduce the queued failure
 
 Build the CLI with the [getting started instructions](getting-started.md)
-and run these commands from the repository root. The example checks
-`BestEffort` and then uses the native continuation API to choose the
-transition that queues the accepted parcel. It strictly replays the
-resulting execution before saving it.
+and run this task from the repository root with Mise. Choose a new
+output directory. The task checks `BestEffort` and uses the native
+continuation API to choose the transition that queues the accepted
+parcel. It then replays the trace and checks the other policies.
 
 ```sh
 cli="${CARGO_TARGET_DIR:-target}/release/model-workbench"
-model=examples/delivery-policy/order_delivery.model
-evidence=$(mktemp -d)
-git rev-parse HEAD > "$evidence/revision.txt"
-cargo run --locked --quiet -p model-workbench --example order_retry_trace \
-  > "$evidence/queued.trace.json"
-"$cli" replay "$model" "$evidence/queued.trace.json" \
-  --mermaid "$evidence/queued.mmd"
+evidence=order-delivery-evidence
+mise run check:order-delivery-review -- "$cli" "$evidence"
 ```
+
+Share this directory with the design review. It contains the exact
+model checked by the task, the checkout revision, both replayable
+traces and sequence diagrams, the fairness contrast, and the separate
+`NeverForget` check. A failed task leaves the files it produced for
+diagnosis. Share the directory after the task succeeds.
 
 The diagram shows the prefix `accept(parcel)`, then `attempt(parcel)`
 with destination `RetryQueued`. The parcel is still owed. The remaining
@@ -56,10 +57,8 @@ witness for the selected branch, with no shortestness guarantee.
 ## Check what changes under fairness
 
 ```sh
-"$cli" contrast "$model" --mode fairness --property DeliveredAfterAcceptance \
-  --baseline BestEffort --alternative ScheduledRetry \
-  --baseline-trace "$evidence/queued.trace.json" \
-  --trace-dir "$evidence/scheduled"
+model="$evidence/order_delivery.model"
+"$cli" replay "$model" "$evidence/queued.trace.json"
 "$cli" replay "$model" "$evidence/scheduled/02-alternative.trace.json"
 "$cli" check "$model" --scenario NeverForget --property DeliveredAfterAcceptance
 ```
@@ -70,12 +69,13 @@ times. In the independently checked alternative, the replayed failure
 takes the `Forgotten` outcome. The separate `NeverForget` check evaluates
 the changed transition system.
 
-The [browser walkthrough](models/order-delivery.md) also checks the
-queued branch directly. After the selected attempt under
-`ScheduledRetry`, every fair continuation satisfies the pending delivery
-obligation for this parcel. That branch result and the whole-model
-violation can both hold. If a check reaches a resource limit, retain the
-cutoff as an unresolved result.
+The saved-loop comparison answers whether this particular execution
+satisfies the new assumption. The [browser walkthrough](models/order-delivery.md)
+checks every modeled fair continuation of the queued branch. After the
+selected attempt under `ScheduledRetry`, every fair continuation
+satisfies the pending delivery obligation for this parcel. That branch
+result and the whole-model violation can both hold. If a check reaches
+a resource limit, retain the cutoff as an unresolved result.
 
 The [delivery policy tutorial](delivery-policy-tutorial.md) supplies a
 second comparison. Two policies exclude the same saved execution.

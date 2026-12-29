@@ -11,8 +11,8 @@ If the store forgets the order, the worker has nothing to retry.
 1. Select `ScheduledRetry` and `DeliveredAfterAcceptance`, then choose
    **Run check**. The violation shows an order the store can forget.
 2. Set **State** to `1`, just after the store accepts the order.
-   Choose **List alternatives**. The list shows the possible next steps
-   from that state and the status each would give the order.
+   Choose **List alternatives**. Look for three `attempt` outcomes and
+   **Wait in this state**, which leaves the order accepted.
 3. Choose the `attempt` that sets the status to `RetryQueued`.
    The branch result says every fair continuation satisfies the pending
    obligation. Choose `Forgotten` and use **Replay continuation failure**
