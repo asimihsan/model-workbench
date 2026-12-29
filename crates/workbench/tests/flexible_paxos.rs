@@ -108,6 +108,7 @@ fn catalog_defaults_load_real_source_and_have_expected_outcomes() {
     assert_eq!(catalog["version"], 1);
     let entries = catalog["examples"].as_array().unwrap();
     let mut expected = std::collections::BTreeMap::from([
+        ("ben-or", Outcome::Violation),
         ("copied-logbook", Outcome::Violation),
         ("durable-inbox", Outcome::Holds),
         ("fair-lock", Outcome::Violation),
