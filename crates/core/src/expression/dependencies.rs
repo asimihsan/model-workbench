@@ -37,7 +37,7 @@ pub(crate) fn projections(facts: &[Expr], fixed: &[Option<Value>]) -> Option<Vec
     let mut projections = Vec::new();
     for fact in facts {
         let mut reads = BTreeSet::new();
-        let mut walk = Walk::new(remaining, |read| {
+        let mut walk = Walk::<_, false>::new(remaining, |read| {
             if let Read::Constant(index) = read
                 && let Some(axis) = *axes.get(index)?
             {
@@ -52,7 +52,8 @@ pub(crate) fn projections(facts: &[Expr], fixed: &[Option<Value>]) -> Option<Vec
     Some(projections)
 }
 
-struct Walk<F> {
+struct Walk<F, const BOUNDED: bool> {
+    depth_left: u8,
     read: F,
     remaining: usize,
     // Constant and state reads do not depend on the helper's binding frame.
@@ -65,9 +66,10 @@ struct Walk<F> {
 #[cfg(feature = "behavioral-reduction-study")]
 use crate::Diagnostic;
 
-impl<F: FnMut(Read) -> Option<()>> Walk<F> {
+impl<F: FnMut(Read) -> Option<()>, const BOUNDED: bool> Walk<F, BOUNDED> {
     fn new(remaining: usize, read: F) -> Self {
         Self {
+            depth_left: 64,
             read,
             remaining,
             bodies: HashSet::new(),
@@ -77,9 +79,23 @@ impl<F: FnMut(Read) -> Option<()>> Walk<F> {
     }
 
     fn expr(&mut self, expression: &Expr) -> Option<()> {
+        if BOUNDED {
+            self.depth_left = self.depth_left.checked_sub(1)?;
+        }
+        let result = self.visit(expression);
+        if BOUNDED {
+            self.depth_left += 1;
+        }
+        result
+    }
+
+    fn visit(&mut self, expression: &Expr) -> Option<()> {
         use Expr::*;
         #[cfg(feature = "branch-observation-study")]
         if let ObserveBranch(_, _, expression) | ObserveCondition(_, expression) = expression {
+            if BOUNDED {
+                self.remaining = self.remaining.checked_sub(1)?;
+            }
             return self.expr(expression);
         }
         self.remaining = self.remaining.checked_sub(1)?;
@@ -145,7 +161,9 @@ impl<F: FnMut(Read) -> Option<()>> Walk<F> {
                 if !self.visit_call_bodies {
                     return Some(());
                 }
-                if self.bodies.insert(Arc::as_ptr(body)) {
+                // The bounded inspection also validates depth at each
+                // call site before running the recursive type checker.
+                if BOUNDED || self.bodies.insert(Arc::as_ptr(body)) {
                     self.expr(body)?;
                 }
             }
@@ -172,7 +190,7 @@ pub(crate) fn excludes_axes<'a>(
         .enumerate()
         .map(|(index, selected)| selected.then_some(index))
         .collect();
-    let mut walk = Walk::new(NODE_LIMIT, |read| {
+    let mut walk = Walk::<_, false>::new(NODE_LIMIT, |read| {
         if let Read::Constant(index) = read
             && axes.get(index)?.is_some()
         {
@@ -185,6 +203,37 @@ pub(crate) fn excludes_axes<'a>(
         .all(|expression| walk.expr(expression).is_some())
 }
 
+/// Typed slots mentioned by an expression. Grounded and local binders
+/// are excluded, while every eager argument and possible branch is visited.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReadSlots {
+    pub constants: BTreeSet<usize>,
+    pub current: BTreeSet<usize>,
+    pub next: BTreeSet<usize>,
+}
+
+pub(crate) fn read_slots(
+    expression: &Expr,
+    meter: &crate::Meter,
+) -> Result<ReadSlots, crate::Diagnostic> {
+    let mut slots = ReadSlots::default();
+    let limit = meter.remaining_capped(NODE_LIMIT);
+    let mut walk = Walk::<_, true>::new(limit, |read| {
+        match read {
+            Read::Constant(index) => slots.constants.insert(index),
+            Read::Current(index) => slots.current.insert(index),
+            Read::Next(index) => slots.next.insert(index),
+            Read::Binding(_) => false,
+        };
+        Some(())
+    });
+    let complete = walk.expr(expression).is_some();
+    if !meter.try_charge((limit - walk.remaining) as u64) || !complete {
+        return Err(crate::Diagnostic::WorkLimit);
+    }
+    Ok(slots)
+}
+
 /// Collect current-state slots only. This common walk never substitutes
 /// helper bindings and does not certify that evaluation is total.
 #[cfg(feature = "behavioral-reduction-study")]
@@ -193,7 +242,7 @@ pub(crate) fn current_slots(
     remaining: &mut usize,
 ) -> Result<BTreeSet<usize>, Diagnostic> {
     let mut reads = BTreeSet::new();
-    let mut walk = Walk::new(*remaining, |read| {
+    let mut walk = Walk::<_, false>::new(*remaining, |read| {
         if let Read::Current(index) = read {
             reads.insert(index);
         }
@@ -215,7 +264,7 @@ pub(crate) fn binding_prefix(
     prefix: &mut usize,
     remaining: &mut usize,
 ) -> Result<(), Diagnostic> {
-    let mut walk = Walk::new(*remaining, |read| {
+    let mut walk = Walk::<_, false>::new(*remaining, |read| {
         if let Read::Binding(index) = read
             && index < arity
         {

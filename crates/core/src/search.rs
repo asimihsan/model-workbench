@@ -9,6 +9,8 @@ pub use boolean_safety::{BooleanSafety, BooleanSafetyAdmission};
 mod contrast;
 mod execution;
 mod exhaustion;
+mod influence;
+pub use influence::{ActionInfluence, PROPERTY_INFLUENCE_WORK_LIMIT, PropertyInfluence};
 mod instance;
 mod model;
 mod order;

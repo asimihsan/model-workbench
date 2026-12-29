@@ -38,7 +38,7 @@ pub struct CheckedStaticTemplate {
     pub(super) sorts: Vec<Sort>,
     pub(super) fixed: Vec<Option<Value>>,
     widths: Result<Vec<usize>, (usize, DomainError)>,
-    facts: Vec<Expr>,
+    pub(super) facts: Vec<Expr>,
     fact_plan: Option<FactPlan>,
     generation: GenerationMode,
     rows: Option<symmetry::RowPlan>,

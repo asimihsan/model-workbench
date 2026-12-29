@@ -16,6 +16,7 @@ CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   -p model-workbench-core --features behavioral-reduction-study --lib --test execution -- -D warnings
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study --test execution read_audit
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study --test execution binding_prefix
+cargo test --locked -p model-workbench-core --features behavioral-reduction-study --test execution binding_membership
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study --lib projection::tests
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study --lib ordered_orbits
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study,shared-safety-study --test shared_safety
@@ -27,6 +28,7 @@ CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
 cargo test --locked -p model-workbench --features behavioral-reduction-study,shared-safety-study --test behavioral_reduction authorization_batches_share
 cargo test --locked -p model-workbench-lab --features behavioral-reduction-study,shared-safety-study --bin model-workbench-lab batch_fixed::tests
 cargo test --locked -p model-workbench-core --features behavioral-reduction-study,branch-observation-study --test execution read_audit
+cargo test --locked -p model-workbench-core --features branch-observation-study --test property_influence
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   -p model-workbench --features behavioral-reduction-study --lib --test behavioral_reduction -- -D warnings
 cargo test --locked -p model-workbench --features behavioral-reduction-study --test behavioral_reduction

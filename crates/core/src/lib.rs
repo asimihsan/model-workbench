@@ -9,12 +9,13 @@ mod value;
 
 pub use budget::Meter;
 pub use domain::{DomainError, MAX_VALUE_NODES, Sort, Value};
-pub use expression::{Diagnostic, Expr, Read};
+pub use expression::{Diagnostic, Expr, Read, dependencies::ReadSlots};
 pub use search::{
-    Action, ActionActivity, AssessedFairnessRule, CheckedModel, CheckedStaticTemplate,
-    CheckedTemplate, Edge, ExecutionInfo, ExecutionMode, Fairness, FairnessKind, GenerationMode,
-    GraphReuseStats, GroundedFairnessRule, InitializationFallback, InstanceReport, InstanceStats,
-    Lasso, LassoAssessment, LassoStart, Model, Query, ReplayDisablingEdges, ReplayError,
+    Action, ActionActivity, ActionInfluence, AssessedFairnessRule, CheckedModel,
+    CheckedStaticTemplate, CheckedTemplate, Edge, ExecutionInfo, ExecutionMode, Fairness,
+    FairnessKind, GenerationMode, GraphReuseStats, GroundedFairnessRule, InitializationFallback,
+    InstanceReport, InstanceStats, Lasso, LassoAssessment, LassoStart, Model,
+    PROPERTY_INFLUENCE_WORK_LIMIT, PropertyInfluence, Query, ReplayDisablingEdges, ReplayError,
     ReplayFailure, ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard, Report,
     Response, ResponseCoverage, State, StaticReport, StaticTemplate, StaticVerdict, StaticVisit,
     Stats, Step, Successors, Template, TemporalChoices, TemporalContinuation, TemporalCoverage,

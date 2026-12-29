@@ -57,7 +57,6 @@ impl Meter {
         self.limit().expect("finite search meter") - self.work()
     }
 
-    #[cfg(feature = "behavioral-reduction-study")]
     pub(crate) fn remaining_capped(&self, cap: usize) -> usize {
         self.limit().map_or(cap, |limit| {
             usize::try_from(limit - self.work())
