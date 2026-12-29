@@ -133,18 +133,27 @@ fn render(out: &mut impl Write, report: &wire::Report<'_>) -> io::Result<()> {
             required_state,
             omitted_state,
         } => {
+            writeln!(
+                out,
+                "Reduced search can start for this model, scenario, and property."
+            )?;
+            write!(
+                out,
+                "Check flags: --reduce-safety --work-limit {}",
+                report.request.work_limit.0
+            )?;
             if let Some(cap) = report.request.analysis_work_limit {
-                writeln!(
+                write!(out, " --analysis-work-limit {}", cap.0)?;
+            }
+            for class in &report.request.classes {
+                write!(
                     out,
-                    "Reduced search can start. Use check --reduce-safety --analysis-work-limit {} with the same selection.",
-                    cap.0
-                )?;
-            } else {
-                writeln!(
-                    out,
-                    "Reduced search can start. Run check --reduce-safety to search."
+                    " --symmetry-class {}={}",
+                    class.sort,
+                    class.members.join(",")
                 )?;
             }
+            writeln!(out)?;
             writeln!(out, "Required state: {}", names(required_state))?;
             writeln!(out, "Omitted state: {}", names(omitted_state))?;
             for class in &report.request.classes {

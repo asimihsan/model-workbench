@@ -823,8 +823,11 @@ The report lists the state variables required for the reduction and the
 variables it can omit from its search keys. When a plan is ready, the
 requested classes have passed the planning checks for that model and
 scenario. A decline explains the first unsupported part of the request.
-Run `check --reduce-safety` with the same selection to establish a safety
-result.
+
+Copy the displayed check flags into `check` with the same model, scenario,
+and property. The flags preserve both work allowances and every requested
+symmetry class. The check still has to initialize and explore the model.
+It can report a cutoff or an initialization error.
 
 Add `--json` for `model-workbench/reduction-plan/v1`. Exit code 0 means the
 plan is ready, 2 reports a decline or an error, and 3 reports a resource

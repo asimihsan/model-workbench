@@ -224,3 +224,49 @@ fn explains_declined_symmetry_unbound_constants_and_inadmissible_configurations(
             .contains("unknown enum Missing")
     );
 }
+
+#[test]
+fn ready_text_preserves_the_options_needed_to_run_the_inspected_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("peer control.model");
+    fs::write(&model, MODEL).unwrap();
+    let selection = ["--scenario", "Fixed", "--property", "Reflexive"];
+    let plan = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("inspect-property")
+        .arg(&model)
+        .args(selection)
+        .args([
+            "--explain-search",
+            "--symmetry-class",
+            "Peer=B,C",
+            "--work-limit",
+            "50000",
+            "--analysis-work-limit",
+            "8192",
+        ])
+        .output()
+        .unwrap();
+    assert!(plan.status.success(), "{plan:?}");
+    let text = String::from_utf8(plan.stdout).unwrap();
+    let flags = text
+        .lines()
+        .find_map(|line| line.strip_prefix("Check flags: "))
+        .expect("a ready plan should show the flags for the matching check");
+    let checked = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("check")
+        .arg(&model)
+        .args(selection)
+        .args(flags.split_whitespace())
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(checked.status.success(), "{checked:?}");
+    let report: Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert_eq!(report["request"]["work_limit"], "50000");
+    assert_eq!(report["request"]["analysis_work_limit"], "8192");
+    assert_eq!(
+        report["request"]["classes"],
+        serde_json::json!([{"sort":"Peer","members":["B","C"]}])
+    );
+    assert_eq!(report["check"]["result"]["verdict"]["kind"], "holds");
+}
