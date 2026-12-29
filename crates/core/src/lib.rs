@@ -45,6 +45,11 @@ pub use search::{
 };
 #[cfg(feature = "shared-safety-study")]
 pub use search::{SharedInstanceRequest, SharedSafetyBatch, SharedSafetyResult, SharedTraversal};
+#[cfg(all(
+    feature = "shared-safety-study",
+    feature = "behavioral-reduction-study"
+))]
+pub use search::{SharedProjectedSafetyBatch, SharedProjectedTraversal};
 pub use value::{MapRef, MapValue, SetRef, SetValue, ValueKind, ValueRef};
 
 /// Physical collection storage policy, independent of search algorithms.

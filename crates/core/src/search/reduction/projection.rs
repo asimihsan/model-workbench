@@ -13,7 +13,7 @@ use super::{ANALYSIS_WORK_LIMIT, audit};
 use crate::expression::StorageContext;
 use crate::{Diagnostic, Meter, Value};
 
-const RETAINED_NODE_LIMIT: usize = 4_194_304;
+pub(in crate::search) const RETAINED_NODE_LIMIT: usize = 4_194_304;
 const KEY_NODE_LIMIT: usize = 16_384;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,13 +64,52 @@ impl CheckedTemplate {
         self.study_projected(query, work_limit, RETAINED_NODE_LIMIT, true)
     }
 
-    fn study_projected(
+    pub(in crate::search) fn study_projected(
         &self,
         query: &Query,
         work_limit: u64,
         retained_node_limit: usize,
         prune_bindings: bool,
     ) -> ProjectionReport {
+        let meter = Meter::new(Some(work_limit));
+        let (mut report, prepared) = self.prepare_projection(query, &meter, prune_bindings);
+        let Some(prepared) = prepared else {
+            return report;
+        };
+        let mut membership =
+            Membership::new(prepared.slots, prepared.argument_nodes, retained_node_limit);
+        let bound = self.bind_with_storage(&prepared.constants, prepared.storage);
+        let mut run = Run::new(&meter);
+        run.prefix_plan = prepared.prefix.as_ref();
+        let verdict = bound
+            .search_with(
+                query,
+                &mut run,
+                |state, meter| membership.admit(state, meter),
+                None,
+            )
+            .unwrap_or_else(|verdict| verdict);
+        if prune_bindings {
+            report.binding_counts = Some(run.prefix_counts);
+        }
+        report.stats.states = run.states.len();
+        report.stats.named_edges = run.stats.named_edges;
+        if verdict == Verdict::Cutoff {
+            report.cutoff = Some(if membership.limited {
+                ProjectionCutoff::Retention
+            } else {
+                ProjectionCutoff::Traversal
+            });
+        }
+        self.finish_projection(query, &prepared.constants, &meter, verdict, report)
+    }
+
+    pub(in crate::search) fn prepare_projection(
+        &self,
+        query: &Query,
+        meter: &Meter,
+        prune_bindings: bool,
+    ) -> (ProjectionReport, Option<PreparedProjection<'_>>) {
         let mut report = ProjectionReport {
             outcome: ProjectionOutcome::Unsupported,
             stats: Stats::default(),
@@ -80,35 +119,35 @@ impl CheckedTemplate {
             cutoff: None,
         };
         if cfg!(feature = "branch-observation-study") {
-            return report;
+            return (report, None);
         }
         let Query::Invariant(predicate) = query else {
-            return report;
+            return (report, None);
         };
 
-        let meter = Meter::new(Some(work_limit));
         let storage = Rc::new(StorageContext::new(self.storage_mode()));
-        let inspected = meter.charge();
-        let result = inspected.and_then(|()| {
+        let result = meter.charge().and_then(|()| {
             for value in &self.static_part.fixed {
                 meter.charge()?;
                 if value.is_none() {
-                    return Ok(ControlFlow::Break(ProjectionOutcome::Unsupported));
+                    return Ok(ControlFlow::Break(Preparation::Finished(
+                        ProjectionOutcome::Unsupported,
+                    )));
                 }
             }
-            if let Err(error) = self.check_query_metered(query, Some(&meter)) {
-                return Ok(ControlFlow::Break(ProjectionOutcome::Checked(invalid(
-                    error,
-                ))));
+            if let Err(error) = self.check_query_metered(query, Some(meter)) {
+                return Ok(ControlFlow::Break(Preparation::Finished(
+                    ProjectionOutcome::Checked(invalid(error)),
+                )));
             }
-            self.execution.charge(&meter)?;
+            self.execution.charge(meter)?;
             self.static_part.visit(
                 None,
-                &meter,
+                meter,
                 &mut InstanceStats::default(),
                 &storage,
                 |constants, _| {
-                    let limit = (work_limit - meter.work()).min(ANALYSIS_WORK_LIMIT);
+                    let limit = meter.remaining().min(ANALYSIS_WORK_LIMIT);
                     let analysis_meter = Meter::new(Some(limit));
                     let plan = audit(self, predicate, constants, &analysis_meter, limit);
                     report.analysis_work = analysis_meter.work();
@@ -116,89 +155,92 @@ impl CheckedTemplate {
                         return Err(Diagnostic::WorkLimit);
                     }
                     let Some(plan) = plan? else {
-                        return Ok(ControlFlow::Break(ProjectionOutcome::Unsupported));
+                        return Ok(ControlFlow::Break(Preparation::Finished(
+                            ProjectionOutcome::Unsupported,
+                        )));
                     };
-                    let argument_nodes = max_argument_nodes(self, &meter)?;
-                    let Some(argument_nodes) = argument_nodes else {
-                        return Ok(ControlFlow::Break(ProjectionOutcome::Unsupported));
+                    let Some(argument_nodes) = max_argument_nodes(self, meter)? else {
+                        return Ok(ControlFlow::Break(Preparation::Finished(
+                            ProjectionOutcome::Unsupported,
+                        )));
                     };
-                    let mut membership = Membership::new(
-                        plan.transition_closure.into_iter().collect(),
-                        argument_nodes,
-                        retained_node_limit,
-                    );
-                    let bound = self.bind_with_storage(constants, Rc::clone(&storage));
                     let before = meter.work();
                     let prefix = prune_bindings
-                        .then(|| PrefixPlan::build(self, &meter))
+                        .then(|| PrefixPlan::build(self, meter))
                         .transpose();
                     report.analysis_work += meter.work() - before;
-                    let prefix = prefix?;
-                    let mut run = Run::new(&meter);
-                    run.prefix_plan = prefix.as_ref();
-                    let verdict = bound
-                        .search_with(
-                            query,
-                            &mut run,
-                            |state, meter| membership.admit(state, meter),
-                            None,
-                        )
-                        .unwrap_or_else(|verdict| verdict);
-                    if prune_bindings {
-                        report.binding_counts = Some(run.prefix_counts);
-                    }
-                    report.stats.states = run.states.len();
-                    report.stats.named_edges = run.stats.named_edges;
-                    if verdict == Verdict::Cutoff {
-                        report.cutoff = Some(if membership.limited {
-                            ProjectionCutoff::Retention
-                        } else {
-                            ProjectionCutoff::Traversal
-                        });
-                    }
-                    if let Verdict::Violation(witness) = &verdict {
-                        let _phase = crate::observe::span(crate::observe::Phase::Replay);
-                        let before = meter.work();
-                        let replay = self.validate_pinned_path(
-                            query,
-                            constants,
-                            &witness.initial,
-                            witness.edges.iter().map(Ok::<_, Infallible>),
-                            &meter,
-                        );
-                        report.replay_work = meter.work() - before;
-                        match replay {
-                            Ok(()) => {}
-                            Err(ReplayFailure::Validation(ReplayError::Cutoff)) => {
-                                report.cutoff = Some(ProjectionCutoff::Replay);
-                                return Ok(ControlFlow::Break(ProjectionOutcome::Checked(
-                                    Verdict::Cutoff,
-                                )));
-                            }
-                            Err(ReplayFailure::Validation(error)) => {
-                                return Ok(ControlFlow::Break(ProjectionOutcome::ReplayRejected(
-                                    error,
-                                )));
-                            }
-                            Err(ReplayFailure::Decode(impossible)) => match impossible {},
-                        }
-                    }
-                    Ok(ControlFlow::Break(ProjectionOutcome::Checked(verdict)))
+                    Ok(ControlFlow::Break(Preparation::Ready(PreparedProjection {
+                        constants: constants.to_vec(),
+                        storage: Rc::clone(&storage),
+                        slots: plan.transition_closure.into_iter().collect(),
+                        argument_nodes,
+                        prefix: prefix?,
+                    })))
                 },
             )
         });
+        report.stats.work = meter.work();
         report.outcome = match result {
-            Ok(ControlFlow::Break(outcome)) => outcome,
+            Ok(ControlFlow::Break(Preparation::Ready(prepared))) => {
+                return (report, Some(prepared));
+            }
+            Ok(ControlFlow::Break(Preparation::Finished(outcome))) => outcome,
             Ok(ControlFlow::Continue(())) => ProjectionOutcome::Checked(Verdict::NoInstance),
             Err(error) => ProjectionOutcome::Checked(evaluation(error)),
         };
-        if report.outcome == ProjectionOutcome::Checked(Verdict::Cutoff) && report.cutoff.is_none()
-        {
+        if report.outcome == ProjectionOutcome::Checked(Verdict::Cutoff) {
             report.cutoff = Some(ProjectionCutoff::Planning);
         }
+        (report, None)
+    }
+
+    pub(in crate::search) fn finish_projection(
+        &self,
+        query: &Query,
+        constants: &[Value],
+        meter: &Meter,
+        verdict: Verdict,
+        mut report: ProjectionReport,
+    ) -> ProjectionReport {
+        report.outcome = if let Verdict::Violation(witness) = &verdict {
+            let _phase = crate::observe::span(crate::observe::Phase::Replay);
+            let before = meter.work();
+            let replay = self.validate_pinned_path(
+                query,
+                constants,
+                &witness.initial,
+                witness.edges.iter().map(Ok::<_, Infallible>),
+                meter,
+            );
+            report.replay_work = meter.work() - before;
+            match replay {
+                Ok(()) => ProjectionOutcome::Checked(verdict),
+                Err(ReplayFailure::Validation(ReplayError::Cutoff)) => {
+                    report.cutoff = Some(ProjectionCutoff::Replay);
+                    ProjectionOutcome::Checked(Verdict::Cutoff)
+                }
+                Err(ReplayFailure::Validation(error)) => ProjectionOutcome::ReplayRejected(error),
+                Err(ReplayFailure::Decode(impossible)) => match impossible {},
+            }
+        } else {
+            ProjectionOutcome::Checked(verdict)
+        };
         report.stats.work = meter.work();
         report
     }
+}
+
+enum Preparation<'a> {
+    Ready(PreparedProjection<'a>),
+    Finished(ProjectionOutcome),
+}
+
+pub(in crate::search) struct PreparedProjection<'a> {
+    pub(in crate::search) constants: Vec<Value>,
+    pub(in crate::search) storage: Rc<StorageContext>,
+    pub(in crate::search) slots: Vec<usize>,
+    pub(in crate::search) argument_nodes: usize,
+    prefix: Option<PrefixPlan<'a>>,
 }
 
 fn max_argument_nodes(
@@ -224,17 +266,21 @@ fn max_argument_nodes(
     Ok(Some(maximum))
 }
 
-struct Membership {
+pub(in crate::search) struct Membership {
     slots: Vec<usize>,
     keys: HashSet<Vec<Value>>,
     retained_nodes: usize,
     argument_nodes: usize,
     retained_node_limit: usize,
-    limited: bool,
+    pub(in crate::search) limited: bool,
 }
 
 impl Membership {
-    fn new(slots: Vec<usize>, argument_nodes: usize, retained_node_limit: usize) -> Self {
+    pub(in crate::search) fn new(
+        slots: Vec<usize>,
+        argument_nodes: usize,
+        retained_node_limit: usize,
+    ) -> Self {
         Self {
             slots,
             keys: HashSet::new(),
@@ -245,7 +291,11 @@ impl Membership {
         }
     }
 
-    fn admit(&mut self, source: &State, meter: &Meter) -> Result<bool, Diagnostic> {
+    pub(in crate::search) fn admit(
+        &mut self,
+        source: &State,
+        meter: &Meter,
+    ) -> Result<bool, Diagnostic> {
         meter.charge()?;
         let mut key_nodes = 0;
         for &slot in &self.slots {
@@ -420,6 +470,7 @@ mod tests {
             rows in proptest::collection::vec((0usize..3, 0usize..8, 0usize..8), 0..7),
             seeds in proptest::prelude::any::<u8>(),
             watched in 0usize..3,
+            budget in 0u64..1_500,
         ) {
             let template = Template {
                 constants: Vec::new(),
@@ -470,6 +521,24 @@ mod tests {
                 observations.push(edges);
             }
             proptest::prop_assert_eq!(&observations[0], &observations[1]);
+            #[cfg(not(feature = "shared-safety-study"))]
+            let _ = budget;
+            #[cfg(feature = "shared-safety-study")]
+            {
+                let no_watched = Query::Invariant(Expr::Not(Box::new(read_slot(watched))));
+                let requests = [(&query, budget), (&no_watched, 10_000), (&no_watched, budget)];
+                let shared = template.study_shared_projected_safety(&requests);
+                for (actual, (query, limit)) in shared.results.into_iter().zip(requests) {
+                    let baseline = template.study_fixed_safety_projection(query, limit);
+                    proptest::prop_assert_eq!(actual.outcome, baseline.outcome);
+                    proptest::prop_assert_eq!(actual.cutoff, baseline.cutoff);
+                    proptest::prop_assert_eq!(actual.analysis_work, baseline.analysis_work);
+                    proptest::prop_assert_eq!(actual.replay_work, baseline.replay_work);
+                    proptest::prop_assert_eq!(actual.stats.work, baseline.stats.work);
+                    proptest::prop_assert_eq!(actual.stats.states, baseline.stats.states);
+                    proptest::prop_assert_eq!(actual.stats.named_edges, baseline.stats.named_edges);
+                }
+            }
         }
     }
 }

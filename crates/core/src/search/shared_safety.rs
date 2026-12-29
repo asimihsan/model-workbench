@@ -1,6 +1,10 @@
 //! Experimental shared breadth-first safety search for a single fixed model.
 mod instances;
+#[cfg(feature = "behavioral-reduction-study")]
+mod projected;
 pub use instances::SharedInstanceRequest;
+#[cfg(feature = "behavioral-reduction-study")]
+pub use projected::{SharedProjectedSafetyBatch, SharedProjectedTraversal};
 
 use super::*;
 
@@ -266,16 +270,32 @@ impl Bound<'_> {
     }
 
     fn shared_walk(&self, run: &mut Run<'_>, batch: &mut Batch<'_>) -> Result<Verdict, Diagnostic> {
+        self.shared_walk_admitted(run, batch, |_, _| Ok(true))
+    }
+
+    fn shared_walk_admitted(
+        &self,
+        run: &mut Run<'_>,
+        batch: &mut Batch<'_>,
+        mut admit: impl FnMut(&State, &Meter) -> Result<bool, Diagnostic>,
+    ) -> Result<Verdict, Diagnostic> {
         let seeds = self.visit_initial(run.meter, |state| {
             batch.synchronize(run, run.stats.named_edges);
             for slot in batch.active() {
                 slot.initialized = true;
             }
-            batch.examine_state(self, run, &state);
-            if batch.live() {
-                let row = run.states.row(&state)?;
-                let index = run.insert(row, None)?;
-                batch.finish_state_hits(run, &self.template.actions, index);
+            if batch.next_generation(run.meter).is_break() {
+                return Ok(ControlFlow::Break(()));
+            }
+            let admitted = admit(&state, run.meter);
+            batch.synchronize(run, run.stats.named_edges);
+            if admitted? && batch.live() {
+                batch.examine_state(self, run, &state);
+                if batch.live() {
+                    let row = run.states.row(&state)?;
+                    let index = run.insert(row, None)?;
+                    batch.finish_state_hits(run, &self.template.actions, index);
+                }
             }
             Ok(batch.next_generation(run.meter))
         })?;
@@ -295,7 +315,12 @@ impl Bound<'_> {
                 // not reach this named edge.
                 batch.synchronize(run, run.stats.named_edges.saturating_sub(1));
                 batch.examine_edge(self, run, source_index, &source, &edge);
-                if batch.live() {
+                if batch.next_generation(run.meter).is_break() {
+                    return Ok(ControlFlow::Break(()));
+                }
+                let admitted = admit(&edge.target, run.meter);
+                batch.synchronize(run, run.stats.named_edges);
+                if admitted? && batch.live() {
                     let row = self.successor_row(run, source_index, &edge)?;
                     if !run.states.contains(&row) {
                         batch.examine_state(self, run, &edge.target);

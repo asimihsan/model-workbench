@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::ops::ControlFlow;
 
 mod fixed_guard;
-mod projection;
+pub(super) mod projection;
 pub use projection::{ProjectionCutoff, ProjectionOutcome, ProjectionReport};
 
 use super::execution::total::Analysis;

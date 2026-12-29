@@ -35,6 +35,11 @@ mod shared_safety;
 pub use shared_safety::{
     SharedInstanceRequest, SharedSafetyBatch, SharedSafetyResult, SharedTraversal,
 };
+#[cfg(all(
+    feature = "shared-safety-study",
+    feature = "behavioral-reduction-study"
+))]
+pub use shared_safety::{SharedProjectedSafetyBatch, SharedProjectedTraversal};
 mod states;
 #[cfg(feature = "behavioral-reduction-study")]
 mod transition_census;
