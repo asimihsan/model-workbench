@@ -1,16 +1,15 @@
 //! Experimental ordered pruning of grounded action bindings.
 use std::convert::Infallible;
 use std::ops::ControlFlow;
-use std::sync::Arc;
 
 use constraint_solver_finite_search::{
     PrunedVisitError, VisitDecision, VisitOutcome, visit_assignments_with_pruning,
 };
 
 use super::{
-    Bound, CheckedModel, CheckedTemplate, Edge, Query, ReplayError, ReplayFailure, Report, Run,
-    State, Stats, Step, Successors, Verdict, binding_membership::MembershipPlan, evaluation,
-    replay::typed, transition_census::TransitionCensus, tuple, write_target,
+    Bound, CheckedModel, CheckedTemplate, Query, ReplayError, ReplayFailure, Report, Run, State,
+    Stats, Step, Successors, Verdict, binding_membership::MembershipPlan, evaluation,
+    replay::typed, tuple, write_target,
 };
 use crate::expression::dependencies::binding_prefix;
 use crate::{Diagnostic, Expr, Meter, Value};
@@ -60,8 +59,8 @@ enum GuardOp<'expr> {
     Finish,
 }
 
-struct ActionPrefix<'expr> {
-    id: usize,
+pub(super) struct ActionPrefix<'expr> {
+    pub(super) id: usize,
     guard: Option<Vec<GuardOp<'expr>>>,
     membership: Option<MembershipPlan<'expr>>,
 }
@@ -69,6 +68,10 @@ struct ActionPrefix<'expr> {
 pub(super) struct PrefixPlan<'expr>(Vec<ActionPrefix<'expr>>);
 
 impl<'expr> PrefixPlan<'expr> {
+    pub(super) fn actions(&self) -> &[ActionPrefix<'expr>] {
+        &self.0
+    }
+
     pub(super) fn build(
         template: &'expr CheckedTemplate,
         meter: &Meter,
@@ -354,106 +357,80 @@ impl Bound<'_> {
             replay_work: meter.work() - before_replay,
         })
     }
-    pub(super) fn visit_prefix_named<B>(
+    pub(super) fn visit_prefix_group<B>(
         &self,
         source: &State,
         run: &mut Run<'_>,
-        plan: &PrefixPlan<'_>,
-        mut visit: impl FnMut(&mut Run<'_>, Edge) -> Result<ControlFlow<B>, Diagnostic>,
-    ) -> Result<ControlFlow<B>, Diagnostic> {
+        planned: &ActionPrefix<'_>,
+        emit: &mut impl FnMut(
+            &mut Run<'_>,
+            &[usize],
+            &[Value],
+            State,
+        ) -> Result<ControlFlow<B>, Diagnostic>,
+    ) -> Result<VisitOutcome<B>, Diagnostic> {
         let meter = run.meter;
-        for planned in &plan.0 {
-            let id = planned.id;
-            let empty_group = TransitionCensus::begin_indexed_empty(run, id);
-            if empty_group
+        let id = planned.id;
+        let action = &self.template.actions[id];
+        let arity = action.parameters.len();
+        let candidates = planned
+            .membership
+            .as_ref()
+            .map(|plan| plan.candidates(source, meter))
+            .transpose()?;
+        let indexed_width = [candidates.as_ref().map_or(0, Vec::len)];
+        let widths = if candidates.is_some() {
+            &indexed_width[..]
+        } else {
+            &self.template.parameter_widths[id]
+        };
+        let result = visit_assignments_with_pruning(widths, None, |ordinals, _| {
+            meter.charge()?;
+            run.prefix_counts.candidates = run.prefix_counts.candidates.saturating_add(1);
+            let ordinals = candidates
                 .as_ref()
-                .is_some_and(|group| TransitionCensus::use_empty_hit(run, group))
-            {
-                continue;
-            }
-            let action = &self.template.actions[id];
-            let arity = action.parameters.len();
-            let candidates = planned
-                .membership
-                .as_ref()
-                .map(|plan| plan.candidates(source, meter))
-                .transpose()?;
-            let indexed_width = [candidates.as_ref().map_or(0, Vec::len)];
-            let widths = if candidates.is_some() {
-                &indexed_width[..]
-            } else {
-                &self.template.parameter_widths[id]
-            };
-            let result = visit_assignments_with_pruning(widths, None, |ordinals, _| {
-                meter.charge()?;
-                run.prefix_counts.candidates = run.prefix_counts.candidates.saturating_add(1);
-                let ordinals = candidates
-                    .as_ref()
-                    .map_or(ordinals, |tuples| tuples[ordinals[0]].as_slice());
-                let bindings = tuple(&action.parameters, ordinals, meter, &self.storage)?;
-                let mut stream = |target| {
-                    run.stats.named_edges = run.stats.named_edges.saturating_add(1);
-                    visit(
-                        run,
-                        Edge {
-                            action: id,
-                            name: Arc::clone(&action.name),
-                            bindings: bindings.clone(),
-                            target,
-                        },
-                    )
-                };
-                let result = if let (Some(guard), Step::Update { writes, .. }) = (
-                    planned.guard.as_ref().filter(|_| candidates.is_none()),
-                    &action.step,
-                ) {
-                    let mut cx = self
-                        .context(source, &[], &bindings, Some(meter))
-                        .with_binding_sorts(&action.parameters);
-                    for op in guard {
-                        match *op {
-                            GuardOp::Enter => meter.charge()?,
-                            GuardOp::Finish => {
-                                Value::Bool(true).account_nodes(&mut 0, Some(meter))?
-                            }
-                            GuardOp::Test { expression, prefix } => {
-                                if !expression.predicate(&mut cx)? {
-                                    if prefix == arity {
-                                        return Ok(VisitDecision::Continue);
-                                    }
-                                    for _ in 0..=arity {
-                                        meter.charge()?;
-                                    }
-                                    run.prefix_counts.rejections =
-                                        run.prefix_counts.rejections.saturating_add(1);
-                                    return Ok(VisitDecision::SkipPrefix(prefix));
+                .map_or(ordinals, |tuples| tuples[ordinals[0]].as_slice());
+            let bindings = tuple(&action.parameters, ordinals, meter, &self.storage)?;
+            let mut stream = |target| emit(run, ordinals, &bindings, target);
+            let result = if let (Some(guard), Step::Update { writes, .. }) = (
+                planned.guard.as_ref().filter(|_| candidates.is_none()),
+                &action.step,
+            ) {
+                let mut cx = self
+                    .context(source, &[], &bindings, Some(meter))
+                    .with_binding_sorts(&action.parameters);
+                for op in guard {
+                    match *op {
+                        GuardOp::Enter => meter.charge()?,
+                        GuardOp::Finish => Value::Bool(true).account_nodes(&mut 0, Some(meter))?,
+                        GuardOp::Test { expression, prefix } => {
+                            if !expression.predicate(&mut cx)? {
+                                if prefix == arity {
+                                    return Ok(VisitDecision::Continue);
                                 }
+                                for _ in 0..=arity {
+                                    meter.charge()?;
+                                }
+                                run.prefix_counts.rejections =
+                                    run.prefix_counts.rejections.saturating_add(1);
+                                return Ok(VisitDecision::SkipPrefix(prefix));
                             }
                         }
                     }
-                    stream(write_target(source, writes, &mut cx)?)?
-                } else {
-                    self.visit_targets(id, source, &bindings, meter, stream)?
-                };
-                Ok(match result {
-                    ControlFlow::Break(found) => VisitDecision::Stop(found),
-                    ControlFlow::Continue(()) => VisitDecision::Continue,
-                })
-            })
-            .map_err(|error| match error {
-                PrunedVisitError::Visitor(error) => error,
-                PrunedVisitError::InvalidPrefix { .. } => Diagnostic::InvalidRead,
-            })?;
-            match result.outcome {
-                VisitOutcome::Stopped(found) => return Ok(ControlFlow::Break(found)),
-                VisitOutcome::Exhausted => {
-                    if let Some(group) = empty_group {
-                        TransitionCensus::complete(run, group);
-                    }
                 }
-                VisitOutcome::Cutoff => return Err(Diagnostic::WorkLimit),
-            }
-        }
-        Ok(ControlFlow::Continue(()))
+                stream(write_target(source, writes, &mut cx)?)?
+            } else {
+                self.visit_targets(id, source, &bindings, meter, stream)?
+            };
+            Ok(match result {
+                ControlFlow::Break(found) => VisitDecision::Stop(found),
+                ControlFlow::Continue(()) => VisitDecision::Continue,
+            })
+        })
+        .map_err(|error| match error {
+            PrunedVisitError::Visitor(error) => error,
+            PrunedVisitError::InvalidPrefix { .. } => Diagnostic::InvalidRead,
+        })?;
+        Ok(result.outcome)
     }
 }

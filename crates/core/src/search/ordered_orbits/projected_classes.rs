@@ -667,3 +667,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, not(feature = "branch-observation-study")))]
+#[path = "projected_classes/expansion_tests.rs"]
+mod expansion_tests;
