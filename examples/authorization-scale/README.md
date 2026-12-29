@@ -285,7 +285,9 @@ pass the same classes as the corresponding projected check.
   500000000 User:U2,U3 Role:Viewer,Role2,Role3
 ```
 
-The observer keys on concrete values read by each action in the
+The Large qualification campaign adds one census after the matched
+timings at both Medium and Large. The observer keys on concrete
+values read by each action in the
 retained state. The report includes the same search work and replay
 work as the projected check. Counts can be unavailable if planning
 stops or the separate analysis cap is reached. Untracked groups make

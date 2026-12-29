@@ -16,7 +16,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
     let classes = crate::projection::parse_classes(groups)?;
     let source = fs::read_to_string(model).map_err(|error| error.to_string())?;
     let document = prepare(&source).map_err(|error| error.to_string())?;
-    let (verdict, stats, counts, cutoff, replay_work) = if classes.is_empty() {
+    let (verdict, stats, counts, cutoff, replay_work, analysis_work) = if classes.is_empty() {
         let study = study_fixed_transition_reuse(&document, scenario, property, limit)
             .map_err(|error| error.to_string())?;
         let counts = TransitionReuseCounts {
@@ -28,6 +28,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
             study.reference.verdict,
             study.reference.stats,
             Some(counts),
+            None,
             None,
             None,
         )
@@ -54,6 +55,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
                 .cutoff
                 .map(crate::projection::projection_cutoff),
             Some(study.reference.replay_work),
+            Some(study.reference.analysis_work),
         )
     };
     let outcome = match verdict {
@@ -83,6 +85,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
         receipt["atom_classes"] = json!(classes);
         receipt["cutoff"] = json!(cutoff);
         receipt["replay_work"] = json!(replay_work.map(|work| work.to_string()));
+        receipt["analysis_work"] = json!(analysis_work.map(|work| work.to_string()));
     }
     Ok(receipt)
 }

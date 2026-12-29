@@ -330,6 +330,55 @@ def validate(
     )
 
 
+def observe_reuse(
+    request: Request,
+    reference: Result | None,
+    command: list[Path | str],
+    output: Path,
+    seconds: int,
+    rss_kib: int,
+) -> None:
+    """Retain an instrumented run separately from the primary timing samples."""
+    stdout, stderr = output / "reuse.json", output / "reuse.stderr"
+    measurement = run_process(command, output, stdout, stderr, seconds, rss_kib)
+    (output / "reuse-process.json").write_text(json.dumps(asdict(measurement), indent=2) + "\n")
+    if measurement.limit is not None:
+        return
+    if measurement.exit_code != 0:
+        raise ValueError("transition reuse census failed; see reuse.stderr")
+    row = json_object(stdout.read_bytes())
+    classes = [[sort, list(members)] for sort, members in SYMMETRY_CLASSES[request.scope]]
+    expected = {
+        "schema": "model-workbench-lab/transition-reuse/v1",
+        "revision": request.revision,
+        "source_sha256": request.source_sha256,
+        "scenario": request.scenario,
+        "property": request.property,
+        "limit": str(request.limit),
+        "atom_classes": classes,
+    }
+    if any(row.get(key) != value for key, value in expected.items()):
+        raise ValueError("transition reuse receipt differs from the campaign")
+    if reference is not None and (
+        row["outcome"],
+        row["cutoff"],
+        decimal(row["work"]),
+        decimal(row["analysis_work"]),
+        decimal(row["replay_work"]),
+        decimal(row["states"]),
+        decimal(row["named_edges"]),
+    ) != (
+        reference.outcome,
+        reference.cutoff,
+        reference.work,
+        reference.analysis_work,
+        reference.replay_work,
+        reference.states,
+        reference.edges,
+    ):
+        raise ValueError("transition reuse changed the projected search")
+
+
 def summary(samples: list[Measurement]) -> dict[str, int | float]:
     if not samples:
         return {"completed": 0}
@@ -357,6 +406,7 @@ def main() -> None:
     parser.add_argument("--rss-mib", type=int, default=768)
     parser.add_argument("--joint", action="store_true")
     parser.add_argument("--require-completion", action="store_true")
+    parser.add_argument("--observe-reuse", action="store_true")
     args = parser.parse_args()
     if args.reference == "projected" and args.candidate not in {
         "projected-prefix",
@@ -368,6 +418,8 @@ def main() -> None:
         parser.error("symmetry is qualified at Small and Medium")
     if args.candidate == "projected-classes" and args.scope not in SYMMETRY_CLASSES:
         parser.error("symmetry classes have no oracle for this scope")
+    if args.observe_reuse and (args.joint or args.candidate != "projected-classes"):
+        parser.error("reuse observation requires the Repaired projected-classes comparison")
     if sys.platform != "linux":
         parser.error("the campaign requires Linux process accounting")
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision):
@@ -486,6 +538,23 @@ def main() -> None:
             candidate.depth,
         ):
             raise ValueError("ordered binding pruning changed the traversal")
+    if args.observe_reuse:
+        observe_reuse(
+            request,
+            observed.get(args.candidate),
+            [
+                lab,
+                "transition-reuse",
+                model,
+                scenario,
+                property_name,
+                str(work),
+                *symmetry_args["projected-classes"],
+            ],
+            output,
+            seconds,
+            args.rss_mib * 1024,
+        )
     if sha256(lab) != binary["binary_sha256"]:
         raise ValueError("the lab binary changed during measurement")
     totals = {
