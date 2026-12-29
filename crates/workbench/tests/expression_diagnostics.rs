@@ -127,3 +127,37 @@ fn exact_work_carries_a_distinct_cutoff_message_and_preserves_short_circuiting()
         assert_eq!(completed.expression_work.0, exact);
     }
 }
+
+#[test]
+fn repeated_existential_spellings_and_other_contextual_errors() {
+    let repeated = source("(exists x in Bool: x) and (exists y in Bool: y)");
+    let problem = prepare(&repeated).unwrap_err();
+    let start = repeated.find("x in").unwrap();
+    assert_eq!(problem.span, Some(start..start + 1));
+    assert!(problem.message.contains(ANY_HINT));
+    let doc = prepare(&repeated.replace("exists", "any")).unwrap();
+    assert_eq!(
+        check(&doc, "S", "P", None).unwrap().outcome,
+        Outcome::InstanceFound
+    );
+
+    let unrelated = repeated.replace("scenario S {}", "scenario S { bind b = }");
+    assert!(!prepare(&unrelated).unwrap_err().message.contains(ANY_HINT));
+    for (input, token, hint) in [
+        (
+            "model M { const when: Bool }",
+            "when",
+            "This word is reserved.",
+        ),
+        (
+            "model M { var ready: Bool action set() { ready := true } }",
+            "{ ready",
+            "Use `when true`",
+        ),
+    ] {
+        let error = prepare(input).unwrap_err();
+        let start = input.find(token).unwrap();
+        assert_eq!(error.span.as_ref().unwrap().start, start);
+        assert!(error.message.contains(hint), "{error:?}");
+    }
+}

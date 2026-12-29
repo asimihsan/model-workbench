@@ -391,8 +391,13 @@ fn syntax_error(source: &str, error: syntax::Diagnostic) -> Diagnostic {
                 write!(message, "\nexpected {}", expected.join(", "))
                     .expect("infallible String write");
             }
-            if syntax::existential_quantifier_hint(source, &span) {
-                message.push_str("\nUse `any x in T: ...` for an existential quantifier.");
+            if let Some(hint) = syntax::contextual_syntax_hint(source, &span) {
+                message.push('\n');
+                message.push_str(match hint {
+                    syntax::SyntaxHint::ExistentialQuantifier => "Use `any x in T: ...` for an existential quantifier.",
+                    syntax::SyntaxHint::ReservedIdentifier => "This word is reserved. Choose a different identifier.",
+                    syntax::SyntaxHint::ActionGuard => "Use `when true` for an always enabled update, or `where { ... }` for a relation.",
+                });
             }
             (DiagnosticKind::Input, message, Some(span))
         }

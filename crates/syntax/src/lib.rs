@@ -19,7 +19,7 @@ use grammar::{Kind, Syntax};
 use lexer::Token;
 
 pub use bounded::{BoundedParse, Work};
-pub use diagnostic_hint::existential_quantifier_hint;
+pub use diagnostic_hint::{SyntaxHint, contextual_syntax_hint, existential_quantifier_hint};
 use tree::TreeBuilder;
 pub use tree::{Children, Node, SyntaxNode, SyntaxTree};
 

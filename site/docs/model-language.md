@@ -40,6 +40,17 @@ Parameters, quantified names and pattern bindings have local scope.
 An inner binding can shadow an outer one. A `match` needs one arm per
 variant and evaluates the selected arm.
 
+## Reserved words
+
+Choose identifiers other than these grammar keywords.
+
+`action`, `all`, `and`, `any`, `assume`, `bind`, `check`, `const`,
+`else`, `enum`, `exactly`, `expect`, `extends`, `fact`, `false`,
+`find`, `fn`, `if`, `implies`, `in`, `init`, `instance`, `invariant`,
+`is`, `map`, `match`, `model`, `not`, `or`, `predicate`, `reachable`,
+`record`, `scenario`, `scope`, `sig`, `temporal`, `then`, `true`,
+`union`, `var`, `when`, and `where`.
+
 ## Operator precedence
 
 The rows run from tightest to loosest binding. Parentheses make the
