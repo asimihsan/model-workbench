@@ -27,6 +27,7 @@ from compare_projection import (
 )
 from generate import LEVELS, named_scopes, source_for
 from measure_process import run_process
+from measure_reduced_check import run_reduced_check
 from repaired_counts import repaired_counts
 
 
@@ -155,6 +156,19 @@ def run_projected(
     }
 
 
+def projection_signature(row: dict[str, Any]) -> tuple[object, ...]:
+    # Lab v1 calls an internal dependency limit a planning cutoff.
+    cutoff = "planning" if row["cutoff"] == "dependency_analysis" else row["cutoff"]
+    return (
+        row["outcome"],
+        cutoff,
+        row["states"],
+        row["transitions"],
+        row["work"],
+        row["analysis_work"],
+    )
+
+
 def graph(arm: str, measurement: dict[str, Any]) -> tuple[int, int] | None:
     if arm == "tlc":
         if measurement["outcome"] not in {
@@ -176,13 +190,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     scopes = named_scopes()
     parser.add_argument("--scope", action="append", choices=scopes)
-    parser.add_argument("--java", type=Path, required=True)
-    parser.add_argument("--jar", type=Path, required=True)
+    parser.add_argument("--java", type=Path)
+    parser.add_argument("--jar", type=Path)
     parser.add_argument("--workbench", type=Path, required=True)
     parser.add_argument(
         "--projection-lab",
         type=Path,
         help="add an independently checked projected-class arm built with behavioral-reduction-study",
+    )
+    parser.add_argument(
+        "--reduced-check",
+        action="store_true",
+        help="compare exhaustive and reduced checks from one CLI against the projection Lab",
     )
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -197,18 +216,27 @@ def main() -> None:
         action="store_true",
         help="fail after retaining all trials if any arm reaches a limit",
     )
+    parser.add_argument(
+        "--require-projected-completion",
+        action="store_true",
+        help="require every reduced CLI and Lab trial to exhaust, while allowing ordinary cutoffs",
+    )
     args = parser.parse_args()
     if sys.platform != "linux":
         parser.error("the benchmark requires Linux resource accounting")
-    if min(args.repeat, args.seconds, args.rss_mib, args.heap_mib, args.work) < 1:
+    if min(args.repeat, args.seconds, args.rss_mib, args.work) < 1:
         parser.error("trial count and limits must be positive")
-    if args.heap_mib >= args.rss_mib:
+    if not args.reduced_check and not 0 < args.heap_mib < args.rss_mib:
         parser.error("Java heap must leave room for non-heap RSS")
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision):
         parser.error("expected a full Workbench revision")
     scope_names = args.scope or list(LEVELS)
     if len(set(scope_names)) != len(scope_names):
         parser.error("each scope may appear only once")
+    if args.require_projected_completion and not args.reduced_check:
+        parser.error("--require-projected-completion requires --reduced-check")
+    if args.reduced_check and args.projection_lab is None:
+        parser.error("--reduced-check requires --projection-lab")
     if args.projection_lab is not None and set(scope_names) - SYMMETRY_CLASSES.keys():
         parser.error("choose scopes that have certified symmetry classes for the projection arm")
     available = os.sched_getaffinity(0)
@@ -216,16 +244,14 @@ def main() -> None:
     if cpu not in available:
         parser.error("selected CPU is outside this process's allowed set")
     os.sched_setaffinity(0, {cpu})
-    java, jar, cli = (path.resolve(strict=True) for path in (args.java, args.jar, args.workbench))
-    if sha256(jar) != TLC_SHA256:
-        parser.error("TLC jar checksum does not match")
-    java_release = subprocess.run(
-        [java, "-version"],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=15,
-    ).stderr.splitlines()[0]
+    cli = args.workbench.resolve(strict=True)
+    java = jar = None
+    if not args.reduced_check:
+        if args.java is None or args.jar is None:
+            parser.error("the TLC comparison requires --java and --jar")
+        java, jar = (path.resolve(strict=True) for path in (args.java, args.jar))
+        if sha256(jar) != TLC_SHA256:
+            parser.error("TLC jar checksum does not match")
     output = args.output.resolve()
     output.mkdir()
     preflight_source = output / "preflight.model"
@@ -239,24 +265,31 @@ def main() -> None:
     receipt: dict[str, object] = {
         "workbench_revision": args.revision,
         "workbench_sha256": sha256(cli),
-        "tlc_sha256": TLC_SHA256,
-        "tla_source_sha256": sha256(MODEL),
-        "java": java_release,
         "platform": platform.platform(),
         "cpu_affinity": cpu,
         "repeat": args.repeat,
         "require_exhaustion": args.require_exhaustion,
         "wall_limit_seconds": args.seconds,
         "rss_limit_kib": args.rss_mib * 1024,
-        "java_heap_mib": args.heap_mib,
         "workbench_work_limit": args.work,
         "rss_basis": "sampled_child_high_water_and_wait4_upper_bound",
     }
-    input_hashes = {
-        cli: receipt["workbench_sha256"],
-        jar: TLC_SHA256,
-        MODEL: receipt["tla_source_sha256"],
-    }
+    input_hashes = {cli: receipt["workbench_sha256"]}
+    if java is not None and jar is not None:
+        java_release = subprocess.run(
+            [java, "-version"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=15,
+        ).stderr.splitlines()[0]
+        receipt.update(
+            tlc_sha256=TLC_SHA256,
+            tla_source_sha256=sha256(MODEL),
+            java=java_release,
+            java_heap_mib=args.heap_mib,
+        )
+        input_hashes.update({jar: TLC_SHA256, MODEL: receipt["tla_source_sha256"]})
     if projection_lab is not None:
         lab_build = identity(
             projection_lab,
@@ -265,6 +298,9 @@ def main() -> None:
         )
         receipt["projection_lab"] = lab_build
         input_hashes[projection_lab] = lab_build["binary_sha256"]
+    if args.reduced_check:
+        receipt["reduced_check"] = True
+        receipt["require_projected_completion"] = args.require_projected_completion
     (output / "benchmark.json").write_text(json.dumps(receipt, indent=2) + "\n")
     expected_graphs = {name: repaired_counts(scopes[name]) for name in scope_names}
     for name in scope_names:
@@ -272,8 +308,10 @@ def main() -> None:
         contents = source_for(scopes[name]).encode("utf-8")
         source.write_bytes(contents)
         input_hashes[source] = hashlib.sha256(contents).hexdigest()
-    triple_orders = tuple(permutations(("tlc", "workbench", "projected-classes")))
+    comparison_arm = "reduced-check" if args.reduced_check else "tlc"
+    triple_orders = tuple(permutations((comparison_arm, "workbench", "projected-classes")))
     incomplete = 0
+    incomplete_projected = 0
     observed_projection: dict[str, tuple[object, ...]] = {}
     with (output / "trials.jsonl").open("w") as trials:
         for index in range(args.repeat):
@@ -291,6 +329,7 @@ def main() -> None:
                 for arm in arms:
                     rss_kib = args.rss_mib * 1024
                     if arm == "tlc":
+                        assert java is not None and jar is not None
                         result = run_tlc(
                             java,
                             jar,
@@ -301,22 +340,36 @@ def main() -> None:
                             args.heap_mib,
                             rss_kib,
                         )
-                    elif projection_lab is not None and arm == "projected-classes":
-                        result = run_projected(
-                            projection_lab,
-                            Request(
-                                args.revision,
-                                sha256(source),
-                                name,
-                                "Repaired",
-                                "AuthorizationSafe",
-                                args.work,
-                            ),
-                            source,
-                            run_dir / arm,
-                            args.seconds,
-                            rss_kib,
+                    elif projection_lab is not None and arm in {
+                        "projected-classes",
+                        "reduced-check",
+                    }:
+                        request = Request(
+                            args.revision,
+                            sha256(source),
+                            name,
+                            "Repaired",
+                            "AuthorizationSafe",
+                            args.work,
                         )
+                        if arm == "reduced-check":
+                            result = run_reduced_check(
+                                cli,
+                                request,
+                                source,
+                                run_dir / arm,
+                                args.seconds,
+                                rss_kib,
+                            )
+                        else:
+                            result = run_projected(
+                                projection_lab,
+                                request,
+                                source,
+                                run_dir / arm,
+                                args.seconds,
+                                rss_kib,
+                            )
                     else:
                         result = run_workbench(
                             cli,
@@ -341,24 +394,16 @@ def main() -> None:
                         file=trials,
                         flush=True,
                     )
-                    if arm == "projected-classes":
+                    if arm in {"projected-classes", "reduced-check"}:
                         if result["limit"] is None:
-                            native = tuple(
-                                result[key]
-                                for key in (
-                                    "outcome",
-                                    "cutoff",
-                                    "states",
-                                    "transitions",
-                                    "work",
-                                    "analysis_work",
-                                )
-                            )
+                            native = projection_signature(result)
                             if observed_projection.setdefault(name, native) != native:
                                 raise ValueError(
-                                    f"Projected native result changed between {name} trials"
+                                    f"Projected native result changed across {name} trials or arms"
                                 )
-                        incomplete += result["outcome"] != "holds"
+                        if result["outcome"] != "holds":
+                            incomplete += 1
+                            incomplete_projected += 1
                         continue
                     counts = graph(arm, result)
                     if counts is None:
@@ -371,6 +416,8 @@ def main() -> None:
     for path, digest in input_hashes.items():
         if sha256(path) != digest:
             raise ValueError(f"Benchmark input changed during measurement: {path}")
+    if args.require_projected_completion and incomplete_projected:
+        raise SystemExit(f"{incomplete_projected} reduced trials did not exhaust their graphs")
     if args.require_exhaustion and incomplete:
         raise SystemExit(f"{incomplete} authorization trials did not exhaust their graphs")
 

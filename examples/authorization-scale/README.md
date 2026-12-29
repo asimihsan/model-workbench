@@ -373,6 +373,26 @@ Generate the reduced-check reference schema with Mise.
 mise run schemas:generate -- reduced-safety-check.json reduced-safety-check-v1
 ```
 
+## Measure the reduced CLI against the Lab
+
+Use a revision-stamped release Lab built with `behavioral-reduction-study`
+and a system allocator, as in the projection campaigns. The following
+run compares ordinary and reduced checks from the same release CLI
+against the projected-class Lab.
+
+```sh
+mise run bench:authorization-scale -- "$(git rev-parse HEAD)" evidence/medium-reduced-cli \
+  --scope medium --repeat 30 --projection-lab "$LAB" --reduced-check \
+  --require-projected-completion
+```
+
+The benchmark uses all six arm orders. It checks the model hash, versioned
+CLI report, independent graph counts and identical reduced work between
+the CLI and Lab. The completion flag permits ordinary work or process
+cutoffs and requires the two reduced arms to finish. Review comparable
+completed trials and keep cutoff counts visible when interpreting the
+timings.
+
 ## Compare projection with ordinary checking and TLC
 
 Give the TLC harness a revision-stamped, system-allocator release Lab

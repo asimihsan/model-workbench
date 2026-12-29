@@ -49,7 +49,7 @@ if [[ -n "$authorization" ]]; then
       WORKBENCH_TLC_JAR="$jar" mise run bench:authorization-scale -- \
         "$revision" "$authorization/paired" --scope tiny --scope small --scope medium --repeat 2
       ;;
-    projected-comparison|placement-comparison)
+    projected-comparison|placement-comparison|reduced-check-comparison)
       lab=${WORKBENCH_PROJECTION_LAB:-}
       if [[ -z "$lab" ]]; then
         if [[ -r /etc/utility-codex/environment.json ]]; then
@@ -61,7 +61,11 @@ if [[ -n "$authorization" ]]; then
           --features behavioral-reduction-study --message-format=json-render-diagnostics |
           uv run --locked python scripts/cargo_binary.py --from-build)"
       fi
-      if [[ "$WORKBENCH_AUTHORIZATION_BENCHMARK" == placement-comparison ]]; then
+      if [[ "$WORKBENCH_AUTHORIZATION_BENCHMARK" == reduced-check-comparison ]]; then
+        mise run bench:authorization-scale -- "$revision" "$authorization/reduced-check-comparison" \
+          --scope medium --repeat 30 --projection-lab "$lab" --reduced-check \
+          --require-projected-completion
+      elif [[ "$WORKBENCH_AUTHORIZATION_BENCHMARK" == placement-comparison ]]; then
         WORKBENCH_TLC_JAR="$jar" mise run bench:authorization-scale -- \
           "$revision" "$authorization/placement-comparison" \
           --scope small-plus-workspaces-fixed-homes --scope small-plus-workspaces-spread-homes \

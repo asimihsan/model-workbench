@@ -395,6 +395,8 @@ jobs:
             WORKBENCH_AUTHORIZATION_BENCHMARK=medium-completion
           elif [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-membership-schema-repair ]; then
             WORKBENCH_AUTHORIZATION_BENCHMARK=placement-comparison
+          elif [ "$GITHUB_REF" = refs/heads/validation/roadmap/authorization-reduced-check ]; then
+            WORKBENCH_AUTHORIZATION_BENCHMARK=reduced-check-comparison
           fi
           evidence=$(mktemp -d)/two-phase-tlc
           write_skew=$(mktemp -d)/write-skew

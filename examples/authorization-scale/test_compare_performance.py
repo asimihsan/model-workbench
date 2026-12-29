@@ -15,6 +15,7 @@ from compare_performance import main, run_projected, sha256
 from compare_projection import SCHEMA, Request
 from generate import LEVELS, near_small, source_for
 from measure_process import Measurement
+from measure_reduced_check import run_reduced_check
 from repaired_counts import repaired_class_counts, repaired_counts
 
 
@@ -315,3 +316,187 @@ class AuthorizationCompletionTest(TestCase):
                 for row in projected[1:]:
                     self.assertEqual(row["count_basis"], "representative")
                     self.assertEqual((row["states"], row["transitions"]), (reps, edges))
+
+    def test_reduced_cli_checks_identity_completion_and_work(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source, cli = root / "medium.model", root / "model-workbench"
+            scope = LEVELS["medium"]
+            source.write_text(source_for(scope))
+            request = Request(
+                "1" * 40, sha256(source), "medium", "Repaired", "AuthorizationSafe", 500_000_000
+            )
+            states, edges = repaired_class_counts(scope)
+            work = (
+                states * scope.users * (5 * scope.workspaces + scope.channels * (scope.roles + 4))
+                + 100
+            )
+
+            receipt = {
+                "schema": "model-workbench/reduced-safety-check/v1",
+                "engine": {"revision": request.revision},
+                "source_sha256": request.source_sha256,
+                "request": {
+                    "scenario": "Repaired",
+                    "property": "AuthorizationSafe",
+                    "work_limit": str(request.limit),
+                    "trace_requested": False,
+                    "classes": [
+                        {"sort": "User", "members": ["U2", "U3"]},
+                        {"sort": "Role", "members": ["Viewer", "Role2", "Role3"]},
+                    ],
+                },
+                "check": {
+                    "status": "checked",
+                    "result": {
+                        "verdict": {"kind": "holds"},
+                        "expectation": "holds",
+                        "judgement": "met",
+                        "representatives": str(states),
+                        "generated_named_edges": str(edges),
+                        "work": {"used": str(work), "analysis": "100", "replay": "0"},
+                    },
+                },
+                "trace": None,
+            }
+
+            def child(
+                command: Sequence[str | Path],
+                directory: Path,
+                stdout: Path,
+                stderr: Path,
+                seconds: float,
+                rss_kib: int | None,
+            ) -> Measurement:
+                self.assertEqual(
+                    tuple(command),
+                    (
+                        cli,
+                        "check",
+                        source,
+                        "--scenario",
+                        "Repaired",
+                        "--property",
+                        "AuthorizationSafe",
+                        "--work-limit",
+                        str(request.limit),
+                        "--reduce-safety",
+                        "--json",
+                        "--symmetry-class",
+                        "User=U2,U3",
+                        "--symmetry-class",
+                        "Role=Viewer,Role2,Role3",
+                    ),
+                )
+                self.assertEqual((seconds, rss_kib), (10, 768 * 1024))
+                self.assertEqual((stdout.parent, stderr.parent), (directory, directory))
+                stdout.write_text(json.dumps(receipt))
+                return Measurement(0, None, 1, 1, 0, 1024, 1024, 1024)
+
+            with patch("measure_reduced_check.run_process", side_effect=child):
+                result = run_reduced_check(cli, request, source, root / "valid", 10, 768 * 1024)
+                self.assertEqual((result["states"], result["transitions"]), (states, edges))
+                receipt["check"]["result"]["work"]["used"] = str(work - 1)
+                with self.assertRaisesRegex(ValueError, "falls below the grounded binding count"):
+                    run_reduced_check(cli, request, source, root / "short", 10, 768 * 1024)
+                receipt["source_sha256"] = "a" * 64
+                with self.assertRaisesRegex(ValueError, "identity does not match"):
+                    run_reduced_check(cli, request, source, root / "foreign", 10, 768 * 1024)
+
+    def test_reduced_cli_campaign_requires_lab_agreement_and_balances_arm_order(self) -> None:
+        for fault in ("none", "drift", "cutoff"):
+            with self.subTest(fault=fault), TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                cli, lab, output = root / "cli", root / "lab", root / "results"
+                for executable in (cli, lab):
+                    executable.write_text(executable.name)
+                revision = "1" * 40
+                argv = [
+                    "compare_performance.py",
+                    "--workbench",
+                    str(cli),
+                    "--projection-lab",
+                    str(lab),
+                    "--revision",
+                    revision,
+                    "--output",
+                    str(output),
+                    "--scope",
+                    "medium",
+                    "--repeat",
+                    "30",
+                    "--reduced-check",
+                    "--require-projected-completion",
+                    "--rss-mib",
+                    "256",
+                ]
+                tiny_states, tiny_edges = repaired_counts(LEVELS["tiny"])
+                medium_states, medium_edges = repaired_counts(LEVELS["medium"])
+                ordinary = {
+                    "outcome": "holds",
+                    "states": medium_states,
+                    "transitions": medium_edges,
+                }
+                initial = ordinary | {"states": tiny_states, "transitions": tiny_edges}
+                reps, edges = repaired_class_counts(LEVELS["medium"])
+                certified = {
+                    "outcome": "holds",
+                    "states": reps,
+                    "transitions": edges,
+                    "work": 12_000_000,
+                    "analysis_work": 100,
+                    "cutoff": None,
+                    "limit": None,
+                    "count_basis": "representative",
+                }
+                result = certified | {"work": certified["work"] + int(fault == "drift")}
+                if fault == "cutoff":
+                    result = {
+                        "outcome": "wall_cutoff",
+                        "limit": "wall_cutoff",
+                        "states": None,
+                        "transitions": None,
+                    }
+                with (
+                    patch("compare_performance.sys.argv", argv),
+                    patch("compare_performance.os.sched_getaffinity", return_value={0}),
+                    patch("compare_performance.os.sched_setaffinity"),
+                    patch("compare_performance.frozen_product_source", return_value="2" * 64),
+                    patch(
+                        "compare_performance.identity", return_value={"binary_sha256": sha256(lab)}
+                    ),
+                    patch(
+                        "compare_performance.run_workbench",
+                        side_effect=[
+                            initial,
+                            {"outcome": "work_cutoff", "states": 10, "transitions": 12},
+                            *([ordinary] * 29),
+                        ],
+                    ),
+                    patch("compare_performance.run_tlc") as tlc,
+                    patch("compare_performance.run_projected", return_value=certified),
+                    patch(
+                        "compare_performance.run_reduced_check",
+                        side_effect=[result, *([certified] * 29)],
+                    ),
+                ):
+                    if fault == "drift":
+                        with self.assertRaisesRegex(ValueError, "native result changed"):
+                            main()
+                        continue
+                    if fault == "cutoff":
+                        with self.assertRaisesRegex(SystemExit, "1 reduced trials did not exhaust"):
+                            main()
+                    else:
+                        main()
+                tlc.assert_not_called()
+                report = json.loads((output / "benchmark.json").read_text())
+                self.assertTrue(report["reduced_check"])
+                self.assertNotIn("java", report)
+                rows = [
+                    json.loads(line) for line in (output / "trials.jsonl").read_text().splitlines()
+                ]
+                orders = list(permutations(("reduced-check", "workbench", "projected-classes")))
+                self.assertEqual(
+                    [row["arm"] for row in rows], [arm for order in orders * 5 for arm in order]
+                )
