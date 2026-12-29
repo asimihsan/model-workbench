@@ -32,7 +32,8 @@ model Interrupt {
 }
 ";
     std::fs::write(&model, source).unwrap();
-    let description = describe(&model_workbench::prepare(source).unwrap()).unwrap();
+    let description =
+        model_workbench::describe(&model_workbench::prepare(source).unwrap()).unwrap();
     let name = |index: usize| crate::check::trace_output::batch_name(&description.queries[index]);
     let request = |trace_dir| Request {
         model: model.clone(),

@@ -48,7 +48,7 @@ pub(crate) fn run_batch(
     let prepared =
         result_json::source(model, json.then_some(&mut source_sha256)).and_then(|document| {
             let description = workbench::describe(&document)?;
-            let queries = selection::select(&description.queries, filters)?;
+            let queries = workbench::select_batch_queries(&description.queries, filters)?;
             Ok((document, description, queries))
         });
     let (document, description, queries) = match prepared {
@@ -205,7 +205,7 @@ pub(crate) fn run_batch(
         .map_err(output_error)?;
     }
     if !json {
-        queries.write_summary(&mut out).map_err(output_error)?;
+        selection::write_summary(&queries, &mut out).map_err(output_error)?;
     }
     Ok(tally.code())
 }

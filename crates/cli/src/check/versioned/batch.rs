@@ -1,15 +1,13 @@
 //! Stream a typed v2 result for each declared query.
 
-mod stream;
-
 use std::{
     io::{self, Write},
     path::PathBuf,
 };
 
 use model_workbench::{
-    CheckOptions, Diagnostic, DiagnosticKind, QueryDescription, SolverEvidence, SolverMode,
-    SolverVerdict, WorkUnits, describe,
+    BatchCheckOptions, BatchCheckPlan, CheckOptions, Diagnostic, DiagnosticKind, QueryDescription,
+    SolverEvidence, SolverMode, SolverVerdict, WorkUnits,
 };
 use model_workbench_protocol::check::v2::{
     BatchFilters, BatchRequest, BatchSchema, BatchWriter, Header, QueryDescription as WireQuery,
@@ -46,14 +44,22 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
     let trace_dir = request.trace_dir.as_deref();
     let filtered = !request.filters.is_empty();
     let prepared = result_json::source(&request.model, Some(&mut source_sha256)).and_then(|doc| {
-        let description = describe(&doc)?;
-        let queries = selection::select(&description.queries, request.filters)?;
+        let plan = BatchCheckPlan::prepare(
+            &doc,
+            request.filters,
+            BatchCheckOptions {
+                check: request.options.clone(),
+                solver: request.solver,
+                share_safety: request.share_safety,
+                save_traces: trace_dir.is_some(),
+            },
+        )?;
         if let Some(directory) = trace_dir {
             std::fs::create_dir_all(directory).map_err(|error| {
                 args::input(format!("cannot create {}: {error}", directory.display()))
             })?;
         }
-        Ok((doc, description, queries))
+        Ok((doc, plan))
     });
     let header = Header {
         schema: if filtered {
@@ -63,17 +69,16 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
         },
         engine: engine(),
         source_sha256: source_sha256.as_deref().map(Into::into),
-        model: prepared
-            .as_ref()
-            .ok()
-            .map(|(_, info, _)| info.model.as_str().into()),
+        model: prepared.as_ref().ok().map(|(_, plan)| plan.model().into()),
         request: BatchRequest {
             work_limit_scope: WorkLimitScope::PerQuery,
-            save_traces: trace_dir.is_some(),
+            save_traces: prepared
+                .as_ref()
+                .map_or(trace_dir.is_some(), |(_, plan)| plan.options().save_traces),
             selection: prepared
                 .as_ref()
                 .ok()
-                .and_then(|(_, _, queries)| queries.selection.clone()),
+                .and_then(|(_, plan)| plan.selection().selection.clone()),
             options: requested(request.solver, &request.options),
         },
         diagnostic: prepared.as_ref().err().map(diagnostic),
@@ -91,18 +96,11 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
     let mut no_admissible = 0;
     let mut trace_errors = 0;
     let query_count = match &prepared {
-        Ok((_, _, queries)) => Some(WorkUnits(queries.indices.len() as u64)),
+        Ok((_, plan)) => Some(WorkUnits(plan.selection().indices.len() as u64)),
         Err(_) => None,
     };
-    if let Ok((document, info, queries)) = &prepared {
-        for (query, result) in stream::Checks::new(
-            document,
-            &info.queries,
-            &queries.indices,
-            &request.options,
-            request.solver,
-            request.share_safety,
-        ) {
+    if let Ok((document, plan)) = &prepared {
+        for (query, result) in plan.sequential(document)? {
             let trace = trace_dir.map(|directory| {
                 artifact::batch_trace(directory, query, result.as_ref().ok(), &request.model)
             });
@@ -198,8 +196,8 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                 write!(out, " trace_errors={trace_errors}").map_err(output_error)?;
             }
             writeln!(out).map_err(output_error)?;
-            if let Ok((_, _, queries)) = &prepared {
-                queries.write_summary(&mut out).map_err(output_error)?;
+            if let Ok((_, plan)) = &prepared {
+                selection::write_summary(plan.selection(), &mut out).map_err(output_error)?;
             }
         }
     }

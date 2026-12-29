@@ -1,6 +1,7 @@
 //! Bounded in-memory checking and witness replay for Workbench source.
 
 mod action_order;
+mod batch_plan;
 mod bindings;
 mod comparison;
 mod configuration;
@@ -37,6 +38,9 @@ use sha2::{Digest, Sha256};
 pub use action_order::{
     ActionOrderEvidence, ActionOrderReport, ActionOrderSpec, ActionOrderVerdict, GroundedAction,
     check_action_order, replay_action_order,
+};
+pub use batch_plan::{
+    BatchCheckOptions, BatchCheckPlan, BatchQuerySelection, SequentialBatch, select_batch_queries,
 };
 pub use comparison::{
     FAIRNESS_PROBE_LIMIT, FairnessComparison, FairnessProbe, GraphReuseStats, compare_fairness,
