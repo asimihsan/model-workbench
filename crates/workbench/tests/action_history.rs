@@ -328,3 +328,6 @@ fn the_same_pattern_api_tracks_request_identity_through_inbox_recovery() {
         ActionHistoryFinding::AbsentInPrefix,
     );
 }
+
+#[path = "action_history/pages.rs"]
+mod pages;

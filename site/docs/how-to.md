@@ -433,6 +433,51 @@ byte range and source digest in the manifest. The
 [probe reference](reference.md#branch-coverage-probes) defines the arm
 indices for conditionals, matches, and implications.
 
+## Check that recovery happened on the requested page
+
+A photo gallery restores missing previews from a paged backup. A
+thumbnail can also arrive in a snapshot. How can you tell whether the
+gallery restored the missing photo in the same transaction that requested
+it?
+
+Run the [gallery model](https://github.com/asimihsan/model-workbench/blob/main/examples/event-recovery/page_recovery.model)
+from the repository root.
+
+```sh
+model=examples/event-recovery/page_recovery.model
+model-workbench check "$model" --all
+```
+
+All six scenarios can lose the Lake preview. All six can display it.
+Those checks can use different executions. In the Disabled scenario,
+a snapshot can display Lake even though the restore action never runs.
+
+Follow one execution instead. The model records a request only while Lake
+is missing. Closing a page clears the request. Only a restore of Lake
+that makes it visible while that request is outstanding sets `restored`.
+The observer fields never enable or disable application actions.
+
+```sh
+traces=$(mktemp -d)
+model-workbench check "$model" --scenario Working \
+  --property RestoredOnRequestedPage --trace "$traces/gallery.json"
+model-workbench replay "$model" "$traces/gallery.json"
+model-workbench check "$model" --scenario SeparatePages \
+  --property RestoredOnRequestedPage
+```
+
+The working trace loses the preview, requests Lake and restores Lake.
+In SeparatePages, requests happen before the first page closes and
+restores happen afterward. The stronger goal is unreachable. Try removing
+the line `requested := false` from `closePage` in a copy and rerun the
+last check against that copy. The goal now appears reachable because
+the observer carried a stale request across a transaction boundary.
+The declared expectation catches the mistake.
+
+A replay demonstrates one possible recovery. To conclude that recovery
+is impossible in a scenario, the search must finish. To establish that
+every request eventually succeeds, check a progress property separately.
+
 ## Compare removing safeguards
 
 Suppose a device copies a numbered log. Notifications can be lost, so the

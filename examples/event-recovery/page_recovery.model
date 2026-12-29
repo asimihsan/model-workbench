@@ -1,0 +1,79 @@
+// A gallery restores missing thumbnails from a paged backup.
+// Did a request on this page actually restore the missing thumbnail?
+model PageRecovery {
+  enum Photo { Lake, Pine }
+  enum Policy { Normal, WrongPhoto, TooEarly, SnapshotOnly, Offline, NextPage }
+  const policy: Policy
+
+  var missing: Bool
+  var visible: Set<Photo>
+  var advanced: Bool
+
+  // The observer remembers an outstanding request and its first success.
+  var requested: Bool
+  var restored: Bool
+
+  init { not missing and visible == {} and not advanced and not requested and not restored }
+
+  action losePreview() when not missing and not (Lake in visible) {
+    missing := true
+  }
+
+  action request(photo: Photo) when (policy != TooEarly or not missing)
+      and (policy != NextPage or not advanced) {
+    requested := requested or (missing and photo == Lake)
+  }
+
+  action closePage() when true {
+    advanced := true
+    requested := false
+  }
+
+  action restore(photo: Photo) when policy != Offline and (policy != SnapshotOnly or Lake in visible)
+      and (policy != WrongPhoto or photo == Pine)
+      and (policy != NextPage or advanced) {
+    visible := visible union {photo}
+    restored := restored or (photo == Lake and missing and requested and not (Lake in visible))
+    missing := missing and photo != Lake
+    requested := requested and photo != Lake
+  }
+
+  // A snapshot can produce the same picture without a successful request.
+  action snapshot() when true {
+    visible := visible union {Lake}
+    missing := false
+    requested := false
+  }
+
+  invariant Defined = true
+  predicate Missing = missing
+  predicate OnScreen = Lake in visible
+  predicate RestoredOnRequestedPage = restored
+
+  scenario Working { bind policy = Normal }
+  scenario OtherIdentity { bind policy = WrongPhoto }
+  scenario Reversed { bind policy = TooEarly }
+  scenario OtherCause { bind policy = SnapshotOnly }
+  scenario Disabled { bind policy = Offline }
+  scenario SeparatePages { bind policy = NextPage }
+
+  check Defined in Working expect holds
+  find reachable Missing in Working expect found
+  find reachable OnScreen in Working expect found
+  find reachable RestoredOnRequestedPage in Working expect found
+  find reachable Missing in OtherIdentity expect found
+  find reachable OnScreen in OtherIdentity expect found
+  find reachable RestoredOnRequestedPage in OtherIdentity expect unreachable
+  find reachable Missing in Reversed expect found
+  find reachable OnScreen in Reversed expect found
+  find reachable RestoredOnRequestedPage in Reversed expect unreachable
+  find reachable Missing in OtherCause expect found
+  find reachable OnScreen in OtherCause expect found
+  find reachable RestoredOnRequestedPage in OtherCause expect unreachable
+  find reachable Missing in Disabled expect found
+  find reachable OnScreen in Disabled expect found
+  find reachable RestoredOnRequestedPage in Disabled expect unreachable
+  find reachable Missing in SeparatePages expect found
+  find reachable OnScreen in SeparatePages expect found
+  find reachable RestoredOnRequestedPage in SeparatePages expect unreachable
+}
