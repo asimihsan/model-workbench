@@ -53,6 +53,40 @@ fn subsets(path: &Path, flags: &[&str]) -> Output {
 }
 
 #[test]
+fn subset_schema_accepts_complete_and_unresolved_cli_reports() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("admission.model");
+    fs::write(&path, MODEL).unwrap();
+    let schema = serde_json::to_value(model_workbench_protocol::rule_subsets::schema()).unwrap();
+    jsonschema::draft202012::meta::validate(&schema).unwrap();
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+
+    for (limit, exit) in [("1000000", 1), ("0", 3)] {
+        let output = subsets(&path, &["--work-limit", limit, "--json"]);
+        assert_eq!(output.status.code(), Some(exit), "{output:?}");
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let summary = &report["subsets"];
+        validator.validate(summary).unwrap();
+
+        let mut bad_outcome = summary.clone();
+        bad_outcome["policies"][0]["outcome"] = "holds".into();
+        assert!(!validator.is_valid(&bad_outcome));
+
+        let mut missing_count = summary.clone();
+        missing_count["policies"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("completed_cells");
+        assert!(!validator.is_valid(&missing_count));
+
+        let mut invalid_failure = summary.clone();
+        invalid_failure["policies"][0]["verified_failure"] =
+            serde_json::json!({"row": -1, "cell": 0});
+        assert!(!validator.is_valid(&invalid_failure));
+    }
+}
+
+#[test]
 fn proves_minimal_alternatives_and_replays_each_maximal_failure() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("admission.model");
