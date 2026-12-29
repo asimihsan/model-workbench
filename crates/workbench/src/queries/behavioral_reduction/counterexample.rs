@@ -51,33 +51,15 @@ pub fn check_reduced_safety(
     work_limit: u64,
     include_trace: bool,
 ) -> Result<ReducedSafetyCheck, Diagnostic> {
-    let finish = |selected: &Selection, projection: ProjectionReport| {
-        if let ProjectionOutcome::Checked(Verdict::TransitionPredicateError(error)) =
-            projection.outcome
-        {
-            let mut diagnostic = super::super::evaluation(error, projection.stats.work);
-            diagnostic.span = selected.transition_span.clone();
-            return Err(diagnostic);
-        }
-        let trace = match &projection.outcome {
-            ProjectionOutcome::Checked(Verdict::Violation(witness)) if include_trace => {
-                // The trace protocol names the concrete path selected and
-                // replayed by this exact traversal.
-                Some(trace::encode_projected_trace(
-                    document.source_sha256(),
-                    scenario,
-                    property,
-                    selected,
-                    witness,
-                ))
-            }
-            _ => None,
-        };
-        Ok(ReducedSafetyCheck {
+    let finish = |selection: &Selection, projection: ProjectionReport| {
+        finish_check(
+            document,
+            scenario,
+            property,
+            selection,
             projection,
-            expectation: selected.expectation,
-            trace,
-        })
+            include_trace,
+        )
     };
     if groups.is_empty() {
         let selected =
@@ -117,6 +99,41 @@ pub fn check_reduced_safety(
             result => result?,
         }
     }
+}
+
+pub(super) fn finish_check(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    selected: &Selection,
+    projection: ProjectionReport,
+    include_trace: bool,
+) -> Result<ReducedSafetyCheck, Diagnostic> {
+    if let ProjectionOutcome::Checked(Verdict::TransitionPredicateError(error)) = projection.outcome
+    {
+        let mut diagnostic = super::super::evaluation(error, projection.stats.work);
+        diagnostic.span = selected.transition_span.clone();
+        return Err(diagnostic);
+    }
+    let trace = match &projection.outcome {
+        ProjectionOutcome::Checked(Verdict::Violation(witness)) if include_trace => {
+            // The trace protocol names the concrete path selected and
+            // replayed by this exact traversal.
+            Some(trace::encode_projected_trace(
+                document.source_sha256(),
+                scenario,
+                property,
+                selected,
+                witness,
+            ))
+        }
+        _ => None,
+    };
+    Ok(ReducedSafetyCheck {
+        projection,
+        expectation: selected.expectation,
+        trace,
+    })
 }
 
 impl ReducedSafetyCheck {

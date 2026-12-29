@@ -17,6 +17,11 @@ pub struct SafetyDependencyAudit {
 
 mod cache;
 mod counterexample;
+#[cfg(feature = "shared-safety-study")]
+mod shared;
+#[cfg(feature = "shared-safety-study")]
+pub use shared::{SharedReducedSafetyBatch, try_check_shared_reduced_safety};
+
 mod explain;
 pub use counterexample::{
     ReducedSafetyCheck, check_reduced_safety, study_fixed_projected_counterexample,

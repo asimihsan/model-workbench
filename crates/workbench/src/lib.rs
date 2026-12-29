@@ -107,6 +107,13 @@ pub use queries::behavioral_reduction::{
     study_fixed_safety_projection_delta_cache, study_fixed_safety_projection_empty_cache,
     study_fixed_transition_reuse,
 };
+#[cfg(all(
+    feature = "behavioral-reduction-study",
+    feature = "shared-safety-study"
+))]
+pub use queries::behavioral_reduction::{
+    SharedReducedSafetyBatch, try_check_shared_reduced_safety,
+};
 #[cfg(feature = "safety-orbit-study")]
 pub use queries::check_safety_orbits;
 #[cfg(all(
