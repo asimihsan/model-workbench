@@ -709,6 +709,14 @@ Add `--json` for `model-workbench/reduction-plan/v1`. Exit code 0 means the
 plan is ready, 2 reports a decline or an error, and 3 reports a resource
 cutoff. The work count covers planning. The inspection visits no states.
 
+For Rust consumers, use the protocol crate's `reduction_plan::Report::decode`,
+`reduced_safety::Report::decode`, or `reduced_safety_batch::Envelope::decode`.
+These readers check the shape of symmetry classes for ready plans and
+definitive results. An error or planning cutoff can retain a malformed
+request. For example, planning can exhaust its budget on the first class
+before it encounters a duplicate member in the second. Only the engine
+can check the named variants and certify their swaps against the model.
+
 ## Limits and coverage
 
 The [completion and cutoff explanation](foundations.md#completion-cutoff-and-replay)

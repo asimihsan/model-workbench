@@ -105,3 +105,53 @@ fn reader_requires_completed_replay_evidence_and_accepts_a_zero_step_violation()
     valid["check"]["result"]["work"]["replay"] = json!("2");
     assert!(Report::decode(&serde_json::to_vec(&valid).unwrap()).is_err());
 }
+
+#[test]
+fn duplicate_members_cannot_support_a_definitive_result() {
+    let mut value = report();
+    value["request"]["classes"] = json!([{"sort":"Peer","members":["A","A"]}]);
+    assert!(Report::decode(&serde_json::to_vec(&value).unwrap()).is_err());
+}
+
+#[test]
+fn the_swap_allowance_spans_all_classes_even_for_replayed_violations() {
+    let mut value = report();
+    value["request"]["trace_requested"] = json!(false);
+    value["trace"] = Value::Null;
+    value["check"]["result"]["verdict"] = json!({"kind":"violation","replayed_steps":"1"});
+    value["check"]["result"]["judgement"] = json!("unmet");
+    value["check"]["result"]["work"]["replay"] = json!("2");
+    for (count, accepted) in [(16, true), (17, false)] {
+        let peers: Vec<_> = (0..count).map(|n| format!("P{n}")).collect();
+        value["request"]["classes"] = json!([
+            {"sort":"Peer","members":peers},
+            {"sort":"Role","members":["X","Y"]}
+        ]);
+        assert_eq!(
+            Report::decode(&serde_json::to_vec(&value).unwrap()).is_ok(),
+            accepted
+        );
+    }
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(96))]
+    #[test]
+    fn accepted_classes_have_distinct_members_and_fit_the_swap_budget(
+        first in 2usize..=18, second in 2usize..=6,
+        repeat_sort in proptest::bool::ANY, repeat_member in proptest::bool::ANY,
+    ) {
+        let mut value = report();
+        let mut peers: Vec<_> = (0..first).map(|n| format!("P{n}")).collect();
+        if repeat_member {
+            peers[first - 1] = peers[0].clone();
+        }
+        let others: Vec<_> = (0..second).map(|n| format!("R{n}")).collect();
+        value["request"]["classes"] = json!([
+            {"sort":"Peer","members":peers},
+            {"sort":if repeat_sort {"Peer"} else {"Role"},"members":others}
+        ]);
+        let accepted = Report::decode(&serde_json::to_vec(&value).unwrap()).is_ok();
+        proptest::prop_assert_eq!(accepted, !repeat_sort && !repeat_member && first + second <= 18);
+    }
+}

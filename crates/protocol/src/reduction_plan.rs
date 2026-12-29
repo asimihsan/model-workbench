@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     WorkUnits,
-    check::v2::{DiagnosticReport, Engine},
+    check::v2::{DiagnosticReport, Engine, validate_diagnostic},
     configuration::valid_digest,
-    reduced_safety::AtomClass,
+    reduced_safety::{AtomClass, valid_classes},
 };
 
 const REPORT_BYTE_LIMIT: usize = 4 * 1024 * 1024;
@@ -124,15 +124,29 @@ impl Report<'static> {
         {
             return Err(serde::de::Error::custom("inconsistent reduction plan"));
         }
+        if let Decision::Error { diagnostic } = &report.decision {
+            validate_diagnostic(diagnostic)?;
+        }
+        if matches!(
+            report.decision,
+            Decision::Ready { .. }
+                | Decision::NoAdmissibleConfiguration
+                | Decision::Cutoff {
+                    phase: Phase::DependencyAnalysis
+                }
+        ) && !valid_classes(&report.request.classes)
+        {
+            return Err(serde::de::Error::custom(
+                "invalid reduction plan symmetry classes",
+            ));
+        }
         if let Decision::Ready {
             required_state,
             omitted_state,
         } = &report.decision
         {
-            if report.work.0 == 0 || !valid_ready_classes(&report.request.classes) {
-                return Err(serde::de::Error::custom(
-                    "invalid ready plan work or symmetry classes",
-                ));
+            if report.work.0 == 0 {
+                return Err(serde::de::Error::custom("invalid ready plan work"));
             }
             let mut names = BTreeSet::new();
             if required_state
@@ -145,29 +159,6 @@ impl Report<'static> {
         }
         Ok(report)
     }
-}
-
-fn valid_ready_classes(classes: &[AtomClass<'_>]) -> bool {
-    let mut sorts = BTreeSet::new();
-    let mut generators = 0;
-    for class in classes {
-        let mut members = BTreeSet::new();
-        if class.sort.is_empty()
-            || !sorts.insert(class.sort.as_ref())
-            || !(2..=17).contains(&class.members.len())
-            || class
-                .members
-                .iter()
-                .any(|member| member.is_empty() || !members.insert(member.as_ref()))
-        {
-            return false;
-        }
-        generators += class.members.len() - 1;
-        if generators > 16 {
-            return false;
-        }
-    }
-    true
 }
 
 #[cfg(feature = "report-schema")]

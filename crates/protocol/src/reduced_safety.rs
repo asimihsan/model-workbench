@@ -1,6 +1,6 @@
 //! Versioned results of an explicitly requested reduced behavioral check.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -129,14 +129,45 @@ impl Report<'static> {
             return false;
         }
         (self.source_sha256.is_some() || matches!(self.check, Check::Error { .. }))
-            && consistent_check(&self.check, self.trace.as_ref(), self.request.work_limit)
+            && consistent_check(
+                &self.check,
+                self.trace.as_ref(),
+                self.request.work_limit,
+                valid_classes(&self.request.classes),
+            )
     }
+}
+
+// Check the request shape once per report. Only the engine can establish
+// enum membership and certify that swaps preserve this model and query.
+pub(crate) fn valid_classes(classes: &[AtomClass<'_>]) -> bool {
+    let mut sorts = BTreeSet::new();
+    let mut generators = 0;
+    for class in classes {
+        let mut members = BTreeSet::new();
+        if class.sort.is_empty()
+            || !sorts.insert(class.sort.as_ref())
+            || !(2..=17).contains(&class.members.len())
+            || class
+                .members
+                .iter()
+                .any(|member| member.is_empty() || !members.insert(member.as_ref()))
+        {
+            return false;
+        }
+        generators += class.members.len() - 1;
+        if generators > 16 {
+            return false;
+        }
+    }
+    true
 }
 
 pub(crate) fn consistent_check(
     check: &Check<'_>,
     trace: Option<&ArtifactPublication<'_>>,
     work_limit: WorkUnits,
+    classes_valid: bool,
 ) -> bool {
     let result = match check {
         Check::Checked { result } => result,
@@ -145,6 +176,17 @@ pub(crate) fn consistent_check(
                 && matches!(trace, None | Some(ArtifactPublication::Unavailable));
         }
     };
+    // Planning can exhaust its allowance before it reads the last class.
+    if !classes_valid
+        && !matches!(
+            result.verdict,
+            Verdict::Cutoff {
+                reason: Cutoff::Planning
+            }
+        )
+    {
+        return false;
+    }
     let violation = matches!(result.verdict, Verdict::Violation { .. });
     let trace_valid = match trace {
         Some(ArtifactPublication::Saved { sha256 }) => violation && valid_digest(sha256),

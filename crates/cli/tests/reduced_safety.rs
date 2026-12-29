@@ -232,3 +232,46 @@ fn reduced_json_keeps_verdict_work_and_trace_publication_separate() {
     assert_eq!(unsupported["check"]["status"], "error");
     assert!(unsupported["source_sha256"].is_string());
 }
+
+#[test]
+fn a_later_malformed_class_survives_a_cutoff_before_its_validation() {
+    use model_workbench_protocol::reduced_safety::{Check, Cutoff, Report, Verdict};
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("access.model");
+    fs::write(&source, model()).unwrap();
+    // Planning charges one unit for each member of the first class.
+    for (limit, status) in [("1", 3), ("2", 2)] {
+        let output = check(
+            &source,
+            "Repaired",
+            "AuthorizationSafe",
+            &[
+                "--json",
+                "--symmetry-class",
+                "Role=Viewer,Role2",
+                "--symmetry-class",
+                "User=U1,U1",
+                "--work-limit",
+                limit,
+            ],
+        );
+        assert_eq!(output.status.code(), Some(status), "{output:?}");
+        let report = Report::decode(&output.stdout).unwrap();
+        assert_eq!(report.request.classes[1].members, ["U1", "U1"]);
+        match report.check {
+            Check::Checked { result } => {
+                assert_eq!(status, 3);
+                assert_eq!(
+                    result.verdict,
+                    Verdict::Cutoff {
+                        reason: Cutoff::Planning
+                    }
+                );
+            }
+            Check::Error { diagnostic } => {
+                assert_eq!(status, 2);
+                assert!(diagnostic.message.contains("distinct variants"));
+            }
+        }
+    }
+}

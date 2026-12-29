@@ -16,7 +16,7 @@ use crate::{
         validate_diagnostic,
     },
     configuration::valid_digest,
-    reduced_safety::{AtomClass, Check, Verdict, consistent_check},
+    reduced_safety::{AtomClass, Check, Verdict, consistent_check, valid_classes},
 };
 
 const REPORT_BYTE_LIMIT: usize = 64 * 1024 * 1024;
@@ -154,13 +154,19 @@ impl Envelope<'static> {
             queries: Some(WorkUnits(self.rows.len() as u64)),
             ..Totals::default()
         };
+        let classes_valid = valid_classes(&options.classes);
         let mut checked = BTreeSet::new();
         for row in &self.rows {
             if row.query.scenario.is_empty()
                 || row.query.property.is_empty()
                 || !checked.insert((&*row.query.scenario, &*row.query.property))
                 || options.save_traces != row.trace.is_some()
-                || !consistent_check(&row.check, row.trace.as_ref(), options.work_limit)
+                || !consistent_check(
+                    &row.check,
+                    row.trace.as_ref(),
+                    options.work_limit,
+                    classes_valid,
+                )
             {
                 return false;
             }

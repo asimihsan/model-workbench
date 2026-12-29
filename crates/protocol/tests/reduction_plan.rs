@@ -83,3 +83,39 @@ fn reader_rejects_duplicate_keys() {
     let duplicate = valid.replacen('{', "{\"work\":\"0\",", 1);
     assert!(Report::decode(duplicate.as_bytes()).is_err());
 }
+
+#[test]
+fn error_plan_requires_an_ordered_source_span() {
+    let mut value = fixture();
+    value["decision"] = json!({"status":"error","diagnostic":{
+        "kind":"input","message":"invalid selection","span":{"start":"8","end":"7"}
+    }});
+    assert!(Report::decode(&serde_json::to_vec(&value).unwrap()).is_err());
+    value["decision"]["diagnostic"]["span"]["end"] = json!("8");
+    assert!(Report::decode(&serde_json::to_vec(&value).unwrap()).is_ok());
+}
+
+#[test]
+fn invalid_classes_are_only_explainable_before_class_validation() {
+    let mut value = fixture();
+    value["request"]["classes"] = json!([
+        {"sort":"Peer","members":["A","B"]},
+        {"sort":"Role","members":["X","X"]}
+    ]);
+    value["request"]["work_limit"] = json!("1");
+    value["work"] = json!("1");
+    for (decision, accepted) in [
+        (json!({"status":"cutoff","phase":"planning"}), true),
+        (
+            json!({"status":"cutoff","phase":"dependency_analysis"}),
+            false,
+        ),
+        (json!({"status":"no_admissible_configuration"}), false),
+    ] {
+        value["decision"] = decision;
+        assert_eq!(
+            Report::decode(&serde_json::to_vec(&value).unwrap()).is_ok(),
+            accepted
+        );
+    }
+}

@@ -112,3 +112,26 @@ fn rows_cannot_claim_a_reversed_diagnostic_span() {
     declined["rows"][0]["check"]["diagnostic"]["span"]["end"] = json!("8");
     assert!(Envelope::decode(&serde_json::to_vec(&declined).unwrap()).is_ok());
 }
+
+#[test]
+fn a_late_invalid_class_can_survive_planning_cutoff_but_cannot_support_a_verdict() {
+    let mut value = fixture();
+    value["request"]["classes"] = json!([
+        {"sort":"Peer","members":["A","B"]},
+        {"sort":"Role","members":["X","X"]}
+    ]);
+    assert!(Envelope::decode(&serde_json::to_vec(&value).unwrap()).is_err());
+    value["request"]["work_limit"] = json!("1");
+    let result = &mut value["rows"][0]["check"]["result"];
+    result["work"] = json!({"used":"1","analysis":"1","replay":"0"});
+    result["verdict"] = json!({"kind":"cutoff","reason":"planning"});
+    result["judgement"] = json!("unresolved");
+    result["representatives"] = json!("0");
+    result["generated_named_edges"] = json!("0");
+    value["totals"]["completed"] = json!("0");
+    value["totals"]["passed"] = json!("0");
+    value["totals"]["cutoffs"] = json!("1");
+    assert!(Envelope::decode(&serde_json::to_vec(&value).unwrap()).is_ok());
+    value["rows"][0]["check"]["result"]["verdict"]["reason"] = json!("traversal");
+    assert!(Envelope::decode(&serde_json::to_vec(&value).unwrap()).is_err());
+}
