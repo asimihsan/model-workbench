@@ -1,5 +1,5 @@
 //! Finite reference audit for a proposed ordered-state symmetry.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 
 use super::{OrderedAtomPartition, checked_size, rename_values, words};
@@ -153,7 +153,7 @@ impl CheckedTemplate {
             Err(error) => return Err(error),
         };
         let bound = self.bind(&constants);
-        study.reduced = Some(reduce(&bound, query, meter, &image, argument_nodes));
+        study.reduced = Some(reduce(&bound, query, meter, &image, argument_nodes, None));
         Ok(study)
     }
 
@@ -169,6 +169,7 @@ pub(super) fn reduce(
     meter: &Meter,
     image: &Image<'_>,
     argument_nodes: usize,
+    selected_slots: Option<&BTreeSet<usize>>,
 ) -> ProjectionReport {
     let rename = |sort: &str, ordinal| image.get(&(sort, ordinal)).copied().unwrap_or(ordinal);
     super::traversal::run(
@@ -178,17 +179,30 @@ pub(super) fn reduce(
         meter.work(),
         argument_nodes,
         |state, meter| {
-            let swapped = rename_values(state, meter, &rename)?;
+            // Projection selects slots, while the involution renames atoms
+            // within each slot. These two operations commute.
+            let mut fields = Vec::new();
+            let values = if let Some(slots) = selected_slots {
+                for &slot in slots {
+                    let value = &state[slot];
+                    value.account_nodes(&mut 0, Some(meter))?;
+                    fields.push(value.clone());
+                }
+                &fields
+            } else {
+                state
+            };
+            let swapped = rename_values(values, meter, &rename)?;
             let mut nodes = 0;
-            for value in state {
+            for value in values {
                 let mut field_nodes = 0;
                 value.account_nodes(&mut field_nodes, Some(meter))?;
                 nodes += field_nodes;
             }
-            let key = if swapped < *state {
+            let key = if swapped < *values {
                 swapped
             } else {
-                state.clone()
+                values.clone()
             };
             Ok((key, nodes))
         },

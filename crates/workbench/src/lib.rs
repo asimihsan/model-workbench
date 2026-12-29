@@ -90,7 +90,8 @@ pub use quality::{
 pub use queries::behavioral_reduction::{
     SafetyDependencyAudit, audit_fixed_payload_transposition, audit_fixed_safety_dependencies,
     study_fixed_certified_payload_safety, study_fixed_ordered_safety, study_fixed_payload_safety,
-    study_fixed_safety_prefix, study_fixed_safety_projected_prefix, study_fixed_safety_projection,
+    study_fixed_projected_payload_safety, study_fixed_safety_prefix,
+    study_fixed_safety_projected_prefix, study_fixed_safety_projection,
     study_fixed_transition_reuse,
 };
 #[cfg(feature = "safety-orbit-study")]

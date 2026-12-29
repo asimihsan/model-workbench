@@ -4,7 +4,7 @@ use std::fs;
 use model_workbench::{
     OrderedEquivariance, ProjectionOutcome, ProjectionReport, ProjectionVerdict,
     audit_fixed_payload_transposition, prepare, study_fixed_certified_payload_safety,
-    study_fixed_payload_safety,
+    study_fixed_payload_safety, study_fixed_projected_payload_safety,
 };
 use serde_json::{Value, json};
 
@@ -12,12 +12,13 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
     let mut args: Vec<_> = args.collect();
     let reduce = args.last().is_some_and(|arg| arg == "--reduce");
     let certified = args.last().is_some_and(|arg| arg == "--certified");
-    if reduce || certified {
+    let projected = args.last().is_some_and(|arg| arg == "--projected");
+    if reduce || certified || projected {
         args.pop();
     }
     let [model, scenario, property, sort, first, second, limit] = args.as_slice() else {
         return Err(
-            "usage: model-workbench-lab payload-audit MODEL SCENARIO PROPERTY ENUM FIRST SECOND LIMIT [--reduce|--certified]"
+            "usage: model-workbench-lab payload-audit MODEL SCENARIO PROPERTY ENUM FIRST SECOND LIMIT [--reduce|--certified|--projected]"
                 .into(),
         );
     };
@@ -34,17 +35,19 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
         "swap": [first, second],
         "work_limit": limit.to_string(),
     });
-    if certified {
-        let study = study_fixed_certified_payload_safety(
-            &document,
-            scenario,
-            property,
-            sort,
-            [first, second],
-            limit,
-        )
-        .map_err(|error| error.to_string())?;
-        report["method"] = json!("typed_certificate");
+    if certified || projected {
+        let check = if projected {
+            study_fixed_projected_payload_safety
+        } else {
+            study_fixed_certified_payload_safety
+        };
+        let study = check(&document, scenario, property, sort, [first, second], limit)
+            .map_err(|error| error.to_string())?;
+        report["method"] = json!(if projected {
+            "projection_and_symmetry"
+        } else {
+            "typed_certificate"
+        });
         report["work"] = json!(study.stats.work.to_string());
         report["analysis_work"] = json!(study.analysis_work.to_string());
         report["reduced"] = reduction_report(study)?;
@@ -197,5 +200,27 @@ mod tests {
         assert_eq!(rejected["reduced"]["outcome"], "unsupported");
         assert!(rejected["reduced"]["cutoff"].is_null());
         assert_eq!(rejected["reduced"]["representatives"], "0");
+    }
+    #[test]
+    fn projected_command_reports_the_combined_method() {
+        let report = run([
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../examples/approval-recording/approval_recording.model"
+            ),
+            "Review",
+            "RecordedMatchesEndorsement",
+            "Reviewer",
+            "FirstReviewer",
+            "SecondReviewer",
+            "1000000",
+            "--projected",
+        ]
+        .into_iter()
+        .map(str::to_owned))
+        .unwrap();
+        assert_eq!(report["method"], "projection_and_symmetry");
+        assert_eq!(report["reduced"]["outcome"], "holds");
+        assert_eq!(report["reduced"]["representatives"], "5");
     }
 }

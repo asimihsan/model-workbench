@@ -10,7 +10,8 @@ use crate::domain::axis_widths;
 use crate::expression::{Context, Current, dependencies::current_slots};
 use crate::search::{
     Bound, CheckedTemplate, ProjectionCutoff, ProjectionOutcome, ProjectionReport, Query, Stats,
-    Step, Verdict, VisitOutcome, execution::total::Analysis, tuple, visit_assignments,
+    Step, Verdict, VisitOutcome, execution::total::Analysis, reduction::certified_slots, tuple,
+    visit_assignments,
 };
 use crate::{Diagnostic, Expr, Meter, Sort, Value, ValueRef};
 
@@ -26,6 +27,27 @@ impl CheckedTemplate {
         query: &Query,
         exchanges: &[OrderedAtomSwap<'_>],
         meter: &Meter,
+    ) -> ProjectionReport {
+        self.study_coupled_safety(query, exchanges, meter, false)
+    }
+
+    /// Require both an ordered symmetry certificate and a dependency
+    /// projection for the same fixed safety query.
+    pub fn study_fixed_projected_coupled_safety(
+        &self,
+        query: &Query,
+        exchanges: &[OrderedAtomSwap<'_>],
+        meter: &Meter,
+    ) -> ProjectionReport {
+        self.study_coupled_safety(query, exchanges, meter, true)
+    }
+
+    fn study_coupled_safety(
+        &self,
+        query: &Query,
+        exchanges: &[OrderedAtomSwap<'_>],
+        meter: &Meter,
+        project: bool,
     ) -> ProjectionReport {
         let plan = (|| {
             let Query::Invariant(property) = query else {
@@ -51,8 +73,23 @@ impl CheckedTemplate {
                 meter,
             };
             certificate.prove(property)?;
+            let selected = if project {
+                Some(
+                    certified_slots(self, property, &constants, meter)?
+                        .ok_or(Diagnostic::InvalidRead)?,
+                )
+            } else {
+                None
+            };
             let argument_nodes = bounded_arguments(self, meter)?;
-            Ok(reduce(&bound, query, meter, &image, argument_nodes))
+            Ok(reduce(
+                &bound,
+                query,
+                meter,
+                &image,
+                argument_nodes,
+                selected.as_ref(),
+            ))
         })();
         plan.unwrap_or_else(|diagnostic| {
             let outcome = if diagnostic == Diagnostic::WorkLimit {

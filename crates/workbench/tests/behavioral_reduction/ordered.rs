@@ -426,3 +426,76 @@ fn certified_symmetry_preserves_workspace_authorization_with_two_ordinary_roles(
         (165, 282)
     );
 }
+
+#[test]
+fn projected_symmetry_preserves_authorization_and_the_joint_promotion_failure() {
+    use model_workbench::study_fixed_projected_payload_safety;
+    use model_workbench_core::Verdict;
+
+    let document = prepare(&super::authorization(true)).unwrap();
+    let scope = ["Viewer", "Role2"];
+    let allowance = 50_000_000;
+    let reduced = study_fixed_projected_payload_safety(
+        &document,
+        "Repaired",
+        "AuthorizationSafe",
+        "Role",
+        scope,
+        allowance,
+    )
+    .unwrap();
+    assert_eq!(reduced.outcome, ProjectionOutcome::Checked(Verdict::Holds));
+    assert_eq!(
+        (reduced.stats.states, reduced.stats.named_edges),
+        (1573, 6862)
+    );
+
+    let interrupted = study_fixed_projected_payload_safety(
+        &document,
+        "Repaired",
+        "AuthorizationSafe",
+        "Role",
+        scope,
+        reduced.analysis_work - 1,
+    )
+    .unwrap();
+    assert_eq!(
+        interrupted.cutoff,
+        Some(model_workbench::ProjectionCutoff::Planning)
+    );
+    assert_eq!(interrupted.stats.states, 0);
+    assert_eq!(interrupted.stats.named_edges, 0);
+    assert_eq!(interrupted.replay_work, 0);
+
+    let failure = |limit| {
+        study_fixed_projected_payload_safety(
+            &document,
+            "JointPromotion",
+            "NoUnexpectedAdmin",
+            "Role",
+            scope,
+            limit,
+        )
+        .unwrap()
+    };
+    let violation = failure(allowance);
+    let ProjectionOutcome::Checked(Verdict::Violation(witness)) = &violation.outcome else {
+        panic!("{violation:?}");
+    };
+    assert_eq!(
+        witness
+            .edges
+            .iter()
+            .map(|edge| edge.name.as_ref())
+            .collect::<Vec<_>>(),
+        ["issue", "accept", "delegate", "review", "promote"]
+    );
+    assert!(violation.replay_work > 0);
+    let before = failure(violation.stats.work - 1);
+    assert_eq!(before.outcome, ProjectionOutcome::Checked(Verdict::Cutoff));
+    assert_eq!(
+        before.cutoff,
+        Some(model_workbench::ProjectionCutoff::Replay)
+    );
+    assert_eq!(failure(violation.stats.work).outcome, violation.outcome);
+}

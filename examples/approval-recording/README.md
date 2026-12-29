@@ -43,3 +43,9 @@ checks finite read domains when it cannot establish equivariance
 from the expression structure. It reports the certificate cost and
 returns a cutoff or an unsupported result when it cannot finish the
 proof. Concrete violations still require strict replay.
+
+Add `--projected` to require both the typed swap certificate and a
+dependency projection. The key retains the slots needed by the
+invariant and transitions, then canonicalizes those slots under
+the same swap. The engine still replays any concrete violation in
+the original model.

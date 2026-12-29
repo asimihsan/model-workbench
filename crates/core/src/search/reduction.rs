@@ -100,6 +100,22 @@ impl CheckedModel {
     }
 }
 
+/// Establish the same fixed projection under a caller's remaining allowance.
+pub(super) fn certified_slots(
+    template: &CheckedTemplate,
+    predicate: &Expr,
+    constants: &[Value],
+    meter: &Meter,
+) -> Result<Option<BTreeSet<usize>>, Diagnostic> {
+    let limit = meter.remaining_capped(ANALYSIS_WORK_LIMIT as usize) as u64;
+    let analysis = Meter::new(Some(limit));
+    let result = audit(template, predicate, constants, &analysis, limit);
+    if !meter.try_charge(analysis.work()) {
+        return Err(Diagnostic::WorkLimit);
+    }
+    result.map(|plan| plan.map(|plan| plan.transition_closure))
+}
+
 fn audit(
     template: &CheckedTemplate,
     predicate: &Expr,
