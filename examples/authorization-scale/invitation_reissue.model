@@ -1,0 +1,48 @@
+model InvitationReissue {
+  enum Policy { SameIdentity, AnyPending, BlockAfterRevocation, NoPendingRequired }
+  enum Phase { Unissued, Pending, Revoked, Accepted }
+  const policy: Policy
+  var oldToken: Phase
+  var newToken: Phase
+
+  init { oldToken == Unissued and newToken == Unissued }
+
+  action issueOld() when oldToken == Unissued { oldToken := Pending }
+  action revokeOld() when oldToken == Pending { oldToken := Revoked }
+  action reissue() when oldToken == Revoked and newToken == Unissued {
+    newToken := Pending
+  }
+  action presentOld() when oldToken == Pending
+    or (policy == AnyPending and oldToken == Revoked and newToken == Pending)
+    or (policy == NoPendingRequired and oldToken == Revoked)
+  {
+    oldToken := Accepted
+  }
+  action presentNew() when newToken == Pending and policy != BlockAfterRevocation {
+    newToken := Accepted
+  }
+
+  action invariant OnlyPresentedPending =
+    ((oldToken != Accepted and oldToken' == Accepted) implies oldToken == Pending)
+      and ((newToken != Accepted and newToken' == Accepted) implies newToken == Pending)
+  action invariant SomeInvitationWasPending =
+    ((oldToken != Accepted and oldToken' == Accepted)
+      or (newToken != Accepted and newToken' == Accepted))
+      implies (oldToken == Pending or newToken == Pending)
+  predicate FreshApprovalAfterRevocation = oldToken == Revoked and newToken == Accepted
+
+  scenario Exact { bind policy = SameIdentity }
+  scenario AccountMatch { bind policy = AnyPending }
+  scenario AccountBlock { bind policy = BlockAfterRevocation }
+
+  scenario NoPendingCheck { bind policy = NoPendingRequired }
+
+  check OnlyPresentedPending in Exact expect holds
+  check OnlyPresentedPending in AccountMatch expect violation
+  check OnlyPresentedPending in AccountBlock expect holds
+  check SomeInvitationWasPending in AccountMatch expect holds
+  check SomeInvitationWasPending in NoPendingCheck expect violation
+  find reachable FreshApprovalAfterRevocation in Exact expect found
+  find reachable FreshApprovalAfterRevocation in AccountMatch expect found
+  find reachable FreshApprovalAfterRevocation in AccountBlock expect unreachable
+}

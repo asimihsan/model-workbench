@@ -324,3 +324,35 @@ work as the projected check. Counts can be unavailable if planning
 stops or the separate analysis cap is reached. Untracked groups make
 the observed reuse a lower bound. Keep these instrumented runs
 separate from timing trials.
+
+## Can a replacement revive a revoked invitation?
+
+The [invitation reissue model](invitation_reissue.model) isolates one
+account with two invitation identities. After revoking the first
+invitation, the owner issues a replacement. A client can then present
+the earlier invitation.
+
+Run the model's safety and reachability checks against all four policies.
+
+```sh
+model=examples/authorization-scale/invitation_reissue.model
+model-workbench check "$model" --all
+evidence=$(mktemp -d)
+model-workbench check "$model" --scenario AccountMatch \
+  --property OnlyPresentedPending --trace "$evidence/revoked-invitation.json"
+model-workbench replay "$model" "$evidence/revoked-invitation.json"
+```
+
+`AccountMatch` checks for any pending invitation on the account. The
+counterexample issues, revokes and replaces the first invitation,
+then approves that first invitation. The account-wide check
+`SomeInvitationWasPending` still holds because the replacement was
+pending at the moment of approval. The `NoPendingCheck` policy shows
+that this weaker check can detect approval when neither invitation
+is pending.
+
+`Exact` requires the presented invitation to be pending. It holds
+and the checker finds a path that accepts the replacement.
+`AccountBlock` also prevents revoked approvals, but makes accepting
+the replacement unreachable. The replacement check establishes
+availability for this one reissue under the declared scope.
