@@ -123,6 +123,46 @@ Use `mise run check:ben-or-schedules -- target/debug/model-workbench`
 to compare the scheduled graphs and saved traces with the independent
 receive tables.
 
+## Can a late vote count in the wrong round?
+
+B needs five distinct senders in the current round before it can
+respond. A vote can carry the right value and still belong to the
+wrong round. Try the [delayed votes model](delayed_votes.model).
+
+```sh
+model=examples/ben-or/delayed_votes.model
+model-workbench check "$model" --all --solver exhaustive --work-limit 5000000 \
+  --trace-dir delayed-traces
+model-workbench replay "$model" delayed-traces/MixedRounds-PrematureDecision.trace.json
+model-workbench replay "$model" delayed-traces/Checked-DelayedDecision.trace.json
+```
+
+The example starts after the first ten sends of the decision schedule.
+A and B endorsed zero. C, D and E sent uncertain votes. Each
+`advance` processes a first-round response and sends the next proposal.
+B through E can collect proposals from one another and F, who sends
+zero in round two. A waits for the five correct proposals to endorse.
+
+Compare the two traces. B through E advance and send four endorsements.
+A has yet to finish the first round. B has a choice at this point.
+
+| Receiver | What happens after the first eight actions? |
+| --- | --- |
+| `MixedRounds` | B counts A's old zero and decides at step 9. |
+| `Checked` | A advances and endorses. B counts A's new zero and decides at step 11. |
+
+Both decisions match B's estimate. That check alone misses the defect.
+`CurrentQuorum` checks the transition where B responds, before a later
+send could hide the missing vote. In `OrderedMixed`, the same broken
+rule passes because the imposed order makes A endorse first.
+
+The scheduler releases a prefix of the replicas from the alphabetical
+order within each phase. Compare `Ordered`, `Checked` and `Unordered`
+to allow zero, two or all five replicas to progress independently.
+The experiment fixes the receive views and follows only B's second
+response. It demonstrates premature progress. It makes no claim
+about conflicting decisions or eventual agreement across schedules.
+
 ## Check the decision schedule in TLA+
 
 At the checkout root, use the pinned Apalache installation and TLC

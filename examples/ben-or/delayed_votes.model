@@ -1,0 +1,107 @@
+model DelayedVotes {
+  enum Replica { A, B, C, D, E, F }
+  enum Vote { Pending, Zero, One, Uncertain }
+  enum Receipt { Waiting, Timely, Delayed, Stale }
+
+  const checkRound: Bool
+  const independent: Set<Replica>
+
+  fact IndependentPrefix = not (F in independent)
+    and (B in independent implies A in independent)
+    and (C in independent implies B in independent)
+    and (D in independent implies C in independent)
+    and (E in independent implies D in independent)
+
+  // Start just after the first ten sends of DecisionPressure. A and B
+  // endorsed Zero. C, D and E sent Uncertain. F can equivocate.
+  var proposal: TotalMap<Replica, Vote>
+  var endorsement: TotalMap<Replica, Vote>
+  var receipt: Receipt
+  var lateA: Bool
+  var estimateB: Vote
+  var decisionB: Vote
+
+  init {
+    proposal == (map p in Replica: Pending)
+    and endorsement == (map p in Replica: Pending)
+    and receipt == Waiting and not lateA
+    and estimateB == Pending and decisionB == Pending
+  }
+
+  // Non-independent senders run in order within each phase.
+  fn predecessor(p: Replica): Replica = match p {
+    A => F, B => A, C => B, D => C, E => D, F => E
+  }
+  fn ready(p: Replica, sent: TotalMap<Replica, Vote>): Bool =
+    p != F and sent[p] == Pending and
+    (p == A or p in independent or predecessor(p) in independent
+      or sent[predecessor(p)] != Pending)
+
+  // A sees three Zero votes from A, B and F. Everyone else sees
+  // B, C, D, E and F, with just one Zero. Nobody can decide yet.
+  action advance(p: Replica, v: Vote) when ready(p, proposal)
+    and v in {Zero, One} and (p != A or v == Zero) {
+    proposal := put(proposal, p, v)
+    // B has already collected the other four round-two endorsements.
+    lateA := lateA or (p == A and
+      (all q in Replica: q in {A, F} or endorsement[q] != Pending))
+  }
+
+  // B through E hear from each other and F before A has to advance.
+  // F sends Zero. A uses all five honest second-round proposals.
+  fn hears(p: Replica, q: Replica): Bool = if p == A then q != F else q != A
+  fn support(p: Replica, v: Vote): Set<Replica> =
+    {q in Replica | hears(p, q) and (if q == F then Zero else proposal[q]) == v}
+
+  action endorse(p: Replica) when ready(p, endorsement)
+    and (all q in Replica: not hears(p, q) or q == F or proposal[q] != Pending) {
+    endorsement := put(endorsement, p,
+      if 3 < cardinality(support(p, Zero)) then Zero
+      else if 3 < cardinality(support(p, One)) then One else Uncertain)
+  }
+
+  // B's second receive view contains A through E. Only the broken
+  // receiver can substitute A's delayed first endorsement for a missing one.
+  fn received(p: Replica): Vote =
+    if p == A and endorsement[A] == Pending then Zero else endorsement[p]
+  fn replies(v: Vote): Set<Replica> =
+    {p in Replica | p != F and received(p) == v}
+  fn allowed(v: Vote): Bool =
+    1 < cardinality(replies(v)) or
+    (cardinality(replies(Zero)) < 2 and cardinality(replies(One)) < 2)
+
+  action respond(v: Vote) when receipt == Waiting and v in {Zero, One}
+    and (all p in Replica: p == F or endorsement[p] != Pending or (p == A and not checkRound))
+    and allowed(v) {
+    receipt := if endorsement[A] == Pending then Stale else if lateA then Delayed else Timely
+    estimateB := v
+    decisionB := if 3 < cardinality(replies(v)) then v else Pending
+  }
+
+  action invariant CurrentQuorum =
+    (receipt == Waiting and receipt' != Waiting) implies
+      (all p in Replica: p == F or endorsement[p] != Pending)
+  predicate Overlap = proposal[A] == Pending and endorsement[B] != Pending
+  predicate DelayedDecision = receipt == Delayed and decisionB != Pending
+  predicate PrematureDecision = receipt == Stale and decisionB != Pending
+  invariant DecisionMatchesEstimate = decisionB == Pending or decisionB == estimateB
+
+  scenario Checked {
+    bind checkRound = true
+    bind independent = {A, B}
+  }
+  scenario MixedRounds extends Checked { bind checkRound = false }
+  scenario Ordered extends Checked { bind independent = {} }
+  scenario OrderedMixed extends Ordered { bind checkRound = false }
+  scenario Unordered extends Checked { bind independent = {A, B, C, D, E} }
+
+  find reachable Overlap in Checked expect found
+  check CurrentQuorum in Checked expect holds
+  find reachable DelayedDecision in Checked expect found
+  check CurrentQuorum in MixedRounds expect violation
+  find reachable PrematureDecision in MixedRounds expect found
+  check DecisionMatchesEstimate in MixedRounds expect holds
+  check CurrentQuorum in Ordered expect holds
+  check CurrentQuorum in OrderedMixed expect holds
+  check CurrentQuorum in Unordered expect holds
+}

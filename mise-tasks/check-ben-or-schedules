@@ -3,4 +3,5 @@
 #MISE alias=["check:ben-or-schedules"]
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
-exec python -E -B examples/ben-or/check_two_rounds.py "$@"
+python -E -B examples/ben-or/check_two_rounds.py "$@"
+exec python -E -B examples/ben-or/check_delayed.py "$@"
