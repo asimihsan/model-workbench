@@ -43,7 +43,7 @@ pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, Stat
 pub use transition_census::{ActionGroupCounts, TransitionReuseReport};
 mod temporal;
 #[cfg(feature = "behavioral-reduction-study")]
-pub use binding_prefix::{PrefixCutoff, PrefixSuccessors, PrefixTraversal};
+pub use binding_prefix::{PrefixCounts, PrefixCutoff, PrefixSuccessors, PrefixTraversal};
 pub use contrast::{PinnedInvariant, ScheduleFailure, ScheduleOutcome, ScheduleReport};
 pub use execution::{ExecutionInfo, ExecutionMode, InitializationFallback};
 

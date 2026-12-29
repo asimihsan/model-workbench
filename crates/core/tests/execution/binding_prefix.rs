@@ -154,24 +154,34 @@ fn prefix_safety_stops_before_a_later_ground_call_and_replays_within_budget() {
         Sort::Seq(Box::new(Sort::Bool), 1),
         Value::Seq(vec![]),
     )));
+    let actions = vec![action(
+        "attempt",
+        3,
+        Expr::And(vec![
+            Expr::And(vec![Expr::And(vec![]), parameter(0)]),
+            Expr::And(vec![Expr::If(
+                Box::new(parameter(2)),
+                Box::new(partial),
+                Box::new(boolean(true)),
+            )]),
+        ]),
+        boolean(true),
+    )];
     let model = Model {
         constants: vec![],
         variables: vec![Sort::Bool],
         facts: vec![],
         init: no(current(0)),
-        actions: vec![action(
-            "attempt",
-            3,
-            Expr::And(vec![
-                Expr::And(vec![Expr::And(vec![]), parameter(0)]),
-                Expr::And(vec![Expr::If(
-                    Box::new(parameter(2)),
-                    Box::new(partial),
-                    Box::new(boolean(true)),
-                )]),
-            ]),
-            boolean(true),
-        )],
+        actions: actions.clone(),
+    }
+    .check()
+    .unwrap();
+    let template = Template {
+        constants: vec![],
+        variables: vec![Sort::Bool],
+        facts: vec![],
+        init: no(current(0)),
+        actions,
     }
     .check()
     .unwrap();
@@ -216,6 +226,17 @@ fn prefix_safety_stops_before_a_later_ground_call_and_replays_within_budget() {
     assert_eq!(prefix.candidates_visited, 3);
     assert_eq!(prefix.prefix_rejections, 1);
     assert_eq!(prefix.replay_work, 0);
+
+    let combined = template.study_fixed_safety_projected_prefix(&query, 1000);
+    assert_eq!(combined.outcome, ProjectionOutcome::Checked(full.verdict));
+    assert!(combined.replay_work > 0);
+    let combined = template.study_fixed_safety_projected_prefix(&exhaustive, 1000);
+    assert_eq!(
+        combined.outcome,
+        ProjectionOutcome::Checked(ordinary.verdict)
+    );
+    assert_eq!(combined.stats.named_edges, ordinary.stats.named_edges);
+    assert_eq!(combined.replay_work, 0);
 }
 
 proptest::proptest! {

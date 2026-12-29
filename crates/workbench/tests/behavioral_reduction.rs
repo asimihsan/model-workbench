@@ -406,3 +406,59 @@ model FixedGraphGroups {
     assert!(zero.actions.is_empty());
     assert_eq!(zero.reference.stats.work, 0);
 }
+
+#[test]
+fn projected_prefix_keeps_representatives_and_replays_the_same_failure() {
+    use model_workbench::{ProjectionCutoff, study_fixed_safety_projected_prefix};
+    use model_workbench_core::Verdict;
+
+    for (small, scenario, property, limit) in [
+        (false, "Repaired", "AuthorizationSafe", 10_000_000),
+        (true, "JointPromotion", "NoUnexpectedAdmin", 50_000_000),
+    ] {
+        let document = prepare(&authorization(small)).unwrap();
+        let projected =
+            study_fixed_safety_projection(&document, scenario, property, limit).unwrap();
+        let combined =
+            study_fixed_safety_projected_prefix(&document, scenario, property, limit).unwrap();
+        assert_eq!(combined.outcome, projected.outcome);
+        assert_eq!(combined.stats.states, projected.stats.states);
+        assert_eq!(combined.stats.named_edges, projected.stats.named_edges);
+        assert!(combined.analysis_work > projected.analysis_work);
+        assert!(projected.binding_counts.is_none());
+        let counts = combined.binding_counts.unwrap();
+        assert!(counts.candidates > 0 && counts.rejections > 0);
+        if small {
+            let ProjectionOutcome::Checked(Verdict::Violation(witness)) = &combined.outcome else {
+                panic!("{combined:?}");
+            };
+            assert_eq!(witness.edges.len(), 5);
+            assert!(combined.replay_work > 0);
+        } else {
+            assert_eq!(combined.outcome, ProjectionOutcome::Checked(Verdict::Holds));
+            assert_eq!(
+                (combined.stats.states, combined.stats.named_edges),
+                (13, 32)
+            );
+        }
+        let exact = combined.stats.work;
+        let before =
+            study_fixed_safety_projected_prefix(&document, scenario, property, exact - 1).unwrap();
+        assert_eq!(before.outcome, ProjectionOutcome::Checked(Verdict::Cutoff));
+        assert_eq!(
+            before.cutoff,
+            Some(if small {
+                ProjectionCutoff::Replay
+            } else {
+                ProjectionCutoff::Traversal
+            })
+        );
+        for budget in [exact, exact + 1] {
+            let result =
+                study_fixed_safety_projected_prefix(&document, scenario, property, budget).unwrap();
+            assert_eq!(result.outcome, combined.outcome);
+            assert_eq!(result.stats, combined.stats);
+            assert_eq!(result.binding_counts, combined.binding_counts);
+        }
+    }
+}

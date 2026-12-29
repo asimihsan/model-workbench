@@ -43,10 +43,11 @@ pub struct PrefixTraversal {
     pub replay_work: u64,
 }
 
-#[derive(Default)]
-pub(super) struct PrefixCounts {
-    pub(super) candidates: u64,
-    pub(super) rejections: u64,
+/// Binding events observed by the experimental ordered pruning visitor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PrefixCounts {
+    pub candidates: u64,
+    pub rejections: u64,
 }
 
 enum GuardOp<'expr> {
@@ -66,7 +67,10 @@ struct ActionPrefix<'expr> {
 pub(super) struct PrefixPlan<'expr>(Vec<ActionPrefix<'expr>>);
 
 impl<'expr> PrefixPlan<'expr> {
-    fn build(template: &'expr CheckedTemplate, meter: &Meter) -> Result<Self, Diagnostic> {
+    pub(super) fn build(
+        template: &'expr CheckedTemplate,
+        meter: &Meter,
+    ) -> Result<Self, Diagnostic> {
         let mut actions = Vec::new();
         let mut remaining = ANALYSIS_NODE_LIMIT;
         for (id, (action, widths)) in template

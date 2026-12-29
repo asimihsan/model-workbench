@@ -4,7 +4,7 @@ use std::{fs, time::Instant};
 use model_workbench::{
     DiagnosticKind, Document, Outcome, PrefixCutoff, ProjectionCutoff, ProjectionOutcome,
     ProjectionVerdict, check, encode_trace, prepare, replay, study_fixed_safety_prefix,
-    study_fixed_safety_projection,
+    study_fixed_safety_projected_prefix, study_fixed_safety_projection,
 };
 use serde_json::{Value, json};
 
@@ -31,8 +31,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         .ok_or("missing work limit")?
         .parse::<u64>()
         .map_err(|_| "invalid work limit")?;
-    if args.next().is_some() || !matches!(mode.as_str(), "ordinary" | "projected" | "prefix") {
-        return Err("usage: model-workbench-lab projection ordinary|projected|prefix MODEL SCENARIO PROPERTY LIMIT".into());
+    let representative = matches!(mode.as_str(), "projected" | "projected-prefix");
+    if args.next().is_some() || !(representative || matches!(mode.as_str(), "ordinary" | "prefix"))
+    {
+        return Err("usage: model-workbench-lab projection ordinary|projected|prefix|projected-prefix MODEL SCENARIO PROPERTY LIMIT".into());
     }
     if crate::heap::allocator() != "system" {
         return Err("projection comparison requires an ordinary system-allocator build".into());
@@ -46,7 +48,13 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
     let start = Instant::now();
     let (sample, phases) = crate::phases::collect(|| match mode.as_str() {
         "prefix" => prefix(&document, &scenario, &property, limit),
-        "projected" => projected(&document, &scenario, &property, limit),
+        "projected" | "projected-prefix" => projected(
+            &document,
+            &scenario,
+            &property,
+            limit,
+            mode == "projected-prefix",
+        ),
         _ => ordinary(&document, &scenario, &property, limit),
     });
     let check_ns = start.elapsed().as_nanos().to_string();
@@ -69,7 +77,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         "check_ns": check_ns,
         "outcome": sample.outcome,
         "cutoff": sample.cutoff,
-        "count_basis": if mode == "projected" { "representative" } else { "labeled" },
+        "count_basis": if representative { "representative" } else { "labeled" },
         "states": sample.states.to_string(),
         "generated_named_edges": sample.named_edges.to_string(),
         "work": sample.replay_work.map(|_| sample.work.to_string()),
@@ -145,9 +153,14 @@ fn projected(
     scenario: &str,
     property: &str,
     limit: u64,
+    prune_bindings: bool,
 ) -> Result<Observation, String> {
-    let report = study_fixed_safety_projection(document, scenario, property, limit)
-        .map_err(|error| error.to_string())?;
+    let report = if prune_bindings {
+        study_fixed_safety_projected_prefix(document, scenario, property, limit)
+    } else {
+        study_fixed_safety_projection(document, scenario, property, limit)
+    }
+    .map_err(|error| error.to_string())?;
     let (outcome, witness_depth) = match report.outcome {
         ProjectionOutcome::Checked(ProjectionVerdict::Holds) => ("holds", None),
         ProjectionOutcome::Checked(ProjectionVerdict::Cutoff) => ("cutoff", None),
@@ -175,7 +188,9 @@ fn projected(
         analysis_work: Some(report.analysis_work),
         replay_work: Some(report.replay_work),
         witness_depth,
-        ..Observation::default()
+        binding_counts: report
+            .binding_counts
+            .map(|counts| (counts.candidates, counts.rejections)),
     })
 }
 

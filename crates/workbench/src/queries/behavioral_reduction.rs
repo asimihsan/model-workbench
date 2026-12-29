@@ -77,12 +77,34 @@ pub fn study_fixed_safety_projection(
     property: &str,
     work_limit: u64,
 ) -> Result<ProjectionReport, Diagnostic> {
+    projected(document, scenario, property, work_limit, false)
+}
+
+/// Compare certified projection with the same quotient using ordered binding pruning.
+pub fn study_fixed_safety_projected_prefix(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work_limit: u64,
+) -> Result<ProjectionReport, Diagnostic> {
+    projected(document, scenario, property, work_limit, true)
+}
+
+fn projected(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work_limit: u64,
+    prune_bindings: bool,
+) -> Result<ProjectionReport, Diagnostic> {
     let selected =
         elaborate_with_storage(document.tree.root(), scenario, property, StorageMode::Auto)?;
     match selected.plan {
-        SelectedQuery::Behavior { model, query } => {
-            Ok(model.study_fixed_safety_projection(&query, work_limit))
-        }
+        SelectedQuery::Behavior { model, query } => Ok(if prune_bindings {
+            model.study_fixed_safety_projected_prefix(&query, work_limit)
+        } else {
+            model.study_fixed_safety_projection(&query, work_limit)
+        }),
         _ => Err(unsupported()),
     }
 }

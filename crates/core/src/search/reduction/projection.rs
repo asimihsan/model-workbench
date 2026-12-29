@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use super::super::{
     CheckedTemplate, InstanceStats, Query, ReplayError, ReplayFailure, Run, State, Stats, Verdict,
+    binding_prefix::{PrefixCounts, PrefixPlan},
     evaluation, invalid,
 };
 use super::{ANALYSIS_WORK_LIMIT, audit};
@@ -37,6 +38,8 @@ pub struct ProjectionReport {
     pub stats: Stats,
     pub analysis_work: u64,
     pub replay_work: u64,
+    /// Present when the ordered binding visitor was requested, including partial counts at cutoffs.
+    pub binding_counts: Option<PrefixCounts>,
     pub cutoff: Option<ProjectionCutoff>,
 }
 
@@ -48,7 +51,17 @@ impl CheckedTemplate {
         query: &Query,
         work_limit: u64,
     ) -> ProjectionReport {
-        self.study_projected(query, work_limit, RETAINED_NODE_LIMIT)
+        self.study_projected(query, work_limit, RETAINED_NODE_LIMIT, false)
+    }
+
+    /// Combine the same certified state key with ordered binding pruning.
+    /// Returned violations still require ordinary concrete replay.
+    pub fn study_fixed_safety_projected_prefix(
+        &self,
+        query: &Query,
+        work_limit: u64,
+    ) -> ProjectionReport {
+        self.study_projected(query, work_limit, RETAINED_NODE_LIMIT, true)
     }
 
     fn study_projected(
@@ -56,12 +69,14 @@ impl CheckedTemplate {
         query: &Query,
         work_limit: u64,
         retained_node_limit: usize,
+        prune_bindings: bool,
     ) -> ProjectionReport {
         let mut report = ProjectionReport {
             outcome: ProjectionOutcome::Unsupported,
             stats: Stats::default(),
             analysis_work: 0,
             replay_work: 0,
+            binding_counts: prune_bindings.then(PrefixCounts::default),
             cutoff: None,
         };
         if cfg!(feature = "branch-observation-study") {
@@ -113,7 +128,14 @@ impl CheckedTemplate {
                         retained_node_limit,
                     );
                     let bound = self.bind_with_storage(constants, Rc::clone(&storage));
+                    let before = meter.work();
+                    let prefix = prune_bindings
+                        .then(|| PrefixPlan::build(self, &meter))
+                        .transpose();
+                    report.analysis_work += meter.work() - before;
+                    let prefix = prefix?;
                     let mut run = Run::new(&meter);
+                    run.prefix_plan = prefix.as_ref();
                     let verdict = bound
                         .search_with(
                             query,
@@ -122,6 +144,9 @@ impl CheckedTemplate {
                             None,
                         )
                         .unwrap_or_else(|verdict| verdict);
+                    if prune_bindings {
+                        report.binding_counts = Some(run.prefix_counts);
+                    }
                     report.stats.states = run.states.len();
                     report.stats.named_edges = run.stats.named_edges;
                     if verdict == Verdict::Cutoff {
@@ -282,11 +307,11 @@ mod tests {
         .check()
         .unwrap();
         let query = Query::Invariant(truth);
-        let limited = template.study_projected(&query, 1_000, 0);
+        let limited = template.study_projected(&query, 1_000, 0, false);
         assert_eq!(limited.outcome, ProjectionOutcome::Checked(Verdict::Cutoff));
         assert_eq!(limited.cutoff, Some(ProjectionCutoff::Retention));
         assert_eq!(limited.stats.states, 0);
-        let enough = template.study_projected(&query, 1_000, 1);
+        let enough = template.study_projected(&query, 1_000, 1, false);
         assert_eq!(enough.outcome, ProjectionOutcome::Checked(Verdict::Holds));
         assert_eq!(enough.stats.states, 1);
     }
@@ -403,8 +428,17 @@ mod tests {
                 init: Expr::Or((0..8).filter(|&state| bit(seeds, state as usize)).map(valuation).collect()),
                 actions: rows.iter().enumerate().map(|(i, &(slot, guard, rhs))| Action {
                     name: format!("step{i}").into(),
-                    parameters: Vec::new(),
-                    step: Step::Update { guard: term(guard), writes: vec![(slot, term(rhs))] },
+                    parameters: vec![Sort::Bool, Sort::Bool],
+                    // Exactly one binding satisfies the guard when the
+                    // source-only condition holds, as in the oracle.
+                    step: Step::Update {
+                        guard: Expr::And(vec![
+                            term(guard),
+                            Expr::Read(Read::Binding(0)),
+                            Expr::Read(Read::Binding(1)),
+                        ]),
+                        writes: vec![(slot, term(rhs))],
+                    },
                 }).collect(),
             }.check().unwrap();
             let property = Expr::Eq(Box::new(read_slot(watched)), Box::new(read_slot(watched)));
@@ -413,16 +447,29 @@ mod tests {
             let analyzed = audit(&template, &property, &[], &meter, 10_000).unwrap().unwrap();
             let slots: Vec<_> = analyzed.transition_closure.into_iter().collect();
             proptest::prop_assert_eq!(&slots, &expected_slots);
-            let mut admission = Membership::new(slots, 0, 10_000);
-            let mut run = Run::new(&meter);
-            let verdict = template.bind(&[]).search_with(
-                &Query::Invariant(property), &mut run,
-                |state, meter| admission.admit(state, meter), None,
-            ).unwrap();
+            let prefix = PrefixPlan::build(&template, &meter).unwrap();
+            let query = Query::Invariant(property);
             let expected_verdict = if seeds == 0 { Verdict::NoInitialState } else { Verdict::Holds };
-            proptest::prop_assert_eq!(verdict, expected_verdict);
-            proptest::prop_assert_eq!(run.states.len(), expected_keys.len());
-            proptest::prop_assert_eq!(admission.keys, expected_keys);
+            let mut observations = Vec::new();
+            for plan in [None, Some(&prefix)] {
+                let meter = Meter::new(Some(10_000));
+                let mut admission = Membership::new(slots.clone(), 2, 10_000);
+                let mut run = Run::new(&meter);
+                run.prefix_plan = plan;
+                let mut edges = Vec::new();
+                let verdict = template.bind(&[]).search_with_edges(
+                    &query,
+                    &mut run,
+                    |state, meter| admission.admit(state, meter),
+                    None,
+                    |source, edge| edges.push((source.clone(), edge.clone())),
+                ).unwrap();
+                proptest::prop_assert_eq!(&verdict, &expected_verdict);
+                proptest::prop_assert_eq!(run.states.len(), expected_keys.len());
+                proptest::prop_assert_eq!(&admission.keys, &expected_keys);
+                observations.push(edges);
+            }
+            proptest::prop_assert_eq!(&observations[0], &observations[1]);
         }
     }
 }
