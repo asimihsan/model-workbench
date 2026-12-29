@@ -18,6 +18,12 @@ pub struct ActionGroupCounts {
     pub named_edges: u64,
     pub generation_work: u64,
     pub repeated_generation_work: u64,
+    /// Completed repeated groups that emitted at least one named edge.
+    pub repeated_nonempty: u64,
+    /// Named edges in repeated complete groups, including equal destinations.
+    pub repeated_named_edges: u64,
+    /// Generation work for those nonempty groups, excluding callback work.
+    pub repeated_nonempty_generation_work: u64,
 }
 
 #[derive(Debug)]
@@ -264,6 +270,13 @@ impl TransitionCensus {
             counts.repeated = counts.repeated.saturating_add(1);
             counts.repeated_generation_work =
                 counts.repeated_generation_work.saturating_add(generated);
+            if edges > 0 {
+                counts.repeated_nonempty = counts.repeated_nonempty.saturating_add(1);
+                counts.repeated_named_edges = counts.repeated_named_edges.saturating_add(edges);
+                counts.repeated_nonempty_generation_work = counts
+                    .repeated_nonempty_generation_work
+                    .saturating_add(generated);
+            }
         } else if may_retain {
             census.keys += 1;
             census.ordinals += group.key.len();

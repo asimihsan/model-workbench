@@ -107,6 +107,9 @@ fn action_rows(actions: Vec<Option<ActionGroupCounts>>) -> Vec<Value> {
                         "named_edges": counts.named_edges.to_string(),
                         "generation_work": counts.generation_work.to_string(),
                         "repeated_generation_work": counts.repeated_generation_work.to_string(),
+                        "repeated_nonempty": counts.repeated_nonempty.to_string(),
+                        "repeated_named_edges": counts.repeated_named_edges.to_string(),
+                        "repeated_nonempty_generation_work": counts.repeated_nonempty_generation_work.to_string(),
                     })
                 },
             )

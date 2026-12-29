@@ -303,7 +303,7 @@ model GroupReuse {
   var queue: Seq<Bool,1>
   init { not active }
   action disabled() when false { active := true }
-  action activate() when not active { active := true }
+  action activate(choice: Bool) when not active { active := true }
   invariant Safe = active or not active
   invariant Unstarted = not active
   action invariant UnchangedQueue = queue == queue'
@@ -320,7 +320,7 @@ model GroupReuse {
         let study = study_fixed_transition_reuse(&document, "Control", property, limit).unwrap();
         assert_eq!(study.reference.verdict, Verdict::Holds);
         assert_eq!(full.outcome, Outcome::Holds);
-        assert_eq!((full.stats.states, full.stats.named_edges), (6, 3));
+        assert_eq!((full.stats.states, full.stats.named_edges), (6, 6));
         assert_eq!(study.reference.stats.work, full.stats.work);
         assert_eq!(study.retained_keys, 3);
         assert_eq!(study.retained_ordinals, 2);
@@ -331,7 +331,21 @@ model GroupReuse {
         );
         let active = study.actions[1].as_ref().unwrap();
         assert_eq!((active.completed, active.empty, active.repeated), (6, 3, 4));
-        assert_eq!(active.named_edges, 3);
+        assert_eq!(active.named_edges, 6);
+        assert_eq!(
+            (
+                disabled.repeated_nonempty,
+                disabled.repeated_named_edges,
+                disabled.repeated_nonempty_generation_work
+            ),
+            (0, 0, 0),
+        );
+        assert_eq!(
+            (active.repeated_nonempty, active.repeated_named_edges),
+            (2, 4)
+        );
+        assert!(active.repeated_nonempty_generation_work > 0);
+        assert!(active.repeated_nonempty_generation_work < active.repeated_generation_work);
         assert!(active.generation_work > active.repeated_generation_work);
         for budget in [0, full.stats.work - 1, full.stats.work, full.stats.work + 1] {
             let expected = check(&document, "Control", property, Some(budget)).unwrap();
@@ -365,6 +379,14 @@ model GroupReuse {
     assert_eq!(early.actions[0].as_ref().unwrap().empty, 1);
     let interrupted = early.actions[1].as_ref().unwrap();
     assert_eq!((interrupted.completed, interrupted.empty), (0, 0));
+    assert_eq!(
+        (
+            interrupted.repeated_nonempty,
+            interrupted.repeated_named_edges,
+            interrupted.repeated_nonempty_generation_work
+        ),
+        (0, 0, 0),
+    );
     assert_eq!(early.reference.stats.named_edges, 1);
 }
 
