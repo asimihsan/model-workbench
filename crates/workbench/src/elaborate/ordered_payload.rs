@@ -2,8 +2,7 @@
 use std::collections::BTreeMap;
 
 use model_workbench_core::{
-    CheckedTemplate, Meter, OrderedAtomPartition, OrderedAtomSwap, ProjectionReport, Query,
-    StorageMode,
+    CheckedTemplate, Meter, OrderedAtomPartition, OrderedAtomSwap, Query, StorageMode,
 };
 use model_workbench_syntax::Node;
 
@@ -33,13 +32,20 @@ pub(crate) fn with_payload_transposition<R>(
     run(&model, &query, &exchanges, meter).map_err(core_diagnostic)
 }
 
-pub(crate) fn check_projected_payload_classes(
+pub(crate) fn with_payload_classes<R>(
     root: Node<'_>,
     scenario: &str,
     property: &str,
     groups: &[(&str, &[&str])],
     meter: &Meter,
-) -> Result<ProjectionReport, Diagnostic> {
+    run: impl FnOnce(
+        &CheckedTemplate,
+        &Query,
+        &[OrderedAtomPartition<'_>],
+        &[&[OrderedAtomSwap<'_>]],
+        &Meter,
+    ) -> R,
+) -> Result<R, Diagnostic> {
     let declarations = Elaboration::read(root)?;
     let (model, query) = payload_model(&declarations, scenario, property)?;
     let shapes = &declarations.declarations.enums;
@@ -90,7 +96,7 @@ pub(crate) fn check_projected_payload_classes(
         .map(|&(sort, ref classes)| OrderedAtomPartition { sort, classes })
         .collect::<Vec<_>>();
     let lifts = lifts.iter().map(Vec::as_slice).collect::<Vec<_>>();
-    Ok(model.study_fixed_projected_ordered_classes(&query, &partitions, &lifts, meter))
+    Ok(run(&model, &query, &partitions, &lifts, meter))
 }
 
 fn payload_model(

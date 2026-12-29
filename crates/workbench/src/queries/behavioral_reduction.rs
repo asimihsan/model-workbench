@@ -220,27 +220,63 @@ pub fn study_fixed_projected_payload_classes(
     work_limit: u64,
 ) -> Result<ProjectionReport, Diagnostic> {
     let meter = model_workbench_core::Meter::new(Some(work_limit));
-    use model_workbench_core::{ProjectionCutoff, ProjectionOutcome, Stats, Verdict};
-
-    match crate::elaborate::check_projected_payload_classes(
+    match crate::elaborate::with_payload_classes(
         document.tree.root(),
         scenario,
         property,
         groups,
         &meter,
+        |model, query, partitions, lifts, meter| {
+            model.study_fixed_projected_ordered_classes(query, partitions, lifts, meter)
+        },
     ) {
-        Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ProjectionReport {
-            outcome: ProjectionOutcome::Checked(Verdict::Cutoff),
-            stats: Stats {
-                work: meter.work(),
-                ..Stats::default()
-            },
-            analysis_work: meter.work(),
-            replay_work: 0,
-            binding_counts: None,
-            cutoff: Some(ProjectionCutoff::Planning),
+        Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(payload_lifting_cutoff(&meter)),
+        result => result,
+    }
+}
+
+/// Count repeated concrete action inputs on the certified projected traversal.
+/// Observation caps may leave counts incomplete or unavailable.
+pub fn study_fixed_projected_payload_reuse(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    work_limit: u64,
+) -> Result<model_workbench_core::ProjectedTransitionReuseReport, Diagnostic> {
+    use model_workbench_core::ProjectedTransitionReuseReport;
+
+    let meter = model_workbench_core::Meter::new(Some(work_limit));
+    match crate::elaborate::with_payload_classes(
+        document.tree.root(),
+        scenario,
+        property,
+        groups,
+        &meter,
+        |model, query, partitions, lifts, meter| {
+            model.study_fixed_projected_ordered_class_reuse(query, partitions, lifts, meter)
+        },
+    ) {
+        Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ProjectedTransitionReuseReport {
+            reference: payload_lifting_cutoff(&meter),
+            counts: None,
         }),
         result => result,
+    }
+}
+
+fn payload_lifting_cutoff(meter: &model_workbench_core::Meter) -> ProjectionReport {
+    use model_workbench_core::{ProjectionCutoff, ProjectionOutcome, Stats, Verdict};
+    ProjectionReport {
+        outcome: ProjectionOutcome::Checked(Verdict::Cutoff),
+        stats: Stats {
+            work: meter.work(),
+            ..Stats::default()
+        },
+        analysis_work: meter.work(),
+        replay_work: 0,
+        binding_counts: None,
+        cutoff: Some(ProjectionCutoff::Planning),
     }
 }
 

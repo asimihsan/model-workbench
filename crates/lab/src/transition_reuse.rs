@@ -1,20 +1,62 @@
-//! Inspect repeatable action-group inputs during otherwise ordinary checking.
+//! Inspect repeatable action inputs on ordinary or certified projected searches.
 use std::fs;
 
-use model_workbench::{ProjectionVerdict, prepare, study_fixed_transition_reuse};
+use model_workbench::{
+    ActionGroupCounts, ProjectionOutcome, ProjectionVerdict, TransitionReuseCounts, prepare,
+    study_fixed_projected_payload_reuse, study_fixed_transition_reuse,
+};
 use serde_json::{Value, json};
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
-    let [model, scenario, property, limit]: [String; 4] = args
-        .collect::<Vec<_>>()
-        .try_into()
-        .map_err(|_| "usage: model-workbench-lab transition-reuse MODEL SCENARIO PROPERTY LIMIT")?;
+    let args: Vec<_> = args.collect();
+    let [model, scenario, property, limit, groups @ ..] = args.as_slice() else {
+        return Err("usage: model-workbench-lab transition-reuse MODEL SCENARIO PROPERTY LIMIT [SORT:MEMBER,MEMBER ...]".into());
+    };
     let limit = limit.parse::<u64>().map_err(|_| "invalid work limit")?;
+    let classes = crate::projection::parse_classes(groups)?;
     let source = fs::read_to_string(model).map_err(|error| error.to_string())?;
     let document = prepare(&source).map_err(|error| error.to_string())?;
-    let study = study_fixed_transition_reuse(&document, &scenario, &property, limit)
-        .map_err(|error| error.to_string())?;
-    let outcome = match study.reference.verdict {
+    let (verdict, stats, counts, cutoff, replay_work) = if classes.is_empty() {
+        let study = study_fixed_transition_reuse(&document, scenario, property, limit)
+            .map_err(|error| error.to_string())?;
+        let counts = TransitionReuseCounts {
+            actions: study.actions,
+            retained_keys: study.retained_keys,
+            retained_ordinals: study.retained_ordinals,
+        };
+        (
+            study.reference.verdict,
+            study.reference.stats,
+            Some(counts),
+            None,
+            None,
+        )
+    } else {
+        let groups: Vec<_> = classes
+            .iter()
+            .map(|(sort, members)| (*sort, members.as_slice()))
+            .collect();
+        let study =
+            study_fixed_projected_payload_reuse(&document, scenario, property, &groups, limit)
+                .map_err(|error| error.to_string())?;
+        let ProjectionOutcome::Checked(verdict) = study.reference.outcome else {
+            return Err(format!(
+                "projected transition census failed: {:?}",
+                study.reference.outcome
+            ));
+        };
+        (
+            verdict,
+            study.reference.stats,
+            study.counts,
+            study
+                .reference
+                .cutoff
+                .map(crate::projection::projection_cutoff),
+            Some(study.reference.replay_work),
+        )
+    };
+    let outcome = match verdict {
         ProjectionVerdict::Holds => "holds",
         ProjectionVerdict::Violation(_) => "violation",
         ProjectionVerdict::Cutoff => "cutoff",
@@ -22,8 +64,31 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
         ProjectionVerdict::NoInstance => "no_instance",
         ref error => return Err(format!("transition reuse census failed: {error:?}")),
     };
-    let actions: Vec<_> = study
-        .actions
+    let mut receipt = json!({
+        "schema": "model-workbench-lab/transition-reuse/v1",
+        "revision": env!("WORKBENCH_BUILD_REVISION"),
+        "source_sha256": document.source_sha256(),
+        "scenario": scenario,
+        "property": property,
+        "outcome": outcome,
+        "states": stats.states.to_string(),
+        "named_edges": stats.named_edges.to_string(),
+        "work": stats.work.to_string(),
+        "limit": limit.to_string(),
+        "retained_keys": counts.as_ref().map(|counts| counts.retained_keys),
+        "retained_ordinals": counts.as_ref().map(|counts| counts.retained_ordinals),
+        "actions": counts.map(|counts| action_rows(counts.actions)),
+    });
+    if !classes.is_empty() {
+        receipt["atom_classes"] = json!(classes);
+        receipt["cutoff"] = json!(cutoff);
+        receipt["replay_work"] = json!(replay_work.map(|work| work.to_string()));
+    }
+    Ok(receipt)
+}
+
+fn action_rows(actions: Vec<Option<ActionGroupCounts>>) -> Vec<Value> {
+    actions
         .into_iter()
         .enumerate()
         .map(|(id, action)| {
@@ -43,21 +108,34 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<Value, String> {
                 },
             )
         })
-        .collect();
-    let stats = study.reference.stats;
-    Ok(json!({
-        "schema": "model-workbench-lab/transition-reuse/v1",
-        "revision": env!("WORKBENCH_BUILD_REVISION"),
-        "source_sha256": document.source_sha256(),
-        "scenario": scenario,
-        "property": property,
-        "outcome": outcome,
-        "states": stats.states.to_string(),
-        "named_edges": stats.named_edges.to_string(),
-        "work": stats.work.to_string(),
-        "limit": limit.to_string(),
-        "retained_keys": study.retained_keys,
-        "retained_ordinals": study.retained_ordinals,
-        "actions": actions,
-    }))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn projected_census_withholds_counts_at_a_source_lifting_cutoff() {
+        let model = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/approval-recording/approval_recording.model"
+        );
+        let receipt = run([
+            model,
+            "Review",
+            "RecordedMatchesEndorsement",
+            "1",
+            "Reviewer:FirstReviewer,SecondReviewer",
+        ]
+        .into_iter()
+        .map(str::to_owned))
+        .unwrap();
+        assert_eq!(receipt["outcome"], "cutoff");
+        assert_eq!(receipt["cutoff"], "planning");
+        assert_eq!(receipt["states"], "0");
+        assert_eq!(receipt["replay_work"], "0");
+        assert!(receipt["actions"].is_null());
+        assert!(receipt["retained_keys"].is_null());
+    }
 }

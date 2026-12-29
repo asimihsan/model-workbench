@@ -41,7 +41,9 @@ mod transition_census;
 mod transitions;
 pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, StateChoice};
 #[cfg(feature = "behavioral-reduction-study")]
-pub use transition_census::{ActionGroupCounts, TransitionReuseReport};
+pub use transition_census::{
+    ActionGroupCounts, ProjectedTransitionReuseReport, TransitionReuseCounts, TransitionReuseReport,
+};
 mod temporal;
 #[cfg(feature = "behavioral-reduction-study")]
 pub use binding_prefix::{PrefixCounts, PrefixCutoff, PrefixSuccessors, PrefixTraversal};

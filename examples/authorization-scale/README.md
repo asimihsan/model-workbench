@@ -276,3 +276,18 @@ out of those counts. Relation steps are reported separately. The check
 uses ordinary search and the same deterministic work limit. Repeated
 generation work includes work for rebuilding the target, so report it
 as observed cost when deciding whether to try caching.
+
+To measure the inputs still repeated after projection and symmetry,
+pass the same classes as the corresponding projected check.
+
+```sh
+"$LAB" transition-reuse authorization-medium.model Repaired AuthorizationSafe \
+  500000000 User:U2,U3 Role:Viewer,Role2,Role3
+```
+
+The observer keys on concrete values read by each action in the
+retained state. The report includes the same search work and replay
+work as the projected check. Counts can be unavailable if planning
+stops or the separate analysis cap is reached. Untracked groups make
+the observed reuse a lower bound. Keep these instrumented runs
+separate from timing trials.

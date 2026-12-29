@@ -5,7 +5,7 @@ use std::hash::Hash;
 
 use crate::search::{
     Bound, ProjectionCutoff, ProjectionOutcome, ProjectionReport, Query, ReplayError,
-    ReplayFailure, Run, State, Stats, Verdict,
+    ReplayFailure, Run, State, Stats, Verdict, transition_census::TransitionCensus,
 };
 use crate::{Diagnostic, Meter};
 
@@ -17,6 +17,26 @@ pub(super) fn run<K: Eq + Hash>(
     meter: &Meter,
     analysis_work: u64,
     argument_nodes: usize,
+    key: impl FnMut(&State, &Meter) -> Result<(K, usize), Diagnostic>,
+) -> ProjectionReport {
+    run_observed(
+        bound,
+        query,
+        meter,
+        analysis_work,
+        argument_nodes,
+        &mut None,
+        key,
+    )
+}
+
+pub(super) fn run_observed<K: Eq + Hash>(
+    bound: &Bound<'_>,
+    query: &Query,
+    meter: &Meter,
+    analysis_work: u64,
+    argument_nodes: usize,
+    census: &mut Option<TransitionCensus>,
     mut key: impl FnMut(&State, &Meter) -> Result<(K, usize), Diagnostic>,
 ) -> ProjectionReport {
     let mut report = ProjectionReport {
@@ -31,6 +51,7 @@ pub(super) fn run<K: Eq + Hash>(
     let mut retained = 0;
     let mut retention_cutoff = false;
     let mut run = Run::new(meter);
+    run.transition_census = census.take();
     let result = bound
         .search_with(
             query,
@@ -60,6 +81,7 @@ pub(super) fn run<K: Eq + Hash>(
             None,
         )
         .unwrap_or_else(|verdict| verdict);
+    *census = run.transition_census.take();
     if result == Verdict::Cutoff {
         report.cutoff = Some(if retention_cutoff {
             ProjectionCutoff::Retention

@@ -5,8 +5,9 @@ use super::coupled_certificate::{Certificate, planning_report};
 use super::equivariance::{Image, bounded_arguments, coupled_image, fixed_constants};
 use super::{OrderedAtomPartition, OrderedAtomSwap, Swap, traversal};
 use crate::search::{
-    CheckedTemplate, ProjectionOutcome, ProjectionReport, Query, Verdict,
-    reduction::certified_slots,
+    CheckedTemplate, ProjectedTransitionReuseReport, ProjectionOutcome, ProjectionReport, Query,
+    TransitionReuseCounts, Verdict, reduction::certified_slots,
+    transition_census::TransitionCensus,
 };
 use crate::{Diagnostic, Meter, Sort};
 
@@ -27,6 +28,33 @@ impl CheckedTemplate {
         partitions: &[OrderedAtomPartition<'_>],
         lifts: &[&[OrderedAtomSwap<'_>]],
         meter: &Meter,
+    ) -> ProjectionReport {
+        self.projected_ordered_classes(query, partitions, lifts, meter, None)
+    }
+
+    /// Measure repeated concrete inputs after certified projection and symmetry.
+    /// The observation has its own analysis and storage caps. All validation,
+    /// traversal charges and mandatory witness replay use the ordinary quotient.
+    pub fn study_fixed_projected_ordered_class_reuse(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+    ) -> ProjectedTransitionReuseReport {
+        let mut counts = None;
+        let reference =
+            self.projected_ordered_classes(query, partitions, lifts, meter, Some(&mut counts));
+        ProjectedTransitionReuseReport { reference, counts }
+    }
+
+    fn projected_ordered_classes(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+        counts: Option<&mut Option<TransitionReuseCounts>>,
     ) -> ProjectionReport {
         let result = (|| {
             let Query::Invariant(property) = query else {
@@ -75,18 +103,26 @@ impl CheckedTemplate {
                 return Err(Diagnostic::InvalidRead);
             }
             let argument_nodes = bounded_arguments(self, meter)?;
-            Ok(traversal::run(
+            let mut census = counts
+                .as_ref()
+                .and_then(|_| TransitionCensus::build(self).ok());
+            let reference = traversal::run_observed(
                 &bound,
                 query,
                 meter,
                 meter.work(),
                 argument_nodes,
+                &mut census,
                 |state, meter| {
                     let key = plan.key_on_slots(state, &slots, meter)?;
                     let words = key.0.len();
                     Ok((key, words))
                 },
-            ))
+            );
+            if let Some(counts) = counts {
+                *counts = census.map(TransitionCensus::into_counts);
+            }
+            Ok(reference)
         })();
         result.unwrap_or_else(|error| {
             let outcome = if error == Diagnostic::WorkLimit {
@@ -296,5 +332,87 @@ mod tests {
         let before = run(&[&first, &second], complete.analysis_work - 1);
         assert_eq!(before.cutoff, Some(crate::ProjectionCutoff::Planning));
         assert_eq!(before.stats.states, 0);
+    }
+    #[test]
+    fn projected_census_counts_concrete_repeats_with_identical_work() {
+        let a = Expr::Read(Read::Current(0));
+        let live = Expr::Read(Read::Current(1));
+        let truth = Expr::Literal(Sort::Bool, Value::Bool(true));
+        let template = Template {
+            constants: vec![],
+            variables: vec![atom("A", 3), Sort::Bool],
+            facts: vec![],
+            init: truth.clone(),
+            actions: vec![Action {
+                name: "mark".into(),
+                parameters: vec![],
+                step: Step::Update {
+                    guard: truth.clone(),
+                    writes: vec![(1, truth)],
+                },
+            }],
+        }
+        .check()
+        .unwrap();
+        let query = Query::Invariant(Expr::And(vec![
+            equal(a.clone(), a),
+            equal(live.clone(), live),
+        ]));
+        let first = [OrderedAtomSwap {
+            sort: "A",
+            first: 0,
+            second: 1,
+        }];
+        let second = [OrderedAtomSwap {
+            sort: "A",
+            first: 1,
+            second: 2,
+        }];
+        let partitions = [OrderedAtomPartition {
+            sort: "A",
+            classes: &[0, 0, 0],
+        }];
+        let lifts: &[&[OrderedAtomSwap<'_>]] = &[&first, &second];
+        let reference = |limit| {
+            template.study_fixed_projected_ordered_classes(
+                &query,
+                &partitions,
+                lifts,
+                &Meter::new(Some(limit)),
+            )
+        };
+        let observe = |limit| {
+            template.study_fixed_projected_ordered_class_reuse(
+                &query,
+                &partitions,
+                lifts,
+                &Meter::new(Some(limit)),
+            )
+        };
+        let full = reference(1_000_000);
+        assert_eq!(full.outcome, ProjectionOutcome::Checked(Verdict::Holds));
+        assert_eq!((full.stats.states, full.stats.named_edges), (2, 2));
+        for limit in [full.stats.work - 1, full.stats.work, full.stats.work + 1] {
+            let expected = reference(limit);
+            let study = observe(limit);
+            assert_eq!(study.reference.outcome, expected.outcome);
+            assert_eq!(study.reference.cutoff, expected.cutoff);
+            assert_eq!(study.reference.stats.work, expected.stats.work);
+            assert_eq!(study.reference.stats.states, expected.stats.states);
+            assert_eq!(
+                study.reference.stats.named_edges,
+                expected.stats.named_edges
+            );
+        }
+
+        let study = observe(full.stats.work);
+        let counts = study.counts.unwrap();
+        let action = counts.actions[0].as_ref().unwrap();
+        assert_eq!(
+            (action.completed, action.repeated, action.untracked),
+            (2, 1, 0)
+        );
+        assert_eq!(action.named_edges, 2);
+        assert_eq!((counts.retained_keys, counts.retained_ordinals), (1, 0));
     }
 }

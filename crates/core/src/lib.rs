@@ -25,8 +25,9 @@ pub use search::{
 pub use search::{
     ActionGroupCounts, BooleanSafety, BooleanSafetyAdmission, CoupledSafetyStudy, FixedSafetyAudit,
     OrderedAtomPartition, OrderedAtomSwap, OrderedEquivariance, OrderedOrbitKey, OrderedOrbitPlan,
-    PrefixCounts, PrefixCutoff, PrefixSuccessors, PrefixTraversal, ProjectionCutoff,
-    ProjectionOutcome, ProjectionReport, SafetyReadAudit, TransitionReuseReport,
+    PrefixCounts, PrefixCutoff, PrefixSuccessors, PrefixTraversal, ProjectedTransitionReuseReport,
+    ProjectionCutoff, ProjectionOutcome, ProjectionReport, SafetyReadAudit, TransitionReuseCounts,
+    TransitionReuseReport,
 };
 pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};

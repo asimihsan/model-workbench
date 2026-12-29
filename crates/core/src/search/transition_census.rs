@@ -1,7 +1,7 @@
 //! Measure complete action-group reuse without storing or replaying successors.
 use std::collections::{BTreeSet, HashSet};
 
-use super::{CheckedTemplate, InstanceReport, Query, Run, Step};
+use super::{CheckedTemplate, InstanceReport, ProjectionReport, Query, Run, Step};
 use crate::expression::dependencies::current_slots;
 use crate::{Diagnostic, Meter};
 
@@ -27,6 +27,21 @@ pub struct TransitionReuseReport {
     pub actions: Vec<Option<ActionGroupCounts>>,
     pub retained_keys: usize,
     pub retained_ordinals: usize,
+}
+
+/// Reuse counts from the concrete states admitted by one search.
+#[derive(Debug)]
+pub struct TransitionReuseCounts {
+    pub actions: Vec<Option<ActionGroupCounts>>,
+    pub retained_keys: usize,
+    pub retained_ordinals: usize,
+}
+
+#[derive(Debug)]
+pub struct ProjectedTransitionReuseReport {
+    pub reference: ProjectionReport,
+    /// Absent when planning declines traversal or the census exceeds its cap.
+    pub counts: Option<TransitionReuseCounts>,
 }
 
 #[derive(Debug)]
@@ -77,19 +92,15 @@ impl CheckedTemplate {
         let census = pending.expect("fixed census is returned after traversal");
         Ok(Some(TransitionReuseReport {
             reference,
-            actions: census
-                .actions
-                .into_iter()
-                .map(|action| action.map(|action| action.counts))
-                .collect(),
             retained_keys: census.keys,
             retained_ordinals: census.ordinals,
+            actions: census.into_actions(),
         }))
     }
 }
 
 impl TransitionCensus {
-    fn build(template: &CheckedTemplate) -> Result<Self, Diagnostic> {
+    pub(super) fn build(template: &CheckedTemplate) -> Result<Self, Diagnostic> {
         let mut remaining = ANALYSIS_NODES;
         let mut actions = Vec::with_capacity(template.actions.len());
         for action in &template.actions {
@@ -115,6 +126,21 @@ impl TransitionCensus {
             keys: 0,
             ordinals: 0,
         })
+    }
+
+    pub(super) fn into_counts(self) -> TransitionReuseCounts {
+        TransitionReuseCounts {
+            retained_keys: self.keys,
+            retained_ordinals: self.ordinals,
+            actions: self.into_actions(),
+        }
+    }
+
+    fn into_actions(self) -> Vec<Option<ActionGroupCounts>> {
+        self.actions
+            .into_iter()
+            .map(|action| action.map(|action| action.counts))
+            .collect()
     }
 
     pub(super) fn source(&mut self, index: usize) {

@@ -561,3 +561,121 @@ fn projected_authorization_classes_combine_and_preserve_the_joint_control() {
     assert_eq!(witness.edges.len(), 5);
     assert!(violation.replay_work > 0);
 }
+
+#[test]
+fn projected_transition_reuse_preserves_the_small_graph_and_joint_replay() {
+    use model_workbench::{
+        study_fixed_projected_payload_classes, study_fixed_projected_payload_reuse,
+    };
+    use model_workbench_core::Verdict;
+
+    let document = prepare(&super::authorization(true)).unwrap();
+    let groups = &[("Role", &["Viewer", "Role2"][..])];
+    let limit = 50_000_000;
+    let study = study_fixed_projected_payload_reuse(
+        &document,
+        "Repaired",
+        "AuthorizationSafe",
+        groups,
+        limit,
+    )
+    .unwrap();
+    assert_eq!(
+        study.reference.outcome,
+        ProjectionOutcome::Checked(Verdict::Holds)
+    );
+    assert_eq!(
+        (
+            study.reference.stats.states,
+            study.reference.stats.named_edges
+        ),
+        (1_573, 6_862)
+    );
+    let counts = study.counts.unwrap();
+    assert_eq!(
+        (counts.retained_keys, counts.retained_ordinals),
+        (4_682, 11_392)
+    );
+    assert_eq!(
+        counts
+            .actions
+            .iter()
+            .flatten()
+            .map(|row| row.repeated)
+            .sum::<u64>(),
+        11_048,
+    );
+    assert!(
+        counts
+            .actions
+            .iter()
+            .flatten()
+            .all(|row| row.untracked == 0)
+    );
+    let keys = counts
+        .actions
+        .iter()
+        .flatten()
+        .map(|row| {
+            assert!(
+                row.empty <= row.completed && row.repeated_generation_work <= row.generation_work
+            );
+            row.completed - row.repeated - row.untracked
+        })
+        .sum::<u64>();
+    assert_eq!(keys, counts.retained_keys as u64);
+    assert!(counts.actions.iter().flatten().any(|row| row.repeated > 0));
+    assert_eq!(
+        counts
+            .actions
+            .iter()
+            .flatten()
+            .map(|row| row.named_edges)
+            .sum::<u64>(),
+        study.reference.stats.named_edges,
+    );
+
+    let run = |limit| {
+        study_fixed_projected_payload_classes(
+            &document,
+            "JointPromotion",
+            "NoUnexpectedAdmin",
+            groups,
+            limit,
+        )
+        .unwrap()
+    };
+    let completed = run(limit);
+    let ProjectionOutcome::Checked(Verdict::Violation(witness)) = &completed.outcome else {
+        panic!("{completed:?}");
+    };
+    assert_eq!(
+        witness
+            .edges
+            .iter()
+            .map(|edge| edge.name.as_ref())
+            .collect::<Vec<_>>(),
+        ["issue", "accept", "delegate", "review", "promote"],
+    );
+    let interrupted = completed.stats.work - 1;
+    assert_eq!(
+        run(interrupted).cutoff,
+        Some(model_workbench::ProjectionCutoff::Replay)
+    );
+    for work in [interrupted, interrupted + 1] {
+        let reference = run(work);
+        let observed = study_fixed_projected_payload_reuse(
+            &document,
+            "JointPromotion",
+            "NoUnexpectedAdmin",
+            groups,
+            work,
+        )
+        .unwrap();
+        assert_eq!(observed.reference.outcome, reference.outcome);
+        assert_eq!(observed.reference.cutoff, reference.cutoff);
+        assert_eq!(observed.reference.stats.work, reference.stats.work);
+        assert_eq!(observed.reference.replay_work, reference.replay_work);
+        assert!(observed.counts.is_some());
+    }
+}

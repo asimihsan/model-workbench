@@ -40,21 +40,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         _ => return Err("usage: model-workbench-lab projection MODE MODEL SCENARIO PROPERTY LIMIT [SORT [FIRST SECOND] | SORT:MEMBER,MEMBER ...]".into()),
     };
     let classes = if mode == "projected-classes" {
-        args.iter()
-            .map(|group| {
-                let (sort, members) = group
-                    .split_once(':')
-                    .ok_or("expected an enum class as SORT:MEMBER,MEMBER")?;
-                let members: Vec<_> = members.split(',').collect();
-                if sort.is_empty()
-                    || members.len() < 2
-                    || members.iter().any(|name| name.is_empty())
-                {
-                    return Err("expected an enum class as SORT:MEMBER,MEMBER");
-                }
-                Ok((sort, members))
-            })
-            .collect::<Result<Vec<_>, _>>()?
+        parse_classes(&args)?
     } else {
         Vec::new()
     };
@@ -154,6 +140,22 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         report["atom_classes"] = json!(classes);
     }
     Ok(report)
+}
+
+pub(crate) fn parse_classes(args: &[String]) -> Result<Vec<(&str, Vec<&str>)>, String> {
+    args.iter()
+        .map(|group| {
+            let (sort, members) = group
+                .split_once(':')
+                .ok_or("expected an enum class as SORT:MEMBER,MEMBER")?;
+            let members: Vec<_> = members.split(',').collect();
+            if sort.is_empty() || members.len() < 2 || members.iter().any(|name| name.is_empty()) {
+                return Err("expected an enum class as SORT:MEMBER,MEMBER");
+            }
+            Ok((sort, members))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(str::to_owned)
 }
 
 fn ordinary(
