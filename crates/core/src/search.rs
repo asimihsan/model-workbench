@@ -14,7 +14,8 @@ mod order;
 mod ordered_orbits;
 #[cfg(feature = "behavioral-reduction-study")]
 pub use ordered_orbits::{
-    OrderedAtomPartition, OrderedAtomSwap, OrderedEquivariance, OrderedOrbitKey, OrderedOrbitPlan,
+    CoupledSafetyStudy, OrderedAtomPartition, OrderedAtomSwap, OrderedEquivariance,
+    OrderedOrbitKey, OrderedOrbitPlan,
 };
 mod progress;
 #[cfg(feature = "behavioral-reduction-study")]

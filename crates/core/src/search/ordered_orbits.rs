@@ -10,7 +10,8 @@ use super::CheckedTemplate;
 use crate::{Diagnostic, Meter, Sort, Value, ValueRef};
 mod certified;
 mod equivariance;
-pub use equivariance::{OrderedAtomSwap, OrderedEquivariance};
+mod traversal;
+pub use equivariance::{CoupledSafetyStudy, OrderedAtomSwap, OrderedEquivariance};
 
 const MAX_AXIS: usize = 32;
 const MAX_AXES: usize = 16;

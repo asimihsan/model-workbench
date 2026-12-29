@@ -3,7 +3,10 @@ use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
 use super::{OrderedAtomPartition, checked_size, rename_values, words};
-use crate::search::{Bound, CheckedModel, CheckedTemplate, Edge, Query, Run, State};
+use crate::search::{
+    Bound, CheckedModel, CheckedTemplate, Edge, ProjectionCutoff, ProjectionOutcome,
+    ProjectionReport, Query, Run, State, Stats, Verdict,
+};
 use crate::{Diagnostic, Expr, Meter, Value};
 
 const MAX_STATES: usize = 2_048;
@@ -27,6 +30,15 @@ pub enum OrderedEquivariance {
     TransitionMismatch,
     NoInstance,
     NoInitialState,
+}
+
+/// Result of checking one transposition and then, if it agrees, exploring
+/// its representative graph. Both phases use the caller's meter.
+#[derive(Debug)]
+pub struct CoupledSafetyStudy {
+    pub audit: OrderedEquivariance,
+    pub audit_work: u64,
+    pub reduced: Option<ProjectionReport>,
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -84,47 +96,149 @@ impl CheckedTemplate {
         exchanges: &[OrderedAtomSwap<'_>],
         meter: &Meter,
     ) -> Result<OrderedEquivariance, Diagnostic> {
-        if cfg!(feature = "branch-observation-study") || exchanges.is_empty() {
-            return Err(Diagnostic::InvalidRead);
-        }
         let Query::Invariant(property) = query else {
             return Err(Diagnostic::InvalidRead);
         };
-        if exchanges.len() > super::MAX_KEY_WORDS {
-            return Err(Diagnostic::StateLimit);
-        }
-        let mut image = Image::new();
-        for &OrderedAtomSwap {
-            sort,
-            first,
-            second,
-        } in exchanges
-        {
-            meter.charge()?;
-            let width = *self.scope.get(sort).ok_or(Diagnostic::InvalidRead)?;
-            if first == second
-                || first >= width
-                || second >= width
-                || image.insert((sort, first), second).is_some()
-                || image.insert((sort, second), first).is_some()
-            {
-                return Err(Diagnostic::InvalidRead);
-            }
-        }
-        let mut constants = Vec::new();
-        for value in &self.static_part.fixed {
-            meter.charge()?;
-            let value = value.as_ref().ok_or(Diagnostic::InvalidRead)?;
-            value.account_nodes(&mut 0, Some(meter))?;
-            constants.push(value.clone());
-        }
+        let (image, constants) = coupled_input(self, exchanges, meter)?;
         audit_fixed(self, &constants, query, property, &[image], meter)
+    }
+
+    /// Require a successful exact graph audit before merging any state orbits
+    /// of the same transposition. This reference experiment pays for both
+    /// traversals, and checks concrete violations by replay.
+    pub fn study_fixed_coupled_safety(
+        &self,
+        query: &Query,
+        exchanges: &[OrderedAtomSwap<'_>],
+        meter: &Meter,
+    ) -> Result<CoupledSafetyStudy, Diagnostic> {
+        let Query::Invariant(property) = query else {
+            return Err(Diagnostic::InvalidRead);
+        };
+        let before = meter.work();
+        let (image, constants) = coupled_input(self, exchanges, meter)?;
+        let audit = audit_fixed(
+            self,
+            &constants,
+            query,
+            property,
+            std::slice::from_ref(&image),
+            meter,
+        )?;
+        let audit_work = meter.work() - before;
+        let mut study = CoupledSafetyStudy {
+            audit,
+            audit_work,
+            reduced: None,
+        };
+        if !matches!(audit, OrderedEquivariance::Agrees { .. }) {
+            return Ok(study);
+        }
+        let argument_nodes = match bounded_arguments(self, meter) {
+            Ok(nodes) => nodes,
+            Err(Diagnostic::WorkLimit) => {
+                study.reduced = Some(ProjectionReport {
+                    outcome: ProjectionOutcome::Checked(Verdict::Cutoff),
+                    stats: Stats {
+                        work: meter.work(),
+                        ..Stats::default()
+                    },
+                    analysis_work: meter.work(),
+                    replay_work: 0,
+                    binding_counts: None,
+                    cutoff: Some(ProjectionCutoff::Planning),
+                });
+                return Ok(study);
+            }
+            Err(error) => return Err(error),
+        };
+        let bound = self.bind(&constants);
+        let rename = |sort: &str, ordinal| image.get(&(sort, ordinal)).copied().unwrap_or(ordinal);
+        study.reduced = Some(super::traversal::run(
+            &bound,
+            query,
+            meter,
+            meter.work(),
+            argument_nodes,
+            |state, meter| {
+                let swapped = rename_values(state, meter, &rename)?;
+                let mut nodes = 0;
+                for value in state {
+                    let mut field_nodes = 0;
+                    value.account_nodes(&mut field_nodes, Some(meter))?;
+                    nodes += field_nodes;
+                }
+                let key = if swapped < *state {
+                    swapped
+                } else {
+                    state.clone()
+                };
+                Ok((key, nodes))
+            },
+        ));
+        Ok(study)
     }
 
     /// Whether this sort occurs in the checked template.
     pub fn has_ordered_atom_sort(&self, sort: &str) -> bool {
         self.scope.contains_key(sort)
     }
+}
+
+fn bounded_arguments(template: &CheckedTemplate, meter: &Meter) -> Result<usize, Diagnostic> {
+    let mut argument_nodes = 0;
+    for action in &template.actions {
+        meter.charge()?;
+        let mut nodes = 0;
+        for sort in &action.parameters {
+            meter.charge()?;
+            nodes = checked_size(
+                nodes,
+                sort.maximum_value_nodes().ok_or(Diagnostic::StateLimit)?,
+            )?;
+        }
+        argument_nodes = argument_nodes.max(nodes);
+    }
+    Ok(argument_nodes)
+}
+
+fn coupled_input<'a>(
+    template: &CheckedTemplate,
+    exchanges: &[OrderedAtomSwap<'a>],
+    meter: &Meter,
+) -> Result<(Image<'a>, Vec<Value>), Diagnostic> {
+    if cfg!(feature = "branch-observation-study") || exchanges.is_empty() {
+        return Err(Diagnostic::InvalidRead);
+    }
+    if exchanges.len() > super::MAX_KEY_WORDS {
+        return Err(Diagnostic::StateLimit);
+    }
+    let mut image = Image::new();
+    for &OrderedAtomSwap {
+        sort,
+        first,
+        second,
+    } in exchanges
+    {
+        meter.charge()?;
+        let width = *template.scope.get(sort).ok_or(Diagnostic::InvalidRead)?;
+        if first == second
+            || first >= width
+            || second >= width
+            || image.insert((sort, first), second).is_some()
+            || image.insert((sort, second), first).is_some()
+        {
+            return Err(Diagnostic::InvalidRead);
+        }
+    }
+    let mut constants = Vec::new();
+    for value in &template.static_part.fixed {
+        meter.charge()?;
+        let value = value.as_ref().ok_or(Diagnostic::InvalidRead)?;
+        value.account_nodes(&mut 0, Some(meter))?;
+        constants.push(value.clone());
+    }
+    Ok((image, constants))
 }
 
 fn audit_fixed(

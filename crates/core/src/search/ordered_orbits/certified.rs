@@ -1,19 +1,14 @@
 //! Admission-only safety reduction for the certified ordered fragment.
-use std::collections::HashSet;
-use std::convert::Infallible;
-
 use super::{MAX_DEPTH, OrderedAtomPartition, OrderedOrbitPlan, words};
 use crate::expression::{Context, Current};
 use crate::search::{
     CheckedModel, CheckedTemplate, ProjectionCutoff, ProjectionOutcome, ProjectionReport, Query,
-    ReplayError, ReplayFailure, Run, Stats, Step, Verdict, evaluation, execution::total::Analysis,
+    Stats, Step, Verdict, evaluation, execution::total::Analysis,
 };
 use crate::{Diagnostic, Expr, Meter, Sort, Value, ValueRef};
 
 mod fixed_map;
 mod queue;
-
-const RETAINED_NODES: usize = 4_194_304;
 
 impl CheckedModel {
     /// Explore a fixed invariant using only partitions proved equivariant
@@ -125,73 +120,18 @@ impl CheckedTemplate {
                 return report;
             }
         };
-        let mut seen = HashSet::new();
-        let mut retained = 0;
-        let mut retention_cutoff = false;
-        let mut run = Run::new(&meter);
-        let result = bound
-            .search_with(
-                query,
-                &mut run,
-                |state, meter| {
-                    let key = plan.key(state, meter)?;
-                    if seen.contains(&key) {
-                        return Ok(false);
-                    }
-                    let mut nodes = key.0.len() + 1;
-                    for value in state {
-                        let mut field_nodes = 0;
-                        value.account_nodes(&mut field_nodes, Some(meter))?;
-                        nodes += field_nodes;
-                    }
-                    // The plan caps the logical argument payload of any retained
-                    // parent; include that bound once per representative.
-                    let total = retained + nodes + argument_nodes;
-                    if total > RETAINED_NODES || seen.try_reserve(1).is_err() {
-                        retention_cutoff = true;
-                        return Err(Diagnostic::WorkLimit);
-                    }
-                    retained = total;
-                    seen.insert(key);
-                    Ok(true)
-                },
-                None,
-            )
-            .unwrap_or_else(|verdict| verdict);
-        if result == Verdict::Cutoff {
-            report.cutoff = Some(if retention_cutoff {
-                ProjectionCutoff::Retention
-            } else {
-                ProjectionCutoff::Traversal
-            });
-        }
-        let before_replay = meter.work();
-        report.outcome = if let Verdict::Violation(witness) = &result {
-            let _phase = crate::observe::span(crate::observe::Phase::Replay);
-            match bound.validate_path(
-                query,
-                &witness.initial,
-                witness.edges.iter().map(Ok::<_, Infallible>),
-                &meter,
-            ) {
-                Ok(()) => ProjectionOutcome::Checked(result),
-                Err(ReplayFailure::Validation(ReplayError::Cutoff)) => {
-                    report.cutoff = Some(ProjectionCutoff::Replay);
-                    ProjectionOutcome::Checked(Verdict::Cutoff)
-                }
-                Err(ReplayFailure::Validation(error)) => ProjectionOutcome::ReplayRejected(error),
-                Err(ReplayFailure::Decode(impossible)) => match impossible {},
-            }
-        } else {
-            ProjectionOutcome::Checked(result)
-        };
-        report.stats = Stats {
-            work: meter.work(),
-            states: run.states.len(),
-            named_edges: run.stats.named_edges,
-        };
-        report.replay_work = meter.work() - before_replay;
-        report
+        super::traversal::run(
+            &bound,
+            query,
+            &meter,
+            report.analysis_work,
+            argument_nodes,
+            |state, meter| {
+                let key = plan.key(state, meter)?;
+                let words = key.0.len();
+                Ok((key, words))
+            },
+        )
     }
 }
 
