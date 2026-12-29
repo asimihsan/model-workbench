@@ -211,3 +211,96 @@ fn comparison_marks_omitted_queries_as_unchecked() {
             .contains("full batch cannot contain a query selection")
     );
 }
+
+#[test]
+fn batch_saves_and_replays_traces_with_long_labels() {
+    let temp = tempfile::tempdir().unwrap();
+    let model = temp.path().join("long-labels.model");
+    let scenario = format!("Design{}", "S".repeat(111));
+    let prefix = "Property".to_owned() + &"P".repeat(117);
+    let boundary = format!("{prefix}A");
+    let over_limit = format!("{prefix}BC");
+    let other = format!("{prefix}BD");
+    assert_eq!(format!("{scenario}-{boundary}.trace.json").len(), 255);
+    fs::write(
+        &model,
+        format!(
+            "model LongLabels {{
+                var safe: Bool
+                init {{ not safe }}
+                invariant {boundary} = safe
+                invariant {over_limit} = safe
+                invariant {other} = safe
+                scenario {scenario} {{}}
+                check {boundary} in {scenario} expect violation
+                check {over_limit} in {scenario} expect violation
+                check {other} in {scenario} expect violation
+            }}"
+        ),
+    )
+    .unwrap();
+
+    for (name, flags) in [
+        ("ordinary", &["--json"][..]),
+        ("legacy", &["--json-v1"][..]),
+        #[cfg(feature = "behavioral-reduction-study")]
+        ("reduced", &["--json", "--reduce-safety"][..]),
+    ] {
+        let directory = temp.path().join(name);
+        let fixed = ["--all", "--trace-dir", directory.to_str().unwrap()];
+        let output = check(&model, &[fixed.as_slice(), flags].concat());
+        assert!(
+            output.status.success(),
+            "{name} batch failed: {} {}",
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(
+            directory
+                .join(format!("{scenario}-{boundary}.trace.json"))
+                .is_file()
+        );
+        let mut evidence = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| {
+                let path = entry.unwrap().path();
+                assert!(path.file_name().unwrap().len() <= 255);
+                let trace: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                assert_eq!(trace["payload"]["scenario"], scenario);
+                let replay = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+                    .arg("replay")
+                    .arg(&model)
+                    .arg(&path)
+                    .output()
+                    .unwrap();
+                assert!(replay.status.success(), "{replay:?}");
+                (
+                    trace["payload"]["property"].as_str().unwrap().to_owned(),
+                    path,
+                )
+            })
+            .collect::<Vec<_>>();
+        evidence.sort();
+        assert_eq!(
+            evidence
+                .iter()
+                .map(|(property, _)| property.as_str())
+                .collect::<Vec<_>>(),
+            [boundary.as_str(), over_limit.as_str(), other.as_str()]
+        );
+        assert!(evidence[1].1.ends_with(
+            "batch.afd5bcb5d1d38bc7a95fb2e48807d846075b585ba317caebce78c7b41582d334.trace.json"
+        ));
+        assert!(evidence[2].1.ends_with(
+            "batch.8ec7546e4f07257a4aba799ab4dc35f3f82b35c68b25b4ebbdf734e9d9bc4ecf.trace.json"
+        ));
+        if flags.contains(&"--json") {
+            let filtered = check(
+                &model,
+                &[fixed.as_slice(), flags, &["--property", &other]].concat(),
+            );
+            assert!(filtered.status.success(), "{filtered:?}");
+        }
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 3);
+    }
+}

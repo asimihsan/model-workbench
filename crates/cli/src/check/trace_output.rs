@@ -9,12 +9,19 @@ use model_workbench::{CheckReport, Diagnostic, QueryDescription, encode_trace};
 
 use crate::{args, files, note, result_json};
 
+const MAX_BATCH_FILENAME_BYTES: usize = 255;
+
 pub(crate) fn batch_path(directory: &Path, query: &QueryDescription) -> PathBuf {
     directory.join(batch_name(query))
 }
 
 pub(crate) fn batch_name(query: &QueryDescription) -> String {
-    format!("{}-{}.trace.json", query.scenario, query.property)
+    let name = format!("{}-{}.trace.json", query.scenario, query.property);
+    if name.len() <= MAX_BATCH_FILENAME_BYTES {
+        return name;
+    }
+    // A dot separates this namespace from names built from model identifiers.
+    format!("batch.{}.trace.json", result_json::sha256(name.as_bytes()))
 }
 
 pub(crate) fn write<'a>(

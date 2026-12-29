@@ -212,8 +212,9 @@ use `totals` for the batch summary.
 
 Pass `--trace-dir DIRECTORY` with `check --all --json` or
 `--json-v2` to save replay files. The request records `save_traces`
-and each row reports its `trace` status. The filename is
-`SCENARIO-PROPERTY.trace.json`. Rerunning a batch replaces an
+and each row reports its `trace` status. See the
+[batch trace filename](report-formats.md#batch-trace-filenames).
+Rerunning a batch replaces an
 existing trace for the same query. A file write failure leaves the
 associated check result in the report and returns exit status 2.
 An unavailable output directory produces a setup diagnostic before

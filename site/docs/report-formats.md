@@ -34,9 +34,15 @@ read the `configuration` receipt for the saved instance file. With
 `--instance PATH`, read `request.pinned.instance` for the supplied
 configuration. If it could not be decoded, this field is null.
 
+(batch-trace-filenames)=
+
 A v2 batch with `--trace-dir DIRECTORY` includes a `trace` receipt on
 each query row. The report keeps write failures separate from the check
-verdicts and counts.
+verdicts and counts. The usual filename is
+`SCENARIO-PROPERTY.trace.json`. If that filename exceeds 255 bytes,
+Workbench uses `batch.DIGEST.trace.json`, where `DIGEST` is the SHA-256
+of the usual filename encoded as UTF-8. The trace itself retains the
+full scenario and property names.
 
 Forgejo retains the Draft 2020-12 check schemas, field reference, and
 sample CLI reports in the `check-report-contracts` artifact. Use its
