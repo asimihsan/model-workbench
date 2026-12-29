@@ -2,6 +2,7 @@
 const lesson = document.querySelector("#rollback-lesson");
 if (lesson) {
   const byId = id => lesson.querySelector("#" + id);
+  const fallback = document.getElementById("lesson-fallback");
   const editor = byId("lesson-source");
   const output = byId("lesson-result");
   const raw = byId("lesson-evidence");
@@ -139,11 +140,13 @@ if (lesson) {
 
   function fail(message) {
     stop();
+    fallback.hidden = false;
     output.textContent = message;
   }
 
   let currentRequest;
   function execute(request) {
+    fallback.hidden = true;
     currentRequest = request;
     const id = String(++serial);
     pending = id;
@@ -229,6 +232,7 @@ if (lesson) {
     original = await response.text();
     editor.value = original;
     restart("");
+    fallback.hidden = true;
     lesson.hidden = false;
   } catch {
     // The static walkthrough and source remain available offline.

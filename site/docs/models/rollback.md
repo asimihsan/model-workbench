@@ -5,15 +5,18 @@ and sends an instruction to install it. After finding a bug, the operator
 sends a rollback to return to V1. Predict which version should run once
 both instructions arrive.
 
-Try the investigation here. Your changes stay in this browser.
-The model checks the release once both instructions have arrived.
+The operator's requested release is `intent`. The installed release is
+`running`. Once both commands have arrived, do these releases agree?
 
 ```text
 invariant ConvergedWhenQuiescent = Quiescent implies running == intent
 ```
 
 ```{raw} html
+<p id="lesson-fallback">For the command-line version, follow the steps under
+<a href="#run-the-checks-locally">Run the checks locally</a>.</p>
 <section id="rollback-lesson" aria-label="Interactive rollback investigation" hidden>
+  <p>Try the investigation here. Your edits stay in this browser.</p>
   <details id="lesson-code">
     <summary>Inspect or edit the complete model</summary>
     <textarea id="lesson-source" aria-label="Rollback model" spellcheck="false" wrap="off" rows="10"></textarea>
@@ -47,6 +50,20 @@ device ends up on V1.
 Both messages can arrive, and the model also permits waiting forever.
 The guarantee applies once both instructions arrive on this device.
 
+## Run the checks locally
+
+From the repository root, use the [release build](../getting-started.md)
+and Fish. The first check exits with status 1 because it finds the
+delayed upgrade. Continue with replay, then contrast that same trace
+with ordered delivery.
+
+```{workbench-tutorial} rollback
+```
+
+Look for `blocked call=3` in the comparison. The independent FIFO check
+reports `holds`. The last check finds an execution where both commands
+arrive. Which of those results would change if delivery stopped?
+
 ## Check that delivery can happen
 
 The model calls the device quiescent after the operator sends both
@@ -56,8 +73,8 @@ the invariant still holds because the queue never empties after publication.
 
 Run the branch probe from the repository root with the native CLI.
 
-```sh
-model-workbench quality examples/rollback/rollback.model \
+```fish
+target/release/model-workbench quality examples/rollback/rollback.model \
   examples/rollback/branch-coverage.json
 ```
 
@@ -73,12 +90,12 @@ The next command writes a copy with one change. The delivery guard starts
 with `false and`, so the device can never take a command from the queue.
 The helper also binds the probe to the copy's source and byte range.
 
-```sh
-exercise_dir=$(mktemp -d)
+```fish
+set exercise_dir (mktemp -d)
 python3 examples/rollback/coverage_control.py "$exercise_dir/blocked"
-model-workbench check "$exercise_dir/blocked/blocked.model" \
+target/release/model-workbench check "$exercise_dir/blocked/blocked.model" \
   --scenario fifo --property ConvergedWhenQuiescent
-model-workbench quality "$exercise_dir/blocked/blocked.model" \
+target/release/model-workbench quality "$exercise_dir/blocked/blocked.model" \
   "$exercise_dir/blocked/branch-coverage.json" > "$exercise_dir/blocked/quality.json"
 ```
 

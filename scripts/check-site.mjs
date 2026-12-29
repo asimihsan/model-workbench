@@ -124,6 +124,55 @@ async function malformedLessonResults(context, url) {
   }
 }
 
+async function lessonRecovery(browser, url) {
+  const offline = await browser.newContext({javaScriptEnabled: false});
+  try {
+    const page = await offline.newPage();
+    await page.goto(url);
+    await expect(page.locator("#rollback-lesson")).toBeHidden();
+    await page.locator("#lesson-fallback a").click();
+    await expect(page.locator("#run-the-checks-locally")).toContainText("--baseline-trace");
+    await expect(page).toHaveURL(url + "#run-the-checks-locally");
+  } finally {
+    await offline.close();
+  }
+
+  const page = await browser.newPage();
+  try {
+    await page.goto(url);
+    const run = page.locator("#lesson-run");
+    const output = page.locator("#lesson-result");
+    await page.route("**/engine-worker.js", route => route.abort(), {times: 1});
+    await run.press("Enter");
+    await expect(output).toContainText("could not load");
+    await expect(page.locator("#lesson-fallback a")).toBeVisible();
+    await expect(page.locator("#lesson-download")).toBeHidden();
+
+    // Hold the actual worker load until the learner cancels the pending check.
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route("**/engine-worker.js", async route => {
+      await gate;
+      await route.continue().catch(() => {});
+    }, {times: 1});
+    try {
+      const loading = page.waitForRequest("**/engine-worker.js");
+      await run.press("Enter");
+      await loading;
+      await page.locator("#lesson-cancel").press("Enter");
+      await expect(output).toContainText("Cancelled");
+      await expect(page.locator("#lesson-evidence")).toBeEmpty();
+    } finally {
+      release();
+    }
+    await run.press("Enter");
+    await expect(output).toContainText("4. deliver(Upgrade)");
+    await expect(page.locator("#lesson-fallback")).toBeHidden();
+  } finally {
+    await page.close();
+  }
+}
+
 async function journey(browser,browserName,mount,viewport){
   const name=`${browserName}-${viewport.width<500?"mobile":"desktop"}-${mount==="/"?"root":"nested"}`;
   const directory=path.join(artifacts,name);
@@ -148,7 +197,10 @@ async function journey(browser,browserName,mount,viewport){
     await expect(page).toHaveURL(origin+mount+"docs/models/rollback/");
     await expect(page.locator("article")).toContainText("Both messages can arrive");
     await rollbackLesson(page);
-    if (mount === "/" && viewport.width > 500) await malformedLessonResults(context, page.url());
+    if (mount === "/" && viewport.width > 500) {
+      await malformedLessonResults(context, page.url());
+      await lessonRecovery(browser, page.url());
+    }
     await noOverflow(page);
     await page.goto(origin+mount);
     await page.getByRole("link",{name:"Try Rollback in the browser",exact:true}).click();

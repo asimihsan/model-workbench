@@ -91,6 +91,7 @@ class ToolingTests(unittest.TestCase):
             set(CASES),
             {
                 "startup",
+                "rollback",
                 "fencing",
                 "two-phase-commit",
                 "workshop-claims",

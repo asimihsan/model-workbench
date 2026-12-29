@@ -13,6 +13,8 @@ class Step:
     stdout_markers: tuple[str, ...] = ()
 
 
+ROLLBACK = "examples/rollback/rollback.model"
+CONVERGENCE = "ConvergedWhenQuiescent"
 STARTUP = "examples/startup/startup.model"
 FENCING = "examples/fencing/fencing.model"
 TWO_PHASE_COMMIT = "examples/two-phase-commit/two_phase_commit.model"
@@ -51,6 +53,35 @@ def recorded(
 
 
 CASES: dict[str, tuple[Step, ...]] = {
+    "rollback": (
+        *recorded(ROLLBACK, "reorderable", CONVERGENCE, "failure", broken=True),
+        Step(
+            "Try the saved execution under FIFO",
+            (
+                "contrast",
+                ROLLBACK,
+                "--mode",
+                "behavior",
+                "--property",
+                CONVERGENCE,
+                "--baseline",
+                "reorderable",
+                "--alternative",
+                "fifo",
+                "--baseline-trace",
+                "{artifacts}/failure.json",
+            ),
+            0,
+            "blocked",
+            (
+                "baseline origin=supplied verdict=violation replay=verified",
+                "blocked call=3 source_state=2 action=deliver(",
+                "alternative verdict=holds states=6",
+            ),
+        ),
+        Step("Check FIFO independently", check(ROLLBACK, "fifo", CONVERGENCE), 0, "holds"),
+        Step("Find a completed delivery", check(ROLLBACK, "fifo", "Quiescent"), 0, "found"),
+    ),
     "ben-or-faults": (
         *recorded(BEN_OR, "Default", "SomeoneDecides", "ben-or-decision", work_limit=25_000_000),
         Step(
