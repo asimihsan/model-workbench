@@ -1,5 +1,5 @@
-//! Measure complete action-group reuse without storing or replaying successors.
-use std::collections::{BTreeSet, HashSet};
+//! Measure complete action-group reuse and cache completed groups that have no successors.
+use std::collections::{HashMap, HashSet};
 
 use super::{CheckedTemplate, InstanceReport, ProjectionReport, Query, Run, Step};
 use crate::expression::dependencies::current_slots;
@@ -44,10 +44,31 @@ pub struct ProjectedTransitionReuseReport {
     pub counts: Option<TransitionReuseCounts>,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct EmptyGroupCacheStats {
+    pub hits: u64,
+    /// Logical work charged for cache hits, irrespective of elapsed time.
+    pub charged_work: u64,
+    pub retained_keys: usize,
+    pub retained_ordinals: usize,
+}
+
+#[derive(Debug)]
+pub struct ProjectedEmptyCacheReport {
+    pub reference: ProjectionReport,
+    pub cache: Option<EmptyGroupCacheStats>,
+}
+
+#[derive(Debug)]
+enum Keys {
+    Observed(HashSet<Vec<u32>>),
+    EmptyCosts(HashMap<Vec<u32>, u64>),
+}
+
 #[derive(Debug)]
 struct ActionCensus {
     reads: Vec<usize>,
-    seen: HashSet<Vec<u32>>,
+    keys: Keys,
     counts: ActionGroupCounts,
 }
 
@@ -56,6 +77,8 @@ pub(super) struct TransitionCensus {
     actions: Vec<Option<ActionCensus>>,
     keys: usize,
     ordinals: usize,
+    cache_hits: u64,
+    cache_work: u64,
 }
 
 pub(super) struct Group {
@@ -101,6 +124,14 @@ impl CheckedTemplate {
 
 impl TransitionCensus {
     pub(super) fn build(template: &CheckedTemplate) -> Result<Self, Diagnostic> {
+        Self::with_keys(template, || Keys::Observed(HashSet::new()))
+    }
+
+    pub(super) fn empty_cache(template: &CheckedTemplate) -> Result<Self, Diagnostic> {
+        Self::with_keys(template, || Keys::EmptyCosts(HashMap::new()))
+    }
+
+    fn with_keys(template: &CheckedTemplate, keys: impl Fn() -> Keys) -> Result<Self, Diagnostic> {
         let mut remaining = ANALYSIS_NODES;
         let mut actions = Vec::with_capacity(template.actions.len());
         for action in &template.actions {
@@ -109,14 +140,18 @@ impl TransitionCensus {
                 actions.push(None);
                 continue;
             };
-            let mut reads = BTreeSet::new();
-            let expressions = std::iter::once(guard).chain(writes.iter().map(|(_, rhs)| rhs));
-            for expression in expressions {
-                reads.extend(current_slots(expression, &mut remaining)?);
+            let keys = keys();
+            let mut reads = current_slots(guard, &mut remaining)?;
+            if matches!(&keys, Keys::Observed(_)) {
+                for (_, write) in writes {
+                    reads.extend(current_slots(write, &mut remaining)?);
+                }
             }
+            // The empty cache only records exhausted groups where every
+            // guard rejected its binding. No write expression ran.
             actions.push(Some(ActionCensus {
                 reads: reads.into_iter().collect(),
-                seen: HashSet::new(),
+                keys,
                 counts: ActionGroupCounts::default(),
             }));
         }
@@ -125,7 +160,18 @@ impl TransitionCensus {
             actions,
             keys: 0,
             ordinals: 0,
+            cache_hits: 0,
+            cache_work: 0,
         })
+    }
+
+    pub(super) fn cache_stats(&self) -> EmptyGroupCacheStats {
+        EmptyGroupCacheStats {
+            hits: self.cache_hits,
+            charged_work: self.cache_work,
+            retained_keys: self.keys,
+            retained_ordinals: self.ordinals,
+        }
     }
 
     pub(super) fn into_counts(self) -> TransitionReuseCounts {
@@ -161,6 +207,29 @@ impl TransitionCensus {
         })
     }
 
+    pub(super) fn use_empty_hit(run: &mut Run<'_>, group: &Group) -> bool {
+        let Some(census) = &mut run.transition_census else {
+            return false;
+        };
+        let Some(action) = &census.actions[group.action] else {
+            return false;
+        };
+        let Keys::EmptyCosts(entries) = &action.keys else {
+            return false;
+        };
+        let Some(&cost) = entries.get(&group.key) else {
+            return false;
+        };
+        // Fall through to ordinary generation if the whole charge does not
+        // fit. It establishes the same exact prefix and cutoff as a miss.
+        if !run.meter.try_charge(cost) {
+            return false;
+        }
+        census.cache_hits += 1;
+        census.cache_work += cost;
+        true
+    }
+
     pub(super) fn complete(run: &mut Run<'_>, group: Group) {
         let Some(census) = &mut run.transition_census else {
             return;
@@ -170,19 +239,35 @@ impl TransitionCensus {
         };
         let edges = run.stats.named_edges - group.start_edges;
         let generated = run.meter.work() - group.start_work - group.callback_work;
+        let may_retain =
+            census.keys < MAX_KEYS && group.key.len() <= MAX_ORDINALS - census.ordinals;
+        let Keys::Observed(seen) = &mut action.keys else {
+            if let Keys::EmptyCosts(entries) = &mut action.keys
+                && edges == 0
+                && may_retain
+            {
+                let ordinals = group.key.len();
+                if let std::collections::hash_map::Entry::Vacant(entry) = entries.entry(group.key) {
+                    entry.insert(generated);
+                    census.keys += 1;
+                    census.ordinals += ordinals;
+                }
+            }
+            return;
+        };
         let counts = &mut action.counts;
         counts.completed = counts.completed.saturating_add(1);
         counts.empty = counts.empty.saturating_add(u64::from(edges == 0));
         counts.named_edges = counts.named_edges.saturating_add(edges);
         counts.generation_work = counts.generation_work.saturating_add(generated);
-        if action.seen.contains(&group.key) {
+        if seen.contains(&group.key) {
             counts.repeated = counts.repeated.saturating_add(1);
             counts.repeated_generation_work =
                 counts.repeated_generation_work.saturating_add(generated);
-        } else if census.keys < MAX_KEYS && group.key.len() <= MAX_ORDINALS - census.ordinals {
+        } else if may_retain {
             census.keys += 1;
             census.ordinals += group.key.len();
-            action.seen.insert(group.key);
+            seen.insert(group.key);
         } else {
             counts.untracked = counts.untracked.saturating_add(1);
         }

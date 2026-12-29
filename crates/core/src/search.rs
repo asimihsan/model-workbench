@@ -47,7 +47,8 @@ mod transitions;
 pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, StateChoice};
 #[cfg(feature = "behavioral-reduction-study")]
 pub use transition_census::{
-    ActionGroupCounts, ProjectedTransitionReuseReport, TransitionReuseCounts, TransitionReuseReport,
+    ActionGroupCounts, EmptyGroupCacheStats, ProjectedEmptyCacheReport,
+    ProjectedTransitionReuseReport, TransitionReuseCounts, TransitionReuseReport,
 };
 mod temporal;
 #[cfg(feature = "behavioral-reduction-study")]

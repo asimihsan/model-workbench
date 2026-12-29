@@ -30,6 +30,12 @@ impl Bound<'_> {
         for (id, action) in self.template.actions.iter().enumerate() {
             #[cfg(feature = "behavioral-reduction-study")]
             let mut group = transition_census::TransitionCensus::begin(run, id);
+            #[cfg(feature = "behavioral-reduction-study")]
+            if let Some(group) = &group
+                && transition_census::TransitionCensus::use_empty_hit(run, group)
+            {
+                continue;
+            }
             let result =
                 visit_assignments(&self.template.parameter_widths[id], None, |ordinals, _| {
                     meter.charge()?;

@@ -5,13 +5,19 @@ use super::coupled_certificate::{Certificate, planning_report};
 use super::equivariance::{Image, bounded_arguments, coupled_image, fixed_constants};
 use super::{OrderedAtomPartition, OrderedAtomSwap, Swap, traversal};
 use crate::search::{
-    CheckedTemplate, ProjectedTransitionReuseReport, ProjectionOutcome, ProjectionReport, Query,
+    CheckedTemplate, EmptyGroupCacheStats, ProjectedEmptyCacheReport,
+    ProjectedTransitionReuseReport, ProjectionOutcome, ProjectionReport, Query,
     TransitionReuseCounts, Verdict, reduction::certified_slots,
     transition_census::TransitionCensus,
 };
 use crate::{Diagnostic, Meter, Sort};
 
 const MAX_GENERATORS: usize = 16;
+
+enum GroupStudy<'a> {
+    Observe(&'a mut Option<TransitionReuseCounts>),
+    CacheEmpty(&'a mut Option<EmptyGroupCacheStats>),
+}
 
 impl CheckedTemplate {
     /// Project a fixed safety query and admit representatives of certified
@@ -43,9 +49,35 @@ impl CheckedTemplate {
         meter: &Meter,
     ) -> ProjectedTransitionReuseReport {
         let mut counts = None;
-        let reference =
-            self.projected_ordered_classes(query, partitions, lifts, meter, Some(&mut counts));
+        let reference = self.projected_ordered_classes(
+            query,
+            partitions,
+            lifts,
+            meter,
+            Some(GroupStudy::Observe(&mut counts)),
+        );
         ProjectedTransitionReuseReport { reference, counts }
+    }
+
+    /// Skip previously completed deterministic action groups with no successors.
+    /// A hit pays original logical work up front. Groups whose full charge
+    /// would exceed the allowance use ordinary evaluation.
+    pub fn study_fixed_projected_ordered_class_empty_cache(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+    ) -> ProjectedEmptyCacheReport {
+        let mut cache = None;
+        let reference = self.projected_ordered_classes(
+            query,
+            partitions,
+            lifts,
+            meter,
+            Some(GroupStudy::CacheEmpty(&mut cache)),
+        );
+        ProjectedEmptyCacheReport { reference, cache }
     }
 
     fn projected_ordered_classes(
@@ -54,7 +86,7 @@ impl CheckedTemplate {
         partitions: &[OrderedAtomPartition<'_>],
         lifts: &[&[OrderedAtomSwap<'_>]],
         meter: &Meter,
-        counts: Option<&mut Option<TransitionReuseCounts>>,
+        study: Option<GroupStudy<'_>>,
     ) -> ProjectionReport {
         let result = (|| {
             let Query::Invariant(property) = query else {
@@ -103,9 +135,11 @@ impl CheckedTemplate {
                 return Err(Diagnostic::InvalidRead);
             }
             let argument_nodes = bounded_arguments(self, meter)?;
-            let mut census = counts
-                .as_ref()
-                .and_then(|_| TransitionCensus::build(self).ok());
+            let mut census = match &study {
+                Some(GroupStudy::Observe(_)) => TransitionCensus::build(self).ok(),
+                Some(GroupStudy::CacheEmpty(_)) => TransitionCensus::empty_cache(self).ok(),
+                None => None,
+            };
             let reference = traversal::run_observed(
                 &bound,
                 query,
@@ -119,8 +153,14 @@ impl CheckedTemplate {
                     Ok((key, words))
                 },
             );
-            if let Some(counts) = counts {
-                *counts = census.map(TransitionCensus::into_counts);
+            match study {
+                Some(GroupStudy::Observe(counts)) => {
+                    *counts = census.map(TransitionCensus::into_counts);
+                }
+                Some(GroupStudy::CacheEmpty(cache)) => {
+                    *cache = census.as_ref().map(TransitionCensus::cache_stats);
+                }
+                None => {}
             }
             Ok(reference)
         })();
@@ -414,5 +454,93 @@ mod tests {
         );
         assert_eq!(action.named_edges, 2);
         assert_eq!((counts.retained_keys, counts.retained_ordinals), (1, 0));
+    }
+    #[test]
+    fn empty_cache_preserves_distinct_bindings_and_every_budget_boundary() {
+        let a = Expr::Read(Read::Current(0));
+        let flag = Expr::Read(Read::Current(1));
+        let truth = Expr::Literal(Sort::Bool, Value::Bool(true));
+        let template = Template {
+            constants: vec![],
+            variables: vec![atom("A", 2), Sort::Bool],
+            facts: vec![],
+            init: truth,
+            actions: vec![
+                Action {
+                    name: "disabled".into(),
+                    parameters: vec![atom("A", 2)],
+                    step: Step::Update {
+                        guard: Expr::Literal(Sort::Bool, Value::Bool(false)),
+                        writes: vec![(1, flag.clone())],
+                    },
+                },
+                Action {
+                    name: "whenLive".into(),
+                    parameters: vec![],
+                    step: Step::Update {
+                        guard: flag.clone(),
+                        writes: vec![],
+                    },
+                },
+            ],
+        }
+        .check()
+        .unwrap();
+        let query = Query::Invariant(Expr::And(vec![
+            equal(a.clone(), a),
+            equal(flag.clone(), flag),
+        ]));
+        let swap = [OrderedAtomSwap {
+            sort: "A",
+            first: 0,
+            second: 1,
+        }];
+        let partitions = [OrderedAtomPartition {
+            sort: "A",
+            classes: &[0, 0],
+        }];
+        let reference = |limit| {
+            template.study_fixed_projected_ordered_classes(
+                &query,
+                &partitions,
+                &[&swap],
+                &Meter::new(Some(limit)),
+            )
+        };
+        let cached = |limit| {
+            template.study_fixed_projected_ordered_class_empty_cache(
+                &query,
+                &partitions,
+                &[&swap],
+                &Meter::new(Some(limit)),
+            )
+        };
+        let full = cached(1_000_000);
+        assert_eq!(
+            full.reference.outcome,
+            ProjectionOutcome::Checked(Verdict::Holds)
+        );
+        assert_eq!(
+            (
+                full.reference.stats.states,
+                full.reference.stats.named_edges
+            ),
+            (2, 1)
+        );
+        let counts = full.cache.unwrap();
+        assert_eq!(
+            (counts.hits, counts.retained_keys, counts.retained_ordinals),
+            (1, 2, 1)
+        );
+        assert!(counts.charged_work >= 2);
+        for limit in 0..=full.reference.stats.work + 1 {
+            let expected = reference(limit);
+            let actual = cached(limit).reference;
+            assert_eq!(actual.outcome, expected.outcome, "at {limit}");
+            assert_eq!(actual.cutoff, expected.cutoff, "at {limit}");
+            assert_eq!(actual.stats, expected.stats, "at {limit}");
+            assert_eq!(actual.analysis_work, expected.analysis_work, "at {limit}");
+            assert_eq!(actual.replay_work, expected.replay_work, "at {limit}");
+        }
     }
 }
