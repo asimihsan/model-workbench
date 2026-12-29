@@ -266,7 +266,8 @@ impl Membership {
 #[cfg(all(test, not(feature = "branch-observation-study")))]
 mod tests {
     use super::*;
-    use crate::{Expr, Sort, Template};
+    use crate::{Action, Expr, Read, Sort, Step, Template};
+    use std::collections::{BTreeSet, VecDeque};
 
     #[test]
     fn retention_failure_cannot_admit_an_empty_key_or_prove_exhaustion() {
@@ -288,5 +289,140 @@ mod tests {
         let enough = template.study_projected(&query, 1_000, 1);
         assert_eq!(enough.outcome, ProjectionOutcome::Checked(Verdict::Holds));
         assert_eq!(enough.stats.states, 1);
+    }
+
+    fn bit(state: u8, slot: usize) -> bool {
+        (state & (1 << slot)) != 0
+    }
+
+    fn read_slot(slot: usize) -> Expr {
+        Expr::Read(Read::Current(slot))
+    }
+
+    fn literal(value: bool) -> Expr {
+        Expr::Literal(Sort::Bool, Value::Bool(value))
+    }
+
+    fn term(encoded: usize) -> Expr {
+        match encoded {
+            0 => literal(false),
+            1 => literal(true),
+            index if index % 2 == 0 => read_slot((index - 2) / 2),
+            index => Expr::Not(Box::new(read_slot((index - 2) / 2))),
+        }
+    }
+
+    fn eval_term(encoded: usize, state: u8) -> bool {
+        if encoded < 2 {
+            return encoded == 1;
+        }
+        bit(state, (encoded - 2) / 2) ^ (encoded % 2 != 0)
+    }
+
+    fn valuation(state: u8) -> Expr {
+        Expr::And(
+            (0..3)
+                .map(|slot| {
+                    Expr::Eq(
+                        Box::new(read_slot(slot)),
+                        Box::new(literal(bit(state, slot))),
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    fn oracle(
+        rows: &[(usize, usize, usize)],
+        seeds: u8,
+        watched: usize,
+    ) -> (Vec<usize>, HashSet<Vec<Value>>) {
+        // Compute dependency reachability by Boolean adjacency closure, not
+        // the implementation's retained-slot queue.
+        let mut paths = [[false; 3]; 3];
+        for (index, path) in paths.iter_mut().enumerate() {
+            path[index] = true;
+        }
+        for &(slot, guard, output) in rows {
+            if guard != 0 {
+                for term in [guard, output] {
+                    if term >= 2 {
+                        paths[slot][(term - 2) / 2] = true;
+                    }
+                }
+            }
+        }
+        for via in 0..3 {
+            let onward = paths[via];
+            for path in &mut paths {
+                if path[via] {
+                    for (reachable, reachable_via) in path.iter_mut().zip(onward) {
+                        *reachable |= reachable_via;
+                    }
+                }
+            }
+        }
+        let slots: Vec<_> = (0..3).filter(|&slot| paths[watched][slot]).collect();
+
+        let mut seen: BTreeSet<_> = (0..8).filter(|&state| bit(seeds, state as usize)).collect();
+        let mut queue = VecDeque::from_iter(seen.iter().copied());
+        while let Some(state) = queue.pop_front() {
+            for &(slot, guard, output) in rows {
+                if eval_term(guard, state) {
+                    let target =
+                        (state & !(1 << slot)) | (u8::from(eval_term(output, state)) << slot);
+                    if seen.insert(target) {
+                        queue.push_back(target);
+                    }
+                }
+            }
+        }
+        let keys = seen
+            .into_iter()
+            .map(|state| {
+                slots
+                    .iter()
+                    .map(|&slot| Value::Bool(bit(state, slot)))
+                    .collect()
+            })
+            .collect();
+        (slots, keys)
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn complete_projection_keys_equal_the_projected_full_graph(
+            rows in proptest::collection::vec((0usize..3, 0usize..8, 0usize..8), 0..7),
+            seeds in proptest::prelude::any::<u8>(),
+            watched in 0usize..3,
+        ) {
+            let template = Template {
+                constants: Vec::new(),
+                variables: vec![Sort::Bool; 3],
+                facts: Vec::new(),
+                init: Expr::Or((0..8).filter(|&state| bit(seeds, state as usize)).map(valuation).collect()),
+                actions: rows.iter().enumerate().map(|(i, &(slot, guard, rhs))| Action {
+                    name: format!("step{i}").into(),
+                    parameters: Vec::new(),
+                    step: Step::Update { guard: term(guard), writes: vec![(slot, term(rhs))] },
+                }).collect(),
+            }.check().unwrap();
+            let property = Expr::Eq(Box::new(read_slot(watched)), Box::new(read_slot(watched)));
+            let (expected_slots, expected_keys) = oracle(&rows, seeds, watched);
+            let meter = Meter::new(Some(10_000));
+            let analyzed = audit(&template, &property, &[], &meter, 10_000).unwrap().unwrap();
+            let slots: Vec<_> = analyzed.transition_closure.into_iter().collect();
+            proptest::prop_assert_eq!(&slots, &expected_slots);
+            let mut admission = Membership::new(slots, 0, 10_000);
+            let mut run = Run::new(&meter);
+            let verdict = template.bind(&[]).search_with(
+                &Query::Invariant(property), &mut run,
+                |state, meter| admission.admit(state, meter), None,
+            ).unwrap();
+            let expected_verdict = if seeds == 0 { Verdict::NoInitialState } else { Verdict::Holds };
+            proptest::prop_assert_eq!(verdict, expected_verdict);
+            proptest::prop_assert_eq!(run.states.len(), expected_keys.len());
+            proptest::prop_assert_eq!(admission.keys, expected_keys);
+        }
     }
 }
