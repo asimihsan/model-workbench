@@ -335,9 +335,10 @@ model-workbench check crates/workbench/tests/fixtures/quiet_check.model --all --
 ```
 
 The property in `NeverStarts` holds, and the quality row reports an absent
-trigger. The model never starts the device, so there is no pending request
-to resolve. In `StartsWithoutRule`, the device can start and the property
-fails. The quality rows summarize the temporal check's own trigger scan.
+trigger. The review line says that response 1 was never triggered.
+The model never starts the device, so there is no pending request to
+resolve. In `StartsWithoutRule`, the device can start and the property
+fails. A trigger satisfied immediately still counts as exercised. The quality rows summarize the temporal check's own trigger scan.
 They leave the verification verdict and its work allowance unchanged.
 Use an explicit quality manifest to enforce a coverage expectation in CI.
 
@@ -351,7 +352,23 @@ Find the implication in the quality row for `ConvergedWhenQuiescent` in
 `fifo`. Its antecedent is true once both deployment commands have been
 delivered. With ordinary delivery, the checker observes both values.
 If you block delivery as in the [Rollback example](models/rollback.md#block-delivery-and-check-again),
-the invariant still holds and the true antecedent is absent.
+the invariant still holds. The review line identifies the implication
+whose antecedent was never true. If a surrounding expression skips an
+entire implication, the line says the implication was never evaluated.
+
+Two further examples illustrate how little the verdict alone can tell you:
+
+- In Tombstone Repair, block `deleteKey`. The checker cannot exercise the
+  guarantee that a deletion survives repair.
+- In Retry Backlog, make `serve` leave `completed` unchanged. The worker
+  still takes requests out of the queue, and completion never occurs.
+  `CompletionRequiresAdmission` holds even though its antecedent is absent.
+
+To investigate which state fields and actions could affect a guarantee,
+use [property influence](reference.md#inspect-property-reads-and-influence)
+as a separate check. Action coverage describes observed activity. A
+disabled action and an unexercised condition can occur together without
+establishing causation.
 
 The quality rows identify conditionals, matches, and implications by byte
 range in the invariant body. An arm is absent only after complete labeled

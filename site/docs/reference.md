@@ -294,6 +294,8 @@ work allowances. Run them separately. Rust callers constructing a
 removal-only `RuleSensitivityRow` set `effective: None`. Destructuring
 with `..` keeps patterns independent of additional report fields.
 
+(inspect-property-reads-and-influence)=
+
 ## Inspect a property's reads
 
 Use `inspect-property` to list the possible reads in a declared

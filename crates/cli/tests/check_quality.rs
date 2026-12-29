@@ -44,6 +44,13 @@ fn ordinary_batch_can_explain_a_holding_property_with_an_absent_trigger() {
             && row.contains(" in StartsWithoutRule trigger=observed"))
     );
 
+    for scenario in ["NeverStarts", "NeverStartsWithoutRule"] {
+        assert!(observed.lines().any(|row| row.contains(&format!(
+            " in {scenario} review: response 1 was never triggered"
+        ))));
+    }
+    assert!(!observed.contains(" in StartsWithoutRule review:"));
+
     assert_eq!(invoke(&["--quality", "--json"]).status.code(), Some(2));
     let cutoff = invoke(&["--quality", "--work-limit", "0"]);
     assert_eq!(cutoff.status.code(), Some(3));
@@ -54,6 +61,7 @@ fn ordinary_batch_can_explain_a_holding_property_with_an_absent_trigger() {
             .any(|line| line.starts_with("quality") && line.contains("trigger=unknown"))
     );
     assert!(!cutoff.contains("trigger=absent"));
+    assert!(!cutoff.contains(" review:"));
 }
 
 #[test]
@@ -108,6 +116,12 @@ fn ordinary_batch_identifies_the_unexercised_rollback_guarantee() {
         broken_report.contains("antecedent_false=observed antecedent_true=absent"),
         "{broken_report}"
     );
+    assert!(!normal.contains("ConvergedWhenQuiescent in fifo review:"));
+    assert!(
+        broken_report.contains(
+            "ConvergedWhenQuiescent in fifo review: implication antecedent was never true",
+        )
+    );
     let cutoff = invoke(&broken, &["--work-limit", "0"]);
     assert_eq!(cutoff.status.code(), Some(3), "{cutoff:?}");
     let cutoff = render(cutoff);
@@ -121,4 +135,145 @@ fn ordinary_batch_identifies_the_unexercised_rollback_guarantee() {
         "{cutoff}"
     );
     assert!(!cutoff.contains("status=disabled"), "{cutoff}");
+    assert!(!cutoff.contains(" review:"), "{cutoff}");
+}
+
+#[cfg(feature = "branch-coverage")]
+fn review_one(source: &str, scenario: &str, property: &str) -> (Option<i32>, String) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("review.model");
+    fs::write(&path, source).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("check")
+        .arg(&path)
+        .args([
+            "--all",
+            "--quality",
+            "--scenario",
+            scenario,
+            "--property",
+            property,
+        ])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    (output.status.code(), text)
+}
+
+#[cfg(feature = "branch-coverage")]
+#[test]
+fn reviews_holding_guarantees_even_if_the_named_action_still_changes_state() {
+    for (source, original, fault, scenario, property, activity) in [
+        (
+            include_str!("../../../examples/tombstone-repair/tombstone_repair.model"),
+            "when committed == Original",
+            "when false and committed == Original",
+            "AcknowledgedCompaction",
+            "NoResurrection",
+            "action deleteKey status=disabled",
+        ),
+        (
+            include_str!("../../../examples/retry-backlog/retry_backlog.model"),
+            "completed := completed or head(queue) == Fresh",
+            "completed := completed",
+            "ReservedCapacity",
+            "CompletionRequiresAdmission",
+            "action serve status=changing",
+        ),
+    ] {
+        assert_eq!(source.matches(original).count(), 1);
+        let (exit, normal) = review_one(source, scenario, property);
+        assert_eq!(exit, Some(0), "{normal}");
+        assert!(normal.contains("antecedent_true=observed"), "{normal}");
+        assert!(!normal.contains(" review:"), "{normal}");
+
+        let broken = source.replace(original, fault);
+        let (exit, fault_report) = review_one(&broken, scenario, property);
+        assert_eq!(exit, Some(0), "{fault_report}");
+        assert!(
+            fault_report.contains("antecedent_true=absent"),
+            "{fault_report}"
+        );
+        assert!(fault_report.contains(activity), "{fault_report}");
+        assert!(
+            fault_report.contains(&format!(
+                "{property} in {scenario} review: implication antecedent was never true"
+            )),
+            "{fault_report}"
+        );
+    }
+}
+
+#[cfg(feature = "branch-coverage")]
+#[test]
+fn distinguishes_a_skipped_site_from_a_false_antecedent_and_empty_scope() {
+    let source = r"
+model Branches {
+    var flag: Bool
+    init { flag == false }
+    invariant Safe = if flag then (flag implies true) else (flag implies true)
+    scenario S {}
+    check Safe in S
+}";
+    let (exit, report) = review_one(source, "S", "Safe");
+    assert_eq!(exit, Some(0), "{report}");
+    let expected = [
+        "implication was never evaluated",
+        "implication antecedent was never true",
+    ];
+    let spans = source.match_indices("flag implies true");
+    for ((start, expression), explanation) in spans.zip(expected) {
+        let end = start + expression.len();
+        assert!(
+            report.contains(&format!(
+                "Safe in S review: {explanation} (bytes {start}..{end})"
+            )),
+            "{report}"
+        );
+    }
+    let empty = source.replace("flag == false", "false");
+    let (exit, report) = review_one(&empty, "S", "Safe");
+    assert_eq!(exit, Some(2), "{report}");
+    assert!(!report.contains(" review:"), "{report}");
+}
+
+#[cfg(feature = "branch-coverage")]
+#[test]
+fn an_unexercised_condition_does_not_clear_a_failed_verdict_expectation() {
+    let source = include_str!("../../../examples/tombstone-repair/tombstone_repair.model");
+    let blocked = source.replacen(
+        "when committed == Original",
+        "when false and committed == Original",
+        1,
+    );
+    let (exit, report) = review_one(&blocked, "LocalCompaction", "NoResurrection");
+    assert_eq!(exit, Some(1), "{report}");
+    assert!(
+        report.contains("NoResurrection in LocalCompaction review:"),
+        "{report}"
+    );
+}
+
+#[cfg(feature = "branch-coverage")]
+#[test]
+fn an_immediate_response_is_exercised_even_without_pending_work() {
+    let source = r"
+model Immediate {
+    var ready: Bool
+    init { ready }
+    temporal Progress = always(ready implies eventually(ready))
+    scenario S {}
+    check Progress in S expect holds
+}";
+    let (exit, report) = review_one(source, "S", "Progress");
+    assert_eq!(exit, Some(0), "{report}");
+    assert!(
+        report.contains("trigger=observed exhaustive=true"),
+        "{report}"
+    );
+    assert!(
+        report.contains("immediate=1 pending=0 pending_seeds=0"),
+        "{report}"
+    );
+    assert!(!report.contains(" review:"), "{report}");
 }

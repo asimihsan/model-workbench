@@ -143,7 +143,12 @@ fn render_trigger(
         QualityFinding::TriggerAbsent => "absent",
         _ => "unknown",
     };
-    let TriggerCoverage::Observed { scans, .. } = coverage else {
+    let TriggerCoverage::Observed {
+        initialized_instances,
+        scans,
+        ..
+    } = coverage
+    else {
         return writeln!(out, "quality    {label} trigger={trigger} scan=unstarted");
     };
     writeln!(
@@ -161,6 +166,18 @@ fn render_trigger(
             response.pending,
             response.pending_seeds
         )?;
+        if *initialized_instances != 0
+            && scans.exhaustive
+            && response.no_trigger != 0
+            && response.immediate == 0
+            && response.pending == 0
+        {
+            writeln!(
+                out,
+                "quality    {label} review: response {} was never triggered",
+                index + 1
+            )?;
+        }
     }
     Ok(())
 }
@@ -218,6 +235,18 @@ fn render_branches(
             }
         }
         writeln!(out)?;
+        if *exhaustive && branch.kind == BranchKind::Implication && branch.entered & 0b10 == 0 {
+            let finding = if branch.entered & 0b01 == 0 {
+                "implication was never evaluated"
+            } else {
+                "implication antecedent was never true"
+            };
+            writeln!(
+                out,
+                "quality    {label} review: {finding} (bytes {}..{})",
+                branch.span.start, branch.span.end
+            )?;
+        }
     }
     Ok(())
 }
