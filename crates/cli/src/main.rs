@@ -7,6 +7,7 @@ mod enumeration;
 mod exit;
 mod fairness;
 mod files;
+mod help;
 mod inspection;
 mod owned_check;
 mod proof_replay;
@@ -44,14 +45,8 @@ fn main() -> ExitCode {
 fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
     let mut out = io::stdout().lock();
     match command {
-        Command::Help => {
-            writeln!(out, "{}", args::USAGE).map_err(output_error)?;
-            #[cfg(feature = "behavioral-reduction-study")]
-            writeln!(out, "     model-workbench check MODEL --scenario S --property P --reduce-safety [--symmetry-class SORT=MEMBER,MEMBER ...] [--analysis-work-limit N] [--work-limit N] [--json] [--trace PATH [--replace-trace]]").map_err(output_error)?;
-            #[cfg(feature = "behavioral-reduction-study")]
-            writeln!(out, "     model-workbench inspect-property MODEL --scenario S --property P --explain-search [--symmetry-class SORT=MEMBER,MEMBER ...] [--analysis-work-limit N] [--work-limit N] [--json]").map_err(output_error)?;
-            #[cfg(feature = "behavioral-reduction-study")]
-            writeln!(out, "     model-workbench check MODEL --all --reduce-safety [--scenario S ...] [--property P ...] [--analysis-work-limit N] [--work-limit N] [--trace-dir DIR] [--json]").map_err(output_error)?;
+        Command::Help(topic) => {
+            help::write(&mut out, topic).map_err(output_error)?;
             Ok(0)
         }
         Command::Version => {

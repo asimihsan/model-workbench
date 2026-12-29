@@ -10,46 +10,8 @@ use model_workbench::{
     ExecutionMode, GenerationMode, SolverMode,
 };
 
-pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH [--replace-trace]] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2 | --quality] [--ad-hoc [--derived-model PATH]]\n\
-     model-workbench --version\n\
-     model-workbench check MODEL --all [--scenario S ...] [--property P ...] [--share-safety] [--jobs N] [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]\n\
-     model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior|distinguish] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]\n\
-     model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE_OR_CURSOR] [--solver exhaustive|owned] [--out-dir DIR] [--work-limit N]\n\
-     model-workbench check-recording MODEL --scenario S --mapping FILE --recording FILE [--work-limit N] [--json]\n\
-     model-workbench sensitivity MODEL --scenario S [--scenario T] (--rules RULE,... | --events NAME,... | --sweep NAME --value VALUE ...) --property P [--property Q] [--activation-invariant NAME] [--pairs | --subsets] [--jobs N] [--work-limit N] [--cell-work-limit N] [--trace-dir DIR] [--json | --json-v1]\n\
-     model-workbench refine CONCRETE ABSTRACT MAPPING --scenario S --property P --abstract-scenario T --abstract-property Q [--work-limit N] [--evidence-dir DIR] [--json | --json-v1]\n\
-     model-workbench bundle MANIFEST ENTRY\n\
-     model-workbench replay-refinement CONCRETE ABSTRACT EVIDENCE [--work-limit N]\n\
-     model-workbench quality MODEL MANIFEST [--work-limit N]\n\
-     model-workbench inspect-property MODEL --scenario S --property P [--work-limit N] [--influence] [--json]\n\
-     model-workbench compare-runs BEFORE AFTER\n\
-     model-workbench compare MODEL --property P --scenario S --scenario T [--trace-dir DIR] [--work-limit N]\n\
-     model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N] [--json]\n\
-     model-workbench fairness MODEL --property P --scenario S --relax\n\
-     model-workbench fairness MODEL --property P --setting S=1,0 [--setting T=0,1] [--json]\n\
-       Setting coordinates define the caller's order among listed scenarios.\n\
-       Setting mode also accepts --instance, --trace-dir and --work-limit.\n\
-       The --scenario and --setting comparisons accept --reuse-graph within one request.\n\
-     A single exhaustive check with text or v1 output accepts --progress, --ad-hoc and diagram options\n\
-     Check --json uses the latest report schema. Use --json-v1 or --json-v2 to pin a version\n\
-     Use --json or --json-v2 for an owned batch. Automatic selection is the default for declared text and v2 checks.\n\
-     Single v2 checks with --solver auto or owned accept --proof-out PATH within --work-limit.\n\
-     model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]\n\
-     model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]\n\
-     Check also accepts --execution auto|enumerate\n\
-     A single owned check with text or v1 output accepts --proof-out PATH with optional --proof-work-limit N.\n\
-     The --verdict-words flag requires a text batch.\n\
-     --all runs selected queries in source order and judges each against its `expect` clause\n\
-     Check and replay also accept --mermaid PATH to write the witness as a Mermaid sequence diagram, with\n\
-       --diagram-style STYLE.json  participants, labels and words for the model's terms\n\
-       --lane ACTION=FROM:TO       draw an action between two participants (repeatable)\n\
-       --caption TEXT              the diagram's title\n\
-       --diagram-detail explained|full  full dumps every variable at every step\n\
-     Single-alternative behavior contrasts also accept --mermaid PATH, --diagram-style, --lane and --caption\n\
-     e.g. --mermaid lock.mmd --lane acquire=Client:Lock";
-
 pub(crate) enum Command {
-    Help,
+    Help(Option<crate::help::Topic>),
     Version,
     CompareRuns {
         before: PathBuf,
@@ -97,13 +59,25 @@ pub(crate) struct Diagram {
     pub(crate) detail: DiagramDetail,
 }
 
-pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, Diagnostic> {
+pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Diagnostic> {
+    let mut args = args.peekable();
     let command = args.next();
     if matches!(
         command.as_deref().and_then(|command| command.to_str()),
         Some("-h" | "--help")
     ) {
-        return Ok(Command::Help);
+        return Ok(Command::Help(None));
+    }
+    if let Some(topic) = command
+        .as_deref()
+        .and_then(|name| name.to_str())
+        .and_then(crate::help::topic)
+        && matches!(
+            args.peek().and_then(|flag| flag.to_str()),
+            Some("--help" | "-h")
+        )
+    {
+        return Ok(Command::Help(Some(topic)));
     }
     if command.as_deref().and_then(|command| command.to_str()) == Some("--version") {
         if args.next().is_some() {
@@ -138,7 +112,11 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             return crate::recording::parse(args).map(Command::CheckRecording);
         }
         Some(command @ ("check" | "replay" | "fairness")) => command,
-        _ => return Err(input(USAGE)),
+        _ => {
+            return Err(input(
+                "expected a command. Run model-workbench --help for usage.",
+            ));
+        }
     };
     let model = required(&mut args, "MODEL")?.into();
     if command == "fairness" {

@@ -772,9 +772,14 @@ model-workbench check examples/fair-lock/fair_lock.model \
 
 The record includes the exact source digest when the source can be
 read within the size limit. It also records the selected options
-and the resolved scope and bindings. Builds can set
-`MODEL_WORKBENCH_REVISION` to include a revision. Work limits and search counters
-are decimal strings so readers can recover their exact values.
+and the resolved scope and bindings. The CLI records the Git revision
+when building from a checkout, with a dirty suffix for tracked changes.
+Set `MODEL_WORKBENCH_REVISION` when building from a source archive or to
+supply an explicit identity. The CLI reports an unknown revision when
+metadata is unavailable.
+
+Work limits and search counters are decimal strings so readers can
+recover their exact values.
 A diagnostic can prevent a verdict, and an output error can occur
 after a verdict. A trace marked `saved` can be checked with `replay`.
 
