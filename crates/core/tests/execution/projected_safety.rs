@@ -103,6 +103,48 @@ fn read_audit_projection_preserves_error_from_an_invisible_action() {
 }
 
 proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(24))]
+
+    // The guard and write read no source slots. Target accounting still has
+    // to walk the untouched queue, so the read key cannot fix the edge cost.
+    #[test]
+    fn read_audit_equal_write_keys_can_have_different_target_costs(
+        queue in proptest::collection::vec(proptest::bool::ANY, 1..5),
+    ) {
+        let model = Model {
+            constants: vec![],
+            variables: vec![Sort::Bool, Sort::Seq(Box::new(Sort::Bool), 4)],
+            facts: vec![],
+            init: boolean(true),
+            actions: vec![step("set", boolean(true), 0, boolean(true))],
+        }.check().unwrap();
+
+        let short = vec![Value::Bool(false), Value::Seq(vec![])];
+        let long = vec![
+            Value::Bool(false),
+            Value::Seq(queue.iter().copied().map(Value::Bool).collect()),
+        ];
+        let minimum = (0..=32).find(|&limit| model.successors(&short, Some(limit)).is_ok()).unwrap();
+        let long_minimum = (minimum..=32)
+            .find(|&limit| model.successors(&long, Some(limit)).is_ok()).unwrap();
+        proptest::prop_assert_eq!(long_minimum, minimum + queue.len() as u64);
+        proptest::prop_assert_eq!(
+            model.successors(&long, Some(minimum)).unwrap_err(),
+            Verdict::Cutoff,
+        );
+
+        proptest::prop_assert_eq!(
+            model.successors(&long, Some(long_minimum - 1)).unwrap_err(),
+            Verdict::Cutoff,
+        );
+        let edge = model.successors(&long, Some(long_minimum)).unwrap();
+        proptest::prop_assert_eq!(edge.named.len(), 1);
+        proptest::prop_assert_eq!(edge.named[0].target[0].clone(), Value::Bool(true));
+        proptest::prop_assert_eq!(&edge.named[0].target[1], &long[1]);
+    }
+}
+
+proptest::proptest! {
     #[test]
     fn read_audit_projection_agrees_with_independent_boolean_state_search(
         actions in proptest::collection::vec((0usize..2, 0u8..16, 0u8..16), 0..5),
