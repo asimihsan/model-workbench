@@ -13,7 +13,7 @@ mkdir -p -- "$(dirname -- "$output")"
 MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --offline -p model-workbench-cli
 python -B -m unittest discover -s examples/replay-identity/conformance
 cargo test --locked --offline -p model-workbench --features model-session-study \
-  --example replay_identity_frontier
+  --example replay_identity_frontier --test action_history
 cargo build --locked --offline -p model-workbench --features model-session-study \
   --example replay_identity_frontier
 bin_root=${CARGO_TARGET_DIR:-target}/debug

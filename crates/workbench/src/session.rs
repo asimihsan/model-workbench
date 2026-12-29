@@ -9,7 +9,10 @@ mod sequence;
 pub use frontier::{
     CommandPlan, CompatiblePath, FrontierCall, FrontierStatus, ObservationFrontier,
 };
-pub use history::{HistoryObservation, HistoryStatus, HistoryUpdate};
+pub use history::{
+    ACTION_HISTORY_STAGE_LIMIT, ActionHistoryFinding, ActionHistoryPattern, ActionHistoryReport,
+    HistoryObservation, HistoryStage, HistoryStatus, HistoryUpdate,
+};
 pub use model_workbench_protocol::state_field;
 pub use recording::*;
 pub use response::{ObservedObligation, ResponseObservation, ResponseObservationLimits};

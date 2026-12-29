@@ -1,0 +1,49 @@
+// A client can learn about an event from an event replay or a snapshot.
+model EventRecovery {
+  enum Event { Alpha, Beta }
+  enum Snapshot { Alpha, Beta }
+  const replayEnabled: Bool
+
+  var dropped: Set<Event>
+  var visible: Set<Event>
+
+  init { dropped == {} and visible == {} }
+
+  action dropEvent(event: Event) when true {
+    dropped := dropped union {event}
+  }
+
+  // The caller can request replay without making anything visible yet.
+  action requestReplay(event: Event) when replayEnabled {
+    visible := visible
+  }
+
+  action showReplay(delivery: Event) when replayEnabled {
+    visible := visible union {delivery}
+  }
+
+  action showSnapshot(item: Event) when true {
+    visible := visible union {item}
+  }
+
+  // Record a forwarding attempt without changing the displayed state.
+  action forward(sender: Event, recipient: Event) when true {
+    visible := visible
+  }
+
+  action snapshotMarker(snapshot: Snapshot) when true {
+    visible := visible
+  }
+
+  invariant Defined = true
+  predicate AlphaDropped = Alpha in dropped
+  predicate AlphaVisible = Alpha in visible
+
+  scenario Replay { bind replayEnabled = true }
+  scenario Disabled { bind replayEnabled = false }
+
+  check Defined in Replay expect holds
+  check Defined in Disabled expect holds
+  find reachable AlphaDropped in Disabled expect found
+  find reachable AlphaVisible in Disabled expect found
+}

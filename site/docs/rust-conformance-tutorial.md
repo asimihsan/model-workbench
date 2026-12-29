@@ -78,3 +78,31 @@ observation, and an exhausted verification budget. Each leaves the
 result unresolved. A matching recording describes one observed
 execution. Check the model's invariant separately to establish what
 the design permits across its declared scope.
+
+## Check that a recovery happened in the same execution
+
+Suppose an event can be lost, then learned from either a replay or a
+snapshot. Finding a run in which an event is lost and another run in
+which it is visible does not exercise replay recovery.
+
+Use a model session to verify a prefix and look for the ordered actions
+on one identity. In the event recovery fixture, the pattern selects
+`dropEvent(event)`, `requestReplay(event)`, and `showReplay(delivery)`
+for the atom `Event.Alpha`. The last parameter has a different name and
+uses the same identity. A snapshot that makes Alpha visible does not
+match that pattern.
+
+With the pinned toolchain, run the ordered-history tests:
+
+```sh
+cargo test --locked -p model-workbench --features model-session-study \
+  --test action_history
+```
+
+The tests call `SessionInstance::match_action_history`. A match returns
+the one-based transition positions in the verified prefix. The prefix
+can include intervening actions and named actions that leave the state
+unchanged. When observation stops early without a match, the result is
+unresolved. A fully observed prefix without a match establishes absence
+only in that prefix. Use a separate search to ask whether a matching
+execution is reachable in the model.

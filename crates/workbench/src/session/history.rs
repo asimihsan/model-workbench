@@ -1,5 +1,11 @@
 //! Observe a verified path without supplying or filtering model transitions.
 
+mod ordered;
+pub use ordered::{
+    ACTION_HISTORY_STAGE_LIMIT, ActionHistoryFinding, ActionHistoryPattern, ActionHistoryReport,
+    HistoryStage,
+};
+
 use std::mem::size_of;
 
 use crate::{State, Step};
