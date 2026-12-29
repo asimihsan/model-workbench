@@ -14,6 +14,8 @@ MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --offline -p model-wor
 python -B -m unittest discover -s examples/replay-identity/conformance
 cargo test --locked --offline -p model-workbench --features model-session-study \
   --example replay_identity_frontier --test action_history
+cargo test --locked --offline -p model-workbench --features model-session-study \
+  --example replay_identity_frontier captures_guided_and_seeded_stale_acknowledgments_in_sqlite -- --ignored
 cargo build --locked --offline -p model-workbench --features model-session-study \
   --example replay_identity_frontier
 bin_root=${CARGO_TARGET_DIR:-target}/debug

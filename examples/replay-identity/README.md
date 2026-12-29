@@ -151,6 +151,22 @@ deletion reducer's schedule. This bound covers ordered subsequences
 of that recorded schedule. The fresh receiver runs establish that
 the selected failure and its repair reproduce.
 
+## Exercise the stale-acknowledgment window
+
+The recovery qualification compares eight paired seeds with the same
+16-command and model-work limits. Both strategies select enabled
+commands. The guided strategy sends the original event before requesting
+a reset, favors the crash when it is enabled, and delivers the old
+acknowledgment before a fresh one can advance the cursor.
+
+The seeded strategy reached the window in two of eight cases. The
+guided strategy reached it in every case with the same eight commands.
+Every reached schedule replayed against the model and ran on both SQLite
+receivers. The faulty receiver accepted the original acknowledgment and
+advanced to the second event. The repaired receiver rejected it and
+kept the cursor empty. A seed that failed to reach the window supplied
+no receiver observation for that window.
+
 ## Rerun the saved regression
 
 Keep the campaign file after generating a failure. Rerun its minimized

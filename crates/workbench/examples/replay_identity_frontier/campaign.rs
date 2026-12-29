@@ -2,8 +2,8 @@
 use std::error::Error;
 
 use model_workbench::{
-    CommandPlan, CompatiblePath, DiagnosticKind, FrontierCall, FrontierStatus, SessionError,
-    SessionInstance, SessionModel, State, Value, prepare, state_field,
+    CommandPlan, CompatiblePath, DiagnosticKind, FrontierCall, SessionError, SessionInstance,
+    SessionModel, State, Value, prepare, state_field,
 };
 use serde::Serialize;
 use serde_json::Value as Json;
@@ -14,6 +14,10 @@ use crate::{LIMIT, SOURCE, choices, deletions};
 mod capture;
 pub(crate) use capture::UnresolvedCampaign;
 use capture::capture;
+
+#[path = "campaign/generation.rs"]
+mod generation;
+use generation::generate;
 
 #[path = "campaign/parallel.rs"]
 mod parallel;
@@ -87,47 +91,6 @@ fn target(path: &CompatiblePath) -> bool {
             && state_field(&step.destination, "recovered") == Some(&Value::Bool(true))
             && state_field(&step.destination, "earlyStale") == Some(&Value::Bool(true))
     })
-}
-
-fn generate(instance: &SessionInstance<'_>, seed: u64) -> Result<Vec<&'static str>, SessionError> {
-    let mut random = seed;
-    let mut commands = Vec::new();
-    let mut frontier = instance
-        .observation_frontier(LIMIT, 8, |_| Ok(Some(())))
-        .map_err(|failure| failure.error)?;
-    for _ in 0..MAX_STEPS {
-        let mut enabled = Vec::new();
-        for command in MENU {
-            if frontier.command_enabled(&[call(command)])? {
-                enabled.push(*command);
-            }
-        }
-        if enabled.is_empty() {
-            break;
-        }
-        let selected = enabled[choices::position(
-            &mut random,
-            enabled.len().try_into().expect("nonempty enabled menu"),
-        )];
-        commands.push(selected);
-        let status = frontier.advance(&[call(selected)], |_, _, _, _| Ok(Some(())))?;
-        match status {
-            FrontierStatus::Compatible { .. } => {}
-            FrontierStatus::Mismatch { .. } => {
-                return Err(SessionError::Diagnostic(model_workbench::Diagnostic {
-                    kind: DiagnosticKind::InvalidReplay,
-                    message: "An enabled Replay Identity command had no compatible transition"
-                        .into(),
-                    span: None,
-                }));
-            }
-            FrontierStatus::Unresolved { .. } => return Err(work_limit()),
-        }
-        if frontier.example_path().as_ref().is_some_and(target) {
-            return Ok(commands);
-        }
-    }
-    Ok(Vec::new())
 }
 
 fn work_limit() -> SessionError {
