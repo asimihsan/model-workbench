@@ -10,7 +10,7 @@ use super::CheckedTemplate;
 use crate::{Diagnostic, Meter, Sort, Value, ValueRef};
 mod certified;
 mod equivariance;
-pub use equivariance::OrderedEquivariance;
+pub use equivariance::{OrderedAtomSwap, OrderedEquivariance};
 
 const MAX_AXIS: usize = 32;
 const MAX_AXES: usize = 16;
@@ -124,32 +124,46 @@ struct Swap<'a> {
 }
 
 impl Swap<'_> {
-    fn values(self, values: &[Value], meter: &Meter) -> Result<Vec<Value>, Diagnostic> {
-        meter.charge()?;
-        values
-            .iter()
-            .map(|value| self.value(value, meter))
-            .collect()
-    }
-
     fn value(self, value: &Value, meter: &Meter) -> Result<Value, Diagnostic> {
-        meter.charge()?;
-        match value.kind() {
-            ValueRef::Atom(name, ordinal) if name.as_ref() == self.sort => {
-                let image = if ordinal == self.first {
-                    self.second
-                } else if ordinal == self.second {
-                    self.first
-                } else {
-                    ordinal
-                };
-                Ok(Value::Atom(name.clone(), image))
+        rename_value(value, meter, &|sort, ordinal| {
+            if sort == self.sort && ordinal == self.first {
+                self.second
+            } else if sort == self.sort && ordinal == self.second {
+                self.first
+            } else {
+                ordinal
             }
-            ValueRef::Bool(_) | ValueRef::Atom(_, _) => Ok(value.clone()),
-            ValueRef::Record(values) => Ok(Value::Record(self.values(values, meter)?)),
-            ValueRef::Seq(values) => Ok(Value::Seq(self.values(values, meter)?)),
-            _ => Err(Diagnostic::InvalidRead),
+        })
+    }
+}
+
+fn rename_values(
+    values: &[Value],
+    meter: &Meter,
+    image: &impl Fn(&str, usize) -> usize,
+) -> Result<Vec<Value>, Diagnostic> {
+    meter.charge()?;
+    values
+        .iter()
+        .map(|value| rename_value(value, meter, image))
+        .collect()
+}
+
+fn rename_value(
+    value: &Value,
+    meter: &Meter,
+    image: &impl Fn(&str, usize) -> usize,
+) -> Result<Value, Diagnostic> {
+    meter.charge()?;
+    match value.kind() {
+        ValueRef::Atom(name, ordinal) => {
+            let renamed = image(name.as_ref(), ordinal);
+            Ok(Value::Atom(name.clone(), renamed))
         }
+        ValueRef::Bool(_) => Ok(value.clone()),
+        ValueRef::Record(values) => Ok(Value::Record(rename_values(values, meter, image)?)),
+        ValueRef::Seq(values) => Ok(Value::Seq(rename_values(values, meter, image)?)),
+        _ => Err(Diagnostic::InvalidRead),
     }
 }
 

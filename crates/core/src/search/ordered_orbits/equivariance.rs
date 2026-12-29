@@ -2,13 +2,22 @@
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
-use super::{OrderedAtomPartition, Swap, checked_size, words};
-use crate::search::{Bound, CheckedModel, Edge, Query, Run, State};
+use super::{OrderedAtomPartition, checked_size, rename_values, words};
+use crate::search::{Bound, CheckedModel, CheckedTemplate, Edge, Query, Run, State};
 use crate::{Diagnostic, Expr, Meter, Value};
 
 const MAX_STATES: usize = 2_048;
 const MAX_EDGES_PER_SOURCE: usize = 1_024;
 const MAX_RETAINED_NODES: usize = 262_144;
+
+/// One simultaneous pair exchange in a coupled atom renaming.
+pub struct OrderedAtomSwap<'a> {
+    pub sort: &'a str,
+    pub first: usize,
+    pub second: usize,
+}
+
+type Image<'a> = BTreeMap<(&'a str, usize), usize>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrderedEquivariance {
@@ -44,38 +53,121 @@ impl CheckedModel {
             return Err(Diagnostic::InvalidRead);
         };
         let plan = self.template.ordered_orbit_plan(partitions, meter)?;
-        for action in &self.template.actions {
-            meter.charge()?;
-            action
-                .parameters
-                .iter()
-                .try_fold(0, |size, sort| checked_size(size, words(sort, meter, 0)?))?;
-        }
-        let generators = plan.generators().collect::<Vec<_>>();
-        for _ in &generators {
-            meter.charge()?;
-        }
-        let bound = self.template.bind(&self.constants);
-        self.template.check_query_metered(query, Some(meter))?;
-        self.template.execution.charge(meter)?;
-        if !bound.admissible_instance(meter)? {
-            return Ok(OrderedEquivariance::NoInstance);
-        }
-        audit(&bound, property, &generators, meter)
+        let generators = plan
+            .generators()
+            .map(|swap| {
+                meter.charge()?;
+                Ok(BTreeMap::from([
+                    ((swap.sort, swap.first), swap.second),
+                    ((swap.sort, swap.second), swap.first),
+                ]))
+            })
+            .collect::<Result<Vec<_>, Diagnostic>>()?;
+        audit_fixed(
+            &self.template,
+            &self.constants,
+            query,
+            property,
+            &generators,
+            meter,
+        )
     }
+}
+
+impl CheckedTemplate {
+    /// Compare one coupled atom renaming over the entire bounded reachable graph.
+    /// All exchanges are simultaneous. This reference audit never admits orbit
+    /// representatives or supplies a fast-path certificate.
+    pub fn study_fixed_coupled_equivariance(
+        &self,
+        query: &Query,
+        exchanges: &[OrderedAtomSwap<'_>],
+        meter: &Meter,
+    ) -> Result<OrderedEquivariance, Diagnostic> {
+        if cfg!(feature = "branch-observation-study") || exchanges.is_empty() {
+            return Err(Diagnostic::InvalidRead);
+        }
+        let Query::Invariant(property) = query else {
+            return Err(Diagnostic::InvalidRead);
+        };
+        if exchanges.len() > super::MAX_KEY_WORDS {
+            return Err(Diagnostic::StateLimit);
+        }
+        let mut image = Image::new();
+        for &OrderedAtomSwap {
+            sort,
+            first,
+            second,
+        } in exchanges
+        {
+            meter.charge()?;
+            let width = *self.scope.get(sort).ok_or(Diagnostic::InvalidRead)?;
+            if first == second
+                || first >= width
+                || second >= width
+                || image.insert((sort, first), second).is_some()
+                || image.insert((sort, second), first).is_some()
+            {
+                return Err(Diagnostic::InvalidRead);
+            }
+        }
+        let mut constants = Vec::new();
+        for value in &self.static_part.fixed {
+            meter.charge()?;
+            let value = value.as_ref().ok_or(Diagnostic::InvalidRead)?;
+            value.account_nodes(&mut 0, Some(meter))?;
+            constants.push(value.clone());
+        }
+        audit_fixed(self, &constants, query, property, &[image], meter)
+    }
+
+    /// Whether this sort occurs in the checked template.
+    pub fn has_ordered_atom_sort(&self, sort: &str) -> bool {
+        self.scope.contains_key(sort)
+    }
+}
+
+fn audit_fixed(
+    template: &CheckedTemplate,
+    constants: &[Value],
+    query: &Query,
+    property: &Expr,
+    generators: &[Image<'_>],
+    meter: &Meter,
+) -> Result<OrderedEquivariance, Diagnostic> {
+    template
+        .variables
+        .iter()
+        .try_fold(0, |size, sort| checked_size(size, words(sort, meter, 0)?))?;
+    for action in &template.actions {
+        meter.charge()?;
+        action
+            .parameters
+            .iter()
+            .try_fold(0, |size, sort| checked_size(size, words(sort, meter, 0)?))?;
+    }
+    let bound = template.bind(constants);
+    template.check_query_metered(query, Some(meter))?;
+    template.execution.charge(meter)?;
+    if !bound.admissible_instance(meter)? {
+        return Ok(OrderedEquivariance::NoInstance);
+    }
+    audit(&bound, property, generators, meter)
 }
 
 fn audit(
     bound: &Bound<'_>,
     property: &Expr,
-    generators: &[Swap<'_>],
+    generators: &[Image<'_>],
     meter: &Meter,
 ) -> Result<OrderedEquivariance, Diagnostic> {
     let mut traversal = Run::new(meter);
     let mut retained_nodes = 0;
     let seeds = bound.visit_initial(meter, |state| {
-        for &swap in generators {
-            let renamed = swap.values(&state, meter)?;
+        for generator in generators {
+            let image =
+                |sort: &str, ordinal| generator.get(&(sort, ordinal)).copied().unwrap_or(ordinal);
+            let renamed = rename_values(&state, meter, &image)?;
             if !bound.template.init.predicate(&mut bound.context(
                 &renamed,
                 &[],
@@ -101,8 +193,10 @@ fn audit(
         let source = traversal.states.get(index);
         let holds = property.predicate(&mut bound.context(&source, &[], &[], Some(meter)))?;
         let edges = named(bound, &mut reference, &source)?;
-        for &swap in generators {
-            let renamed = swap.values(&source, meter)?;
+        for generator in generators {
+            let image =
+                |sort: &str, ordinal| generator.get(&(sort, ordinal)).copied().unwrap_or(ordinal);
+            let renamed = rename_values(&source, meter, &image)?;
             if holds != property.predicate(&mut bound.context(&renamed, &[], &[], Some(meter)))? {
                 return Ok(OrderedEquivariance::PropertyMismatch);
             }
@@ -111,8 +205,8 @@ fn audit(
             for (edge, count) in &edges {
                 let edge = NamedEdge {
                     action: edge.action,
-                    bindings: swap.values(&edge.bindings, meter)?,
-                    target: swap.values(&edge.target, meter)?,
+                    bindings: rename_values(&edge.bindings, meter, &image)?,
+                    target: rename_values(&edge.target, meter, &image)?,
                 };
                 meter_edge(&edge, meter)?;
                 expected.insert(edge, *count);

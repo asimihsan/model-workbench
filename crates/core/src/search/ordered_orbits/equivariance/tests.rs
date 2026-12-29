@@ -236,3 +236,64 @@ fn legal_values_can_collectively_exceed_the_per_value_node_limit() {
     assert_eq!(count_nodes([&field, &field], &meter), Ok(4_202));
     assert_eq!(meter.work(), 4_202);
 }
+
+#[test]
+fn coupled_exchange_must_rename_both_the_binding_and_its_payload_atom() {
+    let payload = Sort::Atom {
+        name: "Endorsement".into(),
+        size: 3,
+    };
+    let encoded =
+        |ordinal| Expr::Literal(payload.clone(), Value::Atom("Endorsement".into(), ordinal));
+    let template = crate::Template {
+        constants: vec![],
+        variables: vec![payload.clone()],
+        facts: vec![],
+        init: equals(current(), encoded(0)),
+        actions: vec![Action {
+            name: "endorse".into(),
+            parameters: vec![user()],
+            step: Step::Update {
+                guard: equals(current(), encoded(0)),
+                writes: vec![(
+                    0,
+                    Expr::If(
+                        Box::new(equals(binding(), distinguished())),
+                        Box::new(encoded(1)),
+                        Box::new(encoded(2)),
+                    ),
+                )],
+            },
+        }],
+    }
+    .check()
+    .unwrap();
+    let query = Query::Invariant(boolean(true));
+    let swap = || OrderedAtomSwap {
+        sort: "User",
+        first: 0,
+        second: 1,
+    };
+    let audit = |exchanges: &[OrderedAtomSwap<'_>]| {
+        template.study_fixed_coupled_equivariance(&query, exchanges, &Meter::new(Some(100_000)))
+    };
+    assert_eq!(
+        audit(&[swap()]),
+        Ok(OrderedEquivariance::TransitionMismatch)
+    );
+    assert_eq!(
+        audit(&[
+            swap(),
+            OrderedAtomSwap {
+                sort: "Endorsement",
+                first: 1,
+                second: 2,
+            }
+        ]),
+        Ok(OrderedEquivariance::Agrees {
+            states: 3,
+            generators: 1
+        })
+    );
+    assert_eq!(audit(&[swap(), swap()]), Err(Diagnostic::InvalidRead));
+}
