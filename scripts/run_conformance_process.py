@@ -17,10 +17,6 @@ class CaptureLimit(ValueError):
     """The adapter produced more output than a recording may hold."""
 
 
-def interrupt(_signum: int, _frame: FrameType | None) -> None:
-    raise InterruptedError("conformance adapter interrupted")
-
-
 def remaining(end: float, child: subprocess.Popen[bytes]) -> float:
     left = end - time.monotonic()
     if left <= 0:
@@ -78,15 +74,13 @@ def await_adapter_exit(child: subprocess.Popen[bytes], end: float) -> None:
             raise subprocess.TimeoutExpired(child.args, 0)
 
 
-def wait_captured(child: subprocess.Popen[bytes], end: float) -> int:
-    # Observe exit without releasing the PID, then clean up this owned
-    # group while the group ID is still reserved.
-    await_adapter_exit(child, end)
-    kill_group(child)
-    return child.wait()
+def can_observe_exit() -> bool:
+    return (hasattr(os, "waitid") and hasattr(os, "WNOWAIT")) or sys.platform == "darwin"
 
 
 def stop(child: subprocess.Popen[bytes]) -> None:
+    if child.returncode is not None:
+        return
     kill_group(child)
     with suppress(subprocess.TimeoutExpired):
         child.wait(timeout=5)
@@ -94,13 +88,19 @@ def stop(child: subprocess.Popen[bytes]) -> None:
 
 def run(script: str, arguments: list[str], deadline: int, *, capture_stdout: bool = False) -> int:
     cancelled = False
+    defer_interrupt = True
 
-    def defer_interrupt(_signum: int, _frame: FrameType | None) -> None:
+    def cancel(_signum: int, _frame: FrameType | None) -> None:
         nonlocal cancelled
         cancelled = True
+        if not defer_interrupt:
+            raise InterruptedError("conformance adapter interrupted")
 
-    signal.signal(signal.SIGTERM, defer_interrupt)
-    signal.signal(signal.SIGINT, defer_interrupt)
+    signal.signal(signal.SIGTERM, cancel)
+    signal.signal(signal.SIGINT, cancel)
+    # An ignored SIGCHLD disposition would auto-reap the adapter and
+    # release its PID before we can clean up its process group.
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     end = time.monotonic() + deadline
     child = subprocess.Popen(
         [sys.executable, "-B", script, *arguments],
@@ -108,19 +108,40 @@ def run(script: str, arguments: list[str], deadline: int, *, capture_stdout: boo
         start_new_session=True,
     )
     try:
-        signal.signal(signal.SIGTERM, interrupt)
-        signal.signal(signal.SIGINT, interrupt)
+        defer_interrupt = False
         if cancelled:
             raise InterruptedError("conformance adapter interrupted during launch")
         if capture_stdout:
             if sys.stdin is not None:
                 os.close(sys.stdin.fileno())
             output = captured_output(child, end)
-            status = wait_captured(child, end)
         else:
             output = None
-            status = child.wait(timeout=remaining(end, child))
+        observe_exit = can_observe_exit()
+        if observe_exit:
+            await_adapter_exit(child, end)
+        # The kernel releases the PID before Python stores the exit status.
+        # Record interruptions across that gap and finish reaping first.
+        defer_interrupt = True
+        if observe_exit:
+            kill_group(child)
+        else:
+            # Preserve streaming on POSIX hosts without exit notification.
+            while child.returncode is None and not cancelled:
+                delay = min(0.01, remaining(end, child))
+                with suppress(subprocess.TimeoutExpired):
+                    child.wait(timeout=delay)
+        if not observe_exit and cancelled and child.returncode is None:
+            raise InterruptedError("conformance adapter interrupted before reap")
+        status = child.wait()
+        defer_interrupt = False
+        if cancelled:
+            raise InterruptedError("conformance adapter interrupted during reap")
+        if output is not None and status == 0:
+            sys.stdout.buffer.write(output)
+            sys.stdout.buffer.flush()
     except (subprocess.TimeoutExpired, InterruptedError, KeyboardInterrupt, CaptureLimit) as error:
+        defer_interrupt = True
         stop(child)
         message = (
             str(error)
@@ -130,10 +151,9 @@ def run(script: str, arguments: list[str], deadline: int, *, capture_stdout: boo
         print(message, file=sys.stderr)
         return 3
     except BaseException:
+        defer_interrupt = True
         stop(child)
         raise
-    if output is not None and status == 0:
-        sys.stdout.buffer.write(output)
     return status
 
 
@@ -152,9 +172,7 @@ def main() -> int:
     if not 1 <= deadline <= 600 or os.name != "posix" or not arguments:
         print("expected a bounded POSIX process invocation", file=sys.stderr)
         return 2
-    if capture_stdout and not (
-        (hasattr(os, "waitid") and hasattr(os, "WNOWAIT")) or sys.platform == "darwin"
-    ):
+    if capture_stdout and not can_observe_exit():
         print("bounded capture requires POSIX process-exit notification", file=sys.stderr)
         return 2
     return run(arguments[0], arguments[1:], deadline, capture_stdout=capture_stdout)
