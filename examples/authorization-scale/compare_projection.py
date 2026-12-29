@@ -22,7 +22,9 @@ from measure_process import Measurement, run_process
 from repaired_counts import repaired_counts
 
 SCHEMA = "model-workbench-lab/safety-projection/v1"
-CANDIDATES = ("projected", "prefix")
+CANDIDATES = ("projected", "prefix", "projected-prefix")
+REPRESENTATIVE_MODES = {"projected", "projected-prefix"}
+PRUNED_MODES = {"prefix", "projected-prefix"}
 REPRESENTATIVES = {
     "tiny": 13,
     "small": 2_937,
@@ -187,7 +189,7 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
         "property": request.property,
         "limit": str(request.limit),
         "phase_events": False,
-        "count_basis": "representative" if mode == "projected" else "labeled",
+        "count_basis": "representative" if mode in REPRESENTATIVE_MODES else "labeled",
     }
     if any(row.get(key) != value for key, value in expected.items()):
         raise ValueError("projection study identity does not match the campaign")
@@ -224,7 +226,7 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
     states = decimal(row.get("states"))
     edges = decimal(row.get("generated_named_edges"))
     candidates, rejections = None, None
-    if mode == "prefix":
+    if mode in PRUNED_MODES:
         candidates = decimal(row.get("binding_candidates"))
         rejections = decimal(row.get("prefix_rejections"))
         # This fixture has only deterministic updates, so a visited candidate
@@ -238,13 +240,14 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
             "ordinary": {"check", "replay"},
             "projected": {"planning", "traversal", "retention", "replay"},
             "prefix": {"admission", "planning", "traversal", "replay"},
+            "projected-prefix": {"planning", "traversal", "retention", "replay"},
         }[mode]
         if not isinstance(cutoff, str) or cutoff not in reasons or depth is not None:
             raise ValueError("cutoff must identify its phase and withhold any unchecked witness")
         if cutoff != "replay" and replay != 0:
             raise ValueError("search cutoff cannot claim replay work")
         if (
-            mode == "prefix"
+            mode in PRUNED_MODES
             and cutoff in {"admission", "planning"}
             and any(
                 (states, edges, candidates, rejections, analysis if cutoff == "admission" else 0)
@@ -274,7 +277,7 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
         )
     if outcome != "holds" or depth is not None or replay != 0:
         raise ValueError("repaired authorization must exhaust without a witness")
-    if mode != "projected":
+    if mode not in REPRESENTATIVE_MODES:
         if (states, edges) != repaired_counts(LEVELS[request.scope]):
             raise ValueError("labeled graph differs from independent counts")
     elif states != REPRESENTATIVES[request.scope] or (
@@ -306,6 +309,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scope", choices=LEVELS, default="medium")
     parser.add_argument("--candidate", choices=CANDIDATES, default="projected")
+    parser.add_argument("--reference", choices=("ordinary", "projected"), default="ordinary")
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--seconds", type=int)
     parser.add_argument("--work", type=int)
@@ -313,6 +317,8 @@ def main() -> None:
     parser.add_argument("--joint", action="store_true")
     parser.add_argument("--require-completion", action="store_true")
     args = parser.parse_args()
+    if args.reference == "projected" and args.candidate != "projected-prefix":
+        parser.error("a projected reference requires the projected-prefix candidate")
     if sys.platform != "linux":
         parser.error("the campaign requires Linux process accounting")
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision):
@@ -354,7 +360,7 @@ def main() -> None:
         )
         + "\n"
     )
-    modes = ("ordinary", args.candidate)
+    modes = (args.reference, args.candidate)
     observed: dict[str, Result] = {}
     completed: dict[str, list[Measurement]] = {mode: [] for mode in modes}
     cutoffs: dict[str, Counter[str]] = {mode: Counter() for mode in modes}
@@ -397,17 +403,18 @@ def main() -> None:
                     cutoffs[mode][f"native:{report.cutoff}"] += 1
                 else:
                     completed[mode].append(trial_metrics)
-    if args.candidate == "prefix" and all(
+    same_count_basis = args.candidate == "prefix" or args.reference == "projected"
+    if same_count_basis and all(
         mode in observed and observed[mode].cutoff is None for mode in modes
     ):
-        ordinary, prefix = (observed[mode] for mode in modes)
-        if (ordinary.outcome, ordinary.states, ordinary.edges, ordinary.depth) != (
-            prefix.outcome,
-            prefix.states,
-            prefix.edges,
-            prefix.depth,
+        reference, candidate = (observed[mode] for mode in modes)
+        if (reference.outcome, reference.states, reference.edges, reference.depth) != (
+            candidate.outcome,
+            candidate.states,
+            candidate.edges,
+            candidate.depth,
         ):
-            raise ValueError("prefix traversal differs from ordinary traversal")
+            raise ValueError("ordered binding pruning changed the traversal")
     if sha256(lab) != binary["binary_sha256"]:
         raise ValueError("the lab binary changed during measurement")
     totals = {

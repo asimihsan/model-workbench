@@ -94,6 +94,25 @@ class ProjectionReceipt(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate("prefix", REQUEST, stopped | {"cutoff": "retention"})
 
+    def test_combined_receipt_requires_representative_counts_and_prefix_work(self) -> None:
+        mode = "projected-prefix"
+        receipt = row(mode) | {"binding_candidates": "200", "prefix_rejections": "10"}
+        measured = validate(mode, REQUEST, receipt)
+        self.assertEqual(
+            (measured.states, measured.edges, measured.prefix_rejections), (13, 32, 10)
+        )
+        for change in (
+            {"count_basis": "labeled"},
+            {"states": "93"},
+            {"binding_candidates": None},
+            {"prefix_rejections": "169"},
+            {"outcome": "cutoff", "cutoff": "planning"},
+        ):
+            with self.subTest(change=change), self.assertRaises((TypeError, ValueError)):
+                validate(mode, REQUEST, receipt | change)
+        cutoff = receipt | {"outcome": "cutoff", "cutoff": "retention"}
+        self.assertEqual(validate(mode, REQUEST, cutoff).cutoff, "retention")
+
     def test_replay_cutoff_retains_unknown_work_only_for_ordinary_replay(self) -> None:
         receipt = row("ordinary") | {
             "outcome": "cutoff",

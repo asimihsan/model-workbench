@@ -38,6 +38,11 @@ if [[ $# -eq 1 && $1 == --qualification ]]; then
     compare "$evidence/${label}small" --candidate "$candidate" --scope small --repeat 3
     compare "$evidence/${label}medium" --candidate "$candidate" --scope medium --repeat 3
   done
+elif [[ $# -eq 1 && $1 == --composition ]]; then
+  mkdir -p -- "$evidence"
+  compare "$evidence/tiny" --reference projected --candidate projected-prefix --scope tiny --repeat 2 --require-completion
+  compare "$evidence/joint" --reference projected --candidate projected-prefix --scope small --joint --repeat 2 --require-completion
+  compare "$evidence/medium" --reference projected --candidate projected-prefix --scope medium --repeat 3
 else
   mkdir -p -- "$(dirname -- "$evidence")"
   compare "$evidence" "$@"
