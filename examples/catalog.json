@@ -1783,6 +1783,102 @@
           }
         ]
       }
+    },
+    {
+      "id": "ben-or",
+      "title": "Ben-Or quorum thresholds",
+      "source": "examples/ben-or/two_round_schedules.model",
+      "scenario": "RelaxedDecision",
+      "property": "Agreement",
+      "description": "Follow fixed receive views across two rounds to see where weakened quorums fail.",
+      "guide": {
+        "purpose": "Investigate whether lowering either voting threshold can let two correct replicas decide different values across two rounds.",
+        "state": [
+          "Each of the five correct replicas has an estimate, an endorsement and a decision. F can send different messages to different recipients.",
+          "The round, phase and next replica describe progress through the selected schedule. A Boolean records whether a replica repeated its decision."
+        ],
+        "actions": [
+          "The broadcast and endorsement phases make the round’s messages available to the scheduled recipients.",
+          "A response can record a decision, adopt a qualifying estimate or choose a coin outcome. An earlier decision does not suppress later participation."
+        ],
+        "assumptions": [
+          "Each recipient sees exactly five distinct senders in each phase. The schedule specifies the senders and F’s message for each recipient.",
+          "The model runs exactly two rounds. When neither estimate qualifies, the model explores both coin outcomes without assigning probabilities."
+        ],
+        "scenarios": [
+          {
+            "name": "OriginalDecisionSchedule",
+            "explanation": "Use the original thresholds on receive views that let A see three endorsements for zero in round one."
+          },
+          {
+            "name": "RelaxedDecision",
+            "explanation": "Lower the decision threshold from four to three. A can decide zero before the other replicas move toward one."
+          },
+          {
+            "name": "OriginalEndorsementSchedule",
+            "explanation": "Use the original thresholds on receive views that would permit both endorsement values at the lower threshold."
+          },
+          {
+            "name": "RelaxedEndorsement",
+            "explanation": "Lower the endorsement threshold from four to three. Some replicas can then choose either estimate for the second round."
+          },
+          {
+            "name": "RepeatedDecision",
+            "explanation": "Start with unanimous honest proposals and exercise a matching decision in the second round."
+          },
+          {
+            "name": "BoundaryDecision",
+            "explanation": "E makes the first decision on the same step that finishes round one."
+          }
+        ],
+        "properties": [
+          {
+            "name": "Agreement",
+            "explanation": "Two correct replicas must never disagree in the same state."
+          },
+          {
+            "name": "Finality",
+            "explanation": "Once a replica decides, later steps must preserve what it decided."
+          },
+          {
+            "name": "ScheduleIntegrity",
+            "explanation": "F has no honest state and only the second round can finish. Exhaustive graph counts also check that all modeled branches remain available."
+          },
+          {
+            "name": "SomeoneDecides",
+            "explanation": "Find a schedule execution with any correct decision."
+          },
+          {
+            "name": "FirstRoundDecision",
+            "explanation": "Find a first-round decision, including one made as the round advances."
+          },
+          {
+            "name": "MatchingRepeat",
+            "explanation": "Find an already-decided replica issuing the same decision again."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "An exhausted result covers the chosen two-round schedule and all modeled choices within it.",
+          "found": "Replay a violation to see the disagreement or changed decision. A reachability witness demonstrates one possible execution.",
+          "cutoff": "The work budget ended before this question was settled."
+        },
+        "nonclaims": [
+          "The fixed views do not represent all asynchronous schedules.",
+          "The example gives no probabilistic or termination result."
+        ],
+        "references": [
+          {
+            "title": "Another advantage of free choice (Ben-Or, 1983)",
+            "url": "https://doi.org/10.1145/800221.806707",
+            "context": "Original randomized consensus algorithm and resilience conditions."
+          },
+          {
+            "title": "Ben-Or in Apalache (Igor Konnov)",
+            "url": "https://protocols-made-fun.com/ben-or.html",
+            "context": "Related bounded experiments with a different delivery model."
+          }
+        ]
+      }
     }
   ]
 }

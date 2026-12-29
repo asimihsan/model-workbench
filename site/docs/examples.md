@@ -12,6 +12,7 @@ models/packages
 models/rollback
 models/order-delivery
 models/fair-lock
+models/ben-or
 models/retry-ack
 models/rack-failover
 models/startup

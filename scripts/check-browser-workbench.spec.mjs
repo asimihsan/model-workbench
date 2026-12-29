@@ -15,7 +15,7 @@ const { test, expect } = require("@playwright/test");
 const root = fileURLToPath(new URL("..", import.meta.url));
 const sourceByteLimit = Number(fs.readFileSync(path.join(root, "source-limit.bytes"), "utf8"));
 const catalog = JSON.parse(fs.readFileSync(path.join(root, "examples/catalog.json"), "utf8")).examples;
-const outcomes = { packages:"holds", rollback:"violation", "fair-lock":"violation", "order-delivery":"violation", "retry-ack":"holds", "rack-failover":"holds", startup:"instance_found", fencing:"holds", "flexible-paxos":"instance_found", "two-phase-commit":"holds", "workshop-claims":"holds", "durable-inbox":"holds", "print-shop":"found", "photo-submission":"violation", "library-enrollment":"found", "numbered-tickets":"violation", "copied-logbook":"violation", "replacement-binders":"violation", "shortest-queue":"violation", "room-four":"violation", "weather-display":"violation", "museum-directory":"violation", "recipe-labels":"violation", "transactional-outbox":"violation" };
+const outcomes = { packages:"holds", rollback:"violation", "fair-lock":"violation", "order-delivery":"violation", "retry-ack":"holds", "rack-failover":"holds", startup:"instance_found", fencing:"holds", "flexible-paxos":"instance_found", "two-phase-commit":"holds", "workshop-claims":"holds", "durable-inbox":"holds", "print-shop":"found", "photo-submission":"violation", "library-enrollment":"found", "numbered-tickets":"violation", "copied-logbook":"violation", "replacement-binders":"violation", "shortest-queue":"violation", "room-four":"violation", "weather-display":"violation", "museum-directory":"violation", "recipe-labels":"violation", "transactional-outbox":"violation", "ben-or":"violation" };
 const source = (id) => fs.readFileSync(path.join(root, catalog.find((entry) => entry.id === id).source), "utf8");
 async function ready(page, route = "/") {
   await page.goto(route);
@@ -66,6 +66,33 @@ test("all catalog defaults execute the real browser engine", async ({page}) => {
   expect(errors).toEqual([]);
   expect(requests.every((request)=>request.method==="GET")).toBeTruthy();
   expect(requests.every((request)=>new URL(request.url).origin===new URL(page.url()).origin)).toBeTruthy();
+});
+
+test("Ben-Or distinguishes two-round agreement from finality", async ({page}) => {
+  await ready(page, "/?example=ben-or");
+  await expect(page.locator("#example")).toHaveValue("ben-or");
+  await expect(page.locator("#scenario")).toHaveValue("RelaxedDecision");
+  await expect(page.locator("#property")).toHaveValue("Agreement");
+  for (const scenario of ["OriginalDecisionSchedule", "OriginalEndorsementSchedule"]) {
+    await page.locator("#scenario").selectOption(scenario);
+    await page.locator("#property").selectOption("Agreement");
+    await run(page, "holds");
+    await expect(page.locator("#evidence-interpretation")).toContainText("chosen two-round schedule");
+  }
+  for (const scenario of ["RelaxedDecision", "RelaxedEndorsement"]) {
+    await page.locator("#scenario").selectOption(scenario);
+    for (const property of ["Agreement", "Finality"]) {
+      await page.locator("#property").selectOption(property);
+      await run(page, "violation");
+      const download = page.waitForEvent("download");
+      await page.locator("#save-trace").click();
+      const trace = JSON.parse(fs.readFileSync(await (await download).path(), "utf8"));
+      expect(trace.payload).toMatchObject({scenario, property});
+      expect(trace.payload.witness.steps).toHaveLength(property === "Agreement" ? 26 : 27);
+      await page.locator("#replay").click();
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
+    }
+  }
 });
 
 test("print shop distinguishes bookmark safety from progress", async ({page}) => {

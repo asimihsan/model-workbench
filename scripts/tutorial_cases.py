@@ -10,6 +10,7 @@ class Step:
     args: tuple[str, ...]
     exit_code: int
     verdict: str
+    stdout_markers: tuple[str, ...] = ()
 
 
 STARTUP = "examples/startup/startup.model"
@@ -17,6 +18,8 @@ FENCING = "examples/fencing/fencing.model"
 TWO_PHASE_COMMIT = "examples/two-phase-commit/two_phase_commit.model"
 WORKSHOP_CLAIMS = "examples/workshop-claims/workshop_claims.model"
 DURABLE_INBOX = "examples/durable-inbox/durable_inbox.model"
+BEN_OR = "examples/ben-or/one_round.model"
+BEN_OR_SCHEDULES = "examples/ben-or/two_round_schedules.model"
 
 
 def check(model: str, scenario: str, prop: str, *extra: str) -> tuple[str, ...]:
@@ -31,13 +34,15 @@ def recorded(
     *,
     broken: bool = False,
     exit_code: int | None = None,
+    work_limit: int | None = None,
 ) -> tuple[Step, Step]:
     """Keep each teaching witness and its replay adjacent and independently named."""
     trace = "{artifacts}/" + stem + ".json"
+    limits = ("--work-limit", str(work_limit)) if work_limit is not None else ()
     return (
         Step(
             f"{'Expose' if broken else 'Find'} {scenario}/{prop}",
-            check(model, scenario, prop, "--trace", trace),
+            check(model, scenario, prop, *limits, "--trace", trace),
             int(broken) if exit_code is None else exit_code,
             "violation" if broken else "found",
         ),
@@ -46,6 +51,110 @@ def recorded(
 
 
 CASES: dict[str, tuple[Step, ...]] = {
+    "ben-or-faults": (
+        *recorded(BEN_OR, "Default", "SomeoneDecides", "ben-or-decision", work_limit=25_000_000),
+        Step(
+            "Check agreement with one fault",
+            check(BEN_OR, "Default", "Agreement", "--work-limit", "25000000"),
+            0,
+            "holds",
+        ),
+        *recorded(
+            BEN_OR,
+            "TwoFaults",
+            "Agreement",
+            "ben-or-two-faults",
+            broken=True,
+            exit_code=0,
+            work_limit=25_000_000,
+        ),
+    ),
+    "ben-or-thresholds": (
+        *recorded(
+            BEN_OR,
+            "EarlyBoth",
+            "Agreement",
+            "ben-or-both",
+            broken=True,
+            exit_code=0,
+            work_limit=25_000_000,
+        ),
+        *(
+            Step(
+                f"Restore the {guard} threshold",
+                (
+                    "contrast",
+                    BEN_OR,
+                    "--mode",
+                    "behavior",
+                    "--property",
+                    "Agreement",
+                    "--baseline",
+                    "EarlyBoth",
+                    "--alternative",
+                    alternative,
+                    "--baseline-trace",
+                    "{artifacts}/ben-or-both.json",
+                    "--work-limit",
+                    "70000000",
+                    "--mermaid",
+                    "{artifacts}/" + alternative + ".mmd",
+                ),
+                0,
+                "blocked; alternative holds",
+                (f"blocked call={call} ", "alternative verdict=holds "),
+            )
+            for guard, alternative, call in (
+                ("endorsement", "EarlyDecide", 5),
+                ("decision", "EarlyEndorse", 9),
+            )
+        ),
+        Step(
+            "Remove each safeguard separately and then both",
+            (
+                "sensitivity",
+                BEN_OR,
+                "--scenario",
+                "Default",
+                "--property",
+                "Agreement",
+                "--rules",
+                "strictEndorse,strictDecide",
+                "--pairs",
+                "--work-limit",
+                "70000000",
+                "--cell-work-limit",
+                "25000000",
+                "--trace-dir",
+                "{artifacts}",
+            ),
+            1,
+            "joint violation",
+            ("Agreement in Default (joint violation)",),
+        ),
+        Step(
+            "Replay the joint violation against its derived model",
+            ("replay", "{artifacts}/003.model", "{artifacts}/003-000.trace.json"),
+            0,
+            "valid-replay",
+        ),
+    ),
+    "ben-or-two-rounds": (
+        Step(
+            "Check the original endorsement schedule",
+            check(BEN_OR_SCHEDULES, "OriginalEndorsementSchedule", "Agreement"),
+            0,
+            "holds",
+        ),
+        *(
+            step
+            for scenario in ("RelaxedDecision", "RelaxedEndorsement")
+            for prop in ("Agreement", "Finality")
+            for step in recorded(
+                BEN_OR_SCHEDULES, scenario, prop, f"{scenario}-{prop}", broken=True, exit_code=0
+            )
+        ),
+    ),
     "two-phase-commit": (
         Step(
             "Check participant consistency",

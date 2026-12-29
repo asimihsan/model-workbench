@@ -117,6 +117,17 @@ def verify_trace(
         "MatchingRepeat": current.repeated and not previous.repeated,
     }
     require(evidence[property_name], f"Trace does not demonstrate {property_name}")
+    if scenario == "RelaxedDecision" and property_name == "Finality":
+        for index, replica, value in ((11, "A", "Zero"), (26, "B", "One"), (27, "A", "One")):
+            step = witness["steps"][index - 1]
+            arguments = fields(step["arguments"])
+            require(
+                step["action"] == "respond"
+                and atom(arguments["p"], "Replica") == replica
+                and atom(arguments["value"], "Vote") == value
+                and decode_state(step["destination"]).decision[NODES.index(replica)] == value,
+                f"Tutorial sequence changed at call {index}",
+            )
     if scenario == "BoundaryDecision":
         require(
             previous.round == 1 and current.round == 2 and current.decision[-1] == "Zero",

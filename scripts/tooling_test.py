@@ -89,7 +89,16 @@ class ToolingTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), original)
         self.assertEqual(
             set(CASES),
-            {"startup", "fencing", "two-phase-commit", "workshop-claims", "durable-inbox"},
+            {
+                "startup",
+                "fencing",
+                "two-phase-commit",
+                "workshop-claims",
+                "durable-inbox",
+                "ben-or-faults",
+                "ben-or-thresholds",
+                "ben-or-two-rounds",
+            },
         )
         for name, cases in CASES.items():
             commands = render(name)
@@ -99,6 +108,20 @@ class ToolingTests(unittest.TestCase):
             if name == "workshop-claims":
                 self.assertEqual(violations, [0, 0, 0])
                 self.assertTrue(all(step.exit_code == 0 for step in cases))
+            elif name.startswith("ben-or-"):
+                count = 4 if name == "ben-or-two-rounds" else 1
+                self.assertEqual(violations, [0] * count)
+                self.assertEqual(
+                    [step.args[0] for step in cases if step.exit_code != 0],
+                    ["sensitivity"] if name == "ben-or-thresholds" else [],
+                )
+                self.assertTrue(
+                    all(
+                        step.stdout_markers
+                        for step in cases
+                        if step.args[0] in {"contrast", "sensitivity"}
+                    )
+                )
             else:
                 self.assertIn(1, violations)
             self.assertTrue(any(step.verdict == "valid-replay" for step in cases))

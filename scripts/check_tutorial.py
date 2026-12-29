@@ -38,13 +38,19 @@ def main() -> None:
                 result = subprocess.run(
                     command, cwd=ROOT, capture_output=True, text=True, timeout=30, check=False
                 )
-                if (
-                    result.returncode != step.exit_code
-                    or f"verdict={step.verdict} " not in result.stdout
+                markers = step.stdout_markers or (f"verdict={step.verdict} ",)
+                if result.returncode != step.exit_code or any(
+                    marker not in result.stdout for marker in markers
                 ):
                     raise RuntimeError(
                         f"{name}: {step.title}: exit={result.returncode}\n{result.stdout}\n{result.stderr}"
                     )
+                if "--mermaid" in step.args:
+                    path = Path(command[command.index("--mermaid") + 1])
+                    if not path.is_file() or "sequenceDiagram" not in path.read_text().splitlines():
+                        raise RuntimeError(
+                            f"{name}: {step.title}: missing Mermaid sequence diagram"
+                        )
                 results.append(
                     {
                         "tutorial": name,
@@ -53,7 +59,9 @@ def main() -> None:
                         "expected_verdict": step.verdict,
                     }
                 )
-            for source in sorted(Path(directory).glob("*.json")):
+            for source in sorted(Path(directory).iterdir()):
+                if not source.is_file() or source.suffix not in {".json", ".mmd", ".model"}:
+                    continue
                 destination = args.out.parent / "tutorial-artifacts" / name / source.name
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, destination)
