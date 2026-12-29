@@ -392,6 +392,10 @@ mise run bench:behavioral-projection -- "$(git rev-parse HEAD)" evidence/empty-g
 ```
 
 The harness compares Small, Medium, and Large and strictly replays the
-five-action JointPromotion failure. The cache report records hits,
-charged work, and retained keys and ordinals. Use the paired elapsed
-time, CPU time, and peak RSS to evaluate the cache.
+five-action JointPromotion failure. Two more controls use projection
+without atom symmetry. Durable Inbox checks the atomic policy and
+must record hits. The [unique-guard fixture](unique_guard_benchmark.model)
+queues 12 distinct slots in any order. Each guard input is distinct,
+so it completes with one retained empty group and zero hits. Use
+paired elapsed time, CPU time, and peak RSS to evaluate the cache
+on each workload.

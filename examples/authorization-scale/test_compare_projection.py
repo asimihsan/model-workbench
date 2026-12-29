@@ -7,7 +7,14 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from compare_projection import EMPTY_CACHE, SCHEMA, Request, frozen_product_source, validate
+from compare_projection import (
+    EMPTY_CACHE,
+    PLAIN_CACHE,
+    SCHEMA,
+    Request,
+    frozen_product_source,
+    validate,
+)
 
 REQUEST = Request("f" * 40, "d" * 64, "tiny", "Repaired", "AuthorizationSafe", 1000)
 
@@ -93,6 +100,37 @@ class ProjectionReceipt(unittest.TestCase):
             validate("projected-classes", request, baseline | {"empty_cache": cache})
         with self.assertRaisesRegex(ValueError, "empty-cache accounting"):
             validate(EMPTY_CACHE, request, receipt | {"search_work": "400000", "work": "400000"})
+
+    def test_projection_only_cache_controls_require_the_expected_reuse(self) -> None:
+        for scope, scenario, prop, graph, hits in [
+            ("inbox-safe", "Safe", "AtMostOnce", (27, 72), "20"),
+            ("unique-guard", "Measure", "Defined", (4096, 24576), "0"),
+        ]:
+            request = Request("f" * 40, "d" * 64, scope, scenario, prop, 500_000_000)
+            receipt = row(PLAIN_CACHE, request) | {
+                "states": str(graph[0]),
+                "generated_named_edges": str(graph[1]),
+                "search_work": "100000",
+                "work": "100000",
+                "empty_cache": {
+                    "hits": hits,
+                    "charged_work": "0" if hits == "0" else "1000",
+                    "retained_keys": "1",
+                    "retained_ordinals": "1",
+                },
+            }
+            with self.subTest(scope=scope):
+                result = validate(PLAIN_CACHE, request, receipt)
+                self.assertEqual((result.states, result.edges), graph)
+                empty = receipt["empty_cache"]
+                assert isinstance(empty, dict)
+                inverse = empty | (
+                    {"hits": "1", "charged_work": "1000"}
+                    if hits == "0"
+                    else {"hits": "0", "charged_work": "0"}
+                )
+                with self.assertRaises(ValueError):
+                    validate(PLAIN_CACHE, request, receipt | {"empty_cache": inverse})
 
     def test_prefix_requires_labeled_counts_and_binding_work(self) -> None:
         receipt = row("ordinary") | {

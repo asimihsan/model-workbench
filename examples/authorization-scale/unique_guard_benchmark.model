@@ -1,0 +1,13 @@
+// Queue each slot at most once. Every expanded state gives the guard a
+// distinct input, so an empty-group cache should get no hits.
+model UniqueGuardBenchmark {
+  enum Slot { A, B, C, D, E, F, G, H, I, J, K, L }
+  var queued: Set<Slot>
+  init { queued == {} }
+  action queue(s: Slot) when not (s in queued) {
+    queued := queued union {s}
+  }
+  invariant Defined = queued == queued
+  scenario Measure {}
+  check Defined in Measure expect holds
+}

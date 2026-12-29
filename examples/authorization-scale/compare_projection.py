@@ -23,6 +23,8 @@ from repaired_counts import repaired_class_counts, repaired_counts
 
 SCHEMA = "model-workbench-lab/safety-projection/v1"
 EMPTY_CACHE = "projected-classes-empty-cache"
+PLAIN_CACHE = "projected-empty-cache"
+CACHE_MODES = {EMPTY_CACHE, PLAIN_CACHE}
 CLASS_MODES = {"projected-classes", EMPTY_CACHE}
 CANDIDATES = (
     "projected",
@@ -31,6 +33,7 @@ CANDIDATES = (
     "projected-symmetry",
     "projected-classes",
     EMPTY_CACHE,
+    PLAIN_CACHE,
 )
 REPRESENTATIVE_MODES = set(CANDIDATES) - {"prefix"}
 SYMMETRY_SWAPS = {"small": ("Role", "Viewer", "Role2"), "medium": ("User", "U2", "U3")}
@@ -66,6 +69,45 @@ RESOURCE_TARGETS = {
     "medium": (10, 500_000_000),
     "large": (60, 2_000_000_000),
     "stress": (300, 7_000_000_000),
+}
+
+
+@dataclass(frozen=True)
+class CacheControl:
+    model: str
+    scenario: str
+    property: str
+    graph: tuple[int, int]
+    actions: int
+    slots: int
+    minimum_group_work: int
+    bindings_per_state: int
+    expect_hits: bool
+
+
+CACHE_CONTROLS = {
+    "inbox-safe": CacheControl(
+        "examples/durable-inbox/durable_inbox.model",
+        "Safe",
+        "AtMostOnce",
+        (27, 72),
+        8,
+        8,
+        1,
+        14,
+        True,
+    ),
+    "unique-guard": CacheControl(
+        "examples/authorization-scale/unique_guard_benchmark.model",
+        "Measure",
+        "Defined",
+        (1 << 12, 12 * (1 << 11)),
+        1,
+        1,
+        12,
+        12,
+        False,
+    ),
 }
 
 
@@ -252,7 +294,7 @@ def validate(
 
     states = decimal(row.get("states"))
     edges = decimal(row.get("generated_named_edges"))
-    if mode == EMPTY_CACHE:
+    if mode in CACHE_MODES:
         cache = row["empty_cache"]
         if cache is None:
             if cutoff != "planning":
@@ -267,21 +309,36 @@ def validate(
             charged = decimal(cache["charged_work"])
             keys = decimal(cache["retained_keys"])
             ordinals = decimal(cache["retained_ordinals"])
-            scope = LEVELS[request.scope]
-            minimum_group_work = scope.users * min(scope.workspaces, scope.channels)
-            binding_work = (
-                states * scope.users * (5 * scope.workspaces + scope.channels * (scope.roles + 4))
-            )
+            control = CACHE_CONTROLS.get(request.scope)
+            if control is None:
+                scope = LEVELS[request.scope]
+                minimum_group_work = scope.users * min(scope.workspaces, scope.channels)
+                binding_work = (
+                    states
+                    * scope.users
+                    * (5 * scope.workspaces + scope.channels * (scope.roles + 4))
+                )
+                actions, slots, expect_hits = 10, 4, True
+            else:
+                minimum_group_work = control.minimum_group_work
+                binding_work = states * control.bindings_per_state
+                actions, slots, expect_hits = control.actions, control.slots, control.expect_hits
             if (
                 cutoff == "planning"
-                or (cutoff is None and hits == 0)
+                or (cutoff is None and (hits > 0) != expect_hits)
+                or (
+                    control is not None
+                    and not expect_hits
+                    and cutoff is None
+                    and (keys, ordinals) != (1, 1)
+                )
                 or not hits * minimum_group_work <= charged <= search - (analysis or 0)
-                or hits + keys > 10 * states
+                or hits + keys > actions * states
                 or (outcome == "holds" and search - (analysis or 0) < binding_work)
                 or (hits == 0 and charged != 0)
                 or (keys == 0 and (hits != 0 or ordinals != 0))
                 or keys > 16_384
-                or ordinals > min(4 * keys, 1_048_576)
+                or ordinals > min(slots * keys, 1_048_576)
             ):
                 raise ValueError("empty-cache accounting exceeds the traversal or storage bounds")
         else:
@@ -321,6 +378,7 @@ def validate(
             "projected-symmetry": {"planning", "traversal", "retention", "replay"},
             "projected-classes": {"planning", "traversal", "retention", "replay"},
             EMPTY_CACHE: {"planning", "traversal", "retention", "replay"},
+            PLAIN_CACHE: {"planning", "traversal", "retention", "replay"},
         }[mode]
         if not isinstance(cutoff, str) or cutoff not in reasons or depth is not None:
             raise ValueError("cutoff must identify its phase and withhold any unchecked witness")
@@ -372,6 +430,9 @@ def validate(
     elif mode in CLASS_MODES:
         if (states, edges) != repaired_class_counts(LEVELS[request.scope]):
             raise ValueError("class representative graph differs from independent counts")
+    elif request.scope in CACHE_CONTROLS:
+        if (states, edges) != CACHE_CONTROLS[request.scope].graph:
+            raise ValueError("cache control graph differs from the independent count")
     elif states != REPRESENTATIVES[request.scope] or (
         request.scope in PHYSICAL_EDGES and edges != PHYSICAL_EDGES[request.scope]
     ):
@@ -448,7 +509,7 @@ def main() -> None:
     parser.add_argument("--lab", type=Path, required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--scope", choices=LEVELS, default="medium")
+    parser.add_argument("--scope", choices=(*LEVELS, *CACHE_CONTROLS), default="medium")
     parser.add_argument("--candidate", choices=CANDIDATES, default="projected")
     parser.add_argument(
         "--reference", choices=("ordinary", "projected", "projected-classes"), default="ordinary"
@@ -466,8 +527,14 @@ def main() -> None:
         "projected-prefix",
         "projected-symmetry",
         "projected-classes",
+        PLAIN_CACHE,
     }:
         parser.error("a projected reference requires a composed candidate")
+    control = CACHE_CONTROLS.get(args.scope)
+    if (control is not None) != (args.candidate == PLAIN_CACHE) or (
+        control is not None and (args.reference != "projected" or args.joint)
+    ):
+        parser.error("projection-only caching requires a fixed control and its projected reference")
     if args.candidate == "projected-symmetry" and args.scope not in SYMMETRY_SWAPS:
         parser.error("symmetry is qualified at Small and Medium")
     if (args.reference == "projected-classes") != (args.candidate == EMPTY_CACHE):
@@ -482,24 +549,35 @@ def main() -> None:
         parser.error("expected a full Workbench revision")
     if args.joint and args.scope not in {"tiny", "small"}:
         parser.error("the replay control is qualified at Tiny and Small")
-    seconds, work = RESOURCE_TARGETS[args.scope]
+    seconds, work = RESOURCE_TARGETS[args.scope] if control is None else (10, 500_000_000)
     seconds = args.seconds if args.seconds is not None else seconds
     work = args.work if args.work is not None else work
     if not 1 <= args.repeat <= 100 or min(seconds, work, args.rss_mib) < 1:
         parser.error("set positive limits and between 1 and 100 pairs")
     lab = args.lab.resolve(strict=True)
-    product = frozen_product_source(args.revision, Path(__file__).resolve().parents[2])
+    checkout = Path(__file__).resolve().parents[2]
+    product = frozen_product_source(args.revision, checkout)
     binary = identity(lab, args.revision, product, shared_lab=args.shared_lab)
     cpu = min(os.sched_getaffinity(0))
     os.sched_setaffinity(0, {cpu})
     output = args.output.resolve()
     output.mkdir()
-    source = source_for(LEVELS[args.scope]).encode("utf-8")
     model = output / "authorization.model"
+    if control is None:
+        source = source_for(LEVELS[args.scope]).encode("utf-8")
+        scenario, property_name = (
+            ("JointPromotion", "NoUnexpectedAdmin")
+            if args.joint
+            else ("Repaired", "AuthorizationSafe")
+        )
+    else:
+        source = subprocess.check_output(
+            ["git", "show", f"{args.revision}:{control.model}"],
+            cwd=checkout,
+            timeout=10,
+        )
+        scenario, property_name = control.scenario, control.property
     model.write_bytes(source)
-    scenario, property_name = (
-        ("JointPromotion", "NoUnexpectedAdmin") if args.joint else ("Repaired", "AuthorizationSafe")
-    )
     request = Request(
         args.revision, hashlib.sha256(source).hexdigest(), args.scope, scenario, property_name, work
     )
@@ -576,7 +654,7 @@ def main() -> None:
                     raw,
                     require_named_replay=args.candidate in CLASS_MODES,
                 )
-                if mode == EMPTY_CACHE:
+                if mode in CACHE_MODES:
                     if mode in observed and cache_observed != raw["empty_cache"]:
                         raise ValueError("cache accounting was not deterministic across repeats")
                     cache_observed = raw["empty_cache"]
@@ -602,9 +680,9 @@ def main() -> None:
         ):
             raise ValueError("ordered binding pruning changed the traversal")
     if (
-        args.candidate == EMPTY_CACHE
+        args.candidate in CACHE_MODES
         and all(mode in observed for mode in modes)
-        and observed["projected-classes"] != observed[EMPTY_CACHE]
+        and observed[args.reference] != observed[args.candidate]
     ):
         raise ValueError("empty-group caching changed the certified traversal")
     if args.observe_reuse:
