@@ -29,7 +29,7 @@ mod transitions;
 pub use session::{GroundedStepError, ObservationScanError, PinnedExecution, StateChoice};
 mod temporal;
 #[cfg(feature = "behavioral-reduction-study")]
-pub use binding_prefix::PrefixSuccessors;
+pub use binding_prefix::{PrefixSuccessors, PrefixTraversal};
 pub use contrast::{PinnedInvariant, ScheduleFailure, ScheduleOutcome, ScheduleReport};
 pub use execution::{ExecutionInfo, ExecutionMode, InitializationFallback};
 
@@ -221,6 +221,10 @@ struct GroundAction {
 
 struct Run<'a> {
     meter: &'a Meter,
+    #[cfg(feature = "behavioral-reduction-study")]
+    prefix_plan: Option<&'a binding_prefix::PrefixPlan>,
+    #[cfg(feature = "behavioral-reduction-study")]
+    prefix_counts: binding_prefix::PrefixCounts,
     initialized: bool,
     stats: Stats,
     states: States,
@@ -234,6 +238,10 @@ impl<'a> Run<'a> {
     fn new(meter: &'a Meter) -> Self {
         Self {
             meter,
+            #[cfg(feature = "behavioral-reduction-study")]
+            prefix_plan: None,
+            #[cfg(feature = "behavioral-reduction-study")]
+            prefix_counts: Default::default(),
             initialized: false,
             stats: Stats::default(),
             states: States::new(),

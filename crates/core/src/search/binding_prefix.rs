@@ -1,14 +1,15 @@
-//! Compare ordered guard-prefix pruning with ordinary named successors.
+//! Experimental ordered pruning of grounded action bindings.
+use std::convert::Infallible;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use constraint_solver_finite_search::{
-    PrunedVisitError, VisitDecision, visit_assignments_with_pruning,
+    PrunedVisitError, VisitDecision, VisitOutcome, visit_assignments_with_pruning,
 };
 
 use super::{
-    Bound, CheckedModel, Edge, State, Step, Successors, Verdict, evaluation, replay::typed, tuple,
-    write_target,
+    Bound, CheckedModel, CheckedTemplate, Edge, Query, ReplayError, ReplayFailure, Report, Run,
+    State, Step, Successors, Verdict, evaluation, replay::typed, tuple, write_target,
 };
 use crate::expression::dependencies::binding_prefix;
 use crate::{Diagnostic, Expr, Meter, Value};
@@ -23,10 +24,79 @@ pub struct PrefixSuccessors {
     pub work: u64,
 }
 
+#[derive(Debug)]
+pub struct PrefixTraversal {
+    pub report: Report,
+    pub candidates_visited: u64,
+    pub prefix_rejections: u64,
+    pub analysis_work: u64,
+    pub replay_work: u64,
+}
+
+#[derive(Default)]
+pub(super) struct PrefixCounts {
+    pub(super) candidates: u64,
+    pub(super) rejections: u64,
+}
+
+pub(super) struct PrefixPlan(Vec<(usize, Option<Vec<usize>>)>);
+
+impl PrefixPlan {
+    fn build(template: &CheckedTemplate, meter: &Meter) -> Result<Self, Diagnostic> {
+        let mut actions = Vec::new();
+        let mut remaining = ANALYSIS_NODE_LIMIT;
+        for (id, (action, widths)) in template
+            .actions
+            .iter()
+            .zip(&template.parameter_widths)
+            .enumerate()
+        {
+            let arity = action.parameters.len();
+            if !meter.try_charge((arity as u64).saturating_add(1)) {
+                return Err(Diagnostic::WorkLimit);
+            }
+            if widths.contains(&0) {
+                continue;
+            }
+            let mut prefixes = None;
+            if arity > 0
+                && let Step::Update {
+                    guard: Expr::And(parts),
+                    ..
+                } = &action.step
+            {
+                let mut prefix = 0;
+                let mut certified = Vec::new();
+                for part in parts {
+                    meter.charge()?;
+                    let available = (remaining as u64).min(meter.remaining()) as usize;
+                    let mut budget = available;
+                    let analyzed = binding_prefix(part, arity, &mut prefix, &mut budget);
+                    let spent = available - budget;
+                    remaining -= spent;
+                    if !meter.try_charge(spent as u64) {
+                        return Err(Diagnostic::WorkLimit);
+                    }
+                    if analyzed.is_err() {
+                        // The ordinary visitor remains valid when a certificate cannot be built.
+                        certified.clear();
+                        break;
+                    }
+                    certified.push(prefix);
+                }
+                if certified.len() == parts.len() && certified.iter().any(|&prefix| prefix < arity)
+                {
+                    prefixes = Some(certified);
+                }
+            }
+            actions.push((id, prefixes));
+        }
+        Ok(Self(actions))
+    }
+}
+
 impl CheckedModel {
-    /// Experimental one-state successor comparison for guarded updates.
-    /// Its work accounts for analysis and pruned visitation separately from
-    /// ordinary successors. Branch observation is outside this study.
+    /// Experimental one-state successor comparison. Branch observation is excluded.
     pub fn study_prefix_successors(
         &self,
         source: &State,
@@ -40,114 +110,162 @@ impl CheckedModel {
             return Err(Verdict::Invalid(Diagnostic::InvalidLiteral));
         }
         self.template.execution.charge(&meter).map_err(evaluation)?;
-        self.bound()
-            .prefix_successors(source, &meter)
-            .map(Some)
-            .map_err(evaluation)
-    }
-}
-
-impl Bound<'_> {
-    fn prefix_successors(
-        &self,
-        source: &State,
-        meter: &Meter,
-    ) -> Result<PrefixSuccessors, Diagnostic> {
+        let plan = PrefixPlan::build(&self.template, &meter).map_err(evaluation)?;
+        let mut run = Run::new(&meter);
+        run.prefix_plan = Some(&plan);
         let mut named = Vec::new();
-        let mut remaining = ANALYSIS_NODE_LIMIT;
-        let mut candidates_visited: u64 = 0;
-        let mut prefix_rejections: u64 = 0;
-        for (id, action) in self.template.actions.iter().enumerate() {
-            let arity = action.parameters.len();
-            if !meter.try_charge((arity as u64).saturating_add(1)) {
-                return Err(Diagnostic::WorkLimit);
-            }
-            let widths = &self.template.parameter_widths[id];
-            if widths.contains(&0) {
-                continue;
-            }
-            let mut prefixes = Vec::new();
-            let writes = match &action.step {
-                Step::Update {
-                    guard: Expr::And(parts),
-                    writes,
-                } if arity > 0 => {
-                    let mut prefix = 0;
-                    for part in parts {
-                        meter.charge()?;
-                        let available = (remaining as u64).min(meter.remaining()) as usize;
-                        let mut scan_budget = available;
-                        let analyzed = binding_prefix(part, arity, &mut prefix, &mut scan_budget);
-                        let spent = available - scan_budget;
-                        remaining -= spent;
-                        if !meter.try_charge(spent as u64) {
-                            return Err(Diagnostic::WorkLimit);
-                        }
-                        analyzed?;
-                        prefixes.push(prefix);
-                    }
-                    Some((parts, writes))
-                }
-                _ => None,
-            };
-            let result = visit_assignments_with_pruning(widths, None, |ordinals, _| {
-                meter.charge()?;
-                let bindings = tuple(&action.parameters, ordinals, meter, &self.storage)?;
-                if let Some((parts, writes)) = writes {
-                    let mut cx = self
-                        .context(source, &[], &bindings, Some(meter))
-                        .with_binding_sorts(&action.parameters);
-                    // The original conjunction charges before evaluating any part.
-                    meter.charge()?;
-                    for (part, &prefix) in parts.iter().zip(&prefixes) {
-                        if !part.predicate(&mut cx)? {
-                            if prefix == arity {
-                                return Ok(VisitDecision::<()>::Continue);
-                            }
-                            // Charge the carry and resets even if this exhausts the product.
-                            for _ in 0..=arity {
-                                meter.charge()?;
-                            }
-                            prefix_rejections = prefix_rejections.saturating_add(1);
-                            return Ok(VisitDecision::SkipPrefix(prefix));
-                        }
-                    }
-                    // Only the true path reaches evaluation's result accounting.
-                    Value::Bool(true).account_nodes(&mut 0, Some(meter))?;
-                    let target = write_target(source, writes, &mut cx)?;
-                    named.push(Edge {
-                        action: id,
-                        name: Arc::clone(&action.name),
-                        bindings,
-                        target,
-                    });
-                } else {
-                    let _ = self.visit_targets(id, source, &bindings, meter, |target| {
-                        named.push(Edge {
-                            action: id,
-                            name: Arc::clone(&action.name),
-                            bindings: bindings.clone(),
-                            target,
-                        });
-                        Ok(ControlFlow::<()>::Continue(()))
-                    })?;
-                }
-                Ok(VisitDecision::Continue)
+        let _ = self
+            .bound()
+            .visit_named(source, &mut run, |_, edge| {
+                named.push(edge);
+                Ok(ControlFlow::<()>::Continue(()))
             })
-            .map_err(|error| match error {
-                PrunedVisitError::Visitor(error) => error,
-                PrunedVisitError::InvalidPrefix { .. } => Diagnostic::InvalidRead,
-            })?;
-            candidates_visited = candidates_visited.saturating_add(result.visited);
-        }
-        Ok(PrefixSuccessors {
+            .map_err(evaluation)?;
+        Ok(Some(PrefixSuccessors {
             successors: Successors {
                 named,
                 stutter: source.clone(),
             },
+            candidates_visited: run.prefix_counts.candidates,
+            prefix_rejections: run.prefix_counts.rejections,
+            work: meter.work(),
+        }))
+    }
+
+    /// Compare fixed state invariants through ordinary BFS with pruned action binding generation.
+    /// A violation is returned only after ordinary replay within the same allowance.
+    pub fn study_prefix_safety(
+        &self,
+        query: &Query,
+        limit: u64,
+    ) -> Result<Option<PrefixTraversal>, ReplayError> {
+        if cfg!(feature = "branch-observation-study") || !matches!(query, Query::Invariant(_)) {
+            return Ok(None);
+        }
+        let meter = Meter::new(Some(limit));
+        let bound = self.bound();
+        let preflight = bound.preflight_fixed(query, &meter);
+        let before_analysis = meter.work();
+        let (plan, preliminary_verdict) = match preflight {
+            Ok(true) => match PrefixPlan::build(&self.template, &meter) {
+                Ok(plan) => (Some(plan), None),
+                Err(error) => (None, Some(evaluation(error))),
+            },
+            Ok(false) => (None, Some(Verdict::NoInstance)),
+            Err(verdict) => (None, Some(verdict)),
+        };
+        let analysis_work = meter.work() - before_analysis;
+        let mut run = Run::new(&meter);
+        run.prefix_plan = plan.as_ref();
+        let mut verdict = preliminary_verdict.unwrap_or_else(|| {
+            bound
+                .search(query, &mut run)
+                .unwrap_or_else(|verdict| verdict)
+        });
+        let before_replay = meter.work();
+        if let Verdict::Violation(witness) = &verdict {
+            match self.validate_path(
+                query,
+                &witness.initial,
+                witness.edges.iter().map(Ok::<_, Infallible>),
+                &meter,
+            ) {
+                Ok(()) => {}
+                Err(ReplayFailure::Validation(ReplayError::Cutoff)) => verdict = Verdict::Cutoff,
+                Err(ReplayFailure::Validation(error)) => return Err(error),
+                Err(ReplayFailure::Decode(impossible)) => match impossible {},
+            }
+        }
+        let candidates_visited = run.prefix_counts.candidates;
+        let prefix_rejections = run.prefix_counts.rejections;
+        Ok(Some(PrefixTraversal {
+            report: Bound::report(run, verdict),
             candidates_visited,
             prefix_rejections,
-            work: meter.work(),
-        })
+            analysis_work,
+            replay_work: meter.work() - before_replay,
+        }))
+    }
+}
+
+impl Bound<'_> {
+    pub(super) fn visit_prefix_named<B>(
+        &self,
+        source: &State,
+        run: &mut Run<'_>,
+        plan: &PrefixPlan,
+        mut visit: impl FnMut(&mut Run<'_>, Edge) -> Result<ControlFlow<B>, Diagnostic>,
+    ) -> Result<ControlFlow<B>, Diagnostic> {
+        let meter = run.meter;
+        for (id, prefixes) in &plan.0 {
+            let id = *id;
+            let action = &self.template.actions[id];
+            let arity = action.parameters.len();
+            let result = visit_assignments_with_pruning(
+                &self.template.parameter_widths[id],
+                None,
+                |ordinals, _| {
+                    meter.charge()?;
+                    run.prefix_counts.candidates = run.prefix_counts.candidates.saturating_add(1);
+                    let bindings = tuple(&action.parameters, ordinals, meter, &self.storage)?;
+                    let mut stream = |target| {
+                        run.stats.named_edges = run.stats.named_edges.saturating_add(1);
+                        visit(
+                            run,
+                            Edge {
+                                action: id,
+                                name: Arc::clone(&action.name),
+                                bindings: bindings.clone(),
+                                target,
+                            },
+                        )
+                    };
+                    let result = if let (
+                        Some(prefixes),
+                        Step::Update {
+                            guard: Expr::And(parts),
+                            writes,
+                        },
+                    ) = (prefixes, &action.step)
+                    {
+                        let mut cx = self
+                            .context(source, &[], &bindings, Some(meter))
+                            .with_binding_sorts(&action.parameters);
+                        meter.charge()?;
+                        for (part, &prefix) in parts.iter().zip(prefixes) {
+                            if !part.predicate(&mut cx)? {
+                                if prefix == arity {
+                                    return Ok(VisitDecision::Continue);
+                                }
+                                for _ in 0..=arity {
+                                    meter.charge()?;
+                                }
+                                run.prefix_counts.rejections =
+                                    run.prefix_counts.rejections.saturating_add(1);
+                                return Ok(VisitDecision::SkipPrefix(prefix));
+                            }
+                        }
+                        Value::Bool(true).account_nodes(&mut 0, Some(meter))?;
+                        stream(write_target(source, writes, &mut cx)?)?
+                    } else {
+                        self.visit_targets(id, source, &bindings, meter, stream)?
+                    };
+                    Ok(match result {
+                        ControlFlow::Break(found) => VisitDecision::Stop(found),
+                        ControlFlow::Continue(()) => VisitDecision::Continue,
+                    })
+                },
+            )
+            .map_err(|error| match error {
+                PrunedVisitError::Visitor(error) => error,
+                PrunedVisitError::InvalidPrefix { .. } => Diagnostic::InvalidRead,
+            })?;
+            match result.outcome {
+                VisitOutcome::Stopped(found) => return Ok(ControlFlow::Break(found)),
+                VisitOutcome::Exhausted => {}
+                VisitOutcome::Cutoff => return Err(Diagnostic::WorkLimit),
+            }
+        }
+        Ok(ControlFlow::Continue(()))
     }
 }

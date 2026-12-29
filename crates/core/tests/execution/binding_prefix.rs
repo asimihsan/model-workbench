@@ -147,3 +147,105 @@ proptest::proptest! {
         proptest::prop_assert!(study.candidates_visited <= 8);
     }
 }
+
+#[test]
+fn prefix_safety_stops_before_a_later_ground_call_and_replays_within_budget() {
+    let partial = Expr::Head(Box::new(Expr::Literal(
+        Sort::Seq(Box::new(Sort::Bool), 1),
+        Value::Seq(vec![]),
+    )));
+    let model = Model {
+        constants: vec![],
+        variables: vec![Sort::Bool],
+        facts: vec![],
+        init: no(current(0)),
+        actions: vec![action(
+            "attempt",
+            3,
+            Expr::And(vec![
+                parameter(0),
+                Expr::If(
+                    Box::new(parameter(2)),
+                    Box::new(partial),
+                    Box::new(boolean(true)),
+                ),
+            ]),
+            boolean(true),
+        )],
+    }
+    .check()
+    .unwrap();
+    let query = Query::Invariant(no(current(0)));
+    let full = model.run(&query, None);
+    let report = model.study_prefix_safety(&query, 1000).unwrap().unwrap();
+    assert_eq!(report.report.verdict, full.verdict);
+    assert!(matches!(report.report.verdict, Verdict::Violation(_)));
+    assert_eq!(report.report.states, full.states);
+    assert_eq!(report.report.stats.named_edges, 1);
+    assert_eq!(report.candidates_visited, 2);
+    assert_eq!(report.prefix_rejections, 1);
+    assert!(report.analysis_work > 0);
+    assert!(report.replay_work > 0);
+    for limit in [
+        report.report.stats.work - 1,
+        report.report.stats.work,
+        report.report.stats.work + 1,
+    ] {
+        let result = model.study_prefix_safety(&query, limit).unwrap().unwrap();
+        if limit < report.report.stats.work {
+            assert_eq!(result.report.verdict, Verdict::Cutoff);
+        } else {
+            assert_eq!(result.report.verdict, full.verdict);
+            assert_eq!(result.report.stats.work, report.report.stats.work);
+        }
+    }
+
+    let exhaustive = Query::Invariant(boolean(true));
+    let ordinary = model.run(&exhaustive, None);
+    assert_eq!(
+        ordinary.verdict,
+        Verdict::EvaluationError(Diagnostic::EmptyHead)
+    );
+    let prefix = model
+        .study_prefix_safety(&exhaustive, 1000)
+        .unwrap()
+        .unwrap();
+    assert_eq!(prefix.report.verdict, ordinary.verdict);
+    assert_eq!(prefix.report.states, ordinary.states);
+    assert_eq!(prefix.report.stats.named_edges, ordinary.stats.named_edges);
+    assert_eq!(prefix.candidates_visited, 3);
+    assert_eq!(prefix.prefix_rejections, 1);
+    assert_eq!(prefix.replay_work, 0);
+}
+
+proptest::proptest! {
+    #[test]
+    fn prefix_safety_preserves_breadth_first_results(
+        actions in proptest::collection::vec(
+            (proptest::collection::vec(0usize..6, 0..5), 0usize..6), 0..5
+        ),
+        initial in proptest::prelude::any::<bool>(),
+        predicate in 0usize..4,
+    ) {
+        let model = Model {
+            constants: vec![],
+            variables: vec![Sort::Bool],
+            facts: vec![],
+            init: eq(current(0), boolean(initial)),
+            actions: actions.into_iter().enumerate().map(|(id, (guard, write))| {
+                action(
+                    &format!("action{id}"), 3,
+                    Expr::And(guard.into_iter().map(leaf).collect()),
+                    leaf(write),
+                )
+            }).collect(),
+        }.check().unwrap();
+        let property = if predicate == 3 { no(current(0)) } else { leaf(predicate) };
+        let query = Query::Invariant(property);
+        let ordinary = model.run(&query, None);
+        let study = model.study_prefix_safety(&query, 4000).unwrap().unwrap().report;
+        proptest::prop_assert_eq!(study.verdict, ordinary.verdict);
+        proptest::prop_assert_eq!(study.states, ordinary.states);
+        proptest::prop_assert_eq!(study.stats.named_edges, ordinary.stats.named_edges);
+    }
+}

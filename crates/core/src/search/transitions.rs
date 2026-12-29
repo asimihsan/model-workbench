@@ -9,6 +9,10 @@ impl Bound<'_> {
         mut visit: impl FnMut(&mut Run<'_>, Edge) -> Result<ControlFlow<B>, Diagnostic>,
     ) -> Result<ControlFlow<B>, Diagnostic> {
         let _phase = crate::observe::span(crate::observe::Phase::Successors);
+        #[cfg(feature = "behavioral-reduction-study")]
+        if let Some(plan) = run.prefix_plan {
+            return self.visit_prefix_named(source, run, plan, visit);
+        }
         let meter = run.meter;
         for (id, action) in self.template.actions.iter().enumerate() {
             let result =
