@@ -706,6 +706,10 @@ If all queries fit in one group, extra workers stay idle. Try independent
 workers for lower latency or sharing to save CPU time. With several
 groups, workers can explore different scenarios at the same time.
 
+If the output stream closes, the CLI reports an output error. Workers
+stop between queries. A query or a shared traversal already running
+can finish within its assigned work budget.
+
 
 `describe` and the JSON `check` report carry `expectation`, the declared outcome spelled like `outcome`; `describe` omits it for a query without a clause, and `check` reports `null`.
 

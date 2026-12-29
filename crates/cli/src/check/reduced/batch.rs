@@ -298,10 +298,14 @@ fn visit(
     }
     if plan.options().share_safety {
         let groups: Vec<_> = ordered::candidate_groups(plan).collect();
-        return ordered::visit(
+        return ordered::visit_stoppable(
             groups.len(),
             jobs,
-            || |group: usize| results(groups[group].clone()).collect::<Vec<_>>(),
+            || {
+                |group: usize, stop: &std::sync::atomic::AtomicBool| {
+                    ordered::collect_until_stopped(results(groups[group].clone()), stop)
+                }
+            },
             |_, rows| {
                 for (query, result) in rows {
                     emit(query, result)?;

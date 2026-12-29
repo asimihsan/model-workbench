@@ -53,15 +53,57 @@ pub(super) fn visit<R: Send, E, Check: FnMut(usize) -> R>(
     count: usize,
     jobs: NonZeroUsize,
     prepare: impl Fn() -> Check + Sync,
+    emit: impl FnMut(usize, R) -> Result<(), E>,
+) -> Result<(), Failure<E>> {
+    visit_stoppable(
+        count,
+        jobs,
+        || {
+            let mut check = prepare();
+            move |index, _: &AtomicBool| check(index)
+        },
+        emit,
+    )
+}
+
+pub(super) fn collect_until_stopped<R>(
+    mut rows: impl Iterator<Item = R>,
+    stop: &AtomicBool,
+) -> Vec<R> {
+    std::iter::from_fn(|| {
+        if stop.load(Ordering::Acquire) {
+            None
+        } else {
+            rows.next()
+        }
+    })
+    .collect()
+}
+
+struct StopOnExit<'a>(&'a AtomicBool);
+
+impl Drop for StopOnExit<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+pub(super) fn visit_stoppable<R: Send, E, Check: FnMut(usize, &AtomicBool) -> R>(
+    count: usize,
+    jobs: NonZeroUsize,
+    prepare: impl Fn() -> Check + Sync,
     mut emit: impl FnMut(usize, R) -> Result<(), E>,
 ) -> Result<(), Failure<E>> {
     let workers = jobs.get().min(count);
     let prepare = &prepare;
-    let panicking = &AtomicBool::new(false);
+    let stop = &AtomicBool::new(false);
     thread::scope(|scope| {
         let mut handles = Vec::with_capacity(workers);
         let outcome = (|| {
             let mut lanes = Vec::with_capacity(workers);
+            // Stop in-flight groups before dropping their channels and
+            // joining the workers, including while unwinding a writer panic.
+            let _stop_on_exit = StopOnExit(stop);
             for _ in 0..workers {
                 let (submit, receive) = sync_channel(1);
                 let (complete, result) = sync_channel(0);
@@ -70,17 +112,17 @@ pub(super) fn visit<R: Send, E, Check: FnMut(usize) -> R>(
                         let mut check = None;
                         let worker = catch_unwind(AssertUnwindSafe(|| {
                             while let Ok(index) = receive.recv() {
-                                if panicking.load(Ordering::Acquire) {
+                                if stop.load(Ordering::Acquire) {
                                     break;
                                 }
-                                let result = check.get_or_insert_with(prepare)(index);
+                                let result = check.get_or_insert_with(prepare)(index, stop);
                                 if complete.send(result).is_err() {
                                     break;
                                 }
                             }
                         }));
                         if let Err(payload) = worker {
-                            panicking.store(true, Ordering::Release);
+                            stop.store(true, Ordering::Release);
                             resume_unwind(payload);
                         }
                     })
@@ -90,7 +132,7 @@ pub(super) fn visit<R: Send, E, Check: FnMut(usize) -> R>(
             }
 
             for (index, (submit, _)) in lanes.iter().enumerate() {
-                if panicking.load(Ordering::Acquire) {
+                if stop.load(Ordering::Acquire) {
                     return Err(Failure::WorkerPanicked);
                 }
                 submit.send(index).map_err(|_| Failure::WorkerStopped)?;
@@ -98,11 +140,11 @@ pub(super) fn visit<R: Send, E, Check: FnMut(usize) -> R>(
             for index in 0..count {
                 let (submit, receive) = &lanes[index % workers];
                 let result = receive.recv().map_err(|_| Failure::WorkerStopped)?;
-                if panicking.load(Ordering::Acquire) {
+                if stop.load(Ordering::Acquire) {
                     return Err(Failure::WorkerPanicked);
                 }
                 emit(index, result).map_err(Failure::Output)?;
-                if panicking.load(Ordering::Acquire) {
+                if stop.load(Ordering::Acquire) {
                     return Err(Failure::WorkerPanicked);
                 }
                 // A worker only gets another row after its previous result is
@@ -129,6 +171,7 @@ mod tests {
     use std::{
         cell::Cell,
         sync::{Barrier, Condvar, Mutex},
+        time::{Duration, Instant},
     };
 
     use super::*;
@@ -207,11 +250,19 @@ mod tests {
 
     #[test]
     fn output_error_stops_dispatch_beyond_initial_rows() {
+        let started = Barrier::new(4);
         let checked = Mutex::new(Vec::new());
         let result = visit(
             16,
             NonZeroUsize::new(4).unwrap(),
-            || |index| checked.lock().unwrap().push(index),
+            || {
+                |index| {
+                    checked.lock().unwrap().push(index);
+                    if index < 4 {
+                        started.wait();
+                    }
+                }
+            },
             |index, ()| {
                 assert_eq!(index, 0);
                 Err("closed output")
@@ -221,6 +272,44 @@ mod tests {
         let mut checked = checked.into_inner().unwrap();
         checked.sort_unstable();
         assert_eq!(checked, [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn output_error_stops_fallback_queries_inside_an_in_flight_group() {
+        let other_group_started = Barrier::new(2);
+        let checked = Mutex::new(Vec::new());
+        let result = visit_stoppable(
+            2,
+            NonZeroUsize::new(2).unwrap(),
+            || {
+                |group, stop: &AtomicBool| {
+                    if group == 0 {
+                        return Vec::new();
+                    }
+                    collect_until_stopped(
+                        (0..3).inspect(|&row| {
+                            checked.lock().unwrap().push(row);
+                            if row == 0 {
+                                other_group_started.wait();
+                                let deadline = Instant::now() + Duration::from_secs(5);
+                                while !stop.load(Ordering::Acquire) {
+                                    assert!(Instant::now() < deadline, "worker was not cancelled");
+                                    thread::yield_now();
+                                }
+                            }
+                        }),
+                        stop,
+                    )
+                }
+            },
+            |group, _| {
+                assert_eq!(group, 0);
+                other_group_started.wait();
+                Err("closed output")
+            },
+        );
+        assert!(matches!(result, Err(Failure::Output("closed output"))));
+        assert_eq!(checked.into_inner().unwrap(), [0]);
     }
 
     #[test]

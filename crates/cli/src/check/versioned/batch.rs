@@ -66,13 +66,13 @@ fn visit(
             .map(|range| range.start)
             .collect();
         let starts = &starts;
-        return ordered::visit(
+        return ordered::visit_stoppable(
             starts.len(),
             jobs,
             || {
-                move |group| {
+                move |group, stop: &std::sync::atomic::AtomicBool| {
                     plan.sequential_group(document, starts[group])
-                        .map(|rows| rows.collect::<Vec<_>>())
+                        .map(|rows| ordered::collect_until_stopped(rows, stop))
                 }
             },
             |_, results| {
