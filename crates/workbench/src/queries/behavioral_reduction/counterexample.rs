@@ -7,6 +7,14 @@ use model_workbench_core::{
 use crate::elaborate::{SelectedQuery, Selection, elaborate_with_storage, with_trace_classes};
 use crate::{Diagnostic, DiagnosticKind, Document, trace};
 
+/// The reduced traversal and its optional ordinary trace, produced by one search.
+#[derive(Debug)]
+pub struct ReducedSafetyCheck {
+    pub projection: ProjectionReport,
+    /// Encoding failure leaves the semantic verdict and counts available.
+    pub trace: Option<Result<Vec<u8>, Diagnostic>>,
+}
+
 /// Find a fixed-scenario safety violation and export its strictly replayed path.
 /// An empty class list selects dependency projection alone.
 /// Returns `None` after the reduced search exhausts and establishes safety.
@@ -17,8 +25,50 @@ pub fn study_fixed_projected_counterexample(
     groups: &[(&str, &[&str])],
     work_limit: u64,
 ) -> Result<Option<Vec<u8>>, Diagnostic> {
-    let finish = |selected: &Selection, projection| {
-        encode_counterexample(document, scenario, property, selected, projection)
+    let checked = check_reduced_safety(document, scenario, property, groups, work_limit, true)?;
+    match checked.projection.outcome {
+        ProjectionOutcome::Checked(Verdict::Violation(_) | Verdict::Holds) => {
+            checked.trace.transpose()
+        }
+        _ => Err(trace_diagnostic(checked.projection)),
+    }
+}
+
+/// Run a fixed-scenario state-invariant check with certified dependency
+/// projection and optional certified classes. The search retains concrete
+/// parents and validates a violating execution before returning it. Request
+/// trace encoding only when the caller will publish a trace.
+pub fn check_reduced_safety(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    work_limit: u64,
+    include_trace: bool,
+) -> Result<ReducedSafetyCheck, Diagnostic> {
+    let finish = |selected: &Selection, projection: ProjectionReport| {
+        if let ProjectionOutcome::Checked(Verdict::TransitionPredicateError(error)) =
+            projection.outcome
+        {
+            let mut diagnostic = super::super::evaluation(error, projection.stats.work);
+            diagnostic.span = selected.transition_span.clone();
+            return Err(diagnostic);
+        }
+        let trace = match &projection.outcome {
+            ProjectionOutcome::Checked(Verdict::Violation(witness)) if include_trace => {
+                // The trace protocol names the concrete path selected and
+                // replayed by this exact traversal.
+                Some(trace::encode_projected_trace(
+                    document.source_sha256(),
+                    scenario,
+                    property,
+                    selected,
+                    witness,
+                ))
+            }
+            _ => None,
+        };
+        Ok(ReducedSafetyCheck { projection, trace })
     };
     if groups.is_empty() {
         let selected =
@@ -36,7 +86,7 @@ pub fn study_fixed_projected_counterexample(
         )
     } else {
         let meter = Meter::new(Some(work_limit));
-        with_trace_classes(
+        match with_trace_classes(
             document.tree.root(),
             scenario,
             property,
@@ -48,29 +98,18 @@ pub fn study_fixed_projected_counterexample(
                     model.study_fixed_projected_ordered_classes(query, partitions, lifts, &meter),
                 )
             },
-        )?
+        )? {
+            Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ReducedSafetyCheck {
+                projection: super::payload_lifting_cutoff(&meter),
+                trace: None,
+            }),
+            result => result?,
+        }
     }
 }
 
-fn encode_counterexample(
-    document: &Document,
-    scenario: &str,
-    property: &str,
-    selected: &Selection,
-    projection: ProjectionReport,
-) -> Result<Option<Vec<u8>>, Diagnostic> {
-    let error = match projection.outcome {
-        ProjectionOutcome::Checked(Verdict::Violation(witness)) => {
-            return trace::encode_projected_trace(
-                document.source_sha256(),
-                scenario,
-                property,
-                selected,
-                witness,
-            )
-            .map(Some);
-        }
-        ProjectionOutcome::Checked(Verdict::Holds) => return Ok(None),
+fn trace_diagnostic(projection: ProjectionReport) -> Diagnostic {
+    match projection.outcome {
         ProjectionOutcome::Checked(Verdict::NoInstance) => {
             Diagnostic::new(DiagnosticKind::NoInstance, "no admissible configuration")
         }
@@ -92,15 +131,9 @@ fn encode_counterexample(
         ProjectionOutcome::Checked(Verdict::EvaluationError(error)) => {
             super::super::evaluation(error, projection.stats.work)
         }
-        ProjectionOutcome::Checked(Verdict::TransitionPredicateError(error)) => {
-            let mut diagnostic = super::super::evaluation(error, projection.stats.work);
-            diagnostic.span = selected.transition_span.clone();
-            diagnostic
-        }
-        ProjectionOutcome::Checked(Verdict::Found(_) | Verdict::Unreachable) => Diagnostic::new(
+        _ => Diagnostic::new(
             DiagnosticKind::Evaluation,
-            "projected safety check returned a reachability verdict",
+            "unexpected verdict when exporting a projected safety counterexample",
         ),
-    };
-    Err(error)
+    }
 }

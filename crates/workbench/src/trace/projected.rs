@@ -9,9 +9,9 @@ pub(crate) fn encode_projected_trace(
     scenario: &str,
     property: &str,
     selected: &Selection,
-    witness: Witness,
+    witness: &Witness,
 ) -> Result<Vec<u8>, Diagnostic> {
-    ExpandedSize::check(selected, &witness, TRACE_BYTE_LIMIT)?;
+    ExpandedSize::check(selected, witness, TRACE_BYTE_LIMIT)?;
     let bindings = selected
         .constants
         .iter()
@@ -22,7 +22,7 @@ pub(crate) fn encode_projected_trace(
             })
         })
         .collect::<Vec<_>>();
-    let witness = report::witness(selected, witness);
+    let witness = report::witness(selected, witness.clone());
     encode(
         FINITE_VERSION,
         Payload {

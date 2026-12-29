@@ -568,7 +568,8 @@ mod empty_cache;
 #[test]
 fn projected_counterexample_uses_the_ordinary_source_bound_trace() {
     use model_workbench::{
-        study_fixed_projected_counterexample, study_fixed_projected_payload_classes,
+        check_reduced_safety, study_fixed_projected_counterexample,
+        study_fixed_projected_payload_classes,
     };
     use model_workbench_core::Verdict;
 
@@ -587,10 +588,18 @@ fn projected_counterexample_uses_the_ordinary_source_bound_trace() {
     .unwrap();
 
     for groups in [&[][..], &role_class] {
-        let bytes =
-            study_fixed_projected_counterexample(&document, scenario, property, groups, 50_000_000)
-                .unwrap()
-                .unwrap();
+        let with_trace =
+            check_reduced_safety(&document, scenario, property, groups, 50_000_000, true).unwrap();
+        let without_trace =
+            check_reduced_safety(&document, scenario, property, groups, 50_000_000, false).unwrap();
+        assert!(without_trace.trace.is_none());
+        assert_eq!(with_trace.projection.stats, without_trace.projection.stats);
+        assert_eq!(
+            with_trace.projection.outcome,
+            without_trace.projection.outcome
+        );
+        assert!(with_trace.projection.replay_work > 0);
+        let bytes = with_trace.trace.unwrap().unwrap();
         let verified = replay(&document, &bytes, Some(50_000_000)).unwrap();
         assert_eq!(verified.selection, expected.selection);
         assert_eq!(verified.instance, expected.instance);
@@ -613,9 +622,24 @@ fn projected_counterexample_uses_the_ordinary_source_bound_trace() {
         checked.outcome,
         ProjectionOutcome::Checked(Verdict::Violation(_))
     ));
+    let planning =
+        check_reduced_safety(&document, scenario, property, &role_class, 0, true).unwrap();
+    assert_eq!(
+        planning.projection.cutoff,
+        Some(model_workbench::ProjectionCutoff::Planning)
+    );
+    assert!(planning.trace.is_none());
     let limit = checked.stats.work - 1;
     let cut = classes(limit);
     assert_eq!(cut.cutoff, Some(model_workbench::ProjectionCutoff::Replay));
+    let before_replay =
+        check_reduced_safety(&document, scenario, property, &role_class, limit, true).unwrap();
+    assert_eq!(
+        before_replay.projection.outcome,
+        ProjectionOutcome::Checked(Verdict::Cutoff)
+    );
+    assert_eq!(before_replay.projection.cutoff, cut.cutoff);
+    assert!(before_replay.trace.is_none());
     assert_eq!(
         study_fixed_projected_counterexample(&document, scenario, property, &role_class, limit)
             .unwrap_err()
@@ -638,4 +662,23 @@ fn projected_counterexample_uses_the_ordinary_source_bound_trace() {
         .unwrap()
         .is_none()
     );
+}
+
+#[test]
+fn reduced_check_preserves_source_cutoff_with_or_without_classes() {
+    let source = format!(
+        "model Nested {{ enum E {{ A, B }} init {{ true }} invariant Safe = {}true{} scenario Fixed {{}} check Safe in Fixed }}",
+        "(".repeat(100),
+        ")".repeat(100),
+    );
+    let document = prepare(&source).unwrap();
+    let class = [("E", &["A", "B"][..])];
+    for groups in [&[][..], &class] {
+        let error =
+            model_workbench::check_reduced_safety(&document, "Fixed", "Safe", groups, 1_000, true)
+                .unwrap_err();
+        assert_eq!(error.kind, DiagnosticKind::Cutoff);
+        assert!(error.message.contains("expression elaboration"));
+        assert!(error.span.is_some());
+    }
 }

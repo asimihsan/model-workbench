@@ -66,16 +66,21 @@ pub(crate) fn with_trace_classes<R>(
         &[OrderedAtomPartition<'_>],
         &[&[OrderedAtomSwap<'_>]],
     ) -> R,
-) -> Result<R, Diagnostic> {
+) -> Result<Result<R, Diagnostic>, Diagnostic> {
     let declarations = Elaboration::read(root)?;
     let selected = declarations.lower(scenario, property, StorageMode::Auto)?;
     validate_payload_selection(&selected)?;
     let SelectedQuery::Behavior { model, query } = &selected.plan else {
         unreachable!("validated fixed behavioral selection");
     };
-    with_class_partitions(&declarations, model, groups, meter, |partitions, lifts| {
-        run(model, query, &selected, partitions, lifts)
-    })
+    // Preserve source elaboration errors separately from metered class planning.
+    Ok(with_class_partitions(
+        &declarations,
+        model,
+        groups,
+        meter,
+        |partitions, lifts| run(model, query, &selected, partitions, lifts),
+    ))
 }
 
 fn with_class_partitions<R>(
