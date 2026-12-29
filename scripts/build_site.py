@@ -90,6 +90,7 @@ def render_docs(destination: Path) -> None:
             raise ValueError("Retry Backlog needs one completion update for the exercise")
         (source / "worker-a.model").write_bytes(retry)
         (source / "worker-b.model").write_bytes(retry.replace(update, b"completed := completed"))
+        shutil.copyfile(ROOT / "examples/delivery-policy/delivery.model", source / "delivery.model")
         research = (
             (ROOT / "docs/research-catalog.md")
             .read_text()

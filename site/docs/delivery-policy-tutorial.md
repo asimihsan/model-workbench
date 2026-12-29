@@ -1,17 +1,51 @@
 # Check whether a repair solves the whole problem
 
-Suppose your service has a message waiting behind an earlier item.
-FIFO delivery serves the first item in line. In this model, that earlier
-item stays ahead of the message, so the message can keep waiting.
-You can let it bypass the earlier item. A second proposal also allows
-the service to drop the pending message.
+A message is stuck behind another item. One repair lets the service
+bypass the earlier item. A second allows bypass but can also drop the
+message. If both repairs rule out the wait you saw, would you ship either?
 
-Both proposals let the message move. Will both guarantee delivery?
+The model follows one message. In `Fifo`, the earlier item blocks delivery
+forever. The model represents this with a disabled delivery action.
+It does not simulate a queue or check every FIFO implementation.
+
+## Compare the repairs in your browser
+
+1. Download the {download}`delivery model <delivery.model>`.
+   In the {workbench}`browser workbench`, choose **Open model** and
+   select that file.
+2. Select `Fifo` and `Delivered`. Expand **Compare two scenarios**.
+   Choose **Behavior** and `Bypass`, then **Compare scenarios**.
+3. Read what happened to the original execution. Then find the separate
+   verdict for `Bypass`. What would each result tell a reviewer?
+4. Change only the alternative to `BypassAndLoss` and compare again.
+   Which answer changed? Choose **Replay baseline trace** and then
+   **Replay alternative trace**. Check which policy each replay confirms.
+5. Select `BypassAndLoss` as the main scenario, keep `Delivered` and
+   choose **Run check**. This produces a fresh witness. Set **State**
+   to `1`. Which action changed the message status? Can the service
+   still deliver it?
+
+```{raw} html
+<details><summary>Check your explanation</summary>
+<p>Both repairs enable delivery while the message is pending. Weak
+fairness rules out ignoring a continuously enabled action forever.
+Both comparisons therefore exclude the original waiting loop.
+Bypass holds. BypassAndLoss permits <code>lose()</code> to run first.
+Delivery then stays disabled, so waiting forever is fair.</p>
+<p>Replay validates each execution against its own policy. The independent
+check of Bypass establishes its guarantee for this model. A cutoff leaves
+the unfinished question open.</p>
+</details>
+```
+
+The browser computes a fresh baseline for each comparison. To share one
+exact execution across both comparisons, follow the terminal steps below.
 
 ## Save the original failure
 
-Build the [CLI from a local checkout](getting-started.md) and run the
-commands from the repository root.
+Build the [CLI from a local checkout](getting-started.md). Run the
+following blocks in the same Bash session from the repository root.
+The first check exits with status 1 for the expected violation.
 
 ```sh
 cli=target/release/model-workbench

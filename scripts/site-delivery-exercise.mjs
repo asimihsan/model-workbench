@@ -1,8 +1,13 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+
 // Reach the lesson through the transfer exercise, then follow its controls.
 export async function investigateDelivery(page, expect, origin, mount) {
   await page.goto(origin + mount + "docs/retry-backlog-tutorial/");
   await page.locator("article").getByRole("link", {name: "Order delivery and retries", exact: true}).click();
   await expect(page).toHaveURL(origin + mount + "docs/models/order-delivery/");
+  const lesson = page.url();
+  await expect(page.locator("article details[open]")).toHaveCount(0);
   const answer = page.getByText("Check your reasoning about the worker");
   await expect(answer.locator("..").locator("p")).toBeHidden();
   await answer.press("Enter");
@@ -45,4 +50,50 @@ export async function investigateDelivery(page, expect, origin, mount) {
     }
     await replayFailure();
   }
+
+  await page.goto(lesson);
+  await page.locator("article").getByRole("link", {name: "compare two proposed repairs"}).click();
+  await expect(page).toHaveURL(origin + mount + "docs/delivery-policy-tutorial/");
+  await compareRepairs(page, expect);
+}
+
+async function compareRepairs(page, expect) {
+  const article = page.locator("article");
+  const pending = page.waitForEvent("download");
+  await article.getByRole("link", {name: "delivery model", exact: true}).click();
+  const file = await pending;
+  const buffer = await fs.readFile(await file.path());
+  assert.equal(file.suggestedFilename(), "delivery.model");
+  assert.deepEqual(buffer, await fs.readFile(new URL("../examples/delivery-policy/delivery.model", import.meta.url)));
+  await article.getByRole("link", {name: "browser workbench"}).click();
+  await expect(page.locator("#run")).toBeEnabled();
+  await page.locator("#source-file").setInputFiles({name: "delivery.model", buffer, mimeType: "text/plain"});
+  await expect(page.locator(".cm-content")).toContainText("model DeliveryProjections");
+  await page.locator("#scenario").selectOption("Fifo");
+  await page.locator("#property").selectOption("Delivered");
+  await page.getByText("Compare two scenarios", {exact: true}).click();
+  await page.locator("#contrast-mode").selectOption({label: "Behavior"});
+  for (const [alternative, result] of [["Bypass", "holds in this finite scope"], ["BypassAndLoss", "violation found"]]) {
+    await page.locator("#contrast-alternative").selectOption(alternative);
+    await page.getByRole("button", {name: "Compare scenarios"}).click();
+    await expect(page.locator("#contrast-alternative-verdict")).toHaveText(alternative + " · " + result);
+    await expect(page.locator("#contrast-baseline-verdict")).toHaveText("Fifo · violation found");
+    await expect(page.locator("#contrast-disposition")).toContainText("fairness assumptions exclude");
+    if (alternative === "Bypass") {
+      await expect(page.locator("#contrast-replay-alternative")).toHaveCount(0);
+    }
+  }
+  for (const [side, policy] of [["baseline", "Fifo"], ["alternative", "BypassAndLoss"]]) {
+    await page.getByRole("button", {name: "Replay " + side + " trace"}).click();
+    await expect(page.locator("#contrast-replay-result")).toHaveText(policy + " · original trace replayed");
+  }
+  await page.locator("#scenario").selectOption("BypassAndLoss");
+  await expect(page.locator("#property")).toHaveValue("Delivered");
+  await page.locator("#run").click();
+  await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "violation");
+  const step = page.locator("#step-index");
+  await step.fill("1");
+  await step.press("Tab");
+  await expect(page.locator("#selected-step")).toContainText("1. lose()");
+  await expect(page.locator(".witness > .bindings")).toContainText("Lost");
 }

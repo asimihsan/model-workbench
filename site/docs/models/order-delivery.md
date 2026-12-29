@@ -59,10 +59,14 @@ Keep the scheduling rule and remove the option to forget the order.
 Predict the result, select `NeverForget` and choose **Run check**.
 Which two ways can the store now fulfill the promise?
 
-A **Holds** result covers every fair execution in this one-order scope.
+```{raw} html
+<details><summary>Check the repaired design</summary>
+<p>A <strong>Holds</strong> result covers every fair execution in this one-order scope.
 The first attempt eventually runs after acceptance. It either delivers
 directly or queues the parcel for the worker. A cutoff leaves the
-question open. The model gives no deadline for delivery.
+question open. The model gives no deadline for delivery.</p>
+</details>
+```
 
 Next, [compare two proposed repairs](../delivery-policy-tutorial.md).
 For a command-line investigation of this store, use the
