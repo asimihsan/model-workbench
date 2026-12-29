@@ -357,15 +357,78 @@ fn independent_workers_preserve_order_limits_and_published_trace() {
 
 #[cfg(feature = "shared-safety-study")]
 #[test]
-fn reduced_shared_batches_reject_multiple_workers() {
-    let output = run(
-        Path::new("unused.model"),
-        &["--all", "--reduce-safety", "--share-safety", "--jobs", "2"],
-    );
-    assert_eq!(output.status.code(), Some(2));
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        stderr.contains("--jobs above 1 with --share-safety"),
-        "{stderr}"
-    );
+fn reduced_shared_workers_match_streamed_reports_across_group_boundaries() {
+    use std::{collections::BTreeMap, fmt::Write as _};
+
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("delivery.model");
+    let mut source = SOURCE.trim_end().strip_suffix('}').unwrap().to_owned();
+    source.push_str("scenario Alt extends S {}\n");
+    source.push_str("action invariant SameReady = ready == ready'\n");
+    source.push_str("check SameReady in S expect violation\n");
+    for i in 0..12 {
+        writeln!(source, "invariant Extra{i} = ready or not ready").unwrap();
+        writeln!(source, "check Extra{i} in S expect holds").unwrap();
+    }
+    source.push_str("check BooleanIgnored in Free\n");
+    source.push_str("check BooleanReady in Alt expect holds\n");
+    source.push_str("check NeverReady in Alt expect violation\n}");
+    fs::write(&model, &source).unwrap();
+
+    let document = model_workbench::prepare(&source).unwrap();
+    let exact =
+        model_workbench::check_reduced_safety(&document, "S", "NeverReady", &[], 100_000, true)
+            .unwrap()
+            .projection
+            .stats
+            .work;
+    let snapshot = |path: &Path| {
+        fs::read_dir(path)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                (entry.file_name(), fs::read(entry.path()).unwrap())
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+
+    for limit in [0, exact - 1, exact, 100_000] {
+        let limit = limit.to_string();
+        let options = [
+            "--all",
+            "--reduce-safety",
+            "--share-safety",
+            "--json",
+            "--work-limit",
+            &limit,
+        ];
+        let serial_dir = dir.path().join(format!("serial-{limit}"));
+        let serial = run(
+            &model,
+            &[&options[..], &["--trace-dir", serial_dir.to_str().unwrap()]].concat(),
+        );
+        let serial_report = Envelope::decode(&serial.stdout).unwrap();
+        assert_eq!(serial_report.rows.len(), 25);
+        let expected_traces = snapshot(&serial_dir);
+        if limit == "100000" {
+            assert!(expected_traces.contains_key(std::ffi::OsStr::new("S-NeverReady.trace.json")));
+            assert!(
+                expected_traces.contains_key(std::ffi::OsStr::new("Alt-NeverReady.trace.json"))
+            );
+        }
+        for jobs in ["2", "4"] {
+            let traces = dir.path().join(format!("shared-{limit}-{jobs}"));
+            let parallel = run(
+                &model,
+                &[
+                    &options[..],
+                    &["--jobs", jobs, "--trace-dir", traces.to_str().unwrap()],
+                ]
+                .concat(),
+            );
+            assert_eq!(parallel.status, serial.status, "{parallel:?}");
+            assert_eq!(parallel.stdout, serial.stdout, "jobs {jobs}, work {limit}");
+            assert_eq!(snapshot(&traces), expected_traces);
+        }
+    }
 }

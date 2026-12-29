@@ -1,6 +1,6 @@
 //! Execute explicit reduced batch checks in declared order.
 
-use std::{io::Write, num::NonZeroUsize, path::PathBuf};
+use std::{io::Write, num::NonZeroUsize, ops::Range, path::PathBuf};
 
 use model_workbench::{
     BatchCheckOptions, BatchCheckPlan, CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic,
@@ -256,42 +256,68 @@ fn visit(
             include_trace,
         )
     };
-    if jobs.get() > 1 && count > 1 && !plan.options().share_safety {
+    let results = |positions: Range<usize>| {
+        let mut pending = Vec::new().into_iter();
+        let end = positions.end;
+        positions.map(move |position| {
+            let query = query_at(position);
+            let result = pending
+                .next()
+                .or_else(|| {
+                    pending =
+                        shared(document, plan, position..end, limit, include_trace)?.into_iter();
+                    pending.next()
+                })
+                .unwrap_or_else(|| check(query));
+            (query, result.and_then(checked_result))
+        })
+    };
+    if jobs.get() == 1
+        || count < 2
+        || (plan.options().share_safety && plan.proposed_group_len(0) == count)
+    {
+        for (query, result) in results(0..count) {
+            emit(query, result)?;
+        }
+        return Ok(());
+    }
+    if plan.options().share_safety {
+        let groups: Vec<_> = ordered::candidate_groups(plan).collect();
         return ordered::visit(
-            count,
+            groups.len(),
             jobs,
-            || |position| check(query_at(position)).and_then(checked_result),
-            |position, result| emit(query_at(position), result),
+            || |group: usize| results(groups[group].clone()).collect::<Vec<_>>(),
+            |_, rows| {
+                for (query, result) in rows {
+                    emit(query, result)?;
+                }
+                Ok(())
+            },
         )
         .map_err(ordered::diagnostic);
     }
 
-    let mut pending = Vec::new().into_iter();
-    for position in 0..count {
-        let query = query_at(position);
-        let result = pending
-            .next()
-            .or_else(|| {
-                pending = shared(document, plan, position, limit, include_trace)?.into_iter();
-                pending.next()
-            })
-            .unwrap_or_else(|| check(query));
-        emit(query, result.and_then(checked_result))?;
-    }
-    Ok(())
+    ordered::visit(
+        count,
+        jobs,
+        || |position| check(query_at(position)).and_then(checked_result),
+        |position, result| emit(query_at(position), result),
+    )
+    .map_err(ordered::diagnostic)
 }
 
 #[cfg(feature = "shared-safety-study")]
 fn shared(
     document: &Document,
     plan: &BatchCheckPlan,
-    position: usize,
+    positions: Range<usize>,
     limit: u64,
     include_trace: bool,
 ) -> Option<Vec<SearchResult>> {
     use model_workbench::QueryKind;
 
-    let count = plan.proposed_group_len(position);
+    let position = positions.start;
+    let count = plan.proposed_group_len(position).min(positions.len());
     if count < 2 {
         return None;
     }
@@ -321,9 +347,48 @@ fn shared(
 fn shared(
     _: &Document,
     _: &BatchCheckPlan,
-    _: usize,
+    _: Range<usize>,
     _: u64,
     _: bool,
 ) -> Option<Vec<SearchResult>> {
     None
+}
+
+#[cfg(all(test, feature = "shared-safety-study"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sharing_cannot_expand_past_a_worker_range() {
+        let document = model_workbench::prepare(
+            "model M {
+                var started: Bool
+                init { not started }
+                action start() when not started { started := true }
+                invariant One = started or not started
+                invariant Two = started == started
+                invariant Three = started implies started
+                scenario S {}
+                check One in S expect holds
+                check Two in S expect holds
+                check Three in S expect holds
+            }",
+        )
+        .unwrap();
+        let plan = BatchCheckPlan::prepare(
+            &document,
+            BatchFilters::default(),
+            BatchCheckOptions {
+                share_safety: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(plan.proposed_group_len(0), 3);
+        assert_eq!(
+            shared(&document, &plan, 0..2, 10_000, false).unwrap().len(),
+            2
+        );
+        assert!(shared(&document, &plan, 0..1, 10_000, false).is_none());
+    }
 }

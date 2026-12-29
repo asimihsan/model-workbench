@@ -679,9 +679,11 @@ independent native workers. Rows and traces follow model declaration
 order and each worker uses the selected query's full work allowance.
 
 A build with `shared-safety-study` can add `--share-safety` to a reduced
-batch using one worker. It shares traversal only among fixed state invariants with the
-same certified projection in the same scenario. Use independent reduced
-checks for requested symmetry classes.
+batch. Workbench shares traversal among fixed state invariants with
+the same certified projection in one scenario. With multiple workers,
+separate groups can run concurrently, and their rows and traces still
+publish in declaration order. Use independent reduced checks for
+requested symmetry classes.
 
 ### Inspect a reduction before searching
 

@@ -3,6 +3,7 @@
 use std::{
     io,
     num::NonZeroUsize,
+    ops::Range,
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -11,7 +12,7 @@ use std::{
     thread,
 };
 
-use model_workbench::Diagnostic;
+use model_workbench::{BatchCheckPlan, Diagnostic};
 
 use crate::args;
 
@@ -32,6 +33,20 @@ pub(super) fn diagnostic(failure: Failure<Diagnostic>) -> Diagnostic {
         Failure::WorkerPanicked => args::input("a batch worker panicked"),
         Failure::Output(error) => error,
     }
+}
+
+pub(super) fn candidate_groups(plan: &BatchCheckPlan) -> impl Iterator<Item = Range<usize>> + '_ {
+    let count = plan.selection().indices.len();
+    let mut start = 0;
+    std::iter::from_fn(move || {
+        if start >= count {
+            return None;
+        }
+        let end = start + plan.proposed_group_len(start);
+        let range = start..end;
+        start = end;
+        Some(range)
+    })
 }
 
 pub(super) fn visit<R: Send, E, Check: FnMut(usize) -> R>(

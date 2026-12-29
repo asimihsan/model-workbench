@@ -62,11 +62,9 @@ fn visit(
         return Ok(());
     }
     if plan.options().share_safety {
-        let starts: Vec<_> = std::iter::successors(Some(0), |&start| {
-            let next = start + plan.proposed_group_len(start);
-            (next < count).then_some(next)
-        })
-        .collect();
+        let starts: Vec<_> = ordered::candidate_groups(plan)
+            .map(|range| range.start)
+            .collect();
         let starts = &starts;
         return ordered::visit(
             starts.len(),
