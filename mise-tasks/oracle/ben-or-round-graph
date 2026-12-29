@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Verify generalized Ben-Or TLA+ graphs against independent receive histories"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+export PYTHONPATH="$PWD/examples/authorization-scale"
+python -B examples/ben-or/round_external_graph.py --java "$(command -v java)" "$@"
