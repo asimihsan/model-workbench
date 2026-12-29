@@ -21,7 +21,7 @@ pub(crate) const USAGE: &str = "model-workbench check MODEL --scenario S --prope
      model-workbench bundle MANIFEST ENTRY\n\
      model-workbench replay-refinement CONCRETE ABSTRACT EVIDENCE [--work-limit N]\n\
      model-workbench quality MODEL MANIFEST [--work-limit N]\n\
-     model-workbench inspect-property MODEL --scenario S --property P [--work-limit N] [--json]\n\
+     model-workbench inspect-property MODEL --scenario S --property P [--work-limit N] [--influence] [--json]\n\
      model-workbench compare-runs BEFORE AFTER\n\
      model-workbench compare MODEL --property P --scenario S --scenario T [--trace-dir DIR] [--work-limit N]\n\
      model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N] [--json]\n\

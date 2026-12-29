@@ -166,6 +166,16 @@ pub fn inspect_property(
     elaborate::inspect(document, scenario, property, work_limit)
 }
 
+/// Inspect the typed transition reads that may feed a behavioral property.
+pub fn inspect_property_influence(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    work_limit: u64,
+) -> Result<model_workbench_protocol::property_influence::Report, Diagnostic> {
+    elaborate::inspect_influence(document, scenario, property, work_limit)
+}
+
 #[cfg(feature = "model-session-study")]
 pub use session::*;
 

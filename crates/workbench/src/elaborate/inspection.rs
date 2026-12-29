@@ -10,6 +10,9 @@ use super::{
 };
 use crate::{Diagnostic, DiagnosticKind, Document, WorkUnits};
 
+mod influence;
+pub(crate) use influence::inspect_influence;
+
 pub(crate) fn inspect(
     document: &Document,
     scenario: &str,

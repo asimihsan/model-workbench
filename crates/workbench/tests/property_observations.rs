@@ -244,3 +244,85 @@ model Generated {{
         prop_assert_eq!(expected, actual);
     }
 }
+
+#[test]
+fn upstream_inspection_shares_the_allowance_and_distinguishes_relations() {
+    use model_workbench::inspect_property_influence;
+    use model_workbench_protocol::property_influence::{Action, Influence};
+    let document = prepare(SOURCE).unwrap();
+    let full = inspect_property_influence(&document, "S", "Stable", 100_000).unwrap();
+    let Influence::Known {
+        upstream_state,
+        actions,
+        ..
+    } = full.influence
+    else {
+        panic!("expected behavioral influence");
+    };
+    assert_eq!(upstream_state, ["ready", "spare", "guardOnly"]);
+    assert!(matches!(&actions[2], Action::Relation { name, predicate }
+        if name == "copy" && predicate.current == ["ready"] && predicate.next == ["ready"]));
+    let exact = full.observations.expression_work.0 + full.analysis_work.0;
+    let stopped = inspect_property_influence(&document, "S", "Stable", exact - 1).unwrap();
+    assert!(matches!(
+        stopped.influence,
+        Influence::Unknown {
+            diagnostic: DiagnosticKind::Cutoff,
+            ..
+        }
+    ));
+    assert_eq!(
+        stopped.observations.expression_work,
+        full.observations.expression_work
+    );
+
+    for limit in [exact, exact + 1] {
+        let complete = inspect_property_influence(&document, "S", "Stable", limit).unwrap();
+        assert!(matches!(complete.influence, Influence::Known { .. }));
+        assert_eq!(complete.analysis_work, full.analysis_work);
+    }
+    for property in ["Progress", "Candidate"] {
+        let original = inspect_property(&document, "S", property, 100_000).unwrap();
+        let report =
+            inspect_property_influence(&document, "S", property, original.expression_work.0)
+                .unwrap();
+        assert!(matches!(
+            report.influence,
+            Influence::Unknown {
+                diagnostic: DiagnosticKind::Unsupported,
+                ..
+            }
+        ));
+        assert_eq!(report.analysis_work.0, 0);
+    }
+}
+
+#[test]
+fn repeated_helper_names_cannot_exceed_the_influence_output_budget() {
+    use model_workbench::inspect_property_influence;
+    use model_workbench_protocol::property_influence::Influence;
+
+    let guard = "g".repeat(4_096);
+    let build = |actions| {
+        let mut source = format!(
+            "model Budget {{ var {guard}: Bool var x: Bool init {{ not x }} predicate Gate = {guard}
+"
+        );
+        for action in 0..actions {
+            writeln!(source, "action a{action}() when Gate {{ x := true }}").unwrap();
+        }
+        source.push_str("invariant Bound = not x scenario S {} check Bound in S }");
+        prepare(&source).unwrap()
+    };
+    let small = inspect_property_influence(&build(3), "S", "Bound", 100_000).unwrap();
+    assert!(matches!(small.influence, Influence::Known { .. }));
+    let large = inspect_property_influence(&build(70), "S", "Bound", 100_000).unwrap();
+    assert!(matches!(large.influence, Influence::Unknown {
+        diagnostic: DiagnosticKind::Cutoff, message, ..
+    } if message.contains("expanded name bytes")));
+    assert!(large.analysis_work.0 > 0);
+    assert!(matches!(
+        large.observations.sections[0].observation,
+        Observation::Known { .. }
+    ));
+}

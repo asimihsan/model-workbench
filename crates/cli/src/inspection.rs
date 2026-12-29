@@ -1,6 +1,7 @@
 use std::{ffi::OsString, io, io::Write, path::PathBuf};
 
-use model_workbench::{Diagnostic, DiagnosticKind, inspect_property};
+use model_workbench::{Diagnostic, DiagnosticKind, inspect_property, inspect_property_influence};
+use model_workbench_protocol::property_influence::{Action, Influence, Reads};
 use model_workbench_protocol::property_observations::{
     Access, ExpressionRole, Observation, Origin, Report, TypeInventory,
 };
@@ -13,11 +14,13 @@ pub(crate) struct Request {
     property: String,
     allowance: u64,
     json: bool,
+    influence: bool,
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
     let model = args::required(&mut args, "MODEL")?.into();
     let (mut scenario, mut property, mut allowance, mut json) = (None, None, None, false);
+    let mut influence = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--scenario") if scenario.is_none() => {
@@ -27,6 +30,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                 property = Some(args::text(&mut args, "--property")?)
             }
             Some("--json") if !json => json = true,
+            Some("--influence") if !influence => influence = true,
             Some("--work-limit") if allowance.is_none() => {
                 allowance = Some(
                     args::text(&mut args, "--work-limit")?
@@ -47,11 +51,43 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         property: property.ok_or_else(|| args::input("missing --property"))?,
         allowance: allowance.unwrap_or(100_000),
         json,
+        influence,
     })
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
     let document = files::source(&request.model)?;
+    if request.influence {
+        let report = inspect_property_influence(
+            &document,
+            &request.scenario,
+            &request.property,
+            request.allowance,
+        )?;
+        if request.json {
+            write_json(out, &report)?;
+        } else {
+            render(out, &report.observations, Some(&report.influence)).map_err(output_error)?;
+            writeln!(
+                out,
+                "Influence work {} of {}",
+                report.analysis_work.0, report.analysis_work_limit.0
+            )
+            .map_err(output_error)?;
+        }
+        let status = observation_status(&report.observations);
+        if status != 0 {
+            return Ok(status);
+        }
+        return Ok(match report.influence {
+            Influence::Known { .. } => 0,
+            Influence::Unknown {
+                diagnostic: DiagnosticKind::Cutoff,
+                ..
+            } => 3,
+            Influence::Unknown { .. } => 2,
+        });
+    }
     let report = inspect_property(
         &document,
         &request.scenario,
@@ -59,26 +95,34 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         request.allowance,
     )?;
     if request.json {
-        serde_json::to_writer(&mut *out, &report).map_err(|error| output_error(error.into()))?;
-        writeln!(out).map_err(output_error)?;
+        write_json(out, &report)?;
     } else {
-        render(out, &report).map_err(output_error)?;
+        render(out, &report, None).map_err(output_error)?;
     }
+    Ok(observation_status(&report))
+}
+
+fn write_json(out: &mut impl Write, report: &impl serde::Serialize) -> Result<(), Diagnostic> {
+    serde_json::to_writer(&mut *out, report).map_err(|error| output_error(error.into()))?;
+    writeln!(out).map_err(output_error)
+}
+
+fn observation_status(report: &Report) -> u8 {
     let mut cutoff = matches!(report.types, TypeInventory::Unknown { .. });
-    for section in report.sections {
-        match section.observation {
+    for section in &report.sections {
+        match &section.observation {
             Observation::Unknown {
                 diagnostic: DiagnosticKind::Cutoff,
                 ..
             } => cutoff = true,
-            Observation::Unknown { .. } => return Ok(2),
+            Observation::Unknown { .. } => return 2,
             Observation::Known { .. } => {}
         }
     }
-    Ok(if cutoff { 3 } else { 0 })
+    if cutoff { 3 } else { 0 }
 }
 
-fn render(out: &mut impl Write, report: &Report) -> io::Result<()> {
+fn render(out: &mut impl Write, report: &Report, influence: Option<&Influence>) -> io::Result<()> {
     writeln!(out, "{} in {}", report.property, report.scenario)?;
     for section in &report.sections {
         let role = match section.role {
@@ -124,10 +168,72 @@ fn render(out: &mut impl Write, report: &Report) -> io::Result<()> {
         }
         TypeInventory::Unknown { reason } => writeln!(out, "Declared types unknown: {reason}")?,
     }
-    writeln!(out, "Upstream influence: unknown")?;
+    if let Some(influence) = influence {
+        render_influence(out, influence)?;
+    } else {
+        writeln!(out, "Upstream influence: unknown")?;
+    }
     writeln!(
         out,
         "Expression work {} of {}",
         report.expression_work.0, report.expression_work_limit.0
     )
+}
+
+fn render_influence(out: &mut impl Write, influence: &Influence) -> io::Result<()> {
+    let (upstream_state, initializer, facts, actions) = match influence {
+        Influence::Known {
+            upstream_state,
+            initializer,
+            facts,
+            actions,
+        } => (upstream_state, initializer, facts, actions),
+        Influence::Unknown { message, .. } => {
+            return writeln!(out, "Upstream influence unknown ({message})");
+        }
+    };
+    writeln!(out, "Possible upstream inputs")?;
+    if !upstream_state.is_empty() {
+        writeln!(out, "  State {}", upstream_state.join(", "))?;
+    }
+    render_reads(out, "Initializer", initializer)?;
+    for (index, fact) in facts.iter().enumerate() {
+        render_reads(out, &format!("Fact {}", index + 1), fact)?;
+    }
+    for action in actions {
+        match action {
+            Action::Update {
+                name,
+                guard,
+                writes,
+            } => {
+                writeln!(out, "  Action {name}")?;
+                render_reads(out, "Guard", guard)?;
+                for write in writes {
+                    render_reads(out, &format!("Writes {}", write.target), &write.reads)?;
+                }
+            }
+            Action::Relation { name, predicate } => {
+                render_reads(out, &format!("Relation {name}"), predicate)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn render_reads(out: &mut impl Write, label: &str, reads: &Reads) -> io::Result<()> {
+    if reads.constants.is_empty() && reads.current.is_empty() && reads.next.is_empty() {
+        return writeln!(out, "  {label} reads no model bindings");
+    }
+    writeln!(out, "  {label}")?;
+    for (phase, names) in [
+        ("constants", &reads.constants),
+        ("current state", &reads.current),
+        ("next state", &reads.next),
+    ] {
+        if !names.is_empty() {
+            writeln!(out, "    {phase} {}", names.join(", "))?;
+        }
+    }
+    Ok(())
 }

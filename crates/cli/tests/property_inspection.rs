@@ -1,6 +1,9 @@
 use std::process::Command;
 
-use model_workbench_protocol::property_observations::{Observation, Report, TypeInventory};
+use model_workbench_protocol::{
+    property_influence,
+    property_observations::{Observation, Report, TypeInventory},
+};
 use schemars::generate::SchemaSettings;
 use serde_json::Value;
 
@@ -59,6 +62,42 @@ model Sample {
         .remove("reads")
         .unwrap();
     assert!(!validator.is_valid(&complete));
+
+    let upstream = run(&["--influence", "--json"]);
+    assert!(upstream.status.success(), "{upstream:?}");
+    let upstream: Value = serde_json::from_slice(&upstream.stdout).unwrap();
+    let influence_schema = SchemaSettings::draft202012()
+        .into_generator()
+        .into_root_schema_for::<property_influence::Report>();
+    let influence_schema = serde_json::to_value(influence_schema).unwrap();
+    let influence_validator = jsonschema::draft202012::new(&influence_schema).unwrap();
+    influence_validator.validate(&upstream).unwrap();
+    assert_eq!(upstream["schema"], "model-workbench/property-influence/v1");
+    assert_eq!(
+        upstream["observations"]["sections"][0]["observation"]["reads"][0]["name"],
+        "viewed",
+    );
+    assert_eq!(
+        upstream["influence"]["upstream_state"],
+        serde_json::json!(["viewed", "guardOnly"]),
+    );
+    assert_eq!(upstream["influence"]["actions"][0]["name"], "reset");
+    assert_eq!(
+        upstream["influence"]["actions"][0]["guard"]["current"],
+        serde_json::json!(["guardOnly"])
+    );
+    assert_eq!(
+        upstream["influence"]["actions"][0]["writes"][0]["target"],
+        "viewed"
+    );
+
+    let cutoff = run(&["--influence", "--work-limit", "0", "--json"]);
+    assert_eq!(cutoff.status.code(), Some(3), "{cutoff:?}");
+    let cutoff: Value = serde_json::from_slice(&cutoff.stdout).unwrap();
+    influence_validator.validate(&cutoff).unwrap();
+    assert_eq!(cutoff["influence"]["status"], "unknown");
+    assert_eq!(cutoff["influence"]["diagnostic"], "cutoff");
+    assert_eq!(cutoff["analysis_work"], "0");
 
     let stopped = run(&["--work-limit", "0", "--json"]);
     assert_eq!(stopped.status.code(), Some(3), "{stopped:?}");

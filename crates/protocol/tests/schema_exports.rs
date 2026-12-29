@@ -230,3 +230,12 @@ fn write_property_observation_schema() {
         false,
     );
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_property_influence_schema() {
+    export(
+        reference_schema::<model_workbench_protocol::property_influence::Report>(),
+        false,
+    );
+}

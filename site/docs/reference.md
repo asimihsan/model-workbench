@@ -317,9 +317,33 @@ being specified.
 
 The report includes possible reads in short-circuited expressions.
 An observation gives no evidence about whether a branch executes on
-reachable states. Influence through initializers, facts, fairness,
-guards and updates remains unknown. The inspection does not search
-or assign a quality judgement.
+reachable states. The inspection does not search or assign a quality
+judgement.
+
+For behavioral properties, add `--influence` to follow possible inputs
+through action guards and writes. A guard can determine when a property
+field changes even if the property never reads the guard's fields.
+The report lists the initializer and facts separately. When an action
+uses a relation to describe its result, the report includes the whole
+relation because the constraints may couple several fields.
+
+```sh
+model-workbench inspect-property examples/ordered-notices/ordered_notices.model \
+  --scenario TwoCarriers --property NeverShowOlder --influence
+```
+
+Influence inspection reports possible dependencies. Verify reachability,
+causation and diagnostic behavior separately. It leaves structural and
+temporal influence unknown. If the work allowance runs out, the report
+marks influence unknown and the command exits with status 3. The read
+and influence passes share the requested allowance. The influence pass
+uses at most 65,536 units. Whole-model preparation has a separate
+compiler limit. The work counters exclude preparation.
+
+With `--influence --json`, the `model-workbench/property-influence/v1`
+report contains the ordinary observation report under `observations`.
+Generate its schema with `mise run schemas:generate -- OUTPUT.json
+property-influence-v1`.
 
 Use `--json` for `model-workbench/property-observations/v1` and
 `--work-limit` to bound expression analysis. An unfinished section
