@@ -231,7 +231,18 @@ The independent Medium graph has 9,389 representatives under the two
 classes above, compared with 30,187 under projection alone. Including
 Viewer in the Role class gives 4,145 representatives. These figures
 describe the graph. Measure a native run to determine whether it
-completes within a given budget.
+completes within a given budget. To collect matched measurements
+against projection alone, run the campaign with the same binary and
+work, wall time and peak memory limits for both arms.
+
+```sh
+mise run bench:behavioral-projection -- "$(git rev-parse HEAD)" evidence/ordered-classes \
+  --ordered-classes
+```
+
+The campaign requires the Small/Repaired and Small/JointPromotion
+controls to complete in both arms. It records any Medium cutoff with
+the resources and phase that stopped the run.
 
 ## Measure repeated inputs to action groups
 

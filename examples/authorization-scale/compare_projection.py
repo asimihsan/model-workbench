@@ -22,10 +22,16 @@ from measure_process import Measurement, run_process
 from repaired_counts import repaired_counts
 
 SCHEMA = "model-workbench-lab/safety-projection/v1"
-CANDIDATES = ("projected", "prefix", "projected-prefix", "projected-symmetry")
-REPRESENTATIVE_MODES = {"projected", "projected-prefix", "projected-symmetry"}
+CANDIDATES = ("projected", "prefix", "projected-prefix", "projected-symmetry", "projected-classes")
+REPRESENTATIVE_MODES = set(CANDIDATES) - {"prefix"}
 SYMMETRY_SWAPS = {"small": ("Role", "Viewer", "Role2"), "medium": ("User", "U2", "U3")}
 SYMMETRIC_GRAPHS = {"small": (1_573, 6_862), "medium": (16_381, 69_215)}
+SYMMETRY_CLASSES = {
+    "small": (("Role", ("Viewer", "Role2")),),
+    "medium": (("User", ("U2", "U3")), ("Role", ("Viewer", "Role2", "Role3"))),
+}
+JOINT_WITNESS = ["issue", "accept", "delegate", "review", "promote"]
+CLASS_GRAPHS = {"small": (1_573, 6_862), "medium": (4_145, 18_695)}
 PRUNED_MODES = {"prefix", "projected-prefix"}
 REPRESENTATIVES = {
     "tiny": 13,
@@ -181,7 +187,9 @@ def json_object(source: str | bytes) -> dict[str, object]:
     return cast("dict[str, object]", value)
 
 
-def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
+def validate(
+    mode: str, request: Request, row: dict[str, object], *, require_named_replay: bool = False
+) -> Result:
     expected = {
         "schema": SCHEMA,
         "mode": mode,
@@ -200,11 +208,19 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
             raise ValueError("projection study used a different atom swap")
     elif "atom_swap" in row:
         raise ValueError("unexpected atom swap")
+    if mode == "projected-classes":
+        classes = [[sort, list(members)] for sort, members in SYMMETRY_CLASSES[request.scope]]
+        if row.get("atom_classes") != classes:
+            raise ValueError("projection study used different atom classes")
+    elif "atom_classes" in row:
+        raise ValueError("unexpected atom classes")
     outcome, cutoff = row.get("outcome"), row.get("cutoff")
     work_field, replay_field = row.get("work"), row.get("replay_work")
     depth = row.get("witness_depth")
     if not isinstance(outcome, str):
         raise TypeError("projection outcome must be a string")
+    if outcome != "violation" and "witness_actions" in row:
+        raise ValueError("only a checked violation can report witness actions")
     search = decimal(row.get("search_work"))
     replay = decimal(replay_field) if replay_field is not None else None
     work = decimal(work_field) if work_field is not None else None
@@ -249,6 +265,7 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
             "prefix": {"admission", "planning", "traversal", "replay"},
             "projected-prefix": {"planning", "traversal", "retention", "replay"},
             "projected-symmetry": {"planning", "traversal", "retention", "replay"},
+            "projected-classes": {"planning", "traversal", "retention", "replay"},
         }[mode]
         if not isinstance(cutoff, str) or cutoff not in reasons or depth is not None:
             raise ValueError("cutoff must identify its phase and withhold any unchecked witness")
@@ -258,7 +275,11 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
             (states, edges, candidates, rejections, analysis if cutoff == "admission" else 0)
         ):
             raise ValueError("cutoff claims work from a later phase")
-        if mode == "projected-symmetry" and cutoff == "planning" and analysis != search:
+        if (
+            mode in {"projected-symmetry", "projected-classes"}
+            and cutoff == "planning"
+            and analysis != search
+        ):
             raise ValueError("planning cutoff claims non-planning work")
         return Result(
             outcome,
@@ -278,6 +299,10 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
     if request.scenario == "JointPromotion":
         if outcome != "violation" or depth != 5 or replay is None or replay < 1:
             raise ValueError("JointPromotion must produce a strictly replayed five-action failure")
+        if (require_named_replay or mode == "projected-classes" or "witness_actions" in row) and (
+            row.get("witness_actions") != JOINT_WITNESS
+        ):
+            raise ValueError("JointPromotion changed the replayed action sequence")
         return Result(
             outcome, None, work, search, replay, analysis, states, edges, 5, candidates, rejections
         )
@@ -289,6 +314,9 @@ def validate(mode: str, request: Request, row: dict[str, object]) -> Result:
     elif mode == "projected-symmetry":
         if (states, edges) != SYMMETRIC_GRAPHS[request.scope]:
             raise ValueError("symmetric representative graph differs from independent counts")
+    elif mode == "projected-classes":
+        if (states, edges) != CLASS_GRAPHS[request.scope]:
+            raise ValueError("class representative graph differs from independent counts")
     elif states != REPRESENTATIVES[request.scope] or (
         request.scope in PHYSICAL_EDGES and edges != PHYSICAL_EDGES[request.scope]
     ):
@@ -329,10 +357,13 @@ def main() -> None:
     if args.reference == "projected" and args.candidate not in {
         "projected-prefix",
         "projected-symmetry",
+        "projected-classes",
     }:
         parser.error("a projected reference requires a composed candidate")
     if args.candidate == "projected-symmetry" and args.scope not in SYMMETRY_SWAPS:
         parser.error("symmetry is qualified at Small and Medium")
+    if args.candidate == "projected-classes" and args.scope not in SYMMETRY_CLASSES:
+        parser.error("symmetry classes are qualified at Small and Medium")
     if sys.platform != "linux":
         parser.error("the campaign requires Linux process accounting")
     if not re.fullmatch(r"[0-9a-f]{40}", args.revision):
@@ -375,6 +406,12 @@ def main() -> None:
         + "\n"
     )
     modes = (args.reference, args.candidate)
+    symmetry_args = {
+        "projected-symmetry": SYMMETRY_SWAPS.get(args.scope, ()),
+        "projected-classes": tuple(
+            f"{sort}:{','.join(members)}" for sort, members in SYMMETRY_CLASSES.get(args.scope, ())
+        ),
+    }
     observed: dict[str, Result] = {}
     completed: dict[str, list[Measurement]] = {mode: [] for mode in modes}
     cutoffs: dict[str, Counter[str]] = {mode: Counter() for mode in modes}
@@ -392,7 +429,7 @@ def main() -> None:
                         scenario,
                         property_name,
                         str(work),
-                        *(SYMMETRY_SWAPS[args.scope] if mode == "projected-symmetry" else ()),
+                        *symmetry_args.get(mode, ()),
                     ],
                     output,
                     stdout,
@@ -418,7 +455,12 @@ def main() -> None:
                     continue
                 if trial_metrics.exit_code != 0:
                     raise ValueError(f"{prefix} failed; see {stderr.name}")
-                report = validate(mode, request, json_object(stdout.read_text()))
+                report = validate(
+                    mode,
+                    request,
+                    json_object(stdout.read_text()),
+                    require_named_replay=args.candidate == "projected-classes",
+                )
                 prior = observed.setdefault(mode, report)
                 if report != prior:
                     raise ValueError(f"{mode} was not deterministic under equal work limits")

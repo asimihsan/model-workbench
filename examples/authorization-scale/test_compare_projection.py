@@ -134,6 +134,33 @@ class ProjectionReceipt(unittest.TestCase):
         cutoff["analysis_work"] = cutoff["search_work"]
         self.assertEqual(validate(mode, request, cutoff).cutoff, "planning")
 
+    def test_class_receipt_binds_the_medium_orbit_and_planning_phase(self) -> None:
+        request = Request("f" * 40, "d" * 64, "medium", "Repaired", "AuthorizationSafe", 1000)
+        mode = "projected-classes"
+        receipt = row(mode, request) | {
+            "atom_classes": [["User", ["U2", "U3"]], ["Role", ["Viewer", "Role2", "Role3"]]],
+            "states": "4145",
+            "generated_named_edges": "18695",
+        }
+        self.assertEqual(validate(mode, request, receipt).states, 4_145)
+        for change in (
+            {"atom_classes": [["User", ["U2", "U3"]]]},
+            {"states": "9389", "generated_named_edges": "40675"},
+            {"outcome": "cutoff", "cutoff": "planning"},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate(mode, request, receipt | change)
+        cutoff = receipt | {
+            "outcome": "cutoff",
+            "cutoff": "planning",
+            "states": "0",
+            "generated_named_edges": "0",
+        }
+        with self.assertRaisesRegex(ValueError, "non-planning work"):
+            validate(mode, request, cutoff)
+        cutoff["analysis_work"] = cutoff["search_work"]
+        self.assertEqual(validate(mode, request, cutoff).cutoff, "planning")
+
     def test_replay_cutoff_retains_unknown_work_only_for_ordinary_replay(self) -> None:
         receipt = row("ordinary") | {
             "outcome": "cutoff",
@@ -159,6 +186,31 @@ class ProjectionReceipt(unittest.TestCase):
         for change in ({"witness_depth": 4}, {"replay_work": "0", "work": "900"}):
             with self.assertRaises(ValueError):
                 validate("projected", request, receipt | change)
+
+    def test_paired_class_baseline_requires_the_ordered_joint_witness(self) -> None:
+        request = Request("f" * 40, "d" * 64, "small", "JointPromotion", "NoUnexpectedAdmin", 1000)
+        reference = row("projected", request) | {
+            "outcome": "violation",
+            "witness_depth": 5,
+            "replay_work": "10",
+            "work": "910",
+        }
+        expected = ["issue", "accept", "delegate", "review", "promote"]
+        self.assertEqual(
+            validate(
+                "projected",
+                request,
+                reference | {"witness_actions": expected},
+                require_named_replay=True,
+            ).depth,
+            5,
+        )
+        for update in (
+            {},
+            {"witness_actions": ["issue", "accept", "delegate", "delegate", "promote"]},
+        ):
+            with self.subTest(update=update), self.assertRaisesRegex(ValueError, "action sequence"):
+                validate("projected", request, reference | update, require_named_replay=True)
 
     def test_repeatability_preserves_work_phase_boundaries(self) -> None:
         request = Request("f" * 40, "d" * 64, "small", "JointPromotion", "NoUnexpectedAdmin", 1000)

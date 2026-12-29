@@ -99,11 +99,12 @@ jobs:
       - name: Install browser tooling
         if: matrix.lane == 'checks'
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run setup:browser
-      - name: Measure projection and binding pruning on a native CPU
+      - name: Measure reduced safety on a native CPU
         if: >-
           matrix.lane == 'checks' &&
           (github.ref == 'refs/heads/validation/roadmap/behavioral-projection-measure' ||
-          github.ref == 'refs/heads/validation/roadmap/checked-boolean-induction')
+          github.ref == 'refs/heads/validation/roadmap/checked-boolean-induction' ||
+          github.ref == 'refs/heads/validation/roadmap/projected-order-classes')
         id: behavioral_projection
         timeout-minutes: 15
         env:
@@ -115,6 +116,8 @@ jobs:
           printf 'directory=%s/\n' "$evidence" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" == refs/heads/validation/roadmap/checked-boolean-induction ]]; then
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --composition
+          elif [[ "$GITHUB_REF" == refs/heads/validation/roadmap/projected-order-classes ]]; then
+            mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --ordered-classes
           else
             mise run bench:behavioral-projection -- "$GITHUB_SHA" "$evidence" --qualification
           fi

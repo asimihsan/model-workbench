@@ -19,7 +19,7 @@ struct Observation {
     work: u64,
     analysis_work: Option<u64>,
     replay_work: Option<u64>,
-    witness_depth: Option<usize>,
+    witness_actions: Option<Vec<String>>,
     binding_counts: Option<(u64, u64)>,
 }
 
@@ -135,8 +135,11 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<Value, String> {
         "search_work": (sample.work - sample.replay_work.unwrap_or_default()).to_string(),
         "analysis_work": sample.analysis_work.map(|work| work.to_string()),
         "replay_work": sample.replay_work.map(|work| work.to_string()),
-        "witness_depth": sample.witness_depth,
+        "witness_depth": sample.witness_actions.as_ref().map(Vec::len),
     });
+    if let Some(actions) = sample.witness_actions {
+        report["witness_actions"] = json!(actions);
+    }
     if let Some((candidates, rejections)) = sample.binding_counts {
         report["binding_candidates"] = json!(candidates.to_string());
         report["prefix_rejections"] = json!(rejections.to_string());
@@ -186,7 +189,14 @@ fn ordinary(
                         .work
                         .checked_add(verified.work)
                         .ok_or("check and replay work overflowed")?;
-                    sample.witness_depth = Some(verified.witness.steps.len());
+                    sample.witness_actions = Some(
+                        verified
+                            .witness
+                            .steps
+                            .into_iter()
+                            .map(|step| step.action)
+                            .collect(),
+                    );
                     "violation"
                 }
                 // Workbench's replay diagnostic does not expose the actual work
@@ -225,12 +235,19 @@ fn projected(
 }
 
 fn reduced_observation(report: ProjectionReport) -> Result<Observation, String> {
-    let (outcome, witness_depth) = match report.outcome {
+    let (outcome, witness_actions) = match report.outcome {
         ProjectionOutcome::Checked(ProjectionVerdict::Holds) => ("holds", None),
         ProjectionOutcome::Checked(ProjectionVerdict::Cutoff) => ("cutoff", None),
-        ProjectionOutcome::Checked(ProjectionVerdict::Violation(witness)) => {
-            ("violation", Some(witness.edges.len()))
-        }
+        ProjectionOutcome::Checked(ProjectionVerdict::Violation(witness)) => (
+            "violation",
+            Some(
+                witness
+                    .edges
+                    .iter()
+                    .map(|edge| edge.name.to_string())
+                    .collect(),
+            ),
+        ),
         other => {
             return Err(format!(
                 "reduced search did not yield a checked safety result: {other:?}"
@@ -246,7 +263,7 @@ fn reduced_observation(report: ProjectionReport) -> Result<Observation, String> 
         work: report.stats.work,
         analysis_work: Some(report.analysis_work),
         replay_work: Some(report.replay_work),
-        witness_depth,
+        witness_actions,
         binding_counts: report
             .binding_counts
             .map(|counts| (counts.candidates, counts.rejections)),
@@ -270,12 +287,21 @@ fn prefix(
 ) -> Result<Observation, String> {
     let report = study_fixed_safety_prefix(document, scenario, property, limit)
         .map_err(|error| error.to_string())?;
-    let (outcome, witness_depth) = match report.report.verdict {
+    let (outcome, witness_actions) = match report.report.verdict {
         ProjectionVerdict::Holds => ("holds", None),
         ProjectionVerdict::Cutoff => ("cutoff", None),
         ProjectionVerdict::NoInitialState => ("no_initial_state", None),
         ProjectionVerdict::NoInstance => ("no_instance", None),
-        ProjectionVerdict::Violation(witness) => ("violation", Some(witness.edges.len())),
+        ProjectionVerdict::Violation(witness) => (
+            "violation",
+            Some(
+                witness
+                    .edges
+                    .iter()
+                    .map(|edge| edge.name.to_string())
+                    .collect(),
+            ),
+        ),
         other => {
             return Err(format!(
                 "binding-prefix search did not yield an applicable safety result: {other:?}"
@@ -297,7 +323,7 @@ fn prefix(
         work: report.report.stats.work,
         analysis_work: Some(report.analysis_work),
         replay_work: Some(report.replay_work),
-        witness_depth,
+        witness_actions,
         binding_counts: Some((report.candidates_visited, report.prefix_rejections)),
     })
 }
@@ -328,6 +354,7 @@ mod tests {
         let violation = run(request("NoDuplicates").into_iter().map(str::to_owned)).unwrap();
         assert_eq!(violation["outcome"], "violation");
         assert_eq!(violation["witness_depth"], 2);
+        assert_eq!(violation["witness_actions"], json!(["submit", "submit"]));
         assert!(
             violation["replay_work"]
                 .as_str()

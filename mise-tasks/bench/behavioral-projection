@@ -45,6 +45,11 @@ elif [[ $# -eq 1 && $1 == --composition ]]; then
   compare "$evidence/medium" --reference projected --candidate projected-prefix --scope medium --repeat 3
   compare "$evidence/symmetry-joint" --reference projected --candidate projected-symmetry --scope small --joint --repeat 2 --require-completion
   compare "$evidence/symmetry-medium" --reference projected --candidate projected-symmetry --scope medium --repeat 3
+elif [[ $# -eq 1 && $1 == --ordered-classes ]]; then
+  mkdir -p -- "$evidence"
+  compare "$evidence/small" --reference projected --candidate projected-classes --scope small --repeat 2 --require-completion
+  compare "$evidence/joint" --reference projected --candidate projected-classes --scope small --joint --repeat 2 --require-completion
+  compare "$evidence/medium" --reference projected --candidate projected-classes --scope medium --repeat 3
 else
   mkdir -p -- "$(dirname -- "$evidence")"
   compare "$evidence" "$@"
