@@ -440,9 +440,9 @@ fn max_argument_nodes(
     Ok(Some(maximum))
 }
 
-pub(in crate::search) struct Membership {
+pub(in crate::search) struct Membership<S = std::hash::RandomState> {
     slots: Vec<usize>,
-    keys: HashSet<Vec<Value>>,
+    keys: HashSet<Vec<Value>, S>,
     retained_nodes: usize,
     argument_nodes: usize,
     retained_node_limit: usize,
@@ -455,9 +455,25 @@ impl Membership {
         argument_nodes: usize,
         retained_node_limit: usize,
     ) -> Self {
+        Self::with_hasher(
+            slots,
+            argument_nodes,
+            retained_node_limit,
+            std::hash::RandomState::new(),
+        )
+    }
+}
+
+impl<S: std::hash::BuildHasher> Membership<S> {
+    fn with_hasher(
+        slots: Vec<usize>,
+        argument_nodes: usize,
+        retained_node_limit: usize,
+        hasher: S,
+    ) -> Self {
         Self {
             slots,
-            keys: HashSet::new(),
+            keys: HashSet::with_hasher(hasher),
             retained_nodes: 0,
             argument_nodes,
             retained_node_limit,
@@ -708,13 +724,21 @@ mod tests {
             for plan in [None, Some(&prefix)] {
                 let meter = Meter::new(Some(10_000));
                 let mut admission = Membership::new(slots.clone(), 2, 10_000);
+                let mut colliding = Membership::with_hasher(
+                    slots.clone(), 2, 10_000, crate::search::states::tests::Colliding::default(),
+                );
+                let collision_meter = Meter::new(Some(10_000));
                 let mut run = Run::new(&meter);
                 run.prefix_plan = plan;
                 let mut edges = Vec::new();
                 let verdict = template.bind(&[]).search_with_edges(
                     &query,
                     &mut run,
-                    |state, meter| admission.admit(state, meter),
+                    |state, meter| {
+                        let decision = admission.admit(state, meter);
+                        assert_eq!(colliding.admit(state, &collision_meter), decision);
+                        decision
+                    },
                     None,
                     |source, edge| edges.push((source.clone(), edge.clone())),
                 ).unwrap();

@@ -9,14 +9,14 @@ use proptest::prelude::*;
 
 /// Gives every item the same hash, so only whole comparisons tell items apart.
 #[derive(Default)]
-struct SameHash;
+pub(in crate::search) struct SameHash;
 impl Hasher for SameHash {
     fn finish(&self) -> u64 {
         0
     }
     fn write(&mut self, _: &[u8]) {}
 }
-type Colliding = BuildHasherDefault<SameHash>;
+pub(in crate::search) type Colliding = BuildHasherDefault<SameHash>;
 
 #[derive(Clone, Copy, Debug)]
 enum Storage {
