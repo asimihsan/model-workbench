@@ -66,6 +66,7 @@ async function investigate(source, identity, scenario, work_limit, signal) {
       result.judgement !== "met" || report.exhaustive !== !fails ||
       report.states !== (fails ? "6" : enabled ? "4" : "3") ||
       typeof report.work !== "string" || !/^[1-9][0-9]{0,5}$/.test(report.work) ||
+      Number(report.work) < report.rows.reduce((sum,row)=>sum+Number(row.named),0) ||
       Number(report.work) > Number(work_limit)) throw Error();
   if (!fails) {
     return enabled ? "Late hail · holds. One hail transition, none while dry. Watering had already finished."

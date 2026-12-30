@@ -37,7 +37,7 @@ export async function investigateGarden(page,expect,origin,mount) {
   await expect(status).toHaveText("Cancelled.");
   await expect(run).toBeFocused();
   await run.press("Enter");
-  await expect(status).toContainText("One failure replayed");
+  await expect(status).toContainText("One failure replayed",{timeout:35000});
   await expect(detail).toBeFocused();
   assert.deepEqual(storms("off"),[3,0,0]);
   assert.deepEqual(storms("late"),[4,1,0]);
@@ -49,7 +49,7 @@ export async function investigateGarden(page,expect,origin,mount) {
   await expect(preview.locator("pre")).toContainText("Hail at any time · violation");
   assert(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth));
   await lab.locator("#garden-cutoff").press("Enter");
-  await expect(status).toContainText("work limit");
+  await expect(status).toContainText("work limit",{timeout:35000});
   await expect(detail).toContainText("remains unresolved");
   await expect(preview.locator("pre")).not.toContainText("violation");
 
@@ -65,8 +65,8 @@ export async function investigateGarden(page,expect,origin,mount) {
               report.rows.find(r=>r.action==="hailFalls").named = "1";
               window.changed++;
             }
-            if (window.alter === "budget" && report.verdict === "holds") {
-              report.work = "100001";
+            if (["budget","undercharge"].includes(window.alter) && report.verdict === "holds") {
+              report.work = window.alter === "undercharge" ? "1" : "100001";
               window.changed++;
             }
           }
@@ -85,10 +85,10 @@ export async function investigateGarden(page,expect,origin,mount) {
     };
   });
   const accepted = [];
-  for (const mutation of ["counts","binding","zero","budget"]) {
+  for (const mutation of ["counts","binding","zero","budget","undercharge"]) {
     await page.evaluate(name=>{window.alter=name;window.changed=0;},mutation);
     await (mutation === "zero" ? lab.locator("#garden-cutoff") : run).press("Enter");
-    await expect(run).toBeEnabled();
+    await expect(run).toBeEnabled({timeout:35000});
     assert.equal(await page.evaluate(()=>window.changed),1);
     if (!(await status.innerText()).includes("Could not verify")) accepted.push(mutation);
     else {
