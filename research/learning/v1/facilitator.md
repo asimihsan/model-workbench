@@ -47,6 +47,7 @@ other executions, and what a cutoff would mean. Avoid coaching.
 Reveal [decision.md](decision.md) only now. Alternate A-first and B-first
 across participants. Start five minutes when both links become visible.
 Record the first question, choices, outcomes and reasoning. Measure transfer without facilitator assistance in the ordinary product.
+
 Record whether the learner saw or followed the built-in coverage prompt.
 Keep its use separate from a spontaneous choice of check. A facilitator
 hint, the tutorial hints or any outside help ends the independent attempt. Record the time and reason.

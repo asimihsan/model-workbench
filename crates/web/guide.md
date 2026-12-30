@@ -56,6 +56,7 @@ The source limit is 256 KiB of UTF-8. Each selection name may use 64 KiB.
 The response limit is 64 KiB. The check summary omits traces. Contrast
 can return trace text and replay can return concrete witness states.
 Oversized responses return `output_limit` in place of the report.
+
 A checked outcome describes only the finite scope in the response.
 A cutoff, diagnostic, output limit, timeout, cancellation or unavailable
 worker gives no definitive conclusion. Contrast status `complete` means

@@ -10,6 +10,7 @@ arrives now, must storage reject it?
 Predict what storage will do when Alice’s old write arrives. Does Bob need
 a new lease, a promise from storage, or a promise that survives a restart?
 Alice has token One and Bob has Two. Zero means no token yet.
+
 Run the checks here. Compare the last two states. The first violation challenges
 a deliberately stronger claim about the grant. Then select **What if
 storage restarts?** to find an actual stale write. The model allows one
