@@ -17,7 +17,7 @@ use crate::{
 use leptos::prelude::*;
 use std::cell::RefCell;
 use wasm_bindgen::{JsCast, prelude::*};
-use web_sys::{ErrorEvent, MessageEvent, Worker, WorkerOptions, WorkerType};
+use web_sys::{ErrorEvent, Event, MessageEvent, Worker, WorkerOptions, WorkerType};
 
 thread_local! { static RUNTIME: RefCell<Option<Runtime>> = const { RefCell::new(None) }; }
 
@@ -60,7 +60,7 @@ struct Runtime {
     state: RwSignal<AppState>,
     worker: Option<Worker>,
     _message: Option<Closure<dyn FnMut(MessageEvent)>>,
-    _error: Option<Closure<dyn FnMut(ErrorEvent)>>,
+    _error: Option<Closure<dyn FnMut(Event)>>,
     pending: Option<Pending>,
     next_id: u64,
     coverage_import_id: u64,
@@ -356,10 +356,15 @@ impl Runtime {
                 with(|runtime| runtime.fail("The worker returned an invalid message."));
             }
         }) as Box<dyn FnMut(MessageEvent)>);
-        let error = Closure::wrap(Box::new(|event: ErrorEvent| {
+        let error = Closure::wrap(Box::new(|event: Event| {
             event.prevent_default();
-            with(|runtime| runtime.fail(&format!("Worker crashed: {}", event.message())));
-        }) as Box<dyn FnMut(ErrorEvent)>);
+            // A failed worker module fetch can dispatch a plain Event.
+            let message = match event.dyn_ref::<ErrorEvent>() {
+                Some(error) => format!("Worker crashed: {}", error.message()),
+                None => "Worker failed to load. Retry or refresh the page.".into(),
+            };
+            with(|runtime| runtime.fail(&message));
+        }) as Box<dyn FnMut(Event)>);
         worker.set_onmessage(Some(message.as_ref().unchecked_ref()));
         worker.set_onerror(Some(error.as_ref().unchecked_ref()));
         self.worker = Some(worker);

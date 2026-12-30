@@ -439,6 +439,26 @@ test("watchdog terminates a real non-yielding WASM search and recovers", async (
   await example(page,"fencing"); await run(page,"holds");
 });
 
+test("a worker error without a message releases the worker and allows retry", async ({page}) => {
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (...args) {
+      window.currentWorker = this;
+      return send.apply(this, args);
+    };
+  });
+  await ready(page);
+  await page.evaluate(() => window.currentWorker.dispatchEvent(new Event("error", {cancelable:true})));
+  await expect(page.locator("#transport-status")).toContainText("Worker failed to load", {timeout:3000});
+  await expect(page.locator("#verdict")).toHaveCount(0);
+  await run(page, "instance_found");
+  await page.evaluate(() => window.currentWorker.dispatchEvent(new ErrorEvent("error", {message:"worker stopped", cancelable:true})));
+  await expect(page.locator("#transport-status")).toContainText("Worker crashed: worker stopped");
+  expect(errors).toEqual([]);
+});
+
 test("a worker loading failure is visible and Refresh choices recovers", async ({page}) => {
   await page.context().route("**/pkg/engine_bg.wasm",(route)=>route.abort(),{times:1});
   await page.goto("/");
