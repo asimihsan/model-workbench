@@ -445,14 +445,15 @@ the design handles that interruption?
 
 Download {download}`the backup model <backup-upload.model>`. In the
 {workbench}`browser workbench`, choose **Open model** and select the
-downloaded file. If the workbench still has a configuration pinned from
-another model, choose **Clear previous configuration**. Select
-`Standard` and `BackupFinishes`, then choose **Run check**. The check
+downloaded file. If a configuration from another model is still pinned,
+choose **Clear pin** in **Configuration**. Select `Standard` and
+`BackupFinishes`, then choose **Run check**. The check
 holds. Before reading the guard on `connectionDrops()`, predict whether
 you can reach a disconnected state before the upload finishes.
 
-Add these lines inside the model's final brace in **Model source**.
-They ask whether each state is reachable without changing the design.
+In **Model source**, place the cursor just before the model's final
+`}` and insert these lines above it. They ask whether each state is
+reachable without changing the design.
 
 ```text
   predicate EarlyDrop = disconnected and not uploaded
@@ -463,8 +464,9 @@ They ask whether each state is reachable without changing the design.
 
 Choose **Refresh choices**, select `EarlyDrop` under **Property**, and
 choose **Run check**. The state is unreachable. Now select `LateDrop`
-and run it. Move **State** to `2` in the witness. The upload finished
-first. The passing check never exercised a drop during upload.
+and run it. In the witness, enter `2` in **State** and press Tab. The
+upload finished first. The passing check never exercised a drop during
+upload.
 
 Select `EarlyDrop` again. Open **Advanced search options** and set
 **Work limit** to `1`, then run the check. It stops with a work limit
@@ -484,8 +486,9 @@ another edit.
 Download {download}`the reconnect model <backup-reconnect.model>` and
 open it in the workbench. This version permits one drop and assumes
 weak fairness for reconnection and upload. Run `BackupFinishes` and
-then `RecoveredAndUploaded`. The guarantee holds, and the reachability
-witness shows `connectionDrops()`, `reconnect()`, then `upload()`.
+then `RecoveredAndUploaded`. The guarantee holds. In the reachability
+witness, enter `3` in **State** and press Tab to see the last action.
+The witness shows `connectionDrops()`, `reconnect()`, then `upload()`.
 The witness confirms that this model exercises recovery. The progress
 result covers the declared scope, including its one-drop limit and
 scheduling assumptions.
