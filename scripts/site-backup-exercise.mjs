@@ -59,7 +59,7 @@ export async function investigateBackup(page, expect, origin, mount) {
   await sourceFile.focus();
   await expect(sourceFile).toBeFocused();
   const chooser = page.waitForEvent("filechooser", {timeout: 10000});
-  await sourceFile.click();
+  await sourceFile.press("Space");
   await (await chooser).setFiles(starter);
   await expect(editor).toContainText("model BackupUpload");
   await expect(run).toBeEnabled();
