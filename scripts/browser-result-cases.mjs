@@ -86,6 +86,9 @@ export function registerResultCases({test, expect, ready, example, run}) {
       const frame = page.frameLocator(".replay-diagram iframe");
       await frame.getByRole("button", {name:"Actual size"}).press("Enter");
       expect(await img.evaluate(el=>el.clientWidth === el.naturalWidth)).toBe(true);
+      const pane = frame.getByRole("region",{name:"Execution diagram"});
+      await pane.press("ArrowRight");
+      await expect.poll(() => pane.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
       await frame.getByRole("button", {name:"Fit width"}).press("Enter");
       expect(await img.evaluate(el=>el.getBoundingClientRect().right <= innerWidth)).toBe(true);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
