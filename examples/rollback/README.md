@@ -124,3 +124,32 @@ forever. The invariant applies after both commands have arrived.
 
 See the [project README](../../README.md#open-the-local-browser-preview)
 for the local browser preview.
+
+## Measure the interactive lesson
+
+Use an unpacked, trusted site artifact with its original manifests.
+Verify its archive digest and full revision against the build receipt
+before running the benchmark. Use the repository's Playwright installation
+and both browser engines. From a clean checkout at the packaged revision,
+with the unpacked files in `target/site`, run
+
+```sh
+mise run bench:rollback -- target/site "$(git rev-parse HEAD)" target/rollback-times.json
+```
+
+Choose a new output file for each run. The task checks the site inventory,
+engine revision and engine hashes. Each browser opens 30 fresh pages.
+After navigation each page runs the original check, replays its witness,
+tests that witness against FIFO and checks FIFO independently.
+
+Each row records milliseconds from a scripted click to worker events,
+the result text update (`dom`) and the second animation frame (`frame`).
+For the nearest-rank p95, sort the 30 measurements for one browser and
+step and take the 29th. The first check includes worker startup.
+The worker can acknowledge a request before WebAssembly is ready.
+These timings do not isolate engine preparation or measure actual paint.
+
+A separate run samples WebAssembly linear memory at startup and after
+each result. This excludes browser and JavaScript memory. A one-unit
+control must leave the first question unresolved. Memory and cutoff
+controls are outside the timed trials.
