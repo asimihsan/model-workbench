@@ -492,3 +492,6 @@ fn explicit_dependency_caps_preserve_order_and_per_query_budgets() {
     invalid["request"]["analysis_work_limit"] = json!("1");
     assert!(Envelope::decode(&serde_json::to_vec(&invalid).unwrap()).is_err());
 }
+
+#[path = "reduced_safety_batch/cache.rs"]
+mod cache;

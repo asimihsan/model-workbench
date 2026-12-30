@@ -1,7 +1,8 @@
 //! Export a concrete reduced-search witness through the ordinary trace protocol.
 
 use model_workbench_core::{
-    BindingStrategy, Meter, ProjectionOutcome, ProjectionReport, Query, StorageMode, Verdict,
+    BindingStrategy, EmptyGroupCacheLimits, EmptyGroupCacheStats, Meter, ProjectionOutcome,
+    ProjectionReport, Query, StorageMode, TransitionCacheExecution, TransitionCacheKind, Verdict,
 };
 
 use crate::elaborate::{SelectedQuery, Selection, elaborate_with_storage, with_trace_classes};
@@ -14,6 +15,7 @@ pub struct ReducedSafetyCheck {
     pub expectation: Option<Expectation>,
     /// Encoding failure leaves the semantic verdict and counts available.
     pub trace: Option<Result<Vec<u8>, Diagnostic>>,
+    pub empty_cache: Option<EmptyGroupCacheStats>,
 }
 
 /// Resource limits and binding selection for one reduced safety check.
@@ -23,6 +25,7 @@ pub struct ReducedCheckOptions {
     pub include_trace: bool,
     pub analysis_work_limit: Option<u64>,
     pub bindings: BindingStrategy,
+    pub empty_cache: Option<EmptyGroupCacheLimits>,
 }
 
 /// Find a fixed-scenario safety violation and export its strictly replayed path.
@@ -91,6 +94,7 @@ pub fn check_reduced_safety_with_analysis_limit(
             include_trace,
             analysis_work_limit,
             bindings: BindingStrategy::Enumerate,
+            empty_cache: None,
         },
     )
 }
@@ -104,6 +108,14 @@ pub fn check_reduced_safety_with_options(
     groups: &[(&str, &[&str])],
     options: ReducedCheckOptions,
 ) -> Result<ReducedSafetyCheck, Diagnostic> {
+    if options.empty_cache.is_some()
+        && (groups.is_empty() || options.bindings != BindingStrategy::Membership)
+    {
+        return Err(Diagnostic::new(
+            DiagnosticKind::Unsupported,
+            "empty-group caching requires membership indexing with ordered symmetry classes",
+        ));
+    }
     let finish = |selection: &Selection, projection: ProjectionReport| {
         finish_check(
             document,
@@ -150,6 +162,19 @@ pub fn check_reduced_safety_with_options(
             groups,
             &meter,
             |model, query, selected, partitions, lifts| {
+                if let Some(limits) = options.empty_cache {
+                    let checked = model.check_fixed_projected_ordered_classes_with_indexed_cache(
+                        query,
+                        partitions,
+                        lifts,
+                        &meter,
+                        limits,
+                        options.analysis_work_limit,
+                    );
+                    let mut report = finish(selected, checked.reference)?;
+                    report.empty_cache = checked.cache;
+                    return Ok(report);
+                }
                 finish(
                     selected,
                     model.check_fixed_projected_ordered_classes_with_bindings(
@@ -164,11 +189,18 @@ pub fn check_reduced_safety_with_options(
             },
         )?;
         match planned {
-            Err(error) if error.kind == DiagnosticKind::Cutoff => Ok(ReducedSafetyCheck {
-                projection: super::payload_lifting_cutoff(&meter),
-                expectation,
-                trace: None,
-            }),
+            Err(error) if error.kind == DiagnosticKind::Cutoff => {
+                let mut projection = super::payload_lifting_cutoff(&meter);
+                projection.cache_execution = options.empty_cache.map(|_| {
+                    TransitionCacheExecution::not_planned(TransitionCacheKind::EmptyGroups)
+                });
+                Ok(ReducedSafetyCheck {
+                    projection,
+                    expectation,
+                    trace: None,
+                    empty_cache: None,
+                })
+            }
             result => result?,
         }
     }
@@ -206,6 +238,7 @@ pub(super) fn finish_check(
         projection,
         expectation: selected.expectation,
         trace,
+        empty_cache: None,
     })
 }
 

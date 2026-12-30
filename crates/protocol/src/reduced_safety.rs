@@ -9,6 +9,10 @@ use crate::check::v2::{
 };
 use crate::{WorkUnits, configuration::valid_digest};
 
+mod cache;
+pub use cache::{EmptyCacheExecution, EmptyCacheLimits};
+pub(crate) use cache::{consistent_cache, valid_cache_request};
+
 pub const REPORT_BYTE_LIMIT: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -29,6 +33,8 @@ pub struct Report<'a> {
     pub check: Check<'a>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding_execution: Option<BindingExecution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty_cache_execution: Option<EmptyCacheExecution>,
     pub trace: Option<ArtifactPublication<'a>>,
 }
 
@@ -44,6 +50,8 @@ pub struct Request<'a> {
     pub classes: Vec<AtomClass<'a>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding_strategy: Option<BindingStrategy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty_cache_limits: Option<EmptyCacheLimits>,
     pub trace_requested: bool,
 }
 
@@ -162,6 +170,17 @@ impl Report<'static> {
             return false;
         }
         (self.source_sha256.is_some() || matches!(self.check, Check::Error { .. }))
+            && valid_cache_request(
+                self.request.empty_cache_limits,
+                self.request.binding_strategy,
+                &self.request.classes,
+            )
+            && consistent_cache(
+                &self.check,
+                self.request.empty_cache_limits,
+                self.empty_cache_execution,
+                self.binding_execution.as_ref(),
+            )
             && consistent_bindings(
                 &self.check,
                 self.request.binding_strategy,

@@ -156,6 +156,8 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
     let (mut reduce_safety, mut classes, mut analysis_work_limit) = (false, Vec::new(), None);
     #[cfg(feature = "behavioral-reduction-study")]
     let mut binding_strategy = None;
+    #[cfg(feature = "behavioral-reduction-study")]
+    let mut empty_cache_limits = None;
     let mut progress = false;
     let mut json = false;
     let mut json_v2 = false;
@@ -182,7 +184,8 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
                 "--reduce-safety"
                 | "--symmetry-class"
                 | "--analysis-work-limit"
-                | "--binding-strategy",
+                | "--binding-strategy"
+                | "--empty-cache-limits",
             ) if command == "check" => {
                 return Err(input(
                     "this CLI was built without certified safety reduction support",
@@ -204,6 +207,13 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
                 binding_strategy = Some(crate::check::reduced::binding_strategy(&text(
                     &mut args,
                     "--binding-strategy",
+                )?)?);
+            }
+            #[cfg(feature = "behavioral-reduction-study")]
+            Some("--empty-cache-limits") if command == "check" && empty_cache_limits.is_none() => {
+                empty_cache_limits = Some(crate::check::reduced::empty_cache_limits(&text(
+                    &mut args,
+                    "--empty-cache-limits",
                 )?)?);
             }
             #[cfg(feature = "behavioral-reduction-study")]
@@ -456,6 +466,14 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
                 "--binding-strategy requires --reduce-safety with --symmetry-class",
             ));
         }
+        if empty_cache_limits.is_some()
+            && binding_strategy
+                != Some(model_workbench_protocol::reduced_safety::BindingStrategy::Membership)
+        {
+            return Err(input(
+                "--empty-cache-limits requires --binding-strategy membership",
+            ));
+        }
         if reduce_safety {
             let reduced_conflicts = [
                 (pinned_v2, "--json-v2"),
@@ -495,6 +513,7 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
                         work_limit,
                         analysis_work_limit,
                         binding_strategy,
+                        empty_cache_limits,
                         share_safety,
                         jobs: jobs.unwrap_or(NonZeroUsize::MIN),
                         trace_dir,
@@ -509,6 +528,7 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
                 work_limit,
                 analysis_work_limit,
                 binding_strategy,
+                empty_cache_limits,
                 classes,
                 trace,
                 replace_trace,

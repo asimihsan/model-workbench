@@ -1011,6 +1011,26 @@ and binding counts. Batch workers return these rows in declaration
 order. Ordered symmetry classes and `--share-safety` remain
 incompatible.
 
+### Bound empty-group reuse
+
+With `--binding-strategy membership`, add
+`--empty-cache-limits KEYS,ORDINALS` to reuse completed action groups that
+produced no successors. For example, `--empty-cache-limits 16384,1048576`
+selects the largest supported retention allowance. An ordinal represents
+one value in a retained dependency key. A zero key limit disables
+retention. Groups that exceed either limit continue through ordinary
+indexed evaluation. These limits are per query in a batch.
+
+Cache hits charge the same logical work as uncached evaluation. The
+checker still replays a concrete counterexample against the original
+model. The JSON result records the requested limits and an
+`empty_cache_execution` field with planning status. When the cache is
+ready, the field reports eligible actions, retained keys and ordinals,
+hits, logical work charged on hits, and groups that could not be
+retained. Cache hits bypass physical binding generation, so they are
+reported separately from started binding groups. A CLI diagnostic has
+no cache execution evidence.
+
 ### Reduce a batch of safety checks
 
 Use `--all --reduce-safety` to request reduction for each selected query.

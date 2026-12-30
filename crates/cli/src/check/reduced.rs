@@ -4,8 +4,9 @@ use std::{io::Write, path::PathBuf};
 
 use model_workbench::{
     BindingStrategy, BindingStrategyCounts, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind,
-    Outcome, ProjectionCutoff, ProjectionOutcome, ProjectionVerdict, ReducedCheckOptions,
-    ReducedSafetyCheck, WorkUnits, check_reduced_safety_with_options,
+    EmptyGroupCacheLimits, Outcome, ProjectionCutoff, ProjectionOutcome, ProjectionVerdict,
+    ReducedCheckOptions, ReducedSafetyCheck, TransitionCacheAvailability, WorkUnits,
+    check_reduced_safety_with_options,
 };
 use model_workbench_protocol::reduced_safety as wire;
 
@@ -23,6 +24,7 @@ pub(crate) struct Request {
     pub(crate) work_limit: Option<u64>,
     pub(crate) analysis_work_limit: Option<u64>,
     pub(crate) binding_strategy: Option<wire::BindingStrategy>,
+    pub(crate) empty_cache_limits: Option<wire::EmptyCacheLimits>,
     pub(crate) classes: Vec<(String, Vec<String>)>,
     pub(crate) trace: Option<PathBuf>,
     pub(crate) replace_trace: bool,
@@ -88,12 +90,17 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 .collect(),
             trace_requested: request.trace.is_some(),
             binding_strategy: request.binding_strategy,
+            empty_cache_limits: request.empty_cache_limits,
         },
         check,
         binding_execution: checked
             .as_ref()
             .ok()
             .and_then(|check| check.binding_execution),
+        empty_cache_execution: checked
+            .as_ref()
+            .ok()
+            .and_then(|check| check.empty_cache_execution),
         trace: publication.as_ref().map(versioned::artifact::publication),
     };
     if request.json {
@@ -139,6 +146,7 @@ fn search(
                 include_trace: request.trace.is_some(),
                 analysis_work_limit: request.analysis_work_limit,
                 bindings: core_binding_strategy(request.binding_strategy),
+                empty_cache: request.empty_cache_limits.map(core_empty_cache),
             },
         )
     })
@@ -197,6 +205,7 @@ struct Checked {
     judgement: Option<model_workbench::Judgement>,
     trace: Option<Result<Vec<u8>, Diagnostic>>,
     binding_execution: Option<wire::BindingExecution>,
+    empty_cache_execution: Option<wire::EmptyCacheExecution>,
 }
 
 fn checked_result(mut report: ReducedSafetyCheck) -> Result<Checked, Diagnostic> {
@@ -217,7 +226,38 @@ fn checked_result(mut report: ReducedSafetyCheck) -> Result<Checked, Diagnostic>
         judgement: report.expectation.map(|expected| expected.judge(outcome)),
         trace: report.trace.take(),
         binding_execution,
+        empty_cache_execution: empty_cache_execution(&report)?,
     })
+}
+
+fn empty_cache_execution(
+    report: &ReducedSafetyCheck,
+) -> Result<Option<wire::EmptyCacheExecution>, Diagnostic> {
+    use wire::EmptyCacheExecution as Execution;
+    let Some(execution) = report.projection.cache_execution else {
+        return Ok(None);
+    };
+    Ok(Some(match execution.availability {
+        TransitionCacheAvailability::NotPlanned => Execution::NotPlanned,
+        TransitionCacheAvailability::AnalysisLimit => Execution::AnalysisLimit,
+        TransitionCacheAvailability::Ready {
+            eligible_actions, ..
+        } => {
+            let stats = report.empty_cache.as_ref().ok_or_else(|| Diagnostic {
+                kind: DiagnosticKind::Evaluation,
+                message: "missing empty-group cache statistics".into(),
+                span: None,
+            })?;
+            Execution::Ready {
+                eligible_actions: WorkUnits(eligible_actions as u64),
+                retention_limited_groups: WorkUnits(execution.retention_limited_groups),
+                hits: WorkUnits(stats.hits),
+                charged_work: WorkUnits(stats.charged_work),
+                retained_keys: WorkUnits(stats.retained_keys as u64),
+                retained_ordinals: WorkUnits(stats.retained_ordinals as u64),
+            }
+        }
+    }))
 }
 
 fn binding_counts(counts: BindingStrategyCounts) -> wire::BindingCounts {
@@ -270,6 +310,27 @@ fn text(
                 execution.started_groups.membership.0
             )?;
         }
+    }
+    match checked.empty_cache_execution {
+        Some(wire::EmptyCacheExecution::Ready {
+            hits,
+            retained_keys,
+            retention_limited_groups,
+            ..
+        }) => {
+            writeln!(
+                out,
+                "Empty-group cache: {} hits, {} retained keys, {} retention-limited groups.",
+                hits.0, retained_keys.0, retention_limited_groups.0
+            )?;
+        }
+        Some(wire::EmptyCacheExecution::NotPlanned) => {
+            writeln!(out, "Empty-group cache was not planned.")?
+        }
+        Some(wire::EmptyCacheExecution::AnalysisLimit) => {
+            writeln!(out, "Empty-group cache analysis reached its limit.")?
+        }
+        None => {}
     }
     writeln!(
         out,
@@ -341,6 +402,26 @@ pub(crate) fn class(value: &str) -> Result<(String, Vec<String>), Diagnostic> {
         ));
     }
     Ok((sort.to_owned(), members))
+}
+
+pub(crate) fn empty_cache_limits(value: &str) -> Result<wire::EmptyCacheLimits, Diagnostic> {
+    let parse = || {
+        let (keys, ordinals) = value.split_once(',')?;
+        let keys = keys.parse().ok()?;
+        let ordinals = ordinals.parse().ok()?;
+        EmptyGroupCacheLimits::new(keys, ordinals)?;
+        Some(wire::EmptyCacheLimits {
+            keys: u32::try_from(keys).ok()?,
+            ordinals: u32::try_from(ordinals).ok()?,
+        })
+    };
+    parse()
+        .ok_or_else(|| input("--empty-cache-limits requires KEYS,ORDINALS within the cache bounds"))
+}
+
+fn core_empty_cache(limits: wire::EmptyCacheLimits) -> EmptyGroupCacheLimits {
+    EmptyGroupCacheLimits::new(limits.keys as usize, limits.ordinals as usize)
+        .expect("parsed empty-cache limits")
 }
 
 pub(crate) fn binding_strategy(value: &str) -> Result<wire::BindingStrategy, Diagnostic> {

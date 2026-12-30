@@ -38,6 +38,7 @@ const TOPICS: &[Topic] = &[
             "A single owned check in text or v1 format accepts --proof-out PATH and --proof-work-limit N.",
             "Single v2 checks with --solver auto or owned accept --proof-out PATH within --work-limit.",
             "--reduce-safety with --symmetry-class accepts --binding-strategy prefix|membership.",
+            "Membership indexing accepts --empty-cache-limits KEYS,ORDINALS for bounded reuse.",
             "--mermaid PATH writes a witness diagram. --diagram-style FILE supplies project terms and labels.",
             "--lane ACTION=FROM:TO assigns participants and can repeat. --caption TEXT sets the title.",
             "--diagram-detail explained|full selects state detail.",

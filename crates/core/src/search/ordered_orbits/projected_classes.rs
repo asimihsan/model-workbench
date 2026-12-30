@@ -134,7 +134,23 @@ impl CheckedTemplate {
         meter: &Meter,
         limits: EmptyGroupCacheLimits,
     ) -> ProjectedEmptyCacheReport {
-        let (reference, census) = self.projected_ordered_classes(
+        self.check_fixed_projected_ordered_classes_with_indexed_cache(
+            query, partitions, lifts, meter, limits, None,
+        )
+    }
+
+    /// Check with membership indexing and bounded empty-group reuse.
+    /// Cache hits retain the original logical charges, including on replay.
+    pub fn check_fixed_projected_ordered_classes_with_indexed_cache(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+        limits: EmptyGroupCacheLimits,
+        analysis_work_limit: Option<u64>,
+    ) -> ProjectedEmptyCacheReport {
+        let (reference, census) = self.projected_ordered_classes_with_analysis_limit(
             query,
             partitions,
             lifts,
@@ -143,6 +159,7 @@ impl CheckedTemplate {
                 bindings: BindingPolicy::Membership,
                 reuse: ReusePolicy::EmptyGroups(limits),
             },
+            analysis_work_limit.unwrap_or(super::super::reduction::ANALYSIS_WORK_LIMIT),
         );
         ProjectedEmptyCacheReport {
             reference,

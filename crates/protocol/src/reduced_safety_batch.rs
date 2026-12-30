@@ -17,8 +17,9 @@ use crate::{
     },
     configuration::valid_digest,
     reduced_safety::{
-        AtomClass, BindingExecution, BindingStrategy, Check, Verdict, consistent_analysis_limit,
-        consistent_bindings, consistent_check, valid_classes,
+        AtomClass, BindingExecution, BindingStrategy, Check, EmptyCacheExecution, EmptyCacheLimits,
+        Verdict, consistent_analysis_limit, consistent_bindings, consistent_cache,
+        consistent_check, valid_cache_request, valid_classes,
     },
 };
 
@@ -42,6 +43,8 @@ pub struct Request<'a> {
     pub classes: Vec<AtomClass<'a>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding_strategy: Option<BindingStrategy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty_cache_limits: Option<EmptyCacheLimits>,
     pub share_safety: bool,
     pub save_traces: bool,
     pub selection: Option<BatchSelection<'a>>,
@@ -65,6 +68,8 @@ pub struct Row<'a> {
     pub check: Check<'a>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binding_execution: Option<BindingExecution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty_cache_execution: Option<EmptyCacheExecution>,
     pub trace: Option<ArtifactPublication<'a>>,
 }
 
@@ -132,6 +137,11 @@ impl Envelope<'static> {
         if source.is_some_and(|digest| !valid_digest(digest))
             || (options.share_safety && !options.classes.is_empty())
             || (options.binding_strategy.is_some() && options.classes.is_empty())
+            || !valid_cache_request(
+                options.empty_cache_limits,
+                options.binding_strategy,
+                &options.classes,
+            )
         {
             return false;
         }
@@ -171,6 +181,12 @@ impl Envelope<'static> {
                 || row.query.property.is_empty()
                 || !checked.insert((&*row.query.scenario, &*row.query.property))
                 || options.save_traces != row.trace.is_some()
+                || !consistent_cache(
+                    &row.check,
+                    options.empty_cache_limits,
+                    row.empty_cache_execution,
+                    row.binding_execution.as_ref(),
+                )
                 || !consistent_bindings(
                     &row.check,
                     options.binding_strategy,

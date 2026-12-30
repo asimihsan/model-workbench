@@ -11,7 +11,7 @@ use model_workbench_protocol::{
     check::v2::{
         ArtifactPublication, BatchFilters, QueryDescription as WireQuery, Totals, WorkLimitScope,
     },
-    reduced_safety::{AtomClass, BindingStrategy, Check},
+    reduced_safety::{AtomClass, BindingStrategy, Check, EmptyCacheLimits},
     reduced_safety_batch as wire,
 };
 
@@ -22,8 +22,8 @@ use crate::{
 };
 
 use super::{
-    Checked, DisplayQuery, checked_result, core_binding_strategy, text, trace_output, versioned,
-    with_class_refs,
+    Checked, DisplayQuery, checked_result, core_binding_strategy, core_empty_cache, text,
+    trace_output, versioned, with_class_refs,
 };
 
 pub(crate) struct Request {
@@ -34,6 +34,7 @@ pub(crate) struct Request {
     pub(crate) work_limit: Option<u64>,
     pub(crate) analysis_work_limit: Option<u64>,
     pub(crate) binding_strategy: Option<BindingStrategy>,
+    pub(crate) empty_cache_limits: Option<EmptyCacheLimits>,
     pub(crate) share_safety: bool,
     pub(crate) jobs: NonZeroUsize,
     pub(crate) trace_dir: Option<PathBuf>,
@@ -79,6 +80,7 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
             work_limit: WorkUnits(limit),
             analysis_work_limit: request.analysis_work_limit.map(WorkUnits),
             binding_strategy: request.binding_strategy,
+            empty_cache_limits: request.empty_cache_limits,
             classes: request
                 .classes
                 .iter()
@@ -122,6 +124,7 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                     analysis_work_limit: request.analysis_work_limit,
                     include_trace: trace_dir.is_some(),
                     bindings: core_binding_strategy(request.binding_strategy),
+                    empty_cache: request.empty_cache_limits.map(core_empty_cache),
                 },
                 request.jobs,
                 |query, checked| {
@@ -158,6 +161,10 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                             .as_ref()
                             .ok()
                             .and_then(|check| check.binding_execution),
+                        empty_cache_execution: checked
+                            .as_ref()
+                            .ok()
+                            .and_then(|check| check.empty_cache_execution),
                         trace: receipt.as_ref().map(versioned::artifact::publication),
                     };
                     fatal |= checked
@@ -406,6 +413,7 @@ mod tests {
             analysis_work_limit: None,
             include_trace: false,
             bindings: core_binding_strategy(None),
+            empty_cache: None,
         };
         assert_eq!(plan.proposed_group_len(0), 3);
         assert_eq!(shared(&document, &plan, 0..2, options).unwrap().len(), 2);

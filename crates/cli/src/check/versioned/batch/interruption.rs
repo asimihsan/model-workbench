@@ -182,6 +182,7 @@ fn batch_completion_requires_delivering_totals() {
                     work_limit: None,
                     analysis_work_limit: None,
                     binding_strategy: None,
+                    empty_cache_limits: None,
                     trace_dir: None,
                     filters: BatchFilters::default(),
                 },
