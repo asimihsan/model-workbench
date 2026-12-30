@@ -1,5 +1,46 @@
 // Declaration discovery must recover independently of a verification run.
 export function registerChoiceCases({test, expect, run}) {
+  test("malformed declaration envelopes cannot replace a verified result", async ({page})=>{
+    await page.addInitScript(()=>{
+      window.Worker = class extends Worker {
+        set onmessage(handler) {
+          super.onmessage = handler && (event=>{
+            const packet = JSON.parse(event.data);
+            if (window.damage && packet.type === "result") {
+              const result = JSON.parse(packet.response);
+              if (result.report?.description) {
+                switch (window.damage) {
+                  case "missing": delete result.ok; break;
+                  case "string": result.ok = "true"; break;
+                  case "kind": result.report.kind = "check"; break;
+                  case "empty": result.ok = false; delete result.report; break;
+                  case "both": result.error = {kind:"input", message:"wrong"}; break;
+                }
+                window.damage = null;
+                packet.response = JSON.stringify(result);
+                return handler(new MessageEvent("message",{data:JSON.stringify(packet)}));
+              }
+            }
+            handler(event);
+          });
+        }
+      };
+    });
+    await page.goto("/?example=backup-upload");
+    await run(page,"holds");
+    for (const mutation of ["missing","string","kind","empty","both"]) {
+      await page.evaluate(value=>{window.damage=value;},mutation);
+      await page.getByRole("button",{name:"Refresh choices"}).click();
+      const retry = page.getByRole("button",{name:"Retry loading choices"});
+      await expect(retry).toBeVisible({timeout:3000});
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
+      await retry.click();
+      await expect(page.locator("#run")).toBeEnabled();
+      await expect(retry).toHaveCount(0);
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
+    }
+  });
+
   test("invalid declaration evidence permits a clean retry", async ({page})=>{
     await page.addInitScript(()=>{
       let corrupted = false;

@@ -542,9 +542,7 @@ impl Runtime {
     }
 
     fn fail(&mut self, message: &str) {
-        self.transport_failure(message, self.reading_choices());
-    }
-    fn transport_failure(&mut self, message: &str, retry_choices: bool) {
+        let retry_choices = self.reading_choices();
         self.stop_worker();
         self.state.update(|state| {
             state.busy = false;

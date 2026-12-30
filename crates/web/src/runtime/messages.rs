@@ -45,6 +45,31 @@ fn validate_replay_receipt(
     Ok(())
 }
 
+// A failed refresh must leave the last check intact. Only accept a model
+// diagnostic when the engine explicitly returned an error instead of a report.
+fn read_description(response: &serde_json::Value) -> Result<Option<Description>, &'static str> {
+    match response["ok"].as_bool() {
+        Some(true)
+            if response.get("error").is_none() && response["report"]["kind"] == "description" =>
+        {
+            let mut description: Description =
+                Description::deserialize(&response["report"]["description"])
+                    .map_err(|_| "Invalid model description.")?;
+            description.variables = Deserialize::deserialize(&response["report"]["variables"])
+                .map_err(|_| "Invalid state variable list.")?;
+            Ok(Some(description))
+        }
+        Some(false)
+            if response.get("report").is_none()
+                && response["error"]["kind"].is_string()
+                && response["error"]["message"].is_string() =>
+        {
+            Ok(None)
+        }
+        _ => Err("Invalid model declaration response."),
+    }
+}
+
 pub(super) fn receive(text: &str) {
     with(|runtime| {
         let message: WorkerResponse = match serde_json::from_str(text) {
@@ -164,6 +189,17 @@ pub(super) fn receive(text: &str) {
                 });
             }
         }
+        let description = if operation == "describe" {
+            match read_description(&response) {
+                Ok(description) => description,
+                Err(message) => {
+                    runtime.fail(message);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         runtime.watchdog.take();
         let recording_receiver = runtime
             .pending
@@ -274,21 +310,7 @@ pub(super) fn receive(text: &str) {
             }
             return;
         }
-        if operation == "describe" && response["ok"] == true {
-            let mut description: Description =
-                match serde_json::from_value(response["report"]["description"].clone()) {
-                    Ok(value) => value,
-                    Err(_) => {
-                        runtime.transport_failure("Invalid model description.", true);
-                        return;
-                    }
-                };
-            let Ok(variables) = serde_json::from_value(response["report"]["variables"].clone())
-            else {
-                runtime.transport_failure("Invalid state variable list.", true);
-                return;
-            };
-            description.variables = variables;
+        if let Some(description) = description {
             let rows = serde_json::from_value::<model_workbench_protocol::editor::Locations>(
                 response["report"]["locations"].take(),
             )
