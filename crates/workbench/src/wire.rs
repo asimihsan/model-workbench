@@ -3,7 +3,6 @@
 use crate::{CanonicalRows, CheckOptions, Diagnostic, DiagnosticKind, GenerationMode};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
-use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 
 mod continuation;
@@ -12,6 +11,7 @@ mod contrast;
 mod coverage;
 #[cfg(feature = "model-session-study")]
 mod recording_response;
+mod replay;
 mod session;
 #[cfg(feature = "shared-safety-study")]
 mod study_batch;
@@ -108,6 +108,11 @@ enum Request {
         property: String,
         grounding: Json,
         trigger: u32,
+        work_limit: Option<String>,
+    },
+    ReplayDiagram {
+        source: String,
+        trace: String,
         work_limit: Option<String>,
     },
     Replay {
@@ -397,22 +402,12 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             source,
             trace,
             work_limit,
-        } => {
-            let document = session.document(&source)?;
-            let report = crate::replay_with_options(
-                document,
-                trace.as_bytes(),
-                &crate::ReplayOptions {
-                    work_limit: limit(work_limit)?,
-                    storage,
-                },
-            )?;
-            Ok(
-                json!({"kind": "replay", "selection": selection(&report.selection), "instance": report.instance,
-                "trace_sha256": crate::lower_hex(&Sha256::digest(trace.as_bytes())),
-                "witness": report.witness, "lasso": report.lasso, "work": report.work.to_string()}),
-            )
-        }
+        } => replay::execute(session, &source, &trace, work_limit, replay::View::Steps),
+        Request::ReplayDiagram {
+            source,
+            trace,
+            work_limit,
+        } => replay::execute(session, &source, &trace, work_limit, replay::View::Diagram),
     }
 }
 fn checked(report: crate::CheckReport) -> Result<Json, Diagnostic> {

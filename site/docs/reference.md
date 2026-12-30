@@ -1212,7 +1212,19 @@ may still report unchanged.
 
 Configurations and traces bind to exact source bytes. Checksums detect accidental changes; they do not certify semantic validity. Loading and replay revalidate the assignment, initial state, named actions, endpoint, and, for lassos, the response grounding, loop, and fairness obligations.
 
-A Mermaid diagram from `--mermaid` or `witness_mermaid` is a view of a witness, not an artifact: it carries no source digest and cannot be replayed. The JSON/WASM interface does not yet return diagrams; the browser can call the same Rust renderer once the wire carries one.
+Keep the JSON trace when you export a Mermaid diagram. The drawing
+shows one execution. Only the trace can be replayed.
+
+The JSON and WASM operation `replay_diagram` takes the same `source`,
+`trace` and optional decimal `work_limit` strings as `replay`. It runs strict
+replay before drawing any steps. A successful `replay_diagram_v1` report
+includes the source and trace SHA-256 digests, selection, step count,
+lasso details when present, replay work and Mermaid source. The drawing
+labels the execution as replayed. It makes no claim about other executions.
+
+A drawing over 128 steps or 48 KiB returns a cutoff without a partial
+diagram. Use ordinary replay to inspect the steps or the native
+`replay --mermaid PATH` command to export a larger diagram.
 
 (recording-checks)=
 ## Check an external recording
