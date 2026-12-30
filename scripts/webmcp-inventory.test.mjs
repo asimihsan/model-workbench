@@ -10,7 +10,7 @@ const inventory = [
   // CLI variants, browser wire variants, tool, remaining scope
   ["", "Describe", "describe", ""],
   ["Check", "Check", "check", "generation, storage, witnesses and diagrams"],
-  ["Contrast", "Contrast", "contrast", "observable field selection"],
+  ["Contrast", "Contrast", "contrast", ""],
   ["Replay", "Replay", "replay", "fairness explanations and shortening"],
   ["", "ReplayDiagram", "replay_diagram", "custom diagram styles"],
   ["VerifiedCheck OwnedCheck ReplayProof", "CheckVerified CheckPinned", "check_verified", "proof files and independent proof replay"],

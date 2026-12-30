@@ -60,7 +60,8 @@ agent.
   trace no longer replays against either updated model. Keep the original
   bundle and entry alongside each trace. Resolution alone checks no property.
 - `model_workbench_describe` takes `source` and lists declared scenario
-  and property pairs. It does not validate every expression.
+  and property pairs. It returns state variable names in declaration order
+  as `variables`. It does not validate every expression.
 - `model_workbench_check` takes `source`, `scenario`, `property` and a
   decimal string `work_limit` from `"0"` to `"5000000"`. It checks the
   selected pair by ordinary exhaustive checking in a separate worker.
@@ -85,6 +86,13 @@ agent.
   is `verified` before using its evidence. For a fairness comparison,
   you can also supply a common configuration as `instance`. Behavior
   comparisons use the constants fixed by each scenario.
+  In behavior mode, pass up to 16 distinct names from `variables` in
+  `observables`, such as `["pending","running"]` for Rollback. Each
+  compared state costs one extra work unit per name. Read
+  `report.assessment.observations.variables` in request order. Check
+  `compared_states` against `scheduled_states` before drawing conclusions.
+  A blocked call has no destination. A missing comparison leaves the
+  variable relationship unknown.
 - `model_workbench_replay` takes `source`, `trace` (up to 1 MiB of UTF-8)
   and `work_limit`. Pass the original trace string unchanged. A
   `valid_replay` verifies that execution against the source.

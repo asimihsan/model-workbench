@@ -161,7 +161,25 @@ try {
     }
     const {contrastMatches: accepts} = await import("./tool-evidence.js");
     // Exercise every whole-work cutoff around replay, assessment and independent search.
-    for (const query of [schedule,path]) {
+    const variables = (await invoke("describe",{source:changed})).variables;
+    if (JSON.stringify(variables) !== '["phase","bad"]') throw Error("Variable discovery order");
+    const observed = {...path,observables:["bad","phase"]};
+    const watched = await invoke("contrast",observed);
+    const summary = watched.report.assessment.observations;
+    if (summary.compared_states !== 3 || summary.scheduled_states !== 4 ||
+        summary.variables[0].first_different_state !== 1 || summary.variables[0].last_state_differs !== false ||
+        summary.variables[1].differing_states !== 0) throw Error("Wrong aligned prefix");
+    for (const mutate of [
+      r=>r.assessment.path.blocked_step.source_state=0,
+      r=>r.observables.reverse(),r=>r.assessment.observations.variables.reverse(),
+      r=>r.assessment.observations.variables[1].last_state_differs=true,
+      r=>r.assessment.observations.compared_states=4,r=>delete r.assessment.observations
+    ]) {
+      const invalid = structuredClone(watched.report);
+      mutate(invalid);
+      if (accepts(observed,invalid,discovery.source_sha256,session)) throw Error("Contradictory observations");
+    }
+    for (const query of [schedule,path,observed,{...schedule,observables:observed.observables}]) {
       const input = {...query,operation:"contrast",state:1};
       const complete = JSON.parse(session.execute(JSON.stringify(input))).report;
       const bound = Number(complete.work);
@@ -171,18 +189,18 @@ try {
         input.work_limit = String(i);
         const result = JSON.parse(session.execute(JSON.stringify(input))).report;
         if (result.status !== (i<bound ? "cutoff" : "complete") ||
-            !accepts(input,result,discovery.source_sha256)) throw Error("Comparison budget "+i);
+            !accepts(input,result,discovery.source_sha256,session)) throw Error("Comparison budget "+i);
         if (result.baseline.replay && !result.assessment.path) {
           unassessed = true;
           for (const claim of [true,false]) {
             result.selected_state.alternative_reached = claim;
-            if (accepts(input,result,discovery.source_sha256)) throw Error("Claim before assessment at "+i);
+            if (accepts(input,result,discovery.source_sha256,session)) throw Error("Claim before assessment at "+i);
           }
         }
         if (result.assessment.path?.status === "unfinished") {
           for (const claim of result.assessment.path.completed_steps < 1 ? [true,false] : [false]) {
             result.selected_state.alternative_reached = claim;
-            if (accepts(input,result,discovery.source_sha256)) throw Error("Unfounded partial claim at "+i);
+            if (accepts(input,result,discovery.source_sha256,session)) throw Error("Unfounded partial claim at "+i);
           }
         }
       }

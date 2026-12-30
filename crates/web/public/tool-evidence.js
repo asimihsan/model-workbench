@@ -203,7 +203,7 @@ function contrastSelectionMatches(request, report, sourceHash) {
     typeof selected.incoming_call?.action === "string" && Array.isArray(selected.incoming_call.arguments);
 }
 
-export function contrastMatches(request, report, sourceHash) {
+export function contrastMatches(request, report, sourceHash, session) {
   if (report.kind !== "contrast" || report.source_sha256 !== sourceHash ||
       report.mode !== request.mode || report.property !== request.property ||
       report.work_limit !== request.work_limit || !paid(report.work,request.work_limit) ||
@@ -211,7 +211,15 @@ export function contrastMatches(request, report, sourceHash) {
       !sideMatches(report.baseline,request.baseline,report,request.baseline_trace) ||
       !sideMatches(report.alternative,request.alternative,report)) return false;
   try {
-    if (!contrastSelectionMatches(request,report,sourceHash)) return false;
+    if (!contrastSelectionMatches(request,report,sourceHash) ||
+        !sameJson(request.observables,report.observables)) return false;
+    if (request.observables !== undefined) {
+      const calls = report.baseline.replay?.calls;
+      if (request.mode !== "behavior" ||
+          (calls !== undefined && (!Number.isSafeInteger(calls) || calls < 0 || calls > 4294967295)) ||
+          !session.matches_observations(JSON.stringify(request.observables),
+            JSON.stringify(report.assessment),calls)) return false;
+    } else if (report.assessment?.observations !== undefined) return false;
   } catch { return false; }
   if (!record(report.assessment)) return false;
   const {status,disposition,path} = report.assessment;

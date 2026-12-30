@@ -57,7 +57,9 @@ test("registration and page lifetime own every agent worker", async () => {
   }
   const pair = {...request,mode:"behavior",baseline:"A",alternative:"B",property:"Safe",work_limit:"5000000"};
   assert.deepEqual(contrast.inputSchema.required,Object.keys(pair));
-  for (const invalid of [{mode:"unknown"},{alternative:""},{baseline:" "},{property:0},{work_limit:"5000001"},{state:-1},{state:2**32},{state:"1"},{state:1.1},{baseline_trace:""},{instance:null}]) {
+  for (const invalid of [{observables:[]},{observables:"phase"},{observables:["phase","phase"]},
+      {observables:[" "]},{observables:[1]},{observables:["bad"],mode:"fairness"},
+      {observables:Array.from({length:17},(_,i)=>"v"+i)},{mode:"unknown"},{alternative:""},{baseline:" "},{property:0},{work_limit:"5000001"},{state:-1},{state:2**32},{state:"1"},{state:1.1},{baseline_trace:""},{instance:null}]) {
     assert.equal((await contrast.execute({...pair,...invalid})).status,"invalid_input");
   }
   for (const trace of ["",{}, "🚀".repeat(262145)]) {

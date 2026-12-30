@@ -22,7 +22,10 @@ async function summarize(request, response, sourceHash, session) {
     const {model,queries} = report.description;
     if (typeof model !== "string" || !Array.isArray(queries) || !queries.every(q =>
       typeof q.scenario === "string" && typeof q.property === "string" && typeof q.kind === "string")) throw Error();
-    return {status:"declared",model,queries};
+    const {variables} = report;
+    if (!Array.isArray(variables) || !variables.every(v=>typeof v==="string" && v.length) ||
+        new Set(variables).size !== variables.length) throw Error();
+    return {status:"declared",model,queries,variables};
   }
   if (request.operation === "inspect_property") {
     const serialized = JSON.stringify(report);
@@ -78,7 +81,7 @@ async function summarize(request, response, sourceHash, session) {
     return {status:"valid_replay", work_limit:request.work_limit, report};
   }
   if (request.operation === "contrast") {
-    if (!contrastMatches(request, report, sourceHash)) throw Error();
+    if (!contrastMatches(request, report, sourceHash, session)) throw Error();
     return {status:report.status,report};
   }
   const {selection,outcome,stats} = report;

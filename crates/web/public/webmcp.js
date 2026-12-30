@@ -24,7 +24,7 @@ const recorded = {
 };
 const optional = {
   check_verified:["instance"],
-  contrast:["instance","baseline_trace","state"]
+  contrast:["instance","baseline_trace","state","observables"]
 };
 const required = (operation,key) => !optional[operation]?.includes(key);
 const fields = {
@@ -33,6 +33,8 @@ const fields = {
   contrast: {source, mode, baseline:name, alternative:name, property:name, work_limit,
     instance:{...instance,description:"Optional common configuration artifact for fairness comparisons only."},
     baseline_trace:trace,
+    observables:{type:"array",items:name,minItems:1,maxItems:16,uniqueItems:true,
+      description:"Behavior only. Choose declared state variables from describe to compare over the aligned prefix."},
     state:{type:"integer",minimum:0,maximum:4294967295,description:"Optional state in the baseline trace. Zero is the initial state."}},
   replay: {source, trace, work_limit},
   replay_diagram: {source, trace, work_limit},
@@ -57,9 +59,9 @@ const descriptions = {
   resolve_bundle:"Resolve a model from an explicit source bundle. No paths or URLs are fetched. Pass report.source unchanged to check_verified and replay. Resolution alone establishes no verdict.",
   continuation_choices:"Replay a temporal failure prefix and list concrete next steps. Supply report.trace and report.instance_artifact from check_verified. Truncated and cutoff lists do not establish absence. Choices alone cannot establish fairness.",
   continuation_check:"Check one exact next step after a temporal failure prefix. Inspect report.outcome for this obligation only. Replay report.failure_trace for fair_failure. A cutoff is inconclusive.",
-  describe:"List declared scenario and property pairs for a supplied finite model. Does not check the design or validate all expressions.",
+  describe:"List state variables and declared scenario and property pairs for a supplied finite model. Does not check the design or validate all expressions.",
   check:"Check one supplied model and exact declared pair with ordinary exhaustive checking. A cutoff is inconclusive. Returns a summary without witness or trace.",
-  contrast:"Compare two scenarios for one property. Supply baseline_trace to replay a specific failure instead of searching for one. Optional state selects a baseline position. Inspect assessment for the baseline path and alternative.result for the independent verdict. Blocking one path does not establish safety. Includes replayable trace text when available.",
+  contrast:"Compare two scenarios for one property. Supply baseline_trace to replay a specific failure instead of searching for one. Optional state selects a baseline position. Use observables in behavior mode to track variable differences before a blocked call. Inspect assessment for the baseline path and alternative.result for the independent verdict. Blocking one path does not establish safety. Includes replayable trace text when available.",
   replay:"Strictly replay a trace against its original model. A valid replay confirms this execution only. Returns the selection, witness and trace digest.",
   replay_diagram:"Strictly replay a supplied trace and return Mermaid sequence diagram text. A diagram describes this execution only. Keep the original trace for replay.",
   check_verified:"Check one supplied scenario and property with explicit solver selection. Prefer auto. Inspect report.result.verdict, solver and evidence. A cutoff is inconclusive. Optionally supply an instance to restrict the claim to one configuration. Replay report.trace separately.",
@@ -81,6 +83,10 @@ function request(operation, args) {
     if (spec === work_limit) {
       if (typeof value !== "string" || !new RegExp(work_limit.pattern).test(value) ||
           Number(value) > 5000000) return;
+    } else if (spec.type === "array") {
+      if (args.mode !== "behavior" || !Array.isArray(value) || value.length < spec.minItems ||
+          value.length > spec.maxItems || new Set(value).size !== value.length ||
+          !Array.from(value).every(item=>validText(item,spec.items.maxLength))) return;
     } else if (spec.type === "integer") {
       if (!Number.isInteger(value) || value < spec.minimum || value > spec.maximum) return;
     } else if (spec === mode || spec === solver) {
@@ -88,6 +94,7 @@ function request(operation, args) {
     } else if (!validText(value,spec.maxLength)) return;
     input[key] = value;
   }
+  if (operation === "describe") input.include_variables = true;
   if (operation === "resolve_bundle" && /[^A-Za-z0-9_-]/.test(input.entry)) return;
   if (operation === "recording_response" || operation === "recording_continuation") {
     try {
