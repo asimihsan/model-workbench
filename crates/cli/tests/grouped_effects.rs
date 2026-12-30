@@ -7,6 +7,48 @@ use model_workbench::Value;
 const MODEL: &str = include_str!("../../../examples/outcome-inventory/grouped_effects.model");
 
 #[test]
+fn grouping_preserves_typed_reads_and_fallback_targets() {
+    let groups = |source| {
+        let document = model_workbench::prepare(source).unwrap();
+        model_workbench::conditional_effects(&document, "TryFirst", "NextCustomerServed").unwrap()
+    };
+    let original = groups(MODEL);
+    assert_eq!(original.len(), 1);
+    assert_eq!(&*original[0].action, "tryReplacement");
+    assert_eq!(original[0].targets, ["serviceRecorded", "receiptIssued"]);
+
+    // The same lowered read may be spelled with redundant parentheses.
+    let parenthesized = MODEL.replacen("if keyFits then", "if (keyFits) then", 1);
+    assert_eq!(groups(&parenthesized), original);
+
+    let different_condition = MODEL.replace(
+        "if keyFits then receiptIssued",
+        "if keyPresent then receiptIssued",
+    );
+    assert!(groups(&different_condition).is_empty());
+    let different_fallback = MODEL.replace("else receiptIssued", "else serviceRecorded");
+    assert!(groups(&different_fallback).is_empty());
+    let reordered = MODEL
+        .replace(
+            "if keyFits then serviceRecorded",
+            "if keyFits and keyPresent then serviceRecorded",
+        )
+        .replace(
+            "if keyFits then receiptIssued",
+            "if keyPresent and keyFits then receiptIssued",
+        );
+    assert!(groups(&reordered).is_empty());
+
+    let assignments = "    serviceRecorded := if keyFits then serviceRecorded or not loseServiceRecord else serviceRecorded\n    receiptIssued := if keyFits then receiptIssued or not loseReceipt else receiptIssued";
+    let ordered = MODEL.replace(
+        assignments,
+        &assignments.lines().rev().collect::<Vec<_>>().join("\n"),
+    );
+    assert_ne!(ordered, MODEL);
+    assert_eq!(groups(&ordered), original);
+}
+
+#[test]
 fn either_effect_suffices_but_losing_both_can_block_service() {
     let workspace = tempfile::tempdir().unwrap();
     let source = workspace.path().join("effects.model");

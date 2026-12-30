@@ -1,6 +1,8 @@
 //! Derive one bounded safeguard setting and bind its evidence to the original source.
 
+mod effects;
 mod events;
+pub use effects::{ConditionalEffects, conditional_effects};
 mod matrix;
 mod subsets;
 mod sweep;

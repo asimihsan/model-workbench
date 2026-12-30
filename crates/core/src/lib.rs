@@ -12,14 +12,14 @@ pub use domain::{DomainError, MAX_VALUE_NODES, Sort, Value};
 pub use expression::{Diagnostic, Expr, Read, dependencies::ReadSlots};
 pub use search::{
     Action, ActionActivity, ActionInfluence, AssessedFairnessRule, AtomTriggerAbsence,
-    CheckedModel, CheckedStaticTemplate, CheckedTemplate, Edge, ExecutionInfo, ExecutionMode,
-    Fairness, FairnessKind, GenerationMode, GraphReuseStats, GroundedFairnessRule,
-    InitializationFallback, InstanceReport, InstanceStats, Lasso, LassoAssessment, LassoStart,
-    MaximumResponseCost, Model, PROPERTY_INFLUENCE_WORK_LIMIT, PendingActionCount,
-    PendingActionCoverage, PropertyInfluence, Query, ReplayDisablingEdges, ReplayError,
-    ReplayFailure, ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard, Report,
-    Response, ResponseCoverage, ResponseOperationCost, State, StaticReport, StaticTemplate,
-    StaticVerdict, StaticVisit, Stats, Step, Successors, Template, TemporalChoices,
+    CheckedModel, CheckedStaticTemplate, CheckedTemplate, ConditionalEffectGroup, Edge,
+    ExecutionInfo, ExecutionMode, Fairness, FairnessKind, GenerationMode, GraphReuseStats,
+    GroundedFairnessRule, InitializationFallback, InstanceReport, InstanceStats, Lasso,
+    LassoAssessment, LassoStart, MaximumResponseCost, Model, PROPERTY_INFLUENCE_WORK_LIMIT,
+    PendingActionCount, PendingActionCoverage, PropertyInfluence, Query, ReplayDisablingEdges,
+    ReplayError, ReplayFailure, ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule,
+    ReplayGuard, Report, Response, ResponseCoverage, ResponseOperationCost, State, StaticReport,
+    StaticTemplate, StaticVerdict, StaticVisit, Stats, Step, Successors, Template, TemporalChoices,
     TemporalContinuation, TemporalCoverage, TemporalCutoffPhase, TemporalGraphSession,
     TemporalQuery, TemporalReport, TemporalStep, TemporalVerdict, Verdict, Witness,
 };

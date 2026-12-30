@@ -6,6 +6,8 @@ mod binding_prefix;
 mod boolean_safety;
 #[cfg(feature = "behavioral-reduction-study")]
 pub use boolean_safety::{BooleanSafety, BooleanSafetyAdmission};
+mod conditional_effects;
+pub use conditional_effects::ConditionalEffectGroup;
 mod contrast;
 mod execution;
 mod exhaustion;
