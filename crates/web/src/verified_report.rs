@@ -35,7 +35,7 @@ pub(crate) fn read(
     inputs: &Inputs,
     declared: Option<Expectation>,
 ) -> Option<Value> {
-    if report["kind"] != "verified_check" {
+    if report["kind"] != "verified_check" || !inputs.matches_canonical_keys(report) {
         return None;
     }
     let result = CheckResultV2::decode(&serde_json::to_vec(&report["result"]).ok()?).ok()?;

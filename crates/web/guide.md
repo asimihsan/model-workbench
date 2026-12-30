@@ -177,7 +177,8 @@ agent.
   Supply one to 32 distinct map names in order. Omit this option for
   projected generation. Read `coverage` before interpreting the count.
   With `representatives`, the count excludes equivalent row permutations.
-  The echoed keys identify the request. A cutoff before certification can
+  The engine returns the ordered keys. Changing the order can change
+  which witness appears first or whether the search fits the budget. A cutoff before certification can
   still report `labeled` with zero candidates.
 - `model_workbench_check_verified` takes the same four inputs as
   `model_workbench_check` plus `solver` (`auto`, `exhaustive` or `owned`).

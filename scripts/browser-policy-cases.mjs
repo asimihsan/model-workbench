@@ -61,6 +61,33 @@ export function registerPolicyCases({test,expect,ready,run}) {
     await run(page,"holds");
   });
 
+  for (const solver of ["auto","standard"]) {
+    test("canonical keys reject a reversed engine request under "+solver, async ({page}) => {
+      await page.context().route("**/pkg/engine-worker.js", async route => {
+        const worker = await route.fetch();
+        const script = await worker.text();
+        const execute = "const response = session.execute(request.request);";
+        expect(script).toContain(execute);
+        await route.fulfill({response:worker,body:script.replace(execute,`
+          const input = JSON.parse(request.request);
+          if (input.options?.symmetry) input.options.symmetry.keys.reverse();
+          const response = session.execute(JSON.stringify(input));
+          if (input.options?.symmetry && JSON.parse(response).report.canonical_keys.join(",") !== "version,name")
+            throw Error("Missing reversed control");
+        `)});
+      });
+      await ready(page,"/?example=packages");
+      await page.locator("#scenario").selectOption("inferred");
+      await page.locator("#property").selectOption("VersionClash");
+      await page.locator(".advanced summary").click();
+      await page.locator("#solver").selectOption(solver);
+      await page.locator("#canonical-keys").fill("name, version");
+      await page.locator("#run").click();
+      await expect(page.locator("#engine-error")).toContainText("cannot interpret");
+      await expect(page.locator("#verdict")).toHaveCount(0);
+    });
+  }
+
   const controls = ["auto","exhaustive","standard"].map(solver => ({solver,substitute:"projected"}));
   controls.push({solver:"auto",substitute:"auto"});
   for (const {solver,substitute} of controls) {

@@ -347,13 +347,9 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             options,
         } => {
             let document = session.document(&source)?;
-            let report = crate::check_with_options(
-                document,
-                &scenario,
-                &property,
-                &options.decode(storage)?,
-            )?;
-            checked(report)
+            let options = options.decode(storage)?;
+            let report = crate::check_with_options(document, &scenario, &property, &options)?;
+            Ok(with_canonical_keys(checked(report)?, &options))
         }
         #[cfg(feature = "shared-safety-study")]
         Request::StudySafetyBatch {
@@ -527,6 +523,15 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
         } => replay::execute(session, &source, &trace, work_limit, replay::View::Diagram),
     }
 }
+// The order can affect the first witness and the exact cutoff. Preserve
+// the request even if the search never reaches canonical certification.
+fn with_canonical_keys(mut response: Json, options: &CheckOptions) -> Json {
+    if let Some(rows) = &options.symmetry {
+        response["canonical_keys"] = json!(rows.keys);
+    }
+    response
+}
+
 fn checked(report: crate::CheckReport) -> Result<Json, Diagnostic> {
     let instance_artifact = report
         .instance

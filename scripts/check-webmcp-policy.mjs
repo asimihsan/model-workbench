@@ -81,6 +81,22 @@ export async function checkPolicy(page, source, packages) {
         throw Error("Incorrect replica placement count or identity");
       }
     }
+    // Counts alone cannot distinguish the two orders. Derive a tight
+    // budget from direct WASM, then check the tool respects both orders.
+    const orders = [keys,[...keys].reverse()].map(order => {
+      const raw = JSON.parse(session.execute(JSON.stringify({operation:"check",...placement,
+        scenario:"Trio",options:{work_limit:"50000",symmetry:{keys:order}}})));
+      if (raw.report.outcome !== "instance_not_found") throw Error("Incomplete placement control");
+      return {order,work:Number(raw.report.stats.work)};
+    });
+    const limit = Math.min(...orders.map(row => row.work));
+    if (orders[0].work === orders[1].work) throw Error("Need a placement control that distinguishes key order");
+    for (const {order,work} of orders) {
+      const answer = await invoke({...placement,scenario:"Trio",canonical_keys:order,work_limit:String(limit)});
+      if (answer.outcome !== (work === limit ? "instance_not_found" : "cutoff")) {
+        throw Error("Canonical key order changed at the completion boundary");
+      }
+    }
     const pair = {...placement,scenario:"Pair",work_limit:"50000",canonical_keys:keys};
     if ((await invoke(pair)).outcome !== "instance_found" ||
         (await invoke({...pair,work_limit:"0"})).status !== "cutoff" ||
@@ -101,4 +117,28 @@ export async function checkPolicy(page, source, packages) {
     if (reference.outcome !== "holds" || reference.execution.direct_actions !== 0 ||
         reference.execution.direct_initialization !== false) throw Error("Expected enumerative execution");
   },{source,packages});
+
+  // Substitute a genuine opposite-order result inside the isolated tool.
+  const path = "**/workbench/tool-worker.js";
+  const reverse = async route => {
+    const worker = await route.fetch();
+    const script = await worker.text();
+    const original = "session.execute(JSON.stringify(request))";
+    if (!script.includes(original)) throw Error("Missing tool execution");
+    await route.fulfill({response:worker,body:script.replaceAll(original,
+      "session.execute(JSON.stringify({...request,options:{...request.options,symmetry:{keys:['version','name']}}}))")});
+  };
+  await page.context().route(path,reverse);
+  try {
+    const answer = await page.evaluate(async source => {
+      const api = document.modelContext;
+      const tool = (await api.getTools()).find(t => t.name === "model_workbench_check");
+      const raw = await api.executeTool(tool,{source,scenario:"inferred",property:"VersionClash",
+        work_limit:"5000000",canonical_keys:["name","version"]});
+      return typeof raw === "string" ? JSON.parse(raw) : raw;
+    },packages);
+    if (answer.status !== "execution_error") throw Error("Accepted a reversed canonical result");
+  } finally {
+    await page.context().unroute(path,reverse);
+  }
 }

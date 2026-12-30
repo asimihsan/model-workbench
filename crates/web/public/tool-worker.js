@@ -67,7 +67,7 @@ async function summarize(request, response, sourceHash, session) {
     const serialized = JSON.stringify(report);
     if (encoder.encode(serialized).length > 65536) return {status:"output_limit"};
     const {result,trace,instance_artifact} = report;
-    if (report.kind !== "verified_check" || result.source_sha256 !== sourceHash ||
+    if (report.kind !== "verified_check" || Object.hasOwn(report,"canonical_keys") || result.source_sha256 !== sourceHash ||
         result.selection.scenario !== request.scenario || result.selection.property !== request.property ||
         result.work_limit !== request.options.work_limit || result.solver.requested !== request.solver ||
         (result.instance === null ? instance_artifact !== null : typeof instance_artifact !== "string") ||
@@ -124,7 +124,8 @@ async function summarize(request, response, sourceHash, session) {
   }
   const {selection,outcome,stats,engine,coverage,execution} = report;
   const {generation} = request.options;
-  const canonical_keys = request.options.symmetry?.keys;
+  const {canonical_keys} = report;
+  if (JSON.stringify(canonical_keys) !== JSON.stringify(request.options.symmetry?.keys)) throw Error();
   if (!generationMatches(generation,report,!!canonical_keys) ||
       execution.mode !== request.options.execution || typeof execution.direct_initialization !== "boolean" ||
       !Number.isSafeInteger(execution.direct_actions) || execution.direct_actions < 0 ||

@@ -169,6 +169,8 @@ test("only a cutoff before exploration can lack a requested structured generator
   const early = {engine:"generic",coverage:"labeled",outcome:"cutoff",stats};
   assert(generationMatches("structured",early));
   assert(generationMatches("auto",early,true));
+  assert(!generationMatches("auto",{...early,engine:"structured"},true));
+  assert(!generationMatches("structured",{...early,coverage:"representatives"},true));
   assert(!generationMatches("auto",{...early,outcome:"instance_found"},true));
   assert(!generationMatches("auto",{...early,coverage:"representatives"}));
   assert(!generationMatches("projected",{...early,coverage:"representatives"},true));

@@ -377,11 +377,12 @@ export function generationMatches(requested, {engine,coverage,outcome,stats}, ca
     ["candidates_started","admissible_instances","states","named_edges","transition_work"]
       .every(key => stats?.[key] === "0");
   if (canonical) {
-    if (requested === "projected" || (coverage !== "representatives" &&
-        !(planningCutoff && coverage === "labeled"))) return false;
+    if (requested === "projected") return false;
+    if (coverage === "labeled") return planningCutoff && engine === "generic";
+    if (coverage !== "representatives") return false;
   } else if (coverage !== "labeled" && !(requested === "projected" && coverage === "projected")) {
     return false;
   }
   if (["auto","projected"].includes(requested) || engine === requested) return true;
-  return requested === "structured" && engine === "generic" && planningCutoff;
+  return requested === "structured" && engine === "generic" && !canonical && planningCutoff;
 }

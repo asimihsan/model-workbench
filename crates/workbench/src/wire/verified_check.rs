@@ -54,7 +54,7 @@ pub(super) fn execute(
     if let Some(text) = instance {
         response["pin_sha256"] = json!(crate::lower_hex(&Sha256::digest(text.as_bytes())));
     }
-    Ok(response)
+    Ok(super::with_canonical_keys(response, options))
 }
 
 fn json_text(bytes: Vec<u8>) -> String {

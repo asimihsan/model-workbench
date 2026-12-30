@@ -190,3 +190,25 @@ fn only_the_trace_for_this_question_and_witness_can_accompany_a_check() {
     temporal["trace"] = Value::Null;
     assert!(!session.matches_verified_evidence(FAIR_LOCK, &temporal.to_string(), None));
 }
+
+#[test]
+fn canonical_requests_keep_ordered_keys_even_before_search_starts() {
+    let source = include_str!("../../../examples/pip/packages.model");
+    for operation in ["check", "check_verified"] {
+        let mut query = json!({"operation":operation,"source":source,"scenario":"inferred","property":"VersionClash"});
+        if operation == "check_verified" {
+            query["solver"] = json!("auto");
+        }
+        let plain = call(query.clone());
+        assert_eq!(plain["ok"], true);
+        assert!(plain["report"].get("canonical_keys").is_none());
+        for keys in [json!(["version", "name"]), json!(["name", "version"])] {
+            for limit in ["0", "5000000"] {
+                query["options"] = json!({"work_limit":limit,"symmetry":{"keys":keys}});
+                let reply = call(query.clone());
+                assert_eq!(reply["ok"], true, "{reply}");
+                assert_eq!(reply["report"]["canonical_keys"], keys);
+            }
+        }
+    }
+}
