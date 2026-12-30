@@ -73,7 +73,15 @@ self.onmessage = async ({data}) => {
     await init();
     const session = new WorkbenchSession();
     const sourceHash = await digest(data.source);
-    const result = await summarize(data,JSON.parse(session.execute(JSON.stringify(data))),sourceHash,session);
+    // The local viewer needs only a receipt. Validate the full witness in
+    // this worker before applying the cross-document response limit.
+    const local = data.operation === "local_replay";
+    const request = local ? {...data,operation:"replay"} : data;
+    const result = await summarize(request,JSON.parse(session.execute(JSON.stringify(request))),sourceHash,session);
+    if (local && result.status === "valid_replay") {
+      self.postMessage({status:"replay_receipt",steps:result.report.witness.steps.length,work:result.report.work});
+      return;
+    }
     result.source_sha256 = sourceHash;
     self.postMessage(encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"});
   } catch {

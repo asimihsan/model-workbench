@@ -62,11 +62,10 @@ export function draw(host, source, trace, work_limit, render = true) {
       if (!current()) return;
       if (data?.status === "diagnostic") return fail(label + " unavailable. " + data.message);
       if (!render) {
-        if (data?.status === "output_limit") return fail("Replay report exceeds 64 KiB. Use Replay trace under Configuration and traces.");
-        if (data?.status !== "valid_replay") return unavailable();
-        const count = data.report.witness.steps.length;
+        if (data?.status !== "replay_receipt") return unavailable();
+        const count = data.steps;
         close();
-        status.textContent = `Replay verified · ${count} ${count === 1 ? "step" : "steps"} · ${data.report.work} work units. This confirms one execution.`;
+        status.textContent = `Replay verified · ${count} ${count === 1 ? "step" : "steps"} · ${data.work} work units. This confirms one execution.`;
         return;
       }
       if (data?.status === "output_limit") return fail("Diagram report exceeds 64 KiB. Export with replay --mermaid.");
@@ -107,6 +106,6 @@ export function draw(host, source, trace, work_limit, render = true) {
       }, {once:true});
       controls.append(button("Save Mermaid", () => save(mermaid)), frame, alternate);
     };
-    worker.postMessage({operation:render ? "replay_diagram" : "replay", source, trace, work_limit});
+    worker.postMessage({operation:render ? "replay_diagram" : "local_replay", source, trace, work_limit});
   } catch { unavailable(); }
 }

@@ -56,6 +56,35 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
   });
 
+  test("replay beside a mobile witness keeps large checked states local", async ({page}) => {
+    const phases = Array.from({length:91},(_,i)=>"P"+i);
+    const actions = phases.slice(1).map((phase,i)=>
+      `action advance${i}() when phase == P${i} { phase := ${phase} }`).join("\n");
+    const flags = "A,B,C,D,E,F,G,H,I,J,K,L";
+    const model = `model Pipeline {
+      enum Phase { ${phases.join(",")} }
+      enum Flag { ${flags} }
+      var phase: Phase
+      var seen: Set<Flag>
+      init { phase == P0 and seen == { ${flags} } }
+      ${actions}
+      predicate Done = phase == P90
+      scenario Run {}
+      find reachable Done in Run
+    }`;
+    await ready(page, "/?example=rollback");
+    await page.locator("#source-file").setInputFiles({
+      name:"pipeline.model", mimeType:"text/plain", buffer:Buffer.from(model)
+    });
+    await expect(page.locator("#property")).toHaveValue("Done");
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("10000000");
+    await run(page, "found");
+    await page.locator("#replay-witness").click();
+    await expect(page.locator(".replay-diagram")).toContainText("Replay verified · 90 steps",{timeout:5000});
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","found");
+  });
+
   for (const cancel of [true, false]) {
     test(`replay beside a mobile witness restores keyboard focus on ${cancel ? "cancel" : "completion"}`, async ({page}) => {
       let release;
