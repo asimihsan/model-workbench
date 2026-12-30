@@ -6,6 +6,7 @@ const source = {type:"string", minLength:1, maxLength:262144, description:"Compl
 const name = {type:"string", minLength:1, maxLength:65536};
 const work_limit = {type:"string", pattern:"^(0|[1-9][0-9]{0,6})$", description:"Decimal work allowance from 0 through 5000000."};
 const trace = {type:"string", minLength:1, maxLength:1048576, description:"Exact Workbench trace JSON text, up to 1 MiB. Do not reserialize."};
+const mappingKind = {type:"string",enum:["observation","operation"]};
 const mode = {type:"string", enum:["behavior","fairness"]};
 const solver = {type:"string",enum:["auto","exhaustive","owned"]};
 const instance = {type:"string",minLength:1,maxLength:1048576,description:"Optional configuration artifact as exact JSON text, up to 1 MiB."};
@@ -47,12 +48,16 @@ const fields = {
   recording_response:recorded,
   recording_continuation:{...recorded,trigger:{type:"integer",minimum:0,maximum:256,
     description:"State index from triggered_at in recording_response."}},
+  check_recording:{source, scenario:name, work_limit, mapping_kind:mappingKind,
+    mapping:{type:"string",minLength:1,maxLength:65536,description:"Exact observation or operation mapping JSON text. Preserve the original bytes."},
+    recording:{type:"string",minLength:1,maxLength:262144,description:"Exact normalized recording JSON text including its configuration and property."}},
   resolve_bundle:{
     entry:{type:"string",maxLength:64,pattern:"^[A-Za-z0-9_-]+$",description:"ID of the model to resolve."},
     bundle:{type:"string",minLength:1,maxLength:2097152,description:"Exact model-workbench/source-bundle/v1 JSON text, up to 2 MiB."}
   }
 };
 const descriptions = {
+  check_recording:"Compare recorded commands, replies and observed fields with one supplied model and mapping. Matched explains this run only. Mismatch identifies the first incompatible prefix. Unresolved is inconclusive. Pass JSON.stringify(report) from a match to recording_response.",
   recording_response:"Replay one matched model path and observe a response property. Null responded_at means pending at the end of the observed prefix. A cutoff leaves gaps. This does not validate the recording mapping or prove eventual progress.",
   recording_continuation:"Explore fair futures of one modeled response trigger. Replay report.outcome.trace for fair_failure. This says nothing about unrecorded implementation behavior. A cutoff is inconclusive.",
   inspect_property:"Inspect possible typed reads and upstream action dependencies. For behavioral state and action checks inspect report.influence. Static dependencies do not prove reachability or causality. Unknown or cutoff leaves gaps.",
@@ -89,7 +94,7 @@ function request(operation, args) {
           !Array.from(value).every(item=>validText(item,spec.items.maxLength))) return;
     } else if (spec.type === "integer") {
       if (!Number.isInteger(value) || value < spec.minimum || value > spec.maximum) return;
-    } else if (spec === mode || spec === solver) {
+    } else if (spec === mode || spec === solver || spec === mappingKind) {
       if (!spec.enum.includes(value)) return;
     } else if (!validText(value,spec.maxLength)) return;
     input[key] = value;

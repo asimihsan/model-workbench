@@ -21,7 +21,7 @@ const inventory = [
   ["Fairness", "", "", "fairness analysis"],
   ["", "Continuation", "continuation_choices", ""],
   ["", "", "continuation_check", ""],
-  ["CheckRecording", "", "", "check raw observations against a mapping"],
+  ["CheckRecording", "CheckRecording", "check_recording", ""],
   ["", "RecordingResponse", "recording_response", ""],
   ["", "RecordingContinuation", "recording_continuation", ""],
   ["Bundle", "ResolveBundle", "resolve_bundle", "original file spans"],

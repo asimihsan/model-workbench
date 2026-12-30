@@ -28,7 +28,7 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(14);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(15);
   await checkBundle(page,root);
   await checkRecording(page);
   const backup = await readFile(root+"/workbench/examples/backup-upload.model","utf8");

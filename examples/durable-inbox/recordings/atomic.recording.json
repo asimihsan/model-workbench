@@ -1,0 +1,670 @@
+{
+  "schema": "model-workbench/recording/v1",
+  "source_sha256": "322435f3139a7cce92df50af0a51e64f053eff2b1575e287827f0f0550783349",
+  "scenario": "Safe",
+  "property": "AtMostOnce",
+  "instance": {
+    "scope": {
+      "Request": [
+        "First",
+        "Second"
+      ],
+      "Count": [
+        "Never",
+        "Once",
+        "Repeated"
+      ],
+      "Policy": [
+        "Atomic",
+        "EffectFirst",
+        "VolatileDedup",
+        "VolatileEffect"
+      ],
+      "Phase": [
+        "Running",
+        "Down",
+        "Restarted"
+      ],
+      "Write": [
+        "Idle",
+        "AwaitingMarker(First)",
+        "AwaitingMarker(Second)"
+      ]
+    },
+    "bindings": [
+      {
+        "name": "policy",
+        "value": {
+          "kind": "atom",
+          "value": {
+            "sort": "Policy",
+            "name": "Atomic"
+          }
+        }
+      }
+    ]
+  },
+  "implementation_revision": "949e4a543c1b8eb04d67345a56d116bcc4df8db2",
+  "mapping_revision": "durable-inbox-sqlite-observation/1",
+  "initial": [
+    {
+      "name": "phase",
+      "value": {
+        "kind": "atom",
+        "value": {
+          "sort": "Phase",
+          "name": "Running"
+        }
+      }
+    },
+    {
+      "name": "inbox",
+      "value": {
+        "kind": "set",
+        "value": []
+      }
+    },
+    {
+      "name": "applications",
+      "value": {
+        "kind": "map",
+        "value": [
+          [
+            {
+              "kind": "atom",
+              "value": {
+                "sort": "Request",
+                "name": "First"
+              }
+            },
+            {
+              "kind": "atom",
+              "value": {
+                "sort": "Count",
+                "name": "Never"
+              }
+            }
+          ],
+          [
+            {
+              "kind": "atom",
+              "value": {
+                "sort": "Request",
+                "name": "Second"
+              }
+            },
+            {
+              "kind": "atom",
+              "value": {
+                "sort": "Count",
+                "name": "Never"
+              }
+            }
+          ]
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "command": "submit",
+      "arguments": [
+        {
+          "name": "request",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Request",
+              "name": "First"
+            }
+          }
+        }
+      ],
+      "reply": "checkpoint",
+      "destination": [
+        {
+          "name": "phase",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Phase",
+              "name": "Running"
+            }
+          }
+        },
+        {
+          "name": "inbox",
+          "value": {
+            "kind": "set",
+            "value": []
+          }
+        },
+        {
+          "name": "applications",
+          "value": {
+            "kind": "map",
+            "value": [
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "First"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Never"
+                  }
+                }
+              ],
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "Second"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Never"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "command": "deliver",
+      "arguments": [
+        {
+          "name": "request",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Request",
+              "name": "First"
+            }
+          }
+        }
+      ],
+      "reply": "applied",
+      "destination": [
+        {
+          "name": "phase",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Phase",
+              "name": "Running"
+            }
+          }
+        },
+        {
+          "name": "inbox",
+          "value": {
+            "kind": "set",
+            "value": [
+              {
+                "kind": "atom",
+                "value": {
+                  "sort": "Request",
+                  "name": "First"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "applications",
+          "value": {
+            "kind": "map",
+            "value": [
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "First"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Once"
+                  }
+                }
+              ],
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "Second"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Never"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "command": "crash",
+      "arguments": [],
+      "reply": "checkpoint",
+      "destination": [
+        {
+          "name": "phase",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Phase",
+              "name": "Down"
+            }
+          }
+        },
+        {
+          "name": "inbox",
+          "value": {
+            "kind": "set",
+            "value": [
+              {
+                "kind": "atom",
+                "value": {
+                  "sort": "Request",
+                  "name": "First"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "applications",
+          "value": {
+            "kind": "map",
+            "value": [
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "First"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Once"
+                  }
+                }
+              ],
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "Second"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Never"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "command": "recover",
+      "arguments": [],
+      "reply": "checkpoint",
+      "destination": [
+        {
+          "name": "phase",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Phase",
+              "name": "Restarted"
+            }
+          }
+        },
+        {
+          "name": "inbox",
+          "value": {
+            "kind": "set",
+            "value": [
+              {
+                "kind": "atom",
+                "value": {
+                  "sort": "Request",
+                  "name": "First"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "applications",
+          "value": {
+            "kind": "map",
+            "value": [
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "First"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Once"
+                  }
+                }
+              ],
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "Second"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Never"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "command": "deliver",
+      "arguments": [
+        {
+          "name": "request",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Request",
+              "name": "First"
+            }
+          }
+        }
+      ],
+      "reply": "deduplicated",
+      "destination": [
+        {
+          "name": "phase",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Phase",
+              "name": "Restarted"
+            }
+          }
+        },
+        {
+          "name": "inbox",
+          "value": {
+            "kind": "set",
+            "value": [
+              {
+                "kind": "atom",
+                "value": {
+                  "sort": "Request",
+                  "name": "First"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "applications",
+          "value": {
+            "kind": "map",
+            "value": [
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "First"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Once"
+                  }
+                }
+              ],
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "Second"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Never"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "command": "submit",
+      "arguments": [
+        {
+          "name": "request",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Request",
+              "name": "Second"
+            }
+          }
+        }
+      ],
+      "reply": "checkpoint",
+      "destination": [
+        {
+          "name": "phase",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Phase",
+              "name": "Restarted"
+            }
+          }
+        },
+        {
+          "name": "inbox",
+          "value": {
+            "kind": "set",
+            "value": [
+              {
+                "kind": "atom",
+                "value": {
+                  "sort": "Request",
+                  "name": "First"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "applications",
+          "value": {
+            "kind": "map",
+            "value": [
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "First"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Once"
+                  }
+                }
+              ],
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "Second"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Never"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "command": "deliver",
+      "arguments": [
+        {
+          "name": "request",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Request",
+              "name": "Second"
+            }
+          }
+        }
+      ],
+      "reply": "applied",
+      "destination": [
+        {
+          "name": "phase",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Phase",
+              "name": "Restarted"
+            }
+          }
+        },
+        {
+          "name": "inbox",
+          "value": {
+            "kind": "set",
+            "value": [
+              {
+                "kind": "atom",
+                "value": {
+                  "sort": "Request",
+                  "name": "First"
+                }
+              },
+              {
+                "kind": "atom",
+                "value": {
+                  "sort": "Request",
+                  "name": "Second"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "name": "applications",
+          "value": {
+            "kind": "map",
+            "value": [
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "First"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Once"
+                  }
+                }
+              ],
+              [
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Request",
+                    "name": "Second"
+                  }
+                },
+                {
+                  "kind": "atom",
+                  "value": {
+                    "sort": "Count",
+                    "name": "Once"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "completion": "complete",
+  "mapping_sha256": "7b4564d5633edcb1a1d2af68d10cf4b6f8d99d656ef6485ee72db93b656c20cf"
+}

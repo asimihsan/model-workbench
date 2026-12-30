@@ -1,0 +1,96 @@
+{
+  "schema": "model-workbench/operation-mapping/v1",
+  "observations": {
+    "schema": "model-workbench/observation-mapping/v1",
+    "revision": "durable-inbox-sqlite-operation/1",
+    "fields": [
+      {
+        "field": "phase",
+        "required": true
+      },
+      {
+        "field": "inbox",
+        "required": true
+      },
+      {
+        "field": "applications",
+        "required": true
+      }
+    ],
+    "commands": [
+      {
+        "command": "submit",
+        "parameters": [
+          "request"
+        ],
+        "alternatives": [
+          {
+            "action": "submit",
+            "when": [],
+            "arguments": [
+              {
+                "parameter": "r",
+                "input": "request"
+              }
+            ],
+            "reply": {
+              "kind": "literal",
+              "value": "checkpoint"
+            }
+          }
+        ]
+      },
+      {
+        "command": "deliver",
+        "parameters": [
+          "request"
+        ],
+        "alternatives": [
+          {
+            "action": "apply",
+            "when": [],
+            "arguments": [
+              {
+                "parameter": "r",
+                "input": "request"
+              }
+            ],
+            "reply": {
+              "kind": "literal",
+              "value": "ack"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "operations": [
+    {
+      "command": "deliver",
+      "internal": [
+        {
+          "action": "recordMarker",
+          "arguments": [
+            {
+              "parameter": "r",
+              "input": "request"
+            }
+          ]
+        }
+      ],
+      "internal_steps": 1,
+      "complete_when": [
+        {
+          "name": "pending",
+          "value": {
+            "kind": "atom",
+            "value": {
+              "sort": "Write",
+              "name": "Idle"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

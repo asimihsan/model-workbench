@@ -58,6 +58,17 @@ async function summarize(request, response, sourceHash, session) {
           typeof report.exhaustive !== "boolean" || (report.exhaustive && report.verdict !== "holds") || !Array.isArray(report.rows))) throw Error();
     return {status:report.verdict === "cutoff" ? "cutoff" : "checked",report};
   }
+  if (request.operation === "check_recording") {
+    const schema = request.mapping_kind === "operation"
+      ? "model-workbench/operation-recording-check/v1" : "model-workbench/recording-check/v1";
+    // The engine checks the complete saved-report contract before returning it.
+    if (report.schema !== schema || report.source_sha256 !== sourceHash ||
+        report.scenario !== request.scenario || report.work_limit !== request.work_limit ||
+        report.mapping_sha256 !== await digest(request.mapping) ||
+        report.recording_sha256 !== await digest(request.recording) ||
+        !["matched","mismatch","unresolved"].includes(report.result.status)) throw Error();
+    return {status:report.result.status,report};
+  }
   if (request.operation === "recording_response" || request.operation === "recording_continuation") {
     const model = report.outcome?.status === "fair_failure"
       ? JSON.parse(session.execute(JSON.stringify({operation:"describe",source:request.source}))).report.description.model

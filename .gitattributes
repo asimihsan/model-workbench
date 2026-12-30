@@ -3,4 +3,5 @@ crates/protocol/tests/fixtures/proof-replay-v1.json text eol=lf
 examples/rollback/rollback.model text eol=lf
 site/docs/inbox-sample/*.json text eol=lf
 examples/durable-inbox/durable_inbox.model text eol=lf
+examples/durable-inbox/recordings/*.json text eol=lf
 skills/model-checking/**/*.md text eol=lf

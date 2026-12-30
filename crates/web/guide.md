@@ -116,6 +116,14 @@ agent.
   failure for this obligation. Forgetting the order still allows a fair
   failure. Replay `report.failure_trace` to see why. A successful branch
   does not establish progress for the whole design.
+- `model_workbench_check_recording` takes `source`, `scenario`, `work_limit`,
+  `mapping_kind` (`observation` or `operation`), and the original UTF-8 JSON
+  text of the `mapping` (64 KiB) and `recording` (256 KiB). Preserve whitespace.
+  The recording selects the property and configuration. A match explains
+  only the observed run. A mismatch identifies the first incompatible
+  observation. An unresolved result leaves the comparison open.
+  Pass `JSON.stringify(report)` from a match to the response tool.
+  Use the native CLI for results above the 64 KiB tool response limit.
 - `model_workbench_recording_response` takes `source`, a response
   `property`, `work_limit`, the exact matched check JSON as
   `recording_report` (up to 16 MiB), and `grounding` as compact

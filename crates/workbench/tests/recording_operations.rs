@@ -289,14 +289,22 @@ fn normalized_operations_check_the_reply_only_at_modeled_completion() {
             }],
             "completion": "complete"
         });
-        check_operation_recording(
+        let report = check_operation_recording(
             &document,
             "S",
             &mapping,
             &serde_json::to_vec(&recording).unwrap(),
             limit,
         )
-        .unwrap()
+        .unwrap();
+        let request = json!({"operation":"check_recording","mapping_kind":"operation",
+            "source":MODEL,"scenario":"S","mapping":String::from_utf8(mapping).unwrap(),
+            "recording":recording.to_string(),"work_limit":limit.to_string()});
+        let result: serde_json::Value =
+            serde_json::from_str(&model_workbench::wire::execute_json(&request.to_string()))
+                .unwrap();
+        assert_eq!(result["report"], json!(report), "{result}");
+        report
     };
     let report = compare(&mapping, "ok", BUDGET);
     let OperationRecordingOutcome::Matched { command_ends, path } = &report.result else {

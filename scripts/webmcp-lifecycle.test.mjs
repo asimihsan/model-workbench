@@ -28,7 +28,13 @@ test("registration and page lifetime own every agent worker", async () => {
   const tools = [];
   await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
   const [describe,check,contrast,replay,diagram,coverage,pendingCoverage,verified] = tools;
-  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_property","recording_response","recording_continuation","resolve_bundle"].map(n=>"model_workbench_"+n));
+  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_property","recording_response","recording_continuation","check_recording","resolve_bundle"].map(n=>"model_workbench_"+n));
+  const raw = tools.find(t=>t.name==="model_workbench_check_recording");
+  const sample = {...request,scenario:"Safe",mapping:"{}",mapping_kind:"observation",recording:"{}",work_limit:"1"};
+  for (const bad of [{mapping_kind:"automatic"},{mapping:"ä".repeat(32769)},
+      {recording:"ä".repeat(131073)},{recording:{}},{recording_report:"{}"}]) {
+    assert.equal((await raw.execute({...sample,...bad})).status,"invalid_input");
+  }
   for (const bad of [{entry:"../x"},{entry:"a\n"},{entry:"x".repeat(65)},{bundle:{}},
       {bundle:"ä".repeat(1048577)},{source:"x"}]) {
     assert.equal((await tools.at(-1).execute({entry:"app",bundle:"{}",...bad})).status,"invalid_input");
@@ -87,8 +93,8 @@ test("registration and page lifetime own every agent worker", async () => {
   assert.equal((await describe.execute(request)).status,"unavailable");
   window.dispatchEvent(Object.assign(new Event("pageshow"), {persisted:true}));
   await restored;
-  assert.equal(tools.length,28);
-  const valid = tools[14].execute(request);
+  assert.equal(tools.length,30);
+  const valid = tools[15].execute(request);
   workers[2].onmessage({data:{status:"declared"}});
   assert.equal((await valid).status,"declared");
   assert(workers.every(worker=>worker.stopped));

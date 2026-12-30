@@ -10,6 +10,8 @@ mod contrast;
 #[cfg(feature = "branch-observation-study")]
 mod coverage;
 #[cfg(feature = "model-session-study")]
+mod recording_check;
+#[cfg(feature = "model-session-study")]
 mod recording_response;
 mod replay;
 mod session;
@@ -111,6 +113,15 @@ enum Request {
         work_limit: Option<String>,
     },
     #[cfg(feature = "model-session-study")]
+    CheckRecording {
+        source: String,
+        scenario: String,
+        mapping_kind: recording_check::MappingKind,
+        mapping: String,
+        recording: String,
+        work_limit: Option<String>,
+    },
+    #[cfg(feature = "model-session-study")]
     RecordingResponse {
         source: String,
         recording_report: String,
@@ -184,7 +195,7 @@ impl Session {
         let result = execute(request, self)
             .map(|report| json!({"ok": true, "report": report}))
             .unwrap_or_else(error);
-        let mut output = Capped(Vec::new());
+        let mut output = Capped::<WIRE_BYTE_LIMIT>(Vec::new());
         match serde_json::to_writer(&mut output, &result) {
             Ok(()) => String::from_utf8(output.0).expect("JSON is UTF-8"),
             Err(_) => serde_json::to_string(&error(Diagnostic::new(
@@ -421,6 +432,22 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             )
         }
         #[cfg(feature = "model-session-study")]
+        Request::CheckRecording {
+            source,
+            scenario,
+            mapping_kind,
+            mapping,
+            recording,
+            work_limit,
+        } => recording_check::execute(
+            session.document(&source)?,
+            &scenario,
+            mapping_kind,
+            &mapping,
+            &recording,
+            limit(work_limit)?.unwrap_or(crate::DEFAULT_WORK_LIMIT),
+        ),
+        #[cfg(feature = "model-session-study")]
         Request::RecordingResponse {
             source,
             recording_report,
@@ -523,10 +550,10 @@ fn error(error: Diagnostic) -> Json {
 fn bad(message: impl Into<String>) -> Diagnostic {
     Diagnostic::new(DiagnosticKind::Input, message)
 }
-struct Capped(Vec<u8>);
-impl Write for Capped {
+struct Capped<const LIMIT: usize>(Vec<u8>);
+impl<const LIMIT: usize> Write for Capped<LIMIT> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > WIRE_BYTE_LIMIT - self.0.len() {
+        if bytes.len() > LIMIT - self.0.len() {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
         self.0.extend_from_slice(bytes);

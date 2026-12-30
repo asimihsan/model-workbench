@@ -1,5 +1,6 @@
 // Recorded Durable Inbox submit and delivery prefixes, checked by the native CLI.
 // See check-browser-source-load.spec.mjs for independent live fixture generation.
+import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {recordingMatches} from "../crates/web/public/tool-evidence.js";
@@ -16,7 +17,21 @@ export async function checkRecording(page) {
   const grounding = [{name:"r",value:{kind:"atom",value:{sort:"Request",name:"First"}}}];
   const inputs = reports.map(recording_report=>({source,recording_report,property:"AppliedAfterSubmit",
     grounding:JSON.stringify(grounding),work_limit:"5000000"}));
-  const results = await page.evaluate(async inputs=>{
+  const raw = {
+    source:await read("../examples/durable-inbox/durable_inbox.model"),
+    scenario:"Safe",work_limit:"5000000",mapping_kind:"observation",
+    mapping:await read("../examples/durable-inbox/recordings/mapping.json")
+  };
+  const recordings = await Promise.all(["atomic","volatile_after_restart","observation_timeout"].map(
+    id=>read("../examples/durable-inbox/recordings/"+id+".recording.json")));
+  // Add a monitor to the model, preserving the actual SQLite observations.
+  const monitored = source.replace("check AppliedAfterSubmit in Safe","check AppliedAfterSubmit in Split");
+  const capture = JSON.parse(await read("../examples/durable-inbox/recordings/operation.recording.json"));
+  capture.source_sha256 = createHash("sha256").update(monitored).digest("hex");
+  const operationInput = {...raw,source:monitored,scenario:"Split",mapping_kind:"operation",
+    mapping:await read("../examples/durable-inbox/recordings/operation.mapping.json"),
+    recording:JSON.stringify(capture)};
+  const results = await page.evaluate(async ({inputs,raw,recordings,operationInput})=>{
     const api = document.modelContext;
     const tools = await api.getTools();
     const engine = await import("./pkg/engine.js");
@@ -34,7 +49,13 @@ export async function checkRecording(page) {
       }
       return answer;
     }
+    const checked = [];
+    for (const recording of recordings) checked.push(await run("check_recording",{...raw,recording}));
+    checked.push(await run("check_recording",{...raw,recording:recordings[0],mapping:raw.mapping+" "}));
     const [first,second] = inputs;
+    const operation = await run("check_recording",operationInput);
+    const observed = await run("recording_response",{...first,source:operationInput.source,
+      recording_report:JSON.stringify(operation.report)});
     const pending = await run("recording_response",first);
     const done = await run("recording_response",second);
     const future = await run("recording_continuation",{...first,trigger:1});
@@ -48,8 +69,15 @@ export async function checkRecording(page) {
     const stopped = await run("recording_continuation",{...first,trigger:1,
       work_limit:below(future.report.setup_work,future.report.continuation_work)});
     const later = await run("recording_continuation",{...first,trigger:2});
-    return {pending,done,future,discharged,replay,cutoff,stale,partial,stopped,later};
-  },inputs);
+    return {pending,done,future,discharged,replay,cutoff,stale,partial,stopped,later,checked,operation,observed};
+  },{inputs,raw,recordings,operationInput});
+  assert.equal(results.operation.status,"matched");
+  assert.deepEqual(results.operation.report.result.command_ends,[1,3]);
+  assert.equal(results.observed.status,"observed");
+  assert.deepEqual(results.observed.report.obligations,[{triggered_at:1,responded_at:2}]);
+  assert.deepEqual(results.checked.map(r=>r.status),["matched","mismatch","unresolved","diagnostic"]);
+  assert.equal(results.checked[1].report.result.step,2);
+  assert.equal(results.checked[2].report.result.reason,"interrupted");
   const {pending,done,future,discharged,replay,cutoff,stale} = results;
   assert.equal(pending.status,"observed");
   assert.deepEqual(pending.report.obligations,[{triggered_at:1,responded_at:null}]);
