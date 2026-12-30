@@ -69,6 +69,58 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await expect(page.locator("#verdict, #query-expectation, #contrast-result")).toHaveCount(0);
   });
 
+  test("pinned fairness comparison cannot substitute the opposite delivery policy", async ({page}) => {
+    await page.addInitScript(() => {
+      const send = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function(packet,...args) {
+        if (typeof packet === "string" && window.swapPin) {
+          const envelope = JSON.parse(packet);
+          const request = JSON.parse(envelope.request);
+          if (request.operation === "contrast") {
+            request.instance = window.swapPin;
+            packet = JSON.stringify({...envelope,request:JSON.stringify(request)});
+          }
+        }
+        return send.call(this,packet,...args);
+      };
+    });
+    await ready(page);
+    const policy = `model Delivery {
+      const enabled: Bool
+      var done: Bool
+      init { not done }
+      action deliver() when enabled and not done { done := true }
+      temporal Progress = always(not done implies eventually(done))
+      scenario Free {}
+      scenario Weak extends Free { assume weak_fair(deliver()) }
+      scenario On extends Free { bind enabled = true }
+      scenario Off extends Free { bind enabled = false }
+      check Progress in Free
+      check Progress in Weak
+      check Progress in On
+      check Progress in Off
+    }`;
+    await openSource(page,policy);
+    await page.locator("#scenario").selectOption("Off");
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    const downloaded = page.waitForEvent("download");
+    await page.locator("#save-configuration").click();
+    const off = await (await downloaded).path();
+    await page.locator("#scenario").selectOption("On");
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await expect(page.locator("#stale-result")).toHaveCount(0);
+    await page.locator("#use-configuration").click();
+    await compare(page,{scenario:"Free",property:"Progress",mode:"fairness",alternative:"Weak"});
+    await expect(page.locator("#contrast-alternative-verdict")).toContainText("Weak · holds");
+    const {readFile} = await import("node:fs/promises");
+    await page.evaluate(text => {window.swapPin = text;},await readFile(off,"utf8"));
+    await page.locator("#run-contrast").click();
+    await expect(page.locator("#transport-status")).toContainText("comparison did not match",{timeout:3000});
+    await expect(page.locator("#contrast-alternative-verdict")).not.toContainText("Weak · violation");
+  });
+
   async function compare(page, { scenario, property, mode, alternative }) {
     await page.locator("#scenario").selectOption(scenario);
     await page.locator("#property").selectOption(property);

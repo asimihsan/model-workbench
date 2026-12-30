@@ -145,8 +145,9 @@ pub(super) fn receive(text: &str) {
             if !pending
                 .inputs
                 .accepts_observations(&response["report"], step)
+                || !current.matches_baseline(&response["report"], step.is_some())
             {
-                runtime.fail("The comparison did not match the selected variables and states.");
+                runtime.fail("The comparison did not match the selected variables, states, configuration or trace.");
                 return;
             }
         }

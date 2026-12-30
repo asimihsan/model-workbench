@@ -183,6 +183,19 @@ fn configuration(
     result: &CheckResultV2<'_>,
     current_origin: bool,
 ) -> Option<Instance> {
+    let payload = configuration_payload(artifact, &result.source_sha256)?;
+    if payload.model != result.selection.model
+        || (current_origin && payload.origin_scenario != result.selection.scenario)
+    {
+        return None;
+    }
+    Some(payload.instance)
+}
+
+pub(crate) fn configuration_payload(
+    artifact: &str,
+    source_sha256: &str,
+) -> Option<model_workbench_protocol::configuration::ConfigurationPayload> {
     if artifact.len() > INSTANCE_BYTE_LIMIT {
         return None;
     }
@@ -197,15 +210,13 @@ fn configuration(
     let record: ConfigurationArtifact = serde_json::from_value(value).ok()?;
     let payload = &record.payload;
     if record.version != 1
-        || payload.source_sha256 != result.source_sha256
-        || payload.model != result.selection.model
+        || payload.source_sha256 != source_sha256
         || payload.origin_scenario.is_empty()
-        || (current_origin && payload.origin_scenario != result.selection.scenario)
         || record.sha256 != sha256(&serde_json::to_vec(payload).ok()?)
     {
         return None;
     }
-    Some(record.payload.instance)
+    Some(record.payload)
 }
 
 fn nullable_string(value: &Value) -> Option<Option<&str>> {

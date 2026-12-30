@@ -2,6 +2,58 @@ use super::{AppState, Value, json};
 
 #[cfg(any(test, target_arch = "wasm32"))]
 impl super::Inputs {
+    fn matches_comparison_pin(&self, report: &Value) -> bool {
+        let Some(pin) = &self.pin else {
+            return report.get("instance") == Some(&Value::Null);
+        };
+        let Some(payload) = crate::verified_report::configuration_payload(
+            &pin.text,
+            report["source_sha256"].as_str().unwrap_or_default(),
+        ) else {
+            return false;
+        };
+        let instance = json!(payload.instance);
+        if self.contrast_mode != "fairness" || report["instance"] != instance {
+            return false;
+        }
+        for side in [&report["baseline"], &report["alternative"]] {
+            if side["assumptions"].is_null() {
+                if report["status"] == "complete" {
+                    return false;
+                }
+            } else if side["assumptions"]["instance"] != instance {
+                return false;
+            }
+            if !side["result"].is_null() {
+                let selection = &side["result"]["selection"];
+                if selection["scope"] != instance["scope"] || selection["model"] != payload.model {
+                    return false;
+                }
+            }
+            if let Some(trace) = side["replay"]["trace"].as_str() {
+                let Ok(model_workbench_protocol::strict_json::Strict(envelope)) =
+                    serde_json::from_str(trace)
+                else {
+                    return false;
+                };
+                let body = if envelope.is_array() {
+                    &envelope[2]
+                } else {
+                    &envelope["payload"]
+                };
+                let bindings = if body.is_array() {
+                    &body[4]
+                } else {
+                    &body["bindings"]
+                };
+                if bindings != &instance["bindings"] {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     pub fn accepts_observations(&self, report: &Value, step: Option<usize>) -> bool {
         use model_workbench_protocol::contrast::v1::Assessment;
         // An empty selection relaxes the observation requirement only.
@@ -16,7 +68,7 @@ impl super::Inputs {
                 Some(i) => report["selected_state"]["state"] == i,
                 None => report["selected_state"].is_null(),
             };
-        if !matches_request {
+        if !matches_request || !self.matches_comparison_pin(report) {
             return false;
         }
         if self.observables.is_empty() {
@@ -114,6 +166,25 @@ impl AppState {
         Ok(choices)
     }
 
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub fn matches_baseline(&self, report: &Value, detail: bool) -> bool {
+        let baseline = &report["baseline"];
+        if !detail {
+            return baseline["origin"] == "search";
+        }
+        let Some(trace) = self.contrast_trace("baseline") else {
+            return false;
+        };
+        baseline["origin"] == "supplied"
+            && baseline["search_status"] == "not_applicable"
+            && baseline.get("result") == Some(&Value::Null)
+            && match baseline.get("replay") {
+                Some(Value::Null) => matches!(report["status"].as_str(), Some("cutoff" | "error")),
+                Some(replay) => replay["status"] == "verified" && replay["trace"] == trace,
+                None => false,
+            }
+    }
+
     pub fn contrast_detail_request(&self, index: u32) -> Result<Value, String> {
         if self.stale() {
             return Err("Run the comparison again after changing inputs.".into());
@@ -205,7 +276,7 @@ mod tests {
                 ..Default::default()
             };
             for step in [None, Some(0), Some(3)] {
-                let report = json!({"kind":"contrast","source_sha256":crate::artifact_digest::sha256(b"source"),
+                let report = json!({"kind":"contrast","instance":null,"source_sha256":crate::artifact_digest::sha256(b"source"),
                     "mode":mode,"baseline":{"scenario":"A"},"alternative":{"scenario":"B"},
                     "property":"Safe","work_limit":"5000000",
                     "assessment":{"status":"unstarted","disposition":null},
@@ -242,7 +313,7 @@ mod tests {
             observables: vec!["bad".into()],
             ..Default::default()
         };
-        let report = json!({"kind":"contrast","source_sha256":crate::artifact_digest::sha256(b"source"),
+        let report = json!({"kind":"contrast","instance":null,"source_sha256":crate::artifact_digest::sha256(b"source"),
             "mode":"behavior","baseline":{"scenario":"A"},"alternative":{"scenario":"B"},
             "property":"Safe","observables":["bad"],"work_limit":"5000000",
             "assessment":{"status":"unstarted","disposition":null},"selected_state":null});
@@ -291,6 +362,20 @@ mod tests {
             text: "unrelated loaded trace".to_owned().into(),
             source_at_load: app.inputs.source.clone(),
         });
+        let mut reply = json!({"status":"complete","baseline":{"origin":"supplied",
+            "search_status":"not_applicable","result":null,
+            "replay":{"status":"verified","trace":"baseline original bytes"}}});
+        assert!(app.matches_baseline(&reply, true));
+        assert!(!app.matches_baseline(&reply, false));
+        reply["baseline"]["origin"] = json!("search");
+        assert!(!app.matches_baseline(&reply, true));
+        reply["baseline"]["origin"] = json!("supplied");
+        reply["baseline"]["replay"]["trace"] = json!("alternative original bytes");
+        assert!(!app.matches_baseline(&reply, true));
+        reply["baseline"]["replay"] = Value::Null;
+        assert!(!app.matches_baseline(&reply, true));
+        reply["status"] = json!("cutoff");
+        assert!(app.matches_baseline(&reply, true));
         let detail = app.contrast_detail_request(2).unwrap();
         assert_eq!(detail["baseline_trace"], "baseline original bytes");
         assert_eq!(detail["state"], 2);
