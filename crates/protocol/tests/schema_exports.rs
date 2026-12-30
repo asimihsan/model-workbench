@@ -281,3 +281,12 @@ fn write_distinguishing_schedule_schema() {
         false,
     );
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_skill_manifest_schema() {
+    export(
+        reference_schema::<model_workbench_protocol::skill::Manifest<'static>>(),
+        false,
+    );
+}

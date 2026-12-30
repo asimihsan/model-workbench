@@ -1,4 +1,7 @@
 //! Execute the modeling skill's printed commands with the tested CLI.
+#[path = "modeling_skill/export.rs"]
+mod export;
+
 use std::{
     fs,
     path::{Path, PathBuf},

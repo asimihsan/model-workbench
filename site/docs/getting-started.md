@@ -20,6 +20,27 @@ target/release/model-workbench check examples/fair-lock/fair_lock.model --scenar
 
 The result names the finite scope and selected operation. This query finds two requests that leave both clients waiting. Use the [tutorial](tutorial.md) to save a configuration, discover a bug, and replay a witness.
 
+## Install the modeling skill
+
+Model Workbench carries a modeling skill for coding agents. It covers
+action outcomes, specification quality and evidence for design reviews.
+Use these commands to read the main instructions and export the folder.
+
+```sh
+target/release/model-workbench skill show
+target/release/model-workbench skill write ./model-checking
+target/release/model-workbench skill write ./model-checking --check
+```
+
+The export works offline. Place the exported folder in your agent's
+skills directory according to its installation instructions. The
+manifest records the build identity and SHA-256 digests of the files.
+Use `--check` after upgrading Workbench. It exits 1 for missing, changed
+or stale files and leaves them untouched. Review any edits before
+replacing the packaged files with `--force`. Unrelated files stay in
+place. The destination's parent must already exist. Give the real
+destination path if its usual name includes a symbolic link.
+
 ## Understand a result
 
 | Result | Meaning |

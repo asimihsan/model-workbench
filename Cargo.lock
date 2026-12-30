@@ -1585,6 +1585,7 @@ dependencies = [
  "model-workbench",
  "model-workbench-protocol",
  "proptest",
+ "rustix",
  "same-file",
  "schemars",
  "serde",

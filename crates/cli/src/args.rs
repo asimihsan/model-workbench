@@ -13,6 +13,7 @@ use model_workbench::{
 pub(crate) enum Command {
     Help(Option<crate::help::Topic>),
     Version,
+    Skill(crate::skill::Request),
     CompareRuns {
         before: PathBuf,
         after: PathBuf,
@@ -95,6 +96,7 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
         return Ok(Command::CompareRuns { before, after });
     }
     let command = match command.as_deref().and_then(|command| command.to_str()) {
+        Some("skill") => return crate::skill::parse(args).map(Command::Skill),
         Some("compare") => return crate::scenario_compare::parse(args).map(Command::Compare),
         Some("contrast") => return crate::contrast::parse(args).map(Command::Contrast),
         Some("enumerate") => return crate::enumeration::parse(args).map(Command::Enumerate),

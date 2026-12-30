@@ -11,6 +11,17 @@ pub(crate) struct Topic {
 
 const TOPICS: &[Topic] = &[
     Topic {
+        name: "skill",
+        forms: &[
+            "model-workbench skill show",
+            "model-workbench skill write DIR [--check | --force]",
+        ],
+        notes: &[
+            "Export the embedded modeling skill and its build manifest without network access.",
+            "--check compares the installed files without writing. --force replaces conflicting skill files.",
+        ],
+    },
+    Topic {
         name: "check",
         forms: &[
             "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH [--replace-trace]] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2 | --quality] [--ad-hoc [--derived-model PATH]]",

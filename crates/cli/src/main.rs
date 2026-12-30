@@ -19,6 +19,7 @@ mod replay_shortening;
 mod result_json;
 mod scenario_compare;
 mod sensitivity;
+mod skill;
 
 use std::{
     io::{self, Write},
@@ -61,6 +62,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
             .map_err(output_error)?;
             Ok(0)
         }
+        Command::Skill(request) => skill::run(&mut out, request),
         Command::Bundle(request) => bundle::run(&mut out, request),
         Command::ReplayProof(request) => proof_replay::run(&mut out, request),
         Command::OwnedCheck(request) => owned_check::run(&mut out, request),

@@ -192,3 +192,11 @@ selection reports any fallback. Use `mise run web:build -- --owned-solver`
 to build the optional browser distribution in `target/web-owned-solver`.
 Run `mise run web:solver-test` to exercise the optional build in Chromium
 and WebKit.
+
+
+The exported modeling skill includes a `model-workbench/skill/v1`
+manifest with the build identity and digests for the packaged files.
+Use `model_workbench_protocol::skill::Manifest` to read the typed
+inventory and `model-workbench skill write DIR --check` to compare
+it against the embedded skill. Generate its schema using
+`mise run schemas:generate -- skill-manifest.json skill-manifest-v1`.
