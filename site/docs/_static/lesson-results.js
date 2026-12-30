@@ -8,7 +8,7 @@ export function guidedResults(steps, limit) {
     record(index, message, budget, complete) {
       if (index !== rows.length || ![limit, "1"].includes(budget)) return;
       const prefix = index === 5 || index === 6 ? "delivery disabled" : "original model";
-      const row = "### " + steps[index][0] + "\n\n" + prefix + " · work limit " + budget +
+      const row = "### " + steps[index][0] + "\n\n" + prefix + (complete ? " · work limit " + budget : " · unresolved") +
         "\n\n" + message.split("\n").map(line => "    " + line).join("\n");
       const combined = [...rows, row];
       if (complete) rows = combined;

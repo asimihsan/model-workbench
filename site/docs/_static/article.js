@@ -26,7 +26,12 @@ if (bar) {
   fallback.readOnly = true;
   fallback.setAttribute("aria-label", "Markdown for manual copying");
   bar.append(fallback);
-  let text, summary = "", generation = 0;
+  let text, summary = "", generation = 0, failure = "";
+  if (document.getElementById("rollback-lesson")) {
+    const note = document.createElement("small");
+    note.textContent = "Copy the published page. Guided results are optional. Edits, workspace runs and raw traces stay out of the copy.";
+    bar.append(note);
+  }
   const results = document.createElement("details");
   const label = document.createElement("summary");
   label.textContent = "Preview guided results";
@@ -40,7 +45,7 @@ if (bar) {
 
   function clear() {
     generation++;
-    status.textContent = "";
+    status.textContent = failure;
     fallback.hidden = true;
     fallback.value = "";
   }
@@ -75,7 +80,7 @@ if (bar) {
     include.onclick = () => copy(summary);
     button.disabled = include.disabled = false;
   }).catch(() => {
-    status.textContent = "Could not verify this copy. Reload or open View Markdown.";
+    status.textContent = failure = "Could not verify this copy. Reload or open View Markdown.";
   });
 }
 

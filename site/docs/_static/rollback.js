@@ -112,6 +112,7 @@ if (exercise) {
     if (step === 0 && small.checked) {
       output.textContent += " Clear the one-unit limit and run the check again.";
     }
+    return "cutoff";
   }
 
   async function show(response, request, stillActive) {
@@ -147,6 +148,7 @@ if (exercise) {
         output.textContent = report.status === "cutoff"
           ? "The comparison remains unresolved. It ran out of work. Try this step again."
           : "The comparison did not complete. Inspect the evidence below.";
+        if (report.status === "cutoff" && report.mode === "behavior" && report.property === property) return "cutoff";
         return;
       }
       const call = report.assessment?.path?.blocked_step;
@@ -187,8 +189,7 @@ if (exercise) {
       if (report.witness) lines.push(...calls(report.witness));
       output.textContent = lines.join("\n");
       if (report.outcome === "cutoff") {
-        explainCutoff();
-        return;
+        return explainCutoff();
       }
       const expected = ["violation", null, null, "holds", "found", "holds", "unreachable", "found"];
       if (report.outcome !== expected[step] || (step === 0 && !report.trace)) {
@@ -354,12 +355,12 @@ if (exercise) {
           if (message.type !== "result" || current.handling) return;
           current.handling = true;
           const before = step;
-          await current.show(JSON.parse(message.response), current.request, stillActive);
+          const status = await current.show(JSON.parse(message.response), current.request, stillActive);
           if (!stillActive()) return;
           if (current.show === show && !importedSource &&
               current.request.source === ([5, 6].includes(before) ? original.replace(guard, blocked) : original)) {
             const complete = step === before + 1;
-            if (complete || output.textContent.startsWith(unresolved)) {
+            if (complete || status === "cutoff") {
               results.record(before, output.textContent, current.request.work_limit ?? current.request.options.work_limit, complete);
             }
           }

@@ -190,10 +190,15 @@ async function partialContrast(page, work) {
   const {report} = JSON.parse(await page.locator("#lesson-evidence").textContent());
   assert.equal(report.status, "cutoff");
   assert.equal(report.alternative.search_status, "cutoff");
+  const summary = page.locator(".page-copy details pre");
+  await expect(summary).toContainText("comparison remains unresolved");
+  await expect(summary).not.toContainText("holds ·");
+  await expect(summary).toContainText("Replay verified");
   assert.equal(report.assessment.path.blocked_step.call, 3);
   await expect(run).toHaveText("Try FIFO");
   await run.click();
   await expect(run).toHaveText("Check FIFO");
+  await expect(summary).not.toContainText("comparison remains unresolved");
 }
 
 async function delayedLessonResult(context, url) {
@@ -313,6 +318,18 @@ async function damagedExercise(context, url) {
 }
 
 async function lessonRecovery(browser, url) {
+  const stale = await browser.newPage();
+  try {
+    await stale.route("**/index.md", route => route.fulfill({contentType:"text/markdown", body:"# Stale"}));
+    await stale.goto(url);
+    const status = stale.locator(".page-copy [role=status]");
+    await expect(status).toContainText("Could not verify");
+    await stale.locator("#lesson-reset").click();
+    await expect(status).toContainText("Could not verify");
+    await expect(stale.getByRole("button",{name:"Copy to Markdown",exact:true})).toBeDisabled();
+  } finally {
+    await stale.close();
+  }
   const offline = await browser.newContext({javaScriptEnabled: false});
   try {
     const page = await offline.newPage();
