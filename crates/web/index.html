@@ -23,6 +23,7 @@
   <script type="module">
     try {
       await import("./pkg/editor.js");
+      window.WorkbenchDiagram = await import("./diagram.js");
       const { default: init } = await import("./pkg/ui.js");
       await init();
       // Link wrapping depends on available width, fonts and the current result.

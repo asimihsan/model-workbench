@@ -3,6 +3,13 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(catch, js_namespace = WorkbenchDiagram)]
+    pub fn draw(
+        host: &web_sys::Element,
+        source: &str,
+        trace: &str,
+        work: &str,
+    ) -> Result<(), JsValue>;
     #[wasm_bindgen(catch, js_namespace = WorkbenchEditor, js_name = initialExample)]
     pub fn initial_example() -> Result<String, JsValue>;
     #[wasm_bindgen(catch, js_namespace = WorkbenchEditor)]

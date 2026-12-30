@@ -103,3 +103,6 @@ select { padding-block: 0; }
   html {scroll-padding-top:calc(var(--navigation-height, 0px) + .75rem)}
   .investigation-links {position:var(--navigation-position, static);top:0;z-index:5}
 }
+.replay-diagram iframe {display:block;width:100%;height:min(55vh,540px);margin-block:.7rem;border:1px solid var(--line);background:white}
+.replay-diagram button {margin:0 .5rem .4rem 0}
+.replay-diagram pre {max-height:18rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}

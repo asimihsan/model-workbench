@@ -8,7 +8,10 @@
     "@codemirror/lint": "6.9.8",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",
-    "codemirror": "6.0.2"
+    "codemirror": "6.0.2",
+    "mermaid": "11.17.2"
   },
-  "devDependencies": { "@playwright/test": "1.65.2" }
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
 }

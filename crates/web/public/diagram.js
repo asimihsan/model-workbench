@@ -1,0 +1,94 @@
+// One transient worker per explicit request. Never let a detached result
+// publish into its replacement or retain a running worker after edits.
+const active = new WeakMap();
+
+function button(label, action) {
+  const control = document.createElement("button");
+  control.textContent = label;
+  control.onclick = action;
+  return control;
+}
+
+function save(text) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], {type:"text/plain;charset=utf-8"}));
+  link.download = "execution.mmd";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+export function draw(host, source, trace, work_limit) {
+  active.get(host)?.();
+  let worker, timer, frame, port;
+  const status = document.createElement("p");
+  status.setAttribute("role","status");
+  status.textContent = "Replaying this execution…";
+  const watch = new MutationObserver(() => { if (!host.isConnected) close(); });
+  const close = () => {
+    clearTimeout(timer);
+    watch.disconnect();
+    worker?.terminate();
+    port?.close();
+    active.delete(host);
+    host.replaceChildren();
+  };
+  active.set(host, close);
+  watch.observe(document.body, {childList:true,subtree:true});
+  const cancel = button("Cancel diagram", close);
+  host.replaceChildren(status, cancel);
+  const current = () => host.isConnected && active.get(host) === close;
+  const fail = message => {
+    if (!current()) return;
+    close();
+    status.textContent = message;
+    host.append(status);
+  };
+  const unavailable = () => fail("Diagram unavailable. Inspect the witness below or try again.");
+  timer = setTimeout(() => fail("Diagram timed out. The check result is unchanged."), 30000);
+  try {
+    worker = new Worker(new URL("./tool-worker.js", import.meta.url), {type:"module"});
+    worker.onerror = worker.onmessageerror = unavailable;
+    worker.onmessage = ({data}) => {
+      worker.terminate();
+      if (!current()) return;
+      if (data?.status === "diagnostic") return fail("Diagram unavailable. " + data.message);
+      if (data?.status === "output_limit") return fail("Diagram report exceeds 64 KiB. Export with replay --mermaid.");
+      if (data?.status !== "replayed_diagram" || typeof data.report?.mermaid !== "string") return unavailable();
+      const {mermaid, steps, work} = data.report;
+      status.textContent = "Drawing the replayed execution…";
+      const alternate = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Mermaid source";
+      const code = document.createElement("pre");
+      code.textContent = mermaid;
+      alternate.append(summary, code);
+      // Only fixed, local script paths enter the isolated document. Send
+      // the generated text as data once the renderer is ready.
+      frame = document.createElement("iframe");
+      frame.title = "Replayed execution sequence diagram";
+      frame.sandbox = "allow-scripts";
+      frame.srcdoc = `<!doctype html><html lang="en"><head>
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; img-src blob:; style-src 'unsafe-inline'">
+        <script src="./mermaid.min.js"></script><script src="./mermaid-frame.js"></script></head><body></body></html>`;
+      const channel = new MessageChannel();
+      port = channel.port1;
+      port.onmessage = ({data:drawn}) => {
+        if (!current()) return;
+        clearTimeout(timer);
+        port.close();
+        cancel.textContent = "Close diagram";
+        if (drawn !== true) frame.remove();
+        status.textContent = drawn === true
+          ? `Replayed ${steps} steps · ${work} work units. This diagram explains one execution.`
+          : "Could not render the diagram. The replayed Mermaid text is available below.";
+      };
+      frame.addEventListener("load", () => {
+        if (current()) frame.contentWindow.postMessage(mermaid, "*", [channel.port2]);
+      }, {once:true});
+      host.append(button("Save Mermaid", () => save(mermaid)), frame, alternate);
+    };
+    worker.postMessage({operation:"replay_diagram", source, trace, work_limit});
+  } catch { unavailable(); }
+}

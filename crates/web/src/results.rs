@@ -115,6 +115,7 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
             </dl>
             <details class="scope"><summary>"Finite scope"</summary><dl>{scope.into_iter().map(|(name,atoms)|view!{<dt>{name}</dt><dd>{atoms.as_array().map(|a|a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default()}</dd>}).collect_view()}</dl></details>
             {bindings.is_array().then(||view!{<details class="configuration-inspector" open><summary>"Configuration values"</summary><Bindings values=bindings /></details>})}
+            {(!stale && !report["witness"].is_null()).then(|| view! { <Diagram state=state /> })}
             <Witness report=report state=state />
         </div> }.into_any()
     }} }
@@ -218,4 +219,39 @@ pub(crate) fn action_label(step: &Value) -> String {
         })
         .unwrap_or_default();
     format!("{}({args})", step["action"].as_str().unwrap_or("?"))
+}
+
+#[component]
+fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
+    let host = NodeRef::<leptos::html::Div>::new();
+    let draw = move |_| {
+        let Some(host) = host.get() else { return };
+        state.with_untracked(|app| {
+            if app.stale() || app.busy {
+                return;
+            }
+            let trace = app.evidence("trace").or_else(|| {
+                let artifact = app.inputs.trace.as_ref()?;
+                let digest = app.evidence("trace_sha256")?;
+                (artifact.source_at_load == app.inputs.source
+                    && crate::artifact_digest::sha256(artifact.text.as_bytes()) == digest)
+                    .then(|| artifact.text.as_ref().clone())
+            });
+            if !trace.is_some_and(|trace| {
+                crate::bridge::draw(
+                    host.as_ref(),
+                    &app.inputs.source,
+                    &trace,
+                    &app.inputs.work_limit,
+                )
+                .is_ok()
+            }) {
+                host.set_text_content(Some("No matching trace is available. Run the check again."));
+            }
+        });
+    };
+    view! {
+        <button id="draw-replay" disabled=move || state.with(|s| s.busy) on:click=draw>"Draw execution diagram"</button>
+        <div class="replay-diagram" node_ref=host></div>
+    }
 }
