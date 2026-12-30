@@ -53,6 +53,7 @@ struct Pending {
     revision: u64,
     inputs: Inputs,
     operation: String,
+    replay_trace_sha256: Option<String>,
     recording_receiver: Option<recording_response::Receiver>,
 }
 struct Runtime {
@@ -408,6 +409,14 @@ impl Runtime {
             .checked_add(1)
             .ok_or("Request counter exhausted. Reload the page.")?;
         let id = self.next_id.to_string();
+        let replay_trace_sha256 = if request["operation"] == "replay" {
+            let trace = request["trace"]
+                .as_str()
+                .ok_or("Replay requires trace bytes.")?;
+            Some(crate::artifact_digest::sha256(trace.as_bytes()))
+        } else {
+            None
+        };
         let envelope = WorkerRequest {
             id: id.clone(),
             revision: snapshot.revision.to_string(),
@@ -418,6 +427,7 @@ impl Runtime {
             revision: snapshot.revision,
             inputs: snapshot.inputs,
             operation: operation.into(),
+            replay_trace_sha256,
             recording_receiver: None,
         });
         self.state.update(|state| {

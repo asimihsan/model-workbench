@@ -66,6 +66,26 @@ fn wire_choices_bind_selection_and_replay_to_the_same_original_trace() {
             );
             assert_eq!(replay["ok"], true, "{replay}");
             assert_eq!(replay["report"]["witness"]["steps"][1], *selected);
+            let changed_bytes = format!("{trace}\n");
+            let changed = response(
+                &mut session,
+                &json!({
+                    "operation": "replay", "source": SOURCE, "trace": changed_bytes,
+                }),
+            );
+            assert_eq!(changed["ok"], true, "{changed}");
+            assert_eq!(changed["report"]["witness"], replay["report"]["witness"]);
+            for (bytes, result) in [(trace, &replay), (changed_bytes.as_str(), &changed)] {
+                let mut digest = String::new();
+                for byte in Sha256::digest(bytes.as_bytes()) {
+                    write!(digest, "{byte:02x}").unwrap();
+                }
+                assert_eq!(result["report"]["trace_sha256"], digest);
+            }
+            assert_ne!(
+                changed["report"]["trace_sha256"],
+                replay["report"]["trace_sha256"]
+            );
         } else {
             assert!(report["failure_trace"].is_null());
         }

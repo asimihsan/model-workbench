@@ -198,7 +198,7 @@ test("replay an obligation that starts between writes in one recorded command", 
 
   for (const [limit, message] of [
     ["65027", "reported work outside the requested limit"],
-    ["65028", "invalid model path evidence"],
+    ["65028", "invalid replay evidence"],
   ]) {
     await work.fill(limit);
     await observe.click();

@@ -33,6 +33,10 @@ example that distinguishes FIFO delivery from membership in a queue.
 
 For runnable workflows, see the [task guides](how-to.md). The [report format index](report-formats.md) lists the CLI schemas and their result fields.
 
+A successful wire replay returns `trace_sha256` for the exact UTF-8
+bytes of the request’s `trace` string. This identifies the bytes used
+for replay, including whitespace.
+
 Every wire work limit and 64-bit statistic is a decimal string. JavaScript callers can use `BigInt` without losing precision. Requests reject unknown fields and malformed artifacts.
 
 (fairness-contrast-json)=

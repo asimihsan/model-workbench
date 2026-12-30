@@ -13,7 +13,7 @@ const result = JSON.parse(execute(JSON.stringify({
 })));
 ```
 
-Requests use `check`, `check_pinned`, or `replay`. A pinned check takes the saved configuration JSON as its `instance` string. Replay takes trace JSON as its `trace` string. Checks return `instance_artifact` and `trace` strings when evidence is available, together with the result, selected engine, coverage, statistics, and concrete values. These strings are the same artifacts produced by the Rust library and CLI.
+Requests use `check`, `check_pinned`, or `replay`. A pinned check takes the saved configuration JSON as its `instance` string. Replay takes trace JSON as its `trace` string. A successful replay returns `trace_sha256`, the SHA-256 digest of the exact trace string’s UTF-8 bytes. Checks return `instance_artifact` and `trace` strings when evidence is available, together with the result, selected engine, coverage, statistics, and concrete values. These strings are the same artifacts produced by the Rust library and CLI.
 
 `options.symmetry` accepts `{keys: ['name', 'version']}` for certified structural representative searches. Unsupported requests return a diagnostic rather than silently weakening coverage. Every work limit and every `u64` statistic is a canonical decimal string; use JavaScript `BigInt` to inspect exact values. Numeric work limits are rejected. Source, configuration, trace, semantic-work, and wire-size limits apply in the shared facade. The wire request and response cap is 64 MiB; configuration and trace caps are independently 16 MiB.
 

@@ -91,6 +91,32 @@ export function registerResultCases({test, expect, ready, example, run}) {
   });
 
   test("verified solver keeps temporal replay available and invalidates it on edit", async ({page}) => {
+    await page.context().route("**/pkg/engine-worker.js", async (route) => {
+      const worker = await route.fetch();
+      const script = await worker.text();
+      const execute = "const response = session.execute(request.request);";
+      expect(script).toContain(execute);
+      await route.fulfill({ response: worker, body: script.replace(execute, `
+        let response = session.execute(request.request);
+        const input = JSON.parse(request.request);
+        const envelope = JSON.parse(response);
+        if (input.operation === "replay" && envelope.ok) {
+          const report = envelope.report;
+          if (input.work_limit === "1000001") {
+            report.work = "1000002";
+          } else if (input.work_limit === "1000002") {
+            report.trace_sha256 = "0".repeat(64);
+          } else if (input.work_limit === "1000003") {
+            delete report.work;
+          } else if (input.work_limit === "1000004") {
+            delete report.witness;
+          } else if (input.work_limit === "1000005") {
+            delete envelope.ok;
+          }
+          response = JSON.stringify(envelope);
+        }
+      `) });
+    });
     await ready(page);
     await example(page, "fair-lock");
     await page.locator(".advanced summary").click();
@@ -107,9 +133,22 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(page.locator(".query-kind")).toHaveText("NoStarvation in Weak");
     await expect(page.locator("#transport-status")).toHaveText("Replay validated for the recorded selection.");
 
-    await page.locator("#work-limit").fill("1000000");
+    const allowance = page.locator("#work-limit");
+    await allowance.fill("1000000");
     await expect(page.locator("#stale-result")).toBeVisible();
 
+    for (const limit of ["1000001", "1000002", "1000003", "1000004", "1000005"]) {
+      await allowance.fill(limit);
+      await page.locator("#replay").click();
+      await expect(page.locator("#engine-error")).toContainText("invalid replay evidence");
+      await expect(page.locator("#verdict")).toHaveCount(0);
+    }
+    await allowance.fill("0");
+    await page.locator("#replay").click();
+    await expect(page.locator(".error-kind")).toHaveText("cutoff");
+    await expect(page.locator("#verdict")).toHaveCount(0);
+
+    await allowance.fill("1000000");
     await page.locator("#replay").click();
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
     await expect(page.locator("#stale-result")).toHaveCount(0);

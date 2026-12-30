@@ -3,6 +3,7 @@
 use crate::{CanonicalRows, CheckOptions, Diagnostic, DiagnosticKind, GenerationMode};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
+use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 
 mod continuation;
@@ -386,6 +387,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             )?;
             Ok(
                 json!({"kind": "replay", "selection": selection(&report.selection), "instance": report.instance,
+                "trace_sha256": crate::lower_hex(&Sha256::digest(trace.as_bytes())),
                 "witness": report.witness, "lasso": report.lasso, "work": report.work.to_string()}),
             )
         }

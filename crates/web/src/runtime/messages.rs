@@ -1,5 +1,49 @@
 //! Validate request/revision identity before accepting engine output.
 use super::*;
+use model_workbench_protocol::WorkUnits;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct ReplayReceipt<'a> {
+    kind: &'a str,
+    trace_sha256: &'a str,
+    work: WorkUnits,
+}
+
+fn validate_replay_receipt(
+    response: &serde_json::Value,
+    trace_sha256: &str,
+    allowance: &str,
+) -> Result<(), &'static str> {
+    let invalid = "The Worker returned invalid replay evidence.";
+    if response["ok"] != true {
+        return Err(invalid);
+    }
+    let report = &response["report"];
+    let receipt = ReplayReceipt::deserialize(report).map_err(|_| invalid)?;
+    let selection = &report["selection"];
+    let witness = &report["witness"];
+    if receipt.kind != "replay"
+        || receipt.trace_sha256 != trace_sha256
+        || !["model", "scenario", "property"]
+            .iter()
+            .all(|key| selection[*key].is_string())
+        || !selection["scope"].is_object()
+        || !witness["initial"].is_array()
+        || !witness["steps"].is_array()
+    {
+        return Err(invalid);
+    }
+    if !allowance
+        .parse::<u64>()
+        .is_ok_and(|limit| limit.to_string() == allowance && receipt.work.0 <= limit)
+    {
+        return Err(
+            "The Worker returned invalid replay evidence. It reported work outside the requested limit.",
+        );
+    }
+    Ok(())
+}
 
 pub(super) fn receive(text: &str) {
     with(|runtime| {
@@ -61,6 +105,16 @@ pub(super) fn receive(text: &str) {
             }
         };
         let operation = pending.operation.clone();
+        if let Some(trace_sha256) = &pending.replay_trace_sha256
+            && response["ok"] != false
+            && let Err(message) =
+                validate_replay_receipt(&response, trace_sha256, &pending.inputs.work_limit)
+        {
+            response = serde_json::json!({
+                "ok": false,
+                "error": {"kind": "unsupported_response", "message": message}
+            });
+        }
         let mut check_outcome = None;
         if operation == "check" && response["ok"] != false {
             if response["ok"] == true {
