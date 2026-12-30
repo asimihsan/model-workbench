@@ -216,7 +216,9 @@ test("check raw SQLite observations without uploading a model or a report", asyn
   await page.goto("?example=durable-inbox");
   const panel = page.getByRole("region",{name:"Implementation recording"});
   const button = name=>panel.getByRole("button",{name,exact:true});
+  await expect(button("Check A · Safe")).toBeEnabled();
   await button("Check A · Safe").focus();
+  await expect(button("Check A · Safe")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(panel).toContainText("Browser check found a mismatch at command 2");
   await expect(panel).toContainText("Observed reply · effect_committed");
@@ -235,6 +237,7 @@ test("check raw SQLite observations without uploading a model or a report", asyn
   await expect(panel).toContainText("AtMostOnce in Split");
   await button("Check interrupted capture").click();
   await expect(panel).toContainText("Browser check unresolved at position 2 · capture interrupted");
+  await page.locator(".advanced summary").click();
   await page.locator("#work-limit").fill("1");
   await button("Check B · Safe").click();
   await expect(panel).toContainText("verification limit reached");
@@ -277,4 +280,13 @@ test("raw operation comparison binds the mapping and rejects late results", asyn
   await expect(page.locator("#transport-status")).toContainText("selected recording observation changed");
   await expect(panel).not.toContainText("Browser check matched");
   await expect(panel.getByRole("button",{name:"Save recording check"})).toHaveCount(0);
+  await page.evaluate(()=>{window.delayRecording=false;});
+  await mapping.setInputFiles(await file("operation.mapping.json"));
+  await page.locator("#scenario").selectOption("Safe");
+  await check.click();
+  await expect(page.locator("#transport-status")).toContainText("could not complete");
+  const diagnostic=panel.getByRole("status");
+  await expect(diagnostic).toBeVisible();
+  await page.locator("#conformance-recording-file").setInputFiles(await file("atomic.recording.json"));
+  await expect(diagnostic).toHaveCount(0);
 });

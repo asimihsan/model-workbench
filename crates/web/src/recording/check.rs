@@ -71,7 +71,7 @@ struct Panel {
 impl Panel {
     fn run(self, sample: Option<(&str, &str)>) {
         let snapshot = self.state.get_untracked();
-        if snapshot.busy {
+        if snapshot.busy || snapshot.description.is_none() {
             return;
         }
         let inputs = snapshot.inputs;
@@ -134,7 +134,7 @@ impl Panel {
                     Acceptance::Invalid
                 };
                 self.report.update(|s| {
-                    s.checked_here = checked.is_ok();
+                    s.checked_here = true;
                     s.content = Some(checked);
                 });
                 acceptance
@@ -159,13 +159,13 @@ pub(super) fn CheckRecording(
         operation,
     };
     let inbox = Memo::new(move |_| state.with(|s| s.inputs.source == INBOX));
-    let busy = move || state.with(|s| s.busy);
+    let unavailable = move || state.with(|s| s.busy || s.description.is_none());
     view! {
         {move || if inbox.get(){
             view!{
                 <p>"A charge and its marker should survive a restart together. Compare the recorded deliveries with each design."</p>
                 <div class="button-row">{CASES.into_iter().map(|(label,scenario,text)|view!{
-                    <button disabled=busy on:click=move |_|panel.run(Some((scenario,text)))>{label}</button>
+                    <button disabled=unavailable on:click=move |_|panel.run(Some((scenario,text)))>{label}</button>
                 }).collect_view()}</div>
             }.into_any()
         }else{
@@ -193,7 +193,7 @@ pub(super) fn CheckRecording(
                     <option value="operation">"Operation"</option>
                 </select>
             </label>
-            <button id="check-recording" disabled=move ||busy() || state.with(|s|s.inputs.scenario.is_empty())
+            <button id="check-recording" disabled=move ||unavailable() || state.with(|s|s.inputs.scenario.is_empty())
                 || !mapping.with(|s|matches!(s.content,Some(Ok(_)))) || !recording.with(|s|matches!(s.content,Some(Ok(_))))
                 on:click=move |_|panel.run(None)>
                 {move ||state.with(|s|format!("Check recording in {}",s.inputs.scenario))}

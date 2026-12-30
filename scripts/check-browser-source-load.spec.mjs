@@ -514,3 +514,23 @@ test("observe pending and discharged responses on a replayed Inbox recording", a
   await expect(result).toContainText(/work limit/i);
   await expect(panel).toContainText("Saved check matched 2 commands");
 });
+
+test("recording controls leave a pending source refresh intact", async ({page})=>{
+  await page.addInitScript(holdEditDebounce,true);
+  await page.goto("?example=durable-inbox");
+  const sample=page.getByRole("button",{name:"Check A · Safe",exact:true});
+  const check=page.locator("#check-recording");
+  await expect(page.locator("#run")).toBeEnabled();
+  await sample.click();
+  await expect(check).toBeEnabled();
+  await page.locator(".cm-content").press("Control+End");
+  await page.keyboard.insertText("\n// review marker");
+  await expect.poll(()=>page.evaluate(()=>window.choiceRefresh.held())).toBe(1);
+  await expect(check).toBeDisabled({timeout:1500});
+  await page.locator(".cm-content").press("Control+z");
+  await expect(sample).toBeDisabled();
+  await page.evaluate(()=>window.choiceRefresh.release());
+  await expect(sample).toBeEnabled();
+  await expect(page.locator("#run")).toBeEnabled();
+  expect(await page.evaluate(()=>window.choiceRefresh.operations().at(-1))).toBe("describe");
+});

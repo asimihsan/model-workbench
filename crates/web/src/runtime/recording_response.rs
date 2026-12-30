@@ -49,7 +49,7 @@ pub(crate) fn investigate_recording<T: DeserializeOwned>(
 pub(super) fn accept(runtime: &mut Runtime, receiver: Receiver, mut response: Value) {
     let result = if response["ok"] == true {
         Ok(response["report"].take())
-    } else if response["error"]["kind"] == "cutoff" {
+    } else if response["error"]["kind"] == "cutoff" && response["error"]["message"].is_null() {
         Err("Work limit reached before the model path investigation could complete.".into())
     } else {
         Err(response["error"]["message"]

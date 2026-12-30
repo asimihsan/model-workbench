@@ -49,8 +49,8 @@ unknown. Why would counting this run as a match hide a potential defect?
 
 ### Save and independently check the observations
 
-Choose **Save recording check** to keep a fresh result. To compare it
-with a historical report, use the files below.
+Choose **Check A · Safe** again, then **Save recording check**.
+Compare the first mismatch in your fresh result with Report A below.
 
 Download the {download}`inbox model <durable_inbox.model>` and the
 recording and report for each case below. The files come from
