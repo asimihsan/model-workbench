@@ -76,8 +76,8 @@ See the [report migration guide](check-report-migration.md) for reader examples.
 
 ## Check that both rules matter
 
-Remove `PublishRule` and run the same check. Expect `violation` and
-inspect `instance.bindings` for a team with publish access and no stage
+Remove `PublishRule` and repeat the single check with `--json-v2`. Expect `violation` and
+inspect `result.instance.bindings` for a team with publish access and no stage
 access. Restore `PublishRule`,
 remove `ReviewRule`, and check again. These two changes test whether the
 invariant catches the defects that the rules are meant to prevent.

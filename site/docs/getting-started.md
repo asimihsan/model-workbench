@@ -6,19 +6,54 @@ Predict which release the device will run, replay the failure, then
 test whether ordered delivery fixes it. Try stopping delivery altogether.
 Can a passing check hide a broken device?
 
-The {workbench}`browser workbench` needs no installation. Choose **Startup dependencies**, generate a graph, save its configuration, and compare properties on that same graph. A cutoff means the selected exploration is incomplete.
+To explore other schedules, {workbench}`open Rollback in the workbench <rollback>`. Choose `fifo` and `ConvergedWhenQuiescent`.
+Compare the result with `reorderable`. A cutoff leaves the question open.
 
+(native-command-line)=
 ## Native command line
 
-Install [Rustup](https://rustup.rs/) and run these commands from the repository root.
-Cargo selects the version in `rust-toolchain.toml`.
+To repeat the investigation in a terminal, install [Git](https://git-scm.com/downloads)
+and [Rustup](https://rustup.rs/). Clone [Model Workbench](https://github.com/asimihsan/model-workbench)
+and build the CLI. Cargo selects the version in `rust-toolchain.toml`.
 
 ```sh
+git clone https://github.com/asimihsan/model-workbench.git
+cd model-workbench
 cargo build --locked --release -p model-workbench-cli
-target/release/model-workbench check examples/fair-lock/fair_lock.model --scenario Weak --property BothWaiting
+target/release/model-workbench check examples/rollback/rollback.model --scenario fifo --property ConvergedWhenQuiescent
 ```
 
-The result names the finite scope and selected operation. This query finds two requests that leave both clients waiting. Use the [tutorial](tutorial.md) to save a configuration, discover a bug, and replay a witness.
+The FIFO check holds. Try the same guarantee with a different delivery order.
+
+```sh
+target/release/model-workbench check examples/rollback/rollback.model --scenario reorderable --property ConvergedWhenQuiescent
+```
+
+Expect a violation and exit code 1. Compare the delivery order in the
+witness with the order you saw in the browser. For a new problem,
+[write a startup rule](tutorial.md) and test it against a dependency graph.
+
+(session-cli)=
+## Use this build in other guides
+
+When a guide starts a command with `model-workbench`, use the binary you
+just built. From the repository root, put its directory first in the
+current terminal session. In Bash or Zsh, run
+
+```sh
+export PATH="$PWD/target/release:$PATH"
+command -v model-workbench
+```
+
+In Fish, run
+
+```fish
+set -gx PATH "$PWD/target/release" $PATH
+command -v model-workbench
+```
+
+Check that the path ends in this checkout’s `target/release/model-workbench`.
+Repeat the setup in a new terminal.
 
 ## Install the modeling skill
 

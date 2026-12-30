@@ -186,9 +186,16 @@ def workbench_role(
     content: list[str] | None = None,
 ) -> tuple[list[nodes.Node], list[nodes.system_message]]:
     env: BuildEnvironment = inliner.document.settings.env
-    return [
-        nodes.reference(rawtext, text, refuri=root_url(env, "workbench/"), **(options or {}))
-    ], []
+    target = "workbench/"
+    if text.endswith(">") and " <" in text:
+        text, identifier = text[:-1].rsplit(" <", 1)
+        catalog = ROOT / "examples/catalog.json"
+        env.note_dependency(str(catalog))
+        models: Catalog = json.loads(catalog.read_text())
+        if identifier not in {model["id"] for model in models["examples"]}:
+            raise ValueError(f"Unknown Workbench example {identifier!r} in {env.docname}")
+        target += "?example=" + identifier
+    return [nodes.reference(rawtext, text, refuri=root_url(env, target), **(options or {}))], []
 
 
 def setup(app: Sphinx) -> dict[str, str | bool]:

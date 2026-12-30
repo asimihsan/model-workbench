@@ -14,6 +14,8 @@ With `--all`, repeat `--scenario` or `--property` to filter the batch.
 A row must match one value from each dimension you supply. Workbench
 runs the matching declarations in source order.
 
+For the commands below, [use the CLI from your checkout](getting-started.md#session-cli).
+
 ```sh
 model-workbench check design.model --all --scenario Safe --scenario Risky \
   --property NoLoss --property EventuallyDelivered --json

@@ -73,7 +73,7 @@ evidence=$(mktemp -d)/rust-inbox
 mise run conformance:rust -- "$evidence"
 ```
 
-With the Workbench CLI installed, recheck the minimized recording:
+Recheck the minimized recording with [the CLI from your checkout](getting-started.md#session-cli).
 
 ```sh
 status=0

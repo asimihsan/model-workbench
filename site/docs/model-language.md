@@ -247,6 +247,8 @@ model NoticeDelivery {
 
 Save the source as `notice-delivery.model`.
 
+For the commands below, [use the CLI from your checkout](getting-started.md#session-cli).
+
 ```sh
 model-workbench check notice-delivery.model --all
 model-workbench check notice-delivery.model --scenario Reversed \

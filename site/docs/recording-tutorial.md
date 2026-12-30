@@ -60,9 +60,9 @@ implementation can follow its design exactly and still charge twice.</p>
 The browser displays saved comparisons and checks their association
 with the files you opened. **Run check** explores the design. To
 recheck the observations themselves, use the native CLI with the
-{download}`observation mapping <inbox-sample/mapping.json>`. In the
-directory containing the downloads, run this command with
-`model-workbench` on your path. The expected mismatch exits with status 1.
+{download}`observation mapping <inbox-sample/mapping.json>`. [Set up the CLI](getting-started.md#session-cli),
+then run this command in the directory containing the downloads. The
+expected mismatch exits with status 1.
 
 ```sh
 model-workbench check-recording durable_inbox.model --scenario Safe \

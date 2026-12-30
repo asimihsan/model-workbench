@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 // Inspect the transition itself. The same final state can hide an earlier write.
 export async function investigateFence(page, expect) {
   await page.locator("article").getByRole("link", {name: "Open the browser workbench"}).click();
-  await page.locator("#example").selectOption("fencing");
+  await expect(page.locator("#example")).toHaveValue("fencing");
   await page.locator("#scenario").selectOption("Safe");
   await run(page, expect, "GrantAloneIsNotFence", "found");
   await run(page, expect, "GrantBlocksFirstOldWrite", "violation");

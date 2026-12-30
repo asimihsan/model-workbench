@@ -6,7 +6,7 @@ arrives now, must storage reject it?
 
 ## Investigate the handoff
 
-1. {workbench}`Open the browser workbench` and choose **Lease fencing**.
+1. {workbench}`Open the browser workbench <fencing>` with **Lease fencing** loaded.
    Select `Safe` and run `GrantAloneIsNotFence`. You can find a state
    with Bob’s new lease and Alice’s value. Could Alice have written
    **before** the grant and left that value behind?

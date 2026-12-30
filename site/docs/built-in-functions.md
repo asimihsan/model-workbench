@@ -192,6 +192,8 @@ model JobQueue {
 
 Save the example as `queue.model` and run the declared checks.
 
+For the commands below, [use the CLI from your checkout](getting-started.md#session-cli).
+
 ```sh
 model-workbench check queue.model --all
 ```

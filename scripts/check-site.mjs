@@ -391,6 +391,9 @@ async function journey(browser,browserName,mount,viewport){
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(origin+mount+"docs/");
     const article=page.locator("article");
+    // Keep the landing page at page granularity. Section links belong on each page.
+    await expect(article.locator(".toctree-wrapper .toctree-l2")).toHaveCount(0);
+    await expect(article.getByRole("link",{name:"Investigate a delayed write",exact:true})).toHaveAttribute("href","fencing/");
     await expect(article.locator(".toctree-wrapper .caption-text")).toHaveText([
       "Tutorials","How-to guides","Reference","Explanations","Contributor guide",
     ]);

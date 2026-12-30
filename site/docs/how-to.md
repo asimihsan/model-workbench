@@ -21,6 +21,8 @@ for a worked example with the owned structural solver.
 Use `--solver auto` with a single declared check to see the selected
 solver and its evidence in the terminal.
 
+For the commands below, [use the CLI from your checkout](getting-started.md#session-cli).
+
 ```sh
 model-workbench check examples/structural-proof/publishing.model \
   --scenario S --property Valid --solver auto

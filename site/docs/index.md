@@ -1,17 +1,24 @@
 # Model Workbench
 
-Use a small executable model to challenge a design before implementing it.
-Find an execution that breaks a guarantee, replay it, and check what a
-proposed fix changes. A completed check applies to the chosen finite
-configuration and its assumptions.
+## What are you trying to decide?
 
-Start with the [Rollback walkthrough](models/rollback.md) or
-{workbench}`open the browser workbench`. The Rust engine runs on your
-machine through WebAssembly, where models and artifacts stay.
+- **Can a change break a working system?** Run the [Rollback walkthrough](models/rollback.md)
+  here. Reproduce an out-of-order upgrade and test a repair. No installation needed.
+- **Can I trust a passing check?** [Compare two retry workers](retry-backlog-tutorial.md).
+  Find out whether either worker ever finishes a request.
+- **When does a safeguard take effect?** [Investigate a delayed write](fencing.md)
+  and identify which promise must survive a restart.
+- **Does the implementation match the design?** [Investigate a retry after a crash](recording-tutorial.md)
+  using recorded observations.
+
+To try your own design, {workbench}`open the browser workbench` or
+[set up the command line](getting-started.md#native-command-line).
+The browser runs the checker locally. Each result applies to the selected
+finite scope and assumptions.
 
 ```{toctree}
 :caption: Tutorials
-:maxdepth: 2
+:maxdepth: 1
 
 getting-started
 tutorial
@@ -25,7 +32,7 @@ rust-conformance-tutorial
 
 ```{toctree}
 :caption: How-to guides
-:maxdepth: 2
+:maxdepth: 1
 
 how-to
 structural-evidence
@@ -35,7 +42,7 @@ check-report-migration
 
 ```{toctree}
 :caption: Reference
-:maxdepth: 2
+:maxdepth: 1
 
 reference
 model-language
@@ -46,7 +53,7 @@ examples
 
 ```{toctree}
 :caption: Explanations
-:maxdepth: 2
+:maxdepth: 1
 
 foundations
 fencing
@@ -61,7 +68,7 @@ research
 
 ```{toctree}
 :caption: Contributor guide
-:maxdepth: 2
+:maxdepth: 1
 
 contributing
 architecture

@@ -26,6 +26,8 @@ update has a different requirement.
 
 From a checkout, run all 17 declared checks with the native CLI.
 
+For the commands below, [use the CLI from your checkout](getting-started.md#session-cli).
+
 ```sh
 model=examples/session-reads/session_reads.model
 model-workbench check "$model" --all
