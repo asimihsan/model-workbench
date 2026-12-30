@@ -307,12 +307,36 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(page.locator("#stat-states")).toHaveText("Unavailable");
   });
 
+  test("legacy reports cannot supply a verified expectation label", async ({page}) => {
+    await page.context().route("**/pkg/engine-worker.js", async route => {
+      const worker = await route.fetch();
+      const script = await worker.text();
+      const execute = "const response = session.execute(request.request);";
+      expect(script).toContain(execute);
+      await route.fulfill({response:worker,body:script.replace(execute,`
+        let response = session.execute(request.request);
+        const raw = JSON.parse(response);
+        if (JSON.parse(request.request).operation === "check" && raw.ok) {
+          raw.report.verification = {};
+          raw.report.expectation_note = "Expected holds · met";
+          response = JSON.stringify(raw);
+        }
+      `)});
+    });
+    await ready(page);
+    await example(page,"rollback");
+    await page.locator(".advanced summary").click();
+    await page.locator("#solver").selectOption("standard");
+    await run(page,"violation");
+    await expect(page.locator("#query-expectation")).toHaveCount(0,{timeout:1500});
+  });
+
   test("verified solver shows the selected engine and preserves its evidence", async ({page}) => {
     const owned = (process.env.WORKBENCH_EXPECT_OWNED_SOLVER ?? "1") === "1";
     const model = readFileSync(new URL("../examples/structural-proof/publishing.model", import.meta.url), "utf8");
     await ready(page);
     await page.locator("#source-file").setInputFiles({
-      name: "publishing.model", mimeType: "text/plain", buffer: Buffer.from(model),
+      name: "publishing.model", mimeType: "text/plain", buffer: Buffer.from(model.replace("check Valid in S", "check Valid in S expect holds")),
     });
       await expect(page.locator("#property")).toHaveValue("Valid");
       await expect(page.locator("#run")).toBeEnabled();
@@ -332,8 +356,10 @@ export function registerResultCases({test, expect, ready, example, run}) {
       await expect(page.locator("#solver-evidence")).toContainText("Contradiction proof checked");
       await expect(page.locator("#stat-work")).toHaveText(/^\d+$/);
       await expect(page.locator("#stat-states")).toHaveCount(0);
+      await expect(page.locator("#query-expectation")).toHaveText("Expected holds · met");
       await page.locator("#use-configuration").click();
       await run(page, "holds");
+      await expect(page.locator("#query-expectation")).toHaveCount(0);
       await expect(page.locator("#selected-solver")).toContainText("Pinned configuration");
     } else {
       await page.locator("#solver").selectOption("owned");
