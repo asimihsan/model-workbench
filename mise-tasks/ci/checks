@@ -3,27 +3,51 @@
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
 export CARGO_NET_OFFLINE=true
+if (( $# > 1 )); then
+  echo 'Usage: mise run ci:checks -- [PROSE_BASELINE_REF]' >&2
+  exit 2
+fi
+checkout_status=$(git status --porcelain)
+if [[ -n $checkout_status ]]; then
+  echo 'ci:checks requires a clean checkout for revision-bound evidence.' >&2
+  exit 2
+fi
 revision=$(git rev-parse HEAD)
-baseline=${1:-$revision}
+if [[ $# -eq 1 ]]; then
+  baseline=$(git rev-parse --verify --end-of-options "$1^{commit}")
+elif ! baseline=$(git merge-base HEAD refs/remotes/origin/main 2>/dev/null); then
+  baseline=$revision
+fi
 mkdir -p target
 evidence=$(mktemp -d "$PWD/target/ci-checks.XXXXXXXX")
 printf 'Check evidence: %s\n' "$evidence"
 mise run check:python
 mise run check:prose -- --baseline-ref "$baseline"
 mise run site:preflight
-mise run check:examples
+mise run check:rust -- --format-only
+mise run setup:browser
+MODEL_WORKBENCH_REVISION="$revision" mise run check:examples -- "$evidence/report-contracts"
+mise run conformance:rust -- "$evidence/rust-inbox"
 mise run solver:test
 mise run solver:differential
+mise run solver:induction-differential
 mise run check:rollback-diagram
 mise run conformance:inbox -- "$revision" "$evidence/inbox"
+mise run study:invariant-branches
 mise run check:wasm
-mise run check:docs
+mise run check:wasm -- --owned-solver
+mise run check:wasm -- --shared-safety
+mise run check:docs -- --exact-smoke
 WORKBENCH_BROWSER_RECORDING_FIXTURE="$evidence/inbox/inbox-recording-exports" \
   WORKBENCH_BROWSER_OPERATION_FIXTURE="$evidence/inbox/inbox-operation-recordings" \
+  WORKBENCH_BROWSER_BATCH_PARITY=0 \
   mise run check:browser -- 164
+mise run web:solver-test
 git diff --exit-code HEAD -- Cargo.lock
+mise run site:package
 mise run conformance:recovery -- "$revision" "$evidence/replay-identity-case"
-WORKBENCH_ORACLE_USE_PREBUILT=1 mise run oracle:tlc -- \
+env -u WORKBENCH_BEN_OR_EVIDENCE \
+  WORKBENCH_ORACLE_USE_PREBUILT=1 WORKBENCH_AUTHORIZATION_BENCHMARK=false mise run oracle:tlc -- \
   "$revision" "$evidence/two-phase-tlc" "$evidence/write-skew" "$evidence/authorization-tlc"
 mise run oracle:apalache -- "$evidence/write-skew"
 mise run solver:proofs -- "$revision" "$evidence/structural-proofs"

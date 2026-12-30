@@ -27,8 +27,16 @@ mise run web:test
 Use `mise run ci:artifact-budget -- refs/heads/main` to check the public CI evidence limit.
 Pass the exact Forgejo validation ref to check a specialized release.
 
-Run `mise run ci:checks` for the ordinary checks in CI order. It requires
-the browser and oracle tools and saves its evidence in a fresh directory.
+Run `mise run ci:checks` from a clean checkout with locked dependencies
+and pinned oracle tools. It installs the pinned browser tools and
+runs the ordinary Forgejo checks in workflow order. It saves report,
+conformance, oracle, and proof evidence under `target/ci-checks.*` and
+packages the tested site in `target/site-artifact.tar.gz`.
+
+Prose checks use the merge base with `origin/main` when available and the
+current commit otherwise. Pass `mise run ci:checks -- PROSE_BASELINE_REF`
+to reproduce an explicit comparison, such as the previous revision of
+a published branch.
 Use `mise run ci:profile` on a prepared profiling runner with the repository
 ID, run ID, and attempt from the workflow environment. `mise run ci:all`
 runs both suites. The guarded benchmark and study tasks run separately.
