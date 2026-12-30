@@ -5,6 +5,8 @@ mod bundle;
 mod continuation;
 #[path = "parity_fixtures/contrast.rs"]
 mod contrast;
+#[path = "parity_fixtures/coverage.rs"]
+mod coverage;
 use serde_json::{Value, json};
 fn add(fixtures: &mut Vec<Value>, request: Value) -> Value {
     let request = serde_json::to_string(&request).unwrap();
@@ -533,6 +535,7 @@ model QuorumSize {
         assert_eq!(response["ok"], true, "{response}");
         assert_eq!(response["report"]["outcome"], outcome, "{response}");
     }
+    coverage::fixtures(&mut cases);
     if let Some(path) = std::env::args().nth(1) {
         let frozen: Vec<Value> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         assert_eq!(cases.len(), frozen.len(), "frozen fixture count changed");
