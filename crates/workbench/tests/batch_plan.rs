@@ -216,3 +216,43 @@ model Prefix {
     assert!(rows.next().is_none());
     assert_eq!(rows.sharing_stats(), stats);
 }
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(40))]
+    #[test]
+    fn describe_selects_only_declared_pairs(mask in 1u8..16, scenarios in 0u8..4, properties in 0u8..4) {
+        use serde_json::{Value, json};
+        let mut source = String::from("model Pairs { invariant A = true invariant B = true scenario X {} scenario Y {}\n");
+        let mut rows = Vec::new();
+        for (i, (s, p)) in [("Y","A"),("X","B"),("X","A"),("Y","B")].into_iter().enumerate() {
+            if mask & (1 << i) != 0 {
+                source.push_str(&format!("check {p} in {s}\n"));
+                rows.push((s,p));
+            }
+        }
+        source.push('}');
+        let names = |bits:u8, options:[&'static str;2]| options.into_iter().enumerate()
+            .filter_map(|(i, name)| (bits & (1 << i) != 0).then_some(name)).collect::<Vec<_>>();
+        let ss = names(scenarios, ["X","Y"]);
+        let ps = names(properties, ["B","A"]);
+        let selected: Vec<_> = rows.iter().enumerate().filter_map(|(i,(s,p))|
+            ((ss.is_empty() || ss.contains(s)) && (ps.is_empty() || ps.contains(p))).then_some(i)).collect();
+        let matches = ss.iter().all(|s| selected.iter().any(|&i| rows[i].0 == *s))
+            && ps.iter().all(|p| selected.iter().any(|&i| rows[i].1 == *p));
+        let request = json!({"operation":"describe","source":source,"include_variables":true,
+            "filters":{"scenarios":ss,"properties":ps}});
+        let response:Value=serde_json::from_str(&model_workbench::wire::execute_json(&request.to_string())).unwrap();
+        proptest::prop_assert_eq!(response["ok"].as_bool(),Some(matches),"{}",response);
+        if matches {
+            let report=&response["report"];
+            proptest::prop_assert_eq!(report["description"]["queries"].as_array().unwrap().len(),rows.len());
+            if ss.is_empty() && ps.is_empty() {
+                proptest::prop_assert!(report.get("selection").is_none());
+            } else {
+                let missing=(ss.len()*ps.len()).saturating_sub(selected.len());
+                proptest::prop_assert_eq!(&report["selection"]["indices"],&json!(selected));
+                proptest::prop_assert_eq!(&report["selection"]["missing_combinations"],&json!(missing.to_string()));
+            }
+        }
+    }
+}

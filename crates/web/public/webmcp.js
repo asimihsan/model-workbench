@@ -23,7 +23,9 @@ const recorded = {
   grounding:{type:"string",minLength:2,maxLength:65536,
     description:"Compact JSON.stringify of typed response bindings, or [] for an unquantified response."}
 };
+const batchNames = {type:"array",items:name,minItems:1,maxItems:32,uniqueItems:true};
 const optional = {
+  check_all:["scenarios","properties"],
   describe:["include_action_locations"],
   check_verified:["instance"],
   contrast:["instance","baseline_trace","state","observables"]
@@ -53,14 +55,14 @@ const fields = {
   check_recording:{source, scenario:name, work_limit, mapping_kind:mappingKind,
     mapping:{type:"string",minLength:1,maxLength:65536,description:"Exact observation or operation mapping JSON text. Preserve the original bytes."},
     recording:{type:"string",minLength:1,maxLength:262144,description:"Exact normalized recording JSON text including its configuration and property."}},
-  check_all:{source, solver, work_limit},
+  check_all:{source, solver, work_limit, scenarios:batchNames, properties:batchNames},
   resolve_bundle:{
     entry:{type:"string",maxLength:64,pattern:"^[A-Za-z0-9_-]+$",description:"ID of the model to resolve."},
     bundle:{type:"string",minLength:1,maxLength:2097152,description:"Exact model-workbench/source-bundle/v1 JSON text, up to 2 MiB."}
   }
 };
 const descriptions = {
-  check_all:"Run 1 to 32 declared checks in source order with the same solver and a work_limit per query. At most 5000000 total requested work. Prefer auto. Inspect each row's status and report.result.verdict. Checked includes violations. Incomplete means a per-check diagnostic or cutoff occurred. Declaration errors return diagnostic without rows. Replay individual traces separately.",
+  check_all:"Run 1 to 32 declared checks in source order, optionally intersecting scenarios and properties lists. Every name must match. Review selection.missing_combinations for undeclared pairs. Use the same solver and a work_limit per query. At most 5000000 total requested work. Prefer auto. Inspect each row's status and report.result.verdict. Checked includes violations. Incomplete means a per-check diagnostic or cutoff occurred. Declaration errors return diagnostic without rows. Replay individual traces separately.",
   check_recording:"Compare recorded commands, replies and observed fields with one supplied model and mapping. Matched explains this run only. Mismatch identifies the first incompatible prefix. Unresolved is inconclusive. Pass JSON.stringify(report) from a match to recording_response.",
   recording_response:"Replay one matched model path and observe a response property. Null responded_at means pending at the end of the observed prefix. A cutoff leaves gaps. This does not validate the recording mapping or prove eventual progress.",
   recording_continuation:"Explore fair futures of one modeled response trigger. Replay report.outcome.trace for fair_failure. This says nothing about unrecorded implementation behavior. A cutoff is inconclusive.",
@@ -93,7 +95,7 @@ function request(operation, args) {
       if (typeof value !== "string" || !new RegExp(work_limit.pattern).test(value) ||
           Number(value) > 5000000) return;
     } else if (spec.type === "array") {
-      if (args.mode !== "behavior" || !Array.isArray(value) || value.length < spec.minItems ||
+      if ((operation !== "check_all" && args.mode !== "behavior") || !Array.isArray(value) || value.length < spec.minItems ||
           value.length > spec.maxItems || new Set(value).size !== value.length ||
           !Array.from(value).every(item=>validText(item,spec.items.maxLength))) return;
     } else if (spec.type === "boolean") {

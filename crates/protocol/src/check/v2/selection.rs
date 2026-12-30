@@ -24,6 +24,9 @@ pub struct BatchSelection<'a> {
     pub missing_combinations: WorkUnits,
 }
 
+/// Positions in the original declaration list, in source order.
+#[derive(Serialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub struct SelectedQueries {
     pub indices: Vec<usize>,
     pub missing_combinations: WorkUnits,

@@ -47,6 +47,8 @@ enum Request {
         include_locations: bool,
         #[serde(default)]
         include_action_locations: bool,
+        #[serde(default)]
+        filters: model_workbench_protocol::check::v2::BatchFilters,
     },
     #[cfg(feature = "branch-observation-study")]
     InvariantCoverage {
@@ -274,15 +276,31 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             include_variables,
             include_locations,
             include_action_locations,
+            filters,
         } => {
             let document = session.document(&source)?;
-            let mut report = if include_variables {
+            let (description, variables) = if include_variables {
                 let (description, variables) =
                     crate::elaborate::describe_with_variables(document.tree.root())?;
-                json!({"kind":"description","description":description,"variables":variables})
+                (description, Some(variables))
             } else {
-                json!({"kind":"description","description":crate::describe(document)?})
+                (crate::describe(document)?, None)
             };
+            let mut report = json!({"kind":"description","description":description});
+            if let Some(variables) = variables {
+                report["variables"] = json!(variables);
+            }
+            if !filters.is_empty() {
+                let selected = crate::select_batch_queries(&description.queries, filters)?;
+                if let Some(selection) = selected.selection {
+                    report["selection"] =
+                        json!(model_workbench_protocol::check::v2::SelectedQueries {
+                            indices: selected.indices,
+                            missing_combinations: selection.missing_combinations,
+                            missing_examples: selected.missing_examples,
+                        });
+                }
+            }
             if include_locations || include_action_locations {
                 report["locations"] = json!(crate::elaborate::locations(
                     document.tree.root(),

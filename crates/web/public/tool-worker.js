@@ -26,6 +26,24 @@ async function summarize(request, response, sourceHash, session) {
     if (!Array.isArray(variables) || !variables.every(v=>typeof v==="string" && v.length) ||
         new Set(variables).size !== variables.length) throw Error();
     const declared = {status:"declared",model,queries,variables};
+    if (request.filters) {
+      const {scenarios,properties} = request.filters;
+      const indices = [];
+      const seenScenarios = new Set(), seenProperties = new Set();
+      for (const [index,q] of queries.entries()) {
+        if (scenarios.length && !scenarios.includes(q.scenario)) continue;
+        if (properties.length && !properties.includes(q.property)) continue;
+        indices.push(index);
+        seenScenarios.add(q.scenario);
+        seenProperties.add(q.property);
+      }
+      const missing = Math.max(0, scenarios.length * properties.length - indices.length);
+      if (scenarios.some(s=>!seenScenarios.has(s)) || properties.some(p=>!seenProperties.has(p)) ||
+          JSON.stringify(report.selection?.indices) !== JSON.stringify(indices) ||
+          report.selection.missing_combinations !== String(missing)) throw Error();
+      declared.queries = indices.map(i=>queries[i]);
+      declared.selection = {scenarios,properties,indices,missing_combinations:String(missing)};
+    }
     if (request.include_action_locations) {
       const {locations} = report;
       const inventory = JSON.stringify(locations);
@@ -132,10 +150,11 @@ async function resolveBundle({entry,bundle}, session) {
 
 // Reuse one parsed document and the same evidence checks as individual calls.
 // Never return a successful prefix if the full answer would exceed the wire cap.
-async function checkAll({source,solver,work_limit}, sourceHash, session) {
+async function checkAll({source,solver,work_limit,scenarios,properties}, sourceHash, session) {
   const execute = request => summarize(request,
     JSON.parse(session.execute(JSON.stringify(request))),sourceHash,session);
-  const declared = await execute({operation:"describe",source,include_variables:true});
+  const filters = scenarios || properties ? {scenarios:scenarios ?? [],properties:properties ?? []} : undefined;
+  const declared = await execute({operation:"describe",source,include_variables:true,filters});
   if (declared.status !== "declared") return declared;
   const count = declared.queries.length;
   if (!count) return {status:"no_queries"};
@@ -154,7 +173,7 @@ async function checkAll({source,solver,work_limit}, sourceHash, session) {
     rows.push(row);
   }
   return {status:rows.every(row=>row.status === "checked") ? "checked" : "incomplete",
-    solver,work_limit,rows};
+    solver,work_limit,rows,...(filters ? {selection:declared.selection} : {})};
 }
 
 function send(result) {

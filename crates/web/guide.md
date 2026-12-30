@@ -125,9 +125,17 @@ agent.
   configuration, supply `report.instance_artifact` as the optional
   `instance` string (up to 1 MiB) with the same source and `auto`.
   Omit `instance` to check the full scenario.
-- `model_workbench_check_all` runs every declared check in source order.
+- `model_workbench_check_all` runs declared checks in source order.
   Supply `source`, `solver` and a decimal `work_limit` **per check**.
   For example, try `auto` and `"1000000"` on the four Rollback checks.
+  To compare only the convergence guarantee, add
+  `"properties": ["ConvergedWhenQuiescent"]`. To check only the failing
+  design, also add `"scenarios": ["reorderable"]`. Omit both lists for
+  every check. Each supplied list accepts 1 to 32 distinct names.
+  Every name must match a declaration after applying both filters.
+  With filters, `selection.indices` gives the original zero-based positions.
+  `selection.missing_combinations` counts undeclared pairs when both lists
+  are supplied. Those pairs receive no verdict. Limits apply after selection.
   Inspect each entry in `rows` as you would a single verified check.
   `checked` includes violations. A per-check diagnostic or cutoff makes the batch
   `incomplete`. Other rows still carry their own results.

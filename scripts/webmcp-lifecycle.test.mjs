@@ -29,6 +29,14 @@ test("registration and page lifetime own every agent worker", async () => {
   await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
   const [describe,check,contrast,replay,diagram,coverage,pendingCoverage,verified] = tools;
   assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_property","recording_response","recording_continuation","check_recording","check_all","resolve_bundle"].map(n=>"model_workbench_"+n));
+  const batch = tools.find(t=>t.name==="model_workbench_check_all");
+  assert.deepEqual(batch.inputSchema.required,["source","solver","work_limit"]);
+  for (const key of ["scenarios","properties"]) {
+    for (const bad of [[],["X","X"],[" "],["X",1],"X",null,
+        Array.from({length:33},(_,i)=>"F"+i)]) {
+      assert.equal((await batch.execute({...request,solver:"auto",work_limit:"1",[key]:bad})).status,"invalid_input");
+    }
+  }
   const raw = tools.find(t=>t.name==="model_workbench_check_recording");
   const sample = {...request,scenario:"Safe",mapping:"{}",mapping_kind:"observation",recording:"{}",work_limit:"1"};
   for (const bad of [{mapping_kind:"automatic"},{mapping:"ä".repeat(32769)},

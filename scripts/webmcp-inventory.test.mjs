@@ -17,7 +17,7 @@ const inventory = [
   ["Quality", "InvariantCoverage", "invariant_coverage", "manifest expectations and trigger coverage"],
   ["InspectProperty", "InspectProperty", "inspect_property", "search reduction eligibility"],
   ["", "PendingCoverage", "pending_coverage", "multiple response clauses"],
-  ["CheckAll VerifiedBatch", "", "check_all", "filters, scheduling and sharing"],
+  ["CheckAll VerifiedBatch", "", "check_all", "scheduling and sharing"],
   ["ReducedBatch ReducedCheck", "StudySafetyBatch", "", "shared study and certified reduction"],
   ["Fairness", "", "", "fairness analysis"],
   ["", "Continuation", "continuation_choices", ""],

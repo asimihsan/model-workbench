@@ -30,13 +30,43 @@ export async function checkBatch(page, source) {
       Array.from({length:count},(_,i)=>`scenario F${i} extends fifo {}\ncheck ConvergedWhenQuiescent in F${i}\n`).join("")+"}";
     const mixed = await run("100000","owned",source.replace("predicate Quiescent",
       "predicate Possible = true\n  predicate Quiescent").replace("find reachable Quiescent in reorderable","find instance Possible in reorderable"));
-    return {batch,replay,mixed,empty:await run("1","auto",many(0)),
+    const select = (filters,model=source,work_limit="1250000") =>
+      invoke("check_all",{source:model,solver:"auto",work_limit,...filters});
+    const both = {scenarios:["reorderable","fifo"],properties:["ConvergedWhenQuiescent","Quiescent"]};
+    const sparse = source.replace("find reachable Quiescent in reorderable","");
+    return {batch,replay,mixed,
+      reordered:await select(both), sparse:await select(both,sparse),
+      scenario:await select({scenarios:["fifo"]},source,"2500000"),
+      property:await select({properties:["ConvergedWhenQuiescent"]}),
+      unknown:await select({scenarios:["fifo","unknown"]}),
+      excluded:await select({scenarios:["fifo","reorderable"],properties:["Quiescent"]},sparse),
+      budget:await select({properties:["Quiescent"]},source,"2500001"),
+      last:await select({scenarios:["F32"]},many(33),"5000000"),
+      empty:await run("1","auto",many(0)),
       maximum:await run("0","owned",many(32)),large:await run("1","auto",many(33)),
       crowded:await run("150000","auto",many(32).replaceAll(/F(\d+) extends fifo/g,"F$1 extends reorderable")),
       over:await run("1250001"),zero:await run("0"),
       unsupported:await run("1000","owned"),broken:await run("1","auto","model {")};
   },source);
   const {batch,replay,over,zero,unsupported,broken} = answers;
+  assert(!("selection" in batch));
+  assert.deepEqual(answers.reordered.rows,batch.rows);
+  assert.deepEqual(answers.reordered.selection.indices,[0,1,2,3]);
+  assert.equal(answers.reordered.selection.missing_combinations,"0");
+  assert.equal(answers.sparse.selection.missing_combinations,"1");
+  assert.deepEqual(answers.sparse.rows.map(r=>r.query),[0,2,3].map(i=>batch.rows[i].query));
+  assert.deepEqual(answers.property.rows,batch.rows.slice(2));
+  assert.deepEqual(answers.scenario.selection.indices,[0,2]);
+  assert.equal(answers.scenario.status,"checked");
+  assert.equal(answers.budget.status,"batch_limit");
+  assert.equal(answers.budget.count,2);
+  assert.equal(answers.last.status,"checked");
+  assert.deepEqual(answers.last.selection.indices,[32]);
+  assert.equal(answers.last.rows[0].query.scenario,"F32");
+  for (const invalid of [answers.unknown,answers.excluded]) {
+    assert.equal(invalid.status,"diagnostic");
+    assert(!("rows" in invalid));
+  }
   assert.equal(answers.mixed.status,"incomplete");
   assert.deepEqual(answers.mixed.rows.map(r=>r.status),["diagnostic","checked","diagnostic","diagnostic"]);
   assert.equal(answers.empty.status,"no_queries");
