@@ -2,7 +2,7 @@
 // The source model is plain text; language colouring has no semantic authority.
 import { invertedEffects, isolateHistory } from "@codemirror/commands";
 import { basicSetup } from "codemirror";
-import { EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
+import { EditorSelection, EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { StreamLanguage } from "@codemirror/language";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
@@ -121,8 +121,23 @@ globalThis.WorkbenchEditor = {
     if (!entry || entry.rawSource !== source || entry.view.state.doc.toString() !== editorText(source)) return;
     const anchor = utf8ToEditorUtf16(source, start);
     const head = utf8ToEditorUtf16(source, end);
-    entry.view.dispatch({ selection: { anchor, head }, scrollIntoView: true });
+    entry.view.dispatch({ selection: { anchor, head },
+      effects: EditorView.scrollIntoView(EditorSelection.range(anchor, head), { y: "center" }),
+    });
     entry.view.focus();
+    // CodeMirror reveals the range within its scroller. Also reveal the
+    // first action below it. On short screens prioritize the source.
+    const editor = entry.view.dom;
+    const actions = document.getElementById("source-actions");
+    if (actions) {
+      const top = editor.getBoundingClientRect().top;
+      const bottom = (actions.querySelector("button") ?? actions).getBoundingClientRect().bottom;
+      const inset = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+      if (top < inset || bottom > innerHeight) {
+        const spare = Math.max(0, innerHeight - inset - (bottom - top));
+        window.scrollBy({ top: top - inset - spare / 2, behavior: "instant" });
+      }
+    }
   },
   replaceBinding(handle, source, start, old, replacement, from, to) {
     const entry = editors.get(handle);

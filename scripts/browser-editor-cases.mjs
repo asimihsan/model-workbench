@@ -269,6 +269,10 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     const original = await page.locator("#stat-work").textContent();
     const sends = await page.evaluate(()=>window.sent.length);
     for (const [index, action, variable] of [[5,"restart()", "stored"],[6,"deliver(c=Alice)", "stale"]]) {
+      if (index === 6) {
+        await page.setViewportSize({width:360,height:640});
+        await page.locator(".cm-scroller").evaluate(el=>{el.scrollTop = el.scrollHeight;});
+      }
       await state.fill(String(index));
       await state.press("Tab");
       await expect(heading).toHaveText(index+". "+action);
@@ -284,6 +288,15 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
         : "stale := stale or (accepts(c) and older(token(c), acknowledged))";
       await expect.poll(()=>page.evaluate(()=>window.getSelection().toString())).toBe(write);
       await expect(page.locator("#source-actions")).toContainText("Back to step "+index);
+      // Keyboard focus alone can leave both the selection and return action offscreen.
+      await expect.poll(()=>page.evaluate(()=>{
+        const range = window.getSelection().getRangeAt(0).getBoundingClientRect();
+        const back = document.querySelector("#source-actions button").getBoundingClientRect();
+        const editor = document.querySelector(".cm-scroller").getBoundingClientRect();
+        const nav = document.querySelector(".investigation-links").getBoundingClientRect();
+        return range.top >= Math.max(nav.bottom, editor.top, 0) && range.bottom <= Math.min(innerHeight, editor.bottom)
+          && back.top >= Math.max(nav.bottom, 0) && back.bottom <= innerHeight;
+      }),{timeout:3000}).toBe(true);
       await page.keyboard.press("Alt+Enter");
       await expect(heading).toBeFocused();
       await expect(heading).toHaveText(index+". "+action);

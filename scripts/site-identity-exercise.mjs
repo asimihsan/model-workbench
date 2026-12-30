@@ -184,6 +184,18 @@ export async function investigateInvitations(page, expect, origin, mount) {
   await inspectState(page, expect, "3", {oldToken: "Revoked", newToken: "Pending"});
   await inspectState(page, expect, "4", {oldToken: "Accepted", newToken: "Pending"});
   await expect(page.locator("#selected-step")).toContainText("presentOld()");
+  await page.getByRole("button", {name: "Show guard for presentOld", exact: true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.getSelection().toString())).toContain("policy == AnyPending");
+  const back = page.getByRole("button", {name: "Back to step 4", exact: true});
+  await expect(back).toBeInViewport({ratio: 1});
+  await expect.poll(()=>page.evaluate(()=>{
+    const guard = window.getSelection().getRangeAt(0).getBoundingClientRect();
+    const editor = document.querySelector(".cm-scroller").getBoundingClientRect();
+    const nav = document.querySelector(".investigation-links").getBoundingClientRect();
+    return guard.top >= Math.max(nav.bottom, 0, editor.top) && guard.bottom <= Math.min(innerHeight, editor.bottom);
+  })).toBe(true);
+  await back.click();
+  await expect(page.locator("#selected-step")).toBeFocused();
   await replay(page, expect);
   await scenario.selectOption("NoPendingCheck");
   await run(page, expect, "SomeInvitationWasPending", "violation");
