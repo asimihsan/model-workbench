@@ -370,13 +370,18 @@ export async function recordingMatches(request, report, sourceHash, reportHash, 
   } catch { return false; }
 }
 
-export function generationMatches(requested, {engine,coverage,outcome,stats}) {
-  if (!["generic","structured"].includes(engine) || !["labeled","projected"].includes(coverage) ||
-      (coverage === "projected" && requested !== "projected")) return false;
-  if (["auto","projected"].includes(requested) || engine === requested) return true;
-  // The engine initializes the report as generic before planning consumes
-  // work. Only an interrupted plan may lack the required structured engine.
-  return requested === "structured" && engine === "generic" && outcome === "cutoff" &&
+export function generationMatches(requested, {engine,coverage,outcome,stats}, canonical = false) {
+  if (!["generic","structured"].includes(engine)) return false;
+  // Planning can use the entire allowance before either certification.
+  const planningCutoff = outcome === "cutoff" &&
     ["candidates_started","admissible_instances","states","named_edges","transition_work"]
       .every(key => stats?.[key] === "0");
+  if (canonical) {
+    if (requested === "projected" || (coverage !== "representatives" &&
+        !(planningCutoff && coverage === "labeled"))) return false;
+  } else if (coverage !== "labeled" && !(requested === "projected" && coverage === "projected")) {
+    return false;
+  }
+  if (["auto","projected"].includes(requested) || engine === requested) return true;
+  return requested === "structured" && engine === "generic" && planningCutoff;
 }

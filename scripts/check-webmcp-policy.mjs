@@ -1,6 +1,6 @@
 // Exercise the shipped registration and compare every policy to direct WASM.
-export async function checkPolicy(page, source) {
-  await page.evaluate(async source => {
+export async function checkPolicy(page, source, packages) {
+  await page.evaluate(async ({source,packages}) => {
     const api = document.modelContext;
     const tool = (await api.getTools()).find(tool => tool.name === "model_workbench_check");
     const engine = await import("./pkg/engine.js");
@@ -50,6 +50,45 @@ export async function checkPolicy(page, source) {
       const answer = await invoke({...args,generation});
       if (answer.status !== "diagnostic" || answer.kind !== "unsupported") throw Error("Silent generator fallback");
     }
+    const placement = {source:`model ReplicaPlacement {
+  sig Replica
+  enum Zone { East, West }
+  enum Slot { First, Second }
+  const zone: TotalMap<Replica,Zone>
+  const slot: TotalMap<Replica,Slot>
+  fact SeparateSlots = allDistinct(zone,slot)
+  predicate SeparateZones = allDistinct(zone)
+  scenario Pair { scope Replica = exactly 2 }
+  scenario Trio { scope Replica = exactly 3 }
+  find instance SeparateZones in Pair
+  find instance SeparateZones in Trio
+}`,property:"SeparateZones"};
+    // Three replicas cannot occupy three different zones. Count all ways
+    // to place them in four distinct slots, then forget replica names.
+    const assignments = [];
+    for (let a=0;a<4;a++) for (let b=0;b<4;b++) for (let c=0;c<4;c++) {
+      if (new Set([a,b,c]).size === 3) assignments.push([a,b,c]);
+    }
+    const representatives = new Set(assignments.map(rows => rows.sort().join(",")));
+    const keys = ["zone","slot"];
+    for (const options of [{},{canonical_keys:keys},{canonical_keys:[...keys].reverse()}]) {
+      const answer = await invoke({...placement,scenario:"Trio",work_limit:"50000",...options});
+      const canonical = !!options.canonical_keys;
+      if (answer.outcome !== "instance_not_found" ||
+          answer.coverage !== (canonical ? "representatives" : "labeled") ||
+          answer.stats.admissible_instances !== String(canonical ? representatives.size : assignments.length) ||
+          JSON.stringify(answer.canonical_keys) !== JSON.stringify(options.canonical_keys)) {
+        throw Error("Incorrect replica placement count or identity");
+      }
+    }
+    const pair = {...placement,scenario:"Pair",work_limit:"50000",canonical_keys:keys};
+    if ((await invoke(pair)).outcome !== "instance_found" ||
+        (await invoke({...pair,work_limit:"0"})).status !== "cutoff" ||
+        (await invoke({...pair,generation:"projected"})).kind !== "unsupported") throw Error("Canonical controls");
+    const catalog = {source:packages,scenario:"inferred",property:"VersionClash",work_limit:"5000000"};
+    const clash = await invoke({...catalog,canonical_keys:["name","version"]});
+    if (clash.outcome !== "instance_found" || clash.coverage !== "representatives" ||
+        (await invoke({...catalog,canonical_keys:["name"]})).kind !== "unsupported") throw Error("Package identity");
     // The only initial state is off. The first flip violates Off in both
     // modes, but only automatic execution uses a certified next state.
     for (const execution of ["auto","enumerate"]) {
@@ -61,5 +100,5 @@ export async function checkPolicy(page, source) {
     const reference = await invoke({...args,execution:"enumerate"});
     if (reference.outcome !== "holds" || reference.execution.direct_actions !== 0 ||
         reference.execution.direct_initialization !== false) throw Error("Expected enumerative execution");
-  },source);
+  },{source,packages});
 }

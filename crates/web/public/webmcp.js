@@ -25,7 +25,7 @@ const recorded = {
 };
 const batchNames = {type:"array",items:name,minItems:1,maxItems:32,uniqueItems:true};
 const optional = {
-  check:["generation","execution"],
+  check:["generation","execution","canonical_keys"],
   check_all:["scenarios","properties"],
   describe:["include_action_locations"],
   check_verified:["instance"],
@@ -36,6 +36,7 @@ const fields = {
   describe: {source, include_action_locations:{type:"boolean",
     description:"Include editor-locations/v2 with half-open UTF-8 declaration, guard and assignment spans. Omit for compact output."}},
   check: {source, scenario:name, property:name, work_limit,
+    canonical_keys:{...batchNames,description:"Ordered names of 1–32 distinct maps that uniquely identify anonymous rows. Do not combine with projected generation."},
     generation:{type:"string",enum:["auto","generic","structured","projected"],
       description:"Configuration generation. Defaults to auto. Projected represents unread structural constants."},
     execution:{type:"string",enum:["auto","enumerate"],
@@ -100,7 +101,7 @@ function request(operation, args) {
       if (typeof value !== "string" || !new RegExp(work_limit.pattern).test(value) ||
           Number(value) > 5000000) return;
     } else if (spec.type === "array") {
-      if ((operation !== "check_all" && args.mode !== "behavior") || !Array.isArray(value) || value.length < spec.minItems ||
+      if ((key === "observables" && args.mode !== "behavior") || !Array.isArray(value) || value.length < spec.minItems ||
           value.length > spec.maxItems || new Set(value).size !== value.length ||
           !Array.from(value).every(item=>validText(item,spec.items.maxLength))) return;
     } else if (spec.type === "boolean") {
@@ -142,6 +143,10 @@ function request(operation, args) {
     if (operation === "check") {
       input.options.generation = input.generation ?? "auto";
       input.options.execution = input.execution ?? "auto";
+      if (input.canonical_keys) {
+        input.options.symmetry = {keys:input.canonical_keys};
+        delete input.canonical_keys;
+      }
       delete input.generation;
       delete input.execution;
     }

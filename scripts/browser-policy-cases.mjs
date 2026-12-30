@@ -28,6 +28,26 @@ export function registerPolicyCases({test,expect,ready,run}) {
     }
   });
 
+  test("canonical keys require both package name and version", async ({page}) => {
+    await ready(page,"/?example=packages");
+    await page.locator("#scenario").selectOption("inferred");
+    await page.locator("#property").selectOption("VersionClash");
+    await page.locator(".advanced summary").click();
+    const keys = page.locator("#canonical-keys");
+    await keys.fill("name");
+    await page.locator("#run").click();
+    await expect(page.locator("#engine-error")).toContainText("not certified");
+    await keys.fill("name,version");
+    await run(page,"instance_found");
+    await expect(page.getByText(/Coverage: representatives/)).toBeVisible();
+    await expect(page.locator(".stats dt",{hasText:"Admissible representatives"})).toBeVisible();
+    await keys.fill("");
+    await page.locator("#scenario").selectOption("guarded");
+    await page.locator("#property").selectOption("CanInstall");
+    await run(page,"found");
+    await expect(page.getByText(/Coverage: labeled/)).toBeVisible();
+  });
+
   const controls = ["auto","exhaustive","standard"].map(solver => ({solver,substitute:"projected"}));
   controls.push({solver:"auto",substitute:"auto"});
   for (const {solver,substitute} of controls) {

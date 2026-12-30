@@ -35,6 +35,11 @@ test("registration and page lifetime own every agent worker", async () => {
   for (const options of [{generation:"enumerate"},{execution:"generic"},{execution:null},{generation:["auto"]}]) {
     assert.equal((await check.execute({...request,scenario:"A",property:"B",work_limit:"5",...options})).status,"invalid_input");
   }
+  assert.equal(check.inputSchema.properties.canonical_keys.uniqueItems,true);
+  for (const canonical_keys of [null,"name",[],[" "],["name","name"],["name",1],
+      Array.from({length:33},(_,i)=>"K"+i)]) {
+    assert.equal((await check.execute({...request,scenario:"A",property:"B",work_limit:"5",canonical_keys})).status,"invalid_input");
+  }
   const batch = tools.find(t=>t.name==="model_workbench_check_all");
   assert.deepEqual(batch.inputSchema.required,["source","solver","work_limit"]);
   for (const key of ["scenarios","properties"]) {
@@ -163,6 +168,11 @@ test("only a cutoff before exploration can lack a requested structured generator
   const stats = Object.fromEntries(counters.map(key => [key,"0"]));
   const early = {engine:"generic",coverage:"labeled",outcome:"cutoff",stats};
   assert(generationMatches("structured",early));
+  assert(generationMatches("auto",early,true));
+  assert(!generationMatches("auto",{...early,outcome:"instance_found"},true));
+  assert(!generationMatches("auto",{...early,coverage:"representatives"}));
+  assert(!generationMatches("projected",{...early,coverage:"representatives"},true));
+  assert(!generationMatches("auto",{...early,stats:{...stats,candidates_started:"1"}},true));
   assert(!generationMatches("generic",{...early,engine:"structured"}));
   assert(!generationMatches("structured",{...early,outcome:"instance_not_found"}));
   for (const key of counters) {

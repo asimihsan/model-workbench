@@ -124,7 +124,8 @@ async function summarize(request, response, sourceHash, session) {
   }
   const {selection,outcome,stats,engine,coverage,execution} = report;
   const {generation} = request.options;
-  if (!generationMatches(generation,report) ||
+  const canonical_keys = request.options.symmetry?.keys;
+  if (!generationMatches(generation,report,!!canonical_keys) ||
       execution.mode !== request.options.execution || typeof execution.direct_initialization !== "boolean" ||
       !Number.isSafeInteger(execution.direct_actions) || execution.direct_actions < 0 ||
       (execution.mode === "enumerate" && (execution.direct_initialization || execution.direct_actions))) throw Error();
@@ -134,7 +135,8 @@ async function summarize(request, response, sourceHash, session) {
       !outcomes.has(outcome) || typeof stats.work !== "string" || !/^(0|[1-9][0-9]*)$/.test(stats.work) ||
       BigInt(stats.work) > BigInt(request.options.work_limit)) throw Error();
   return {status:outcome === "cutoff" ? "cutoff" : "checked",selection,outcome,stats,
-    work_limit:request.options.work_limit, expectation:report.expectation, generation, engine, coverage, execution};
+    work_limit:request.options.work_limit, expectation:report.expectation, generation, engine, coverage, execution,
+    ...(canonical_keys ? {canonical_keys} : {})};
 }
 
 async function resolveBundle({entry,bundle}, session) {

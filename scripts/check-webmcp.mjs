@@ -31,7 +31,7 @@ try {
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
   await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(16);
-  await checkPolicy(page,source);
+  await checkPolicy(page,source,await readFile(root+"/examples/pip/packages.model","utf8"));
   await checkBatch(page,source);
   await checkBundle(page,root);
   await checkRecording(page);

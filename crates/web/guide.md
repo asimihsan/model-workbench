@@ -19,6 +19,16 @@ With **Coverage: projected**, the count describes admissible representatives.
 To count labeled configurations visited, rerun with **Generic**. A search
 can stop at the first witness, so either count can be partial.
 
+Try [Package installation](./?example=packages). Can two versions of the
+same dependency appear in a catalog? Select `inferred` and `VersionClash`.
+In **Advanced search options**, enter `name` under **Canonical keys** and
+run the check. Workbench cannot certify this key because two versions
+can share a name. Enter `name,version` and run again. The model requires
+each pair to be unique. Workbench can now ignore permutations of anonymous
+package identities. The example it finds shows a possible clash in the
+catalog. To investigate whether an installation can reach a clash, clear
+the keys and run `CanInstall` in `guarded`.
+
 Open **Run a group of checks** in Rollback. Choose **This property across
 scenarios** with `ConvergedWhenQuiescent` selected. The FIFO guarantee holds,
 but reordered delivery violates it. Choose **Rerun to inspect** on the
@@ -158,6 +168,12 @@ agent.
   relational `where` actions, this setting also enumerates candidate
   destinations. Compare the verdict and `stats.work` with the default.
   The `execution` object describes which shortcuts were available.
+  For the package example above, pass `"canonical_keys": ["name","version"]`.
+  Supply one to 32 distinct map names in order. Omit this option for
+  projected generation. Read `coverage` before interpreting the count.
+  With `representatives`, the count excludes equivalent row permutations.
+  The echoed keys identify the request. A cutoff before certification can
+  still report `labeled` with zero candidates.
 - `model_workbench_check_verified` takes the same four inputs as
   `model_workbench_check` plus `solver` (`auto`, `exhaustive` or `owned`).
   Start with `auto`. Read `report.result.verdict`, `report.result.solver`
