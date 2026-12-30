@@ -27,6 +27,17 @@ globalThis.WorkbenchEditor = {
   mount(host, initial, onChange, onRun, onCursor) {
     const handle = nextHandle++;
     const entry = { suppress: false, view: null, rawSource: initial };
+    const reportSelection = (state) => {
+      const { selection, doc } = state;
+      const { from, to } = selection.main;
+      const line = doc.lineAt(from);
+      const comment = line.text.indexOf("//");
+      if (selection.ranges.length !== 1 || (comment >= 0 && from >= line.from + comment)) {
+        onCursor(0, 0);
+      } else {
+        onCursor(from, to);
+      }
+    };
     entry.view = new EditorView({
       parent: host,
       state: EditorState.create({
@@ -43,15 +54,7 @@ globalThis.WorkbenchEditor = {
           EditorView.contentAttributes.of({ "aria-label": "Model source", "spellcheck": "false" }),
           EditorView.updateListener.of((update) => {
             if (update.selectionSet && !update.docChanged && !entry.suppress) {
-              const { selection, doc } = update.state;
-              const { from, to } = selection.main;
-              const line = doc.lineAt(from);
-              const comment = line.text.indexOf("//");
-              if (selection.ranges.length !== 1 || (comment >= 0 && from >= line.from + comment)) {
-                onCursor(0, 0);
-              } else {
-                onCursor(from, to);
-              }
+              reportSelection(update.state);
             }
             if (update.docChanged && !entry.suppress) {
               const text = update.state.doc.toString();
@@ -59,7 +62,10 @@ globalThis.WorkbenchEditor = {
               // exact raw bytes until the user changes the document.
               entry.rawSource = text;
               queueMicrotask(() => {
-                if (entry.rawSource === text && entry.view.state.doc.toString() === text) onChange(text);
+                if (entry.rawSource === text && entry.view.state.doc.toString() === text) {
+                  onChange(text);
+                  reportSelection(entry.view.state);
+                }
               });
             }
           }),

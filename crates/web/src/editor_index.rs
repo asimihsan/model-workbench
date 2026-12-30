@@ -27,7 +27,10 @@ pub(crate) fn index(
     description: &Description,
     locations: Locations,
 ) -> Option<Vec<Row>> {
-    if sha256(source.as_bytes()) != locations.source_sha256 {
+    if sha256(source.as_bytes()) != locations.source_sha256
+        || sha256(&serde_json::to_vec(&locations.declarations).ok()?)
+            != locations.declarations_sha256
+    {
         return None;
     }
     let mut variables = description.variables.iter();
@@ -94,6 +97,7 @@ mod tests {
         };
         let mut locations = Locations {
             schema: Schema::V1,
+            declarations_sha256: String::new(),
             source_sha256: sha256(source.as_bytes()),
             declarations: vec![Declaration {
                 span: Span { start: 9, end: 20 },
@@ -101,6 +105,8 @@ mod tests {
                 target: Target::Variable {},
             }],
         };
+        locations.declarations_sha256 =
+            sha256(&serde_json::to_vec(&locations.declarations).unwrap());
         let rows = index(source, &description, locations.clone()).unwrap();
         assert_eq!(at(&rows, 6, 17), Some(Action::Variable("x".into())));
         assert_eq!(at(&rows, 10, 11), at(&rows, 10, 10));
@@ -110,5 +116,58 @@ mod tests {
         assert!(index(&source.replace('\r', ""), &description, locations.clone()).is_none());
         locations.declarations[0].span.start = 4;
         assert!(index(source, &description, locations).is_none());
+    }
+
+    #[test]
+    fn a_later_query_cannot_be_reassigned_to_a_comment() {
+        let source = "check Safe in A
+check Safe in B
+// check Safe in B";
+        let description = Description {
+            model: "M".into(),
+            variables: vec![],
+            queries: ["A", "B"]
+                .map(|s| crate::state::Query {
+                    property: "Safe".into(),
+                    kind: "invariant".into(),
+                    scenario: s.into(),
+                })
+                .into(),
+        };
+        let query = |start| Declaration {
+            span: Span {
+                start,
+                end: start + 15,
+            },
+            name: Span {
+                start: start + 6,
+                end: start + 10,
+            },
+            target: Target::Query {
+                scenario: Span {
+                    start: start + 14,
+                    end: start + 15,
+                },
+            },
+        };
+        let mut locations = Locations {
+            schema: Schema::V1,
+            declarations_sha256: String::new(),
+            source_sha256: sha256(source.as_bytes()),
+            declarations: vec![query(0), query(16)],
+        };
+        locations.declarations_sha256 =
+            sha256(&serde_json::to_vec(&locations.declarations).unwrap());
+        let rows = index(source, &description, locations.clone()).unwrap();
+        assert_eq!(
+            at(&rows, 18, 18),
+            Some(Action::Query("Safe".into(), "B".into()))
+        );
+        locations.declarations[0].span.end = 31;
+        locations.declarations[1] = query(35);
+        assert!(
+            index(source, &description, locations).is_none(),
+            "extended A captured B"
+        );
     }
 }

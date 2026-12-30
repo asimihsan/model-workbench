@@ -221,6 +221,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await editor.focus();
     await page.keyboard.press("Control+End");
     await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Home");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
@@ -240,6 +241,15 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await expect(action).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.locator("#scenario")).toHaveValue("reorderable");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await editor.focus();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Control+ArrowLeft");
+    await page.keyboard.type(" ");
+    await expect(action).toHaveCount(0);
+    await expect(action).toHaveText("Run ConvergedWhenQuiescent in reorderable");
+    await page.keyboard.press("Alt+Enter");
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await editor.focus();
     await page.keyboard.type("!");

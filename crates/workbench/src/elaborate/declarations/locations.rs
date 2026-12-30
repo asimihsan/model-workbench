@@ -2,6 +2,7 @@
 use super::{Node, declaration_kind, input, kids, list, query_parts};
 use crate::Diagnostic;
 use model_workbench_protocol::editor::{Declaration, Locations, Schema, Span, Target};
+use sha2::{Digest, Sha256};
 
 fn span(node: Node<'_>) -> Result<Span, Diagnostic> {
     let invalid = || input(node, "missing or oversized declaration location");
@@ -35,7 +36,10 @@ pub(crate) fn locations(root: Node<'_>, digest: &str) -> Result<Locations, Diagn
             target,
         });
     }
+    let encoded = serde_json::to_vec(&declarations)
+        .map_err(|_| input(root, "cannot encode source locations"))?;
     Ok(Locations {
+        declarations_sha256: crate::lower_hex(&Sha256::digest(encoded)),
         schema: Schema::V1,
         source_sha256: digest.into(),
         declarations,

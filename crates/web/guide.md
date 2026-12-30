@@ -13,6 +13,26 @@ exhaustive** in **Advanced search options** and run again.
 For a passing state invariant, **Check coverage** runs a separate
 labeled search to show which conditions were exercised. A cutoff leaves the question unresolved.
 
+### Work from a declaration
+
+In Rollback, place the cursor on `check ConvergedWhenQuiescent in reorderable`.
+Choose **Run ConvergedWhenQuiescent in reorderable** below the editor.
+The declaration names the scenario. Moving the cursor alone never runs a check.
+Use **Tab** then **Enter** or press **Alt+Enter** for the source action.
+**Ctrl+Enter** or **Command+Enter** runs the toolbar selection.
+
+Place the cursor on `var running` and choose **Add running to Compare**.
+Select `fifo` as the alternative and run the comparison. The values agree
+through state 2. The third call is blocked, so this comparison cannot tell
+you whether later values would agree. Choose **Show declaration** beside
+the variable, then **Back to comparison** to return to the same evidence.
+
+On the invariant declaration, check coverage in the named toolbar scenario.
+This runs a separate investigation. Clear a configuration pin before using
+source actions. After editing, wait for the model to be ready again.
+
+### Response coverage
+
 For a temporal property with one response clause, choose **Check coverage**
 to see which actions occurred while a response was due. A fault that
 occurs only after completion tells you little about recovery.

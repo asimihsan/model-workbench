@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 pub struct Locations {
     pub schema: Schema,
     pub source_sha256: String,
+    /// SHA-256 of the compact Serde JSON declaration array in field order.
+    /// Detects accidental changes during transport. The engine remains trusted.
+    pub declarations_sha256: String,
     pub declarations: Vec<Declaration>,
 }
 
