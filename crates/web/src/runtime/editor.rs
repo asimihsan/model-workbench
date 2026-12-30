@@ -72,6 +72,17 @@ fn focus(id: &str) {
     }
 }
 
+fn compared(app: &AppState, name: &str) -> bool {
+    !app.stale()
+        && app.response.as_ref().is_some_and(|reply| {
+            let report = &reply["report"];
+            report["kind"] == "contrast"
+                && report["observables"]
+                    .as_array()
+                    .is_some_and(|names| names.iter().any(|n| n == name))
+        })
+}
+
 fn label(action: &Action, app: &AppState) -> Result<String, &'static str> {
     if app.inputs.pin.is_some() {
         return Err("Clear the configuration pin to use source actions.");
@@ -95,7 +106,11 @@ fn label(action: &Action, app: &AppState) -> Result<String, &'static str> {
             }
             app.comparison_choices()?;
             if app.inputs.observables.contains(name) {
-                return Ok(format!("View {name} in Compare"));
+                return Ok(if compared(app, name) {
+                    "Back to comparison".to_owned()
+                } else {
+                    format!("Edit comparison settings for {name}")
+                });
             }
             if app.inputs.observables.len() >= 16 {
                 return Err("Remove a variable before adding another. Compare accepts 16.");
@@ -115,6 +130,10 @@ fn execute(context: Context, state: RwSignal<AppState>) {
     }
     match action {
         Action::Variable(name) => {
+            if compared(&app, &name) {
+                focus("compared-variables");
+                return;
+            }
             if !app.inputs.observables.contains(&name) {
                 change_input(|s| s.inputs.observables.push(name), false);
             }
@@ -158,11 +177,7 @@ pub(crate) fn Actions(state: RwSignal<AppState>) -> impl IntoView {
             let variable=matches!(action,Action::Variable(_));
             view!{
                 <button disabled=busy on:click=move |_|execute(context,state)>{text}</button>
-                {if variable {
-                    document().get_element_by_id("compared-variables").map(|_|view!{
-                        <button on:click=move |_|focus("compared-variables")>"Back to comparison"</button>
-                    }.into_any())
-                }else{Some(view!{<span>{format!("Work limit {limit}")}</span>}.into_any())}}
+                {(!variable).then(||view!{<span>{format!("Work limit {limit}")}</span>})}
             }.into_any()
         }}
         </div>

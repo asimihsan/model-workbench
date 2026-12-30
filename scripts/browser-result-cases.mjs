@@ -114,7 +114,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await run(page, "holds");
     await page.getByRole("link",{name:"View result"}).click();
     await page.getByRole("link",{name:"Inspect branch coverage"}).click();
-    const runCoverage = page.getByRole("button", {name:"Check coverage"});
+    const runCoverage = page.getByRole("button", {name:"Check coverage",exact:true});
     const report = page.locator("#live-coverage");
     await runCoverage.click();
     await expect(report).toContainText("Condition true · Observed");
@@ -140,6 +140,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(dependencies).toContainText("deliver write targets · pending, running");
     await expect(report).toContainText("deliver · Disabled");
     await report.getByRole("button",{name:"Show condition in source"}).click();
+    await expect(page.locator("#source-actions button")).toHaveText("Check coverage of ConvergedWhenQuiescent in fifo");
     await expect(editor).toBeFocused();
     await page.locator(".advanced summary").click();
     await page.locator("#work-limit").fill("0");
