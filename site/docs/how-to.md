@@ -492,44 +492,54 @@ model-workbench contrast "$model" --mode distinguish-temporal \
   --json > "$evidence/distinction-cutoff.json"
 ```
 
-Generate a review inventory for the two declared checks, then draft
-the review.
+Generate a review inventory for the two declared checks and attach the
+distinguishing comparison. Workbench repeats the search within the
+allowances recorded in the comparison. Pass the same attachment to
+each review command.
 
 ```sh
-model-workbench review inventory "$model" > "$evidence/inventory.json"
-model-workbench review draft "$model" "$evidence/inventory.json" > "$evidence/review.md"
+comparison="$evidence/distinction.json"
+model-workbench review inventory "$model" --temporal-comparison "$comparison" \
+  > "$evidence/inventory.json"
+model-workbench review draft "$model" "$evidence/inventory.json" \
+  --temporal-comparison "$comparison" > "$evidence/review.md"
 ```
 
 Keep the inventory digest in the draft. Explain that closure can block
-the customer in both scenarios. Replace each pending marker with a
-citation next to its explanation.
+the customer in both scenarios. Cite the third finding when you
+explain why fairness excludes the retry loop in `Flexible` while the
+independent check still finds a closure failure. Replace each pending
+marker with a citation next to its explanation.
 
 ```markdown
 <!-- workbench-cite: 1 -->
 <!-- workbench-cite: 2 -->
+<!-- workbench-cite: 3 -->
 ```
 
 ```sh
-model-workbench review verify "$model" "$evidence/inventory.json" "$evidence/review.md"
+model-workbench review verify "$model" "$evidence/inventory.json" "$evidence/review.md" \
+  --temporal-comparison "$comparison"
 ```
 
-Verification reproduces the two declared checks and their replay
-evidence, then checks the citations. Verify a modified copy against the
-same inventory to see how a source change invalidates its evidence.
+Verification reproduces the declared checks, their replay evidence
+and the attached comparison, then checks the citations. Verify a
+modified copy against the same inventory to see how a source change
+invalidates its evidence.
 
 ```sh
 cp "$model" "$evidence/changed.model"
 printf '\n// Changed after review\n' >> "$evidence/changed.model"
 model-workbench review verify "$evidence/changed.model" \
-  "$evidence/inventory.json" "$evidence/review.md"
+  "$evidence/inventory.json" "$evidence/review.md" --temporal-comparison "$comparison"
 ```
 
-The command exits 2 and identifies the different source. Attach both
-contrast reports and the separate cutoff to explain why the loops lead
-to different conclusions. A reviewer can rerun those comparisons with
-the copied source and the displayed allowances. The review command
-checks the inventory and citations. The reviewer checks the conclusions
-in the prose and the separate contrast claims.
+The command exits 2 and identifies the different source. Include the
+shared-closure report as supporting material so the reviewer can see
+both loops. If you attach `distinction-cutoff.json` as a second
+temporal comparison, the new inventory, draft and verification exit 3
+even after the citations are complete. The attached search is still
+inconclusive. The reviewer checks that the prose reflects these results.
 
 ### Find an unexercised entity in a response
 

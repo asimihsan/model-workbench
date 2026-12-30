@@ -983,7 +983,7 @@
           "type": "string"
         },
         "report_sha256": {
-          "description": "Digest of the reproduced check report, including its modeled evidence.",
+          "description": "Digest of the reproduced `check-recording --json` output, including its newline.",
           "type": "string"
         },
         "scenario": {

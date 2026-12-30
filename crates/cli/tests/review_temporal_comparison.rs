@@ -1,0 +1,324 @@
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+
+use model_workbench_protocol::{
+    check::v2::Verdict,
+    contrast::{
+        distinguish_temporal::Report,
+        v1::{Disposition, ReportStatus},
+    },
+    review::comparison::{ComparisonInventory, TemporalOutcome},
+};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+const MODEL: &str = include_str!("../../../examples/outcome-inventory/service_desk_closure.model");
+
+fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn run(root: &Path, arguments: &[&str], code: i32) -> Output {
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .current_dir(root)
+        .args(arguments)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(code), "{output:?}");
+    output
+}
+
+fn contrast(root: &Path, alternative: &str, work: &str, extra: &[&str], code: i32) -> Vec<u8> {
+    let command = [
+        "contrast",
+        "desk.model",
+        "--mode",
+        "distinguish-temporal",
+        "--property",
+        "NextCustomerServed",
+        "--baseline",
+        "TryFirst",
+        "--alternative",
+        alternative,
+        "--work-limit",
+        work,
+        "--prefix-limit",
+        "1",
+        "--loop-limit",
+        "2",
+        "--json",
+    ];
+    run(root, &[command.as_slice(), extra].concat(), code).stdout
+}
+
+#[test]
+fn reproducible_review_separates_the_temporal_distinction_and_the_cutoff() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join("desk.model"), MODEL).unwrap();
+    // A report with published trace metadata can be reproduced without rewriting those files.
+    fs::write(
+        root.join("distinct.json"),
+        contrast(root, "Flexible", "5000000", &["--trace-dir", "traces"], 0),
+    )
+    .unwrap();
+    fs::write(
+        root.join("limit.json"),
+        contrast(root, "Flexible", "5000000", &["--value-limit", "0"], 3),
+    )
+    .unwrap();
+    let trace = fs::read(root.join("traces/01-baseline.trace.json")).unwrap();
+    let both = [
+        "--temporal-comparison",
+        "distinct.json",
+        "--temporal-comparison",
+        "limit.json",
+    ];
+    let inventory = run(
+        root,
+        &[&["review", "inventory", "desk.model"][..], &both].concat(),
+        3,
+    );
+    let report = ComparisonInventory::decode(&inventory.stdout).unwrap();
+    assert_eq!(
+        report.temporal_comparisons[0].report_sha256,
+        digest(&fs::read(root.join("distinct.json")).unwrap())
+    );
+    assert_eq!(report.entries.len(), 2);
+    assert!(report.recordings.is_empty());
+    assert_eq!(report.temporal_comparisons[0].id, 3);
+    assert!(matches!(
+        report.temporal_comparisons[0].outcome,
+        TemporalOutcome::Distinguished {
+            disposition: Disposition::ExcludedByFairness,
+            verification: ReportStatus::Complete,
+            alternative_verdict: Some(Verdict::Violation),
+        }
+    ));
+    assert_eq!(report.temporal_comparisons[1].id, 4);
+    assert!(matches!(
+        report.temporal_comparisons[1].outcome,
+        TemporalOutcome::Cutoff { .. }
+    ));
+    fs::write(root.join("inventory.json"), &inventory.stdout).unwrap();
+    let draft = run(
+        root,
+        &[
+            &["review", "draft", "desk.model", "inventory.json"][..],
+            &both,
+        ]
+        .concat(),
+        3,
+    );
+    let text = String::from_utf8(draft.stdout).unwrap();
+    assert!(text.contains("## Temporal comparison 3"));
+    assert!(text.contains("## Temporal comparison 4"));
+    let digest = digest(&inventory.stdout);
+    let body = format!(
+        "<!-- workbench-inventory: {digest} -->\n\n\
+         <!-- workbench-cite: 1 -->\n<!-- workbench-cite: 2 -->\n<!-- workbench-cite: 3 -->\n"
+    );
+    fs::write(root.join("review.md"), &body).unwrap();
+    let verify = [
+        "review",
+        "verify",
+        "desk.model",
+        "inventory.json",
+        "review.md",
+    ];
+    let missing = run(root, &[verify.as_slice(), &both].concat(), 2);
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("does not account for check 4"));
+    fs::write(
+        root.join("review.md"),
+        format!("{body}<!-- workbench-cite: 4 -->\n"),
+    )
+    .unwrap();
+    let verified = run(root, &[verify.as_slice(), &both].concat(), 3);
+    assert!(String::from_utf8_lossy(&verified.stdout).contains("2 temporal comparisons (4 cited)"));
+    assert_eq!(
+        fs::read(root.join("traces/01-baseline.trace.json")).unwrap(),
+        trace
+    );
+    let swapped = [
+        "--temporal-comparison",
+        "limit.json",
+        "--temporal-comparison",
+        "distinct.json",
+    ];
+    let wrong = run(root, &[verify.as_slice(), &swapped].concat(), 2);
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("same temporal comparisons in order"));
+    let mut respaced = fs::read(root.join("distinct.json")).unwrap();
+    respaced.push(b' ');
+    fs::write(root.join("distinct.json"), &respaced).unwrap();
+    let changed = run(root, &[verify.as_slice(), &both].concat(), 2);
+    assert!(
+        String::from_utf8_lossy(&changed.stderr).contains("same temporal comparisons in order")
+    );
+
+    // Structurally coherent progress from the same model still needs reproduction.
+    let mut forged: Value =
+        serde_json::from_slice(&fs::read(root.join("distinct.json")).unwrap()).unwrap();
+    let shared = forged["progress"]["shared_lassos"]
+        .as_str()
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    forged["progress"]["shared_lassos"] = (shared + 1).to_string().into();
+    let bytes = serde_json::to_vec(&forged).unwrap();
+    Report::decode(&bytes).unwrap();
+    fs::write(root.join("forged.json"), bytes).unwrap();
+    let invalid = run(
+        root,
+        &[
+            "review",
+            "inventory",
+            "desk.model",
+            "--temporal-comparison",
+            "forged.json",
+        ],
+        2,
+    );
+    assert!(
+        String::from_utf8_lossy(&invalid.stderr)
+            .contains("differs from independently reproduced evidence")
+    );
+}
+
+#[test]
+fn same_scenario_bounds_and_an_incomplete_alternative_are_usable_evidence() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join("desk.model"), MODEL).unwrap();
+    for (alternative, work, code) in [("TryFirst", "5000000", 0), ("Flexible", "1544", 3)] {
+        fs::write(
+            root.join("contrast.json"),
+            contrast(root, alternative, work, &[], code),
+        )
+        .unwrap();
+        let receipt = run(
+            root,
+            &[
+                "review",
+                "inventory",
+                "desk.model",
+                "--temporal-comparison",
+                "contrast.json",
+            ],
+            code,
+        );
+        let report = ComparisonInventory::decode(&receipt.stdout).unwrap();
+        let [evidence] = report.temporal_comparisons.as_slice() else {
+            panic!("expected one comparison")
+        };
+        if code == 0 {
+            assert!(matches!(
+                evidence.outcome,
+                TemporalOutcome::BoundsReached {}
+            ));
+            assert_eq!(evidence.baseline, evidence.alternative);
+        } else {
+            assert!(matches!(
+                evidence.outcome,
+                TemporalOutcome::Distinguished {
+                    disposition: Disposition::ExcludedByFairness,
+                    verification: ReportStatus::Cutoff,
+                    alternative_verdict: Some(Verdict::Cutoff),
+                }
+            ));
+        }
+        fs::write(root.join("inventory.json"), receipt.stdout).unwrap();
+        run(
+            root,
+            &[
+                "review",
+                "draft",
+                "desk.model",
+                "inventory.json",
+                "--temporal-comparison",
+                "contrast.json",
+            ],
+            code,
+        );
+    }
+}
+
+#[test]
+fn mixed_temporal_and_recording_attachments_keep_disjoint_citation_positions() {
+    use serde_json::json;
+
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let source = MODEL.replace("  check NextCustomerServed in TryFirst",
+        "  invariant HasPhase = phase == phase\n  check HasPhase in TryFirst expect holds\n  check NextCustomerServed in TryFirst");
+    fs::write(root.join("desk.model"), &source).unwrap();
+    fs::write(
+        root.join("contrast.json"),
+        contrast(root, "Flexible", "5000000", &[], 0),
+    )
+    .unwrap();
+
+    let mapping = serde_json::to_vec(&json!({
+        "schema":"model-workbench/observation-mapping/v1",
+        "revision":"desk/1",
+        "fields":[{"field":"phase","required":true}],
+        "commands":[{"command":"close","parameters":[],"alternatives":[{
+            "action":"closeDesk","when":[],"arguments":[],"reply":{"kind":"literal","value":"closed"}
+        }]}]
+    })).unwrap();
+    fs::write(root.join("mapping.json"), &mapping).unwrap();
+    let phase = |name| json!([{"name":"phase","value":{"kind":"atom","value":{"sort":"DeskPhase","name":name}}}]);
+    let recording = json!({
+        "schema":"model-workbench/recording/v1",
+        "source_sha256":digest(source.as_bytes()),
+        "scenario":"TryFirst", "property":"HasPhase",
+        "instance":{
+            "scope":{"DeskPhase":["Waiting","TryingKey","Closed","Served"]},
+            "bindings":[{"name":"canDeferDuringAttempt","value":{"kind":"bool","value":false}}]
+        },
+        "implementation_revision":"observed desk", "mapping_revision":"desk/1",
+        "mapping_sha256": digest(&mapping),
+        "initial":phase("Waiting"),
+        "steps":[{"command":"close","arguments":[],"reply":"closed","destination":phase("Closed")}],
+        "completion":"complete"
+    });
+    fs::write(
+        root.join("recording.json"),
+        serde_json::to_vec(&recording).unwrap(),
+    )
+    .unwrap();
+    let attachments = [
+        "--temporal-comparison",
+        "contrast.json",
+        "--recording",
+        "TryFirst",
+        "mapping.json",
+        "recording.json",
+    ];
+    let inventory = run(
+        root,
+        &[&["review", "inventory", "desk.model"][..], &attachments].concat(),
+        0,
+    );
+    let decoded = ComparisonInventory::decode(&inventory.stdout).unwrap();
+    assert_eq!(decoded.entries.len(), 3);
+    assert_eq!(decoded.recordings[0].id, 4);
+    assert_eq!(decoded.temporal_comparisons[0].id, 5);
+    fs::write(root.join("inventory.json"), inventory.stdout).unwrap();
+    let draft = run(
+        root,
+        &[
+            &["review", "draft", "desk.model", "inventory.json"][..],
+            &attachments,
+        ]
+        .concat(),
+        0,
+    );
+    let text = String::from_utf8(draft.stdout).unwrap();
+    assert!(text.find("## Recording 4").unwrap() < text.find("## Temporal comparison 5").unwrap());
+}

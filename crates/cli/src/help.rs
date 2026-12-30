@@ -74,6 +74,7 @@ const TOPICS: &[Topic] = &[
             "Draft creates pending references for a reproduced inventory. Resolve every reference before verification.",
             "Reproduce declared checks, strict replays and the review's explicit evidence references.",
             "Attach recordings with --recording SCENARIO MAPPING RECORDING or --operation-recording SCENARIO MAPPING RECORDING. Pass the same attachments in order for every action.",
+            "Attach bounded progress evidence with --temporal-comparison REPORT.",
         ],
     },
     Topic {

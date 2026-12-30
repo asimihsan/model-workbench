@@ -2,7 +2,7 @@
 #MISE description="Generate a check report JSON Schema at a new path"
 set -euo pipefail
 if [[ $# -lt 1 || $# -gt 2 || -z $1 ]]; then
-  echo "Usage: mise run schemas:generate -- OUTPUT.json [legacy-result|check-v2|check-all-v2|recording|recording-mapping|recording-report|operation-mapping-v1|operation-recording-check-v1|quality-manifest|quality-action-activity|quality-report|owned-enumeration-v1|fairness-v1|contrast-v1|contrast-batch-v1|enumeration-v1|proof-replay-v1|refinement-v1|refinement-mapping-v1|property-observations-v1|property-influence-v1|reduced-safety-check-v1|reduction-plan-v1|reduced-safety-batch-v1|rule-subsets-v3|rule-removals-v4|event-subsets-v1|event-comparisons-v2|event-parameter-v2|effect-suppression-v1|distinguishing-schedule-v1|distinguishing-lasso-v1|skill-manifest-v1|review-inventory-v1|review-inventory-v2]" >&2
+  echo "Usage: mise run schemas:generate -- OUTPUT.json [legacy-result|check-v2|check-all-v2|recording|recording-mapping|recording-report|operation-mapping-v1|operation-recording-check-v1|quality-manifest|quality-action-activity|quality-report|owned-enumeration-v1|fairness-v1|contrast-v1|contrast-batch-v1|enumeration-v1|proof-replay-v1|refinement-v1|refinement-mapping-v1|property-observations-v1|property-influence-v1|reduced-safety-check-v1|reduction-plan-v1|reduced-safety-batch-v1|rule-subsets-v3|rule-removals-v4|event-subsets-v1|event-comparisons-v2|event-parameter-v2|effect-suppression-v1|distinguishing-schedule-v1|distinguishing-lasso-v1|skill-manifest-v1|review-inventory-v1|review-inventory-v2|review-inventory-v3]" >&2
   exit 2
 fi
 target=(-p model-workbench-protocol --features report-schema --test schema_exports)
@@ -45,6 +45,7 @@ case ${2:-legacy-result} in
   skill-manifest-v1) export_test=write_skill_manifest_schema ;;
   review-inventory-v1) export_test=write_review_inventory_schema ;;
   review-inventory-v2) export_test=write_review_conformance_schema ;;
+  review-inventory-v3) export_test=write_review_comparison_schema ;;
   *) echo "Unknown schema: $2" >&2; exit 2 ;;
 esac
 export MODEL_WORKBENCH_SCHEMA_OUT

@@ -108,6 +108,7 @@ def render_docs(destination: Path) -> None:
         for name in (
             "review-inventory-v1.json",
             "review-inventory-v2.json",
+            "review-inventory-v3.json",
             "operation-mapping-v1.json",
             "operation-recording-check-v1.json",
         ):

@@ -4,15 +4,16 @@ use model_workbench_protocol::{
     recording::operations::{OperationMapping, OperationRecordingCheck, OperationRecordingOutcome},
     review::{
         Inventory,
+        comparison::ComparisonInventory,
         conformance::{ConformanceInventory, ConformanceOutcome},
     },
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-pub(super) const SCHEMAS: usize = 4;
-pub(super) const DOCUMENTS: usize = 4;
-pub(super) const MALFORMED: usize = 8;
+pub(super) const SCHEMAS: usize = 5;
+pub(super) const DOCUMENTS: usize = 5;
+pub(super) const MALFORMED: usize = 10;
 
 pub(super) fn validate(root: &Path) {
     let case = root.join("review-conformance");
@@ -107,6 +108,39 @@ pub(super) fn validate(root: &Path) {
     assert_eq!(receipt.recording_sha256, document.recording_sha256);
     assert_eq!(receipt.instance, document.instance);
     OperationMapping::decode(&mapping).unwrap();
+    validate_comparison(root);
+}
+
+fn validate_comparison(root: &Path) {
+    let case = root.join("review-temporal");
+    let bytes = fs::read(case.join("inventory-v3.json")).unwrap();
+    let schema: Value = serde_json::from_slice(
+        &fs::read(root.join("schema-evidence/review-inventory-v3.json")).unwrap(),
+    )
+    .unwrap();
+    jsonschema::draft202012::meta::validate(&schema).unwrap();
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let mut report: Value = serde_json::from_slice(&bytes).unwrap();
+    validator.validate(&report).unwrap();
+    report["temporal_comparisons"][0]["outcome"]["status"] = json!("unrecognized");
+    assert!(!validator.is_valid(&report));
+    let v2: Value = serde_json::from_slice(
+        &fs::read(root.join("review-conformance/inventory-v2.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(!validator.is_valid(&v2));
+    let inventory = ComparisonInventory::decode(&bytes).unwrap();
+    assert_eq!(
+        inventory.header.source_sha256,
+        hash(&fs::read(case.join("desk.model")).unwrap())
+    );
+    let [evidence] = inventory.temporal_comparisons.as_slice() else {
+        panic!("expected one comparison")
+    };
+    assert_eq!(
+        evidence.report_sha256,
+        hash(&fs::read(case.join("contrast.json")).unwrap())
+    );
 }
 
 fn hash(bytes: &[u8]) -> String {

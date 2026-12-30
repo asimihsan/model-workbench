@@ -77,6 +77,7 @@ output writer as they arrive. Use Workbench to verify the model evidence.
 | `refine --json` | `refinement/v1` | Initial-state, named-transition and safety transfer failures with concrete prefixes |
 | `review inventory` | `review-inventory/v1` | Source-ordered declared checks, verified traces and scoped fairness evidence. Rust consumers can call `review::Inventory::decode`. |
 | `review inventory` with a recording attachment | `review-inventory/v2` | Declared checks and conformance receipts in citation order. Rust consumers can call `review::conformance::ConformanceInventory::decode`. |
+| `review inventory --temporal-comparison …` | `review-inventory/v3` | Declared checks, optional recordings and bounded temporal comparison receipts. Rust consumers can call `review::comparison::ComparisonInventory::decode`. |
 | `check-recording --json` | `recording-check/v1` | `result.status` and its matching path, mismatch or unresolved step |
 | `check-recording --operation-mapping … --json` | `operation-recording-check/v1` | Matching model path with external command boundaries, mismatch or unresolved step |
 | `replay-proof --json` | `structural-proof-replay/v1` | `status`, checked phase, work and any diagnostic |
@@ -84,12 +85,15 @@ output writer as they arrive. Use Workbench to verify the model evidence.
 Download the Draft 2020-12 schemas for
 {download}`review inventory v1 <review-inventory-v1.json>`,
 {download}`review inventory v2 <review-inventory-v2.json>`,
+{download}`review inventory v3 <review-inventory-v3.json>`,
 {download}`operation mapping v1 <operation-mapping-v1.json>`, and
 {download}`operation recording check v1 <operation-recording-check-v1.json>`.
 Review inventories carry the version at `header.schema`. The native
-review command reproduces the checks and recordings after validating
-the saved format. The `check-report-contracts` artifact includes field
-references and the native SQLite review example for these formats.
+review command reproduces the checks and attachments after validating
+the saved format. A temporal attachment binds the original report's
+bytes and reruns its model evidence. It leaves saved trace files alone.
+The `check-report-contracts` artifact includes field references and the
+native SQLite and service-desk review examples.
 
 Use `model_workbench_protocol::proof_replay::Report::decode` to read a
 proof replay receipt and check that its fields agree. A verified

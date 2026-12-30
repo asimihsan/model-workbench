@@ -7,6 +7,7 @@ mod distinguish_temporal;
 mod json;
 mod publication;
 mod request;
+pub(crate) use distinguish_temporal::verify_report as verify_temporal_report;
 pub(crate) use request::parse;
 
 use model_workbench::wire::behavior_status;

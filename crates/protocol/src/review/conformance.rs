@@ -68,31 +68,47 @@ impl ConformanceInventory<'static> {
     /// using the original model, mappings, and recordings to establish trust.
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let inventory: Self = decode_inventory(bytes)?;
-        if inventory.recordings.is_empty() || inventory.recordings.len() > MAX_RECORDINGS {
+        if inventory.recordings.is_empty() {
             return Err(Error::custom(
                 "invalid review conformance inventory version or size",
             ));
         }
         validate_entries(&inventory.header, &inventory.entries)?;
-        for (index, receipt) in inventory.recordings.iter().enumerate() {
-            if receipt.id != inventory.entries.len() + index + 1
-                || receipt.scenario.is_empty()
-                || receipt.property.is_empty()
-                || receipt.implementation_revision.is_empty()
-                || receipt.mapping_revision.is_empty()
-                || !valid_digest(&receipt.mapping_sha256)
-                || !valid_digest(&receipt.recording_sha256)
-                || !valid_digest(&receipt.report_sha256)
-                || receipt.work.0 > inventory.header.work_limit_per_phase.0
-                || !receipt.valid_position()
-            {
-                return Err(Error::custom(
-                    "invalid review recording evidence identity or outcome",
-                ));
-            }
-        }
+        validate_recordings(
+            &inventory.header,
+            inventory.entries.len(),
+            &inventory.recordings,
+        )?;
         Ok(inventory)
     }
+}
+
+pub(super) fn validate_recordings<V>(
+    header: &Header<'_, V>,
+    entries: usize,
+    recordings: &[RecordingEvidence],
+) -> Result<(), Error> {
+    if recordings.len() > MAX_RECORDINGS {
+        return Err(Error::custom("too many review recordings"));
+    }
+    for (index, receipt) in recordings.iter().enumerate() {
+        if receipt.id != entries + index + 1
+            || receipt.scenario.is_empty()
+            || receipt.property.is_empty()
+            || receipt.implementation_revision.is_empty()
+            || receipt.mapping_revision.is_empty()
+            || !valid_digest(&receipt.mapping_sha256)
+            || !valid_digest(&receipt.recording_sha256)
+            || !valid_digest(&receipt.report_sha256)
+            || receipt.work.0 > header.work_limit_per_phase.0
+            || !receipt.valid_position()
+        {
+            return Err(Error::custom(
+                "invalid review recording evidence identity or outcome",
+            ));
+        }
+    }
+    Ok(())
 }
 
 impl RecordingEvidence {

@@ -13,7 +13,7 @@ use model_workbench_protocol::{
         ExternalRecording, ObservationMapping, RecordingCheck,
         operations::{OperationMapping, OperationRecordingCheck},
     },
-    review::{Inventory, conformance::ConformanceInventory},
+    review::{Inventory, comparison::ComparisonInventory, conformance::ConformanceInventory},
 };
 use schemars::{JsonSchema, Schema, generate::SchemaSettings};
 
@@ -98,7 +98,7 @@ fn write_quality_report_schema() {
 
 #[test]
 fn published_schemas_match_the_checked_in_artifacts() {
-    let schemas: [(&str, Schema, &[u8]); 15] = [
+    let schemas: [(&str, Schema, &[u8]); 16] = [
         (
             "recording",
             reference_schema::<ExternalRecording>(),
@@ -133,6 +133,11 @@ fn published_schemas_match_the_checked_in_artifacts() {
             "review-inventory-v2",
             reference_schema::<ConformanceInventory<'static>>(),
             include_bytes!("../../../schemas/review-inventory-v2.json"),
+        ),
+        (
+            "review-inventory-v3",
+            reference_schema::<ComparisonInventory<'static>>(),
+            include_bytes!("../../../schemas/review-inventory-v3.json"),
         ),
         (
             "quality-manifest",
@@ -396,4 +401,10 @@ fn write_review_conformance_schema() {
         >(),
         false,
     );
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_review_comparison_schema() {
+    export(reference_schema::<ComparisonInventory<'static>>(), false);
 }
