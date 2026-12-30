@@ -7,7 +7,7 @@ test whether ordered delivery fixes it. Try stopping delivery altogether.
 Can a passing check hide a broken device?
 
 To explore other schedules, {workbench}`open Rollback in the workbench <rollback>`. Choose `fifo` and `ConvergedWhenQuiescent`.
-Compare the result with `reorderable`. A cutoff leaves the question open.
+Choose **Run check**. Switch to `reorderable` and run the check again. A cutoff leaves the question open.
 
 (native-command-line)=
 ## Native command line
@@ -80,11 +80,12 @@ destination path if its usual name includes a symbolic link.
 
 | Result | Meaning |
 | --- | --- |
-| Holds | Exploration exhausted without violating the selected invariant or response property. |
+| Holds | The guarantee holds in the checked scope under its assumptions. |
 | Found / instance-found | A reachable state or structural configuration satisfies the query. |
-| Violation | A finite counterexample or a repeating lasso violates the property. |
-| Unreachable / instance-not-found | Exhausted exploration found no match. |
+| Violation | A configuration, finite execution or repeating loop violates the property. |
+| Unreachable / instance-not-found | No match exists in the checked scope. |
+| No admissible configuration | No configuration satisfies the facts and bindings. Check them before drawing a safety conclusion. |
 | Cutoff | A resource bound ended exploration; the property remains unresolved. |
 | Unsupported / input / evaluation error | The request could not be checked; inspect its diagnostic. |
 
-An exhausted result applies to the modeled scope, transitions, and assumptions. Changing the number of nodes, capacities, or failure rules asks a different question.
+A structural check can establish absence through a checked contradiction. A behavioral search can establish it by exhausting the reachable states. Changing the number of nodes, capacities, or failure rules asks a different question.

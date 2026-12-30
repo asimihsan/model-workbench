@@ -32,18 +32,30 @@ The independent release oracle uses a small bit-mask enumeration and compares co
 
 ## Search, save and pin a design
 
-Start in the workbench with **Flexible Paxos quorum design**, scenario `Safe`, property `SamePhaseDisjoint`. The default five-million-work budget finds a matching design. Inspect the membership relation, save the configuration, and choose **Use configuration**.
+Start with {workbench}`Flexible Paxos quorum design <flexible-paxos>`, scenario `Safe`, property `SamePhaseDisjoint`. The default five-million-work budget finds a matching design. Inspect the membership relation, save the configuration, and choose **Use configuration**.
 
 Now ask `SingleFailureAvailable`. With the pin, the engine checks the exact design already selected. A no-match result means that assignment fails the new predicate. It does not imply that no other safe design is available after a single failure.
 
-Clear the pin to search all admitted safe designs instead. Increase the work limit to **20,000,000** for the robust-design search. The measured generic search finds its first `SingleFailureAvailable` witness at **12,979,241** work units, beyond the default **5,000,000** budget. A default-budget cutoff therefore gives no basis for claiming robust designs do not exist.
+Choose **Clear pin** to search across safe designs. Expand **Advanced search options**.
+Try **Automatic selection** under **Verification engine**, then
+**Require exhaustive**. Choose **Run check** after each change.
+A cutoff leaves the question open. Enter `20000000` in **Work limit** and run again
+to complete the generic exhaustive search.
 
-The CLI offers the same workflow:
+On this model, the native generic exhaustive search found a robust design
+at **12,979,241** work units. Automatic selection used the owned solver
+and found a different valid design at **4,615** units. Work measures
+different operations in each engine. These counts explain why one check
+can finish within the default **5,000,000** units while the other stops.
+They do not measure elapsed time.
+
+From the repository root, [build the CLI](getting-started.md#native-command-line). Run these commands in one shell.
 
 ```sh
-target/debug/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SamePhaseDisjoint --instance-out /tmp/quorums.instance.json
-target/debug/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SingleFailureAvailable --instance /tmp/quorums.instance.json
-target/debug/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SingleFailureAvailable --work-limit 20000000
+evidence=$(mktemp -d)
+target/release/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SamePhaseDisjoint --instance-out "$evidence/quorums.instance.json"
+target/release/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SingleFailureAvailable --instance "$evidence/quorums.instance.json"
+target/release/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SingleFailureAvailable --work-limit 20000000
 ```
 
 The second command may intentionally return no matching configuration and exit status 1. That is an answer about the pin, not a command-line failure. It is also possible that the selected pin already has the requested availability property; inspect the actual outcome.

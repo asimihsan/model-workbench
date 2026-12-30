@@ -7,7 +7,7 @@ shipping service can still learn when the worker restarts.
 ## Inspect the crash
 
 {workbench}`Open the outbox model <transactional-outbox>` and select
-`SplitWrite` and `NoticeRecoverable`. The witness starts with
+`SplitWrite` and `NoticeRecoverable`. Choose **Run check**. The witness starts with
 `placeOrder`, then `crash`. At the final state, the order is saved,
 the message queue is empty, and the worker has forgotten that it
 needed to write an outbox entry. Replay the trace to verify the steps.

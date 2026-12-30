@@ -5,13 +5,15 @@ This structural model follows Howard, Malkhi, and Spiegelman, *Flexible Paxos: Q
 Four acceptors and four named quorum slots produce 65,536 membership assignments. Each slot is nonempty, and the two slots within each phase differ. The independent bit-mask oracle and production generator agree on all 44,100 permissive designs and all 17,648 cross-intersecting designs. Exactly 24 safe designs retain an available quorum in both phases after every single-acceptor failure.
 
 ```sh
-target/debug/model-workbench check examples/flexible-paxos/quorums.model --scenario Permissive --property BadCrossPhase
-target/debug/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SamePhaseDisjoint --instance-out /tmp/quorums.instance.json
-target/debug/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SingleFailureAvailable --instance /tmp/quorums.instance.json
-target/debug/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SingleFailureAvailable --work-limit 20000000
+cargo build --release --locked -p model-workbench-cli
+evidence=$(mktemp -d)
+target/release/model-workbench check examples/flexible-paxos/quorums.model --scenario Permissive --property BadCrossPhase
+target/release/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SamePhaseDisjoint --instance-out "$evidence/quorums.instance.json"
+target/release/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SingleFailureAvailable --instance "$evidence/quorums.instance.json"
+target/release/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SingleFailureAvailable --work-limit 20000000
 ```
 
-The pinned third command checks the exact design found by the second command; it can report `instance-not-found` because cross-phase intersection does not ensure single-failure availability. The fourth command searches for a robust design and finds one within the explicit larger budget. The default five-million-work limit cuts off before the first robust design, which is not evidence that none exists.
+The pinned third command checks the exact design found by the second command; it can report `instance-not-found` because cross-phase intersection does not ensure single-failure availability. The fourth command searches for a robust design and finds one within the explicit larger budget. With `--solver exhaustive`, the generic search exceeds five million work units before its first robust design. Automatic selection can find a design within that limit.
 
 ## Compare bounded search methods
 
