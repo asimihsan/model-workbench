@@ -180,8 +180,9 @@ for this summary.
 The summary considers every scenario represented by the selected
 checks. Its `scenarios=` list names those with a check for the
 guarantee. Each remaining scenario counts as undeclared and leaves
-negative coverage findings unknown. A positive observation remains
-evidence.
+negative coverage findings unknown. The report names up to eight
+scenarios missing that check and indicates how many others remain.
+A positive observation remains evidence.
 
 | Finding | Meaning within the selected scenarios |
 | --- | --- |

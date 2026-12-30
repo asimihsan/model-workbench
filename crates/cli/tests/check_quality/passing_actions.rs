@@ -142,6 +142,10 @@ fn batch_quality_identifies_actions_missing_from_passing_scenarios() {
         "{partial}"
     );
     assert!(
+        partial.contains("  undeclared checks in Extra"),
+        "{partial}"
+    );
+    assert!(
         partial.contains("action hailFalls coverage=unknown"),
         "{partial}"
     );

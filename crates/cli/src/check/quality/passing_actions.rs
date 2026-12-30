@@ -8,9 +8,12 @@ use std::{
 
 use model_workbench::{ActionActivityReport, Outcome, QueryDescription, QueryKind};
 
+const UNDECLARED_EXAMPLES: usize = 8;
+
 #[derive(Default)]
 pub(in crate::check) struct PassingActions<'a> {
     properties: BTreeMap<&'a str, Property<'a>>,
+    selected_scenarios: BTreeSet<&'a str>,
     actions: BTreeSet<Rc<str>>,
 }
 
@@ -41,6 +44,20 @@ impl PassingActions<'_> {
                 property.missing,
                 property.scenarios.join(","),
             )?;
+            if property.missing != 0 {
+                let checked: BTreeSet<_> = property.scenarios.iter().copied().collect();
+                let examples: Vec<_> = self
+                    .selected_scenarios
+                    .difference(&checked)
+                    .take(UNDECLARED_EXAMPLES)
+                    .copied()
+                    .collect();
+                write!(out, "  undeclared checks in {}", examples.join(", "))?;
+                if property.missing > examples.len() {
+                    write!(out, " (+{} more)", property.missing - examples.len())?;
+                }
+                writeln!(out)?;
+            }
             for (name, activity) in &property.actions {
                 let finding = if activity.seen_passing {
                     "observed_passing"
@@ -65,9 +82,8 @@ impl PassingActions<'_> {
 impl<'a> PassingActions<'a> {
     pub(in crate::check) fn new(queries: impl Iterator<Item = &'a QueryDescription>) -> Self {
         let mut summary = Self::default();
-        let mut selected_scenarios = BTreeSet::new();
         for query in queries {
-            selected_scenarios.insert(query.scenario.as_str());
+            summary.selected_scenarios.insert(query.scenario.as_str());
             if matches!(
                 query.kind,
                 QueryKind::Invariant | QueryKind::TransitionInvariant | QueryKind::Temporal
@@ -80,7 +96,7 @@ impl<'a> PassingActions<'a> {
                     .push(&query.scenario);
             }
         }
-        let scenario_count = selected_scenarios.len();
+        let scenario_count = summary.selected_scenarios.len();
         summary.properties.retain(|_, property| {
             property.missing = scenario_count - property.scenarios.len();
             scenario_count >= 2
@@ -132,7 +148,7 @@ mod tests {
         #[test]
         fn classification_matches_quantified_reference(
             inputs in prop::collection::vec((0u8..4, any::<bool>(), any::<bool>(), any::<bool>()), 2..=6),
-            unchecked_scenarios in 0usize..3,
+            unchecked_scenarios in 0usize..13,
         ) {
             let observations: Vec<_> = inputs
                 .into_iter()
@@ -168,6 +184,28 @@ mod tests {
             let mut text = Vec::new();
             actual.render(&mut text).unwrap();
             let text = String::from_utf8(text).unwrap();
+            let property_report = text
+                .split_once("quality    Safe across selected scenarios ")
+                .expect("the selected scenarios include Safe")
+                .1;
+            let actual_gap = property_report
+                .lines()
+                .find_map(|line| line.strip_prefix("  undeclared checks in "));
+            let expected_gap = if unchecked_scenarios == 0 {
+                None
+            } else {
+                let mut missing: Vec<_> = queries[observations.len()..]
+                    .iter()
+                    .map(|query| query.scenario.as_str())
+                    .collect();
+                missing.sort_unstable();
+                let mut shown = missing[..missing.len().min(8)].join(", ");
+                if missing.len() > 8 {
+                    shown.push_str(&format!(" (+{} more)", missing.len() - 8));
+                }
+                Some(shown)
+            };
+            prop_assert_eq!(actual_gap, expected_gap.as_deref());
             let any_passing = observations.iter().any(|(outcome, _, _, _)| *outcome == Some(Outcome::Holds));
             let all_resolved = observations.iter().all(|(outcome, _, _, _)| matches!(outcome, Some(Outcome::Holds | Outcome::Violation)));
             let all_passes_cover = observations.iter().all(|(outcome, _, exhaustive, listed)| *outcome != Some(Outcome::Holds) || (*exhaustive && *listed));
