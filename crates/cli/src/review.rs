@@ -14,7 +14,9 @@ use model_workbench::{
 };
 use model_workbench_protocol::{
     check::v2::{BatchFilters, QueryDescription},
-    review::{Entry, Fairness, Header, MAX_ENTRIES, MAX_INVENTORY_BYTES, Replay, Schema},
+    review::{
+        Entry, Fairness, Header, Inventory, MAX_ENTRIES, MAX_INVENTORY_BYTES, Replay, Schema,
+    },
 };
 use sha2::{Digest, Sha256};
 
@@ -94,7 +96,18 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             "review inventory requires 1–{MAX_ENTRIES} declared checks"
         )));
     }
-    let (bytes, unresolved) = inventory(&document, &plan, limit)?;
+    let header = Header {
+        schema: Schema::V1,
+        model: plan.model().into(),
+        source_sha256: plan.source_sha256().into(),
+        engine: engine(),
+        executable_sha256: executable_digest()?.into(),
+        work_limit_per_phase: WorkUnits(limit),
+    };
+    if let Some(saved) = &saved {
+        preflight_inventory(saved, &header, &plan)?;
+    }
+    let (bytes, unresolved) = inventory(&document, &plan, &header)?;
     if saved.as_ref().is_some_and(|saved| saved != &bytes) {
         return Err(args::input(
             "saved inventory differs from the independently reproduced evidence",
@@ -154,11 +167,55 @@ fn write_draft(
     Ok(())
 }
 
-fn inventory(
-    document: &Document,
+fn preflight_inventory(
+    bytes: &[u8],
+    expected: &Header<'_>,
     plan: &BatchCheckPlan,
-    limit: u64,
-) -> Result<(Vec<u8>, bool), Diagnostic> {
+) -> Result<(), Diagnostic> {
+    let saved = Inventory::decode(bytes)
+        .map_err(|error| args::input(format!("invalid saved review inventory: {error}")))?;
+    if saved.header.source_sha256 != expected.source_sha256 || saved.header.model != expected.model
+    {
+        return Err(args::input(
+            "saved review inventory belongs to a different model source",
+        ));
+    }
+    if saved.header.executable_sha256 != expected.executable_sha256
+        || saved.header.engine.revision != expected.engine.revision
+        || saved.header.engine.version != expected.engine.version
+    {
+        return Err(args::input(
+            "saved review inventory belongs to a different executable",
+        ));
+    }
+    if saved.header.work_limit_per_phase != expected.work_limit_per_phase {
+        return Err(args::input(format!(
+            "saved review inventory requires --work-limit {}",
+            saved.header.work_limit_per_phase.0
+        )));
+    }
+    if saved.entries.len() != plan.selection().indices.len()
+        || saved.entries.iter().enumerate().any(|(position, entry)| {
+            plan.query(position).map(wire_query).as_ref() != Some(&entry.query)
+        })
+    {
+        return Err(args::input(
+            "saved review inventory differs from the declared check inventory",
+        ));
+    }
+    Ok(())
+}
+
+fn wire_query(declared: &model_workbench::QueryDescription) -> QueryDescription<'_> {
+    QueryDescription {
+        scenario: declared.scenario.as_str().into(),
+        property: declared.property.as_str().into(),
+        kind: declared.kind,
+        expectation: declared.expectation.map(Into::into),
+    }
+}
+
+fn executable_digest() -> Result<String, Diagnostic> {
     let executable = std::env::current_exe().map_err(output_error)?;
     let mut executable = BufReader::new(File::open(executable).map_err(output_error)?);
     let mut hash = Sha256::new();
@@ -171,18 +228,18 @@ fn inventory(
         hash.update(chunk);
         executable.consume(size);
     }
-    let sha256 = hex(hash.finalize());
-    let header = Header {
-        schema: Schema::V1,
-        model: plan.model().into(),
-        source_sha256: plan.source_sha256().into(),
-        engine: engine(),
-        executable_sha256: sha256.into(),
-        work_limit_per_phase: WorkUnits(limit),
-    };
+    Ok(hex(hash.finalize()))
+}
+
+fn inventory(
+    document: &Document,
+    plan: &BatchCheckPlan,
+    header: &Header<'_>,
+) -> Result<(Vec<u8>, bool), Diagnostic> {
+    let limit = header.work_limit_per_phase.0;
     let mut out = Bounded(Vec::new());
     out.write_all(b"{\"header\":").map_err(cutoff)?;
-    write_json(&mut out, &header)?;
+    write_json(&mut out, header)?;
     out.write_all(b",\"entries\":[").map_err(cutoff)?;
     let mut unresolved = false;
     for (index, (declared, result)) in plan.sequential(document)?.enumerate() {
@@ -206,12 +263,7 @@ fn inventory(
             });
         let entry = Entry {
             id: index + 1,
-            query: QueryDescription {
-                scenario: declared.scenario.as_str().into(),
-                property: declared.property.as_str().into(),
-                kind: declared.kind,
-                expectation: declared.expectation.map(Into::into),
-            },
+            query: wire_query(declared),
             check: check(&result),
             replay: replay_receipt(replay.as_ref()),
             assumptions: match assumptions.as_ref() {

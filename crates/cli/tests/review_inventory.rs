@@ -170,7 +170,13 @@ fn changed_evidence_and_hidden_or_missing_markers_cannot_verify() {
         format!("{MODEL}\n// Changed source"),
     )
     .unwrap();
-    assert_eq!(verify().status.code(), Some(2));
+    let stale = verify();
+    assert_eq!(stale.status.code(), Some(2));
+    assert!(
+        String::from_utf8(stale.stderr)
+            .unwrap()
+            .contains("different model source")
+    );
 }
 
 #[test]
@@ -396,4 +402,84 @@ fn inventory_decoder_accepts_mixed_query_kinds_and_incomplete_evidence() {
     );
     assert_eq!(cutoff.status.code(), Some(3), "{cutoff:?}");
     assert!(Inventory::decode(&cutoff.stdout).is_ok());
+}
+
+#[test]
+fn draft_preflight_reports_wrong_inventory_before_reproducing_checks() {
+    let directory = fixture();
+    let root = directory.path();
+    let output = run(root, &["review", "inventory", "source.model"]);
+    assert!(output.status.success(), "{output:?}");
+    let original: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let check = |bytes: &[u8], limit: Option<&str>, expected: &str| {
+        fs::write(root.join("inventory.json"), bytes).unwrap();
+        let mut args = vec!["review", "draft", "source.model", "inventory.json"];
+        if let Some(limit) = limit {
+            args.extend(["--work-limit", limit]);
+        }
+        let rejected = run(root, &args);
+        assert_eq!(rejected.status.code(), Some(2), "{rejected:?}");
+        assert!(rejected.stdout.is_empty());
+        let stderr = String::from_utf8(rejected.stderr).unwrap();
+        assert!(stderr.contains(expected), "{stderr}");
+    };
+    check(b"{", None, "invalid saved review inventory");
+    check(&output.stdout, Some("0"), "requires --work-limit ");
+    let mut wrong_executable = original.clone();
+    wrong_executable["header"]["executable_sha256"] = "0".repeat(64).into();
+    check(
+        &serde_json::to_vec(&wrong_executable).unwrap(),
+        None,
+        "different executable",
+    );
+    let mut missing_check = original;
+    missing_check["entries"].as_array_mut().unwrap().pop();
+    check(
+        &serde_json::to_vec(&missing_check).unwrap(),
+        None,
+        "differs from the declared check inventory",
+    );
+}
+
+#[test]
+fn review_verification_retains_unresolved_fairness_alongside_definitive_checks() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let startup =
+        include_str!("../../../examples/startup/startup.model").replace("exactly 4", "exactly 2");
+    fs::write(root.join("startup.model"), startup).unwrap();
+    let output = run(root, &["review", "inventory", "startup.model"]);
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    let inventory = Inventory::decode(&output.stdout).unwrap();
+    assert!(matches!(
+        &inventory.entries[5].check,
+        Check::Checked { result } if result.verdict == Verdict::Holds
+    ));
+    assert!(matches!(
+        &inventory.entries[5].assumptions,
+        Fairness::Unresolved { .. }
+    ));
+    assert!(matches!(
+        &inventory.entries[4].replay,
+        Replay::Verified { .. }
+    ));
+    let markers = (1..=inventory.entries.len())
+        .map(|id| format!("<!-- workbench-cite: {id} -->"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    write_review(root, &output.stdout, &markers);
+    let verified = run(
+        root,
+        &[
+            "review",
+            "verify",
+            "startup.model",
+            "inventory.json",
+            "review.md",
+        ],
+    );
+    assert_eq!(verified.status.code(), Some(3), "{verified:?}");
+    let text = String::from_utf8(verified.stdout).unwrap();
+    assert!(text.contains("7 declared checks (7 cited)"));
+    assert!(text.contains("Some evidence remains unresolved."));
 }

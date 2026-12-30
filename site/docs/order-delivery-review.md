@@ -127,11 +127,15 @@ like this, with the digest retained from the draft.
 "$cli" review verify "$model" "$evidence/inventory.json" "$evidence/review.md"
 ```
 
-Verification reruns the declared checks, fairness inspections, and
-strict replays. It compares the resulting inventory and checks that
-each entry has one citation or explicit omission. A reviewer still
-needs to compare the prose with the evidence. The inventory concerns
-individual declared checks. The saved-branch contrast above addresses
+Drafting and verification first check the saved inventory against the
+current source, executable, work limit, and declared checks. If they
+match, Workbench reruns the declared checks, fairness inspections, and
+strict replays. Both commands compare the reproduced inventory with
+the saved bytes. Review verification also checks that each entry has
+one citation or explicit omission.
+
+A reviewer still needs to compare the prose with the evidence. The
+inventory concerns individual declared checks. The saved-branch contrast above addresses
 what happens to a particular execution under another policy.
 
 Keep the inventory bytes as generated, including whitespace. Use
