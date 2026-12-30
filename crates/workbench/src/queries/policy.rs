@@ -58,7 +58,14 @@ pub(crate) fn configure(
         };
         let sort = model
             .set_canonical_rows(&keys, predicate, meter)
-            .map_err(|error| policy_error(error, &unsupported))?;
+            .map_err(|error| {
+                policy_error(error, &|| {
+                    Diagnostic::new(
+                        DiagnosticKind::Unsupported,
+                        "canonical keys are not certified for this query. Check that the keys match all the maps in a leading allDistinct fact exactly. Use free maps over the same anonymous identities, or clear the keys to check labeled configurations.",
+                    )
+                })
+            })?;
         if !selected.atoms.get(&sort).is_some_and(|names| {
             names
                 .iter()

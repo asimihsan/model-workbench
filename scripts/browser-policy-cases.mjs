@@ -37,6 +37,8 @@ export function registerPolicyCases({test,expect,ready,run}) {
     await keys.fill("name");
     await page.locator("#run").click();
     await expect(page.locator("#engine-error")).toContainText("not certified");
+    await expect(page.locator("#engine-error")).toContainText("allDistinct");
+    await expect(page.locator("#engine-error")).toContainText("clear the keys");
     await page.locator(".advanced summary").click();
     await page.getByRole("button",{name:"Use name and version"}).click();
     await expect(keys).toHaveValue("name,version");
@@ -46,19 +48,21 @@ export function registerPolicyCases({test,expect,ready,run}) {
     await page.getByRole("button",{name:"Clear canonical keys"}).click();
     await expect(page.locator("#property")).toBeFocused();
     await expect(keys).toHaveValue("");
-    await page.locator("#scenario").selectOption("guarded");
-    await page.locator("#property").selectOption("CanInstall");
-    await run(page,"found");
-    await expect(page.getByText(/Coverage: labeled/)).toBeVisible();
-    await expect(page.getByRole("button",{name:"Use name and version"})).toHaveCount(0);
     await page.locator("#scenario").selectOption("inferred");
     await page.locator("#property").selectOption("InstalledDependencies");
     await run(page,"violation");
+    await page.getByRole("button",{name:"Verify by replay",exact:true}).click();
+    await expect(page.locator(".replay-diagram")).toContainText("Replay verified");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await page.locator("#replay").click();
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
     await page.locator("#scenario").selectOption("guarded");
     await page.locator("#property").selectOption("InstalledDependencies");
     await run(page,"holds");
+    await page.locator("#property").selectOption("CanInstall");
+    await run(page,"found");
+    await expect(page.getByText(/Coverage: labeled/)).toBeVisible();
+    await expect(page.getByRole("button",{name:"Use name and version"})).toHaveCount(0);
   });
 
   for (const solver of ["auto","standard"]) {

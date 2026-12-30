@@ -26,19 +26,24 @@ run the check. Workbench cannot certify this key because two versions
 can share a name. Choose **Use name and version** and run again. The model requires
 each pair to be unique. Workbench can now ignore permutations of anonymous
 package identities. The example it finds shows a possible clash in the
-catalog. Choose **Clear canonical keys** and run `CanInstall` in
+catalog.
+
+Choose **Clear canonical keys** and run `CanInstall` in
 `guarded`. The witness shows that the guard still lets a package with
 dependencies install in a catalog containing a clash. It does not show
 two conflicting versions installed together. To check for a broken
 dependency, run `InstalledDependencies` in `inferred` and then in
 `guarded`. Only the first policy allows a replacement to break the
-installed application's dependencies in this scope.
+dependencies of an installed package in this scope. Read the `requires`
+relation to see which package depends on which. In a generated catalog,
+`Lib` can depend on `App`.
 
 Open **Run a group of checks** in Rollback. Choose **This property across
 scenarios** with `ConvergedWhenQuiescent` selected. The FIFO guarantee holds,
 but reordered delivery violates it. Choose **Rerun to inspect** on the
 violation to see and replay the execution. This replaces the list.
 **All declared checks** also checks whether each queue can drain.
+
 Groups use the open source and run up to 32 checks in declaration order,
 each with its own work limit of up to 5,000,000. Clear any pinned configuration
 and canonical keys and leave generation and execution on Automatic.

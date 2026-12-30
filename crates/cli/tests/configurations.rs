@@ -237,6 +237,12 @@ fn canonical_adapter_saves_concrete_representative_and_rejects_uncertified_keys(
             "label",
         ]);
         assert_eq!(output.status.code(), Some(2));
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            diagnostic.contains("allDistinct"),
+            name == "superset",
+            "{diagnostic}"
+        );
         assert!(
             String::from_utf8_lossy(&output.stderr).contains("not certified"),
             "{}",
