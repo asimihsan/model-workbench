@@ -13,7 +13,7 @@ use model_workbench_protocol::{
     quality::manifest::{MANIFEST_BYTE_LIMIT, Manifest, Operation, Probe},
     quality::v3::{
         ActionActivity, ActionActivityRow, Assertion, CheckResult, Evidence,
-        ProbeReport as WireProbe, ProbeStatus, ReportCompletion, ReportEngine, ReportSchema,
+        ProbeReport as WireProbe, ProbeStatus, QualityWriter, ReportCompletion, ReportEngine,
         ReportStatus, StandardEvidence,
     },
 };
@@ -55,7 +55,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     })
 }
 
-pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnostic> {
+pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
     let document = files::source(&request.model)?;
     let bytes = files::read(
         &request.manifest,
@@ -71,23 +71,17 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     let mut error = false;
     let mut cutoff = false;
     let mut unmet = false;
-    write!(out, "{{\"schema\":").map_err(output_error)?;
-    write_json(&mut out, &ReportSchema::from(manifest.schema))?;
-    write!(out, ",\"engine\":").map_err(output_error)?;
-    write_json(
-        &mut out,
+    let mut writer = QualityWriter::begin(
+        out,
+        manifest.schema.into(),
         &ReportEngine {
             version: env!("CARGO_PKG_VERSION").into(),
             revision: option_env!("MODEL_WORKBENCH_REVISION").map(str::to_owned),
         },
-    )?;
-    write!(out, ",\"source_sha256\":").map_err(output_error)?;
-    write_json(&mut out, document.source_sha256())?;
-    write!(out, ",\"probes\":[").map_err(output_error)?;
-    for (index, probe) in manifest.probes.iter().enumerate() {
-        if index != 0 {
-            write!(out, ",").map_err(output_error)?;
-        }
+        document.source_sha256(),
+    )
+    .map_err(output_error)?;
+    for probe in &manifest.probes {
         let mut row = WireProbe {
             id: probe.id.clone(),
             kind: (&probe.probe).into(),
@@ -148,7 +142,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                 row.evidence = Some(report.evidence()?);
             }
         }
-        write_json(&mut out, &row)?;
+        writer.write_probe(&row).map_err(output_error)?;
     }
     let (status, code) = if error {
         (ReportStatus::Error, 2)
@@ -157,19 +151,16 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
     } else {
         (ReportStatus::Complete, u8::from(unmet))
     };
-    let footer = serde_json::to_string(&ReportCompletion {
-        status,
-        work: WorkUnits(work),
-        work_limit: WorkUnits(request.work_limit),
-        work_is_lower_bound: lower_bound,
-    })
-    .map_err(|error| output_error(error.into()))?;
-    writeln!(out, "],{}", footer.trim_start_matches('{')).map_err(output_error)?;
+    let mut out = writer
+        .finish(&ReportCompletion {
+            status,
+            work: WorkUnits(work),
+            work_limit: WorkUnits(request.work_limit),
+            work_is_lower_bound: lower_bound,
+        })
+        .map_err(output_error)?;
+    writeln!(out).map_err(output_error)?;
     Ok(code)
-}
-
-fn write_json(out: impl Write, value: &(impl serde::Serialize + ?Sized)) -> Result<(), Diagnostic> {
-    serde_json::to_writer(out, value).map_err(|error| output_error(error.into()))
 }
 
 fn execute(

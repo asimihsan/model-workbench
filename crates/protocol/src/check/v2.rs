@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
 mod batch;
-pub(crate) mod batch_stream;
 mod decode;
 mod envelope;
 mod envelope_decode;

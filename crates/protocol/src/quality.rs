@@ -2,3 +2,4 @@
 pub mod manifest;
 mod report;
 pub mod v3;
+mod writer;

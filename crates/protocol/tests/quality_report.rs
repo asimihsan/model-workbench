@@ -1,4 +1,7 @@
-use model_workbench_protocol::quality::v3::{ProbeStatus, QualityReport, ReportSchema};
+use model_workbench_protocol::quality::v3::{
+    ProbeStatus, QualityReport, QualityWriter, ReportSchema,
+};
+use proptest::prelude::*;
 use serde_json::{Value, json};
 
 fn report() -> Value {
@@ -33,6 +36,67 @@ fn read(value: &Value) -> Result<QualityReport, serde_json::Error> {
     QualityReport::decode(value.to_string().as_bytes())
 }
 
+fn streamed(report: &QualityReport) -> Vec<u8> {
+    let mut writer = QualityWriter::begin(
+        Vec::new(),
+        report.schema,
+        &report.engine,
+        &report.source_sha256,
+    )
+    .unwrap();
+    for row in &report.probes {
+        writer.write_probe(row).unwrap();
+    }
+    writer.finish(&report.completion).unwrap()
+}
+
+proptest! {
+    #[test]
+    fn streaming_preserves_the_versioned_envelope(
+        version in 1u8..=3,
+        errors in prop::collection::vec(any::<bool>(), 1..=8),
+        limit in prop_oneof![Just(0), Just(u64::MAX), any::<u64>()],
+    ) {
+        let mut original = report();
+        original["schema"] = json!(format!("model-workbench/quality/v{version}"));
+        let budget_empty = limit == 0;
+        original["status"] = if !budget_empty && errors.contains(&true) {
+            json!("error")
+        } else {
+            json!("cutoff")
+        };
+        original["work"] = json!("0");
+        original["work_limit"] = json!(limit.to_string());
+        original["probes"] = json!(errors.iter().enumerate().map(|(index, error)| {
+            let mut probe = json!({
+                "id":format!("probe \"{index}\" 🪴"),
+                "scenario":"S", "property":"Progress", "kind":"trigger",
+                "evidence":null, "diagnostic":null, "status":"unstarted"
+            });
+            if !budget_empty {
+                let kind = if *error { "evaluation" } else { "cutoff" };
+                probe["diagnostic"] = json!({"kind":kind,"message":"Line 1\nLine 2","span":null});
+                probe["status"] = json!(if *error { "error" } else { "cutoff" });
+            }
+            if version >= 2 {
+                probe["expect"] = Value::Null;
+                probe["judgement"] = Value::Null;
+                probe["reason"] = Value::Null;
+                if index == 0 {
+                    probe["expect"] = json!({"kind":"holds_with_all_pending","bindings":"1"});
+                    probe["judgement"] = json!("unresolved");
+                    probe["reason"] = probe["status"].clone();
+                }
+            }
+            probe
+        }).collect::<Vec<_>>());
+        let decoded = read(&original).unwrap();
+        let bytes = streamed(&decoded);
+        prop_assert_eq!(&bytes, &serde_json::to_vec(&decoded).unwrap());
+        prop_assert_eq!(serde_json::to_value(QualityReport::decode(&bytes).unwrap()).unwrap(), original);
+    }
+}
+
 #[test]
 fn historic_cutoff_and_unstarted_rows_round_trip_without_losing_their_scope() {
     let original = report();
@@ -40,6 +104,7 @@ fn historic_cutoff_and_unstarted_rows_round_trip_without_losing_their_scope() {
     assert_eq!(decoded.schema, ReportSchema::V3);
     assert_eq!(decoded.probes[0].status, ProbeStatus::Cutoff);
     assert_eq!(decoded.probes[1].status, ProbeStatus::Unstarted);
+    assert_eq!(streamed(&decoded), serde_json::to_vec(&decoded).unwrap());
     assert_eq!(serde_json::to_value(decoded).unwrap(), original);
 
     let mut legacy = report();
@@ -144,7 +209,8 @@ fn completed_branch_expectations_cannot_claim_unentered_arms() {
     result["probes"][0]["evidence"]["branches"]["exhaustive"] = json!(true);
     result["probes"][0]["judgement"] = json!("unmet");
     result["probes"][0]["reason"] = json!("branch_missing");
-    assert!(read(&result).is_ok());
+    let decoded = read(&result).unwrap();
+    assert_eq!(streamed(&decoded), serde_json::to_vec(&decoded).unwrap());
     result["probes"][0]["judgement"] = json!("met");
     result["probes"][0]["reason"] = Value::Null;
     assert!(read(&result).is_err());

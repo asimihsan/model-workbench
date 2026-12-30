@@ -197,6 +197,12 @@ Draft 2020-12 schema for independent validation. The repository's
 activity schemas, along with the recording, observation mapping, and
 recording report schemas. CI compares them with fresh exports.
 
+Rust producers can use `model_workbench_protocol::quality::v3::QualityWriter`
+to write each probe as it completes. Supply the selected report version,
+engine identity, and source digest to `begin`, call `write_probe` for each
+row, then pass the completion status and totals to `finish`. A write
+failure leaves an incomplete report.
+
 [Contrast details](reference.md#fairness-contrast-json) ·
 [Quality report details](reference.md#model-quality-reports) ·
 [Recording report details](reference.md#recording-checks).

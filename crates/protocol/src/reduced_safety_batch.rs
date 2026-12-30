@@ -12,8 +12,7 @@ use crate::{
     WorkUnits,
     check::v2::{
         ArtifactPublication, BatchSelection, DiagnosticKind, DiagnosticReport, Engine, Judgement,
-        QueryDescription, QueryKind, Totals, WorkLimitScope, batch_stream::RowStream,
-        validate_diagnostic,
+        QueryDescription, QueryKind, Totals, WorkLimitScope, validate_diagnostic,
     },
     configuration::valid_digest,
     reduced_safety::{
@@ -21,6 +20,7 @@ use crate::{
         Verdict, consistent_analysis_limit, consistent_bindings, consistent_cache,
         consistent_check, valid_cache_request, valid_classes,
     },
+    row_stream::RowStream,
 };
 
 const REPORT_BYTE_LIMIT: usize = 64 * 1024 * 1024;
@@ -225,7 +225,7 @@ pub struct BatchWriter<W>(RowStream<W>);
 
 impl<W: Write> BatchWriter<W> {
     pub fn begin(out: W, header: &Header<'_>) -> io::Result<Self> {
-        RowStream::begin(out, header).map(Self)
+        RowStream::begin(out, header, "rows").map(Self)
     }
 
     pub fn write_row(&mut self, row: &Row<'_>) -> io::Result<()> {

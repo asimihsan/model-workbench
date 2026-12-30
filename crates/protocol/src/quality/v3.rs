@@ -5,6 +5,7 @@ use std::{collections::BTreeSet, fmt};
 use serde::{Deserialize, Deserializer, Serialize, de};
 
 pub use super::report::*;
+pub use super::writer::QualityWriter;
 use crate::{WorkUnits, strict_json::Strict};
 
 /// The strength of an action observation within the explored scope.

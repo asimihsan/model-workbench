@@ -5,14 +5,13 @@ use std::{
     io::{self, Write},
 };
 
-use super::batch_stream::RowStream;
 #[cfg(feature = "report-schema")]
 use super::envelope::trace_requires_witness;
 use super::{
     ArtifactPublication, BatchSelection, Check, DiagnosticReport, Engine, QueryDescription,
     RequestedOptions,
 };
-use crate::WorkUnits;
+use crate::{WorkUnits, row_stream::RowStream};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
@@ -100,7 +99,7 @@ pub struct BatchWriter<W>(RowStream<W>);
 impl<W: Write> BatchWriter<W> {
     /// Write the batch header and open the row array.
     pub fn begin(out: W, header: &Header<'_>) -> io::Result<Self> {
-        RowStream::begin(out, header).map(Self)
+        RowStream::begin(out, header, "rows").map(Self)
     }
 
     /// Write one complete row. If writing fails, the stream cannot be resumed.
