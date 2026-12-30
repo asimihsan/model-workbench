@@ -135,6 +135,8 @@ try {
   assert.deepEqual(verified.report.result.evidence.basis,{kind:"checked_contradiction",phase:"target"});
   assert.equal(pinned.report.result.solver.reason,"pinned_configuration");
   assert.equal(pinned.report.result.verdict,"holds");
+  assert.equal(pinned.report.pin_sha256, createHash("sha256").update(verified.report.instance_artifact).digest("hex"));
+  assert(!Object.hasOwn(verified.report,"pin_sha256"));
   assert.equal(invalidSolver.kind,"unsupported");
   assert.equal(stalePin.status,"diagnostic");
   assert.equal(impossible.report.result.verdict,"no_admissible_configuration");

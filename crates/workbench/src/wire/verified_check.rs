@@ -2,6 +2,7 @@
 
 use model_workbench_protocol::check::v2::{CheckResultV2, SolverMode as RequestedSolver};
 use serde_json::{Value as Json, json};
+use sha2::{Digest, Sha256};
 
 use crate::{
     CheckOptions, Diagnostic, Document, SolverEvidence, SolverMode, check_pinned_with_solver,
@@ -43,14 +44,86 @@ pub(super) fn execute(
         }
         _ => None,
     };
-    Ok(json!({
+    let mut response = json!({
         "kind": "verified_check",
         "result": CheckResultV2::from(&report),
         "instance_artifact": instance_artifact,
         "trace": trace,
-    }))
+    });
+    // A successful pinned safety check may carry no witness or assignment.
+    if let Some(text) = instance {
+        response["pin_sha256"] = json!(crate::lower_hex(&Sha256::digest(text.as_bytes())));
+    }
+    Ok(response)
 }
 
 fn json_text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).expect("JSON UTF-8")
+}
+
+impl super::Session {
+    /// Validate the reporting contract for an agent's verified check against
+    /// this exact source and optional configuration. This is a consistency
+    /// check only. It cannot authenticate evidence or establish reachability.
+    pub fn matches_verified_evidence(
+        &mut self,
+        source: &str,
+        report: &str,
+        pin: Option<&str>,
+    ) -> bool {
+        use model_workbench_protocol::check::v2::{
+            Budget, Evidence, SolverSelectionReason, Verdict,
+        };
+        if report.len() > super::WIRE_BYTE_LIMIT {
+            return false;
+        }
+        let Ok(crate::strict_json::Strict(report)) = serde_json::from_str(report) else {
+            return false;
+        };
+        let identity = pin.map(|text| json!(crate::lower_hex(&Sha256::digest(text.as_bytes()))));
+        if report["kind"] != "verified_check" || report.get("pin_sha256") != identity.as_ref() {
+            return false;
+        }
+        let artifact = match report.get("instance_artifact") {
+            Some(Json::Null) => None,
+            Some(Json::String(text)) => Some(text.as_str()),
+            _ => return false,
+        };
+        let Ok(result) = CheckResultV2::decode(report["result"].to_string().as_bytes()) else {
+            return false;
+        };
+        let Ok(document) = self.document(source) else {
+            return false;
+        };
+        if result.source_sha256 != document.source_sha256()
+            || result.selection.model != crate::elaborate::model_name(document.tree.root())
+            || result.verdict == Verdict::Unsupported
+            || result.solver.requested.is_none()
+            || (result.solver.reason == SolverSelectionReason::PinnedConfiguration) != pin.is_some()
+        {
+            return false;
+        }
+        if let Evidence::StructuralSat(sat) = &result.evidence
+            && !matches!(sat.work.budget, Budget::Verified { .. })
+        {
+            return false;
+        }
+        if let Some(pin) = pin
+            && !decode_instance(document, pin.as_bytes())
+                .is_ok_and(|value| result.matches_pin(&value))
+        {
+            return false;
+        }
+        match (result.instance.as_deref(), artifact) {
+            (None, None) => true,
+            (Some(instance), Some(text)) => crate::configuration::encode_configuration(
+                document.source_sha256(),
+                &result.selection.model,
+                &result.selection.scenario,
+                instance.clone(),
+            )
+            .is_ok_and(|canonical| canonical == text.as_bytes()),
+            _ => false,
+        }
+    }
 }

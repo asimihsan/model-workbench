@@ -113,3 +113,61 @@ fn portable_build_without_owned_support_reports_fallback_and_rejects_explicit_ow
     query["solver"] = json!("owned");
     assert_eq!(call(query)["error"]["kind"], "unsupported");
 }
+
+#[test]
+fn same_query_reports_cannot_be_swapped_between_opposite_pins() {
+    let source = "model Dual { const x: Bool predicate Yes = x predicate No = not x
+        invariant Safe = x scenario S {} find instance Yes in S find instance No in S check Safe in S }";
+    let pin = |name| {
+        call(request(source, "S", name, "auto"))["report"]["instance_artifact"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (yes, no) = (pin("Yes"), pin("No"));
+    let mut session = model_workbench::wire::Session::default();
+    for (supplied, other, expected) in
+        [(&yes, &no, Verdict::Holds), (&no, &yes, Verdict::Violation)]
+    {
+        let mut query = request(source, "S", "Safe", "auto");
+        query["instance"] = json!(supplied);
+        let answer = call(query.clone());
+        assert_eq!(result(&answer).verdict, expected);
+        let report = &answer["report"];
+        let text = report.to_string();
+        assert!(session.matches_verified_evidence(source, &text, Some(supplied)));
+        assert!(!session.matches_verified_evidence(source, &text, Some(other)));
+        let mut swapped = report.clone();
+        swapped["instance_artifact"] = json!(other);
+        assert!(!session.matches_verified_evidence(source, &swapped.to_string(), Some(supplied)));
+        query["options"] = json!({"work_limit":"0"});
+        let cutoff = call(query);
+        assert_eq!(result(&cutoff).verdict, Verdict::Cutoff);
+        let text = cutoff["report"].to_string();
+        assert!(session.matches_verified_evidence(source, &text, Some(supplied)));
+        assert!(!session.matches_verified_evidence(source, &text, Some(other)));
+    }
+}
+
+#[cfg(feature = "owned-structural-solver")]
+#[test]
+fn agent_rejects_unchecked_absence_and_inflated_work() {
+    let mut query = request(PUBLISHING, "S", "Valid", "auto");
+    query["options"] = json!({"work_limit":"5000000"});
+    let answer = call(query);
+    let report = &answer["report"];
+    let mut session = model_workbench::wire::Session::default();
+    let mut valid = |value: &Value| {
+        let mut reply = report.clone();
+        reply["result"] = value.clone();
+        session.matches_verified_evidence(PUBLISHING, &reply.to_string(), None)
+    };
+    let original = &report["result"];
+    assert!(valid(original));
+    let mut edited = original.clone();
+    edited["evidence"]["basis"]["kind"] = json!("reported_contradiction");
+    assert!(!valid(&edited));
+    edited = original.clone();
+    edited["evidence"]["work"]["budget"]["used"] = json!("5000001");
+    assert!(!valid(&edited));
+}

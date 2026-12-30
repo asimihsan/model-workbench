@@ -248,6 +248,13 @@ the native CLI. Read `result.solver.selected` and `result.evidence` to
 see what the checker established. The response includes saved
 configuration and replay artifacts when the check produces them.
 
+For a pinned check, compare `report.pin_sha256` with the lowercase
+SHA-256 digest of the exact UTF-8 `instance` string you sent, including
+whitespace. A passing invariant can return no assignment. The digest
+still distinguishes two configurations of the same scenario. Unpinned
+responses omit this field. Older pinned responses lack this check.
+Rerun them before relying on the configuration identity.
+
 The browser starts with **Automatic selection**. To choose a solver,
 open **Advanced search options** and change **Verification engine**.
 **Require exhaustive** keeps the verified report. **Legacy exhaustive

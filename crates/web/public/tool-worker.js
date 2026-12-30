@@ -10,7 +10,7 @@ async function digest(text) {
   return Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,"0")).join("");
 }
 
-async function summarize(request, response, sourceHash) {
+async function summarize(request, response, sourceHash, session) {
   if (response.ok === false) {
     const {kind,message,span} = response.error;
     return {status:"diagnostic",kind,span,
@@ -25,18 +25,16 @@ async function summarize(request, response, sourceHash) {
     return {status:"declared",model,queries};
   }
   if (request.operation === "check_verified") {
-    // Only the local WASM engine constructs this report. Bind it to this call
-    // before handing its v2 evidence and opaque replay artifacts to the agent.
+    // Reject oversized reports before decoding them again in the protocol reader.
+    const serialized = JSON.stringify(report);
+    if (encoder.encode(serialized).length > 65536) return {status:"output_limit"};
     const {result,trace,instance_artifact} = report;
     if (report.kind !== "verified_check" || result.source_sha256 !== sourceHash ||
         result.selection.scenario !== request.scenario || result.selection.property !== request.property ||
         result.work_limit !== request.options.work_limit || result.solver.requested !== request.solver ||
-        (result.solver.reason === "pinned_configuration") !== Object.hasOwn(request,"instance") ||
-        !["exhaustive","owned"].includes(result.solver.selected) ||
-        (request.solver !== "auto" && result.solver.selected !== request.solver) ||
-        !(outcomes.has(result.verdict) || result.verdict === "no_admissible_configuration") ||
         (result.instance === null ? instance_artifact !== null : typeof instance_artifact !== "string") ||
-        (result.evidence.witness == null ? trace !== null : typeof trace !== "string")) throw Error();
+        (result.evidence.witness == null ? trace !== null : typeof trace !== "string") ||
+        !session.matches_verified_evidence(request.source,serialized,request.instance)) throw Error();
     return {status:result.verdict === "cutoff" ? "cutoff" : "checked", report};
   }
   if (request.operation === "invariant_coverage") {
@@ -75,7 +73,7 @@ self.onmessage = async ({data}) => {
     await init();
     const session = new WorkbenchSession();
     const sourceHash = await digest(data.source);
-    const result = await summarize(data,JSON.parse(session.execute(JSON.stringify(data))),sourceHash);
+    const result = await summarize(data,JSON.parse(session.execute(JSON.stringify(data))),sourceHash,session);
     result.source_sha256 = sourceHash;
     self.postMessage(encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"});
   } catch {

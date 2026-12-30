@@ -29,6 +29,13 @@ pub(crate) fn read(report: &Value, inputs: &Inputs) -> Option<Value> {
         return None;
     }
 
+    let identity = inputs
+        .pin
+        .as_ref()
+        .map(|pin| json!(sha256(pin.text.as_bytes())));
+    if report.get("pin_sha256") != identity.as_ref() {
+        return None;
+    }
     if let Some(pin) = &inputs.pin {
         let supplied = configuration(pin.text.as_str(), &result, false)?;
         if !result.matches_pin(&supplied) {
@@ -314,6 +321,9 @@ mod tests {
                 "candidates_started": "1", "admissible_instances": "1", "states": "0", "named_edges": "0"},
             "witness": null, "lasso": null
         });
+        assert!(read(&report, &inputs).is_none());
+        report["pin_sha256"] = json!(sha256(inputs.pin.as_ref().unwrap().text.as_bytes()));
+        assert!(read(&report, &inputs).is_some());
         report["result"]["selection"]["bindings"] = json!([fixed]);
         assert!(read(&report, &inputs).is_some());
         report["result"]["selection"]["bindings"][0]["value"]["value"] = json!(false);

@@ -28,3 +28,17 @@ impl WorkbenchSession {
         self.0.execute_json(request)
     }
 }
+
+#[wasm_bindgen]
+impl WorkbenchSession {
+    /// Check v2 consistency before passing an engine result to a browser agent.
+    pub fn matches_verified_evidence(
+        &mut self,
+        source: &str,
+        report: &str,
+        pin: Option<String>,
+    ) -> bool {
+        self.0
+            .matches_verified_evidence(source, report, pin.as_deref())
+    }
+}
