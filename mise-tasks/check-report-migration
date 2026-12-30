@@ -96,6 +96,13 @@ status=0
   > "$output/owned-enumeration-cutoff.json" || status=$?
 test "$status" -eq 3
 
+review_case="$output/review-conformance"
+PYTHONPATH=scripts python -B examples/durable-inbox/conformance/record_operation.py \
+  --case missing-marker --output "$review_case" --workbench "$cli"
+"$cli" review inventory "$review_case/inbox.model" > "$review_case/inventory-v1.json"
+"$cli" review inventory "$review_case/inbox.model" --operation-recording Split \
+  "$review_case/mapping.json" "$review_case/recording.json" > "$review_case/inventory-v2.json"
+
 if [[ -n $retained_revision && $(sha256sum -- "$cli") != "$cli_digest" ]]; then
   echo 'The Workbench executable changed during report capture.' >&2
   exit 1
@@ -177,12 +184,17 @@ PY
 python -B -m unittest discover -s scripts -p test_render_report_schema.py
 mise run schemas:reference -- "$output/schema-evidence/reference"
 for schema in recording recording-mapping recording-report \
+  review-inventory-v1 review-inventory-v2 operation-mapping-v1 operation-recording-check-v1 \
   quality-manifest quality-action-activity quality-report owned-enumeration-v1 fairness-v1 contrast-v1 contrast-batch-v1 enumeration-v1 proof-replay-v1 \
   refinement-v1 refinement-mapping-v1; do
   mise run schemas:generate -- "$output/schema-evidence/$schema.json" "$schema"
   if [[ $# -eq 2 ]]; then
     mise run schemas:check -- "$output/schema-evidence/$schema.json" "$schema"
   fi
+done
+for schema in review-inventory-v1 review-inventory-v2 operation-mapping-v1 operation-recording-check-v1; do
+  python -B scripts/render_report_schema.py \
+    "$output/schema-evidence/$schema.json" "$output/schema-evidence/$schema.md"
 done
 if [[ $# -eq 2 ]]; then
   mise run schemas:reference -- "$temporary/fresh-reference"
@@ -228,6 +240,9 @@ if [[ $# -eq 2 ]]; then
       schema-evidence/reference/check-v2.{json,md} \
       schema-evidence/reference/check-all-v2.{json,md} \
       schema-evidence/recording{,-mapping,-report}.json \
+      schema-evidence/review-inventory-v{1,2}.{json,md} \
+      schema-evidence/operation-{mapping,recording-check}-v1.{json,md} \
+      review-conformance/{inbox.model,mapping.json,recording.json,check.json,sqlite-observations.json,inventory-v1.json,inventory-v2.json} \
       schema-evidence/quality-{manifest,action-activity,report}.json \
       schema-evidence/owned-enumeration-v1.json rust-enumeration-reader.txt \
       schema-evidence/{fairness,contrast,contrast-batch,enumeration,proof-replay}-v1.json \

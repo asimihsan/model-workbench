@@ -13,6 +13,9 @@ use model_workbench_protocol::{
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+#[path = "schema_artifacts/reviews.rs"]
+mod reviews;
+
 #[test]
 #[ignore = "validates native CLI output retained by check:report-migration"]
 fn validate_cli_reports() {
@@ -104,14 +107,25 @@ fn validate_cli_reports() {
     checked_schemas += 1;
     validate_refinement(&root);
     checked_schemas += 2;
+    reviews::validate(&root);
+    checked_schemas += reviews::SCHEMAS;
     let mut receipt = fs::File::create_new(root.join("schema-validation.txt")).unwrap();
     writeln!(
         receipt,
         "Validated {checked_schemas} schemas, {} native reports and {} malformed controls.",
-        verified + replay_reports + 1,
-        verified * 2 + 2 + replay_mutations + 2
+        verified + replay_reports + 1 + reviews::DOCUMENTS,
+        verified * 2 + 2 + replay_mutations + 2 + reviews::MALFORMED
     )
     .unwrap();
+}
+
+#[test]
+#[ignore = "validates native review artifacts retained by check:report-migration"]
+fn validate_review_contracts() {
+    let root = PathBuf::from(
+        std::env::var_os("MODEL_WORKBENCH_REPORT_EVIDENCE").expect("report evidence directory"),
+    );
+    reviews::validate(&root);
 }
 
 fn validate_owned_enumeration(root: &Path) {

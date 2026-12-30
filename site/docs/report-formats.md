@@ -81,6 +81,16 @@ output writer as they arrive. Use Workbench to verify the model evidence.
 | `check-recording --operation-mapping … --json` | `operation-recording-check/v1` | Matching model path with external command boundaries, mismatch or unresolved step |
 | `replay-proof --json` | `structural-proof-replay/v1` | `status`, checked phase, work and any diagnostic |
 
+Download the Draft 2020-12 schemas for
+{download}`review inventory v1 <review-inventory-v1.json>`,
+{download}`review inventory v2 <review-inventory-v2.json>`,
+{download}`operation mapping v1 <operation-mapping-v1.json>`, and
+{download}`operation recording check v1 <operation-recording-check-v1.json>`.
+Review inventories carry the version at `header.schema`. The native
+review command reproduces the checks and recordings after validating
+the saved format. The `check-report-contracts` artifact includes field
+references and the native SQLite review example for these formats.
+
 Use `model_workbench_protocol::proof_replay::Report::decode` to read a
 proof replay receipt and check that its fields agree. A verified
 receipt includes the model and proof digests and work within the

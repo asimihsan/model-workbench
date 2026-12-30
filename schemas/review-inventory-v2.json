@@ -1,0 +1,1582 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConformanceInventory",
+  "type": "object",
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Entry"
+      }
+    },
+    "header": {
+      "$ref": "#/$defs/Header"
+    },
+    "recordings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RecordingEvidence"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "header",
+    "entries",
+    "recordings"
+  ],
+  "$defs": {
+    "AssumptionGroup": {
+      "type": "object",
+      "properties": {
+        "declaring_scenario": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "obligation_indices": {
+          "description": "Repeated indices preserve multiple groundings from one directive.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "span": {
+          "$ref": "#/$defs/Span"
+        },
+        "strength": {
+          "$ref": "#/$defs/Strength"
+        }
+      },
+      "required": [
+        "declaring_scenario",
+        "strength",
+        "span",
+        "obligation_indices"
+      ]
+    },
+    "Assumptions": {
+      "type": "object",
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AssumptionGroup"
+          }
+        },
+        "instance": {
+          "$ref": "#/$defs/Instance"
+        },
+        "obligations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Obligation"
+          }
+        },
+        "work": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "required": [
+        "instance",
+        "work",
+        "obligations",
+        "groups"
+      ]
+    },
+    "Atom": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "sort": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sort",
+        "name"
+      ]
+    },
+    "Basis": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "typed_target_witness"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "reported_contradiction"
+            },
+            "phase": {
+              "$ref": "#/$defs/StructuralProofPhase"
+            }
+          },
+          "required": [
+            "kind",
+            "phase"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "checked_contradiction"
+            },
+            "phase": {
+              "$ref": "#/$defs/StructuralProofPhase"
+            }
+          },
+          "required": [
+            "kind",
+            "phase"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "incomplete"
+            },
+            "reason": {
+              "$ref": "#/$defs/Stop"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "unsupported"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "Binding": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/Value"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "value"
+      ]
+    },
+    "Budget": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "legacy_split"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "verified"
+            },
+            "used": {
+              "$ref": "#/$defs/WorkUnits"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "version",
+            "used"
+          ]
+        }
+      ]
+    },
+    "Check": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "$ref": "#/$defs/CheckResultV2"
+            },
+            "status": {
+              "type": "string",
+              "const": "checked"
+            }
+          },
+          "required": [
+            "status",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "diagnostic": {
+              "$ref": "#/$defs/DiagnosticReport"
+            },
+            "status": {
+              "type": "string",
+              "const": "error"
+            }
+          },
+          "required": [
+            "status",
+            "diagnostic"
+          ]
+        }
+      ]
+    },
+    "CheckResultV2": {
+      "description": "Portable result of a completed or interrupted check. This type serializes a\nreport and does not verify evidence received from another process.",
+      "type": "object",
+      "properties": {
+        "evidence": {
+          "$ref": "#/$defs/Evidence"
+        },
+        "expectation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expectation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "instance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Instance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "judgement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Judgement"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selection": {
+          "$ref": "#/$defs/SelectionInfo"
+        },
+        "solver": {
+          "$ref": "#/$defs/SolverSelection"
+        },
+        "source_sha256": {
+          "type": "string"
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        },
+        "work_limit": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "required": [
+        "source_sha256",
+        "selection",
+        "solver",
+        "verdict",
+        "work_limit",
+        "evidence"
+      ]
+    },
+    "CheckStatistics": {
+      "type": "object",
+      "properties": {
+        "admissible_instances": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "candidates_started": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "named_edges": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "states": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "structural_work": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "transition_work": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "work": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "required": [
+        "work",
+        "structural_work",
+        "transition_work",
+        "candidates_started",
+        "admissible_instances",
+        "states",
+        "named_edges"
+      ]
+    },
+    "ConformanceOutcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "commands": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "status": {
+              "type": "string",
+              "const": "matched"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "commands"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "mismatch"
+            },
+            "step": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "step"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "$ref": "#/$defs/RecordingStop"
+            },
+            "status": {
+              "type": "string",
+              "const": "unresolved"
+            },
+            "step": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "step",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "ConformanceSchema": {
+      "type": "string",
+      "enum": [
+        "model-workbench/review-inventory/v2"
+      ]
+    },
+    "Coverage": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "labeled",
+            "representatives"
+          ]
+        },
+        {
+          "description": "Enumerated assignments are representatives for unread axes.",
+          "type": "string",
+          "const": "projected"
+        }
+      ]
+    },
+    "DiagnosticKind": {
+      "type": "string",
+      "enum": [
+        "input",
+        "unsupported",
+        "evaluation",
+        "cutoff",
+        "no_instance",
+        "no_initial_state",
+        "invalid_replay"
+      ]
+    },
+    "DiagnosticReport": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/DiagnosticKind"
+        },
+        "message": {
+          "type": "string"
+        },
+        "span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "message"
+      ]
+    },
+    "Engine": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "Entry": {
+      "type": "object",
+      "properties": {
+        "assumptions": {
+          "$ref": "#/$defs/Fairness"
+        },
+        "check": {
+          "$ref": "#/$defs/Check"
+        },
+        "id": {
+          "description": "A one-based declaration position in this exact inventory.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "query": {
+          "$ref": "#/$defs/QueryDescription"
+        },
+        "replay": {
+          "$ref": "#/$defs/Replay"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "query",
+        "check",
+        "replay",
+        "assumptions"
+      ]
+    },
+    "Evidence": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "coverage": {
+              "$ref": "#/$defs/Coverage"
+            },
+            "execution": {
+              "$ref": "#/$defs/ExecutionInfo"
+            },
+            "generation": {
+              "$ref": "#/$defs/GenerationEngine"
+            },
+            "kind": {
+              "type": "string",
+              "const": "exhaustive"
+            },
+            "lasso": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Lasso"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stats": {
+              "$ref": "#/$defs/CheckStatistics"
+            },
+            "witness": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Witness"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "generation",
+            "coverage",
+            "execution",
+            "stats"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "exhaustive_no_instance"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "structural_sat"
+            }
+          },
+          "$ref": "#/$defs/StructuralSat",
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "ExecutionInfo": {
+      "type": "object",
+      "properties": {
+        "direct_actions": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "direct_initialization": {
+          "type": "boolean"
+        },
+        "initialization_fallback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InitializationFallback"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/ExecutionMode"
+        }
+      },
+      "required": [
+        "mode",
+        "direct_initialization",
+        "direct_actions"
+      ]
+    },
+    "ExecutionMode": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "enumerate"
+      ]
+    },
+    "Expectation": {
+      "oneOf": [
+        {
+          "description": "`check I in S expect holds`, for an invariant or temporal property.",
+          "type": "string",
+          "const": "holds"
+        },
+        {
+          "description": "`check I in S expect violation`.",
+          "type": "string",
+          "const": "violation"
+        },
+        {
+          "description": "`find reachable P in S expect found`.",
+          "type": "string",
+          "const": "found"
+        },
+        {
+          "description": "`find reachable P in S expect unreachable`.",
+          "type": "string",
+          "const": "unreachable"
+        },
+        {
+          "description": "`find instance P in S expect found`.",
+          "type": "string",
+          "const": "instance_found"
+        },
+        {
+          "description": "`find instance P in S expect not_found`.",
+          "type": "string",
+          "const": "instance_not_found"
+        }
+      ]
+    },
+    "Fairness": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "not_applicable"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "report": {
+              "$ref": "#/$defs/Assumptions"
+            },
+            "status": {
+              "type": "string",
+              "const": "inspected"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "report"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "diagnostic": {
+              "$ref": "#/$defs/DiagnosticReport"
+            },
+            "status": {
+              "type": "string",
+              "const": "unresolved"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "diagnostic"
+          ]
+        }
+      ]
+    },
+    "GenerationEngine": {
+      "type": "string",
+      "enum": [
+        "generic",
+        "structured",
+        "pinned"
+      ]
+    },
+    "Header": {
+      "type": "object",
+      "properties": {
+        "engine": {
+          "$ref": "#/$defs/Engine"
+        },
+        "executable_sha256": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "schema": {
+          "$ref": "#/$defs/ConformanceSchema"
+        },
+        "source_sha256": {
+          "type": "string"
+        },
+        "work_limit_per_phase": {
+          "description": "Each declared check, fairness inspection and strict replay has its own allowance.",
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "model",
+        "source_sha256",
+        "engine",
+        "executable_sha256",
+        "work_limit_per_phase"
+      ]
+    },
+    "InitializationFallback": {
+      "type": "string",
+      "enum": [
+        "requested_enumeration",
+        "unproven_totality",
+        "uncertified_definitions"
+      ]
+    },
+    "Instance": {
+      "description": "A complete constant assignment in a resolved scope.",
+      "type": "object",
+      "properties": {
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "bindings"
+      ]
+    },
+    "Judgement": {
+      "type": "string",
+      "enum": [
+        "met",
+        "unmet",
+        "unresolved"
+      ]
+    },
+    "Lasso": {
+      "description": "Indices in the witness state sequence, starting at its initial state.",
+      "type": "object",
+      "properties": {
+        "grounding": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "loop_start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "trigger": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "grounding",
+        "trigger",
+        "loop_start"
+      ]
+    },
+    "MappingKind": {
+      "type": "string",
+      "enum": [
+        "observation",
+        "operation"
+      ]
+    },
+    "Obligation": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "strength": {
+          "$ref": "#/$defs/Strength"
+        }
+      },
+      "required": [
+        "strength",
+        "action",
+        "arguments"
+      ]
+    },
+    "PhaseWork": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "used": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "required": [
+        "limit",
+        "used"
+      ]
+    },
+    "QueryDescription": {
+      "description": "One valid scenario/property selection, not a Cartesian product of names.",
+      "type": "object",
+      "properties": {
+        "expectation": {
+          "description": "The outcome the query declares with `expect`, if any.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expectation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/QueryKind"
+        },
+        "property": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "scenario",
+        "property",
+        "kind"
+      ]
+    },
+    "QueryKind": {
+      "description": "The operation declared by this particular scenario/property association.",
+      "type": "string",
+      "enum": [
+        "structural",
+        "structural_invariant",
+        "reachable",
+        "invariant",
+        "transition_invariant",
+        "temporal"
+      ]
+    },
+    "RecordingCompletion": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "interrupted"
+      ]
+    },
+    "RecordingEvidence": {
+      "type": "object",
+      "properties": {
+        "completion": {
+          "$ref": "#/$defs/RecordingCompletion"
+        },
+        "id": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "implementation_revision": {
+          "type": "string"
+        },
+        "instance": {
+          "$ref": "#/$defs/Instance"
+        },
+        "mapping_kind": {
+          "$ref": "#/$defs/MappingKind"
+        },
+        "mapping_revision": {
+          "type": "string"
+        },
+        "mapping_sha256": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ConformanceOutcome"
+        },
+        "property": {
+          "type": "string"
+        },
+        "recording_sha256": {
+          "type": "string"
+        },
+        "report_sha256": {
+          "description": "Digest of the reproduced check report, including its modeled evidence.",
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "work": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "scenario",
+        "property",
+        "instance",
+        "implementation_revision",
+        "mapping_revision",
+        "mapping_kind",
+        "mapping_sha256",
+        "recording_sha256",
+        "report_sha256",
+        "completion",
+        "work",
+        "outcome"
+      ]
+    },
+    "RecordingStop": {
+      "type": "string",
+      "enum": [
+        "budget",
+        "missing_observation",
+        "interrupted"
+      ]
+    },
+    "Replay": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "not_applicable"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "const": "verified"
+            },
+            "trace": {
+              "description": "The exact trace bytes encoded as UTF-8 JSON text.",
+              "type": "string"
+            },
+            "work": {
+              "$ref": "#/$defs/WorkUnits"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "sha256",
+            "trace",
+            "work"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "diagnostic": {
+              "$ref": "#/$defs/DiagnosticReport"
+            },
+            "status": {
+              "type": "string",
+              "const": "unresolved"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "diagnostic"
+          ]
+        }
+      ]
+    },
+    "SelectionInfo": {
+      "type": "object",
+      "properties": {
+        "bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "model": {
+          "type": "string"
+        },
+        "property": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [
+        "model",
+        "scenario",
+        "property",
+        "scope",
+        "bindings"
+      ]
+    },
+    "SolverEngine": {
+      "type": "string",
+      "enum": [
+        "exhaustive",
+        "owned"
+      ]
+    },
+    "SolverMode": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "exhaustive",
+        "owned"
+      ]
+    },
+    "SolverSelection": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "$ref": "#/$defs/SolverSelectionReason"
+        },
+        "requested": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SolverMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "selected": {
+          "$ref": "#/$defs/SolverEngine"
+        }
+      },
+      "required": [
+        "selected",
+        "reason"
+      ]
+    },
+    "SolverSelectionReason": {
+      "type": "string",
+      "enum": [
+        "default",
+        "explicit",
+        "existing_check_options",
+        "pinned_configuration",
+        "behavioral_query",
+        "temporal_query",
+        "solver_unavailable",
+        "small_search_space",
+        "unsupported_expression",
+        "compilation_bounds",
+        "supported_structural_query"
+      ]
+    },
+    "Span": {
+      "type": "object",
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "start": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ]
+    },
+    "Step": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "destination": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "arguments",
+        "destination"
+      ]
+    },
+    "Stop": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "phase": {
+              "$ref": "#/$defs/StructuralProofPhase"
+            },
+            "stage": {
+              "type": "string",
+              "const": "search"
+            }
+          },
+          "required": [
+            "stage",
+            "phase"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "stage": {
+              "type": "string",
+              "const": "typed_verification"
+            }
+          },
+          "required": [
+            "stage"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "phase": {
+              "$ref": "#/$defs/StructuralProofPhase"
+            },
+            "stage": {
+              "type": "string",
+              "const": "proof_recording"
+            }
+          },
+          "required": [
+            "stage",
+            "phase"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "phase": {
+              "$ref": "#/$defs/StructuralProofPhase"
+            },
+            "stage": {
+              "type": "string",
+              "const": "proof_checking"
+            }
+          },
+          "required": [
+            "stage",
+            "phase"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "phase": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StructuralProofPhase"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "stage": {
+              "type": "string",
+              "const": "learned_storage"
+            }
+          },
+          "required": [
+            "stage"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "stage": {
+              "type": "string",
+              "const": "unspecified_limit"
+            }
+          },
+          "required": [
+            "stage"
+          ]
+        }
+      ]
+    },
+    "Strength": {
+      "type": "string",
+      "enum": [
+        "weak",
+        "strong"
+      ]
+    },
+    "StructuralProofPhase": {
+      "description": "Formula phase to which the proof applies.",
+      "type": "string",
+      "enum": [
+        "target",
+        "facts"
+      ]
+    },
+    "StructuralSat": {
+      "type": "object",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/Basis"
+        },
+        "work": {
+          "$ref": "#/$defs/Work"
+        }
+      },
+      "required": [
+        "basis",
+        "work"
+      ]
+    },
+    "Value": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "bool"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "atom"
+            },
+            "value": {
+              "$ref": "#/$defs/Atom"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "record"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Value"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "set"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Value"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "map"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "$ref": "#/$defs/Value"
+                  },
+                  {
+                    "$ref": "#/$defs/Value"
+                  }
+                ]
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "seq"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Value"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "nat"
+            },
+            "value": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ]
+        }
+      ]
+    },
+    "Verdict": {
+      "type": "string",
+      "enum": [
+        "holds",
+        "found",
+        "violation",
+        "unreachable",
+        "instance_found",
+        "instance_not_found",
+        "no_admissible_configuration",
+        "cutoff",
+        "unsupported"
+      ]
+    },
+    "Witness": {
+      "type": "object",
+      "properties": {
+        "initial": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Binding"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "initial",
+        "steps"
+      ]
+    },
+    "Work": {
+      "type": "object",
+      "properties": {
+        "budget": {
+          "$ref": "#/$defs/Budget"
+        },
+        "facts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseWork"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proof_verification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseWork"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseWork"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "typed_verification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhaseWork"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "budget"
+      ]
+    },
+    "WorkUnits": {
+      "description": "A canonical unsigned 64-bit integer encoded as a decimal string.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,18}|18446744073709551615|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0-0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0-0][0-9]{1}|1844674407370955161[0-4][0-9]{0})(?![\\s\\S])"
+    }
+  }
+}

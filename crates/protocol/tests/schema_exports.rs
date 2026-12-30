@@ -9,7 +9,11 @@ use model_workbench_protocol::{
         manifest::Manifest,
         v3::{ActionActivity, QualityReport},
     },
-    recording::{ExternalRecording, ObservationMapping, RecordingCheck},
+    recording::{
+        ExternalRecording, ObservationMapping, RecordingCheck,
+        operations::{OperationMapping, OperationRecordingCheck},
+    },
+    review::{Inventory, conformance::ConformanceInventory},
 };
 use schemars::{JsonSchema, Schema, generate::SchemaSettings};
 
@@ -94,7 +98,7 @@ fn write_quality_report_schema() {
 
 #[test]
 fn published_schemas_match_the_checked_in_artifacts() {
-    let schemas: [(&str, Schema, &[u8]); 11] = [
+    let schemas: [(&str, Schema, &[u8]); 15] = [
         (
             "recording",
             reference_schema::<ExternalRecording>(),
@@ -109,6 +113,26 @@ fn published_schemas_match_the_checked_in_artifacts() {
             "recording-report",
             reference_schema::<RecordingCheck>(),
             include_bytes!("../../../schemas/recording-report.json"),
+        ),
+        (
+            "operation-mapping-v1",
+            reference_schema::<OperationMapping>(),
+            include_bytes!("../../../schemas/operation-mapping-v1.json"),
+        ),
+        (
+            "operation-recording-check-v1",
+            reference_schema::<OperationRecordingCheck>(),
+            include_bytes!("../../../schemas/operation-recording-check-v1.json"),
+        ),
+        (
+            "review-inventory-v1",
+            reference_schema::<Inventory<'static>>(),
+            include_bytes!("../../../schemas/review-inventory-v1.json"),
+        ),
+        (
+            "review-inventory-v2",
+            reference_schema::<ConformanceInventory<'static>>(),
+            include_bytes!("../../../schemas/review-inventory-v2.json"),
         ),
         (
             "quality-manifest",

@@ -105,6 +105,13 @@ def render_docs(destination: Path) -> None:
         shutil.copyfile(
             ROOT / "examples/durable-inbox/durable_inbox.model", source / "durable_inbox.model"
         )
+        for name in (
+            "review-inventory-v1.json",
+            "review-inventory-v2.json",
+            "operation-mapping-v1.json",
+            "operation-recording-check-v1.json",
+        ):
+            shutil.copyfile(ROOT / "schemas" / name, source / name)
         research = (
             (ROOT / "docs/research-catalog.md")
             .read_text()
