@@ -349,6 +349,7 @@ jobs:
             ${{ steps.inbox.outputs.directory }}/inbox-live-retry-guidance.json
             ${{ steps.inbox.outputs.directory }}/inbox-process-conformance.json
             ${{ steps.inbox.outputs.directory }}/inbox-recording-exports/
+            ${{ steps.inbox.outputs.directory }}/inbox-operation-recordings/
           if-no-files-found: error
           retention-days: 14
       - name: Compare observed and ordinary invariant checks

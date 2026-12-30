@@ -104,6 +104,51 @@ The exporter retains the raw capture and writes a separate file for
 each model comparison. Its manifest binds the original capture, mapping,
 normalized recordings and check reports by digest.
 
+## Check one command that spans two writes
+
+Suppose the caller sees one delivery and one acknowledgement. The
+receiver still commits the effect and marker in two separate writes.
+An operation mapping lets Workbench look for those modeled actions
+between the caller's observations. The recorder supplies the command,
+reply and database readings. It does not prescribe the modeled path.
+
+Use the CLI built above and run the same delivery against three fresh
+SQLite databases. Predict which acknowledgement can be explained by a
+completed delivery, then compare the reports.
+
+```sh
+for case in complete missing-marker interrupted; do
+  PYTHONPATH=scripts python3 -B examples/durable-inbox/conformance/record_operation.py \
+    --case "$case" --output "$evidence/$case" --workbench "$cli"
+done
+```
+
+Each directory includes the operation mapping, recording, independent
+SQLite readings and the native report. The script exits successfully
+when Workbench's result matches the corresponding SQLite control.
+
+| Capture | Workbench result |
+| --- | --- |
+| Both writes finish and the caller receives the acknowledgement | Matched. Two external commands explain three original model actions. |
+| SQLite omits the marker insert and the caller receives the acknowledgement | Mismatch at external command 2. The completed operation requires a marker for this request. |
+| The receiver crashes after the effect commits, before any reply | Unresolved at external command 2, the next position after the last captured command. |
+
+Read `mapping.json` in the completed case. The delivery starts with
+`apply`, permits one internal `recordMarker` for the same request and
+finishes when `pending` becomes `Idle`. The independent read in
+`sqlite-observations.json` shows the effect before the marker, then both
+writes at the acknowledgement boundary. Workbench uses that last
+observation to check the completed delivery. If you generate the case
+with `--internal-steps 0`, Workbench reports a budget cutoff at command 2.
+
+The interrupted recording ends after the sender checkpoint. The SQLite
+readings show what happened during the attempted delivery. The recording
+check only assesses the captured prefix.
+
+A match explains the captured commands under `Split`. The design can
+still allow a crash and retry that charges twice, which is a separate
+question for `check`.
+
 ## Find the first disagreement
 
 Check the split-write recording against the `Safe` scenario. Its model

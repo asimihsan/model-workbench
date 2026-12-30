@@ -11,7 +11,7 @@ fi
 output=${2:-target}
 mkdir -p -- "$output"
 capture_root="$output"
-for artifact in inbox-sqlite-recordings.json inbox-generated-recordings.json \
+for artifact in inbox-sqlite-recordings.json inbox-generated-recordings.json inbox-operation-recordings \
   inbox-exhaustive-recordings.json inbox-minimized-recording.json inbox-recording-exports \
   inbox-sqlite-minimization.json \
   inbox-process-conformance.json inbox-proptest-regression.json inbox-proptest-replay.json \
@@ -42,8 +42,17 @@ for repetition in 1 2; do
     | tee "$output/inbox-sqlite-split-case-$repetition.json"
 done
 MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --offline -p model-workbench-cli
+workbench="${CARGO_TARGET_DIR:-target}/debug/model-workbench"
+mkdir -- "$capture_root/inbox-operation-recordings"
+for case in complete missing-marker interrupted; do
+  PYTHONPATH=scripts python -B examples/durable-inbox/conformance/record_operation.py \
+    --case "$case" --output "$capture_root/inbox-operation-recordings/$case" --workbench "$workbench"
+done
+PYTHONPATH=scripts python -B examples/durable-inbox/conformance/record_operation.py \
+  --case complete --internal-steps 0 \
+  --output "$capture_root/inbox-operation-recordings/budget" --workbench "$workbench"
 cargo run --locked --offline --quiet -p model-workbench --features model-session-study \
-  --example process_conformance -- inbox "$revision" "${CARGO_TARGET_DIR:-target}/debug/model-workbench" "$capture_root"
+  --example process_conformance -- inbox "$revision" "$workbench" "$capture_root"
 reports="$capture_root/inbox-recording-exports"
 summary=$(cargo run --locked --offline --quiet -p model-workbench-protocol \
   --example read_recording_report -- "$reports"/{atomic,same_split_recording_against_atomic,observation_timeout}.check.json)
