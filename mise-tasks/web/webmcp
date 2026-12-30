@@ -2,5 +2,5 @@
 #MISE description="Exercise native Chrome WebMCP registration against the built site"
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
-node --test scripts/webmcp-lifecycle.test.mjs scripts/webmcp-inventory.test.mjs
+node --test scripts/webmcp-lifecycle.test.mjs scripts/webmcp-inventory.test.mjs scripts/webmcp-diagrams.test.mjs
 node scripts/check-webmcp.mjs target/site

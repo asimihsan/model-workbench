@@ -24,7 +24,7 @@ Check the proposed repair independently within its stated scope.
 ## Browser agents
 
 On browsers exposing `document.modelContext`, the top-level application
-offers four experimental WebMCP tools. They use only explicitly supplied
+offers these experimental WebMCP tools. They use only explicitly supplied
 input. They cannot read your editor, pins, files or previous results.
 Your agent receives the result. Share only models you may send to that
 agent.

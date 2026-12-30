@@ -1,0 +1,23 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {diagramMatches} from "../crates/web/public/tool-evidence.js";
+
+test("diagram transport preserves complete steps, closing note and loop grounding", () => {
+  const selection = {model:"Queue",scenario:"Idle",property:"Service",scope:{}};
+  const lasso = {grounding:[{name:"c",value:{kind:"bool",value:true}}],trigger:0,loop_start:0};
+  const trace = JSON.stringify({payload:{...selection,source_sha256:"s",lasso,
+    witness:{steps:[{action:"@stutter"}]}}});
+  const header = '---\ntitle: "Queue: Service in Idle"\n---\nsequenceDiagram\n';
+  const step = "    Note over p0,p1: 1. nothing happens\n";
+  const end = "    end\n    Note over p0,p1: replayed Service for c=true\n";
+  const prefix = header + "    participant p0 as Environment\n    participant p1 as Queue\n    loop repeats forever from state 0\n";
+  const report = {kind:"replay_diagram_v1",source_sha256:"s",trace_sha256:"t",selection,
+    work:"3",steps:1,lasso,mermaid:prefix+step+end};
+  const accepts = changes => diagramMatches({...report,...changes},trace,"s","t","3");
+  assert(accepts({lasso:{...lasso,grounding:[{value:{value:true,kind:"bool"},name:"c"}]}}));
+  for (const mermaid of [header, prefix+end, prefix+step, prefix+step+step+end,
+    prefix+step.replace("1.","2.")+end]) assert.equal(accepts({mermaid}),false);
+  for (const grounding of [undefined,[],[{name:"c",value:{kind:"bool",value:false}}]]) {
+    assert.equal(accepts({lasso:{...lasso,grounding}}),false);
+  }
+});

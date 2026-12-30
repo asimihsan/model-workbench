@@ -19,6 +19,44 @@ function replayIdentity(report, trace, sourceHash, traceHash, limit) {
     report.selection.model === payload.model && paid(report.work,limit);
 }
 
+function sameJson(left, right) {
+  if (left === right) return true;
+  if (Array.isArray(left)) return Array.isArray(right) && left.length === right.length &&
+    left.every((item,index) => sameJson(item,right[index]));
+  return record(left) && record(right) && Object.keys(left).length === Object.keys(right).length &&
+    Object.keys(left).every(key => Object.hasOwn(right,key) && sameJson(left[key],right[key]));
+}
+
+// A presentation completeness check for the default renderer. Semantic
+// verification still belongs to strict replay in the worker.
+function completeDiagram(text, steps, lasso) {
+  if (typeof text !== "string" || text.length > 48 * 1024 ||
+      new TextEncoder().encode(text).length > 48 * 1024 ||
+      !/^---\ntitle: "[^\n]*"\n---\nsequenceDiagram\n/.test(text) ||
+      !/\n    Note over p\d+(?:,p\d+)?: replayed [^\n]+\n$/.test(text)) return false;
+  let count = 0, loop = false, closed = false;
+  for (const line of text.split("\n")) {
+    if (line.startsWith("    loop ")) {
+      if (!lasso || loop || count !== lasso.loop_start ||
+          line !== "    loop repeats forever from state " + count) return false;
+      loop = true;
+    } else if (line === "    end") {
+      if (!loop || closed) return false;
+      closed = true;
+    }
+    const message = /^    p\d+->>p\d+: (\d+)\. /.exec(line);
+    const stutter = /^    Note over p\d+(?:,p\d+)?: (\d+)\. nothing happens$/.exec(line);
+    if (message || stutter) {
+      const step = steps[count];
+      const action = Array.isArray(step) ? step[0] : step?.action;
+      if (closed || !step || (action === "@stutter") !== !!stutter ||
+          (message ?? stutter)[1] !== String(count + 1)) return false;
+      count++;
+    }
+  }
+  return count === steps.length && closed === !!lasso;
+}
+
 export function diagramMatches(report, trace, sourceHash, traceHash, limit) {
   if (report.kind !== "replay_diagram_v1" || report.source_sha256 !== sourceHash ||
       !replayIdentity(report,trace,sourceHash,traceHash,limit)) return false;
@@ -27,11 +65,8 @@ export function diagramMatches(report, trace, sourceHash, traceHash, limit) {
   const witness = Array.isArray(payload) ? payload[5] : payload.witness;
   const steps = Array.isArray(witness) ? witness[1] : witness?.steps;
   return Array.isArray(steps) && report.steps === steps.length && report.steps <= 128 &&
-    (payload.lasso === undefined ? report.lasso === null :
-      record(report.lasso) && report.lasso.trigger === payload.lasso.trigger &&
-      report.lasso.loop_start === payload.lasso.loop_start) &&
-    typeof report.mermaid === "string" && /^---\ntitle: "[^\n]*"\n---\nsequenceDiagram\n/.test(report.mermaid) &&
-    new TextEncoder().encode(report.mermaid).length <= 48 * 1024;
+    sameJson(report.lasso, payload.lasso ?? null) &&
+    completeDiagram(report.mermaid,steps,report.lasso);
 }
 
 export function replayMatches(report, trace, sourceHash, traceHash, limit) {
