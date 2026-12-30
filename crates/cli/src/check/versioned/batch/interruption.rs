@@ -1,14 +1,15 @@
 use super::*;
 
-struct DisconnectAfterHeader(usize);
+struct DisconnectAfterBytes(usize);
 
-impl Write for DisconnectAfterHeader {
+impl Write for DisconnectAfterBytes {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if self.0 == 2 {
+        if self.0 == 0 {
             return Err(io::Error::new(io::ErrorKind::BrokenPipe, "reader closed"));
         }
-        self.0 += 1;
-        Ok(bytes.len())
+        let written = self.0.min(bytes.len());
+        self.0 -= written;
+        Ok(written)
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -85,17 +86,34 @@ model Interrupt {
         filters: BatchFilters::default(),
     };
     let full = dir.path().join("full");
-    run(Vec::new(), request(full.clone())).unwrap();
+    let mut bytes = Vec::new();
+    run(&mut bytes, request(full.clone())).unwrap();
     for index in 0..4 {
         assert!(full.join(name(index)).is_file());
     }
 
-    let partial = dir.path().join("partial");
-    let error = run(DisconnectAfterHeader(0), request(partial.clone())).unwrap_err();
-    assert!(error.message.contains("reader closed"));
-    assert!(partial.join(name(0)).is_file());
-    for index in 1..4 {
-        assert!(!partial.join(name(index)).exists());
+    // A writer may split the header across any number of write calls.
+    let rows = b",\"rows\":[";
+    let header_end = bytes
+        .windows(rows.len())
+        .position(|part| part == rows)
+        .unwrap()
+        + rows.len();
+    for (directory, limit, first_trace) in [
+        ("header", header_end - 1, false),
+        ("before-row", header_end, true),
+        ("inside-row", header_end + 1, true),
+    ] {
+        let partial = dir.path().join(directory);
+        let error = run(DisconnectAfterBytes(limit), request(partial.clone())).unwrap_err();
+        assert!(
+            error.message.contains("reader closed"),
+            "{directory}: {error:?}"
+        );
+        assert_eq!(partial.join(name(0)).is_file(), first_trace, "{directory}");
+        for index in 1..4 {
+            assert!(!partial.join(name(index)).exists(), "{directory}: {index}");
+        }
     }
 
     let flushed = dir.path().join("flushed");
