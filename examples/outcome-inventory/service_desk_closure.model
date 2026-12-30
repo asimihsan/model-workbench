@@ -1,0 +1,29 @@
+// Closure can block the next visitor under either policy.
+// With a bad replacement key, trying before deferring admits another failure.
+model ServiceDeskClosure {
+  enum DeskPhase { Waiting, TryingKey, Closed, Served }
+  const canDeferDuringAttempt: Bool
+  var phase: DeskPhase
+
+  init { phase == Waiting }
+
+  action closeDesk() when phase == Waiting { phase := Closed }
+  action receiveReplacement() when phase == Waiting { phase := TryingKey }
+  action tryReplacement() when phase == TryingKey { phase := Waiting }
+  action deferRequest() when phase == Waiting or (canDeferDuringAttempt and phase == TryingKey) {
+    phase := Served
+  }
+
+  temporal NextCustomerServed = always(phase != Served implies eventually(phase == Served))
+
+  scenario TryFirst {
+    bind canDeferDuringAttempt = false
+    assume Receive: weak_fair(receiveReplacement())
+    assume Try: weak_fair(tryReplacement())
+    assume Defer: weak_fair(deferRequest())
+  }
+  scenario Flexible extends TryFirst { bind canDeferDuringAttempt = true }
+
+  check NextCustomerServed in TryFirst expect violation
+  check NextCustomerServed in Flexible expect violation
+}

@@ -56,3 +56,21 @@ Expect the same verdicts as the table above. The command returns 1
 and names the exact derived model and checked trace for the joint loss.
 Replay them together to verify that the attempt still consumes a
 fitting key.
+
+## When two policies share one failure
+
+The service desk can close permanently under either policy.
+
+```sh
+model-workbench contrast examples/outcome-inventory/service_desk_closure.model \
+  --mode behavior --property NextCustomerServed --baseline TryFirst \
+  --alternative Flexible
+```
+
+The generated closure loop survives the comparison. The independent
+check of `Flexible` also reports a violation. Another execution can
+still distinguish the policies. Repeatedly receiving and trying an
+unusable key is fair in `TryFirst`. In `Flexible`, deferral is enabled
+throughout the loop, so weak fairness excludes that same execution.
+The regression test supplies this second loop and checks it with
+ordinary replay and contrast.
