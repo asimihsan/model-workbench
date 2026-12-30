@@ -6,7 +6,8 @@ shipping service can still learn when the worker restarts.
 
 ## Inspect the crash
 
-Select `SplitWrite` and `NoticeRecoverable`. The witness starts with
+{workbench}`Open the outbox model <transactional-outbox>` and select
+`SplitWrite` and `NoticeRecoverable`. The witness starts with
 `placeOrder`, then `crash`. At the final state, the order is saved,
 the message queue is empty, and the worker has forgotten that it
 needed to write an outbox entry. Replay the trace to verify the steps.
@@ -37,8 +38,25 @@ forever. No order has been fulfilled. `ScheduledRelay` adds weak
 fairness for receiving, so a consumer that stays ready must receive.
 
 The scope is one order with at most two sends. The message queue and
-consumer's recorded effects survive worker crashes. Use the
-[task guides](../how-to.md) to reproduce these checks from a terminal.
+consumer's recorded effects survive worker crashes.
+
+## Reproduce the investigation
+
+[Build the CLI](../getting-started.md#native-command-line). From the repository
+root, run all ten expectations, then replay the crash in isolation.
+
+```sh
+model=examples/transactional-outbox/outbox.model
+target/release/model-workbench check "$model" --all
+evidence=$(mktemp -d)
+target/release/model-workbench check "$model" --scenario SplitWrite \
+  --property NoticeRecoverable --trace "$evidence/lost.json"
+target/release/model-workbench replay "$model" "$evidence/lost.json"
+```
+
+The batch can succeed even though the store loses a notice. The model
+explicitly expects the violation under `SplitWrite`. Replay verifies the
+two actions in that failure. It gives no assurance about a repaired store.
 
 ```{workbench-examples} transactional-outbox
 ```

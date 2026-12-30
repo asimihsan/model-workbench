@@ -22,9 +22,15 @@ class Links(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.links: list[str] = []
+        self.ids: set[str] = set()
+        self.duplicates: set[str] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         for key, value in attrs:
+            if key == "id" and value:
+                if value in self.ids:
+                    self.duplicates.add(value)
+                self.ids.add(value)
             if key in ("href", "src") and value:
                 self.links.append(value)
 
@@ -34,6 +40,8 @@ def check_links(dist: Path) -> None:
     for page in dist.rglob("*.html"):
         parser = Links()
         parser.feed(page.read_text())
+        for identifier in sorted(parser.duplicates):
+            failures.append(f"{page.relative_to(dist)} repeats id {identifier!r}")
         for link in parser.links:
             parsed = urlsplit(link)
             if parsed.scheme or parsed.netloc or not parsed.path:

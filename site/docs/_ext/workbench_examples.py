@@ -92,14 +92,15 @@ class Examples(SphinxDirective):
             source = ROOT / example["source"]
             self.env.note_dependency(str(source))
             section = (
-                nodes.container(ids=[example["id"]])
+                nodes.container(
+                    ids=[] if example["id"] in self.state.document.ids else [example["id"]]
+                )
                 if self.arguments
                 else nodes.section(ids=[example["id"]])
             )
             if not self.arguments:
                 section += nodes.title(text=example["title"])
             section += nodes.paragraph(text=example["description"])
-            section.extend(guide_nodes(example["guide"]))
             paragraph = nodes.paragraph()
             paragraph += nodes.reference(
                 text="Open in the workbench",
@@ -110,9 +111,25 @@ class Examples(SphinxDirective):
                 text="Download source", refuri=root_url(self.env, example["source"])
             )
             section += paragraph
+            lesson = {
+                "fencing": ("Investigate a delayed write", "fencing"),
+                "workshop-claims": ("Test cleanup under different schedules", "workshop-claims"),
+                "durable-inbox": ("Investigate a duplicate effect", "recording-tutorial"),
+                "startup": ("Write a dependency rule", "tutorial"),
+                "two-phase-commit": ("Test a broken timeout", "two-phase-commit"),
+                "order-delivery": ("Compare the repairs", "order-delivery-review"),
+                "ben-or": ("Explore randomized agreement", "ben-or-tutorial"),
+            }.get(example["id"])
+            if lesson and self.env.docname.startswith("models/"):
+                label, page = lesson
+                paragraph += nodes.Text(" · ")
+                paragraph += nodes.reference(text=label, refuri=root_url(self.env, f"docs/{page}/"))
+            section.extend(guide_nodes(example["guide"], example["id"]))
+            code = guide_section(example["id"], "Model source")
+            section += code
             if example["id"] in NOTES:
                 self.env.note_dependency(str(ROOT / "scripts/teaching.py"))
-                section += nodes.paragraph(
+                code += nodes.paragraph(
                     text=(
                         "Teaching comments below explain the example. "
                         "Download the canonical source to run it."
@@ -121,12 +138,25 @@ class Examples(SphinxDirective):
                 text = annotated_source(ROOT, example["id"])
             else:
                 text = source.read_text()
-            section += nodes.literal_block(text=text, language="text")
+            code += nodes.literal_block(text=text, language="text")
+            code += nodes.paragraph(
+                "",
+                "",
+                nodes.reference(
+                    text="Choose another example", refuri=root_url(self.env, "docs/examples/")
+                ),
+            )
             result.append(section)
         return result
 
 
-def guide_nodes(guide: Guide) -> list[nodes.Node]:
+def guide_section(identifier: str, title: str) -> nodes.section:
+    section = nodes.section(ids=[f"{identifier}-{nodes.make_id(title)}"])
+    section += nodes.title(text=title)
+    return section
+
+
+def guide_nodes(guide: Guide, identifier: str) -> list[nodes.Node]:
     """The same model explanations are rendered by docs and Leptos."""
     result: list[nodes.Node] = [nodes.paragraph(text=guide["purpose"])]
     for title, values in [
@@ -135,16 +165,18 @@ def guide_nodes(guide: Guide) -> list[nodes.Node]:
         ("Assumptions and bounds", guide["assumptions"]),
         ("What this does not establish", guide["nonclaims"]),
     ]:
-        result.append(nodes.rubric(text=title))
+        section = guide_section(identifier, title)
+        result.append(section)
         listing = nodes.bullet_list()
         for value in values:
             listing += nodes.list_item("", nodes.paragraph(text=value))
-        result.append(listing)
+        section += listing
     for title, values in [
         ("Scenarios", guide["scenarios"]),
         ("Questions you can ask", guide["properties"]),
     ]:
-        result.append(nodes.rubric(text=title))
+        section = guide_section(identifier, title)
+        result.append(section)
         definitions = nodes.definition_list()
         for value in values:
             definitions += nodes.definition_list_item(
@@ -152,16 +184,18 @@ def guide_nodes(guide: Guide) -> list[nodes.Node]:
                 nodes.term(text=value["name"]),
                 nodes.definition("", nodes.paragraph(text=value["explanation"])),
             )
-        result.append(definitions)
-    result.append(nodes.rubric(text="Reading the evidence"))
+        section += definitions
+    section = guide_section(identifier, "Reading the evidence")
+    result.append(section)
     for key, value in guide["outcomes"].items():
-        result.append(nodes.paragraph(text=f"{key.capitalize()}: {value}"))
-    result.append(nodes.rubric(text="Further reading"))
+        section += nodes.paragraph(text=f"{key.capitalize()}: {value}")
+    section = guide_section(identifier, "Further reading")
+    result.append(section)
     for reference in guide["references"]:
         paragraph = nodes.paragraph()
         paragraph += nodes.reference(text=reference["title"], refuri=reference["url"])
         paragraph += nodes.Text(" — " + reference["context"])
-        result.append(paragraph)
+        section += paragraph
     return result
 
 

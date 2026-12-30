@@ -1,4 +1,4 @@
-# Workshop claims
+# Can a workshop admit the same visitor twice?
 
 A workshop has a morning session and an afternoon session. Reception can admit
 someone who presents a waiting claim for the current session. Admission marks
