@@ -325,6 +325,16 @@ pub(super) fn receive(text: &str) {
                 } else {
                     "The engine returned a diagnostic.".into()
                 };
+                let selection = &response["report"]["selection"];
+                state.checked_settings = if operation == "check"
+                    && response["ok"] == true
+                    && selection["scenario"] == current.inputs.scenario
+                    && selection["property"] == current.inputs.property
+                {
+                    runtime.context.settings_at_check(&current.inputs.scenario)
+                } else {
+                    Default::default()
+                };
                 state.response = Some(response.into());
                 state.response_revision = Some(state.revision);
                 state.selected_step = 0;

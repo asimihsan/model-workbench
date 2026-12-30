@@ -115,6 +115,30 @@ fn applies(binding: &Binding, scenario: &str) -> bool {
     binding.owner == scenario || binding.inherited_by.iter().any(|child| child == scenario)
 }
 
+fn label(binding: &Binding, scenario: &str) -> String {
+    let value = format!("{} = {}", binding.constant, binding.current);
+    if binding.owner == scenario {
+        value
+    } else {
+        format!("{value} (from {})", binding.owner)
+    }
+}
+
+impl Context {
+    pub(crate) fn settings_at_check(self, scenario: &str) -> Arc<str> {
+        self.rows.with_untracked(|rows| {
+            rows.iter()
+                .filter_map(|row| match &row.action {
+                    Action::Binding(b) if applies(b, scenario) => Some(label(b, scenario)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join(" · ")
+                .into()
+        })
+    }
+}
+
 fn reveal(expected: &Binding) {
     with(|runtime| {
         let state = runtime.state.get_untracked();
@@ -148,11 +172,7 @@ pub(crate) fn Settings(state: RwSignal<AppState>) -> impl IntoView {
         rows.iter().filter_map(|row|{
             let Action::Binding(b)=&row.action else{return None};
             if !applies(b,&scenario) {return None}
-            let title=if b.owner==scenario {
-                format!("{} = {}",b.constant,b.current)
-            }else{
-                format!("{} = {} (from {})",b.constant,b.current,b.owner)
-            };
+            let title=label(b,&scenario);
             let target=b.clone();
             Some(view!{
                 <button disabled=move ||state.with(|s|s.busy) on:click=move |_|reveal(&target)>{title}</button>

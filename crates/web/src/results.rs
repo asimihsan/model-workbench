@@ -88,13 +88,16 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
         let scope=report["selection"]["scope"].as_object().cloned().unwrap_or_default();
         let bindings=report["instance"]["bindings"].clone();
         let property = report["selection"]["property"].as_str().unwrap_or("");
-        let query = match (replay, report["selection"]["scenario"].as_str()) {
-            (true, Some(scenario)) => format!("{property} in {scenario}"),
-            _ => property.to_owned(),
+        let query = match report["selection"]["scenario"].as_str() {
+            Some(scenario) => format!("{property} in {scenario}"),
+            None => property.to_owned(),
         };
         view! { <div class="result-body">
             <div class="panel-heading"><h2>"Result"</h2><span class="query-kind">{query}</span></div>
             {stale.then(||view!{<p class="stale" id="stale-result">"Earlier inputs — run again before using this evidence."</p>})}
+            {(!current.checked_settings.is_empty()).then(||view!{
+                <p id="checked-settings">"Source settings at check time · "{current.checked_settings.to_string()}</p>
+            })}
             <p id="verdict" class=format!("verdict {verdict}") data-outcome=verdict>{readable}</p>
             <p id="evidence-interpretation" class="evidence-interpretation">{interpretation}</p>
             {current.passing_query("invariant").then(||view!{

@@ -226,6 +226,8 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub live_coverage: Option<Arc<model_workbench_protocol::quality::live::Report>>,
     pub response: Option<Arc<Value>>,
+    // Editable source literals at check time, separate from the live draft.
+    pub checked_settings: Arc<str>,
     pub response_revision: Option<u64>,
     pub status: String,
     pub busy: bool,
@@ -256,6 +258,7 @@ impl Default for AppState {
             #[cfg(target_arch = "wasm32")]
             live_coverage: None,
             response: None,
+            checked_settings: Arc::default(),
             response_revision: None,
             status: "Loading examples…".into(),
             busy: false,
