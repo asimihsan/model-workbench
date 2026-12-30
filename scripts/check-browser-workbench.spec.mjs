@@ -271,6 +271,10 @@ test("library enrollment separates membership from opening the bulletin", async 
 
 test("startup generate/save/pin/safety/liveness/unsafe/replay uses one configuration", async ({page}) => {
   await ready(page);
+  const queryBar=page.getByRole("region",{name:"Choose a model query"});
+  const scenario=queryBar.getByRole("combobox",{name:"Scenario",exact:true});
+  const property=queryBar.getByRole("combobox",{name:"Property",exact:true});
+  await expect(queryBar.getByRole("combobox",{name:"Example",exact:true})).toHaveValue("startup");
   await run(page,"instance_found");
   const saved = page.waitForEvent("download");
   await page.locator("#save-configuration").click();
@@ -280,12 +284,12 @@ test("startup generate/save/pin/safety/liveness/unsafe/replay uses one configura
   await page.locator("#use-configuration").click();
   await expect(page.locator("#pin-status")).toContainText("Configuration pinned");
   await expect(page.locator("#stale-result")).toContainText("Earlier inputs");
-  await page.locator("#property").selectOption("RunningDependencies");
+  await property.selectOption("RunningDependencies");
   await run(page,"holds");
   await expect(page.locator("#stale-result")).toHaveCount(0);
-  await page.locator("#property").selectOption("EventuallyStarted");
+  await property.selectOption("EventuallyStarted");
   await run(page,"holds");
-  await page.locator("#property").selectOption("UnsafeRunningDependencies");
+  await property.selectOption("UnsafeRunningDependencies");
   await run(page,"violation");
   await page.locator(".step-navigation button").last().click();
   await expect(page.locator("#selected-step")).toContainText("unsafeStart");
@@ -302,8 +306,8 @@ test("startup generate/save/pin/safety/liveness/unsafe/replay uses one configura
   await expect(page.locator("#pin-status")).toContainText("No configuration pinned");
   await page.locator("#instance-file").setInputFiles({name:"instance.json",mimeType:"application/json",buffer:Buffer.from(artifact)});
   await expect(page.locator("#pin-status")).toContainText("Configuration pinned");
-  await page.locator("#scenario").selectOption("Unfair");
-  await page.locator("#property").selectOption("EventuallyStarted");
+  await scenario.selectOption("Unfair");
+  await property.selectOption("EventuallyStarted");
   await run(page,"violation");
   await expect(page.locator(".coverage")).toContainText("Generation: pinned");
   await expect(page.locator("#lasso")).toContainText("loop starts");
@@ -326,10 +330,10 @@ test("startup generate/save/pin/safety/liveness/unsafe/replay uses one configura
   await expect(page.locator("#pin-status")).toContainText("No configuration pinned");
   await expect(page.locator("#pin-conflict-message")).toBeEmpty();
   await expect(page.locator("#run")).not.toHaveAttribute("aria-describedby");
-  await expect(page.locator("#property")).toBeFocused();
+  await expect(property).toBeFocused();
   await expect(page.locator("#run")).toBeEnabled();
-  await page.locator("#scenario").selectOption("Strong");
-  await page.locator("#property").selectOption("MutualExclusion");
+  await scenario.selectOption("Strong");
+  await property.selectOption("MutualExclusion");
   await run(page,"holds");
 });
 
