@@ -5,6 +5,7 @@ import {createRequire} from "node:module";
 import {resolve} from "node:path";
 import {readFile} from "node:fs/promises";
 import {contrastMatches,diagramMatches,replayMatches} from "../crates/web/public/tool-evidence.js";
+import {checkBundle} from "./check-webmcp-bundle.mjs";
 import {serveSite} from "./site-server.mjs";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
@@ -26,7 +27,8 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(10);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(11);
+  await checkBundle(page,root);
   const backup = await readFile(root+"/workbench/examples/backup-upload.model","utf8");
   const delivery = await readFile(root+"/examples/delivery-policy/order_delivery.model","utf8");
   const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,delivery}) => {

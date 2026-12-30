@@ -21,7 +21,7 @@ const inventory = [
   ["", "Continuation", "continuation_choices", ""],
   ["", "", "continuation_check", ""],
   ["CheckRecording", "RecordingResponse RecordingContinuation", "", "recording diagnosis and response obligations"],
-  ["Bundle", "ResolveBundle", "", "explicit multi-file bundles"],
+  ["Bundle", "ResolveBundle", "resolve_bundle", "original file spans"],
   ["Compare CompareRuns Sensitivity", "", "", "scenario comparison, saved reports and sensitivity"],
   ["Refine ReplayRefinement", "", "", "refinement and replay"],
   ["Enumerate Review", "", "", "enumeration and review exports"],

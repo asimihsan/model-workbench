@@ -1,6 +1,6 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
+import { bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
@@ -74,10 +74,31 @@ async function summarize(request, response, sourceHash, session) {
     work_limit:request.options.work_limit, expectation:report.expectation, engine:report.engine};
 }
 
+async function resolveBundle({entry,bundle}, session) {
+  // Require one complete JSON value before embedding it. Preserve duplicate
+  // keys and original escapes for the engine's strict decoder.
+  let manifest;
+  try { manifest = JSON.parse(bundle); } catch { return {status:"invalid_input"}; }
+  const wire = `{"operation":"resolve_bundle","entry":${JSON.stringify(entry)},"bundle":${bundle}}`;
+  const response = JSON.parse(session.execute(wire));
+  const bundle_sha256 = await digest(bundle);
+  if (response.ok === false) {
+    return {...await summarize({operation:"resolve_bundle"},response),entry,bundle_sha256};
+  }
+  const report = response.report;
+  if (response.ok !== true || !await bundleMatches(entry,manifest,report,digest)) throw Error();
+  return {status:"resolved",entry,bundle_sha256,source_sha256:await digest(report.source),report};
+}
+
+function send(result) {
+  self.postMessage(encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"});
+}
+
 self.onmessage = async ({data}) => {
   try {
     await init();
     const session = new WorkbenchSession();
+    if (data.operation === "resolve_bundle") return send(await resolveBundle(data,session));
     const sourceHash = await digest(data.source);
     // The local viewer needs only a receipt. Validate the full witness in
     // this worker before applying the cross-document response limit.
@@ -89,7 +110,7 @@ self.onmessage = async ({data}) => {
       return;
     }
     result.source_sha256 = sourceHash;
-    self.postMessage(encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"});
+    send(result);
   } catch {
     self.postMessage({status:"execution_error"});
   }

@@ -50,6 +50,15 @@ input. They cannot read your editor, pins, files or previous results.
 Your agent receives the result. Share only models you may send to that
 agent.
 
+- `model_workbench_resolve_bundle` takes an entry ID as `entry` and a
+  complete JSON manifest as the string `bundle` (up to 2 MiB). Try the
+  [release bundle](../examples/rollback/releases.bundle.json) with
+  `deployment` and then `rollback`. Pass each resolved `report.source`
+  unchanged to the other tools. In scenario `Small`, check `StaysAtV1`
+  for deployment and `StaysAtV2` for rollback. Replay each failure.
+  Adding `V3` to the shared enum changes both source digests, so an old
+  trace no longer replays against either updated model. Keep the original
+  bundle and entry alongside each trace. Resolution alone checks no property.
 - `model_workbench_describe` takes `source` and lists declared scenario
   and property pairs. It does not validate every expression.
 - `model_workbench_check` takes `source`, `scenario`, `property` and a

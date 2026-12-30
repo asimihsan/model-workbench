@@ -164,6 +164,8 @@ def build() -> None:
         render_docs(output / "docs")
         shutil.copytree(ROOT / "target/web", output / "workbench")
         shutil.copytree(ROOT / "target/web/examples", output / "examples")
+        bundle = Path("examples/rollback/releases.bundle.json")
+        shutil.copyfile(ROOT / bundle, output / bundle)
         shutil.copyfile(ROOT / "semantics.md", output / "semantics.md")
         shutil.copyfile(ROOT / "LICENSE", output / "LICENSE")
         shutil.copytree(ROOT / "licenses/documentation", output / "notices/documentation")
