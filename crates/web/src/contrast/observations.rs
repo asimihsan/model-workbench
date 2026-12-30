@@ -75,8 +75,13 @@ pub(super) fn summary(report: &Value, state: RwSignal<AppState>) -> Option<impl 
             format!("State {index} · Baseline {} · Alternative {}",format_value(&change["baseline"]),format_value(&change["alternative"]))
         });
         let label = name.as_str().unwrap_or_default().to_owned();
+        let context = expect_context::<runtime::editor::Context>();
+        let declaration = label.clone();
+        let target = label.clone();
         view! {
             <li><code>{label}</code>" "{text}
+                <button aria-label=format!("Show declaration of {declaration}") disabled=move || state.with(|s| s.busy || s.stale()) || !context.has_variable(&declaration)
+                    on:click=move |_| runtime::editor::focus_variable(&target)>"Show declaration"</button>
                 {sample.map(|text|view!{<p>{text}</p>})}
                 {first.map(|index| view! {
                     <button data-variable-jump=index disabled=move || !trace_available || state.with(|s| s.busy || s.stale())
@@ -88,7 +93,7 @@ pub(super) fn summary(report: &Value, state: RwSignal<AppState>) -> Option<impl 
         }
     }).collect_view();
     Some(view! {
-        <section id="compared-variables">
+        <section id="compared-variables" tabindex="-1">
             <h3>"State variables"</h3><p>{heading}</p><ul>{rows}</ul>
         </section>
     })

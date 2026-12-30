@@ -203,6 +203,74 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     }
   });
 
+  test("source actions run the exact Rollback query without searching on cursor movement", async ({page}) => {
+    await page.addInitScript(() => {
+      window.sent = [];
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (...args) {
+        window.sent.push(JSON.stringify(args[0]));
+        return post.apply(this,args);
+      };
+    });
+    await ready(page);
+    await openSource(page,("// 📬 é\n"+source("rollback")).replaceAll("\n","\r\n"));
+    await expect(page.locator("#scenario")).toHaveValue("fifo");
+    const before = await page.evaluate(()=>window.sent.length);
+    const editor = page.locator(".cm-content");
+    const action = page.locator("#source-actions button");
+    await editor.focus();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(action).toHaveText("Run ConvergedWhenQuiescent in reorderable");
+    await page.keyboard.press("ArrowUp");
+    await expect(action).toHaveText("Run ConvergedWhenQuiescent in fifo");
+    await page.keyboard.press("ArrowUp");
+    await expect(action).toHaveCount(0);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Shift+ArrowDown");
+    await expect(action).toHaveCount(0);
+    await page.keyboard.press("ArrowRight");
+    await expect(action).toHaveText("Run ConvergedWhenQuiescent in reorderable");
+    expect(await page.evaluate(()=>window.sent.length)).toBe(before);
+    await page.keyboard.press("Tab");
+    await expect(action).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#scenario")).toHaveValue("reorderable");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await editor.focus();
+    await page.keyboard.type("!");
+    await expect(action).toHaveCount(0);
+    await expect(page.locator("#stale-result")).toBeVisible();
+  });
+
+  test("source actions connect a variable to Compare and invariant to coverage", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page,"/?example=rollback");
+    await page.locator("#scenario").selectOption("reorderable");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    const actions = page.locator("#source-actions");
+    await page.locator(".cm-line").filter({hasText:"var running:"}).click({position:{x:36,y:8}});
+    await actions.getByRole("button",{name:"Add running to Compare"}).click();
+    await expect(page.locator("#contrast-alternative")).toBeFocused();
+    await page.locator("#contrast-alternative").selectOption("fifo");
+    await page.locator("#run-contrast").click();
+    const result = page.locator("#compared-variables");
+    await expect(result).toContainText("running Equal at every compared state.");
+    await result.getByRole("button",{name:"Show declaration of running"}).click();
+    await expect(page.locator(".cm-content")).toBeFocused();
+    await actions.getByRole("button",{name:"Back to comparison"}).click();
+    await expect(result).toBeFocused();
+    await page.locator(".cm-line").filter({hasText:"invariant ConvergedWhenQuiescent"}).click({position:{x:36,y:8}});
+    await actions.getByRole("button",{name:"Check coverage of ConvergedWhenQuiescent in reorderable"}).click();
+    await expect(page.locator("#branch-coverage-heading")).toBeFocused();
+    await expect(page.locator("#run-coverage")).toBeEnabled();
+    expect(await actions.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  });
+
   test("variable comparison keeps earlier differences when a blocked path reconverges", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page);
@@ -232,6 +300,10 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await expect(page.locator("#contrast-state-detail")).toContainText("bad");
     await expect(page.locator("#contrast-alternative-verdict")).toContainText("violation found");
     expect(await result.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await result.getByRole("button",{name:"Show declaration of bad"}).click();
+    await page.getByRole("button",{name:"Back to comparison"}).click();
+    await expect(result).toBeFocused();
+    await expect(page.locator("#contrast-state-detail")).toContainText("State 1");
     await bad.click();
     await expect(page.locator("#stale-result")).toBeVisible();
     await page.locator("#contrast-mode").selectOption("fairness");

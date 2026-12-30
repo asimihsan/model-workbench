@@ -24,7 +24,7 @@ const modelLanguage = StreamLanguage.define({
 
 globalThis.WorkbenchEditor = {
   initialExample() { return new URL(globalThis.location.href).searchParams.get("example") || "startup"; },
-  mount(host, initial, onChange, onRun) {
+  mount(host, initial, onChange, onRun, onCursor) {
     const handle = nextHandle++;
     const entry = { suppress: false, view: null, rawSource: initial };
     entry.view = new EditorView({
@@ -33,9 +33,26 @@ globalThis.WorkbenchEditor = {
         doc: initial,
         extensions: [
           basicSetup, modelLanguage, lintGutter(), EditorView.lineWrapping,
-          Prec.highest(keymap.of([{ key: "Mod-Enter", run: () => { onRun(); return true; } }])),
+          Prec.highest(keymap.of([
+            { key: "Mod-Enter", run: () => { onRun(); return true; } },
+            { key: "Alt-Enter", run: () => {
+              document.querySelector("#source-actions button:first-child")?.click();
+              return true;
+            } },
+          ])),
           EditorView.contentAttributes.of({ "aria-label": "Model source", "spellcheck": "false" }),
           EditorView.updateListener.of((update) => {
+            if (update.selectionSet && !update.docChanged && !entry.suppress) {
+              const { selection, doc } = update.state;
+              const { from, to } = selection.main;
+              const line = doc.lineAt(from);
+              const comment = line.text.indexOf("//");
+              if (selection.ranges.length !== 1 || (comment >= 0 && from >= line.from + comment)) {
+                onCursor(0, 0);
+              } else {
+                onCursor(from, to);
+              }
+            }
             if (update.docChanged && !entry.suppress) {
               const text = update.state.doc.toString();
               // User edits create a new LF source. Programmatic imports retain

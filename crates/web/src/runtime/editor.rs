@@ -1,0 +1,170 @@
+//! Source navigation never changes the investigation until the user acts.
+use super::*;
+use crate::editor_index::{Action, Row, at};
+use std::sync::Arc;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Context {
+    rows: RwSignal<Arc<Vec<Row>>>,
+    cursor: RwSignal<(u32, u32)>,
+    selected: RwSignal<Option<Action>>,
+}
+
+impl Context {
+    pub(super) fn new() -> Self {
+        Self {
+            rows: RwSignal::new(Arc::default()),
+            cursor: RwSignal::new((0, 0)),
+            selected: RwSignal::new(None),
+        }
+    }
+
+    pub(super) fn reset(self, rows: Vec<Row>) {
+        self.rows.set(Arc::new(rows));
+        let (from, to) = self.cursor.get_untracked();
+        self.select(from, to);
+    }
+
+    pub(super) fn select(self, from: u32, to: u32) {
+        self.cursor.set((from, to));
+        let action = self.rows.with_untracked(|rows| at(rows, from, to));
+        if self.selected.get_untracked() != action {
+            self.selected.set(action);
+        }
+    }
+
+    pub(crate) fn has_variable(self, name: &str) -> bool {
+        self.rows.with(|rows| {
+            rows.iter()
+                .any(|r| matches!(&r.action,Action::Variable(v) if v==name))
+        })
+    }
+}
+
+pub(crate) fn focus_variable(name: &str) {
+    with(|r| {
+        let state = r.state.get_untracked();
+        if state.stale() || state.busy {
+            return;
+        }
+        let rows = r.context.rows.get_untracked();
+        if let Some(editor) = r.editor
+            && let Some(row) = rows
+                .iter()
+                .find(|r| matches!(&r.action,Action::Variable(v) if v==name))
+        {
+            let _ = bridge::focus_span(
+                editor,
+                &state.inputs.source,
+                row.name.start.into(),
+                row.name.end.into(),
+            );
+        }
+    });
+}
+
+fn focus(id: &str) {
+    if let Some(e) = document().get_element_by_id(id)
+        && let Some(el) = e.dyn_ref::<web_sys::HtmlElement>()
+    {
+        let _ = el.focus();
+        el.scroll_into_view();
+    }
+}
+
+fn label(action: &Action, app: &AppState) -> Result<String, &'static str> {
+    if app.inputs.pin.is_some() {
+        return Err("Clear the configuration pin to use source actions.");
+    }
+    let scenario = &app.inputs.scenario;
+    match action {
+        Action::Query(name, scenario) => Ok(format!("Run {name} in {scenario}")),
+        Action::Invariant(name) => {
+            if !app
+                .properties()
+                .iter()
+                .any(|q| q.kind == "invariant" && q.property == *name)
+            {
+                return Err("Choose a scenario that declares this invariant check.");
+            }
+            Ok(format!("Check coverage of {name} in {scenario}"))
+        }
+        Action::Variable(name) => {
+            if app.inputs.contrast_mode != "behavior" {
+                return Err("Switch Compare to Behavior to select variables.");
+            }
+            app.comparison_choices()?;
+            if app.inputs.observables.contains(name) {
+                return Ok(format!("View {name} in Compare"));
+            }
+            if app.inputs.observables.len() >= 16 {
+                return Err("Remove a variable before adding another. Compare accepts 16.");
+            }
+            Ok(format!("Add {name} to Compare"))
+        }
+    }
+}
+
+fn execute(context: Context, state: RwSignal<AppState>) {
+    let Some(action) = context.selected.get_untracked() else {
+        return;
+    };
+    let app = state.get_untracked();
+    if app.busy || label(&action, &app).is_err() {
+        return;
+    }
+    match action {
+        Action::Variable(name) => {
+            if !app.inputs.observables.contains(&name) {
+                change_input(|s| s.inputs.observables.push(name), false);
+            }
+            if let Some(panel) = document().get_element_by_id("compare-panel") {
+                let _ = panel.set_attribute("open", "");
+            }
+            focus("contrast-alternative");
+        }
+        Action::Query(property, scenario) => {
+            change_input(
+                |s| {
+                    s.select_scenario(scenario);
+                    s.inputs.property = property;
+                },
+                false,
+            );
+            run_operation("check");
+            focus("check-evidence");
+        }
+        Action::Invariant(name) => {
+            if app.inputs.property != name {
+                change_input(|s| s.inputs.property = name, false);
+            }
+            run_operation("invariant_coverage");
+            focus("branch-coverage-heading");
+        }
+    }
+}
+
+#[component]
+pub(crate) fn Actions(state: RwSignal<AppState>) -> impl IntoView {
+    let context = expect_context::<Context>();
+    view! {
+        <div id="source-actions">
+        {move || {
+            let Some(action)=context.selected.get() else {
+                return view!{<span>"Select a check, invariant or variable declaration for actions."</span>}.into_any();
+            };
+            let (label,busy,limit)=state.with(|s|(label(&action,s),s.busy,s.inputs.work_limit.clone()));
+            let Ok(text)=label else {return view!{<span>{label.unwrap_err()}</span>}.into_any()};
+            let variable=matches!(action,Action::Variable(_));
+            view!{
+                <button disabled=busy on:click=move |_|execute(context,state)>{text}</button>
+                {if variable {
+                    document().get_element_by_id("compared-variables").map(|_|view!{
+                        <button on:click=move |_|focus("compared-variables")>"Back to comparison"</button>
+                    }.into_any())
+                }else{Some(view!{<span>{format!("Work limit {limit}")}</span>}.into_any())}}
+            }.into_any()
+        }}
+        </div>
+    }
+}

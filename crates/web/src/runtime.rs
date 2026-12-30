@@ -1,5 +1,6 @@
 //! Browser coordinator: one real engine Worker and immutable request snapshots.
 mod continuation;
+pub(crate) mod editor;
 mod files;
 mod messages;
 mod recording_response;
@@ -67,6 +68,8 @@ struct Runtime {
     watchdog: Option<Timer>,
     debounce: Option<Timer>,
     editor: Option<u32>,
+    context: editor::Context,
+    _cursor: Option<Closure<dyn FnMut(u32, u32)>>,
     _edit: Option<Closure<dyn FnMut(String)>>,
     _run: Option<Closure<dyn FnMut()>>,
 }
@@ -79,6 +82,8 @@ fn with(action: impl FnOnce(&mut Runtime)) {
     });
 }
 pub fn install(state: RwSignal<AppState>) {
+    let context = editor::Context::new();
+    provide_context(context);
     RUNTIME.with(|cell| {
         *cell.borrow_mut() = Some(Runtime {
             state,
@@ -91,6 +96,8 @@ pub fn install(state: RwSignal<AppState>) {
             watchdog: None,
             debounce: None,
             editor: None,
+            context,
+            _cursor: None,
             _edit: None,
             _run: None,
         })
@@ -112,6 +119,10 @@ pub fn mount_editor(host: &web_sys::Element) {
         if runtime.editor.is_some() {
             return;
         }
+        let context = runtime.context;
+        let cursor = Closure::wrap(
+            Box::new(move |from, to| context.select(from, to)) as Box<dyn FnMut(u32, u32)>
+        );
         let edit = Closure::wrap(Box::new(edit_source) as Box<dyn FnMut(String)>);
         let run = Closure::wrap(Box::new(|| run_operation("check")) as Box<dyn FnMut()>);
         let source = runtime.state.get_untracked().inputs.source;
@@ -120,6 +131,7 @@ pub fn mount_editor(host: &web_sys::Element) {
             &source,
             edit.as_ref().unchecked_ref(),
             run.as_ref().unchecked_ref(),
+            cursor.as_ref().unchecked_ref(),
         )
         .map_err(|error| {
             runtime.fail(&format!(
@@ -128,6 +140,7 @@ pub fn mount_editor(host: &web_sys::Element) {
             ))
         })
         .ok();
+        runtime._cursor = Some(cursor);
         runtime._edit = Some(edit);
         runtime._run = Some(run);
     });
@@ -327,6 +340,10 @@ impl Runtime {
     fn apply_input(&mut self, change: impl FnOnce(&mut AppState), source_changed: bool) {
         self.stop_worker();
         self.debounce.take();
+        if source_changed {
+            self.context.select(0, 0);
+            self.context.reset(Vec::new());
+        }
         self.state.update(|state| {
             state.invalidate();
             change(state);

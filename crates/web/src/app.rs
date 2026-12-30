@@ -137,7 +137,8 @@ pub(crate) fn App() -> impl IntoView {
                     <div class="panel-heading"><div><h2 id="source-heading" tabindex="-1">"Model source"</h2><span class="source-size" class:over-limit=move || {state.get().inputs.source.len()>SOURCE_LIMIT}>{move || format!("{} / {} bytes",state.get().inputs.source.len(),SOURCE_LIMIT)}</span></div>
                     <div class="editor-actions"><button on:click=move |_| runtime::refresh_choices()>"Refresh choices"</button><button on:click=move |_| runtime::download("source")>"Save source"</button></div></div>
                     <div class="source-editor" id="source-editor" node_ref=editor></div>
-                    <div class="source-footer"><span>"⌘/Ctrl + Enter to run · explicit checks, no automatic search"</span></div>
+                    <runtime::editor::Actions state=state />
+                    <div class="source-footer"><span>"Alt + Enter for source action · ⌘/Ctrl + Enter for toolbar check"</span></div>
                 </section>
                 <section id="check-evidence" tabindex="-1" class="evidence-panel" aria-label="Check results and evidence"><Results state=state /></section>
             </div>

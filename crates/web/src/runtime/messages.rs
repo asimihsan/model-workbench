@@ -274,6 +274,13 @@ pub(super) fn receive(text: &str) {
                 return;
             };
             description.variables = variables;
+            let rows = serde_json::from_value(response["report"]["locations"].take())
+                .ok()
+                .and_then(|locations| {
+                    crate::editor_index::index(&current.inputs.source, &description, locations)
+                })
+                .unwrap_or_default();
+            runtime.context.reset(rows);
             runtime.state.update(|state| {
                 let before = state.inputs.clone();
                 state.accept_description(description);

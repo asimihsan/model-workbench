@@ -127,3 +127,6 @@ select { padding-block: 0; }
 [aria-labelledby="recording-heading"] { overflow-wrap: anywhere; }
 [aria-labelledby="recording-heading"] button { white-space: normal; }
 [aria-labelledby="recording-heading"] .step-navigation { flex-wrap: wrap; }
+
+#source-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;padding:.65rem 1rem;border-top:1px solid var(--line);color:var(--muted);font-size:.875rem;overflow-wrap:anywhere}
+#source-actions button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
