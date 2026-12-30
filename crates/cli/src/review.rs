@@ -6,6 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 mod markers;
+mod recordings;
 
 use model_workbench::{
     BatchCheckOptions, BatchCheckPlan, CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic,
@@ -13,9 +14,13 @@ use model_workbench::{
     WorkUnits, encode_trace, inspect_fairness_assumptions, replay, wire::contrast_assumptions,
 };
 use model_workbench_protocol::{
-    check::v2::{BatchFilters, QueryDescription},
+    check::v2::{BatchFilters, Engine, QueryDescription},
     review::{
         Entry, Fairness, Header, Inventory, MAX_ENTRIES, MAX_INVENTORY_BYTES, Replay, Schema,
+        conformance::{
+            ConformanceInventory, ConformanceOutcome, ConformanceSchema, MAX_RECORDINGS,
+            MappingKind, RecordingEvidence,
+        },
     },
 };
 use sha2::{Digest, Sha256};
@@ -30,6 +35,7 @@ pub(crate) struct Request {
     model: PathBuf,
     work_limit: u64,
     action: Action,
+    recordings: Vec<recordings::Request>,
 }
 
 enum Action {
@@ -52,20 +58,38 @@ pub(crate) fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Req
         },
         _ => return Err(args::input("review requires inventory, draft or verify")),
     };
-    let work_limit = match arguments.next() {
-        Some(flag) if flag == "--work-limit" => args::text(&mut arguments, "--work-limit")?
-            .parse()
-            .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
-        None => DEFAULT_WORK_LIMIT,
-        Some(flag) => return Err(args::input(format!("unknown review option {flag:?}"))),
-    };
-    if let Some(flag) = arguments.next() {
-        return Err(args::input(format!("unexpected review option {flag:?}")));
+    let mut work_limit = None;
+    let mut recordings = Vec::new();
+    while let Some(flag) = arguments.next() {
+        match flag.to_str() {
+            Some("--work-limit") if work_limit.is_none() => {
+                work_limit = Some(
+                    args::text(&mut arguments, "--work-limit")?
+                        .parse()
+                        .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
+                );
+            }
+            Some("--recording" | "--operation-recording") => {
+                if recordings.len() == MAX_RECORDINGS {
+                    return Err(args::input(format!(
+                        "review supports at most {MAX_RECORDINGS} recordings"
+                    )));
+                }
+                let kind = if flag == "--recording" {
+                    MappingKind::Observation
+                } else {
+                    MappingKind::Operation
+                };
+                recordings.push(recordings::Request::parse(kind, &mut arguments)?);
+            }
+            _ => return Err(args::input(format!("unknown review option {flag:?}"))),
+        }
     }
     Ok(Request {
         model,
-        work_limit,
+        work_limit: work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
         action,
+        recordings,
     })
 }
 
@@ -104,10 +128,20 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         executable_sha256: executable_digest()?.into(),
         work_limit_per_phase: WorkUnits(limit),
     };
+    let captures = request
+        .recordings
+        .into_iter()
+        .map(recordings::Request::load)
+        .collect::<Result<Vec<_>, _>>()?;
     if let Some(saved) = &saved {
-        preflight_inventory(saved, &header, &plan)?;
+        preflight_inventory(saved, &header, &plan, &captures)?;
     }
-    let (bytes, unresolved) = inventory(&document, &plan, &header)?;
+    let recordings = captures
+        .iter()
+        .enumerate()
+        .map(|(index, capture)| capture.reproduce(&document, count + index + 1, limit))
+        .collect::<Result<Vec<_>, _>>()?;
+    let (bytes, unresolved) = inventory(&document, &plan, &header, &recordings)?;
     if saved.as_ref().is_some_and(|saved| saved != &bytes) {
         return Err(args::input(
             "saved inventory differs from the independently reproduced evidence",
@@ -115,16 +149,28 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     }
     match request.action {
         Action::Inventory => out.write_all(&bytes).map_err(output_error)?,
-        Action::Draft { .. } => write_draft(out, &bytes, &plan, unresolved)?,
+        Action::Draft { .. } => write_draft(out, &bytes, &plan, &recordings, unresolved)?,
         Action::Verify { .. } => {
             let prose = prose.as_deref().expect("verify loaded the prose");
             let text = std::str::from_utf8(prose).expect("prose was validated");
-            let covered = markers::coverage(text, &hex(Sha256::digest(&bytes)), count)?;
-            writeln!(
-                out,
-                "Review accounts for {count} declared checks ({covered} cited)."
-            )
-            .map_err(output_error)?;
+            let covered =
+                markers::coverage(text, &hex(Sha256::digest(&bytes)), count + recordings.len())?;
+            if recordings.is_empty() {
+                writeln!(
+                    out,
+                    "Review accounts for {count} declared checks ({covered} cited)."
+                )
+                .map_err(output_error)?;
+            } else {
+                let checks = if count == 1 { "check" } else { "checks" };
+                let recording = if recordings.len() == 1 {
+                    "recording"
+                } else {
+                    "recordings"
+                };
+                writeln!(out, "Review accounts for {count} declared {checks} and {} {recording} ({covered} cited).", recordings.len())
+                    .map_err(output_error)?;
+            }
             if unresolved {
                 writeln!(out, "Some evidence remains unresolved.").map_err(output_error)?;
             }
@@ -141,6 +187,7 @@ fn write_draft(
     out: &mut impl Write,
     bytes: &[u8],
     plan: &BatchCheckPlan,
+    recordings: &[RecordingEvidence],
     unresolved: bool,
 ) -> Result<(), Diagnostic> {
     writeln!(out, "# Design review").map_err(output_error)?;
@@ -164,6 +211,12 @@ fn write_draft(
         .map_err(output_error)?;
         writeln!(out, "\n<!-- workbench-pending: {id} -->").map_err(output_error)?;
     }
+    for receipt in recordings {
+        writeln!(out,
+            "\n## Recording {}\n\nScenario `{}`, property `{}`.\n\nTODO: Explain the conformance finding or give a reason for omitting it.\n\n<!-- workbench-pending: {} -->",
+            receipt.id, receipt.scenario, receipt.property, receipt.id)
+            .map_err(output_error)?;
+    }
     Ok(())
 }
 
@@ -171,31 +224,56 @@ fn preflight_inventory(
     bytes: &[u8],
     expected: &Header<'_>,
     plan: &BatchCheckPlan,
+    captures: &[recordings::Capture],
 ) -> Result<(), Diagnostic> {
-    let saved = Inventory::decode(bytes)
-        .map_err(|error| args::input(format!("invalid saved review inventory: {error}")))?;
-    if saved.header.source_sha256 != expected.source_sha256 || saved.header.model != expected.model
-    {
+    let invalid = |error| args::input(format!("invalid saved review inventory: {error}"));
+    if captures.is_empty() {
+        let saved = Inventory::decode(bytes).map_err(invalid)?;
+        preflight_checks(&saved.header, &saved.entries, expected, plan)
+    } else {
+        let saved = ConformanceInventory::decode(bytes).map_err(invalid)?;
+        preflight_checks(&saved.header, &saved.entries, expected, plan)?;
+        if captures.len() != saved.recordings.len()
+            || captures
+                .iter()
+                .zip(&saved.recordings)
+                .any(|(capture, receipt)| !capture.matches(receipt))
+        {
+            return Err(args::input(
+                "saved review inventory requires the same recordings and mappings in order",
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn preflight_checks<Version>(
+    saved: &Header<'_, Version>,
+    entries: &[Entry<'_>],
+    expected: &Header<'_>,
+    plan: &BatchCheckPlan,
+) -> Result<(), Diagnostic> {
+    if saved.source_sha256 != expected.source_sha256 || saved.model != expected.model {
         return Err(args::input(
             "saved review inventory belongs to a different model source",
         ));
     }
-    if saved.header.executable_sha256 != expected.executable_sha256
-        || saved.header.engine.revision != expected.engine.revision
-        || saved.header.engine.version != expected.engine.version
+    if saved.executable_sha256 != expected.executable_sha256
+        || saved.engine.revision != expected.engine.revision
+        || saved.engine.version != expected.engine.version
     {
         return Err(args::input(
             "saved review inventory belongs to a different executable",
         ));
     }
-    if saved.header.work_limit_per_phase != expected.work_limit_per_phase {
+    if saved.work_limit_per_phase != expected.work_limit_per_phase {
         return Err(args::input(format!(
             "saved review inventory requires --work-limit {}",
-            saved.header.work_limit_per_phase.0
+            saved.work_limit_per_phase.0
         )));
     }
-    if saved.entries.len() != plan.selection().indices.len()
-        || saved.entries.iter().enumerate().any(|(position, entry)| {
+    if entries.len() != plan.selection().indices.len()
+        || entries.iter().enumerate().any(|(position, entry)| {
             plan.query(position).map(wire_query).as_ref() != Some(&entry.query)
         })
     {
@@ -235,11 +313,27 @@ fn inventory(
     document: &Document,
     plan: &BatchCheckPlan,
     header: &Header<'_>,
+    recordings: &[RecordingEvidence],
 ) -> Result<(Vec<u8>, bool), Diagnostic> {
     let limit = header.work_limit_per_phase.0;
     let mut out = Bounded(Vec::new());
     out.write_all(b"{\"header\":").map_err(cutoff)?;
-    write_json(&mut out, header)?;
+    if recordings.is_empty() {
+        write_json(&mut out, header)?;
+    } else {
+        let header = Header {
+            schema: ConformanceSchema::V2,
+            model: header.model.clone(),
+            source_sha256: header.source_sha256.clone(),
+            engine: Engine {
+                version: header.engine.version.clone(),
+                revision: header.engine.revision.clone(),
+            },
+            executable_sha256: header.executable_sha256.clone(),
+            work_limit_per_phase: header.work_limit_per_phase,
+        };
+        write_json(&mut out, &header)?;
+    }
     out.write_all(b",\"entries\":[").map_err(cutoff)?;
     let mut unresolved = false;
     for (index, (declared, result)) in plan.sequential(document)?.enumerate() {
@@ -281,7 +375,15 @@ fn inventory(
         }
         write_json(&mut out, &entry)?;
     }
-    out.write_all(b"]}\n").map_err(cutoff)?;
+    out.write_all(b"]").map_err(cutoff)?;
+    if !recordings.is_empty() {
+        unresolved |= recordings
+            .iter()
+            .any(|receipt| matches!(receipt.outcome, ConformanceOutcome::Unresolved { .. }));
+        out.write_all(b",\"recordings\":").map_err(cutoff)?;
+        write_json(&mut out, &recordings)?;
+    }
+    out.write_all(b"}\n").map_err(cutoff)?;
     Ok((out.0, unresolved))
 }
 

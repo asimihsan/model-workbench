@@ -229,3 +229,187 @@ fn total(report: &Value, phases: &[&str]) -> u64 {
 fn bytes(value: &Value) -> Vec<u8> {
     serde_json::to_vec(value).unwrap()
 }
+
+#[test]
+fn review_reproduces_a_recording_and_rejects_stale_mapping_or_claim() {
+    use model_workbench_protocol::review::conformance::{
+        ConformanceInventory, ConformanceOutcome, MappingKind,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let source = SOURCE
+        .lines()
+        .filter(|line| {
+            let line = line.trim();
+            !(line.starts_with("check ") || line.starts_with("find "))
+                || line == "check AtMostOnce in Split"
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut split_mapping = split_operation_mapping();
+    split_mapping["observations"]["fields"][2]["required"] = json!(true);
+    let mapping = bytes(&split_mapping);
+    let mut recording = split_recording(&mapping);
+    recording["source_sha256"] = json!(digest(source.as_bytes()));
+    let no_marker = arg("inbox", json!({"kind":"set","value":[]}));
+    recording["initial"]
+        .as_array_mut()
+        .unwrap()
+        .push(no_marker.clone());
+    for step in recording["steps"].as_array_mut().unwrap() {
+        step["destination"]
+            .as_array_mut()
+            .unwrap()
+            .push(no_marker.clone());
+    }
+    write_inputs(root, &source, &mapping, &bytes(&recording));
+    let ordinary_mapping = bytes(&super::mapping());
+    let mut ordinary = split_recording(&ordinary_mapping);
+    ordinary["source_sha256"] = recording["source_sha256"].clone();
+    ordinary["steps"].as_array_mut().unwrap().truncate(1);
+    fs::write(root.join("observation-mapping.json"), ordinary_mapping).unwrap();
+    fs::write(root.join("observation.json"), bytes(&ordinary)).unwrap();
+    let run = |action: &str, extra: &[&str], limit: &str| {
+        Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .current_dir(root)
+            .args(["review", action, "inbox.model"])
+            .args(extra)
+            .args([
+                "--operation-recording",
+                "Split",
+                "mapping.json",
+                "recording.json",
+                "--recording",
+                "Split",
+                "observation-mapping.json",
+                "observation.json",
+                "--work-limit",
+                limit,
+            ])
+            .output()
+            .unwrap()
+    };
+    let inventory = run("inventory", &[], "100000");
+    assert_eq!(inventory.status.code(), Some(0), "{inventory:?}");
+    let parsed = ConformanceInventory::decode(&inventory.stdout).unwrap();
+    let [receipt, observation] = parsed.recordings.as_slice() else {
+        panic!("expected both recording formats")
+    };
+    assert_eq!(receipt.id, 2);
+    assert_eq!(receipt.mapping_kind, MappingKind::Operation);
+    assert_eq!(observation.id, 3);
+    assert_eq!(observation.mapping_kind, MappingKind::Observation);
+    assert!(matches!(
+        observation.outcome,
+        ConformanceOutcome::Matched { commands: 1 }
+    ));
+    assert_eq!(receipt.mapping_sha256, digest(&mapping));
+    assert_eq!(receipt.recording_sha256, digest(&bytes(&recording)));
+    assert!(matches!(
+        receipt.outcome,
+        ConformanceOutcome::Mismatch { step: 2 }
+    ));
+    let standalone = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .current_dir(root)
+        .args([
+            "check-recording",
+            "inbox.model",
+            "--scenario",
+            "Split",
+            "--operation-mapping",
+            "mapping.json",
+            "--recording",
+            "recording.json",
+            "--work-limit",
+            "100000",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(standalone.status.code(), Some(1));
+    assert_eq!(receipt.report_sha256, digest(&standalone.stdout));
+    assert!(model_workbench_protocol::review::Inventory::decode(&inventory.stdout).is_err());
+    let schema = SchemaSettings::draft2020_12()
+        .into_generator()
+        .into_root_schema_for::<ConformanceInventory<'static>>();
+    let json: Value = serde_json::from_slice(&inventory.stdout).unwrap();
+    assert!(
+        jsonschema::validator_for(&serde_json::to_value(schema).unwrap())
+            .unwrap()
+            .is_valid(&json)
+    );
+    fs::write(root.join("inventory.json"), &inventory.stdout).unwrap();
+
+    let draft = run("draft", &["inventory.json"], "100000");
+    assert_eq!(draft.status.code(), Some(0), "{draft:?}");
+    let draft = String::from_utf8(draft.stdout).unwrap();
+    assert!(draft.contains("## Recording 2"));
+    let verification = || run("verify", &["inventory.json", "review.md"], "100000");
+    let prose = draft
+        .replace("workbench-pending: 1", "workbench-cite: 1")
+        .replace("workbench-pending: 3", "workbench-cite: 3");
+    fs::write(root.join("review.md"), &prose).unwrap();
+    assert_eq!(verification().status.code(), Some(2));
+    fs::write(
+        root.join("review.md"),
+        prose.replace("workbench-pending: 2", "workbench-cite: 2"),
+    )
+    .unwrap();
+    let verified = verification();
+    assert_eq!(verified.status.code(), Some(0), "{verified:?}");
+    assert!(String::from_utf8_lossy(&verified.stdout).contains("2 recordings (3 cited)"));
+    let reversed = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .current_dir(root)
+        .args([
+            "review",
+            "verify",
+            "inbox.model",
+            "inventory.json",
+            "review.md",
+            "--recording",
+            "Split",
+            "observation-mapping.json",
+            "observation.json",
+            "--operation-recording",
+            "Split",
+            "mapping.json",
+            "recording.json",
+            "--work-limit",
+            "100000",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(reversed.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&reversed.stderr).contains("same recordings and mappings in order")
+    );
+
+    let mut changed = mapping.clone();
+    changed.push(b'\n');
+    fs::write(root.join("mapping.json"), changed).unwrap();
+    let stale = verification();
+    assert_eq!(stale.status.code(), Some(2), "{stale:?}");
+    assert!(
+        String::from_utf8_lossy(&stale.stderr).contains("same recordings and mappings in order")
+    );
+    fs::write(root.join("mapping.json"), mapping).unwrap();
+
+    let mut forged = json;
+    forged["recordings"][0]["report_sha256"] = json!("a".repeat(64));
+    fs::write(root.join("inventory.json"), bytes(&forged)).unwrap();
+    let altered = run("draft", &["inventory.json"], "100000");
+    assert_eq!(altered.status.code(), Some(2), "{altered:?}");
+    assert!(
+        String::from_utf8_lossy(&altered.stderr)
+            .contains("differs from the independently reproduced evidence")
+    );
+
+    let cutoff = run("inventory", &[], "0");
+    assert_eq!(cutoff.status.code(), Some(3), "{cutoff:?}");
+    let cutoff = ConformanceInventory::decode(&cutoff.stdout).unwrap();
+    assert!(matches!(
+        cutoff.recordings[0].outcome,
+        ConformanceOutcome::Unresolved { .. }
+    ));
+}

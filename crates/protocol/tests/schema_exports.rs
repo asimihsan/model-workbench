@@ -362,3 +362,14 @@ fn write_review_inventory_schema() {
         false,
     );
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_review_conformance_schema() {
+    export(
+        reference_schema::<
+            model_workbench_protocol::review::conformance::ConformanceInventory<'static>,
+        >(),
+        false,
+    );
+}

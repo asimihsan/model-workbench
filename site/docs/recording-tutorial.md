@@ -161,6 +161,35 @@ A match explains the captured commands under `Split`. The design can
 still allow a crash and retry that charges twice, which is a separate
 question for `check`.
 
+### Carry the recording into a design review
+
+Attach the missing-marker recording to the review of the same model.
+The inventory keeps the model checks and the recorded implementation
+mismatch as separate findings.
+
+```bash
+case_dir="$evidence/missing-marker"
+model="$case_dir/inbox.model"
+attachment=(--operation-recording Split "$case_dir/mapping.json" "$case_dir/recording.json")
+"$cli" review inventory "$model" "${attachment[@]}" > "$evidence/inventory.json"
+"$cli" review draft "$model" "$evidence/inventory.json" "${attachment[@]}" > "$evidence/review.md"
+```
+
+Find **Recording 12** after the eleven declared checks. Explain that the
+receiver acknowledged delivery while the marker was missing, and cite
+the recording with `<!-- workbench-cite: 12 -->`. Replace every other
+pending marker with a citation or an explained omission. Then run:
+
+```bash
+"$cli" review verify "$model" "$evidence/inventory.json" "$evidence/review.md" "${attachment[@]}"
+```
+
+Verification repeats the conformance check with the exact mapping and
+recording. Exit status 0 confirms reproduction and citation coverage,
+including the reproduced mismatch here. Unresolved evidence gives
+exit status 3. The reviewer still decides whether the prose accurately
+explains the finding.
+
 ## Find the first disagreement
 
 Check the split-write recording against the `Safe` scenario. Its model

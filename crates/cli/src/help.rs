@@ -64,13 +64,14 @@ const TOPICS: &[Topic] = &[
     Topic {
         name: "review",
         forms: &[
-            "model-workbench review inventory MODEL [--work-limit N]",
-            "model-workbench review draft MODEL INVENTORY [--work-limit N]",
-            "model-workbench review verify MODEL INVENTORY REVIEW [--work-limit N]",
+            "model-workbench review inventory MODEL [ATTACHMENTS] [--work-limit N]",
+            "model-workbench review draft MODEL INVENTORY [ATTACHMENTS] [--work-limit N]",
+            "model-workbench review verify MODEL INVENTORY REVIEW [ATTACHMENTS] [--work-limit N]",
         ],
         notes: &[
             "Draft creates pending references for a reproduced inventory. Resolve every reference before verification.",
             "Reproduce declared checks, strict replays and the review's explicit evidence references.",
+            "Attach recordings with --recording SCENARIO MAPPING RECORDING or --operation-recording SCENARIO MAPPING RECORDING. Pass the same attachments in order for every action.",
         ],
     },
     Topic {

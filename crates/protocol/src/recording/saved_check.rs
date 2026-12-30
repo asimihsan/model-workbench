@@ -5,7 +5,7 @@ use super::{
     decode::{decode_check_document, read_document},
     operations::{OperationRecordingCheck, OperationRecordingOutcome},
 };
-use crate::Instance;
+use crate::{Instance, WorkUnits};
 
 /// A normalized view for inspecting a saved report. Decoding establishes its
 /// structural validity. Checking the original recording or replaying the
@@ -21,6 +21,7 @@ pub struct SavedRecordingCheck {
     pub mapping_sha256: String,
     pub recording_sha256: String,
     pub completion: RecordingCompletion,
+    pub work: WorkUnits,
     pub uses_operation_mapping: bool,
     pub result: OperationRecordingOutcome,
 }
@@ -46,6 +47,7 @@ impl SavedRecordingCheck {
             mapping_sha256: report.mapping_sha256,
             recording_sha256: report.recording_sha256,
             completion: report.completion,
+            work: report.work,
             uses_operation_mapping: true,
             result: report.result,
         }
@@ -80,6 +82,7 @@ impl SavedRecordingCheck {
             mapping_sha256: report.mapping_sha256,
             recording_sha256: report.recording_sha256,
             completion: report.completion,
+            work: report.work,
             uses_operation_mapping: false,
             result,
         }

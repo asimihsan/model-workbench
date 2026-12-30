@@ -1,4 +1,6 @@
 //! Reproducible inventory of checks and scoped evidence for a design review.
+pub mod conformance;
+
 use std::{borrow::Cow, collections::BTreeSet};
 
 use serde::{Deserialize, Serialize, de::Error as _};
@@ -14,7 +16,7 @@ use crate::{
     strict_json::Strict,
 };
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub enum Schema {
     #[serde(rename = "model-workbench/review-inventory/v1")]
@@ -24,8 +26,8 @@ pub enum Schema {
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
-pub struct Header<'a> {
-    pub schema: Schema,
+pub struct Header<'a, Version = Schema> {
+    pub schema: Version,
     pub model: Cow<'a, str>,
     pub source_sha256: Cow<'a, str>,
     pub engine: Engine<'a>,
@@ -88,48 +90,54 @@ impl Inventory<'static> {
     /// Parse a bounded, structurally consistent inventory.
     /// Use Workbench to reproduce the checks, replay execution and verify the evidence.
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_INVENTORY_BYTES {
-            return Err(Error::custom("review inventory exceeds 16 MiB"));
-        }
-        let Strict(value) = serde_json::from_slice(bytes)?;
-        let inventory = Self::deserialize(&value)?;
-        if serde_json::to_value(&inventory)? != value {
-            return Err(Error::custom("invalid review inventory shape"));
-        }
-        inventory.validate()?;
+        let inventory: Self = decode_inventory(bytes)?;
+        validate_entries(&inventory.header, &inventory.entries)?;
         Ok(inventory)
     }
 }
 
-impl Inventory<'_> {
-    fn validate(&self) -> Result<(), Error> {
-        if self.header.model.is_empty()
-            || !valid_digest(&self.header.source_sha256)
-            || !valid_digest(&self.header.executable_sha256)
-            || self.entries.is_empty()
-            || self.entries.len() > MAX_ENTRIES
-        {
-            return Err(Error::custom("invalid review inventory header or size"));
-        }
-        let mut seen = BTreeSet::new();
-        for (index, entry) in self.entries.iter().enumerate() {
-            let scenario = entry.query.scenario.as_ref();
-            let property = entry.query.property.as_ref();
-            if entry.id != index + 1
-                || scenario.is_empty()
-                || property.is_empty()
-                || !seen.insert((scenario, property))
-            {
-                return Err(Error::custom("invalid review check identity or order"));
-            }
-            entry.validate(&self.header)?;
-        }
-        Ok(())
+fn decode_inventory<T: serde::de::DeserializeOwned + Serialize>(bytes: &[u8]) -> Result<T, Error> {
+    if bytes.len() > MAX_INVENTORY_BYTES {
+        return Err(Error::custom("review inventory exceeds 16 MiB"));
     }
+    let Strict(value) = serde_json::from_slice(bytes)?;
+    let inventory = T::deserialize(&value)?;
+    if serde_json::to_value(&inventory)? != value {
+        return Err(Error::custom("invalid review inventory shape"));
+    }
+    Ok(inventory)
+}
+
+fn validate_entries<Version>(
+    header: &Header<'_, Version>,
+    entries: &[Entry<'_>],
+) -> Result<(), Error> {
+    if header.model.is_empty()
+        || !valid_digest(&header.source_sha256)
+        || !valid_digest(&header.executable_sha256)
+        || entries.is_empty()
+        || entries.len() > MAX_ENTRIES
+    {
+        return Err(Error::custom("invalid review inventory header or size"));
+    }
+    let mut seen = BTreeSet::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let scenario = entry.query.scenario.as_ref();
+        let property = entry.query.property.as_ref();
+        if entry.id != index + 1
+            || scenario.is_empty()
+            || property.is_empty()
+            || !seen.insert((scenario, property))
+        {
+            return Err(Error::custom("invalid review check identity or order"));
+        }
+        entry.validate(header)?;
+    }
+    Ok(())
 }
 
 impl Entry<'_> {
-    fn validate(&self, header: &Header<'_>) -> Result<(), Error> {
+    fn validate<Version>(&self, header: &Header<'_, Version>) -> Result<(), Error> {
         let mut checked = None;
         let mut has_witness = false;
         match &self.check {
