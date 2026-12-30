@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+#MISE description="Prepare three participant cards pinned to one verified site manifest"
+import argparse
+import json
+import re
+from pathlib import Path
+
+CARDS = Path(__file__).resolve().parents[2] / "research/learning/v1"
+parser = argparse.ArgumentParser()
+parser.add_argument("manifest", type=Path)
+parser.add_argument("output", type=Path)
+args = parser.parse_args()
+manifest = json.loads(args.manifest.read_bytes())
+revision = manifest["revision"]
+if not isinstance(revision, str) or not re.fullmatch("[0-9a-f]{40}", revision):
+    parser.error("Expected a full release revision")
+required = {
+    "docs/getting-started/index.html",
+    "docs/models/rollback/index.html",
+    "docs/fencing/index.html",
+    "docs/_static/fencing.js",
+    "workbench/index.html",
+    "workbench/examples/worker-a.model",
+    "workbench/examples/worker-b.model",
+}
+if missing := required.difference(manifest["files"]):
+    parser.error(f"Missing lesson files: {sorted(missing)}")
+rendered = {}
+for name, count in (("start.md", 1), ("decision.md", 2), ("handoff.md", 1)):
+    card = (CARDS / name).read_text()
+    if card.count("https://modelworkbench.dev/releases/RELEASE_SHA/") != count:
+        parser.error(f"Unexpected release links in {name}")
+    rendered[name] = card.replace("RELEASE_SHA", revision)
+args.output.mkdir(parents=True, exist_ok=False)
+for name, body in rendered.items():
+    (args.output / name).write_text(body)
+print(f"Prepared participant cards for {revision}. Verify availability before sharing.")
