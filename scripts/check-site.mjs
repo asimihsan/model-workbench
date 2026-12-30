@@ -1,3 +1,4 @@
+import { investigateBundle, rejectSwappedBundleWitness } from "./site-bundle-exercise.mjs";
 import { checkMarkdown } from "./site-markdown.mjs";
 // Acceptance for the assembled static site and its real production WASM engine.
 // This owns an ephemeral localhost server: no existing server, mocks or uploads.
@@ -470,6 +471,8 @@ async function journey(browser,browserName,mount,viewport){
     await article.getByRole("link",{name:"CLI contrast guide",exact:true}).click();
     await expect(page).toHaveURL(origin+mount+"docs/how-to/#rollback-policy-contrast");
     await expect(article.getByRole("heading",{name:"Follow a failing schedule under another policy"})).toBeInViewport();
+    await investigateBundle(page, expect);
+    await rejectSwappedBundleWitness(page, expect);
     await page.goto(origin+mount+"docs/");
     await article.getByRole("link",{name:"What a model can tell you",exact:true}).click();
     await expect(page).toHaveURL(origin+mount+"docs/foundations/");

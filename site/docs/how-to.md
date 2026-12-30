@@ -969,6 +969,27 @@ same list of release names.
 The bundle in `examples/rollback/releases.bundle.json` defines that list
 once. Resolve each entry into a standalone model before checking it.
 
+### Can you reuse a trace after adding a release?
+
+Choose an operation. The browser checks the original model and replays
+its failure. Then it adds `V3` to the shared list without changing the
+operation. Predict whether the old trace will replay and whether the
+same failure is still possible.
+
+```{raw} html
+<section id="bundle-lab" aria-label="Try changing the shared release list" hidden>
+  <div class="fence-controls">
+    <button type="button" data-entry="deployment">Try an upgrade</button>
+    <button type="button" data-entry="rollback">Try a rollback</button>
+    <button type="button" id="bundle-stop" hidden>Cancel</button>
+    <span role="status"></span>
+  </div>
+  <div id="bundle-detail" tabindex="-1" hidden></div>
+</section>
+```
+
+### Resolve both models from the command line
+
 ```sh
 bundle=examples/rollback/releases.bundle.json
 model-workbench bundle "$bundle" deployment > deployment.model

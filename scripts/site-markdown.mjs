@@ -37,6 +37,9 @@ export async function checkMarkdown(root, origin) {
         assert(body.includes("[Run the interactive investigation](./#rollback-interactive)"));
         assert(body.includes("target/release/model-workbench replay"));
       }
+      if (file === "docs/how-to/index.md") {
+        assert(body.includes("[Run the shared release exercise](./#can-you-reuse-a-trace-after-adding-a-release)"));
+      }
       if (file === "docs/fencing/index.md") {
         assert(body.includes("GrantBlocksFirstOldWrite --trace"));
         assert(body.includes("fencing-execution.svg"));

@@ -33,6 +33,13 @@ def article_markdown(article: Tag) -> str:
             "html.parser",
         )
         lesson.replace_with(explanation)
+    bundle = article.select_one("#bundle-lab")
+    if bundle:
+        link = BeautifulSoup(
+            '<p><a href="#can-you-reuse-a-trace-after-adding-a-release">Run the shared release exercise</a> to compare both versions.</p>',
+            "html.parser",
+        )
+        bundle.replace_with(link)
     for element in article.select("script, style, [hidden], .headerlink, button, textarea"):
         element.decompose()
     for element in article.select("summary, .caption-text"):

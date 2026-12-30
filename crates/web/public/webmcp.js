@@ -127,6 +127,12 @@ function run(input, signal) {
   });
 }
 
+// First-party lessons can run the same explicit operations without WebMCP.
+export function executeTool(operation, args, signal) {
+  if (!Object.hasOwn(fields,operation)) return {status:"invalid_input"};
+  return run(request(operation,args),signal);
+}
+
 export function install(context) {
   let registration;
   function start() {
@@ -159,7 +165,7 @@ async function register(context, controller) {
           const signal = options?.signal
             ? AbortSignal.any([controller.signal, options.signal])
             : controller.signal;
-          return run(request(operation,args), signal);
+          return executeTool(operation,args,signal);
         }
       },{signal:controller.signal});
     }
