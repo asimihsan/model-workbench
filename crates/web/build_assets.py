@@ -45,9 +45,20 @@ def stage_assets(stage: Path) -> None:
     )
     shutil.copyfile(root / "crates/web/guide.md", stage / "index.md")
     mermaid = root / "crates/web/bridge/node_modules/mermaid"
-    shutil.copyfile(mermaid / "dist/mermaid.min.js", stage / "mermaid.min.js")
-    shutil.copyfile(mermaid / "LICENSE", stage / "notices/mermaid.txt")
-    for asset in ("webmcp.js", "tool-worker.js", "tool-evidence.js", "diagram.js", "mermaid-frame.js"):
+    renderer = mermaid / "dist/mermaid.min.js"
+    notices = root / "licenses/browser-mermaid.txt"
+    digest = hashlib.sha256(renderer.read_bytes()).hexdigest()
+    if notices.read_text().splitlines()[2] != f"Distribution SHA-256 {digest}":
+        raise SystemExit("Refresh Mermaid notices against the new renderer source map")
+    shutil.copyfile(renderer, stage / "mermaid.min.js")
+    shutil.copyfile(notices, stage / "notices/mermaid.txt")
+    for asset in (
+        "webmcp.js",
+        "tool-worker.js",
+        "tool-evidence.js",
+        "diagram.js",
+        "mermaid-frame.js",
+    ):
         shutil.copyfile(root / "crates/web/public" / asset, stage / asset)
     artifacts = {
         str(p.relative_to(stage)): hashlib.sha256(p.read_bytes()).hexdigest()
