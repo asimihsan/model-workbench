@@ -1,0 +1,30 @@
+// The shed makes tools available. Hail prevents watering.
+model Garden {
+  const hasShed: Bool
+  const hailPossible: Bool
+  var tools: Bool
+  var hailed: Bool
+  var watered: Bool
+
+  init { not tools and not hailed and not watered }
+  action hailFalls() when hailPossible and not hailed { hailed := true }
+  action fetchTools() when hasShed and not tools { tools := true }
+  action water() when tools and not hailed and not watered { watered := true }
+
+  temporal BedIsWatered = always(not watered implies eventually(watered))
+
+  scenario Shed {
+    bind hasShed = true
+    bind hailPossible = false
+    assume Tools: weak_fair(fetchTools())
+    assume Water: weak_fair(water())
+  }
+  scenario NoShed extends Shed { bind hasShed = false }
+  scenario HailWithShed extends Shed { bind hailPossible = true }
+  scenario HailWithoutShed extends NoShed { bind hailPossible = true }
+
+  check BedIsWatered in Shed expect holds
+  check BedIsWatered in NoShed expect violation
+  check BedIsWatered in HailWithShed expect violation
+  check BedIsWatered in HailWithoutShed expect violation
+}

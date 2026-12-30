@@ -1,0 +1,40 @@
+// The first visitor needs a replacement key. The next visitor waits
+// until the clerk serves or defers the first request.
+model ServiceDesk {
+  enum FirstRequest { Waiting, Served, Deferred }
+  const tryBeforeDeferring: Bool
+  const replacementWorks: Bool
+  var first: FirstRequest
+  var keyPresent: Bool
+  var nextServed: Bool
+
+  init { first == Waiting and not keyPresent and not nextServed }
+  action receiveReplacement() when first == Waiting and not keyPresent { keyPresent := true }
+  action tryReplacement() when first == Waiting and keyPresent {
+    first := if replacementWorks then Served else first
+    keyPresent := false
+  }
+  action deferRequest() when first == Waiting and (not tryBeforeDeferring or not keyPresent) {
+    first := Deferred
+  }
+  action serveNext() when first != Waiting and not nextServed { nextServed := true }
+
+  temporal NextCustomerServed = always(not nextServed implies eventually(nextServed))
+
+  scenario TryFirst {
+    bind tryBeforeDeferring = true
+    bind replacementWorks = true
+    assume Receive: weak_fair(receiveReplacement())
+    assume Try: weak_fair(tryReplacement())
+    assume Defer: weak_fair(deferRequest())
+    assume Continue: weak_fair(serveNext())
+  }
+  scenario Flexible extends TryFirst { bind tryBeforeDeferring = false }
+  scenario TryInvalid extends TryFirst { bind replacementWorks = false }
+  scenario DeferInvalid extends Flexible { bind replacementWorks = false }
+
+  check NextCustomerServed in TryFirst expect holds
+  check NextCustomerServed in Flexible expect holds
+  check NextCustomerServed in TryInvalid expect violation
+  check NextCustomerServed in DeferInvalid expect holds
+}
