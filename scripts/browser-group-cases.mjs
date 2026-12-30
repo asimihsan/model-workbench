@@ -47,6 +47,16 @@ export function registerGroupCases({test, expect, ready, example, advance}) {
     await panel.getByText("All declared checks").click();
     await expect(page.locator("#transport-status")).toContainText("at most 5000000");
   });
+  test("group of checks explains an empty model without asking for a refresh", async ({page}) => {
+    const panel = await open(page);
+    await page.locator("#source-file").setInputFiles({
+      name:"empty.model", mimeType:"text/plain", buffer:Buffer.from("model Empty {}")
+    });
+    await expect(page.locator("#scenario option")).toHaveCount(0);
+    await panel.getByText("All declared checks").click();
+    await expect(page.locator("#transport-status")).toContainText("Add a check or find declaration");
+    await expect(panel.locator("li")).toHaveCount(0);
+  });
   for (const interrupt of ["cancel","swap"]) {
     test("group of checks discards partial results on " + interrupt, async ({page}) => {
       await page.addInitScript((interrupt) => {

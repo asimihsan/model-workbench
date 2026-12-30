@@ -36,7 +36,9 @@ fn start(scope: Scope) {
             .cloned()
             .collect();
         runtime.state.update(|s| s.group = None);
-        let problem = if !runtime.context.has_query_inventory() {
+        let problem = if description.queries.is_empty() {
+            Some("Add a check or find declaration to the model before running a group.")
+        } else if !runtime.context.has_query_inventory() {
             Some(
                 "Could not confirm all declared checks against the source. Choose Refresh choices.",
             )
