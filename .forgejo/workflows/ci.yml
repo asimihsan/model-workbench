@@ -135,7 +135,8 @@ jobs:
           matrix.lane == 'checks' &&
           (github.ref == 'refs/heads/validation/roadmap/authorization-native-workers' ||
           github.ref == 'refs/heads/validation/roadmap/authorization-parallel-sharing' ||
-          github.ref == 'refs/heads/validation/roadmap/authorization-reduced-workers')
+          github.ref == 'refs/heads/validation/roadmap/authorization-reduced-workers' ||
+          github.ref == 'refs/heads/validation/roadmap/authorization-indexed-cache-workers')
         id: parallel_cli
         timeout-minutes: 20
         env:
@@ -151,6 +152,8 @@ jobs:
               mise run bench:parallel-cli -- "$GITHUB_SHA" "$evidence/campaign" --combined ;;
             refs/heads/validation/roadmap/authorization-reduced-workers)
               mise run bench:parallel-cli -- "$GITHUB_SHA" "$evidence/campaign" --reduced ;;
+            refs/heads/validation/roadmap/authorization-indexed-cache-workers)
+              mise run bench:parallel-cli -- "$GITHUB_SHA" "$evidence/campaign" --indexed-cache ;;
             *) mise run bench:parallel-cli -- "$GITHUB_SHA" "$evidence/campaign" ;;
           esac
       - name: Retain native worker measurements

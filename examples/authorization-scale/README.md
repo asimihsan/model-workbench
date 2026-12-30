@@ -748,6 +748,28 @@ workload. The campaign verifies that all modes charge the same work and
 exhaust the expected representative graphs. Treat first-row times as
 estimates at the supervisor's 10 ms sampling resolution.
 
+## Measure aggregate cache memory with native workers
+
+Run four copies of the Large authorization check as one ordered batch.
+Compare one and four workers with and without indexed empty-group
+caching. The equivalent scenarios keep graph size fixed so the
+comparison isolates worker-local retention.
+
+```sh
+mise run bench:parallel-cli -- "$(git rev-parse HEAD)" indexed-cache-workers --indexed-cache
+```
+
+An ordinary native CLI built for this checkout can be supplied through
+`WORKBENCH_PARALLEL_CLI`. The driver checks its revision stamp. The
+four arms use the same four distinct CPU cores and run four times in
+balanced order. Every query must complete the expected representative
+graph and preserve the ordered verdict and logical work across arms.
+
+The report measures the whole CLI process, including all worker
+threads. It records sampled RSS and the peak returned by `wait4`.
+The cache's per-query key and ordinal limits bound retention. The
+768 MiB sampled RSS cutoff bounds this experiment.
+
 ## Measure bounded transition-cache growth
 
 Compare the same certified traversal with and without empty-group caching:

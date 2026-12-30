@@ -291,8 +291,12 @@ def cpu_capacity() -> tuple[list[tuple[int, str]], list[str]]:
 
 
 def arm_order(trial: int, *, combined: bool = False) -> tuple[str, ...]:
-    # Balance each arm's position and immediate predecessor across four trials.
     arms = ("one", "combined" if combined else "two", "four", "shared")
+    return balanced_order(trial, arms)
+
+
+def balanced_order[T](trial: int, arms: tuple[T, T, T, T]) -> tuple[T, ...]:
+    # Balance each arm's position and immediate predecessor across four trials.
     return tuple(arms[(trial + index) % len(arms)] for index in (0, 1, 3, 2))
 
 

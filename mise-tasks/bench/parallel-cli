@@ -17,5 +17,10 @@ if [[ -z "$binary" ]]; then
     --features shared-safety-study --message-format=json-render-diagnostics |
     uv run --locked python scripts/cargo_binary.py --from-build --binary-name model-workbench)"
 fi
-exec python -B examples/authorization-scale/compare_parallel_cli.py \
+script=compare_parallel_cli.py
+if [[ $# -eq 1 && $1 == --indexed-cache ]]; then
+  script=compare_indexed_cache_cli.py
+  shift
+fi
+exec python -B "examples/authorization-scale/$script" \
   --binary "$binary" --revision "$revision" --output "$evidence" "$@"
