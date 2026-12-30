@@ -15,6 +15,13 @@ pub(crate) fn coherent(
     alternative: &Side<'_>,
     observables: &[String],
 ) -> bool {
+    if assessment.is_some()
+        && (observables.len() > 16
+            || (mode == Mode::Fairness && !observables.is_empty())
+            || observables.iter().collect::<BTreeSet<_>>().len() != observables.len())
+    {
+        return false;
+    }
     match assessment {
         Some(Assessment::Summary(summary)) if summary.status == stage.status => {
             match (summary.status, summary.disposition) {
@@ -156,7 +163,31 @@ fn check_behavior(detail: &DetailedAssessment<'_>, observables: &[String], calls
     }
     match &detail.observations {
         Some(coverage) => {
-            calls.checked_add(1) == Some(coverage.scheduled_states)
+            let entry = detail
+                .loop_evidence
+                .as_ref()
+                .filter(|loop_| loop_.closed == Some(true))
+                .map(|loop_| loop_.start);
+            let compared = coverage.compared_states;
+            let property_aligned = match &detail.property {
+                PropertyEvidence::Invariant(property) => {
+                    property.final_baseline_truth.is_some() == (compared > 0)
+                        && property.final_alternative_truth.is_some() == (compared > 0)
+                        && property
+                            .first_false_state
+                            .is_none_or(|state| state < compared)
+                }
+                PropertyEvidence::Temporal(property) => {
+                    property.trigger_truth.is_some() == (property.trigger < compared)
+                }
+            };
+            property_aligned
+                && detail
+                    .path
+                    .first_different_state
+                    .is_none_or(|state| (1..compared).contains(&state))
+                && entry.is_none_or(|index| index < calls && detail.path.completed_steps == calls)
+                && calls.checked_add(1) == Some(coverage.scheduled_states)
                 && match (detail.path.status, coverage.compared_states) {
                     (PathStatus::InitialRejected, count) => count == 0,
                     (PathStatus::Unfinished, 0) => detail.path.completed_steps == 0,
@@ -167,12 +198,10 @@ fn check_behavior(detail: &DetailedAssessment<'_>, observables: &[String], calls
                     .iter()
                     .map(|row| &row.name)
                     .eq(observables)
+                && !observables.is_empty()
                 && coverage.variables.iter().all(|row| {
-                    row.differing_states <= coverage.compared_states
-                        && (row.differing_states == 0) == row.first_different_state.is_none()
-                        && row
-                            .first_different_state
-                            .is_none_or(|first| first < coverage.compared_states)
+                    row.fits_prefix(coverage.compared_states, entry)
+                        && row.agrees_with(first_difference.as_deref())
                 })
         }
         None => observables.is_empty(),

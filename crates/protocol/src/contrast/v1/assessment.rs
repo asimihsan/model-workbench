@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::{StageStatus, Strength};
 use crate::{Binding, Value};
 
+mod observations;
 mod validate;
 pub(crate) use validate::coherent;
 

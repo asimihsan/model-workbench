@@ -76,3 +76,93 @@ fn observation_requests_without_aligned_states_keep_only_the_requested_names() {
     assert!(default["request"].get("observables").is_none());
     assert!(default["assessment"].get("observations").is_none());
 }
+
+#[test]
+fn a_blocked_prefix_cannot_claim_a_difference_at_its_last_state() {
+    let mut report = contrast(
+        ROLLBACK,
+        "ConvergedWhenQuiescent",
+        "reorderable",
+        "fifo",
+        &["--observe", "running"],
+        0,
+    );
+    let row = &mut report["assessment"]["observations"]["variables"][0];
+    assert_eq!(row["differing_states"], 0);
+    row["last_state_differs"] = serde_json::json!(true);
+    let bytes = serde_json::to_vec(&report).unwrap();
+    assert!(model_workbench_protocol::contrast::v1::Report::decode(&bytes).is_err());
+}
+
+#[test]
+fn variable_summaries_must_match_the_first_change_and_loop_closure() {
+    use model_workbench_protocol::contrast::v1::Report;
+    use serde_json::json;
+    let report = contrast(
+        include_str!("../../../workbench/tests/fixtures/behavior-contrast-prefix.model"),
+        "Safe",
+        "A",
+        "B",
+        &["--observe", "bad", "--observe", "phase"],
+        0,
+    );
+    let row = &report["assessment"]["observations"]["variables"][0];
+    assert_eq!(row["first_different_state"], 1);
+    let mut changed = report.clone();
+    let sample = &mut changed["assessment"]["observations"]["variables"][0]["first_difference"];
+    let before = sample["baseline"].take();
+    sample["baseline"] = sample["alternative"].take();
+    sample["alternative"] = before;
+    assert!(Report::decode(&serde_json::to_vec(&changed).unwrap()).is_err());
+    let mut missing = report.clone();
+    missing["assessment"]["observations"]["variables"][0] = json!({
+        "name":"bad", "differing_states":0,"first_different_state":null,
+        "last_state_differs":false, "first_difference":null
+    });
+    assert!(Report::decode(&serde_json::to_vec(&missing).unwrap()).is_err());
+
+    let mut temporal = contrast(
+        super::MUSEUM,
+        "OpeningAppears",
+        "AdvertiseCurrentHead",
+        "AdvertiseSnapshotPosition",
+        &["--observe", "displayPosition"],
+        0,
+    );
+    assert_eq!(temporal["assessment"]["loop"]["closed"], true);
+    let row = &mut temporal["assessment"]["observations"]["variables"][0];
+    assert_eq!(row["differing_states"], 2);
+    row["differing_states"] = json!(1);
+    row["last_state_differs"] = json!(false);
+    assert!(Report::decode(&serde_json::to_vec(&temporal).unwrap()).is_err());
+}
+
+#[test]
+fn cutoff_before_and_after_the_initial_comparison_are_distinct() {
+    use model_workbench_protocol::contrast::v1::Report;
+    use serde_json::json;
+    for (limit, compared) in [("249", 0), ("287", 1)] {
+        let mut report = contrast(
+            include_str!("../../../workbench/tests/fixtures/behavior-contrast-prefix.model"),
+            "Safe",
+            "A",
+            "B",
+            &[
+                "--observe",
+                "bad",
+                "--observe",
+                "phase",
+                "--work-limit",
+                limit,
+            ],
+            3,
+        );
+        let coverage = &mut report["assessment"]["observations"];
+        assert_eq!(coverage["compared_states"], compared);
+        coverage["compared_states"] = json!(1 - compared);
+        for row in coverage["variables"].as_array_mut().unwrap() {
+            row["last_state_differs"] = json!((compared == 0).then_some(false));
+        }
+        assert!(Report::decode(&serde_json::to_vec(&report).unwrap()).is_err());
+    }
+}
