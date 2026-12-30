@@ -23,6 +23,7 @@ from recording_exports.contract import (
     digest,
     encode,
     literal,
+    load,
     mapping,
     require,
 )
@@ -202,12 +203,17 @@ def verify(output: Path, workbench: Path, case: Case, internal_steps: int, evide
         f"Workbench produced no report: {process.stderr.decode(errors='replace')}",
     )
     report = json.loads(process.stdout)
+    recording, recording_digest = load(output / "recording.json")
     require(
         report["schema"] == "model-workbench/operation-recording-check/v1"
         and report["source_sha256"] == digest((output / "inbox.model").read_bytes())
         and report["mapping_sha256"] == digest((output / "mapping.json").read_bytes())
-        and report["recording_sha256"] == digest((output / "recording.json").read_bytes())
+        and report["recording_sha256"] == recording_digest
         and report["scenario"] == "Split"
+        and all(
+            report.get(field) == recording[field]
+            for field in ("property", "instance", "implementation_revision", "mapping_revision")
+        )
         and report["completion"] == ("interrupted" if case == "interrupted" else "complete"),
         "report does not identify this captured operation",
     )

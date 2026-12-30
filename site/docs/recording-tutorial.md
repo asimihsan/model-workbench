@@ -75,14 +75,30 @@ To reproduce the experiment from scratch, capture a receiver that
 writes the row and marker separately and one that commits both together.
 Use a new directory for this run so you keep the original evidence.
 
-Run these commands from the repository root on Linux or macOS. Install
-Rust and use the Python version pinned in `mise.toml`, with SQLite
-support. The harness uses a process signal to force the crash.
+Run these commands from the repository root on Linux or macOS. Use the
+Python version pinned in `mise.toml`, with SQLite support. The harness
+uses a process signal to force the crash.
+
+Use a Workbench CLI built from the same revision as your checkout. If
+you already have one installed, set `WORKBENCH_CLI` to its absolute path.
+Otherwise, install Rust and let the setup build the CLI.
 
 ```sh
 revision=$(git rev-parse HEAD)
-MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --release -p model-workbench-cli
-cli="${CARGO_TARGET_DIR:-target}/release/model-workbench"
+if [ -n "${WORKBENCH_CLI:-}" ]; then
+  cli="$WORKBENCH_CLI"
+else
+  MODEL_WORKBENCH_REVISION="$revision" cargo build --locked --release -p model-workbench-cli
+  cli="${CARGO_TARGET_DIR:-target}/release/model-workbench"
+fi
+printf 'Checkout revision %s\n' "$revision"
+"$cli" --version
+```
+
+If the CLI shows a different revision or `unknown`, select or build a
+matching CLI before capturing the runs.
+
+```sh
 model=examples/durable-inbox/durable_inbox.model
 evidence=$(mktemp -d)
 python3 -B examples/durable-inbox/conformance/recording_cases.py \
@@ -112,7 +128,7 @@ An operation mapping lets Workbench look for those modeled actions
 between the caller's observations. The recorder supplies the command,
 reply and database readings. It does not prescribe the modeled path.
 
-Use the CLI built above and run the same delivery against three fresh
+Use the CLI selected above and run the same delivery against three fresh
 SQLite databases. Predict which acknowledgement can be explained by a
 completed delivery, then compare the reports.
 
@@ -125,7 +141,8 @@ done
 
 Each directory includes the operation mapping, recording, independent
 SQLite readings and the native report. The script exits successfully
-when Workbench's result matches the corresponding SQLite control.
+when Workbench's result names the recorded design and matches the
+corresponding SQLite control.
 
 | Capture | Workbench result |
 | --- | --- |

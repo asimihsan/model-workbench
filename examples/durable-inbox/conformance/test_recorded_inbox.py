@@ -2,6 +2,7 @@ import sqlite3
 from dataclasses import replace
 from multiprocessing.connection import Connection
 from pathlib import Path
+from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
@@ -10,8 +11,10 @@ import receiver
 from inbox_records import Disposition, Storage
 from plan import SAFE_SCOPE, sha256
 from record_inbox import Command, record
+from record_operation import verify
 from recorded_policy import compare
 from recording_cases import CRASH_AND_RETRY, RETRY_BEFORE_AND_AFTER_CRASH, SOURCE, evidence
+from recording_exports.contract import Json, digest, encode
 from replay_minimization import observed_fields, schedule, unique_object
 from split_run import observed_storage
 
@@ -30,6 +33,65 @@ def wrong_marker_disposition(path: Path, variant: str, port: Connection) -> None
 
 
 class InboxRecordingTests(TestCase):
+    def test_operation_check_requires_the_recorded_design_identity(self) -> None:
+        storage = {"application_rows": {"First": 1}, "markers": []}
+        physical: Json = {
+            "initial": {"application_rows": {}, "markers": []},
+            "after_effect": storage,
+            "boundary": storage,
+            "reply": "ack",
+            "receiver_exit": None,
+        }
+        mapping = b"operation mapping"
+        source = SOURCE.read_bytes()
+        identity: Json = {
+            "source_sha256": digest(source),
+            "scenario": "Split",
+            "property": "AtMostOnce",
+            "instance": {
+                "scope": SAFE_SCOPE,
+                "bindings": [{"name": "policy", "value": "EffectFirst"}],
+            },
+            "implementation_revision": "receiver revision",
+            "mapping_revision": "mapping revision",
+            "mapping_sha256": digest(mapping),
+            "completion": "complete",
+        }
+        recording = encode(identity)
+        original: Json = {
+            **identity,
+            "schema": "model-workbench/operation-recording-check/v1",
+            "recording_sha256": digest(recording),
+            "result": {"status": "mismatch", "step": 2},
+        }
+        changes: list[tuple[str, object]] = [
+            ("property", "AcknowledgedPersist"),
+            ("instance", {"scope": SAFE_SCOPE, "bindings": []}),
+            ("implementation_revision", "another receiver"),
+            ("mapping_revision", "another mapping"),
+        ]
+        for field, value in [("", None), *changes]:
+            with self.subTest(field=field), TemporaryDirectory() as directory:
+                output = Path(directory)
+                for name, data in (
+                    ("inbox.model", source),
+                    ("mapping.json", mapping),
+                    ("recording.json", recording),
+                ):
+                    (output / name).write_bytes(data)
+                report = original.copy()
+                if field:
+                    report[field] = value
+                with patch(
+                    "record_operation.subprocess.run",
+                    return_value=CompletedProcess([], 1, stdout=encode(report), stderr=b""),
+                ):
+                    if field:
+                        with self.assertRaisesRegex(ValueError, "does not identify"):
+                            verify(output, Path("workbench"), "missing-marker", 1, physical)
+                    else:
+                        verify(output, Path("workbench"), "missing-marker", 1, physical)
+
     def test_reducer_replay_rejects_changed_instance_before_running_sqlite(self) -> None:
         command = {"action": "submit", "request": "second"}
         initial = {"phase": "running", "applications": [0, 0], "markers": [False, False]}

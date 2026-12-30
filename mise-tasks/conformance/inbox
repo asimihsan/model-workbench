@@ -28,7 +28,7 @@ WORKBENCH_INBOX_CHOICE_REGRESSION="$capture_root/inbox-proptest-regression.json"
     --example inbox_case --example inbox_sessions --test durable_inbox --test model_sessions --test recording_frontier
 cargo run --locked --offline --quiet -p model-workbench --example inbox_case > "$output/inbox-case.json"
 cargo run --locked --offline --quiet -p model-workbench --example inbox_case -- --split > "$output/inbox-split-case.json"
-python -B -m unittest discover -s examples/durable-inbox/conformance
+PYTHONPATH=scripts python -B -m unittest discover -s examples/durable-inbox/conformance
 python -B -m unittest discover -s scripts -p test_recording_exports.py
 python -B -m unittest discover -s scripts -p test_conformance_process.py
 cargo build --locked --offline -p model-workbench --example inbox_case
