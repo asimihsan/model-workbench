@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#MISE description="Compare all 144 labeled one-round graphs with the independent receive oracle"
+#MISE alias=["check:ben-or-graph"]
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+cargo_command=(cargo)
+if [[ -r /etc/utility-codex/environment.json ]]; then
+  cargo_command=(utility-build cargo)
+fi
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+"${cargo_command[@]}" test --locked --release -p model-workbench --lib \
+  --features model-session-study one_round_graph_inventory -- --ignored --nocapture | tee "$log"
+python -E -B examples/ben-or/check_graph.py < "$log"

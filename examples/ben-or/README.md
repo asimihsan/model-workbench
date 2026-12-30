@@ -92,6 +92,15 @@ Add `--full` after the executable path to include the exhaustive
 input scenarios. To qualify the sensitivity and contrast walkthrough, run
 `mise run check:ben-or-thresholds -- target/debug/model-workbench`.
 
+Run `mise run check:ben-or-graph` to compare all 144 one-round inputs
+across the five threshold and fault scenarios. Each comparison binds
+the actual pinned inputs and checks the initial state, every labeled
+state and its four property values, and every named transition with
+its original replica argument. The engine and Python oracle compute
+their graph records independently. The task fails on a differing
+record digest, even when the state and transition totals agree.
+The engine traversal allows 100 million work units per input.
+
 ## Explore a second round
 
 A single weakened guard can preserve agreement in one round and still

@@ -1,4 +1,6 @@
 //! Experimental bounded stepping for a selected model instance.
+#[cfg(test)]
+mod ben_or_graph;
 mod frontier;
 mod history;
 mod recording;

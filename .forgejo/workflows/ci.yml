@@ -382,6 +382,13 @@ jobs:
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           export WORKBENCH_BROWSER_RECORDING_FIXTURE="${INBOX_EVIDENCE:?}/inbox-recording-exports"
           mise run check:browser -- 164
+      - name: Compare Ben-Or transitions with the independent receive oracle
+        if: >-
+          matrix.lane == 'checks' &&
+          github.ref == 'refs/heads/validation/roadmap/ben-or-tutorial'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:ben-or-graph
       - name: Measure Ben-Or checks and replay in native, Chromium and WebKit
         if: >-
           matrix.lane == 'checks' &&
