@@ -157,6 +157,16 @@ elif [[ $# -eq 1 && $1 == --membership ]]; then
     compare "$evidence/$scope" --reference projected-classes-prefix --candidate projected-classes-membership \
       --scope "$scope" --repeat 1 --require-completion
   done
+elif [[ $# -eq 1 && $1 == --held-out-membership ]]; then
+  mkdir -- "$evidence"
+  for scope in small-plus-workspaces-fixed-homes small-plus-workspaces-spread-homes; do
+    compare "$evidence/$scope-index" \
+      --reference projected-classes-prefix --candidate projected-classes-membership \
+      --scope "$scope" --repeat 30 --require-completion
+    compare "$evidence/$scope-cache" \
+      --reference projected-classes-membership --candidate projected-classes-indexed-empty-cache \
+      --scope "$scope" --repeat 30 --require-completion
+  done
 elif [[ $# -eq 1 && $1 == --ordered-classes ]]; then
   mkdir -p -- "$evidence"
   compare "$evidence/small" --reference projected --candidate projected-classes --scope small --repeat 2 --require-completion

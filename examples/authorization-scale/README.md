@@ -292,6 +292,32 @@ placement. The independent oracle expects 2,509 representatives and
 bindings the index avoids. Use repeated wall time, CPU time, and both
 memory observations to judge the cost of building and using the index.
 
+The `--held-out-membership` profile runs thirty interleaved pairs on
+each placement for indexing and then for incremental empty-group cache
+reuse. It reuses the same completed-graph and binding-count controls.
+
+```sh
+mise run bench:behavioral-projection -- \
+  "$(git rev-parse HEAD)" evidence/held-out-membership --held-out-membership
+```
+
+The cache comparison keeps membership indexing enabled in both arms.
+Keep that comparison separate from the prefix-to-index comparison.
+
+On revision `bf6f186`, all thirty pairs completed for each placement
+and comparison on one CPU. Each run used a ten-second deadline,
+500 million work units and a 768 MiB memory ceiling.
+
+| Placement | Prefix | Membership | Membership without cache | Membership with cache |
+| --- | ---: | ---: | ---: | ---: |
+| Fixed homes | 219 ms | 183 ms | 185 ms | 171 ms |
+| Spread homes | 170 ms | 143 ms | 141 ms | 133 ms |
+
+These are median elapsed times from two separately interleaved
+comparisons per placement. The cache preserved logical work. It saved
+about 8–14 ms in these small placements. The peak-memory measurements
+are too close here to select a cache allowance.
+
 ### What finished at fixed budgets
 
 Native validation run 1032 at revision `f75f18b` compared the two
