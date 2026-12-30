@@ -2,7 +2,16 @@
 #MISE description="Build and exercise the entire static site in Chromium and WebKit"
 #MISE alias=["check:docs"]
 set -euo pipefail
+mode=${1-}
+if (( $# > 1 )) || [[ -n $mode && $mode != --exact-smoke ]]; then
+  echo "Usage: mise run check:docs -- [--exact-smoke]" >&2
+  exit 2
+fi
 cd "${MISE_PROJECT_ROOT:?}"
 node --test scripts/rollback-workspace.test.mjs
 mise run site:build
 node scripts/check-site.mjs
+if [[ $mode == --exact-smoke ]]; then
+  revision=$(git rev-parse HEAD)
+  ROLLBACK_WORKSPACE_TRIALS=1 mise run bench:rollback-workspace -- target/site "$revision" target/site "$revision" - > /dev/null
+fi

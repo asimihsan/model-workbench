@@ -5,6 +5,7 @@ import {createRequire} from "node:module";
 import os from "node:os";
 import path from "node:path";
 import {serveSite} from "./site-server.mjs";
+import {guidedJourney, observeWorker} from "./rollback-benchmark-page.mjs";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
 const {chromium, webkit} = require("@playwright/test");
@@ -39,84 +40,12 @@ const metadata = {
   revision, manifest:hash(manifest), model:hash(model), viewport,
   harness:hash(await fs.readFile(new URL(import.meta.url))),
   server:hash(await fs.readFile(new URL("./site-server.mjs", import.meta.url))),
+  pageHarness:hash(await fs.readFile(new URL("./rollback-benchmark-page.mjs", import.meta.url))),
   probe:hash(capacitySource),
   wasm:files["workbench/pkg/engine_bg.wasm"], cpu:os.cpus()[0].model,
   cores:os.availableParallelism(), os:os.release(), node:process.version,
   playwright:require("@playwright/test/package.json").version,
 };
-
-// Run inside the page. Keep the memory probe out of the timed journeys.
-function observe(probe) {
-  window.samples = [];
-  window.events = [];
-  const Native = window.Worker;
-  window.Worker = class extends Native {
-    constructor(url, options) {
-      super(probe ? new URL("../capacity-worker.mjs", url) : url, options);
-      // The probe dynamically imports the real worker. Its message handler
-      // is installed only after import, so hold the first request until ready.
-      const send = this.postMessage.bind(this);
-      const queued = [];
-      if (probe) this.postMessage = data => queued.push(data);
-      this.addEventListener("message", event => {
-        const now = performance.now();
-        const message = JSON.parse(event.data);
-        if (message.type === "memory-sample") {
-          event.stopImmediatePropagation();
-          window.samples.push([message.requestType, message.wasmBytes]);
-        } else {
-          window.events.push({now, type:message.type, id:message.id});
-          if (probe && message.type === "ready") {
-            this.postMessage = send;
-            for (const data of queued) send(data);
-          }
-        }
-      });
-    }
-  };
-}
-
-async function journey(source) {
-  const get = id => document.getElementById("lesson-" + id);
-  if (get("source").value !== source) throw Error("Wrong exercise source");
-  const rows = [];
-  let witness, trace;
-  const expected = ["violation", "Replay verified", "blocked at call 3", "holds · 6 states"];
-  for (const [index, text] of expected.entries()) {
-    window.events = [];
-    const start = performance.now();
-    get("run").click();
-    const output = get("result");
-    await new Promise((resolve, reject) => {
-      const observer = new MutationObserver(() => {
-        if (output.textContent === "Checking…") return;
-        observer.disconnect();
-        clearTimeout(timer);
-        resolve();
-      });
-      const timer = setTimeout(() => {observer.disconnect(); reject(Error("No result at step " + index + " " + JSON.stringify(window.events)));}, 15000);
-      observer.observe(output, {childList:true});
-    });
-    const dom = performance.now() - start;
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const frame = performance.now() - start;
-    if (!output.textContent.includes(text)) throw Error(output.textContent);
-    const r = JSON.parse(get("evidence").textContent).report;
-    if (index === 0) {
-      if (!r.witness || !r.trace || r.outcome !== "violation") throw Error("Missing failure");
-      witness = JSON.stringify(r.witness);
-      trace = r.trace;
-    }
-    if (index === 1 && JSON.stringify(r.witness) !== witness) throw Error("Replay differs");
-    if (index === 2 && (r.baseline.replay.trace !== trace || r.status !== "complete")) {
-      throw Error("Different baseline or incomplete contrast");
-    }
-    if (index === 3 && r.outcome !== "holds") throw Error("Missing FIFO verification");
-    const events = window.events.map(({type, now, id}) => ({type, ms:now-start, id}));
-    rows.push({events, dom, frame, work:r.work ?? r.stats.work});
-  }
-  return {rows, samples:window.samples};
-}
 
 const {server, origin} = await serveSite(root);
 const results = [];
@@ -134,9 +63,9 @@ try {
           await page.route("**/workbench/capacity-worker.mjs", route =>
             route.fulfill({body:capacitySource, contentType:"text/javascript"}));
         }
-        await page.addInitScript(observe, probe);
+        await page.addInitScript(observeWorker, probe);
         await page.goto(origin + "/docs/models/rollback/");
-        const {rows, samples} = await page.evaluate(journey, model);
+        const {rows, samples} = await page.evaluate(guidedJourney, model);
         assert.deepEqual(rows.map(row => row.work), ["1444", "682", "2466", "1238"]);
         for (const [step, row] of rows.entries()) {
           const kinds = row.events.map(event => event.type);

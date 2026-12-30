@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Compare Rollback guide and workspace latency with identified site assets"
+set -euo pipefail
+if (( $# < 5 || $# > 6 )); then
+  echo "Usage: mise run bench:rollback-workspace -- BASE_SITE BASE_SHA CANDIDATE_SITE CANDIDATE_SHA NEW_RESULTS [OVERLAY_RECEIPT]" >&2
+  exit 2
+fi
+exec node "${MISE_PROJECT_ROOT:?}/scripts/bench-rollback-workspace.mjs" "$@"

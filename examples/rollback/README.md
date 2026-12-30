@@ -153,3 +153,33 @@ A separate run samples WebAssembly linear memory at startup and after
 each result. This excludes browser and JavaScript memory. A one-unit
 control must leave the first question unresolved. Memory and cutoff
 controls are outside the timed trials.
+
+### Compare the workspace and guided instructions
+
+On the same host, verify two site archives against their publication
+receipts and unpack them into separate directories. Use their full
+revisions and a new results file.
+
+```sh
+mise run bench:rollback-workspace -- BASE_SITE BASE_SHA CANDIDATE_SITE CANDIDATE_SHA target/workspace-times.json
+```
+
+The benchmark rotates the baseline guide, candidate guide, and candidate
+workspace in each round. It runs 30 fresh pages per arm in Chromium and
+WebKit. All arms verify the same saved witness and the same work counts.
+The workspace opens the local model and reads its declarations first.
+Its first check is warm. Compare the full journey measurements to
+include that setup. The journey ends at the second frame of the last
+result and includes the scripted interactions between results.
+
+The receipt records individual worker event, DOM, and frame timestamps.
+A separate page per arm samples WebAssembly linear-memory capacity at
+startup and after each result. It does not measure browser RSS.
+
+For local investigation, pass an optional final JSON overlay receipt
+with `candidate`, `retained_engine_revision`,
+`rebuilt_modules` hashes for the three Rollback JavaScript modules, and
+the `rebuilt_rollback_html` hash. The candidate directory must retain
+the baseline manifest and every file outside `docs/`. The benchmark
+records the effective file hashes and labels this run as a docs overlay.
+Use packaged-site trials for release qualification.

@@ -370,7 +370,7 @@ jobs:
         if: matrix.lane == 'checks'
         env:
           CARGO_NET_OFFLINE: "true"
-        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:docs
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:docs -- --exact-smoke
       - name: Compare native, Chromium, and WebKit results
         if: matrix.lane == 'checks'
         env:
