@@ -23,11 +23,16 @@ Try [Package installation](./?example=packages). Can two versions of the
 same dependency appear in a catalog? Select `inferred` and `VersionClash`.
 In **Advanced search options**, enter `name` under **Canonical keys** and
 run the check. Workbench cannot certify this key because two versions
-can share a name. Enter `name,version` and run again. The model requires
+can share a name. Choose **Use name and version** and run again. The model requires
 each pair to be unique. Workbench can now ignore permutations of anonymous
 package identities. The example it finds shows a possible clash in the
-catalog. To investigate whether an installation can reach a clash, clear
-the keys and run `CanInstall` in `guarded`.
+catalog. Choose **Clear canonical keys** and run `CanInstall` in
+`guarded`. The witness shows that the guard still lets a package with
+dependencies install in a catalog containing a clash. It does not show
+two conflicting versions installed together. To check for a broken
+dependency, run `InstalledDependencies` in `inferred` and then in
+`guarded`. Only the first policy allows a replacement to break the
+installed application's dependencies in this scope.
 
 Open **Run a group of checks** in Rollback. Choose **This property across
 scenarios** with `ConvergedWhenQuiescent` selected. The FIFO guarantee holds,

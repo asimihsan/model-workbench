@@ -151,6 +151,25 @@ pub(crate) fn App() -> impl IntoView {
                 <label>"Execution"<select id="execution" prop:value=move || state.get().inputs.execution on:change=move |ev| field("execution",event_target_value(&ev))><option value="auto">"Automatic"</option><option value="enumerate">"Enumerate"</option></select></label>
                 <label>"Canonical keys"<input id="canonical-keys" type="text" placeholder="name,version" prop:value=move || state.get().inputs.canonical_keys on:input=move |ev| field("canonical",event_target_value(&ev)) /></label>
             </div><p>"Project unread constants checks one value for each unused constant in a structural query. Clear pins and canonical keys first. A cutoff always means incomplete exploration."</p></details>
+            <Show when=move || state.with(|s| s.example_id == "packages"
+                && s.inputs.scenario == "inferred" && s.inputs.property == "VersionClash"
+                && s.inputs.pin.is_none() && s.inputs.generation != "projected"
+                && s.inputs.solver != Some(SolverMode::Owned))>
+                <p>"Two versions can share a package name. Use both fields as canonical keys to group catalogs that differ only in anonymous package identities."</p>
+                <button disabled=move || state.with(|s| s.busy || s.inputs.canonical_keys == "name,version")
+                    on:click=move |_| field("canonical", "name,version".into())>"Use name and version"</button>
+            </Show>
+            <Show when=move || state.with(|s| !s.inputs.canonical_keys.trim().is_empty())>
+                <p class="muted" style="overflow-wrap:anywhere">
+                    "Canonical keys requested for structural checks: "{move || state.get().inputs.canonical_keys}
+                </p>
+                <button disabled=move || state.with(|s| s.busy) on:click=move |_| {
+                    field("canonical", String::new());
+                    if let Some(select) = property.get_untracked() {
+                        let _ = select.focus();
+                    }
+                }>"Clear canonical keys"</button>
+            </Show>
             <div class="status-strip" role="status" aria-live="polite"><span class="status-dot" class:running=move || state.get().busy></span><span id="transport-status">{move || state.get().status}</span></div>
             <CoveragePanel state=state />
             <div class="workspace-grid">
