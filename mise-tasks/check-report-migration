@@ -124,6 +124,13 @@ temporal_inventory_digest=$(sha256sum -- "$temporal_case/inventory-v4.json")
 "$cli" review verify "$temporal_case/desk.model" "$temporal_case/inventory-v4.json" \
   "$temporal_case/review.md" --scenario TryFirst --temporal-comparison "$temporal_case/contrast.json" \
   --json > "$temporal_case/verification.json"
+python -B -m unittest discover -s examples/design-review -p test_read_verification.py
+python -B examples/design-review/read_verification.py \
+  "$temporal_case/desk.model" "$temporal_case/inventory-v4.json" \
+  "$temporal_case/review.md" "$temporal_case/verification.json" \
+  > "$temporal_case/verification-summary.txt"
+grep -Fx 'complete: 1 cited, 1 omitted, 0 missing combinations' \
+  "$temporal_case/verification-summary.txt"
 
 if [[ -n $retained_revision && $(sha256sum -- "$cli") != "$cli_digest" ]]; then
   echo 'The Workbench executable changed during report capture.' >&2
@@ -266,7 +273,7 @@ if [[ $# -eq 2 ]]; then
       schema-evidence/review-verification-v1.{json,md} \
       schema-evidence/operation-{mapping,recording-check}-v1.{json,md} \
       review-conformance/{inbox.model,mapping.json,recording.json,check.json,sqlite-observations.json,inventory-v1.json,inventory-v2.json} \
-      review-temporal/{desk.model,contrast.json,inventory-v3.json,inventory-v4.json,review.md,verification.json} \
+      review-temporal/{desk.model,contrast.json,inventory-v3.json,inventory-v4.json,review.md,verification.json,verification-summary.txt} \
       schema-evidence/quality-{manifest,action-activity,report}.json \
       schema-evidence/owned-enumeration-v1.json rust-enumeration-reader.txt \
       schema-evidence/{fairness,contrast,contrast-batch,enumeration,proof-replay}-v1.json \

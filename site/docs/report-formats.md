@@ -79,6 +79,7 @@ output writer as they arrive. Use Workbench to verify the model evidence.
 | `review inventory` with a recording attachment | `review-inventory/v2` | Declared checks and conformance receipts in citation order. Rust consumers can call `review::conformance::ConformanceInventory::decode`. |
 | `review inventory --temporal-comparison …` | `review-inventory/v3` | Declared checks, optional recordings and bounded temporal comparison receipts. Rust consumers can call `review::comparison::ComparisonInventory::decode`. |
 | `review inventory` with scenario or property filters | `review-inventory/v4` | Explicit selection from the source-ordered declarations, selected check results and optional attachments. Rust consumers can call `review::scoped::ScopedInventory::decode`. |
+| `review verify --json` | `review-verification/v1` | Completion status, file digests and item dispositions. Rust consumers can call `review::verification::Verification::decode`. |
 | `check-recording --json` | `recording-check/v1` | `result.status` and its matching path, mismatch or unresolved step |
 | `check-recording --operation-mapping … --json` | `operation-recording-check/v1` | Matching model path with external command boundaries, mismatch or unresolved step |
 | `replay-proof --json` | `structural-proof-replay/v1` | `status`, checked phase, work and any diagnostic |
@@ -110,6 +111,21 @@ inventory for missing requested combinations. An `unresolved` receipt
 returns exit 3. Some diagnostics also return exit 3 without a receipt.
 Check the exit status and decode stdout before using the receipt. A
 human reviewer still evaluates the prose.
+
+The Python example reads a receipt produced by a trusted Workbench
+run. It checks the three file digests and the ordered inventory items.
+It reports omitted items and, for scoped inventories, missing requested
+combinations. Run it from the repository root with the four saved files.
+
+```sh
+python3 -B examples/design-review/read_verification.py \
+  desk.model inventory.json review.md verification.json
+```
+
+The reader exits 0 for a consistent complete receipt, 3 for a
+consistent unresolved receipt, or 2 for invalid input. Matching digests
+establish that the receipt refers to these files. To reproduce the
+findings and check the actual citations, rerun `review verify`.
 
 Use `model_workbench_protocol::proof_replay::Report::decode` to read a
 proof replay receipt and check that its fields agree. A verified
