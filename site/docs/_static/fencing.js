@@ -17,7 +17,7 @@ const questions = [
   ["Safe","NoStaleWrites","Does a durable fence protect Bob?",
     "After storage acknowledges Two, it rejects older tokens across restarts in this finite model. This guarantee begins at acknowledgement."],
   ["Safe","NewOwnerWrote","Can Bob still write?",
-    "Yes. The fence is acknowledged and Bob’s value is present. This example establishes possibility, not eventual delivery."],
+    "Yes. Find deliver(Bob) and compare it with fence(). The final state shows both effects but leaves their order open. One write cannot establish eventual delivery."],
   ["LeaseOnly","NoStaleWrites","What if storage ignores the fence?",
     "Storage accepts One even though it acknowledged Two. A lease alone cannot protect Bob’s write."],
   ["VolatileFence","NoStaleWrites","What if storage restarts?",
@@ -51,6 +51,11 @@ function trace(witness) {
   });
 }
 
+function showResult() {
+  detail.focus({preventScroll:true});
+  detail.firstElementChild.scrollIntoView({block:"center"});
+}
+
 function display(rows, digest) {
   if (rows.length !== questions.length) throw Error();
   const sections = questions.map(([scenario, property, question, explanation]) => {
@@ -60,29 +65,39 @@ function display(rows, digest) {
     const result = row.outcome + " · " + row.stats.states + " states" + (steps.length ? " · replay verified" : "");
     const button = node("button", question);
     button.type = "button";
+    button.setAttribute("aria-pressed","false");
     button.setAttribute("aria-controls", detail.id);
-    button.onclick = () => {
+    choices.append(button);
+    const select = () => {
       for (const other of choices.children) other.setAttribute("aria-pressed", String(other === button));
-      detail.replaceChildren(node("strong", title), node("p", result), node("p", explanation));
+      const back = node("button", "Choose another question");
+      back.type = "button";
+      back.onclick = () => button.focus();
+      detail.replaceChildren(node("strong", title), node("p", result), node("p", explanation), back);
       if (steps.length) {
         const list = document.createElement("ol");
         list.append(...steps.map(step => node("li", step)));
         detail.append(node("small","Selected fields after each step"), list);
       }
     };
-    choices.append(button);
+    button.onclick = () => {
+      select();
+      showResult();
+    };
+    if (property === "GrantBlocksFirstOldWrite") select();
     return ["### " + title, result, ...steps.map(step => "- " + step)].join("\n");
   });
-  choices.children[1].click();
   summary("\n## Guided Fencing results\n\nModel SHA-256 " + digest + "\n\n" + sections.join("\n\n") + "\n");
   grid.hidden = false;
 }
 
 run.onclick = async () => {
+  if (run.getAttribute("aria-disabled") === "true") return;
+  run.focus({preventScroll:true});
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   stop.onclick = () => controller.abort("cancel");
-  run.disabled = true;
+  run.setAttribute("aria-disabled", "true");
   stop.hidden = false;
   grid.hidden = true;
   choices.replaceChildren();
@@ -94,14 +109,16 @@ run.onclick = async () => {
     const rows = await checkExercise(data, controller.signal);
     controller.signal.throwIfAborted();
     display(rows, data.digest);
+    if (document.activeElement === run || document.activeElement === stop) showResult();
     status.textContent = "Six checks complete. Five traces replayed. Compare the grant claim with the two broken policies.";
   } catch {
     status.textContent = controller.signal.reason === "cancel" ? "Cancelled." :
       "Could not verify all results. Retry or run the commands below.";
   } finally {
     clearTimeout(timer);
+    if (document.activeElement === stop) run.focus();
     stop.hidden = true;
-    run.disabled = false;
+    run.removeAttribute("aria-disabled");
   }
 };
 lab.hidden = false;

@@ -25,6 +25,9 @@ export function registerWitnessCases({test, expect, ready, run}) {
       await expect(prompt).toContainText(prediction);
       await guide.locator("#guide-run").press("Enter");
       await expect(prompt).toContainText(inspection);
+      await expect(prompt).toContainText(verdict[0].toUpperCase()+verdict.slice(1)+".");
+      await expect(guide.locator("#guide-run")).toBeFocused();
+      if (property === "NewOwnerWrote") await expect(prompt).toContainText("Was Two already acknowledged?");
       await expect(page.locator("#verdict")).toHaveAttribute("data-outcome",verdict);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     }

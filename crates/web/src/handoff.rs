@@ -38,7 +38,7 @@ const QUESTIONS: [Question; 6] = [
         scenario: "Safe",
         property: "NewOwnerWrote",
         prediction: "Could this policy be safe simply because Bob can never write?",
-        inspect: "Check acknowledged and applied in the final state. Does one successful write tell you what every delivery schedule will do?",
+        inspect: "Find deliver(Bob). Was Two already acknowledged? The final state alone leaves the order open. Does one successful write prove eventual delivery?",
     },
     Question {
         title: "Ignore the fence",
@@ -60,42 +60,43 @@ fn selected(app: &AppState, question: Question) -> bool {
     app.inputs.scenario == question.scenario && app.inputs.property == question.property
 }
 
-fn prompt(app: &AppState) -> &'static str {
+fn prompt(app: &AppState) -> String {
     if app.inputs.pin.is_some() {
-        return "A pin restricts the investigation. Clear it under Configuration and traces to explore the full scenario.";
+        return "A pin restricts the investigation. Clear it under Configuration and traces to explore the full scenario.".into();
     }
     let Some(question) = QUESTIONS.iter().find(|q| selected(app, **q)) else {
-        return "Choose a question to set the scenario and property. You can close this guide and keep exploring.";
+        return "Choose a question to set the scenario and property. You can close this guide and keep exploring.".into();
     };
     if app.busy {
-        return "Waiting for the worker. Use Cancel to stop the current operation.";
+        return "Waiting for the worker. Use Cancel to stop the current operation.".into();
     }
     if app.stale() {
-        return question.prediction;
+        return question.prediction.into();
     }
     let Some(response) = &app.response else {
-        return question.prediction;
+        return question.prediction.into();
     };
     if response["ok"] != true {
-        return "Read the diagnostic in Results before drawing a conclusion.";
+        return "Read the diagnostic in Results before drawing a conclusion.".into();
     }
     let report = &response["report"];
     if report["kind"] != "check"
         || report["selection"]["scenario"] != question.scenario
         || report["selection"]["property"] != question.property
     {
-        return question.prediction;
+        return question.prediction.into();
     }
     match report["outcome"].as_str() {
         Some("cutoff") => {
-            "The check stopped early. The question remains open. Review the work limit under Advanced search options."
+            "The check stopped early. The question remains open. Review the work limit under Advanced search options.".into()
         }
         Some("holds") if question.property == "NoStaleWrites" && question.scenario == "Safe" => {
-            question.inspect
+            format!("Holds. {}", question.inspect)
         }
-        Some("found" | "violation") if report["witness"].is_object() => question.inspect,
+        Some("found") if report["witness"].is_object() => format!("Found. {}", question.inspect),
+        Some("violation") if report["witness"].is_object() => format!("Violation. {}", question.inspect),
         _ => {
-            "Inspect the result and scope before continuing. The usual example may no longer apply."
+            "Inspect the result and scope before continuing. The usual example may no longer apply.".into()
         }
     }
 }
@@ -129,8 +130,9 @@ pub(crate) fn Handoff(state: RwSignal<AppState>) -> impl IntoView {
                         <p role="status">{move || state.with(prompt)}</p>
                         <div class="button-row">
                             <button id="guide-run" class="primary"
-                                disabled=move || state.with(|s| s.busy || s.description.is_none() || s.inputs.pin.is_some() || !QUESTIONS.iter().any(|q| selected(s,*q)))
-                                on:click=move |_| runtime::run_operation("check")>"Run this check"</button>
+                                aria-disabled=move || state.with(|s| s.busy).to_string()
+                                disabled=move || state.with(|s| s.description.is_none() || s.inputs.pin.is_some() || !QUESTIONS.iter().any(|q| selected(s,*q)))
+                                on:click=move |_| { if !state.with_untracked(|s| s.busy) { runtime::run_operation("check"); } }>"Run this check"</button>
                             <a href="#check-evidence">"View evidence"</a>
                             <a href="../docs/fencing/#investigate-the-handoff">"Back to the lesson"</a>
                         </div>

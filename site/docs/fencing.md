@@ -26,7 +26,7 @@ execution where Alice sends her request **after** expiry.
   </div>
   <div class="fence-grid" hidden>
     <div role="group" aria-label="Choose a question"></div>
-    <div id="fence-detail" aria-live="polite"></div>
+    <div id="fence-detail" tabindex="-1" role="region" aria-label="Selected result"></div>
   </div>
 </section>
 ```
@@ -136,7 +136,9 @@ use the same model and replay every witness, including the end-state example.
 
 These commands come from the executable tutorial cases. Commands finding the intended broken-control violations exit with status **1**. That exit is part of the example's expected semantic result, and the documentation gate checks it explicitly. Replay then validates the saved evidence rather than searching for a new execution.
 
-Compare `NoStaleWrites` with `NewOwnerWrote` in the safe design. The latter establishes that a useful new-owner write can occur under the safe rule. A safety property that held only because no writes could ever happen would be much less convincing.
+Compare `NoStaleWrites` with `NewOwnerWrote` in the safe design. The latter establishes that a useful new-owner write can occur under the safe rule. Find `deliver(Bob)` in the replay. What does `acknowledged` say just before delivery?
+The final state shows both a write and an acknowledgement. It leaves their order open.
+To require a write after acknowledgement, check the transition that changes `applied` to `Two`.
 
 `Defined` is intentionally true and exists for exhaustive graph measurement and independent oracle comparison. It is not a substitute for `NoStaleWrites`; its holding result makes no meaningful stale-writer guarantee.
 
