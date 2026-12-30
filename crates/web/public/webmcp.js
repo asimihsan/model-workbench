@@ -39,7 +39,7 @@ const fields = {
     generation:{type:"string",enum:["auto","generic","structured","projected"],
       description:"Configuration generation. Defaults to auto. Projected represents unread structural constants."},
     execution:{type:"string",enum:["auto","enumerate"],
-      description:"Defaults to auto. Enumerate disables direct initialization and guarded updates."}},
+      description:"Defaults to auto. Enumerate disables direct initialization and shortcuts for relational actions."}},
   contrast: {source, mode, baseline:name, alternative:name, property:name, work_limit,
     instance:{...instance,description:"Optional common configuration artifact for fairness comparisons only."},
     baseline_trace:trace,

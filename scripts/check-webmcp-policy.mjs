@@ -42,6 +42,14 @@ export async function checkPolicy(page, source) {
       const answer = await invoke({...args,generation});
       if (answer.status !== "diagnostic" || answer.kind !== "unsupported") throw Error("Silent generator fallback");
     }
+    // The only initial state is off. The first flip violates Off in both
+    // modes, but only automatic execution uses a certified next state.
+    for (const execution of ["auto","enumerate"]) {
+      const flip = await invoke({execution,scenario:"S",property:"Off",work_limit:"50000",
+        source:"model Switch { var on: Bool init { on == false } action flip() where { on' == not on } invariant Off = not on scenario S {} check Off in S }"});
+      if (flip.outcome !== "violation" || flip.execution.direct_actions !== Number(execution === "auto") ||
+          flip.execution.direct_initialization !== (execution === "auto")) throw Error("Wrong relational plan");
+    }
     const reference = await invoke({...args,execution:"enumerate"});
     if (reference.outcome !== "holds" || reference.execution.direct_actions !== 0 ||
         reference.execution.direct_initialization !== false) throw Error("Expected enumerative execution");

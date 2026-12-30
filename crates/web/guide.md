@@ -145,8 +145,10 @@ agent.
   with `projected`. An unsupported request produces a diagnostic. A cutoff
   can occur before the engine selects a generator.
   To cross-check Rollback, repeat the FIFO check with
-  `"execution": "enumerate"`. This disables direct initial states and
-  guarded updates. Compare the verdict and `stats.work` with the default.
+  `"execution": "enumerate"`. This enumerates initial states.
+  Rollback still applies its guarded `when` updates. For models with
+  relational `where` actions, this setting also enumerates candidate
+  destinations. Compare the verdict and `stats.work` with the default.
   The `execution` object describes which shortcuts were available.
 - `model_workbench_check_verified` takes the same four inputs as
   `model_workbench_check` plus `solver` (`auto`, `exhaustive` or `owned`).
