@@ -1,4 +1,7 @@
 //! Bounded compatibility checking across partially observed model executions.
+mod segment;
+pub use segment::{OperationObservation, OperationPhase};
+
 use std::rc::Rc;
 
 use model_workbench_core as core;
@@ -77,6 +80,8 @@ struct Track<H> {
 }
 
 struct Path {
+    depth: usize,
+    command_end: bool,
     state: State,
     incoming: Option<(CallName, Rc<Path>)>,
 }
@@ -128,6 +133,8 @@ impl SessionInstance<'_> {
                             current,
                             history,
                             evidence: Rc::new(Path {
+                                depth: 0,
+                                command_end: false,
                                 state,
                                 incoming: None,
                             }),
@@ -224,9 +231,19 @@ impl<H> ObservationFrontier<'_, H> {
     /// Return one path consistent with all completed observations.
     /// Its endpoint need not establish the selected model invariant.
     pub fn example_path(&self) -> Option<CompatiblePath> {
+        self.example_operation_path().map(|(path, _)| path)
+    }
+
+    /// One example and the cumulative modeled-step index of each observed
+    /// command boundary. The indices retain internal calls in the same path.
+    pub fn example_operation_path(&self) -> Option<(CompatiblePath, Vec<usize>)> {
         let mut path = self.compatible.first()?.evidence.as_ref();
-        let mut steps = Vec::with_capacity(self.step);
+        let mut steps = Vec::with_capacity(path.depth);
+        let mut ends = Vec::with_capacity(self.step);
         while let Some((call, parent)) = &path.incoming {
+            if path.command_end {
+                ends.push(path.depth);
+            }
             steps.push(Step {
                 action: call.action.clone(),
                 arguments: call.arguments.clone(),
@@ -235,15 +252,27 @@ impl<H> ObservationFrontier<'_, H> {
             path = parent;
         }
         steps.reverse();
+        ends.reverse();
         let model = self.session.model;
-        Some(CompatiblePath {
-            source_sha256: model.source_sha256().to_owned(),
-            scenario: model.scenario().to_owned(),
-            property: model.property().to_owned(),
-            instance: self.session.instance().clone(),
-            initial: path.state.clone(),
-            steps,
-        })
+        Some((
+            CompatiblePath {
+                source_sha256: model.source_sha256().to_owned(),
+                scenario: model.scenario().to_owned(),
+                property: model.property().to_owned(),
+                instance: self.session.instance().clone(),
+                initial: path.state.clone(),
+                steps,
+            },
+            ends,
+        ))
+    }
+
+    fn step_limit_reached(&self) -> bool {
+        self.step == MAX_STEPS
+            || self
+                .compatible
+                .iter()
+                .any(|path| path.evidence.depth == MAX_STEPS)
     }
 
     /// Check a caller command before executing it against an implementation.
@@ -255,7 +284,7 @@ impl<H> ObservationFrontier<'_, H> {
         if self.compatible.is_empty() {
             return Ok(false);
         }
-        if self.step == MAX_STEPS {
+        if self.step_limit_reached() {
             return Err(cutoff("command preflight exceeds the step limit"));
         }
         validate_call_inventory(calls)?;
@@ -305,7 +334,7 @@ impl<H> ObservationFrontier<'_, H> {
         }
         validate_call_inventory(calls)?;
         let next_step = self.step + 1;
-        if next_step > MAX_STEPS {
+        if self.step_limit_reached() {
             return Ok(FrontierStatus::Unresolved { step: next_step });
         }
         match self.next_paths(calls, &mut observe) {
@@ -356,7 +385,7 @@ impl<H> ObservationFrontier<'_, H> {
         let mut next = Vec::new();
         for track in &self.compatible {
             for (call, decoded) in calls.iter().zip(&decoded) {
-                let mut collect = |current: core::State| {
+                let collect = |current: core::State| {
                     crate::bindings::charge_decode(&self.session.meter)?;
                     let state = self.session.named(current.clone());
                     let Some(history) =
@@ -370,27 +399,43 @@ impl<H> ObservationFrontier<'_, H> {
                     if self.evidence_nodes + next.len() == MAX_EVIDENCE_NODES {
                         return Err(cutoff("observation exceeds the predecessor limit"));
                     }
+                    let depth = track.evidence.depth + 1;
+                    if depth > MAX_STEPS {
+                        return Err(cutoff("observation exceeds the modeled step limit"));
+                    }
                     next.push(Track {
                         current,
                         history,
                         evidence: Rc::new(Path {
+                            depth,
+                            command_end: true,
                             state,
                             incoming: Some((call.evidence(), Rc::clone(&track.evidence))),
                         }),
                     });
                     Ok(())
                 };
-                if let Some(decoded) = decoded {
-                    self.session
-                        .execution
-                        .scan_grounded(&track.current, decoded, &self.session.meter, collect)
-                        .map_err(|error| scan_error(error, Some(call), &self.session.meter))?;
-                } else {
-                    collect(track.current.clone())?;
-                }
+                self.scan_call(&track.current, call, decoded.as_ref(), collect)?;
             }
         }
         Ok(next)
+    }
+
+    fn scan_call(
+        &self,
+        current: &core::State,
+        call: &FrontierCall,
+        decoded: Option<&core::GroundedUpdate>,
+        mut collect: impl FnMut(core::State) -> Result<(), SessionError>,
+    ) -> Result<(), SessionError> {
+        if let Some(decoded) = decoded {
+            self.session
+                .execution
+                .scan_grounded(current, decoded, &self.session.meter, collect)
+                .map_err(|error| scan_error(error, Some(call), &self.session.meter))
+        } else {
+            collect(current.clone())
+        }
     }
 }
 

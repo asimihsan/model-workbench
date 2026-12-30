@@ -1,8 +1,8 @@
 #![cfg(feature = "model-session-study")]
 
 use model_workbench::{
-    Binding, DiagnosticKind, FrontierCall, FrontierStatus, STUTTER_ACTION, SessionError,
-    SessionModel, State, Value, prepare, state_field,
+    Binding, DiagnosticKind, FrontierCall, FrontierStatus, OperationObservation, STUTTER_ACTION,
+    SessionError, SessionModel, State, Value, prepare, state_field,
 };
 use proptest::prelude::*;
 
@@ -275,6 +275,7 @@ proptest! {
         let model = SessionModel::prepare(&document, "S", "Safe").unwrap();
         let instance = model.bind(None, LIMIT).unwrap();
         let mut frontier = instance.observation_frontier(LIMIT, 512, |state| Ok(Some(point(state).hidden))).unwrap();
+        let mut operation = instance.observation_frontier(LIMIT, 512, |state| Ok(Some(point(state).hidden))).unwrap();
         let mut reference = [false, true].map(|hidden| (Point { hidden, ready: false }, hidden)).to_vec();
         for (step, (call, hidden, ready)) in input.into_iter().enumerate() {
             let calls = [match call {
@@ -287,12 +288,21 @@ proptest! {
                 frontier.command_enabled(&calls).unwrap(),
                 reference.iter().all(|(src, _)| !destinations(*src, call).is_empty()),
             );
+            prop_assert_eq!(frontier.work(), {
+                operation.command_enabled(&calls).unwrap();
+                operation.work()
+            });
             reference = reference.into_iter().flat_map(|(src, history)|
                 destinations(src, call).into_iter().filter(|dest| allowed(*dest, hidden, ready))
                     .map(move |dest| (dest, history))
             ).collect();
             let status = frontier.advance(&calls, |_, _, state, prior|
                 Ok(allowed(point(state), hidden, ready).then_some(*prior))).unwrap();
+            let operation_status = operation.advance_operation(&calls, &[], 0, |_, _, _, state, prior|
+                Ok(OperationObservation::Finished(allowed(point(state), hidden, ready).then_some(*prior)))).unwrap();
+            prop_assert_eq!(operation_status, status);
+            prop_assert_eq!(operation.work(), frontier.work());
+            prop_assert_eq!(operation.example_operation_path(), frontier.example_operation_path());
             if reference.is_empty() {
                 prop_assert_eq!(status, FrontierStatus::Mismatch { step: step + 1 });
                 break;

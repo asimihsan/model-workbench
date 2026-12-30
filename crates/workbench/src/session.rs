@@ -10,6 +10,7 @@ mod sequence;
 
 pub use frontier::{
     CommandPlan, CompatiblePath, FrontierCall, FrontierStatus, ObservationFrontier,
+    OperationObservation, OperationPhase,
 };
 pub use history::{
     ACTION_HISTORY_STAGE_LIMIT, ActionHistoryFinding, ActionHistoryPattern, ActionHistoryReport,
