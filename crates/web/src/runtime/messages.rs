@@ -151,6 +151,7 @@ pub(super) fn receive(text: &str) {
         if operation == "pending_coverage" {
             let result = crate::quality_report::pending(response, &current.inputs);
             runtime.state.update(|state| {
+                state.pending_error = result.as_ref().err().cloned();
                 state.busy = false;
                 state.status = match result {
                     Ok(report) => {

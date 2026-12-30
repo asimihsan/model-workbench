@@ -29,7 +29,7 @@ example that distinguishes FIFO delivery from membership in a queue.
 | Rust | `prepare`, `describe`, `check_with_options`, `check_instance_with_options`, configuration/trace encoding, `replay`, `witness_mermaid`, `decode_diagram_style` |
 | JSON/WASM | `describe`, `resolve_bundle`, `check`, `check_pinned`, `check_verified`, `replay`, `replay_diagram`, `contrast`, `continuation` |
 | JSON/WASM with model sessions | `recording_response`, `recording_continuation` |
-| JSON/WASM with branch observation | `invariant_coverage` |
+| JSON/WASM with branch observation | `invariant_coverage`, `pending_coverage` |
 | Experimental shared safety build | `study_safety_batch` |
 
 `describe` returns source-ordered **scenario/property/kind associations**, not independent name lists, each with the outcome its `expect` clause declares, when it has one. It validates declarations without searching or claiming full expression type validation. A selected check performs semantic elaboration.

@@ -203,6 +203,8 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub coverage_status: String,
     #[cfg(target_arch = "wasm32")]
+    pub pending_error: Option<String>,
+    #[cfg(target_arch = "wasm32")]
     pub pending_coverage: Option<Arc<model_workbench_protocol::quality::live::PendingReport>>,
     #[cfg(target_arch = "wasm32")]
     pub live_coverage: Option<Arc<model_workbench_protocol::quality::live::Report>>,
@@ -229,6 +231,8 @@ impl Default for AppState {
             #[cfg(target_arch = "wasm32")]
             coverage_status: String::new(),
             #[cfg(target_arch = "wasm32")]
+            pending_error: None,
+            #[cfg(target_arch = "wasm32")]
             pending_coverage: None,
             #[cfg(target_arch = "wasm32")]
             live_coverage: None,
@@ -250,6 +254,7 @@ impl AppState {
         {
             self.live_coverage = None;
             self.pending_coverage = None;
+            self.pending_error = None;
         }
         self.revision = self
             .revision

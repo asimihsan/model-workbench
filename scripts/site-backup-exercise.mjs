@@ -65,6 +65,7 @@ export async function investigateBackup(page, expect, origin, mount) {
   await expect(editor).toContainText("connectionDrops() when uploaded and not disconnected");
   await check("BackupFinishes", "holds");
   await page.getByRole("link",{name:"Inspect response coverage"}).click();
+  await expect(page.locator("section[aria-labelledby=branch-coverage-heading]")).not.toContainText("Complete. Results apply");
   await page.locator("#run-coverage").click();
   await expect(page.locator("#pending-results")).toContainText("connectionDrops · Only observed outside a pending response");
   const nextTab = page.waitForEvent("popup");

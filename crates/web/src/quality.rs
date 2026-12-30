@@ -41,7 +41,7 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
             {move || state.with(|s| s.live_coverage.as_ref().map(|report| live_results(report, &s.inputs.source)))}
 
             {move || temporal().then(||view!{
-                <p role="status">{move || state.with(|s|s.status.clone())}</p>
+                {move || state.with(|s|s.pending_error.clone().map(|message|view!{<p>{message}</p>}))}
                 {move || state.with(|s|s.pending_coverage.as_deref().map(pending_results))}
             })}
             <label class="file-button">

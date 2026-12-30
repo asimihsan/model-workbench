@@ -181,6 +181,9 @@ pub fn run_operation(operation: &str) {
             runtime.stop_worker();
             runtime.state.update(|state| {
                 state.busy = false;
+                if operation == "pending_coverage" {
+                    state.pending_error = Some(message.clone());
+                }
                 state.status = format!("Input error: {message}");
             });
             return;
@@ -399,6 +402,7 @@ impl Runtime {
             if matches!(operation, "invariant_coverage" | "pending_coverage") {
                 state.live_coverage = None;
                 state.pending_coverage = None;
+                state.pending_error = None;
                 state.status = "Measuring coverage…".into();
                 return;
             }

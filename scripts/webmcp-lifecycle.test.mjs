@@ -26,9 +26,10 @@ test("registration and page lifetime own every agent worker", async () => {
   let restored;
   const tools = [];
   await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
-  const [describe,check,contrast,replay,diagram,coverage,verified] = tools;
+  const [describe,check,contrast,replay,diagram,coverage,pendingCoverage,verified] = tools;
   assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified"].map(n=>"model_workbench_"+n));
   const query = {...request,scenario:"A",property:"B",work_limit:"0",solver:"auto"};
+  assert.equal(verified.name,"model_workbench_check_verified");
   assert(!verified.inputSchema.required.includes("instance"));
   for (const bad of [{solver:"random"},{solver:null},{instance:""},{instance:null},{instance:{}},{path:"local"}]) {
     assert.equal((await verified.execute({...query,...bad})).status,"invalid_input");
@@ -46,6 +47,7 @@ test("registration and page lifetime own every agent worker", async () => {
   }
   for (const work_limit of [0,"-1","00","5000001","1e3"]) {
     assert.equal((await coverage.execute({...request,scenario:"A",property:"B",work_limit})).status,"invalid_input");
+    assert.equal((await pendingCoverage.execute({...request,scenario:"A",property:"B",work_limit})).status,"invalid_input");
     assert.equal((await check.execute({...request,scenario:"A",property:"B",work_limit})).status,"invalid_input");
   }
   const controller = new AbortController();

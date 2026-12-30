@@ -353,4 +353,34 @@ mod live_tests {
         incomplete["report"]["actions"]["initialized_instances"] = json!("1");
         live(incomplete, &inputs).unwrap();
     }
+
+    #[test]
+    fn only_current_response_evidence_can_claim_absence() {
+        let inputs = crate::state::Inputs {
+            source: "model Example {}".into(),
+            scenario: "Fair".into(),
+            property: "Uploaded".into(),
+            work_limit: "10".into(),
+            ..Default::default()
+        };
+        let valid = json!({"ok":true,"report":{
+            "kind":"pending_coverage_v1","source_sha256":sha256(inputs.source.as_bytes()),
+            "scenario":"Fair","property":"Uploaded","work_limit":"10","work":"9","states":"2","verdict":"holds",
+            "exhaustive":true,"rows":[{"action":"drop","named":"1","pending":"0","discharging":"0"}]
+        }});
+        pending(valid.clone(), &inputs).unwrap();
+        for (path, value) in [
+            ("/report/source_sha256", json!(sha256(b"other"))),
+            ("/report/scenario", json!("Unfair")),
+            ("/report/property", json!("Other")),
+            ("/report/work_limit", json!("11")),
+            ("/report/verdict", json!("cutoff")),
+            ("/report/rows/0/pending", json!("00")),
+            ("/report/rows/0/discharging", json!("1")),
+        ] {
+            let mut bad = valid.clone();
+            *bad.pointer_mut(path).unwrap() = value;
+            assert!(pending(bad, &inputs).is_err(), "{path}");
+        }
+    }
 }
