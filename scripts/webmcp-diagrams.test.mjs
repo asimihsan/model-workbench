@@ -14,6 +14,12 @@ test("diagram transport preserves complete steps, closing note and loop groundin
   const report = {kind:"replay_diagram_v1",source_sha256:"s",trace_sha256:"t",selection,
     work:"3",steps:1,lasso,mermaid:prefix+step+end};
   const accepts = changes => diagramMatches({...report,...changes},trace,"s","t","3");
+  for (const note of ["initial", "initial<br/>ready=false"]) {
+    const full = {...report,mermaid:report.mermaid.replace("    loop", "    Note over p0,p1: "+note+"\n    loop")};
+    assert(diagramMatches(full,trace,"s","t","3","full"));
+    assert(!diagramMatches(full,trace,"s","t","3","explained"));
+    assert(!diagramMatches(report,trace,"s","t","3","full"));
+  }
   assert(accepts({lasso:{...lasso,grounding:[{value:{value:true,kind:"bool"},name:"c"}]}}));
   for (const mermaid of [header, prefix+end, prefix+step, prefix+step+step+end,
     prefix+step.replace("1.","2.")+end]) assert.equal(accepts({mermaid}),false);

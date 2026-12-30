@@ -155,7 +155,23 @@ fn a_chosen_configuration_is_shown_and_its_atoms_escaped() {
         &MermaidOptions::default(),
     );
     assert_matches("packages_inferred_configuration.mmd", &actual);
-    assert!(actual.contains("chosen by the check<br/>"));
+    let full = render(
+        PACKAGES,
+        "inferred",
+        "InstalledDependencies",
+        &MermaidOptions {
+            detail: DiagramDetail::Full,
+            ..Default::default()
+        },
+    );
+    assert_eq!(full.matches("policy=Replace").count(), 1);
+    assert!(full.contains("bindings<br/>policy=Replace"));
+    for view in [&actual, &full] {
+        let (_, instance) = view.split_once("instance bindings<br/>").unwrap();
+        let note = instance.lines().next().unwrap();
+        assert!(note.contains("name=") && note.contains("version=") && note.contains("requires="));
+        assert!(!note.contains("policy="));
+    }
     assert!(
         !actual.contains("policy=Replace"),
         "the scenario's own binding is not repeated"

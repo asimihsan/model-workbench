@@ -411,16 +411,18 @@ impl Diagram<'_> {
             .instance
             .filter(|instance| instance.bindings != selection.bindings)
         {
-            // The check chose these; the scenario's own bindings are above or implied.
-            let mut lines = vec!["chosen by the check".to_owned()];
+            // A trace does not distinguish a supplied instance from a search result.
+            let mut lines = vec!["instance bindings".to_owned()];
             lines.extend(
                 instance
                     .bindings
                     .iter()
-                    .filter(|binding| self.full() || !selection.bindings.contains(binding))
+                    .filter(|binding| !selection.bindings.contains(binding))
                     .map(|binding| format!("{}={}", binding.name, binding.value)),
             );
-            self.note(&everyone, &lines);
+            if lines.len() > 1 {
+                self.note(&everyone, &lines);
+            }
         }
         if self.full() {
             let mut lines = vec!["initial".to_owned()];

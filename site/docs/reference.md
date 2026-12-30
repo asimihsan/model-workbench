@@ -1244,6 +1244,13 @@ includes the source and trace SHA-256 digests, selection, step count,
 lasso details when present, replay work and Mermaid source. The drawing
 labels the execution as replayed. It makes no claim about other executions.
 
+The optional `detail` string selects the presentation. The default,
+`"explained"`, shows each action and what changed. Set `"full"` to
+include scenario bindings and the entire initial state as well.
+Both views use the same replay work allowance. The **instance bindings**
+note lists assignments beyond the scenario. The trace does not say
+whether the engineer supplied them or the checker found them.
+
 A drawing over 128 steps or 48 KiB returns a cutoff without a partial
 diagram. Use ordinary replay to inspect the steps or the native
 `replay --mermaid PATH` command to export a larger diagram.

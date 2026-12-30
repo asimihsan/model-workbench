@@ -246,6 +246,9 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
     {
         return Err(bad("request records must be JSON objects"));
     }
+    if json["operation"] == "replay_diagram" && json.get("detail").is_some_and(|v| !v.is_string()) {
+        return Err(bad("diagram detail must be the string explained or full"));
+    }
     if json["operation"] == "continuation" && !continuation::command_shape(&json["command"]) {
         return Err(bad(
             "continuation command and selected step must use JSON records",

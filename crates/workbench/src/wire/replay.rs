@@ -131,7 +131,7 @@ fn display_floor(report: &crate::ReplayReport, detail: crate::DiagramDetail) -> 
             .instance
             .bindings
             .iter()
-            .filter(|b| full || !selection.bindings.contains(b))
+            .filter(|b| !selection.bindings.contains(b))
         {
             write!(remaining, "{}{}", binding.name, binding.value)?;
         }

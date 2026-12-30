@@ -79,8 +79,15 @@ fn drawings_require_a_complete_source_bound_replay() {
         }
         full["detail"] = json!("explained");
         assert_eq!(call(&full), drawn);
-        full["detail"] = json!("unknown");
-        assert_eq!(call(&full)["ok"], false);
+        for invalid in [
+            json!({"full":null}),
+            json!({"explained":null}),
+            json!(null),
+            json!("unknown"),
+        ] {
+            full["detail"] = invalid;
+            assert_eq!(call(&full)["ok"], false, "{:?}", full["detail"]);
+        }
         let mut short = request.clone();
         short["work_limit"] = json!((work.0 - 1).to_string());
         short["detail"] = json!("full");
