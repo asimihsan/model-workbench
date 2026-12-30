@@ -220,6 +220,7 @@ pub(super) fn run_row(
     activations: &[&str],
     options: RuleSensitivityOptions,
     charged_work: &mut u64,
+    progress: &mut super::progress::Progress,
 ) -> Result<RuleSensitivityRow, Diagnostic> {
     let mut cells = Vec::with_capacity(setting.identity.properties.len());
     for property in &setting.identity.properties {
@@ -228,6 +229,7 @@ pub(super) fn run_row(
             .min(options.total_work_limit - *charged_work);
         let (cell, charge) = run_cell(&setting, property, activations, allowance)?;
         *charged_work += charge;
+        progress.retire(&cell, *charged_work);
         cells.push(cell);
     }
     Ok(RuleSensitivityRow {

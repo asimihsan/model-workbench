@@ -806,6 +806,12 @@ Checks with an expectation also show its judgement. The summary labels the
 counts that determine the exit status. A failed trace write keeps the
 verdict on the line and adds a publication error.
 
+For a long sensitivity run, add `--progress`. Standard error shows
+processed cells, definitive checks, verified witness replays and work
+charged as Workbench accounts for cells in order. A processed cell may
+have reached its allowance or run out of shared work before starting.
+Progress leaves standard output and the verification budget unchanged.
+
 ## Check a property in another scenario
 
 Use `--ad-hoc` to check a declared invariant or temporal property in

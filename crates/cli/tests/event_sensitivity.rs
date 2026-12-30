@@ -1,3 +1,6 @@
+#[path = "event_sensitivity/progress.rs"]
+mod progress;
+
 use std::process::{Command, Output};
 
 use serde_json::{Value, json};
@@ -373,6 +376,7 @@ fn final_replay_boundary_is_independent_of_worker_count() {
                     events,
                     &[
                         "--json",
+                        "--progress",
                         "--jobs",
                         jobs,
                         "--work-limit",
@@ -390,10 +394,30 @@ fn final_replay_boundary_is_independent_of_worker_count() {
                 group["minimal_failing"].as_array().unwrap().len(),
                 usize::from(limit >= end || events == EVENTS)
             );
+            let rows = report["rows"].as_array().unwrap();
+            let last = &rows.last().unwrap()["cells"][0];
+            assert_eq!(last["status"], "violation");
+            assert_eq!(
+                last["evidence"]["status"],
+                if limit < end {
+                    "incomplete"
+                } else {
+                    "verified"
+                }
+            );
+            let completed = rows.len();
+            let verified = if events == EVENTS { 3 } else { 0 } + usize::from(limit >= end);
+            let expected = format!(
+                "sensitivity progress: processed={completed}/{completed} completed={completed} verified_replays={verified} work={}",
+                report["charged_work"].as_str().unwrap()
+            );
+            let stderr = String::from_utf8_lossy(&serial.stderr);
+            assert_eq!(stderr.lines().last(), Some(expected.as_str()));
             for jobs in ["2", "4", "8"] {
                 let parallel = run_jobs(jobs);
                 assert_eq!(parallel.status, serial.status);
                 assert_eq!(parallel.stdout, serial.stdout);
+                assert_eq!(parallel.stderr, serial.stderr);
             }
         }
     }

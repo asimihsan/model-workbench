@@ -5,6 +5,7 @@ mod events;
 pub use effects::{ConditionalEffects, compare_effect_suppressions, conditional_effects};
 mod matrix;
 mod measures;
+mod progress;
 mod subsets;
 mod sweep;
 mod workers;
@@ -20,6 +21,7 @@ pub use matrix::{
     compare_rule_sensitivity_with_jobs,
 };
 
+pub use progress::{RuleSensitivityProgress, with_rule_sensitivity_progress};
 pub use subsets::{RuleSubsetReport, compare_rule_subsets, compare_rule_subsets_with_jobs};
 pub use sweep::{sweep_rule_parameter, sweep_rule_parameter_with_jobs};
 pub use workers::{MAX_SENSITIVITY_JOBS, RuleSensitivityExecution};

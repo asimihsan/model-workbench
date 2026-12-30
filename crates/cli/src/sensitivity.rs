@@ -31,6 +31,7 @@ pub(crate) struct Request {
     jobs: NonZeroUsize,
     trace_dir: Option<PathBuf>,
     json: bool,
+    progress: bool,
 }
 
 enum Experiment {
@@ -67,6 +68,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let mut properties = Vec::new();
     let mut activations = Vec::new();
     let mut json = false;
+    let mut progress = false;
     let mut legacy = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
@@ -108,6 +110,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             Some("--cell-work-limit") if cell.is_none() => {
                 cell = Some(parse_limit(&mut args, "--cell-work-limit")?);
             }
+            Some("--progress") if !progress => progress = true,
             Some("--json" | "--json-v1") if !json => {
                 json = true;
                 legacy = flag == "--json-v1";
@@ -212,6 +215,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         jobs: jobs.unwrap_or(NonZeroUsize::MIN),
         trace_dir,
         json,
+        progress,
     })
 }
 
@@ -350,6 +354,14 @@ fn result(cell: &RuleSensitivityCell) -> (Status, Option<&SelectionInfo>, Option
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
+    if request.progress {
+        model_workbench::with_rule_sensitivity_progress(report_progress, || execute(out, request))
+    } else {
+        execute(out, request)
+    }
+}
+
+fn execute(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
     let document = files::source(&request.model)?;
     if let Some(directory) = &request.trace_dir {
         files::prepare_trace_directory(directory)?;
@@ -564,4 +576,17 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         text::write(out, &report, request.trace_dir.as_deref())?;
     }
     Ok(tally.code())
+}
+
+fn report_progress(progress: model_workbench::RuleSensitivityProgress) {
+    // A closed progress sink must not change the check or its exit status.
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "sensitivity progress: processed={}/{} completed={} verified_replays={} work={}",
+        progress.processed_cells,
+        progress.planned_cells,
+        progress.completed_checks,
+        progress.verified_replays,
+        progress.charged_work,
+    );
 }

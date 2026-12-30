@@ -8,6 +8,7 @@ use super::{
     DerivedRuleSetting, RuleSensitivityCell, RuleSensitivityOptions, RuleSensitivityReport,
     RuleSensitivityRow, invalid,
     matrix::{run_cell, run_row},
+    progress::Progress,
 };
 
 pub const MAX_SENSITIVITY_JOBS: usize = 8;
@@ -55,10 +56,17 @@ pub(super) fn run_rows(
     let jobs = execution.jobs.get();
     let mut rows = Vec::with_capacity(settings.len());
     let mut charged_work = 0;
+    let mut progress = Progress::new(settings.len() * properties_per_row);
     if jobs == 1 || limits.total_work_limit <= limits.cell_work_limit || limits.cell_work_limit == 0
     {
         for setting in settings {
-            rows.push(run_row(setting?, activations, limits, &mut charged_work)?);
+            rows.push(run_row(
+                setting?,
+                activations,
+                limits,
+                &mut charged_work,
+                &mut progress,
+            )?);
         }
         return Ok(RuleSensitivityReport { rows, charged_work });
     }
@@ -109,8 +117,9 @@ pub(super) fn run_rows(
             )
         };
         for ((row, _), (cell, charge)) in cells.iter().zip(evaluate_wave(cells.len(), evaluate)?) {
-            ready[*row].cells.push(cell);
             charged_work += charge;
+            progress.retire(&cell, charged_work);
+            ready[*row].cells.push(cell);
             left -= 1;
         }
         if let Some(error) = preparation_error {
