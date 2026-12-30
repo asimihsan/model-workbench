@@ -233,12 +233,16 @@ mod tests {
             };
             index(source, &description, locations).is_some()
         };
-        assert!(accepted(Schema::V2, Some(guard), vec![write]));
-        assert!(!accepted(Schema::V1, Some(guard), vec![write]));
-        assert!(!accepted(Schema::V2, None, vec![write]));
-        assert!(!accepted(Schema::V2, Some(guard), vec![write, write]));
+        assert!(accepted(Schema::V2, Some(guard), vec![write.clone()]));
+        assert!(!accepted(Schema::V1, Some(guard), vec![write.clone()]));
+        assert!(!accepted(Schema::V2, None, vec![write.clone()]));
+        assert!(!accepted(
+            Schema::V2,
+            Some(guard),
+            vec![write.clone(), write.clone()]
+        ));
         for end in 33..=source.len() as u32 {
-            let mut changed = write;
+            let mut changed = write.clone();
             changed.expression.end = end;
             assert_eq!(
                 accepted(Schema::V2, Some(guard), vec![changed]),
