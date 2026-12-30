@@ -292,3 +292,61 @@ export async function bundleMatches(entry, manifest, report, digest) {
   const key = await digest(JSON.stringify([entry,identity]));
   return report.source.startsWith("// model-workbench bundle v1 "+key+"\n");
 }
+
+// A matched path identifies one possible execution. Checking the original
+// application observations and mapping remains a separate operation.
+export async function recordingMatches(request, report, sourceHash, reportHash, digest, model) {
+  try {
+    const saved = JSON.parse(request.recording_report);
+    const path = saved.result.path;
+    if (saved.source_sha256 !== sourceHash || saved.completion !== "complete" ||
+        saved.result.status !== "matched" || !Array.isArray(path.steps) ||
+        report.kind !== request.operation || report.source_sha256 !== sourceHash ||
+        report.recording_report_sha256 !== reportHash || report.scenario !== saved.scenario ||
+        report.path_property !== saved.property || report.property !== request.property) return false;
+    const finite = request.operation === "recording_response";
+    const work = finite ? [report.setup_work,report.replay_work,report.observation_work]
+      : [report.setup_work,report.continuation_work];
+    if (!work.every(n=>paid(n,request.work_limit)) ||
+        work.reduce((sum,n)=>sum+BigInt(n),0n) > BigInt(request.work_limit)) return false;
+    if (!sameJson(report.grounding,request.grounding) &&
+        !(finite && report.cutoff && report.grounding === null && report.observed_states === 0)) return false;
+    if (finite) {
+      const {observed_states:count, obligations, cutoff} = report;
+      return typeof cutoff === "boolean" && Number.isInteger(count) && count >= 0 &&
+        (cutoff ? count < path.steps.length+1 : count === path.steps.length+1) &&
+        Array.isArray(obligations) && obligations.every(({triggered_at:t,responded_at:r},i) =>
+          Number.isInteger(t) && t >= 0 && t < count && (!i || t > obligations[i-1].triggered_at) &&
+          (r === null || (Number.isInteger(r) && r >= t && r < count)) &&
+          // One response discharges all outstanding triggers for this binding.
+          (!i || (obligations[i-1].responded_at ?? Infinity) < t ||
+            obligations[i-1].responded_at === r));
+    }
+    if (request.operation !== "recording_continuation" || report.trigger !== request.trigger) return false;
+    const {status,trace} = report.outcome;
+    if (status !== "cutoff" && (status === "not_yet_triggered") !== (request.trigger > path.steps.length)) return false;
+    if (status !== "fair_failure") {
+      return ["not_yet_triggered","discharged","no_fair_failure","cutoff"].includes(status) &&
+        !Object.hasOwn(report.outcome,"trace");
+    }
+    // The engine emits canonical compact temporal envelopes. Bind the entire
+    // suffix, including loop closure. Semantic replay remains an explicit tool.
+    const envelope = JSON.parse(trace);
+    const {payload,version,sha256} = envelope;
+    if (version !== 2 || typeof model !== "string" || payload.model !== model ||
+        trace !== JSON.stringify({version,sha256,payload}) ||
+        sha256 !== await digest(JSON.stringify(payload))) return false;
+    const {witness,lasso} = payload;
+    if (!Array.isArray(witness.steps) || !witness.steps.every(step =>
+      typeof step?.action === "string" && Array.isArray(step.arguments) &&
+      Array.isArray(step.destination))) return false;
+    const loop = lasso.loop_start === 0 ? witness.initial : witness.steps[lasso.loop_start-1].destination;
+    if (!sameJson(loop,witness.steps.at(-1).destination)) return false;
+    return payload.source_sha256 === sourceHash && payload.scenario === saved.scenario &&
+      payload.property === request.property && sameJson(payload.bindings,saved.instance.bindings) &&
+      sameJson(witness.initial,path.initial) && sameJson(witness.steps.slice(0,path.steps.length),path.steps) &&
+      lasso.trigger === request.trigger && sameJson(lasso.grounding,request.grounding) &&
+      Number.isInteger(lasso.loop_start) && lasso.loop_start >= path.steps.length &&
+      lasso.loop_start < witness.steps.length;
+  } catch { return false; }
+}

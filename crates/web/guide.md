@@ -108,6 +108,20 @@ agent.
   failure for this obligation. Forgetting the order still allows a fair
   failure. Replay `report.failure_trace` to see why. A successful branch
   does not establish progress for the whole design.
+- `model_workbench_recording_response` takes `source`, a response
+  `property`, `work_limit`, the exact matched check JSON as
+  `recording_report` (up to 16 MiB), and `grounding` as compact
+  `JSON.stringify` text of the typed bindings. Use the string `[]` for
+  an unquantified response. In a retry investigation, compare the path
+  after submission with the path after delivery. A null `responded_at`
+  means the request was still pending at the last observed state. A
+  cutoff leaves the remainder unknown. This replays one modeled path.
+  Use `check-recording` to check raw observations and their mapping.
+- `model_workbench_recording_continuation` takes those same inputs and
+  a `trigger` from `report.obligations[i].triggered_at`. For
+  `fair_failure`, pass `report.outcome.trace` to `model_workbench_replay`.
+  The failure shows a possible future in the model. The recording alone
+  cannot tell you whether the application will take that path.
 - `model_workbench_inspect_property` takes `source`, `scenario`, `property`
   and `work_limit`. For Rollback, inspect `ConvergedWhenQuiescent` in
   `fifo`. The condition reads the pending queue through a helper.

@@ -1290,6 +1290,24 @@ The reader bounds its input and displays the saved outcome. To verify
 the result against the model and the actual observations, run
 `check-recording` with the original model, mapping and recording.
 
+If a matched report ends with a pending request, use the
+WebMCP tools in the browser to examine the
+model path. Give `model_workbench_recording_response` the exact report
+text and original source. Choose a response property and supply its
+typed bindings as compact JSON text. For a request named `First`
+bound to `r`, the text could be
+
+```json
+[{"name":"r","value":{"kind":"atom","value":{"sort":"Request","name":"First"}}}]
+```
+
+A null `responded_at` means the response was still due at the last
+observed state. A cutoff can leave later states unexamined. To explore
+fair futures from the end of the path, pass the same inputs and the
+obligation’s `triggered_at` index as `trigger` to
+`model_workbench_recording_continuation`. Replay any returned failure
+trace against the original source. It describes one possible modeled
+future beyond the recording.
 
 (operation-mappings)=
 ### Match a command that spans several model actions

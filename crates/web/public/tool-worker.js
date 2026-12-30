@@ -1,6 +1,6 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
+import { recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
@@ -54,6 +54,15 @@ async function summarize(request, response, sourceHash, session) {
         (request.operation === "invariant_coverage" ? !report.branches || !Array.isArray(report.actions?.rows) :
           typeof report.exhaustive !== "boolean" || (report.exhaustive && report.verdict !== "holds") || !Array.isArray(report.rows))) throw Error();
     return {status:report.verdict === "cutoff" ? "cutoff" : "checked",report};
+  }
+  if (request.operation === "recording_response" || request.operation === "recording_continuation") {
+    const model = report.outcome?.status === "fair_failure"
+      ? JSON.parse(session.execute(JSON.stringify({operation:"describe",source:request.source}))).report.description.model
+      : undefined;
+    if (!await recordingMatches(request,report,sourceHash,await digest(request.recording_report),digest,model)) throw Error();
+    const status = request.operation === "recording_response"
+      ? (report.cutoff ? "cutoff" : "observed") : report.outcome.status;
+    return {status,report};
   }
   if (request.operation === "continuation") {
     if (!continuationMatches(request, report, await digest(request.trace), sourceHash)) throw Error();

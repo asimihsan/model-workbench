@@ -15,6 +15,13 @@ const branch = {
   through:{type:"integer",minimum:0,maximum:4294967295,description:"Number of original steps to retain."}
 };
 const selected = {type:"string",minLength:1,maxLength:65536,description:"Compact JSON.stringify of one complete step in report.choices, including its destination."};
+const recorded = {
+  source, property:name, work_limit,
+  recording_report:{type:"string",minLength:1,maxLength:16777216,
+    description:"Exact JSON text of a complete, matched Workbench recording check, up to 16 MiB."},
+  grounding:{type:"string",minLength:2,maxLength:65536,
+    description:"Compact JSON.stringify of typed response bindings, or [] for an unquantified response."}
+};
 const optional = {
   check_verified:["instance"],
   contrast:["instance","baseline_trace","state"]
@@ -35,12 +42,17 @@ const fields = {
   continuation_choices:{...branch,limit:{type:"integer",minimum:1,maximum:64}},
   continuation_check:{...branch,selected},
   inspect_property:{source, scenario:name, property:name, work_limit},
+  recording_response:recorded,
+  recording_continuation:{...recorded,trigger:{type:"integer",minimum:0,maximum:256,
+    description:"State index from triggered_at in recording_response."}},
   resolve_bundle:{
     entry:{type:"string",maxLength:64,pattern:"^[A-Za-z0-9_-]+$",description:"ID of the model to resolve."},
     bundle:{type:"string",minLength:1,maxLength:2097152,description:"Exact model-workbench/source-bundle/v1 JSON text, up to 2 MiB."}
   }
 };
 const descriptions = {
+  recording_response:"Replay one matched model path and observe a response property. Null responded_at means pending at the end of the observed prefix. A cutoff leaves gaps. This does not validate the recording mapping or prove eventual progress.",
+  recording_continuation:"Explore fair futures of one modeled response trigger. Replay report.outcome.trace for fair_failure. This says nothing about unrecorded implementation behavior. A cutoff is inconclusive.",
   inspect_property:"Inspect possible typed reads and upstream action dependencies. For behavioral state and action checks inspect report.influence. Static dependencies do not prove reachability or causality. Unknown or cutoff leaves gaps.",
   resolve_bundle:"Resolve a model from an explicit source bundle. No paths or URLs are fetched. Pass report.source unchanged to check_verified and replay. Resolution alone establishes no verdict.",
   continuation_choices:"Replay a temporal failure prefix and list concrete next steps. Supply report.trace and report.instance_artifact from check_verified. Truncated and cutoff lists do not establish absence. Choices alone cannot establish fairness.",
@@ -77,6 +89,13 @@ function request(operation, args) {
     input[key] = value;
   }
   if (operation === "resolve_bundle" && /[^A-Za-z0-9_-]/.test(input.entry)) return;
+  if (operation === "recording_response" || operation === "recording_continuation") {
+    try {
+      const bindings = JSON.parse(input.grounding);
+      if (!Array.isArray(bindings) || JSON.stringify(bindings) !== input.grounding) return;
+      input.grounding = bindings;
+    } catch { return; }
+  }
   if (operation === "continuation_choices") {
     input.operation = "continuation";
     input.command = {kind:"choices",limit:input.limit};

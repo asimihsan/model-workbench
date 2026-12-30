@@ -28,10 +28,19 @@ test("registration and page lifetime own every agent worker", async () => {
   const tools = [];
   await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
   const [describe,check,contrast,replay,diagram,coverage,pendingCoverage,verified] = tools;
-  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_property","resolve_bundle"].map(n=>"model_workbench_"+n));
+  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_property","recording_response","recording_continuation","resolve_bundle"].map(n=>"model_workbench_"+n));
   for (const bad of [{entry:"../x"},{entry:"a\n"},{entry:"x".repeat(65)},{bundle:{}},
       {bundle:"ä".repeat(1048577)},{source:"x"}]) {
     assert.equal((await tools.at(-1).execute({entry:"app",bundle:"{}",...bad})).status,"invalid_input");
+  }
+  const observed = {...request,recording_report:"{}",grounding:"[]",property:"Response",work_limit:"1"};
+  const observe = tools.find(t=>t.name==="model_workbench_recording_response");
+  const future = tools.find(t=>t.name==="model_workbench_recording_continuation");
+  for (const grounding of ["null","{}",'[{"name":"a","name":"b"}]',"[".repeat(65537),[]]) {
+    assert.equal((await observe.execute({...observed,grounding})).status,"invalid_input");
+  }
+  for (const trigger of [-1,257,"1",1.5,undefined]) {
+    assert.equal((await future.execute({...observed,trigger})).status,"invalid_input");
   }
   const query = {...request,scenario:"A",property:"B",work_limit:"0",solver:"auto"};
   assert.equal(verified.name,"model_workbench_check_verified");
@@ -76,8 +85,8 @@ test("registration and page lifetime own every agent worker", async () => {
   assert.equal((await describe.execute(request)).status,"unavailable");
   window.dispatchEvent(Object.assign(new Event("pageshow"), {persisted:true}));
   await restored;
-  assert.equal(tools.length,24);
-  const valid = tools[12].execute(request);
+  assert.equal(tools.length,28);
+  const valid = tools[14].execute(request);
   workers[2].onmessage({data:{status:"declared"}});
   assert.equal((await valid).status,"declared");
   assert(workers.every(worker=>worker.stopped));
