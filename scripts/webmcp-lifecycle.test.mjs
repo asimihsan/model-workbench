@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { continuationMatches } from "../crates/web/public/tool-evidence.js";
+import { continuationMatches, inspectionStatus } from "../crates/web/public/tool-evidence.js";
 import { install } from "../crates/web/public/webmcp.js";
 
 test("registration and page lifetime own every agent worker", async () => {
@@ -28,7 +28,7 @@ test("registration and page lifetime own every agent worker", async () => {
   const tools = [];
   await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
   const [describe,check,contrast,replay,diagram,coverage,pendingCoverage,verified] = tools;
-  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","resolve_bundle"].map(n=>"model_workbench_"+n));
+  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_property","resolve_bundle"].map(n=>"model_workbench_"+n));
   for (const bad of [{entry:"../x"},{entry:"a\n"},{entry:"x".repeat(65)},{bundle:{}},
       {bundle:"ä".repeat(1048577)},{source:"x"}]) {
     assert.equal((await tools.at(-1).execute({entry:"app",bundle:"{}",...bad})).status,"invalid_input");
@@ -76,8 +76,8 @@ test("registration and page lifetime own every agent worker", async () => {
   assert.equal((await describe.execute(request)).status,"unavailable");
   window.dispatchEvent(Object.assign(new Event("pageshow"), {persisted:true}));
   await restored;
-  assert.equal(tools.length,22);
-  const valid = tools[11].execute(request);
+  assert.equal(tools.length,24);
+  const valid = tools[12].execute(request);
   workers[2].onmessage({data:{status:"declared"}});
   assert.equal((await valid).status,"declared");
   assert(workers.every(worker=>worker.stopped));
@@ -119,5 +119,28 @@ test("continuation evidence stays bound to the exact branch and budget", () => {
     assert(matches({completeness:"complete",choices:[idle]}));
     assert(!matches({choices:[...listed.choices.slice(1),idle]}));
     assert(!matches({completeness:"complete",choices:[idle,idle]}));
+  }
+});
+
+test("static dependencies bind the selection and share one work budget", () => {
+  const request = {scenario:"Base",property:"Safe",work_limit:"10"};
+  const result = {
+    schema:"model-workbench/property-influence/v1", analysis_work:"6", analysis_work_limit:"6",
+    observations:{schema:"model-workbench/property-observations/v1",source_sha256:"source",
+      scenario:"Base",property:"Safe",expression_work:"4",expression_work_limit:"10",
+      sections:[{observation:{status:"known"}}],types:{status:"known"}},
+    influence:{status:"known",upstream_state:["ready"],actions:[]}
+  };
+  const classify = report=>inspectionStatus(request,report,"source");
+  assert.equal(classify(result),"inspected");
+  for (const change of [{scenario:"Other"},{property:"Other"},{source_sha256:"stale"},
+      {expression_work:"04"},{expression_work:"5"},{expression_work_limit:"11"}]) {
+    assert.throws(()=>classify({...result,observations:{...result.observations,...change}}));
+  }
+  for (const change of [{analysis_work:"7"},{analysis_work_limit:"7"},{influence:{status:"ok"}}]) {
+    assert.throws(()=>classify({...result,...change}));
+  }
+  for (const [diagnostic,status] of [["cutoff","cutoff"],["unsupported","unknown"]]) {
+    assert.equal(classify({...result,influence:{status:"unknown",diagnostic}}),status);
   }
 });

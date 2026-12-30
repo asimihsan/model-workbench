@@ -108,6 +108,14 @@ agent.
   failure for this obligation. Forgetting the order still allows a fair
   failure. Replay `report.failure_trace` to see why. A successful branch
   does not establish progress for the whole design.
+- `model_workbench_inspect_property` takes `source`, `scenario`, `property`
+  and `work_limit`. For Rollback, inspect `ConvergedWhenQuiescent` in
+  `fifo`. The condition reads the pending queue through a helper.
+  The `publish` action can update the intended release. Look in
+  `report.observations.sections` for reads and `report.influence` for
+  upstream dependencies. These are possible dependencies. Run a check
+  to establish reachability. Temporal properties can have known reads
+  but unknown upstream influence. A cutoff leaves the analysis incomplete.
 - `model_workbench_pending_coverage` takes `source`, `scenario`, `property`
   and `work_limit` for one temporal response clause. Each row counts
   named edges, pending obligations on those edges and how many the

@@ -1,6 +1,6 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
+import { inspectionStatus, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
@@ -23,6 +23,9 @@ async function summarize(request, response, sourceHash, session) {
     if (typeof model !== "string" || !Array.isArray(queries) || !queries.every(q =>
       typeof q.scenario === "string" && typeof q.property === "string" && typeof q.kind === "string")) throw Error();
     return {status:"declared",model,queries};
+  }
+  if (request.operation === "inspect_property") {
+    return {status:inspectionStatus(request,report,sourceHash),report};
   }
   if (request.operation === "check_verified") {
     // Reject oversized reports before decoding them again in the protocol reader.

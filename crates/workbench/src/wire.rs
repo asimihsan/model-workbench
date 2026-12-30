@@ -31,6 +31,12 @@ enum Request {
         entry: String,
         bundle: Json,
     },
+    InspectProperty {
+        source: String,
+        scenario: String,
+        property: String,
+        work_limit: crate::WorkUnits,
+    },
     Describe {
         source: String,
     },
@@ -229,6 +235,20 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
         Request::ResolveBundle { entry, bundle } => {
             let model = crate::BundleManifest::from_json(bundle)?.resolve(&entry)?;
             Ok(json!({"kind": "resolved_bundle", "source": model.source()}))
+        }
+        Request::InspectProperty {
+            source,
+            scenario,
+            property,
+            work_limit,
+        } => {
+            let report = crate::inspect_property_influence(
+                session.document(&source)?,
+                &scenario,
+                &property,
+                work_limit.0,
+            )?;
+            Ok(json!(report))
         }
         Request::Describe { source } => {
             let document = session.document(&source)?;

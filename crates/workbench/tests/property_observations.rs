@@ -242,6 +242,10 @@ model Generated {{
             (name.to_owned(), access, origin)
         }).collect();
         prop_assert_eq!(expected, actual);
+        // The wire must preserve direct reads, helper reads and target ordinals.
+        let native = model_workbench::inspect_property_influence(&document, "S", "Target", 100_000).unwrap();
+        let wire = inspect_wire(&model, "Target", 100_000);
+        prop_assert_eq!(&wire["report"], &serde_json::to_value(native).unwrap());
     }
 }
 
@@ -325,4 +329,42 @@ fn repeated_helper_names_cannot_exceed_the_influence_output_budget() {
         large.observations.sections[0].observation,
         Observation::Known { .. }
     ));
+}
+
+fn inspect_wire(source: &str, property: &str, allowance: u64) -> serde_json::Value {
+    let request = serde_json::json!({
+        "operation":"inspect_property", "source":source, "scenario":"S",
+        "property":property, "work_limit":allowance.to_string()
+    });
+    serde_json::from_str(&model_workbench::wire::execute_json(&request.to_string())).unwrap()
+}
+
+#[test]
+fn wire_influence_preserves_the_exact_completion_boundary() {
+    let report = model_workbench::inspect_property_influence(
+        &prepare(SOURCE).unwrap(),
+        "S",
+        "Stable",
+        100_000,
+    )
+    .unwrap();
+    let exact = report.observations.expression_work.0 + report.analysis_work.0;
+    for limit in [0, exact - 1, exact, exact + 1] {
+        let reply = inspect_wire(SOURCE, "Stable", limit);
+        assert_eq!(reply["ok"], true, "{reply}");
+        let result = &reply["report"];
+        let influence = &result["influence"];
+        if limit < exact {
+            assert_eq!(influence["status"], "unknown");
+            assert_eq!(influence["diagnostic"], "cutoff");
+        } else {
+            assert_eq!(influence["status"], "known");
+        }
+        assert_eq!(
+            result["observations"]["source_sha256"],
+            report.observations.source_sha256
+        );
+        assert!(result.get("verdict").is_none());
+    }
+    assert_eq!(inspect_wire(SOURCE, "Missing", 100_000)["ok"], false);
 }

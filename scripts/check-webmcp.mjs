@@ -27,7 +27,7 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(11);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(12);
   await checkBundle(page,root);
   const backup = await readFile(root+"/workbench/examples/backup-upload.model","utf8");
   const delivery = await readFile(root+"/examples/delivery-policy/order_delivery.model","utf8");
@@ -62,6 +62,14 @@ try {
     }
     const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
     const order = {source:delivery,scenario:"ScheduledRetry",property:"DeliveredAfterAcceptance",work_limit:"5000000"};
+    const dependencies = await invoke("inspect_property",args);
+    const impact = dependencies.report.influence;
+    if (dependencies.status !== "inspected" || !impact.upstream_state.includes("pending") ||
+        !impact.actions.some(a=>a.name === "publish" && a.writes.some(w=>w.target === "intent"))) {
+      throw Error("Missing upstream deployment dependencies");
+    }
+    if ((await invoke("inspect_property",{...args,work_limit:"0"})).status !== "cutoff" ||
+        (await invoke("inspect_property",order)).status !== "unknown") throw Error("Overstated influence");
     const original = await invoke("check_verified",{...order,solver:"auto"});
     const branch = {...order,instance:original.report.instance_artifact,trace:original.report.trace,through:1};
     const list = await invoke("continuation_choices",{...branch,limit:4});
