@@ -121,6 +121,122 @@ try {
     const positional = JSON.stringify([envelope.version,envelope.sha256,Object.values(envelope.payload)]);
     const fairPair = {...pair,source:fair,mode:"fairness",baseline:"Weak",alternative:"Strong",property:"NoStarvation"};
     const fairness = await invoke("contrast",fairPair);
+    const supplied = {...pair,baseline_trace:positional,state:0};
+    const inspection = await invoke("contrast",supplied);
+    if (inspection.report.baseline.origin !== "supplied" || inspection.report.baseline.result !== null ||
+        inspection.report.baseline.replay.trace !== positional || inspection.report.selected_state.incoming_call !== null ||
+        inspection.report.selected_state.alternative_reached !== true ||
+        inspection.report.alternative.result.outcome !== "holds") throw Error("Wrong supplied comparison");
+    const blockedCall = repaired.report.assessment.path.blocked_step.call;
+    for (const state of [blockedCall-1,blockedCall]) {
+      const step = await invoke("contrast",{...supplied,baseline_trace:trace,state});
+      if (step.report.selected_state.alternative_reached !== (state < blockedCall)) throw Error("Rollback guide lost the blocked call");
+    }
+    const stopped = await invoke("contrast",{...supplied,work_limit:"0"});
+    if (stopped.status !== "cutoff" || stopped.report.baseline.replay !== null ||
+        stopped.report.selected_state.alternative_reached !== null) throw Error("Replay cutoff treated as verified");
+    const schedule = {...pair,source:changed,baseline:"A",alternative:"B",property:"Safe"};
+    const discovery = await invoke("contrast",schedule);
+    const path = {...schedule,baseline_trace:discovery.report.baseline.replay.trace};
+    const compared = [];
+    for (const state of [0,1,2,3,4]) {
+      const current = await invoke("contrast",{...path,state});
+      const position = current.report.selected_state;
+      if (position.state !== state || position.alternative_reached !== [true,true,true,false,null][state] ||
+          current.report.alternative.result.outcome !== "violation") throw Error("Wrong alternative state "+state);
+      if (state === 1 && (position.incoming_call.action !== "one" || position.difference.changes[0].name !== "bad")) throw Error("Lost policy change");
+      compared.push(current);
+    }
+    const {contrastMatches: accepts} = await import("./tool-evidence.js");
+    // Exercise every whole-work cutoff around replay, assessment and independent search.
+    for (const query of [schedule,path]) {
+      const input = {...query,operation:"contrast",state:1};
+      const complete = JSON.parse(session.execute(JSON.stringify(input))).report;
+      const bound = Number(complete.work);
+      if (complete.status !== "complete" || !Number.isSafeInteger(bound) || bound < 1 || bound > 2000) throw Error("Unbounded comparison control");
+      let unassessed = false;
+      for (let i=0; i<=bound+1; i++) {
+        input.work_limit = String(i);
+        const result = JSON.parse(session.execute(JSON.stringify(input))).report;
+        if (result.status !== (i<bound ? "cutoff" : "complete") ||
+            !accepts(input,result,discovery.source_sha256)) throw Error("Comparison budget "+i);
+        if (result.baseline.replay && !result.assessment.path) {
+          unassessed = true;
+          for (const claim of [true,false]) {
+            result.selected_state.alternative_reached = claim;
+            if (accepts(input,result,discovery.source_sha256)) throw Error("Claim before assessment at "+i);
+          }
+        }
+        if (result.assessment.path?.status === "unfinished") {
+          for (const claim of result.assessment.path.completed_steps < 1 ? [true,false] : [false]) {
+            result.selected_state.alternative_reached = claim;
+            if (accepts(input,result,discovery.source_sha256)) throw Error("Unfounded partial claim at "+i);
+          }
+        }
+      }
+      if (!unassessed) throw Error("Missing replay boundary");
+    }
+    function reject(input, result, mutate) {
+      const report = structuredClone(result.report);
+      mutate(report);
+      if (accepts(input,report,result.source_sha256)) throw Error("Accepted altered comparison "+mutate);
+    }
+    for (const change of [
+      r=>r.selected_state.baseline=compared[2].report.selected_state.baseline,
+      r=>r.selected_state.incoming_call=compared[2].report.selected_state.incoming_call,
+      r=>r.selected_state.difference.state=2, r=>r.selected_state.difference=null,
+      r=>r.alternative.replay=r.baseline.replay, r=>r.baseline.replay.calls=0, r=>r.baseline.replay.trace+=" ",
+      r=>r.baseline.origin="search", r=>r.baseline.result=discovery.report.baseline.result,
+      r=>r.selected_state.state=2, r=>r.selected_state.alternative_reached=null
+    ]) reject({...path,state:1},compared[1],change);
+    for (const first of [null,2]) {
+      reject({...path,state:1},compared[1],r=>r.assessment.path.first_different_state=first);
+    }
+    reject({...path,state:3},compared[3],r=>r.selected_state.alternative_reached=true);
+    const pin = await invoke("check_verified",{source:fair,scenario:"Weak",property:"NoStarvation",solver:"auto",work_limit:args.work_limit});
+    const fairSelection = {...fairPair,instance:pin.report.instance_artifact,baseline_trace:pin.report.trace,state:0};
+    const common = await invoke("contrast",fairSelection);
+    reject(fairSelection,common,r=>r.instance=null);
+    reject(fairSelection,common,r=>r.instance.scope={});
+    if (common.report.assessment.disposition !== "excluded_by_fairness" ||
+        common.report.baseline.origin !== "supplied" || common.report.alternative.result.outcome !== "holds") throw Error("Invalid fairness comparison");
+    for (const invalid of [{...supplied,instance:fairSelection.instance},{...fairSelection,instance:"{}"},
+        {...supplied,source:source+" "},{...supplied,baseline:"fifo",alternative:"reorderable"}]) {
+      if ((await invoke("contrast",invalid)).status !== "diagnostic") throw Error("Invalid comparison evidence accepted");
+    }
+    // The same scenarios have opposite answers under two valid configurations.
+    const policy = {source:`model Delivery {
+      const enabled: Bool
+      var done: Bool
+      init { not done }
+      action deliver() when enabled and not done { done := true }
+      temporal Progress = always(not done implies eventually(done))
+      scenario Free {}
+      scenario Weak extends Free { assume weak_fair(deliver()) }
+      scenario On extends Free { bind enabled = true }
+      scenario Off extends Free { bind enabled = false }
+      check Progress in Free
+      check Progress in Weak
+      check Progress in On
+      check Progress in Off
+    }`,property:"Progress",work_limit:args.work_limit};
+    const variants = [];
+    for (const scenario of ["On","Off"]) {
+      const found = await invoke("check_verified",{...policy,scenario,solver:"auto"});
+      const query = {...policy,mode:"fairness",baseline:"Free",alternative:"Weak",instance:found.report.instance_artifact};
+      const result = await invoke("contrast",query);
+      if (result.report.alternative.result.outcome !== (scenario === "On" ? "holds" : "violation")) throw Error("Wrong pinned progress");
+      variants.push({query,result});
+    }
+    for (const [a,b] of [[0,1],[1,0]]) {
+      const {query,result} = variants[a];
+      reject(query,result,r=>r.alternative=variants[b].result.report.alternative);
+      reject(query,result,r=>{
+        const {result,replay} = variants[b].result.report.alternative;
+        Object.assign(r.alternative,{result,replay});
+      });
+      reject(variants[b].query,result,r=>r.instance=variants[b].result.report.instance);
+    }
     const structural = {source:publishing,scenario:"S",property:"Valid",solver:"auto",work_limit:args.work_limit};
     const verified = await invoke("check_verified",structural);
     const pinned = {...structural,instance:verified.report.instance_artifact};
@@ -139,7 +255,7 @@ try {
       await invoke("replay",{...replay,source:source+" "}),
       await invoke("contrast",{...pair,work_limit:"0"}),
       await invoke("contrast",{...pair,baseline:"fifo",alternative:"reorderable"}),
-      await invoke("contrast",{...pair,source:changed,baseline:"A",alternative:"B",property:"Safe"}),
+      discovery,
       fairness,
       await invoke("replay",{...replay,work_limit:"0"}),
       await invoke("contrast",{...pair,work_limit:String(BigInt(repaired.report.work)-1n)}),

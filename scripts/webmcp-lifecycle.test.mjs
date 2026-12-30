@@ -43,7 +43,8 @@ test("registration and page lifetime own every agent worker", async () => {
     assert.equal((await tools[9].execute({...branch,selected})).status,"invalid_input");
   }
   const pair = {...request,mode:"behavior",baseline:"A",alternative:"B",property:"Safe",work_limit:"5000000"};
-  for (const invalid of [{mode:"unknown"},{alternative:""},{baseline:" "},{property:0},{work_limit:"5000001"},{state:1}]) {
+  assert.deepEqual(contrast.inputSchema.required,Object.keys(pair));
+  for (const invalid of [{mode:"unknown"},{alternative:""},{baseline:" "},{property:0},{work_limit:"5000001"},{state:-1},{state:2**32},{state:"1"},{state:1.1},{baseline_trace:""},{instance:null}]) {
     assert.equal((await contrast.execute({...pair,...invalid})).status,"invalid_input");
   }
   for (const trace of ["",{}, "🚀".repeat(262145)]) {

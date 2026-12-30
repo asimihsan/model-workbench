@@ -15,10 +15,18 @@ const branch = {
   through:{type:"integer",minimum:0,maximum:4294967295,description:"Number of original steps to retain."}
 };
 const selected = {type:"string",minLength:1,maxLength:65536,description:"Compact JSON.stringify of one complete step in report.choices, including its destination."};
+const optional = {
+  check_verified:["instance"],
+  contrast:["instance","baseline_trace","state"]
+};
+const required = (operation,key) => !optional[operation]?.includes(key);
 const fields = {
   describe: {source},
   check: {source, scenario:name, property:name, work_limit},
-  contrast: {source, mode, baseline:name, alternative:name, property:name, work_limit},
+  contrast: {source, mode, baseline:name, alternative:name, property:name, work_limit,
+    instance:{...instance,description:"Optional common configuration artifact for fairness comparisons only."},
+    baseline_trace:trace,
+    state:{type:"integer",minimum:0,maximum:4294967295,description:"Optional state in the baseline trace. Zero is the initial state."}},
   replay: {source, trace, work_limit},
   replay_diagram: {source, trace, work_limit},
   invariant_coverage: {source, scenario:name, property:name, work_limit},
@@ -32,7 +40,7 @@ const descriptions = {
   continuation_check:"Check one exact next step after a temporal failure prefix. Inspect report.outcome for this obligation only. Replay report.failure_trace for fair_failure. A cutoff is inconclusive.",
   describe:"List declared scenario and property pairs for a supplied finite model. Does not check the design or validate all expressions.",
   check:"Check one supplied model and exact declared pair with ordinary exhaustive checking. A cutoff is inconclusive. Returns a summary without witness or trace.",
-  contrast:"Compare two scenarios for one property. Inspect assessment for the baseline path and alternative.result for the independent verdict. Blocking one path does not establish safety. Includes replayable trace text when available.",
+  contrast:"Compare two scenarios for one property. Supply baseline_trace to replay a specific failure instead of searching for one. Optional state selects a baseline position. Inspect assessment for the baseline path and alternative.result for the independent verdict. Blocking one path does not establish safety. Includes replayable trace text when available.",
   replay:"Strictly replay a trace against its original model. A valid replay confirms this execution only. Returns the selection, witness and trace digest.",
   replay_diagram:"Strictly replay a supplied trace and return Mermaid sequence diagram text. A diagram describes this execution only. Keep the original trace for replay.",
   check_verified:"Check one supplied scenario and property with explicit solver selection. Prefer auto. Inspect report.result.verdict, solver and evidence. A cutoff is inconclusive. Optionally supply an instance to restrict the claim to one configuration. Replay report.trace separately.",
@@ -47,7 +55,7 @@ function request(operation, args) {
   const input = {operation};
   for (const [key, spec] of entries) {
     if (!Object.hasOwn(args,key)) {
-      if (spec === instance) continue;
+      if (!required(operation,key)) continue;
       return;
     }
     const value = args[key];
@@ -138,7 +146,7 @@ async function register(context, controller) {
       await context.registerTool({
         name:"model_workbench_" + operation,
         description:descriptions[operation],
-        inputSchema:{type:"object",properties,required:Object.keys(properties).filter(key => properties[key] !== instance),additionalProperties:false},
+        inputSchema:{type:"object",properties,required:Object.keys(properties).filter(key => required(operation,key)),additionalProperties:false},
         annotations:{readOnlyHint:true,untrustedContentHint:true},
         async execute(args, options) {
           if (!ready || controller.signal.aborted) return {status:"unavailable"};

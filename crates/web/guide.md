@@ -70,6 +70,12 @@ agent.
   for what happened to the original failure. Read
   `report.alternative.result.outcome` separately. A repair can exclude
   one failing path and still allow a different failure.
+  To investigate a saved failure, supply its exact text as
+  `baseline_trace`. The baseline then reports `origin` as `supplied`
+  and has no new search result. Check that `baseline.replay.status`
+  is `verified` before using its evidence. For a fairness comparison,
+  you can also supply a common configuration as `instance`. Behavior
+  comparisons use the constants fixed by each scenario.
 - `model_workbench_replay` takes `source`, `trace` (up to 1 MiB of UTF-8)
   and `work_limit`. Pass the original trace string unchanged. A
   `valid_replay` verifies that execution against the source.
@@ -117,6 +123,16 @@ its text as `source` and compare `reorderable` against `fifo` in
 Replay `report.baseline.replay.trace` with the same source and allowance.
 Look for four actions in `report.witness.steps`. If you reverse the
 scenarios, FIFO has no baseline violation to replay.
+
+To see where FIFO stops the original execution, keep the same comparison
+inputs, pass the saved trace as `baseline_trace` and set `state` to
+`report.assessment.path.blocked_step.call`. State zero is the initial
+state. State one follows the first call. Inspect `report.selected_state`
+for the incoming call and baseline values. At the blocked call,
+`alternative_reached` is false. Go back one state to compare the two
+designs before the call. A null reachability value means the report
+does not establish whether the alternative reached that position.
+Each request has its own work allowance.
 
 The source limit is 256 KiB of UTF-8. Each selection name may use 64 KiB.
 The response limit is 64 KiB. The check summary omits traces. Contrast
