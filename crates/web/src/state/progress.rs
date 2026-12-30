@@ -36,6 +36,7 @@ mod tests {
     fn failure_exercise_requires_current_matching_passing_progress_evidence() {
         let mut state = AppState::default();
         state.accept_description(Description {
+            variables: Vec::new(),
             model: "Lock".into(),
             queries: vec![
                 Query {

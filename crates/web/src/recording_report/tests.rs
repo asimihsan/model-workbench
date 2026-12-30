@@ -138,6 +138,7 @@ fn recording_pin_requires_a_current_source_and_declared_check() {
     };
     assert!(view.configuration_for(&state).is_err());
     state.description = Some(Description {
+        variables: Vec::new(),
         model: "X".into(),
         queries: vec![Query {
             scenario: "S".into(),

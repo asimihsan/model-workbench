@@ -42,6 +42,8 @@ pub struct Query {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Description {
+    #[serde(default)]
+    pub variables: Vec<String>,
     pub model: String,
     pub queries: Vec<Query>,
 }
@@ -58,6 +60,7 @@ pub struct Inputs {
     pub scenario: String,
     pub property: String,
     pub contrast_mode: String,
+    pub observables: Vec<String>,
     pub alternative: String,
     pub work_limit: String,
     pub solver: Option<SolverMode>,
@@ -75,6 +78,7 @@ impl Default for Inputs {
             scenario: String::new(),
             property: String::new(),
             contrast_mode: "behavior".into(),
+            observables: Vec::new(),
             alternative: String::new(),
             work_limit: "5000000".into(),
             solver: Some(SolverMode::Auto),
@@ -101,7 +105,9 @@ impl Inputs {
             ));
         }
         if operation == "describe" {
-            return Ok(json!({"operation":"describe", "source":self.source}));
+            return Ok(
+                json!({"operation":"describe", "source":self.source,"include_variables":true}),
+            );
         }
         if self
             .work_limit
@@ -167,6 +173,7 @@ impl Inputs {
                 "operation": "contrast",
                 "source": self.source,
                 "mode": self.contrast_mode,
+                "observables":self.observables,
                 "baseline": self.scenario,
                 "alternative": self.alternative,
                 "property": self.property,
@@ -404,6 +411,7 @@ mod tests {
     fn ready() -> AppState {
         let mut state = AppState::default();
         state.accept_description(Description {
+            variables: Vec::new(),
             model: "Lock".into(),
             queries: vec![
                 Query {

@@ -248,11 +248,21 @@ also gets its own exhaustive check. Reports show the first changed state,
 the first difference in invariant truth, and any violation reached before
 the path stopped. Use `--baseline-trace` to select a saved invariant failure.
 
-Repeat `--observe VARIABLE` to compare up to 16 specific state variables.
+{workbench}`Open Rollback <rollback>` and select `ConvergedWhenQuiescent`
+in `reorderable`. Open **Compare two scenarios**. Choose **Behavior**
+and set **Alternative scenario** to `fifo`.
+Select `pending` and `running` under **Compare state variables**, then
+choose **Compare scenarios**. Both values agree at the first three states.
+The blocked call leaves two scheduled states unexamined. If a variable
+differs, select its first difference to inspect both values at that step.
+
+On the command line, repeat `--observe VARIABLE` to compare up to 16 specific state variables.
 The report counts each variable's differences across the aligned states,
 including the initial state, and identifies its first difference. It also
 records whether the last compared state differs, so a later return to
-equal values does not erase an earlier change. Compare
+equal values does not erase an earlier change.
+
+Compare
 `compared_states` with `scheduled_states` to see whether the analysis
 covered the entire recorded schedule. A blocked call supplies no
 destination to compare, and equal values on this schedule do not establish

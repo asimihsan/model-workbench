@@ -118,3 +118,9 @@ select { padding-block: 0; }
 .handoff-prompt strong {display:block;margin-bottom:.6rem}
 @media(max-width:50rem){.handoff-grid{grid-template-columns:1fr}}
 @media(max-width:24rem){.handoff-choices{grid-template-columns:1fr}}
+
+#compare-variables { min-width: 0; margin: 12px 0; }
+#compare-variables div { display: flex; flex-wrap: wrap; gap: 6px; }
+#compare-variables button, #compared-variables li, #compared-variables code { white-space: normal; height: auto; overflow-wrap: anywhere; max-width: 100%; }
+#compare-variables button[aria-pressed=true] { background: var(--blue-soft); color: var(--blue); box-shadow: inset 0 -3px var(--blue); }
+#compared-variables button { margin: 4px 8px; }

@@ -332,6 +332,7 @@ impl Runtime {
             change(state);
             if source_changed {
                 state.description = None;
+                state.inputs.observables.clear();
             }
         });
     }

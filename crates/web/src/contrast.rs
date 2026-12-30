@@ -8,6 +8,7 @@ use leptos::prelude::*;
 use serde_json::Value;
 use std::sync::Arc;
 
+mod observations;
 mod steps;
 use steps::ContrastSteps;
 
@@ -25,6 +26,7 @@ pub(crate) fn ContrastControls(state: RwSignal<AppState>) -> impl IntoView {
                             let mode = event_target_value(&event);
                             runtime::change_input(move |state| {
                                 state.inputs.contrast_mode = mode;
+                                state.inputs.observables.clear();
                                 state.inputs.alternative.clear();
                             }, false);
                         }>
@@ -60,6 +62,7 @@ pub(crate) fn ContrastControls(state: RwSignal<AppState>) -> impl IntoView {
                         || !app.contrast_alternatives().contains(&app.inputs.alternative)
                 } on:click=move |_| runtime::run_operation("contrast")>"Compare scenarios"</button>
             </div>
+            <observations::ChooseVariables state=state />
             <p aria-live="polite">{move || state.with(|s| match s.comparison_choices() {
                 Ok(_) => "The scenario selected above is the baseline. Both scenarios must declare the selected property.",
                 Err(message) => message,
@@ -169,6 +172,7 @@ pub(crate) fn ContrastResults(
                     </ul>
                 })}
             </section>
+            {observations::summary(report, state)}
             <ContrastSteps state=state />
             <ContrastReplay state=state />
         </div>

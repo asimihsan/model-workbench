@@ -115,6 +115,16 @@ pub(super) fn receive(text: &str) {
                 "error": {"kind": "unsupported_response", "message": message}
             });
         }
+        if matches!(operation.as_str(), "contrast" | "contrast_detail") && response["ok"] == true {
+            let step = (operation == "contrast_detail").then_some(current.selected_step);
+            if !pending
+                .inputs
+                .accepts_observations(&response["report"], step)
+            {
+                runtime.fail("The comparison did not match the selected variables and states.");
+                return;
+            }
+        }
         let mut check_outcome = None;
         if operation == "check" && response["ok"] != false {
             if response["ok"] == true {
@@ -228,10 +238,22 @@ pub(super) fn receive(text: &str) {
                 state.status = contrast_status(&response, true);
                 state.contrast_detail = Some(response.into());
             });
+            if !current.inputs.observables.is_empty() {
+                use wasm_bindgen::JsCast;
+                request_animation_frame(|| {
+                    if let Some(panel) = document().get_element_by_id("contrast-state-detail")
+                        && document().active_element() == document().body().map(Into::into)
+                        && let Some(element) = panel.dyn_ref::<web_sys::HtmlElement>()
+                    {
+                        let _ = element.focus();
+                        panel.scroll_into_view();
+                    }
+                });
+            }
             return;
         }
         if operation == "describe" && response["ok"] == true {
-            let description: Description =
+            let mut description: Description =
                 match serde_json::from_value(response["report"]["description"].clone()) {
                     Ok(value) => value,
                     Err(_) => {
@@ -239,6 +261,12 @@ pub(super) fn receive(text: &str) {
                         return;
                     }
                 };
+            let Ok(variables) = serde_json::from_value(response["report"]["variables"].clone())
+            else {
+                runtime.fail("Invalid state variable list.");
+                return;
+            };
+            description.variables = variables;
             runtime.state.update(|state| {
                 let before = state.inputs.clone();
                 state.accept_description(description);

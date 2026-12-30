@@ -1,5 +1,42 @@
 use super::{AppState, Value, json};
 
+#[cfg(any(test, target_arch = "wasm32"))]
+impl super::Inputs {
+    pub fn accepts_observations(&self, report: &Value, step: Option<usize>) -> bool {
+        use model_workbench_protocol::contrast::v1::Assessment;
+        if self.observables.is_empty() {
+            return report.get("observables").is_none()
+                && report["assessment"].get("observations").is_none();
+        }
+        match report["assessment"]["status"].as_str() {
+            Some("not_applicable")
+                if report["baseline"]["result"]["outcome"] == "holds"
+                    && report["baseline"]["replay"].is_null() => {}
+            Some("complete") if report["baseline"]["replay"]["status"] == "verified" => {}
+            Some("unstarted" | "cutoff" | "error") if report["status"] != "complete" => {}
+            _ => return false,
+        }
+        let calls = report["baseline"]["replay"]["calls"]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok());
+        report["kind"] == "contrast"
+            && report["mode"] == "behavior"
+            && self.contrast_mode == "behavior"
+            && report["source_sha256"] == crate::artifact_digest::sha256(self.source.as_bytes())
+            && report["baseline"]["scenario"] == self.scenario
+            && report["alternative"]["scenario"] == self.alternative
+            && report["property"] == self.property
+            && report["work_limit"] == self.work_limit
+            && match step {
+                Some(i) => report["selected_state"]["state"] == i,
+                None => report["selected_state"].is_null(),
+            }
+            && report["observables"] == json!(self.observables)
+            && serde_json::from_value::<Assessment<'static>>(report["assessment"].clone())
+                .is_ok_and(|assessment| assessment.matches_observations(&self.observables, calls))
+    }
+}
+
 impl AppState {
     pub fn contrast_alternatives(&self) -> Vec<String> {
         self.comparison_choices().unwrap_or_default()
@@ -95,6 +132,45 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observation_requests_remain_bound_even_before_the_first_state() {
+        let inputs = super::super::Inputs {
+            source: "source".into(),
+            scenario: "A".into(),
+            alternative: "B".into(),
+            property: "Safe".into(),
+            observables: vec!["bad".into()],
+            ..Default::default()
+        };
+        let report = json!({"kind":"contrast","source_sha256":crate::artifact_digest::sha256(b"source"),
+            "mode":"behavior","baseline":{"scenario":"A"},"alternative":{"scenario":"B"},
+            "property":"Safe","observables":["bad"],"work_limit":"5000000",
+            "assessment":{"status":"unstarted","disposition":null},"selected_state":null});
+        assert!(inputs.accepts_observations(&report, None));
+        assert!(!inputs.accepts_observations(&report, Some(0)));
+        let mut absent = report.clone();
+        absent["assessment"] =
+            json!({"status":"not_applicable","disposition":"no_baseline_violation"});
+        absent["baseline"]["result"] = json!({"outcome":"holds"});
+        assert!(inputs.accepts_observations(&absent, None));
+        absent["baseline"]["result"]["outcome"] = json!("violation");
+        assert!(!inputs.accepts_observations(&absent, None));
+        for key in [
+            "source_sha256",
+            "mode",
+            "baseline",
+            "alternative",
+            "property",
+            "observables",
+            "work_limit",
+            "assessment",
+        ] {
+            let mut changed = report.clone();
+            changed[key] = Value::Null;
+            assert!(!inputs.accepts_observations(&changed, None), "{key}");
+        }
+    }
 
     #[test]
     fn detail_and_replay_use_only_current_original_artifacts() {

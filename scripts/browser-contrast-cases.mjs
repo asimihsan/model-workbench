@@ -203,6 +203,80 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     }
   });
 
+  test("variable comparison keeps earlier differences when a blocked path reconverges", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page);
+    const model = readFileSync(new URL("../crates/workbench/tests/fixtures/behavior-contrast-prefix.model",import.meta.url),"utf8");
+    await openSource(page,model);
+    await page.locator("#scenario").selectOption("A");
+    await page.locator("#property").selectOption("Safe");
+    await page.locator("#compare-heading").click();
+    await page.locator("#contrast-alternative").selectOption("B");
+    const variables = page.locator("#compare-variables");
+    const bad = variables.getByRole("button",{name:"bad",exact:true});
+    await bad.focus();
+    await page.keyboard.press("Space");
+    await expect(bad).toBeFocused();
+    await expect(bad).toHaveAttribute("aria-pressed","true");
+    await variables.getByRole("button",{name:"phase",exact:true}).click();
+    await page.locator("#run-contrast").click();
+    const result = page.locator("#compared-variables");
+    await expect(result).toContainText("Compared 3 of 4 scheduled states");
+    await expect(result.locator("li").first()).toContainText("bad Different at 1 of 3 compared states. Equal again at state 2.");
+    await expect(result.locator("li").last()).toContainText("phase Equal at every compared state.");
+    await expect(result).toContainText("State 1 · Baseline false · Alternative true");
+    await result.getByRole("button",{name:"First differs at state 1"}).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#contrast-state-detail")).toBeFocused();
+    await expect(page.locator("#contrast-state-detail")).toContainText("State 1");
+    await expect(page.locator("#contrast-state-detail")).toContainText("bad");
+    await expect(page.locator("#contrast-alternative-verdict")).toContainText("violation found");
+    expect(await result.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await bad.click();
+    await expect(page.locator("#stale-result")).toBeVisible();
+    await page.locator("#contrast-mode").selectOption("fairness");
+    await expect(variables).toHaveCount(0);
+    await page.locator("#contrast-mode").selectOption("behavior");
+    await expect(variables.locator('[aria-pressed=true]')).toHaveCount(0);
+    await bad.click();
+    const long = "variable".repeat(12);
+    await openSource(page,model.replaceAll("phase",long));
+    const wide = variables.getByRole("button",{name:long});
+    await expect(wide).toBeVisible();
+    expect(await wide.evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth)).toBe(true);
+    await expect(bad).toHaveAttribute("aria-pressed","false");
+  });
+
+  test("comparison rejects worker rows labeled with the wrong variable", async ({page}) => {
+    await page.context().route("**/pkg/engine-worker.js", async route => {
+      const response = await route.fetch();
+      const original = await response.text();
+      const sender = "const send = (message) => self.postMessage(JSON.stringify(message));";
+      expect(original).toContain(sender);
+      await route.fulfill({response, body: original.replace(sender, `
+        const send = message => {
+          if (message.type === "result") {
+            const envelope = JSON.parse(message.response);
+            envelope.report?.assessment?.observations?.variables.reverse();
+            message.response = JSON.stringify(envelope);
+          }
+          self.postMessage(JSON.stringify(message));
+        };
+      `)});
+    });
+    await ready(page,"/?example=rollback");
+    await page.locator("#scenario").selectOption("reorderable");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    await page.locator("#compare-heading").click();
+    await page.locator("#contrast-alternative").selectOption("fifo");
+    for (const name of ["pending","running"]) {
+      await page.locator("#compare-variables").getByRole("button",{name,exact:true}).click();
+    }
+    await page.locator("#run-contrast").click();
+    await expect(page.locator("#transport-status")).toContainText("did not match the selected variables");
+    await expect(page.locator("#compared-variables")).toHaveCount(0);
+  });
+
   test("a blocked projected call does not invent an alternative destination", async ({ page }) => {
     await ready(page);
     await openSource(page, `

@@ -89,7 +89,7 @@ fn SelectedState(detail: Value, position: Vec<String>) -> impl IntoView {
         Some(true) => "The alternative reached this state with different values.",
     };
     view! {
-        <div id="contrast-state-detail">
+        <div id="contrast-state-detail" tabindex="-1">
             <h4>{format!("State {state}")}</h4>
             {call.map(|label| view! { <p id="contrast-incoming-call">{label}</p> })}
             {(detail["incoming_call_omitted"] == true).then(|| view! { <p>"The incoming call exceeds the display limit."</p> })}
