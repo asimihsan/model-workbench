@@ -32,6 +32,11 @@ pub(super) fn coverage(prose: &str, sha256: &str, count: usize) -> Result<usize,
             inventory = true;
             continue;
         }
+        if let Some(id) = marker.strip_prefix("pending: ") {
+            return Err(args::input(format!(
+                "review check {id} is pending a citation or explained omission"
+            )));
+        }
         let (id, citation) = if let Some(id) = marker.strip_prefix("cite: ") {
             (id, true)
         } else if let Some(omission) = marker.strip_prefix("omit: ") {

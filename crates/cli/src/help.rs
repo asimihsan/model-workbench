@@ -65,9 +65,11 @@ const TOPICS: &[Topic] = &[
         name: "review",
         forms: &[
             "model-workbench review inventory MODEL [--work-limit N]",
+            "model-workbench review draft MODEL INVENTORY [--work-limit N]",
             "model-workbench review verify MODEL INVENTORY REVIEW [--work-limit N]",
         ],
         notes: &[
+            "Draft creates pending references for a reproduced inventory. Resolve every reference before verification.",
             "Reproduce declared checks, strict replays and the review's explicit evidence references.",
         ],
     },

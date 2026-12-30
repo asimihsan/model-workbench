@@ -3,7 +3,7 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{self, BufRead, BufReader, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 mod markers;
 
@@ -30,24 +30,28 @@ const DECLARATION_LIMIT: usize = 256;
 pub(crate) struct Request {
     model: PathBuf,
     work_limit: u64,
-    verify: Option<Verification>,
+    action: Action,
 }
 
-struct Verification {
-    inventory: PathBuf,
-    prose: PathBuf,
+enum Action {
+    Inventory,
+    Draft { inventory: PathBuf },
+    Verify { inventory: PathBuf, prose: PathBuf },
 }
 
 pub(crate) fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    let action = args::text(&mut arguments, "inventory or verify")?;
+    let action = args::text(&mut arguments, "inventory, draft or verify")?;
     let model = args::required(&mut arguments, "MODEL")?.into();
-    let verify = match action.as_str() {
-        "inventory" => None,
-        "verify" => Some(Verification {
+    let action = match action.as_str() {
+        "inventory" => Action::Inventory,
+        "draft" => Action::Draft {
+            inventory: args::required(&mut arguments, "INVENTORY")?.into(),
+        },
+        "verify" => Action::Verify {
             inventory: args::required(&mut arguments, "INVENTORY")?.into(),
             prose: args::required(&mut arguments, "REVIEW")?.into(),
-        }),
-        _ => return Err(args::input("review requires inventory or verify")),
+        },
+        _ => return Err(args::input("review requires inventory, draft or verify")),
     };
     let work_limit = match arguments.next() {
         Some(flag) if flag == "--work-limit" => args::text(&mut arguments, "--work-limit")?
@@ -62,46 +66,23 @@ pub(crate) fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Req
     Ok(Request {
         model,
         work_limit,
-        verify,
+        action,
     })
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
-    let verification = request
-        .verify
-        .as_ref()
-        .map(|paths| {
-            let saved = files::read(&paths.inventory, BYTE_LIMIT, DiagnosticKind::Cutoff)?;
-            let prose = files::read(&paths.prose, BYTE_LIMIT, DiagnosticKind::Cutoff)?;
-            files::source_text(&paths.prose, &prose)?;
-            Ok::<_, Diagnostic>((saved, prose))
-        })
-        .transpose()?;
+    let (saved, prose) = match &request.action {
+        Action::Inventory => (None, None),
+        Action::Draft { inventory } => (Some(read_bounded(inventory)?), None),
+        Action::Verify { inventory, prose } => {
+            let saved = read_bounded(inventory)?;
+            let text = read_bounded(prose)?;
+            files::source_text(prose, &text)?;
+            (Some(saved), Some(text))
+        }
+    };
     let document = files::source(&request.model)?;
-    let (bytes, count, unresolved) = inventory(&document, request.work_limit)?;
-    if let Some((saved, prose)) = verification {
-        if saved != bytes {
-            return Err(args::input(
-                "saved inventory differs from the independently reproduced evidence",
-            ));
-        }
-        let text = std::str::from_utf8(&prose).expect("prose was validated");
-        let covered = markers::coverage(text, &hex(Sha256::digest(&bytes)), count)?;
-        writeln!(
-            out,
-            "Review accounts for {count} declared checks ({covered} cited)."
-        )
-        .map_err(output_error)?;
-        if unresolved {
-            writeln!(out, "Some evidence remains unresolved.").map_err(output_error)?;
-        }
-    } else {
-        out.write_all(&bytes).map_err(output_error)?;
-    }
-    Ok(if unresolved { 3 } else { 0 })
-}
-
-fn inventory(document: &Document, limit: u64) -> Result<(Vec<u8>, usize, bool), Diagnostic> {
+    let limit = request.work_limit;
     let options = BatchCheckOptions {
         check: CheckOptions {
             work_limit: Some(limit),
@@ -109,13 +90,78 @@ fn inventory(document: &Document, limit: u64) -> Result<(Vec<u8>, usize, bool), 
         },
         ..BatchCheckOptions::default()
     };
-    let plan = BatchCheckPlan::prepare(document, BatchFilters::default(), options)?;
+    let plan = BatchCheckPlan::prepare(&document, BatchFilters::default(), options)?;
     let count = plan.selection().indices.len();
     if count == 0 || count > DECLARATION_LIMIT {
         return Err(args::input(format!(
             "review inventory requires 1–{DECLARATION_LIMIT} declared checks"
         )));
     }
+    let (bytes, unresolved) = inventory(&document, &plan, limit)?;
+    if saved.as_ref().is_some_and(|saved| saved != &bytes) {
+        return Err(args::input(
+            "saved inventory differs from the independently reproduced evidence",
+        ));
+    }
+    match request.action {
+        Action::Inventory => out.write_all(&bytes).map_err(output_error)?,
+        Action::Draft { .. } => write_draft(out, &bytes, &plan, unresolved)?,
+        Action::Verify { .. } => {
+            let prose = prose.as_deref().expect("verify loaded the prose");
+            let text = std::str::from_utf8(prose).expect("prose was validated");
+            let covered = markers::coverage(text, &hex(Sha256::digest(&bytes)), count)?;
+            writeln!(
+                out,
+                "Review accounts for {count} declared checks ({covered} cited)."
+            )
+            .map_err(output_error)?;
+            if unresolved {
+                writeln!(out, "Some evidence remains unresolved.").map_err(output_error)?;
+            }
+        }
+    }
+    Ok(if unresolved { 3 } else { 0 })
+}
+
+fn read_bounded(path: &Path) -> Result<Vec<u8>, Diagnostic> {
+    files::read(path, BYTE_LIMIT, DiagnosticKind::Cutoff)
+}
+
+fn write_draft(
+    out: &mut impl Write,
+    bytes: &[u8],
+    plan: &BatchCheckPlan,
+    unresolved: bool,
+) -> Result<(), Diagnostic> {
+    writeln!(out, "# Design review").map_err(output_error)?;
+    writeln!(
+        out,
+        "\n<!-- workbench-inventory: {} -->",
+        hex(Sha256::digest(bytes))
+    )
+    .map_err(output_error)?;
+    if unresolved {
+        writeln!(out, "\nSome evidence remains unresolved.").map_err(output_error)?;
+    }
+    for position in 0..plan.selection().indices.len() {
+        let query = plan.query(position).expect("position is in the selection");
+        let id = position + 1;
+        writeln!(
+            out,
+            "\n## Check {id}\n\nScenario `{}`, property `{}`.\n\nTODO: Explain the finding or give a reason for omitting this check.",
+            query.scenario, query.property,
+        )
+        .map_err(output_error)?;
+        writeln!(out, "\n<!-- workbench-pending: {id} -->").map_err(output_error)?;
+    }
+    Ok(())
+}
+
+fn inventory(
+    document: &Document,
+    plan: &BatchCheckPlan,
+    limit: u64,
+) -> Result<(Vec<u8>, bool), Diagnostic> {
     let executable = std::env::current_exe().map_err(output_error)?;
     let mut executable = BufReader::new(File::open(executable).map_err(output_error)?);
     let mut hash = Sha256::new();
@@ -187,7 +233,7 @@ fn inventory(document: &Document, limit: u64) -> Result<(Vec<u8>, usize, bool), 
         write_json(&mut out, &entry)?;
     }
     out.write_all(b"]}\n").map_err(cutoff)?;
-    Ok((out.0, count, unresolved))
+    Ok((out.0, unresolved))
 }
 
 struct ReplayedTrace {

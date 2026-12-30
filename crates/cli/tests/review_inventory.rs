@@ -203,3 +203,92 @@ fn a_review_of_incomplete_checks_retains_the_cutoff() {
     );
     assert_eq!(reproduced.status.code(), Some(3), "{reproduced:?}");
 }
+
+#[test]
+fn draft_binds_exact_inventory_and_requires_an_author_decision() {
+    let directory = fixture();
+    let root = directory.path();
+    let inventory = run(root, &["review", "inventory", "source.model"]);
+    assert!(inventory.status.success(), "{inventory:?}");
+    fs::write(root.join("inventory.json"), &inventory.stdout).unwrap();
+    let draft = || run(root, &["review", "draft", "source.model", "inventory.json"]);
+    let output = draft();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains(&format!(
+        "<!-- workbench-inventory: {} -->",
+        digest(&inventory.stdout)
+    )));
+    for (index, scenario) in ["BestEffort", "ScheduledRetry", "NeverForget"]
+        .into_iter()
+        .enumerate()
+    {
+        let id = index + 1;
+        assert!(text.contains(&format!("## Check {id}\n\nScenario `{scenario}`, property")));
+        assert!(text.contains(&format!("<!-- workbench-pending: {id} -->")));
+    }
+    let verify = || {
+        run(
+            root,
+            &[
+                "review",
+                "verify",
+                "source.model",
+                "inventory.json",
+                "review.md",
+            ],
+        )
+    };
+    fs::write(root.join("review.md"), &text).unwrap();
+    let pending = verify();
+    assert_eq!(pending.status.code(), Some(2), "{pending:?}");
+    assert!(
+        String::from_utf8(pending.stderr)
+            .unwrap()
+            .contains("pending a citation or explained omission")
+    );
+    let edited = text
+        .replace("workbench-pending: 1", "workbench-cite: 1")
+        .replace("workbench-pending: 2", "workbench-cite: 2")
+        .replace(
+            "workbench-pending: 3",
+            "workbench-omit: 3 Discussed in the companion review.",
+        );
+    fs::write(root.join("review.md"), edited).unwrap();
+    assert!(verify().status.success());
+
+    let changed = [inventory.stdout.as_slice(), b" "].concat();
+    fs::write(root.join("inventory.json"), changed).unwrap();
+    let rejected = draft();
+    assert_eq!(rejected.status.code(), Some(2), "{rejected:?}");
+    assert!(rejected.stdout.is_empty());
+}
+
+#[test]
+fn draft_retains_incomplete_evidence_status() {
+    let directory = fixture();
+    let root = directory.path();
+    let inventory = run(
+        root,
+        &["review", "inventory", "source.model", "--work-limit", "0"],
+    );
+    assert_eq!(inventory.status.code(), Some(3), "{inventory:?}");
+    fs::write(root.join("inventory.json"), &inventory.stdout).unwrap();
+    let draft = run(
+        root,
+        &[
+            "review",
+            "draft",
+            "source.model",
+            "inventory.json",
+            "--work-limit",
+            "0",
+        ],
+    );
+    assert_eq!(draft.status.code(), Some(3), "{draft:?}");
+    assert!(
+        String::from_utf8(draft.stdout)
+            .unwrap()
+            .contains("Some evidence remains unresolved.")
+    );
+}

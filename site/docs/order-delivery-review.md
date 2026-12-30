@@ -96,11 +96,12 @@ One holds on its own check and the other fails in a different way.
 ## Account for the declared checks
 
 Generate a machine-readable inventory with the same executable you
-will use to verify it.
+will use to verify it. Run these commands once in the fresh evidence
+directory. Preserve the edited review when you verify it later.
 
 ```sh
 "$cli" review inventory "$model" > "$evidence/inventory.json"
-sha256sum "$evidence/inventory.json"
+"$cli" review draft "$model" "$evidence/inventory.json" > "$evidence/review.md"
 ```
 
 The inventory lists the three declared checks in source order. Each
@@ -109,9 +110,11 @@ strictly replays any saved finite or temporal witness and records the
 grounded fairness rules it can inspect for that configuration. The
 exact source and executable digests travel with the inventory.
 
-Add the following top-level comments to your review. Replace `DIGEST`
-with the inventory's SHA-256. Place each citation next to the paragraph
-that discusses the corresponding check. Give a reason for any omission.
+The draft reproduces the inventory before writing the digest and a
+pending reference for each check. Edit the draft. Replace each pending
+reference with a citation next to your explanation or an omission with
+a reason. For example, the comments in a completed review can look
+like this, with the digest retained from the draft.
 
 ```markdown
 <!-- workbench-inventory: DIGEST -->
@@ -121,7 +124,7 @@ that discusses the corresponding check. Give a reason for any omission.
 ```
 
 ```sh
-"$cli" review verify "$model" "$evidence/inventory.json" review.md
+"$cli" review verify "$model" "$evidence/inventory.json" "$evidence/review.md"
 ```
 
 Verification reruns the declared checks, fairness inspections, and
@@ -132,10 +135,13 @@ individual declared checks. The saved-branch contrast above addresses
 what happens to a particular execution under another policy.
 
 Keep the inventory bytes as generated, including whitespace. Use
-the same `--work-limit` on both commands if you override the default.
+the same `--work-limit` on all three commands if you override the default.
 The allowance applies independently to each check, replay, and
 fairness inspection. A temporal result without a selected instance
 leaves fairness inspection unresolved if constants remain unbound.
+
 Exit status 3 indicates incomplete evidence, even when the review
-lists every entry. Exit status 0 confirms reproduction and marker
-coverage. Inspect the recorded verdicts before making a design claim.
+lists every entry. Exit status 0 from `review verify` confirms
+reproduction and marker coverage. An exit status 0 from `review draft`
+can still leave every reference pending. Read the verdict for each cited
+check before making a design claim.
