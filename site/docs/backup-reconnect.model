@@ -1,0 +1,28 @@
+model BackupUpload {
+  var uploaded: Bool
+  var disconnected: Bool
+  var dropped: Bool
+
+  init { not uploaded and not disconnected and not dropped }
+
+  action upload() when not uploaded and not disconnected {
+    uploaded := true
+  }
+  action connectionDrops() when not uploaded and not disconnected and not dropped {
+    disconnected := true
+    dropped := true
+  }
+  action reconnect() when disconnected {
+    disconnected := false
+  }
+
+  temporal BackupFinishes = always(not uploaded implies eventually(uploaded))
+  predicate RecoveredAndUploaded = dropped and not disconnected and uploaded
+
+  scenario Standard {
+    assume Send: weak_fair(upload())
+    assume Restore: weak_fair(reconnect())
+  }
+  check BackupFinishes in Standard expect holds
+  find reachable RecoveredAndUploaded in Standard expect found
+}

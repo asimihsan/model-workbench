@@ -436,6 +436,62 @@ Use an explicit quality manifest to enforce a coverage expectation in CI.
 
 ### Check whether a passing model exercised a failure
 
+(check-an-early-drop-in-the-browser)=
+#### Check an early drop in the browser
+
+Your laptop must finish uploading a backup. A connection drop can
+interrupt the upload. Does a passing progress check tell you whether
+the design handles that interruption?
+
+Download {download}`the backup model <backup-upload.model>`. In the
+{workbench}`browser workbench`, choose **Open model** and select the
+downloaded file. If the workbench still has a configuration pinned from
+another model, choose **Clear previous configuration**. Select
+`Standard` and `BackupFinishes`, then choose **Run check**. The check
+holds. Before reading the guard on `connectionDrops()`, predict whether
+you can reach a disconnected state before the upload finishes.
+
+Add these lines inside the model's final brace in **Model source**.
+They ask whether each state is reachable without changing the design.
+
+```text
+  predicate EarlyDrop = disconnected and not uploaded
+  predicate LateDrop = disconnected and uploaded
+  find reachable EarlyDrop in Standard
+  find reachable LateDrop in Standard
+```
+
+Choose **Refresh choices**, select `EarlyDrop` under **Property**, and
+choose **Run check**. The state is unreachable. Now select `LateDrop`
+and run it. Move **State** to `2` in the witness. The upload finished
+first. The passing check never exercised a drop during upload.
+
+Select `EarlyDrop` again. Open **Advanced search options** and set
+**Work limit** to `1`, then run the check. It stops with a work limit
+message. Only the completed search established that the state was
+unreachable. Restore **Work limit**
+to `5000000` before you continue.
+
+In the editor, change the `connectionDrops()` guard from
+`uploaded and not disconnected` to `not uploaded and not disconnected`.
+Choose **Refresh choices** and run `EarlyDrop` and `BackupFinishes` again.
+The early drop is reachable and the progress check now finds a
+violation. Choose **Go to loop start**. The upload is still incomplete
+and the connection stays down. Weak fairness of `upload()` cannot make
+it run while its guard is false. Choose **Replay trace** before making
+another edit.
+
+Download {download}`the reconnect model <backup-reconnect.model>` and
+open it in the workbench. This version permits one drop and assumes
+weak fairness for reconnection and upload. Run `BackupFinishes` and
+then `RecoveredAndUploaded`. The guarantee holds, and the reachability
+witness shows `connectionDrops()`, `reconnect()`, then `upload()`.
+The witness confirms that this model exercises recovery. The progress
+result covers the declared scope, including its one-drop limit and
+scheduling assumptions.
+
+#### Compare passing scenarios and grouped faults with the CLI
+
 The garden model promises that a bed eventually gets watered. A shed
 provides tools and hail blocks watering. Before running the checks,
 predict whether the passing scenario ever sees hail.

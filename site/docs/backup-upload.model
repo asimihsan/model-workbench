@@ -1,0 +1,17 @@
+model BackupUpload {
+  var uploaded: Bool
+  var disconnected: Bool
+
+  init { not uploaded and not disconnected }
+
+  action upload() when not uploaded and not disconnected {
+    uploaded := true
+  }
+  action connectionDrops() when uploaded and not disconnected {
+    disconnected := true
+  }
+
+  temporal BackupFinishes = always(not uploaded implies eventually(uploaded))
+  scenario Standard { assume Send: weak_fair(upload()) }
+  check BackupFinishes in Standard
+}
