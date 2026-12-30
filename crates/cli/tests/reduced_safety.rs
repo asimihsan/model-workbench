@@ -391,3 +391,78 @@ fn a_later_malformed_class_survives_a_cutoff_before_its_validation() {
         }
     }
 }
+
+#[test]
+fn durable_inbox_preserves_both_guarantees_across_every_crash_policy() {
+    // Complete the two-by-four matrix without changing the tutorial's queries.
+    let original = include_str!("../../../examples/durable-inbox/durable_inbox.model");
+    let model = format!(
+        "{}\n check AtMostOnce in LostEffect\n check AckedEffect in Split\n check AckedEffect in Forgotten\n}}",
+        original.trim_end().strip_suffix('}').unwrap()
+    );
+    let document = model_workbench::prepare(&model).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("inbox.model");
+    fs::write(&source, &model).unwrap();
+
+    for scenario in ["Safe", "Split", "Forgotten", "LostEffect"] {
+        for property in ["AtMostOnce", "AckedEffect"] {
+            let expected: &[&str] = match (scenario, property) {
+                ("Split", "AtMostOnce") => &["submit", "apply", "crash", "recover", "apply"],
+                ("Forgotten", "AtMostOnce") => &["submit", "commit", "crash", "recover", "commit"],
+                ("LostEffect", "AckedEffect") => &["submit", "commit", "ack", "crash"],
+                _ => &[],
+            };
+            for reduced in [false, true] {
+                let trace = directory
+                    .path()
+                    .join(format!("{scenario}-{property}-{reduced}.json"));
+                let mut command = Command::new(env!("CARGO_BIN_EXE_model-workbench"));
+                command.arg("check").arg(&source).args([
+                    "--scenario",
+                    scenario,
+                    "--property",
+                    property,
+                    "--json",
+                    "--work-limit",
+                    "10000000",
+                ]);
+                if reduced {
+                    command.arg("--reduce-safety");
+                }
+                if !expected.is_empty() {
+                    command.arg("--trace").arg(&trace);
+                }
+                let output = command.output().unwrap();
+                assert_eq!(
+                    output.status.code(),
+                    Some(i32::from(!expected.is_empty())),
+                    "{command:?}: {output:?}"
+                );
+                let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+                let verdict = if reduced {
+                    &report["check"]["result"]["verdict"]["kind"]
+                } else {
+                    &report["result"]["verdict"]
+                };
+                if expected.is_empty() {
+                    assert_eq!(verdict, "holds", "{command:?}");
+                    continue;
+                }
+                assert_eq!(verdict, "violation", "{command:?}");
+                let replayed =
+                    model_workbench::replay(&document, &fs::read(trace).unwrap(), None).unwrap();
+                assert_eq!(
+                    replayed
+                        .witness
+                        .steps
+                        .iter()
+                        .map(|step| step.action.as_str())
+                        .collect::<Vec<_>>(),
+                    expected,
+                    "{command:?}"
+                );
+            }
+        }
+    }
+}
