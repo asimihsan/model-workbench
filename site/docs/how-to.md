@@ -378,6 +378,66 @@ fails. A trigger satisfied immediately still counts as exercised. The quality ro
 They leave the verification verdict and its work allowance unchanged.
 Use an explicit quality manifest to enforce a coverage expectation in CI.
 
+### Check whether a passing model exercised a failure
+
+The garden model promises that a bed eventually gets watered. A shed
+provides tools and hail blocks watering. Before running the checks,
+predict whether the passing scenario ever sees hail.
+
+```sh
+model-workbench check examples/outcome-inventory/garden.model --all --quality
+```
+
+The shed-only scenario holds. In the cross-scenario summary,
+`hailFalls` has `coverage=only_failing`. Read the per-scenario row for
+`HailWithShed`. It reports `while_pending=observed` for hail, and the
+guarantee fails when the gardener fetches the tools and hail prevents
+watering.
+
+Copy the garden model to `late-hail.model`. Add `watered and` to the
+start of the `hailFalls` guard and change the `HailWithShed` check to
+`expect holds`. Predict whether hail can still occur and whether it can
+occur while watering is owed.
+
+```sh
+model-workbench check late-hail.model --scenario HailWithShed \
+  --property BedIsWatered --quality --work-limit 100000
+```
+
+Now the guarantee holds and the action still has `status=changing`.
+Its pending-response row says `while_pending=absent` because watering
+must already be complete. Try the same command with `--work-limit 0`.
+The cutoff leaves the pending-action question unresolved.
+
+Next, consider the service desk. A clerk can proceed after either
+recording service or issuing a receipt, and an attempt consumes a
+replacement key. Predict what happens when the attempt loses one or
+both effects under each policy.
+
+```sh
+traces=$(mktemp -d)
+model-workbench sensitivity examples/outcome-inventory/grouped_effects.model \
+  --scenario TryFirst --scenario Flexible --property NextCustomerServed \
+  --mutate-effects --trace-dir "$traces"
+```
+
+Both policies hold at baseline and after either single loss. The
+joint loss violates progress in `TryFirst`, so the command exits 1.
+`Flexible` still holds.
+Replay the saved derived model and trace printed in the report.
+
+```sh
+model-workbench replay "$traces/007.model" "$traces/007-000.trace.json" \
+  --explain-fairness
+```
+
+The execution keeps receiving and consuming fitting keys while both
+records remain false. The restrictive policy can defer only when the
+key is absent, so the deferral action is never continuously enabled
+throughout the loop. Weak fairness permits the failure. The exercise
+establishes what can happen if the modeled effects are lost. Whether
+the real service can lose both effects requires implementation evidence.
+
 ### Find an unexercised entity in a response
 
 ```sh
