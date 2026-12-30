@@ -24,6 +24,21 @@ async function summarize(request, response, sourceHash) {
       typeof q.scenario === "string" && typeof q.property === "string" && typeof q.kind === "string")) throw Error();
     return {status:"declared",model,queries};
   }
+  if (request.operation === "check_verified") {
+    // Only the local WASM engine constructs this report. Bind it to this call
+    // before handing its v2 evidence and opaque replay artifacts to the agent.
+    const {result,trace,instance_artifact} = report;
+    if (report.kind !== "verified_check" || result.source_sha256 !== sourceHash ||
+        result.selection.scenario !== request.scenario || result.selection.property !== request.property ||
+        result.work_limit !== request.options.work_limit || result.solver.requested !== request.solver ||
+        (result.solver.reason === "pinned_configuration") !== Object.hasOwn(request,"instance") ||
+        !["exhaustive","owned"].includes(result.solver.selected) ||
+        (request.solver !== "auto" && result.solver.selected !== request.solver) ||
+        !(outcomes.has(result.verdict) || result.verdict === "no_admissible_configuration") ||
+        (result.instance === null ? instance_artifact !== null : typeof instance_artifact !== "string") ||
+        (result.evidence.witness == null ? trace !== null : typeof trace !== "string")) throw Error();
+    return {status:result.verdict === "cutoff" ? "cutoff" : "checked", report};
+  }
   if (request.operation === "invariant_coverage") {
     // The engine validates the shared live coverage contract before serialization.
     if (report.kind !== "invariant_coverage_v1" || report.source_sha256 !== sourceHash ||

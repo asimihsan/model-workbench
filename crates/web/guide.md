@@ -45,6 +45,15 @@ agent.
 - `model_workbench_check` takes `source`, `scenario`, `property` and a
   decimal string `work_limit` from `"0"` to `"5000000"`. It checks the
   selected pair by ordinary exhaustive checking in a separate worker.
+- `model_workbench_check_verified` takes the same four inputs as
+  `model_workbench_check` plus `solver` (`auto`, `exhaustive` or `owned`).
+  Start with `auto`. Read `report.result.verdict`, `report.result.solver`
+  and `report.result.evidence` together. A contradiction in the facts
+  means there is no legal configuration. A cutoff leaves the question open.
+  Pass `report.trace` unchanged to replay when present. To check only one
+  configuration, supply `report.instance_artifact` as the optional
+  `instance` string (up to 1 MiB) with the same source and `auto`.
+  Omit `instance` to check the full scenario.
 - `model_workbench_contrast` takes `source`, `mode` (`behavior` or `fairness`),
   `baseline`, `alternative`, `property` and the same decimal `work_limit`.
   The allowance covers the whole comparison. Inspect `report.assessment`

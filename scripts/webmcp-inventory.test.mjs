@@ -13,7 +13,7 @@ const inventory = [
   ["Contrast", "Contrast", "contrast", "pins, supplied traces and state inspection"],
   ["Replay", "Replay", "replay", "fairness explanations and shortening"],
   ["", "ReplayDiagram", "replay_diagram", "custom diagram styles"],
-  ["VerifiedCheck OwnedCheck ReplayProof", "CheckVerified CheckPinned", "", "solver selection, pinned checks and proof files"],
+  ["VerifiedCheck OwnedCheck ReplayProof", "CheckVerified CheckPinned", "check_verified", "proof files and independent proof replay"],
   ["Quality InspectProperty", "InvariantCoverage", "invariant_coverage", "manifest expectations, trigger coverage and property dependencies"],
   ["CheckAll VerifiedBatch ReducedBatch ReducedCheck", "StudySafetyBatch", "", "batches, scheduling and certified reduction"],
   ["Fairness", "Continuation", "", "fairness analysis and interactive continuation"],

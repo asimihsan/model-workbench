@@ -12,6 +12,7 @@ const {chromium, expect} = require("@playwright/test");
 const root = resolve(process.argv[2] ?? "target/site");
 const source = await readFile(root+"/examples/rollback/rollback.model","utf8");
 const changed = await readFile(new URL("../crates/workbench/tests/fixtures/behavior-contrast-prefix.model",import.meta.url),"utf8");
+const publishing = await readFile(new URL("../examples/structural-proof/publishing.model",import.meta.url),"utf8");
 const fair = await readFile(root+"/examples/fair-lock/fair_lock.model","utf8");
 const {server,origin} = await serveSite(root);
 const browser = await chromium.launch({args:["--enable-features=WebMCP"]});
@@ -25,8 +26,8 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(6);
-  const answers = await page.evaluate(async ({source,changed,fair}) => {
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(7);
+  const answers = await page.evaluate(async ({source,changed,fair,publishing}) => {
     const api = document.modelContext;
     const tools = await api.getTools();
     const engine = await import("./pkg/engine.js");
@@ -36,8 +37,10 @@ try {
       const tool = tools.find(t => t.name === "model_workbench_"+name);
       const result = await api.executeTool(tool,args);
       const answer = typeof result === "string" ? JSON.parse(result) : result;
-      if (name === "contrast" || name === "replay" || name === "replay_diagram" || name === "invariant_coverage") {
-        const direct = JSON.parse(session.execute(JSON.stringify({...args,operation:name})));
+      if (name === "contrast" || name === "replay" || name === "replay_diagram" || name === "invariant_coverage" || name === "check_verified") {
+        const {work_limit,...query} = args;
+        const request = name === "check_verified" ? {...query,options:{work_limit}} : args;
+        const direct = JSON.parse(session.execute(JSON.stringify({...request,operation:name})));
         if (direct.ok ? JSON.stringify(direct.report) !== JSON.stringify(answer.report)
                       : answer.status !== "diagnostic" || answer.kind !== direct.error.kind) {
           throw Error(name+" diverged from direct WASM execution: "+answer.status);
@@ -61,6 +64,10 @@ try {
     const positional = JSON.stringify([envelope.version,envelope.sha256,Object.values(envelope.payload)]);
     const fairPair = {...pair,source:fair,mode:"fairness",baseline:"Weak",alternative:"Strong",property:"NoStarvation"};
     const fairness = await invoke("contrast",fairPair);
+    const structural = {source:publishing,scenario:"S",property:"Valid",solver:"auto",work_limit:args.work_limit};
+    const verified = await invoke("check_verified",structural);
+    const pinned = {...structural,instance:verified.report.instance_artifact};
+    const behavior = await invoke("check_verified",{...args,scenario:"reorderable",solver:"exhaustive"});
     return [
       await invoke("describe",{source}),
       await invoke("check",args),
@@ -106,13 +113,36 @@ try {
           scenario S {}
           check Safe in S
         }`
-      })
+      }),
+      verified,
+      await invoke("check_verified",pinned),
+      await invoke("check_verified",{...pinned,solver:"owned"}),
+      await invoke("check_verified",{...pinned,source:publishing+" "}),
+      await invoke("check_verified",{...structural,source:publishing.replace("scenario S","fact Impossible = false\n scenario S")}),
+      await invoke("check_verified",{...structural,solver:"owned",work_limit:"0"}),
+      behavior,
+      await invoke("replay",{...replay,trace:behavior.report.trace})
     ];
-  },{source,changed,fair});
+  },{source,changed,fair,publishing});
   const [description,fifo,broken,zero,missing,large,oversized,allocation,
     fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
     padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload,
-    exercised,blocked,unfinished,violated,nonInvariant,folded] = answers;
+    exercised,blocked,unfinished,violated,nonInvariant,folded,
+    verified,pinned,invalidSolver,stalePin,impossible,limitedProof,behavior,reproduced] = answers;
+  assert.equal(verified.status,"checked");
+  assert.equal(verified.report.result.solver.selected,"owned");
+  assert.equal(verified.report.result.verdict,"holds");
+  assert.deepEqual(verified.report.result.evidence.basis,{kind:"checked_contradiction",phase:"target"});
+  assert.equal(pinned.report.result.solver.reason,"pinned_configuration");
+  assert.equal(pinned.report.result.verdict,"holds");
+  assert.equal(invalidSolver.kind,"unsupported");
+  assert.equal(stalePin.status,"diagnostic");
+  assert.equal(impossible.report.result.verdict,"no_admissible_configuration");
+  assert.equal(impossible.report.result.evidence.basis.phase,"facts");
+  assert.equal(limitedProof.status,"cutoff");
+  assert.equal(limitedProof.report.result.evidence.basis.kind,"incomplete");
+  assert.equal(behavior.report.result.verdict,"violation");
+  assert.equal(reproduced.status,"valid_replay");
   for (const [answer,states,seen] of [[exercised,"6",true],[blocked,"3",false]]) {
     assert.equal(answer.status,"checked");
     assert.equal(answer.report.verdict,"holds");

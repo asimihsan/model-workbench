@@ -7,13 +7,16 @@ const name = {type:"string", minLength:1, maxLength:65536};
 const work_limit = {type:"string", pattern:"^(0|[1-9][0-9]{0,6})$", description:"Decimal work allowance from 0 through 5000000."};
 const trace = {type:"string", minLength:1, maxLength:1048576, description:"Exact Workbench trace JSON text, up to 1 MiB. Do not reserialize."};
 const mode = {type:"string", enum:["behavior","fairness"]};
+const solver = {type:"string",enum:["auto","exhaustive","owned"]};
+const instance = {type:"string",minLength:1,maxLength:1048576,description:"Optional configuration artifact as exact JSON text, up to 1 MiB."};
 const fields = {
   describe: {source},
   check: {source, scenario:name, property:name, work_limit},
   contrast: {source, mode, baseline:name, alternative:name, property:name, work_limit},
   replay: {source, trace, work_limit},
   replay_diagram: {source, trace, work_limit},
-  invariant_coverage: {source, scenario:name, property:name, work_limit}
+  invariant_coverage: {source, scenario:name, property:name, work_limit},
+  check_verified: {source, scenario:name, property:name, work_limit, solver, instance}
 };
 const descriptions = {
   describe:"List declared scenario and property pairs for a supplied finite model. Does not check the design or validate all expressions.",
@@ -21,26 +24,30 @@ const descriptions = {
   contrast:"Compare two scenarios for one property. Inspect assessment for the baseline path and alternative.result for the independent verdict. Blocking one path does not establish safety. Includes replayable trace text when available.",
   replay:"Strictly replay a trace against its original model. A valid replay confirms this execution only. Returns the selection, witness and trace digest.",
   replay_diagram:"Strictly replay a supplied trace and return Mermaid sequence diagram text. A diagram describes this execution only. Keep the original trace for replay.",
+  check_verified:"Check one supplied scenario and property with explicit solver selection. Prefer auto. Inspect report.result.verdict, solver and evidence. A cutoff is inconclusive. Optionally supply an instance to restrict the claim to one configuration. Replay report.trace separately.",
   invariant_coverage:"Check a state invariant and measure branch and action activity in one labeled search. A passing implication can be unexercised. Only exhaustive observations establish absence. A cutoff leaves the check unresolved."
 };
 
 function request(operation, args) {
   const entries = Object.entries(fields[operation]);
   if (!args || typeof args !== "object" || Array.isArray(args) ||
-      Object.keys(args).length !== entries.length) return;
+      Object.keys(args).some(key => !Object.hasOwn(fields[operation],key))) return;
   const input = {operation};
   for (const [key, spec] of entries) {
-    if (!Object.hasOwn(args,key)) return;
+    if (!Object.hasOwn(args,key)) {
+      if (spec === instance) continue;
+      return;
+    }
     const value = args[key];
     if (spec === work_limit) {
       if (typeof value !== "string" || !new RegExp(work_limit.pattern).test(value) ||
           Number(value) > 5000000) return;
-    } else if (spec === mode) {
-      if (!mode.enum.includes(value)) return;
+    } else if (spec === mode || spec === solver) {
+      if (!spec.enum.includes(value)) return;
     } else if (!validText(value,spec.maxLength)) return;
     input[key] = value;
   }
-  if (operation === "check") {
+  if (operation === "check" || operation === "check_verified") {
     input.options = {work_limit:input.work_limit};
     delete input.work_limit;
   }
@@ -101,7 +108,7 @@ async function register(context, controller) {
       await context.registerTool({
         name:"model_workbench_" + operation,
         description:descriptions[operation],
-        inputSchema:{type:"object",properties,required:Object.keys(properties),additionalProperties:false},
+        inputSchema:{type:"object",properties,required:Object.keys(properties).filter(key => properties[key] !== instance),additionalProperties:false},
         annotations:{readOnlyHint:true,untrustedContentHint:true},
         async execute(args, options) {
           if (!ready || controller.signal.aborted) return {status:"unavailable"};

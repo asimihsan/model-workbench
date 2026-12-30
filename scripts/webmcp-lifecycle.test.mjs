@@ -26,8 +26,13 @@ test("registration and page lifetime own every agent worker", async () => {
   let restored;
   const tools = [];
   await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
-  const [describe,check,contrast,replay,diagram,coverage] = tools;
-  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage"].map(n=>"model_workbench_"+n));
+  const [describe,check,contrast,replay,diagram,coverage,verified] = tools;
+  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","check_verified"].map(n=>"model_workbench_"+n));
+  const query = {...request,scenario:"A",property:"B",work_limit:"0",solver:"auto"};
+  assert(!verified.inputSchema.required.includes("instance"));
+  for (const bad of [{solver:"random"},{solver:null},{instance:""},{instance:null},{instance:{}},{path:"local"}]) {
+    assert.equal((await verified.execute({...query,...bad})).status,"invalid_input");
+  }
   const pair = {...request,mode:"behavior",baseline:"A",alternative:"B",property:"Safe",work_limit:"5000000"};
   for (const invalid of [{mode:"unknown"},{alternative:""},{baseline:" "},{property:0},{work_limit:"5000001"},{state:1}]) {
     assert.equal((await contrast.execute({...pair,...invalid})).status,"invalid_input");
@@ -56,8 +61,8 @@ test("registration and page lifetime own every agent worker", async () => {
   assert.equal((await describe.execute(request)).status,"unavailable");
   window.dispatchEvent(Object.assign(new Event("pageshow"), {persisted:true}));
   await restored;
-  assert.equal(tools.length,12);
-  const valid = tools[6].execute(request);
+  assert.equal(tools.length,14);
+  const valid = tools[7].execute(request);
   workers[2].onmessage({data:{status:"declared"}});
   assert.equal((await valid).status,"declared");
   assert(workers.every(worker=>worker.stopped));
