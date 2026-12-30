@@ -240,10 +240,10 @@ fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
                     render,
                 )
                 .is_ok()
-            }) {
-                if let Some(status) = host.first_element_child() {
-                    status.set_text_content(Some("No matching trace is available. Run the check again."));
-                }
+            }) && let Some(status) = host.first_element_child()
+            {
+                status
+                    .set_text_content(Some("No matching trace is available. Run the check again."));
             }
         });
     };

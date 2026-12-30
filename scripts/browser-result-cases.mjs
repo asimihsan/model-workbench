@@ -57,6 +57,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
   });
 
   test("replay beside a mobile witness keeps large checked states local", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
     const phases = Array.from({length:91},(_,i)=>"P"+i);
     const actions = phases.slice(1).map((phase,i)=>
       `action advance${i}() when phase == P${i} { phase := ${phase} }`).join("\n");
