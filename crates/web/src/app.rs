@@ -39,6 +39,17 @@ pub(crate) fn App() -> impl IntoView {
     let editor = NodeRef::<leptos::html::Div>::new();
     let property = NodeRef::<leptos::html::Select>::new();
     runtime::install(state);
+    // Browser history can retain tab titles. Only show bundled names there.
+    let tab = Memo::new(move |_| {
+        state.with(|app| {
+            app.catalog
+                .iter()
+                .find(|example| example.id == app.example_id)
+                .map(|example| example.title.clone())
+                .unwrap_or_else(|| "Your model".into())
+        })
+    });
+    Effect::new(move |_| document().set_title(&format!("{} — Model Workbench", tab.get())));
     Effect::new(move |_| {
         if let Some(host) = editor.get() {
             runtime::mount_editor(host.as_ref());

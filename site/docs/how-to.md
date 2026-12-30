@@ -465,9 +465,9 @@ Choose **Run check**.
 The check holds.
 
 In the result, choose **Check whether a fault can happen before
-completion** to open this guide beside your model. Before reading the
-guard on `connectionDrops()`, predict whether you can reach a
-disconnected state before the upload finishes.
+completion**. Keep this guide open and switch back to the **Backup ·
+original** tab. Before reading the guard on `connectionDrops()`, predict
+whether the connection can drop before the upload finishes.
 
 Choose **Inspect response coverage**, then **Check coverage**.
 Find `connectionDrops`. It ran once, but never while the upload was
@@ -476,7 +476,8 @@ why, check the order of events in a witness.
 
 In **Model source**, place the cursor just before the model's final
 `}` and insert these lines above it. They ask whether each state is
-reachable without changing the design.
+reachable without changing the design. After your first edit, the
+tab title changes to **Your model**.
 
 ```text
   predicate EarlyDrop = disconnected and not uploaded
@@ -492,10 +493,10 @@ upload finished first. The passing check never exercised a drop during
 upload.
 
 Select `EarlyDrop` again. Open **Advanced search options** and set
-**Work limit** to `1`, then run the check. It stops with a work limit
-message. Only the completed search established that the state was
-unreachable. Restore **Work limit**
-to `5000000` before you continue.
+**Work limit** to `1`, then run the check. `EarlyDrop` remains unresolved at this limit.
+**Exhaustive** names the search method. The cutoff means it stopped
+early. Only the completed search established that the state was
+unreachable. Restore **Work limit** to `5000000` before you continue.
 
 In the editor, change the `connectionDrops()` guard from
 `uploaded and not disconnected` to `not uploaded and not disconnected`.
@@ -503,11 +504,15 @@ Choose **Refresh choices** and run `EarlyDrop` and `BackupFinishes` again.
 The early drop is reachable and the progress check now finds a
 violation. Choose **Go to loop start**. The upload is still incomplete
 and the connection stays down. Weak fairness of `upload()` cannot make
-it run while its guard is false. Choose **Replay trace** before making
-another edit.
+it run while its guard is false.
 
-In the guide tab, {workbench}`open the repair <backup-reconnect>`.
-Keep the failing execution open in the first tab for comparison.
+Choose **Verify by replay** beside the witness. Look for **Replay
+verified**. Workbench checked that this execution follows the model.
+The violation and state 1 stay visible for comparison.
+
+Switch to the guide tab and {workbench}`open the repair <backup-reconnect>`.
+The repair opens in that tab as **Backup · reconnect**. Keep **Your
+model** open with the failing execution.
 Both models have the same name. Only the repair offers
 `RecoveredAndUploaded` under **Property**.
 

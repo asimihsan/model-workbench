@@ -58,6 +58,7 @@ export async function investigateBackup(page, expect, origin, mount) {
   assert.deepEqual(await staged.body(), starter.buffer);
   await expect(scenario).toHaveValue("Standard");
   await expect(property).toHaveValue("BackupFinishes");
+  await expect(page).toHaveTitle("Backup · original — Model Workbench");
   await expect(editor).toContainText("model BackupUpload");
   await expect(run).toBeEnabled();
   await expect(page.locator("#example")).toHaveValue("backup-upload");
@@ -77,6 +78,7 @@ export async function investigateBackup(page, expect, origin, mount) {
 
   const withProbes = starter.buffer.toString("utf8").replace(/}\s*$/, probes.trimEnd() + "\n}\n");
   await edit(withProbes);
+  await expect(page).toHaveTitle("Your model — Model Workbench");
   await expect(exerciseLink).toHaveCount(0);
   await expect(page.locator("#pending-results")).toHaveCount(0);
   await check("EarlyDrop", "unreachable");
@@ -87,6 +89,7 @@ export async function investigateBackup(page, expect, origin, mount) {
   await page.getByText("Advanced search options", {exact: true}).click();
   await work.fill("1");
   await check("EarlyDrop", "cutoff");
+  await expect(page.locator("#evidence-interpretation")).toContainText("EarlyDrop remains unresolved");
   await check("BackupFinishes", "cutoff");
   await page.locator("#run-coverage").click();
   await expect(page.locator("#pending-results")).toContainText("Unknown. Exploration incomplete");
@@ -105,8 +108,10 @@ export async function investigateBackup(page, expect, origin, mount) {
   await page.getByRole("button", {name: "Go to loop start", exact: true}).click();
   await expect(page.locator("#step-index")).toHaveValue("1");
   await expect(page.locator("#selected-step")).toContainText("1. connectionDrops()");
-  await page.getByRole("button", {name: "Replay trace", exact: true}).click();
-  await expect(verdict).toHaveAttribute("data-outcome", "valid_replay");
+  await page.getByRole("button", {name: "Verify by replay", exact: true}).click();
+  await expect(page.locator(".replay-diagram")).toContainText("Replay verified");
+  await expect(page.locator("#step-index")).toHaveValue("1");
+  await expect(verdict).toHaveAttribute("data-outcome","violation");
 
   const repairQuery = property.locator('option[value="RecoveredAndUploaded"]');
   await expect(repairQuery).toHaveCount(0);
@@ -116,6 +121,7 @@ export async function investigateBackup(page, expect, origin, mount) {
   const repaired = await guide.request.get(new URL("examples/" + repair.name, guide.url()).href);
   assert.deepEqual(await repaired.body(), repair.buffer);
   await expect(guide.locator("#example")).toHaveValue("backup-reconnect");
+  await expect(guide).toHaveTitle("Backup · reconnect — Model Workbench");
   await expect(guide.locator("#property")).toHaveValue("BackupFinishes");
   await expect(guide.locator('#property option[value="RecoveredAndUploaded"]')).toHaveCount(1);
   await guide.locator("#run").click();
@@ -125,8 +131,13 @@ export async function investigateBackup(page, expect, origin, mount) {
   await guide.locator("#property").selectOption("RecoveredAndUploaded");
   await guide.locator("#run").click();
   await expect(guide.locator("#verdict")).toHaveAttribute("data-outcome","found");
-  await expect(verdict).toHaveAttribute("data-outcome","valid_replay");
+  await expect(page.locator("#step-index")).toHaveValue("1");
+  await expect(verdict).toHaveAttribute("data-outcome","violation");
   await guide.close();
+
+  // Standalone replay remains an independent control after comparison.
+  await page.getByRole("button", {name:"Replay trace",exact:true}).click();
+  await expect(verdict).toHaveAttribute("data-outcome","valid_replay");
 
   // Keep the independent manual transfer control after the no-file journey.
   await page.goto(origin + mount + "workbench/");

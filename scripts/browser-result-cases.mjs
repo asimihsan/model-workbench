@@ -7,6 +7,33 @@ export function registerResultCases({test, expect, ready, example, run}) {
 
   registerChoiceCases({test, expect, run});
 
+  test("tab labels distinguish bundled designs without exporting draft names", async ({page})=>{
+    await ready(page,"/?example=backup-upload");
+    await expect(page).toHaveTitle("Backup · original — Model Workbench",{timeout:3000});
+    await page.locator("#example").selectOption("backup-reconnect");
+    await expect(page).toHaveTitle("Backup · reconnect — Model Workbench");
+    const editor = page.locator(".cm-content");
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText("model PrivateDraft { init { true } invariant Internal = true scenario Local {} check Internal in Local }");
+    await expect(page).toHaveTitle("Your model — Model Workbench");
+    await expect(page.locator("#property")).toHaveValue("Internal");
+    await expect(page).toHaveTitle("Your model — Model Workbench");
+  });
+
+  test("an unfinished search names the unresolved question and separates the method", async ({page})=>{
+    await ready(page,"/?example=backup-upload");
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("1");
+    await run(page,"cutoff");
+    await expect(page.locator("#evidence-interpretation")).toContainText("BackupFinishes remains unresolved",{timeout:3000});
+    await expect(page.locator("#selected-solver")).toContainText("Method · Exhaustive");
+    await page.locator("#work-limit").fill("5000000");
+    await expect(page.locator("#evidence-interpretation")).not.toContainText("remains unresolved");
+    await run(page,"holds");
+    await expect(page.locator("#evidence-interpretation")).not.toContainText("remains unresolved");
+  });
+
   test("wrapped source keeps the entire drop guard readable without changing evidence", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page, "/?example=backup-upload");

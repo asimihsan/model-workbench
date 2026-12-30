@@ -106,6 +106,11 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
         let scope=report["selection"]["scope"].as_object().cloned().unwrap_or_default();
         let bindings=report["instance"]["bindings"].clone();
         let property = report["selection"]["property"].as_str().unwrap_or("");
+        let interpretation = if !stale && !replay && matches!(outcome, Some(CheckOutcome::Cutoff)) && !property.is_empty() {
+            format!("{property} remains unresolved at this limit. {interpretation}")
+        } else {
+            interpretation
+        };
         let query = match report["selection"]["scenario"].as_str() {
             Some(scenario) => format!("{property} in {scenario}"),
             None => property.to_owned(),
@@ -129,7 +134,7 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
                     </a>
                 </p>
             })}
-            {solver.map(|solver|view!{<p id="selected-solver" class="coverage">{format!("{solver} · {solver_reason}")}</p>})}
+            {solver.map(|solver|view!{<p id="selected-solver" class="coverage">{format!("Method · {solver} · {solver_reason}")}</p>})}
             {verification.map(|verification|view!{<p id="solver-evidence">{verification}</p>})}
             {show_generation.then(||view!{<p class="coverage">{format!("Generation: {} · Coverage: {}",report["engine"].as_str().unwrap_or("?"),report["coverage"].as_str().unwrap_or("?"))}</p>})}
             <dl class="stats"><dt>"Work"</dt><dd id="stat-work">{if replay{statistic(&report["work"])}else{statistic(&stats["work"])}}</dd>
