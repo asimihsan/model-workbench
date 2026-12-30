@@ -28,6 +28,24 @@ async function read(name,signal) {
   return text;
 }
 
+// The lesson compares one specific request before the crash. Check both
+// storage observations before attributing a disagreement to the marker.
+function requireFirstCharge(fields, marked) {
+  function field(name,kind) {
+    const matches = fields.filter(item=>item.name===name);
+    if (matches.length!==1 || matches[0].value.kind!==kind ||
+        !Array.isArray(matches[0].value.value)) throw Error();
+    return matches[0].value.value;
+  }
+  const atom = (value,sort,name)=>value.kind==="atom" &&
+    value.value.sort===sort && value.value.name===name;
+  const first = value=>atom(value,"Request","First");
+  const inbox = field("inbox","set");
+  const charges = field("applications","map").filter(([key])=>first(key));
+  if (inbox.length!==(marked?1:0) || (marked && !first(inbox[0])) ||
+      charges.length!==1 || !atom(charges[0][1],"Count","Once")) throw Error();
+}
+
 async function investigate(signal) {
   const [source,mapping,a,b,c] = await Promise.all(Object.keys(files).map(name=>read(name,signal)));
   const rows = [];
@@ -47,8 +65,16 @@ async function investigate(signal) {
       const expected = result.expected_examples[0];
       if (result.status !== "mismatch" || result.step !== 2 || result.observed.command !== "deliver" ||
           result.observed.reply !== "effect_committed" || expected.reply !== "applied") throw Error();
+      const args = result.observed.arguments;
+      if (!Array.isArray(result.expected_examples) || !Array.isArray(args) ||
+          result.expected_examples.length!==1 || expected.action!=="commit" ||
+          args.length!==1 || args[0].name!=="request" || args[0].value.kind!=="atom" ||
+          args[0].value.value.sort!=="Request" || args[0].value.value.name!=="First") throw Error();
+      requireFirstCharge(result.observed.fields,false);
+      requireFirstCharge(expected.fields,true);
       rows.push("A · Safe disagrees at command " + result.step + ". Delivery returned " +
-        result.observed.reply + ". The atomic design expected " + expected.reply + ".");
+        result.observed.reply + ". The atomic design expected " + expected.reply +
+        ". Both show one charge for First. The receiver has no inbox marker. Safe requires a marker for First.");
     } else {
       const steps = JSON.parse(recording).steps;
       if (result.status !== "matched" || result.steps !== steps.length) throw Error();

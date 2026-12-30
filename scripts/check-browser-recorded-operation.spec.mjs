@@ -235,6 +235,12 @@ test("check raw SQLite observations without uploading a model or a report", asyn
   await button("Check C · Split").click();
   await expect(panel).toContainText("Browser check matched 5 commands");
   await expect(panel).toContainText("AtMostOnce in Split");
+  await expect(button("Check recording using selected scenario · Safe")).toBeDisabled();
+  await expect(panel).toContainText("Select Split to check this recording.");
+  await expect(button("Save recording check")).toBeEnabled();
+  await button("Use recorded configuration").click();
+  await expect(button("Check recording using selected scenario · Split")).toBeEnabled();
+  await expect(panel).not.toContainText("The current scenario is different.");
   await button("Check interrupted capture").click();
   await expect(panel).toContainText("Browser check unresolved at position 2 · capture interrupted");
   await page.locator(".advanced summary").click();
@@ -283,6 +289,13 @@ test("raw operation comparison binds the mapping and rejects late results", asyn
   await page.evaluate(()=>{window.delayRecording=false;});
   await mapping.setInputFiles(await file("operation.mapping.json"));
   await page.locator("#scenario").selectOption("Safe");
+  await expect(check).toBeDisabled();
+  await expect(panel).toContainText("Select Split to check this recording.");
+  await page.locator("#scenario").selectOption("Split");
+  await expect(check).toBeEnabled();
+  // A malformed mapping still exercises the Worker diagnostic and its
+  // retirement when the selected recording changes.
+  await mapping.setInputFiles({name:"invalid.json",mimeType:"application/json",buffer:Buffer.from("{}")});
   await check.click();
   await expect(page.locator("#transport-status")).toContainText("could not complete");
   const diagnostic=panel.getByRole("status");

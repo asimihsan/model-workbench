@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
 export async function inspectInbox(page, expect, origin, mount) {
-  await page.goto(origin + mount + "docs/recording-tutorial/");
+  await page.goto(origin + mount + "docs/durable-inbox/");
+  await page.locator("article").getByRole("link",{name:"Compare three SQLite recordings in your browser"}).click();
+  await expect(page).toHaveURL(origin + mount + "docs/recording-tutorial/");
   await checkReading(page, expect, "recording-tutorial");
   const article = page.locator("article");
   const check = article.getByRole("button",{name:"Check all three recordings"});
@@ -20,17 +22,39 @@ export async function inspectInbox(page, expect, origin, mount) {
       "Applications of First: Once","Split matches all 5 commands","Applications of First: Repeated",
       "Split violates AtMostOnce","Replayed model actions"]) await expect(detail).toContainText(finding);
   const preview = page.getByText("Preview guided results",{exact:true});
+  const marker = "Both show one charge for First. The receiver has no inbox marker. Safe requires a marker for First.";
+  await expect(detail.locator("li").first()).toContainText(marker);
   await preview.click();
+  await expect(page.locator(".page-copy pre")).toContainText(marker);
   await expect(page.locator(".page-copy pre")).toContainText("Safe disagrees at command 2");
   await expect(page.locator(".page-copy pre")).not.toContainText("source_sha256");
   await preview.click();
   // Forgotten has a real violation and replay on the same model. Neither
   // is evidence for the lesson's Split question.
-  for (const change of ["scenario","recording"]) {
+  for (const change of ["scenario","recording","marker","identity","alternative","array-like"]) {
     await page.evaluate(change=>{
       window.inboxSwap = {post:Worker.prototype.postMessage, count:0};
       Worker.prototype.postMessage = function(input,...args) {
-        if (change === "scenario" && input?.operation === "check_verified" && input.scenario === "Split") {
+        if (["marker","identity","alternative","array-like"].includes(change) && input?.operation === "check_recording") {
+          const receive = this.onmessage;
+          this.onmessage = event => {
+            const result = event.data?.report?.result;
+            if (result?.status === "mismatch") {
+              if (change === "array-like") {
+                result.expected_examples = {0:result.expected_examples[0],length:1};
+              } else if (change === "identity") {
+                result.observed.arguments[0].value.value.name="Second";
+              } else {
+                const example = structuredClone(result.expected_examples[0]);
+                example.fields.find(field=>field.name==="inbox").value.value=[];
+                if (change === "alternative") result.expected_examples.push(example);
+                else result.expected_examples[0]=example;
+              }
+              window.inboxSwap.count++;
+            }
+            receive.call(this,event);
+          };
+        } else if (change === "scenario" && input?.operation === "check_verified" && input.scenario === "Split") {
           window.inboxSwap.count++;
           input = {...input,scenario:"Forgotten"};
         } else if (change === "recording" && input?.operation === "check_recording" &&

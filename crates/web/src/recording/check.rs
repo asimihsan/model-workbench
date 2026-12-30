@@ -66,12 +66,16 @@ struct Panel {
     report: Slot,
     mapping: Slot,
     operation: RwSignal<bool>,
+    wrong_scenario: Memo<Option<String>>,
 }
 
 impl Panel {
     fn run(self, sample: Option<(&str, &str)>) {
         let snapshot = self.state.get_untracked();
-        if snapshot.busy || snapshot.description.is_none() {
+        if snapshot.busy
+            || snapshot.description.is_none()
+            || (sample.is_none() && self.wrong_scenario.get_untracked().is_some())
+        {
             return;
         }
         let inputs = snapshot.inputs;
@@ -151,12 +155,26 @@ pub(super) fn CheckRecording(
 ) -> impl IntoView {
     let mapping = RwSignal::new(FileSlot::default());
     let operation = RwSignal::new(false);
+    let recorded = Memo::new(move |_| {
+        recording.with(|slot| {
+            let text = slot.content.as_ref()?.as_ref().ok()?;
+            model_workbench_protocol::recording::decode_recording(text.as_bytes())
+                .ok()
+                .map(|value| value.scenario)
+        })
+    });
+    let wrong_scenario = Memo::new(move |_| {
+        recorded
+            .get()
+            .filter(|name| state.with(|s| s.inputs.scenario != *name))
+    });
     let panel = Panel {
         state,
         recording,
         report,
         mapping,
         operation,
+        wrong_scenario,
     };
     let inbox = Memo::new(move |_| state.with(|s| s.inputs.source == INBOX));
     let unavailable = move || state.with(|s| s.busy || s.description.is_none());
@@ -193,12 +211,15 @@ pub(super) fn CheckRecording(
                     <option value="operation">"Operation"</option>
                 </select>
             </label>
-            <button id="check-recording" disabled=move ||unavailable() || state.with(|s|s.inputs.scenario.is_empty())
+            <button id="check-recording" disabled=move ||unavailable() || wrong_scenario.with(Option::is_some) || state.with(|s|s.inputs.scenario.is_empty())
                 || !mapping.with(|s|matches!(s.content,Some(Ok(_)))) || !recording.with(|s|matches!(s.content,Some(Ok(_))))
                 on:click=move |_|panel.run(None)>
-                {move ||state.with(|s|format!("Check recording in {}",s.inputs.scenario))}
+                {move ||state.with(|s|format!("Check recording using selected scenario · {}",s.inputs.scenario))}
             </button>
         </div>
+        {move ||wrong_scenario.get().map(|name|view!{
+            <p id="recording-scenario-hint">{format!("Select {name} to check this recording. The current scenario is different.")}</p>
+        })}
         {move ||mapping.with(|s|s.content.as_ref().and_then(|result|match result {
             Err(message)=>Some(message.clone()),
             Ok(_)=>None,

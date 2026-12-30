@@ -10,8 +10,8 @@ Each charge here is a row in a SQLite database. A second row, the
 marker, tells the receiver to skip a request it has already processed.
 The `Safe` design commits the charge and marker together.
 
-Predict what happens if a receiver stores the charge first, crashes
-and forgets the marker. A and C show the same five commands under
+Predict what happens if a receiver stores the charge and crashes
+before it writes the marker. A and C show the same five commands under
 different designs. B shows the repaired receiver. Can a recording
 match its design even when the customer pays twice?
 
@@ -86,7 +86,9 @@ This verifies file associations. **Run check** explores the design.
 To check your own recording, select its scenario, open the recording and
 choose **Open mapping**. Select **Observation** for one action per command
 or **Operation** for a command that can span several actions. Choose
-**Check recording**.
+**Check recording using** the selected scenario. This starts a new
+check. The scenario beside a completed result identifies the design
+used for that result.
 
 For an independent CLI check, download the
 {download}`observation mapping <inbox-sample/mapping.json>`. [Set up the CLI](getting-started.md#session-cli),

@@ -2,6 +2,10 @@
 
 A sender retries a request because it did not receive an acknowledgement. The receiver may already have changed durable state. If it applies the effect again after recovery, the application can charge twice, reserve twice, or issue a duplicate job. **Which state must commit together, and which history must survive a crash?**
 
+[Compare three SQLite recordings in your browser](recording-tutorial.md).
+Find the first difference between the receiver and its design, then
+check whether a matching receiver can still charge twice.
+
 This model extends [the single-request retry example](models/retry-ack.md) to two independent request identities and an explicit commit/acknowledgement boundary. It follows the deduplication and idempotency reasoning in [*Designing Data-Intensive Applications*](https://dataintensive.net/), chapter 8, “Exactly-Once Message Processing Revisited.” It is an executable abstraction of a durable inbox, not a transcription of a database or messaging product.
 
 ## Give every variable a storage role
