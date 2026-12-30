@@ -20,6 +20,24 @@ impl Session {
         }
     }
 
+    /// Match an opt-in v2 navigation inventory against this exact prepared
+    /// source, including the declaration order and all nested byte spans.
+    pub fn matches_action_locations(&self, source: &str, inventory: &str) -> bool {
+        let Some((cached, document)) = &self.prepared else {
+            return false;
+        };
+        if cached != source || inventory.len() > super::WIRE_BYTE_LIMIT {
+            return false;
+        }
+        let Ok(actual) =
+            serde_json::from_str::<model_workbench_protocol::editor::Locations>(inventory)
+        else {
+            return false;
+        };
+        crate::elaborate::locations(document.tree.root(), document.source_sha256(), source, true)
+            .is_ok_and(|expected| expected == actual)
+    }
+
     /// Validate the typed inspection before exposing it outside this Worker.
     pub fn matches_inspection(
         &self,

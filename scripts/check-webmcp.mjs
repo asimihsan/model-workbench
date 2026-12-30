@@ -170,7 +170,15 @@ try {
     const directLocations = JSON.parse(session.execute(JSON.stringify({
       operation:"describe",include_variables:true,...discoveryArgs,
     }))).report.locations;
-    const {locations} = discoveryReply;
+    const {locations,...summaryFields} = discoveryReply;
+    const originalHash = new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(located))).toHex();
+    if (summaryFields.status!=="declared" || summaryFields.source_sha256!==originalHash ||
+        JSON.stringify(summaryFields)!==JSON.stringify(compact)) throw Error("Changed discovery fields");
+    const matches = rows => session.matches_action_locations(located,JSON.stringify(rows));
+    const altered = structuredClone(locations);
+    altered.declarations.find(d=>d.target.kind==="action").target.assignments[0].expression.start++;
+    if (!matches(locations) || matches(altered) || matches({...locations,declarations:[]}) ||
+        matches({...locations,declarations_sha256:[locations.declarations_sha256]})) throw Error("Unverified action inventory");
     if (locations?.schema!=="model-workbench/editor-locations/v2" ||
         locations.source_sha256!==compact.source_sha256 ||
         JSON.stringify(locations)!==JSON.stringify(directLocations)) throw Error("Location identity mismatch");

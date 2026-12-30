@@ -28,9 +28,10 @@ async function summarize(request, response, sourceHash, session) {
     const declared = {status:"declared",model,queries,variables};
     if (request.include_action_locations) {
       const {locations} = report;
-      if (locations?.schema !== "model-workbench/editor-locations/v2" ||
-          locations.source_sha256 !== sourceHash || !Array.isArray(locations.declarations) ||
-          !/^[0-9a-f]{64}$/.test(locations.declarations_sha256)) throw Error();
+      const inventory = JSON.stringify(locations);
+      if (encoder.encode(inventory).length > 65536) return {status:"output_limit"};
+      if (locations?.source_sha256 !== sourceHash ||
+          !session.matches_action_locations(request.source,inventory)) throw Error();
       declared.locations = locations;
     }
     return declared;

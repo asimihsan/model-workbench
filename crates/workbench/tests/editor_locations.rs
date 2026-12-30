@@ -273,3 +273,26 @@ fn action_locations_take_precedence_without_losing_variables_or_inventing_action
         ]
     );
 }
+
+#[test]
+fn changed_inventories_cannot_borrow_a_valid_digest_or_another_document() {
+    let source = include_str!("../../../examples/fencing/fencing.model");
+    let mut session = model_workbench::wire::Session::default();
+    let request = json!({"operation":"describe","source":source,"include_action_locations":true});
+    let response: Value =
+        serde_json::from_str(&session.execute_json(&request.to_string())).unwrap();
+    let locations = &response["report"]["locations"];
+    let valid = locations.to_string();
+    assert!(session.matches_action_locations(source, &valid));
+    assert!(!session.matches_action_locations(&format!("{source} "), &valid));
+    for row in 0..locations["declarations"].as_array().unwrap().len() {
+        let mut corrupted = locations.clone();
+        corrupted["declarations"][row]["name"]["start"] = json!(0);
+        assert!(!session.matches_action_locations(source, &corrupted.to_string()));
+    }
+    let mut malformed = locations.clone();
+    malformed["declarations_sha256"] = json!([locations["declarations_sha256"]]);
+    assert!(!session.matches_action_locations(source, &malformed.to_string()));
+    session.execute_json(&json!({"operation":"describe","source":"model Other {}"}).to_string());
+    assert!(!session.matches_action_locations(source, &valid));
+}

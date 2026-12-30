@@ -31,6 +31,10 @@ impl WorkbenchSession {
 
 #[wasm_bindgen]
 impl WorkbenchSession {
+    pub fn matches_action_locations(&self, source: &str, inventory: &str) -> bool {
+        self.0.matches_action_locations(source, inventory)
+    }
+
     pub fn matches_inspection(
         &self,
         source: &str,
