@@ -24,12 +24,14 @@ const recorded = {
     description:"Compact JSON.stringify of typed response bindings, or [] for an unquantified response."}
 };
 const optional = {
+  describe:["include_action_locations"],
   check_verified:["instance"],
   contrast:["instance","baseline_trace","state","observables"]
 };
 const required = (operation,key) => !optional[operation]?.includes(key);
 const fields = {
-  describe: {source},
+  describe: {source, include_action_locations:{type:"boolean",
+    description:"Include editor-locations/v2 with half-open UTF-8 declaration, guard and assignment spans. Omit for compact output."}},
   check: {source, scenario:name, property:name, work_limit},
   contrast: {source, mode, baseline:name, alternative:name, property:name, work_limit,
     instance:{...instance,description:"Optional common configuration artifact for fairness comparisons only."},
@@ -92,6 +94,8 @@ function request(operation, args) {
       if (args.mode !== "behavior" || !Array.isArray(value) || value.length < spec.minItems ||
           value.length > spec.maxItems || new Set(value).size !== value.length ||
           !Array.from(value).every(item=>validText(item,spec.items.maxLength))) return;
+    } else if (spec.type === "boolean") {
+      if (typeof value !== "boolean") return;
     } else if (spec.type === "integer") {
       if (!Number.isInteger(value) || value < spec.minimum || value > spec.maximum) return;
     } else if (spec === mode || spec === solver || spec === mappingKind) {

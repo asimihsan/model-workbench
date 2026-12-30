@@ -161,6 +161,32 @@ try {
     }
     const {contrastMatches: accepts} = await import("./tool-evidence.js");
     // Exercise every whole-work cutoff around replay, assessment and independent search.
+    const located = ("// 📬 action deliver\n"+source).replace(/\r?\n/g,"\r\n");
+    const compact = await invoke("describe",{source:located});
+    const disabled = await invoke("describe",{source:located,include_action_locations:false});
+    if ("locations" in compact || JSON.stringify(compact)!==JSON.stringify(disabled)) throw Error("Compact describe changed");
+    const discoveryArgs = {source:located,include_action_locations:true};
+    const discoveryReply = await invoke("describe",discoveryArgs);
+    const directLocations = JSON.parse(session.execute(JSON.stringify({
+      operation:"describe",include_variables:true,...discoveryArgs,
+    }))).report.locations;
+    const {locations} = discoveryReply;
+    if (locations?.schema!=="model-workbench/editor-locations/v2" ||
+        locations.source_sha256!==compact.source_sha256 ||
+        JSON.stringify(locations)!==JSON.stringify(directLocations)) throw Error("Location identity mismatch");
+    const raw = new TextEncoder().encode(located);
+    const slice = span => new TextDecoder("utf-8",{fatal:true}).decode(raw.slice(span.start,span.end));
+    const call = locations.declarations.find(row=>row.target.kind==="action" && slice(row.name)==="deliver");
+    if (slice(call.target.guard)!=="queueCanTake(pending, id, order == Fifo)" ||
+        slice(call.target.assignments[1].variable)!=="running" ||
+        slice(call.target.assignments[1].expression)!=="put(running, payload(id).to, payload(id).release)") {
+      throw Error("Lost Rollback source locations");
+    }
+    const many = "model Many { var x: Bool init { x } "+
+      Array.from({length:360},(_,i)=>"action tick"+i+"() when x { x := x }").join("\n")+" }";
+    const limited = await invoke("describe",{source:many,include_action_locations:true});
+    if (limited.status!=="output_limit" || "locations" in limited ||
+        (await invoke("describe",{source:many})).status!=="declared") throw Error("Partial or unbounded locations");
     const variables = (await invoke("describe",{source:changed})).variables;
     if (JSON.stringify(variables) !== '["phase","bad"]') throw Error("Variable discovery order");
     const observed = {...path,observables:["bad","phase"]};

@@ -104,7 +104,15 @@ agent.
   bundle and entry alongside each trace. Resolution alone checks no property.
 - `model_workbench_describe` takes `source` and lists declared scenario
   and property pairs. It returns state variable names in declaration order
-  as `variables`. It does not validate every expression.
+  as `variables`. Set `include_action_locations` to `true` for a
+  `locations` object using `model-workbench/editor-locations/v2`. Read
+  each span from the original UTF-8 bytes, starting at `start` and
+  stopping before `end`. For example, find the `deliver` action in
+  Rollback and follow its second assignment to `running`. A declared
+  assignment can leave its value unchanged. Check the witness to see
+  what happened. The tool returns `output_limit` if the reply exceeds
+  64 KiB. Omit the option to request the compact inventory again.
+  Description does not validate every expression.
 - `model_workbench_check` takes `source`, `scenario`, `property` and a
   decimal string `work_limit` from `"0"` to `"5000000"`. It checks the
   selected pair by ordinary exhaustive checking in a separate worker.

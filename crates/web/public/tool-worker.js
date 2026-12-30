@@ -25,7 +25,15 @@ async function summarize(request, response, sourceHash, session) {
     const {variables} = report;
     if (!Array.isArray(variables) || !variables.every(v=>typeof v==="string" && v.length) ||
         new Set(variables).size !== variables.length) throw Error();
-    return {status:"declared",model,queries,variables};
+    const declared = {status:"declared",model,queries,variables};
+    if (request.include_action_locations) {
+      const {locations} = report;
+      if (locations?.schema !== "model-workbench/editor-locations/v2" ||
+          locations.source_sha256 !== sourceHash || !Array.isArray(locations.declarations) ||
+          !/^[0-9a-f]{64}$/.test(locations.declarations_sha256)) throw Error();
+      declared.locations = locations;
+    }
+    return declared;
   }
   if (request.operation === "inspect_property") {
     const serialized = JSON.stringify(report);

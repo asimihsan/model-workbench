@@ -72,6 +72,11 @@ test("registration and page lifetime own every agent worker", async () => {
     assert.equal((await diagram.execute({...request,trace,work_limit:"0"})).status,"invalid_input");
     assert.equal((await replay.execute({...request,trace,work_limit:"0"})).status,"invalid_input");
   }
+  assert.deepEqual(describe.inputSchema.required, ["source"]);
+  assert.equal(describe.inputSchema.properties.include_action_locations.type, "boolean");
+  for (const invalid of [0, "true", null, [], {}]) {
+    assert.equal((await describe.execute({...request,include_action_locations:invalid})).status,"invalid_input");
+  }
   for (const args of [{}, {...request,path:"secret"}, {source:"\ud800"}, {source:"🚀".repeat(65537)}]) {
     assert.equal((await describe.execute(args)).status,"invalid_input");
   }
