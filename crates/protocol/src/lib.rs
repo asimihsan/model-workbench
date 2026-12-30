@@ -5,6 +5,7 @@ pub mod check;
 pub mod configuration;
 pub mod contrast;
 pub mod diagram;
+pub mod editor;
 pub mod enumeration;
 pub mod event_subsets;
 pub mod fairness;

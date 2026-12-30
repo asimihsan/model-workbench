@@ -1,3 +1,5 @@
+mod locations;
+pub(crate) use locations::locations;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{AssumptionSource, input, kids, list, name, portable_nat, unsupported, word};

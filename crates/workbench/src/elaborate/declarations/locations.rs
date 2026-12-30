@@ -1,0 +1,43 @@
+//! Read spans from the same syntax tree and associations used by describe.
+use super::{Node, declaration_kind, input, kids, list, query_parts};
+use crate::Diagnostic;
+use model_workbench_protocol::editor::{Declaration, Locations, Schema, Span, Target};
+
+fn span(node: Node<'_>) -> Result<Span, Diagnostic> {
+    let invalid = || input(node, "missing or oversized declaration location");
+    let range = node.span().ok_or_else(invalid)?;
+    Ok(Span {
+        start: range.start.try_into().map_err(|_| invalid())?,
+        end: range.end.try_into().map_err(|_| invalid())?,
+    })
+}
+
+pub(crate) fn locations(root: Node<'_>, digest: &str) -> Result<Locations, Diagnostic> {
+    let mut declarations = Vec::new();
+    for node in list(kids(root).at(2), "declarations") {
+        let (name, target) = match declaration_kind(node) {
+            "var" => (kids(node).at(1), Target::Variable {}),
+            "invariant" => (kids(node).at(1), Target::Invariant {}),
+            "find" | "check" => {
+                let (property, scenario, _) = query_parts(node);
+                (
+                    property,
+                    Target::Query {
+                        scenario: span(scenario)?,
+                    },
+                )
+            }
+            _ => continue,
+        };
+        declarations.push(Declaration {
+            span: span(node)?,
+            name: span(name)?,
+            target,
+        });
+    }
+    Ok(Locations {
+        schema: Schema::V1,
+        source_sha256: digest.into(),
+        declarations,
+    })
+}

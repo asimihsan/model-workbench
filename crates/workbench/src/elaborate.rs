@@ -6,6 +6,7 @@ pub use branch_observation::BranchKind;
 pub(crate) use branch_observation::{BranchSites, elaborate_invariant_branches};
 
 mod declarations;
+pub(crate) use declarations::locations;
 mod inspection;
 pub(crate) use inspection::{inspect, inspect_influence};
 mod rule_sensitivity;

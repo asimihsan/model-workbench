@@ -43,6 +43,8 @@ enum Request {
         source: String,
         #[serde(default)]
         include_variables: bool,
+        #[serde(default)]
+        include_locations: bool,
     },
     #[cfg(feature = "branch-observation-study")]
     InvariantCoverage {
@@ -268,16 +270,23 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
         Request::Describe {
             source,
             include_variables,
+            include_locations,
         } => {
             let document = session.document(&source)?;
-            if include_variables {
+            let mut report = if include_variables {
                 let (description, variables) =
                     crate::elaborate::describe_with_variables(document.tree.root())?;
-                return Ok(
-                    json!({"kind":"description", "description":description, "variables":variables}),
-                );
+                json!({"kind":"description","description":description,"variables":variables})
+            } else {
+                json!({"kind":"description","description":crate::describe(document)?})
+            };
+            if include_locations {
+                report["locations"] = json!(crate::elaborate::locations(
+                    document.tree.root(),
+                    document.source_sha256()
+                )?);
             }
-            Ok(json!({"kind": "description", "description": crate::describe(document)?}))
+            Ok(report)
         }
         #[cfg(feature = "branch-observation-study")]
         Request::InvariantCoverage {
