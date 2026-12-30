@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 
 const deliveryModel = new URL("../examples/delivery-policy/delivery.model", import.meta.url);
+const sessionReadsModel = new URL("../examples/session-reads/session_reads.model", import.meta.url);
 
 export function registerContrastCases({ test, expect, ready, example, openSource, source }) {
   async function compare(page, { scenario, property, mode, alternative }) {
@@ -142,6 +143,29 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await page.locator("#contrast-replay-alternative").click();
     await expect(page.locator("#contrast-replay-result")).toHaveText("BypassAndLoss · original trace replayed");
     await expect(page.locator("#contrast-alternative-verdict")).toHaveText("BypassAndLoss · violation found");
+  });
+
+  test("session reads separate a stale reply, unrelated access and progress", async ({ page }) => {
+    await ready(page);
+    await openSource(page, readFileSync(sessionReadsModel, "utf8"));
+    await compare(page, {
+      scenario: "Immediate", property: "ReadsOwnWrite", mode: "behavior", alternative: "SessionOnly",
+    });
+    await expect(page.locator("#contrast-blocked")).toContainText("Call 4 (answerAuthor)");
+    await expect(page.locator("#contrast-alternative-verdict")).toContainText("SessionOnly · holds");
+    await page.locator("#contrast-replay-baseline").click();
+    await expect(page.locator("#contrast-replay-result")).toHaveText("Immediate · original trace replayed");
+    for (const [scenario, property, outcome] of [
+      ["SessionOnly", "VisitorReadsOld", "found"],
+      ["Global", "VisitorReadsOld", "unreachable"],
+      ["CopyPossible", "AuthorGetsReply", "violation"],
+      ["CopyScheduled", "AuthorGetsReply", "holds"],
+    ]) {
+      await page.locator("#scenario").selectOption(scenario);
+      await page.locator("#property").selectOption(property);
+      await page.locator("#run").click();
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", outcome);
+    }
   });
 
   test("a blocked projected call does not invent an alternative destination", async ({ page }) => {
