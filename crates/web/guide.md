@@ -13,6 +13,15 @@ exhaustive** in **Advanced search options** and run again.
 For a passing state invariant, **Check coverage** runs a separate
 labeled search to show which conditions were exercised. A cutoff leaves the question unresolved.
 
+To draw a failure, choose **Rollback**, `reorderable` and
+`ConvergedWhenQuiescent`. Run the check, choose **View result**, then
+**Draw execution diagram**. Follow the four messages in order. Which
+release arrived last? Compare the state after each delivery in the
+witness. **Save Mermaid** exports the drawing as text. Keep **Save trace**
+for independent replay. The local renderer draws up to 128 steps within
+a 48 KiB diagram and a 64 KiB report. The witness remains available
+if the drawing exceeds a limit.
+
 A saved configuration restricts the next query to that design. Clear the
 pin before searching for alternatives. A replay explains one execution.
 Check the proposed repair independently within its stated scope.

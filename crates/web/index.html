@@ -23,7 +23,16 @@
   <script type="module">
     try {
       await import("./pkg/editor.js");
-      window.WorkbenchDiagram = await import("./diagram.js");
+      window.WorkbenchDiagram = {
+        async draw(host, ...args) {
+          try {
+            const diagram = await import("./diagram.js");
+            if (host.isConnected) diagram.draw(host, ...args);
+          } catch {
+            host.textContent = "The diagram could not load. Inspect the witness below.";
+          }
+        }
+      };
       const { default: init } = await import("./pkg/ui.js");
       await init();
       // Link wrapping depends on available width, fonts and the current result.

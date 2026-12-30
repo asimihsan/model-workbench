@@ -74,7 +74,7 @@ export function draw(host, source, trace, work_limit) {
         <script src="./mermaid.min.js"></script><script src="./mermaid-frame.js"></script></head><body></body></html>`;
       const channel = new MessageChannel();
       port = channel.port1;
-      port.onmessage = ({data:drawn}) => {
+      const finishDrawing = drawn => {
         if (!current()) return;
         clearTimeout(timer);
         port.close();
@@ -84,6 +84,9 @@ export function draw(host, source, trace, work_limit) {
           ? `Replayed ${steps} steps · ${work} work units. This diagram explains one execution.`
           : "Could not render the diagram. The replayed Mermaid text is available below.";
       };
+      clearTimeout(timer);
+      timer = setTimeout(() => finishDrawing(false), 30000);
+      port.onmessage = event => finishDrawing(event.data);
       frame.addEventListener("load", () => {
         if (current()) frame.contentWindow.postMessage(mermaid, "*", [channel.port2]);
       }, {once:true});

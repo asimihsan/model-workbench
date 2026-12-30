@@ -1,6 +1,81 @@
 import { readFileSync } from "node:fs";
 
 export function registerResultCases({test, expect, ready, example, run}) {
+  test("replay diagram module failure leaves checking available", async ({page}) => {
+    await page.route("**/diagram.js", route => route.abort());
+    await ready(page, "/?example=rollback");
+    await run(page, "violation");
+    await page.locator("#draw-replay").click();
+    await expect(page.locator(".replay-diagram")).toContainText("could not load");
+    await page.locator("#replay").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+  });
+
+  test("cancel a replay diagram without disturbing the witness", async ({page}) => {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route("**/tool-worker.js", async route => {
+      await held;
+      await route.continue();
+    }, {times:1});
+    await ready(page, "/?example=rollback");
+    await run(page, "violation");
+    const requested = page.waitForRequest("**/tool-worker.js");
+    await page.locator("#draw-replay").click();
+    await requested;
+    await page.getByRole("button",{name:"Cancel diagram"}).click();
+    release();
+    await expect(page.locator(".replay-diagram")).toBeEmpty();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await page.route("**/mermaid.min.js", route => route.abort());
+    await page.locator("#draw-replay").click();
+    await expect(page.locator(".replay-diagram")).toContainText("Could not render");
+    await expect(page.getByRole("button",{name:"Save Mermaid"})).toBeVisible();
+    await expect(page.locator(".replay-diagram iframe")).toHaveCount(0);
+  });
+
+  for (const [model, scenario, property, steps] of [
+    ["rollback","reorderable","ConvergedWhenQuiescent",4],
+    ["fair-lock","Weak","NoStarvation",7],
+  ]) {
+    test(`draw and save a local replay diagram for ${model}`, async ({page}) => {
+      const requests = [];
+      page.on("request", req => requests.push(req.url()));
+      await page.setViewportSize({width:390,height:844});
+      await ready(page, "/nested/workbench/?example="+model);
+      await page.locator("#scenario").selectOption(scenario);
+      await page.locator("#property").selectOption(property);
+      await run(page, "violation");
+      if (model === "fair-lock") {
+        await page.locator("#replay").click();
+        await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+      }
+      expect(requests.some(url => url.endsWith("/mermaid.min.js"))).toBe(false);
+      await page.getByRole("button",{name:"Draw execution diagram"}).click();
+      const panel = page.locator(".replay-diagram");
+      await expect(panel).toContainText(`Replayed ${steps} steps`);
+      const img = page.frameLocator(".replay-diagram iframe").locator("img");
+      await expect(img).toBeVisible();
+      expect(await img.evaluate(el=>el.naturalWidth)).toBeGreaterThan(100);
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      expect(requests.every(url => !/^https?:/.test(url) || new URL(url).origin === new URL(page.url()).origin)).toBe(true);
+      await panel.locator("summary").click();
+      const text = await panel.locator("pre").innerText();
+      expect(text).toContain("sequenceDiagram");
+      expect(text).toContain("replayed "+property);
+      expect(text.includes("loop repeats forever")).toBe(model==="fair-lock");
+      const saved = page.waitForEvent("download");
+      await panel.getByRole("button",{name:"Save Mermaid"}).click();
+      const download = await saved;
+      expect(download.suggestedFilename()).toBe("execution.mmd");
+      expect(readFileSync(await download.path(),"utf8")).toBe(text);
+      await page.locator(".cm-content").click();
+      await page.keyboard.insertText(" ");
+      await expect(page.locator("#stale-result")).toBeVisible();
+      await expect(page.locator("#draw-replay,.replay-diagram")).toHaveCount(0);
+    });
+  }
+
   for (const width of [360, 390, 768, 1280]) {
     test(`investigation navigation keeps the current evidence at ${width}px`, async ({page}) => {
       await page.setViewportSize({width, height: 844});
