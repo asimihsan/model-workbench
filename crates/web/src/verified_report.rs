@@ -84,7 +84,11 @@ pub(crate) fn read(
             lasso,
             ..
         } => {
-            if witness.is_some() != trace.is_some() {
+            if !inputs.accepts_search_policy(
+                &report["result"]["evidence"],
+                report["result"]["verdict"] == "cutoff",
+            ) || witness.is_some() != trace.is_some()
+            {
                 return None;
             }
             (

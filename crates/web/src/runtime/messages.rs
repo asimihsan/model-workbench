@@ -177,7 +177,10 @@ pub(super) fn receive(text: &str) {
                         check_outcome = crate::results::CheckOutcome::read(&report);
                         response["report"] = report;
                     }
-                } else {
+                } else if current.inputs.accepts_search_policy(
+                    &response["report"],
+                    response["report"]["outcome"] == "cutoff",
+                ) {
                     check_outcome = crate::results::CheckOutcome::read(&response["report"]);
                 }
             }

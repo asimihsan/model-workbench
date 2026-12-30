@@ -1,3 +1,4 @@
+import { registerPolicyCases } from "./browser-policy-cases.mjs";
 import { registerChoiceCases } from "./browser-choice-cases.mjs";
 import { registerWitnessCases } from "./browser-witness-cases.mjs";
 import { readFileSync } from "node:fs";
@@ -369,34 +370,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
     }
   });
 
-  test("project unread constants distinguishes representatives from labeled configurations", async ({page}) => {
-    await ready(page);
-    // Both Boolean constants are free. The contradiction reads only one
-    // and forces complete exploration, so the two counts are exact.
-    const model = `model Release {
-      const approved: Bool
-      const notify: Bool
-      predicate Impossible = approved and not approved
-      scenario S {}
-      find instance Impossible in S
-    }`;
-    await page.locator("#source-file").setInputFiles({
-      name:"release.model", mimeType:"text/plain", buffer:Buffer.from(model),
-    });
-    await expect(page.locator("#property")).toHaveValue("Impossible");
-    await page.locator(".advanced summary").click();
-    for (const [mode,coverage,label,count] of [
-      ["generic","labeled","Admissible instances","4"],
-      ["projected","projected","Admissible representatives","2"],
-    ]) {
-      await page.locator("#generation").selectOption(mode);
-      await run(page,"instance_not_found");
-      await expect(page.locator("#stale-result")).toHaveCount(0);
-      await expect(page.getByText("Generation: generic · Coverage: "+coverage,{exact:true})).toBeVisible();
-      await expect(page.locator(".stats dt",{hasText:label})).toBeVisible();
-      await expect(page.locator("#stat-admissible")).toHaveText(count);
-    }
-  });
+  registerPolicyCases({test,expect,ready,run});
 
   test("verified solver explains a structural absence without claiming exhaustive traversal", async ({page}) => {
     test.skip(process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "0", "Requires the structural solver");

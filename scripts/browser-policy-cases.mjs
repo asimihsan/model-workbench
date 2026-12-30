@@ -1,0 +1,65 @@
+export function registerPolicyCases({test,expect,ready,run}) {
+    const model = `model Release {
+      const approved: Bool
+      const notify: Bool
+      predicate Impossible = approved and not approved
+      scenario S {}
+      find instance Impossible in S
+    }`;
+  test("project unread constants distinguishes representatives from labeled configurations", async ({page}) => {
+    await ready(page);
+    // Both Boolean constants are free. The contradiction reads only one
+    // and forces complete exploration, so the two counts are exact.
+    await page.locator("#source-file").setInputFiles({
+      name:"release.model", mimeType:"text/plain", buffer:Buffer.from(model),
+    });
+    await expect(page.locator("#property")).toHaveValue("Impossible");
+    await page.locator(".advanced summary").click();
+    for (const [mode,coverage,label,count] of [
+      ["generic","labeled","Admissible instances","4"],
+      ["projected","projected","Admissible representatives","2"],
+    ]) {
+      await page.locator("#generation").selectOption(mode);
+      await run(page,"instance_not_found");
+      await expect(page.locator("#stale-result")).toHaveCount(0);
+      await expect(page.getByText("Generation: generic · Coverage: "+coverage,{exact:true})).toBeVisible();
+      await expect(page.locator(".stats dt",{hasText:label})).toBeVisible();
+      await expect(page.locator("#stat-admissible")).toHaveText(count);
+    }
+  });
+
+  for (const solver of ["auto","exhaustive","standard"]) {
+    test("generic check rejects projected evidence under "+solver, async ({page}) => {
+      await page.context().route("**/pkg/engine-worker.js",async route => {
+        const worker = await route.fetch();
+        const script = await worker.text();
+        const execute = "const response = session.execute(request.request);";
+        expect(script).toContain(execute);
+        await route.fulfill({response:worker,body:script.replace(execute,`
+          const input = JSON.parse(request.request);
+          let response = session.execute(request.request);
+          if (input.options?.generation === "generic") {
+            const original = JSON.parse(response).report;
+            if ((original.result?.verdict ?? original.outcome) !== "cutoff") throw Error("Expected generic cutoff");
+            input.options.generation = "projected";
+            response = session.execute(JSON.stringify(input));
+            const substitute = JSON.parse(response).report;
+            if ((substitute.result?.verdict ?? substitute.outcome) !== "instance_not_found") throw Error("Expected complete projection");
+          }
+        `)});
+      });
+      await ready(page);
+      await page.locator("#source-file").setInputFiles({
+        name:"release.model", mimeType:"text/plain", buffer:Buffer.from(model),
+      });
+      await expect(page.locator("#property")).toHaveValue("Impossible");
+      await page.locator(".advanced summary").click();
+      await page.locator("#solver").selectOption(solver);
+      await page.locator("#generation").selectOption("generic");
+      await page.locator("#work-limit").fill("20");
+      await page.locator("#run").click();
+      await expect(page.locator("#engine-error")).toContainText("cannot interpret",{timeout:3000});
+      await expect(page.locator("#verdict")).toHaveCount(0);
+    });
+  }
+}

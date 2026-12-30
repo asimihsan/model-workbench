@@ -12,6 +12,7 @@ mod contrast;
 pub(crate) use contrast::grounded_call;
 pub(crate) mod loop_positions;
 mod progress;
+mod search_policy;
 mod witness;
 use continuation::ContinuationState;
 
