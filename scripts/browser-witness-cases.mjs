@@ -159,18 +159,30 @@ export function registerWitnessCases({test, expect, ready, run}) {
     await page.setViewportSize({width:390,height:844});
     await ready(page, "/?example=rollback");
     await run(page, "violation");
+    const jump = page.getByRole("button",{name:"View witness", exact:true});
+    await jump.press("Enter");
+    const target = page.getByRole("heading",{name:"Witness",exact:true});
+    await expect(target).toBeFocused();
+    await expect(page.locator("#step-index")).toBeInViewport({ratio:1});
+    expect(await target.evaluate(el=>el.getBoundingClientRect().top >=
+      document.querySelector(".investigation-links").getBoundingClientRect().bottom)).toBe(true);
     await page.locator("#step-index").fill("2");
     await page.locator("#step-index").press("Tab");
     const replay = page.getByRole("button",{name:"Verify by replay"});
     await replay.focus();
     await replay.press("Enter");
     await expect(page.locator(".replay-diagram")).toContainText("Replay verified · 4 steps · 682 work units");
+    await jump.click();
+    await expect(target).toBeFocused();
     await expect(page.locator("#step-index")).toHaveValue("2");
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await expect(page.locator(".replay-diagram iframe")).toHaveCount(0);
     await page.locator("#scenario").selectOption("fifo");
     await expect(replay).toHaveCount(0);
     await expect(page.getByText("Replay verified",{exact:false})).toHaveCount(0);
+    await expect(jump).toHaveCount(0);
+    await run(page, "holds");
+    await expect(jump).toHaveCount(0);
   });
 
   test("replay diagram module failure leaves checking available", async ({page}) => {

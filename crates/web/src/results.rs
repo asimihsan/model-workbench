@@ -122,6 +122,9 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
                 <p id="checked-settings">"Source settings at check time · "{current.checked_settings.to_string()}</p>
             })}
             <p id="verdict" class=format!("verdict {verdict}") data-outcome=verdict>{readable}</p>
+            {(!stale && !report["witness"].is_null()).then(||view! {
+                <button on:click=move |_|runtime::editor::focus("witness-heading")>"View witness"</button>
+            })}
             <p id="evidence-interpretation" class="evidence-interpretation">{interpretation}</p>
             {current.passing_query("invariant").then(||view!{
                 <p>"Did the invariant exercise its conditions? "<a href="#branch-coverage-heading">"Inspect branch coverage"</a></p>
@@ -247,7 +250,7 @@ fn Witness(
     };
     let start = selected.saturating_sub(2);
     let end = (selected + 3).min(count + 1);
-    view! { <section class="witness" aria-label="Execution witness"><h3>"Witness"</h3>
+    view! { <section class="witness" aria-label="Execution witness"><h3 id="witness-heading" tabindex="-1">"Witness"</h3>
         {positions.map(|positions| {
             let trigger = positions.trigger;
             let first = positions.start;
