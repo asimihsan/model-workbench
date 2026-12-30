@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use leptos::prelude::*;
 use model_workbench_protocol::{
-    Binding,
+    Binding, WorkUnits,
     recording::{RecordingResponse, RecordingResponseKind},
     strict_json::binding_shapes,
 };
@@ -125,6 +125,11 @@ pub(super) fn ResponseObservation(
                                     return Acceptance::Obsolete;
                                 }
                                 let checked = response.and_then(|observation| {
+                                    verify_work_charge(&work_limit, &[
+                                        observation.setup_work,
+                                        observation.replay_work,
+                                        observation.observation_work,
+                                    ])?;
                                     if observation.kind == RecordingResponseKind::RecordingResponse
                                         && observation.recording_report_sha256 == report_digest
                                         && observation.source_sha256 == source_digest
@@ -164,6 +169,20 @@ pub(super) fn ResponseObservation(
             }.into_any()
         }}
     }.into_any()
+}
+
+fn verify_work_charge(limit: &str, charges: &[WorkUnits]) -> Result<(), String> {
+    limit
+        .parse::<u64>()
+        .ok()
+        .filter(|value| value.to_string() == limit)
+        .and_then(|limit| {
+            charges
+                .iter()
+                .try_fold(limit, |remaining, work| remaining.checked_sub(work.0))
+        })
+        .map(|_| ())
+        .ok_or_else(|| "The Worker reported work outside the requested limit.".into())
 }
 
 fn read_grounding(text: &str) -> Option<Vec<Binding>> {

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use leptos::prelude::*;
 use model_workbench_protocol::{
-    Instance, Lasso, SelectionInfo, Witness,
+    Instance, Lasso, SelectionInfo, Witness, WorkUnits,
     recording::{SavedRecordingCheck, operations::OperationRecordingOutcome},
 };
 use serde::Deserialize;
@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::{
     Acceptance, ActiveObservation, AppState, FairResult, Outcome, RecordingContinuation, runtime,
-    sha256,
+    sha256, verify_work_charge,
 };
 use crate::bridge;
 
@@ -23,6 +23,7 @@ struct Replay {
     instance: Instance,
     witness: Witness,
     lasso: Option<Lasso>,
+    work: WorkUnits,
 }
 
 pub(super) fn actions(
@@ -56,9 +57,10 @@ pub(super) fn actions(
                 let Ok(recorded) = SavedRecordingCheck::decode(bytes.as_bytes()) else { return };
                 let OperationRecordingOutcome::Matched { path, .. } = recorded.result else { return };
                 let Outcome::FairFailure { trace } = &future.outcome else { return };
+                let work_limit = snapshot.inputs.work_limit;
                 let request = json!({
                     "operation": "replay", "source": snapshot.inputs.source,
-                    "trace": trace, "work_limit": snapshot.inputs.work_limit,
+                    "trace": trace, "work_limit": work_limit,
                 });
                 let future = Arc::clone(&future);
                 let active = active.clone();
@@ -69,6 +71,7 @@ pub(super) fn actions(
                             return Acceptance::Obsolete;
                         }
                         let outcome = response.and_then(|replay| {
+                            verify_work_charge(&work_limit, &[replay.work])?;
                             if replay.kind != "replay"
                                 || replay.instance != recorded.instance
                                 || replay.selection.scenario != future.scenario

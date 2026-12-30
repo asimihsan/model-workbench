@@ -66,6 +66,34 @@ test("replay an obligation that starts between writes in one recorded command", 
   const cli = process.env.WORKBENCH_BROWSER_RECORDING_CLI;
   test.skip(!evidence || !cli, "Supply the native operation recordings and checker");
 
+  await page.context().route("**/pkg/engine-worker.js", async (route) => {
+    const worker = await route.fetch();
+    const script = await worker.text();
+    const execute = "const response = session.execute(request.request);";
+    expect(script).toContain(execute);
+    await route.fulfill({ response: worker, body: script.replace(execute, `
+      let response = session.execute(request.request);
+      const input = JSON.parse(request.request);
+      const envelope = JSON.parse(response);
+      if (envelope.ok) {
+        const report = envelope.report;
+        if (input.operation === "recording_response" && input.work_limit === "65025") {
+          report.observation_work = input.work_limit;
+        } else if (input.operation === "recording_response" && input.work_limit === "18446744073709551615") {
+          report.setup_work = "1";
+          report.observation_work = "18446744073709551615";
+        } else if (input.operation === "recording_continuation" && input.work_limit === "65026") {
+          report.continuation_work = input.work_limit;
+        } else if (input.operation === "replay" && input.work_limit === "65027") {
+          report.work = "65028";
+        } else if (input.operation === "replay" && input.work_limit === "65028") {
+          delete report.work;
+        }
+        response = JSON.stringify(envelope);
+      }
+    `) });
+  });
+
   const complete = join(evidence, "complete");
   const original = await readFile(join(complete, "inbox.model"), "utf8");
   const source = original.replace("  scenario Split", [
@@ -149,6 +177,36 @@ test("replay an obligation that starts between writes in one recorded command", 
   await expect(fairResult).toContainText("can leave this obligation pending forever");
   await expect(save).toBeEnabled();
   await replay.click();
-  await expect(panel.locator("#recording-fair-replay-result")).toContainText("Modeled failure replay verified");
+  const replayResult = panel.locator("#recording-fair-replay-result");
+  await expect(replayResult).toContainText("Modeled failure replay verified");
   await expect(panel).toContainText("Saved check matched 2 commands");
+
+  for (const limit of ["65025", "18446744073709551615"]) {
+    await work.fill(limit);
+    await observe.click();
+    await expect(result).toContainText("reported work outside the requested limit");
+    await expect(fair).toHaveCount(0);
+  }
+
+  await work.fill("65026");
+  await observe.click();
+  await expect(result).toContainText("Observed 4 states");
+  await fair.click();
+  await expect(fairResult).toContainText("reported work outside the requested limit");
+  await expect(replay).toHaveCount(0);
+  await expect(save).toHaveCount(0);
+
+  for (const [limit, message] of [
+    ["65027", "reported work outside the requested limit"],
+    ["65028", "invalid model path evidence"],
+  ]) {
+    await work.fill(limit);
+    await observe.click();
+    await expect(result).toContainText("Observed 4 states");
+    await fair.click();
+    await expect(fairResult).toContainText("can leave this obligation pending forever");
+    await replay.click();
+    await expect(replayResult).toContainText(message);
+    await expect(panel).toContainText("Saved check matched 2 commands");
+  }
 });

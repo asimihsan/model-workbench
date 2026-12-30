@@ -11,7 +11,9 @@ use model_workbench_protocol::recording::{
 };
 use serde_json::json;
 
-use super::{Acceptance, AppState, LoadedPair, ObservationResult, runtime, sha256};
+use super::{
+    Acceptance, AppState, LoadedPair, ObservationResult, runtime, sha256, verify_work_charge,
+};
 
 type FairResult = Result<Arc<RecordingContinuation>, String>;
 
@@ -78,6 +80,7 @@ pub(super) fn controls(
                     {
                         return;
                     }
+                    let work_limit = work_limit.clone();
                     let request = json!({
                         "operation": "recording_continuation", "source": snapshot.inputs.source,
                         "recording_report": report.as_ref(), "property": expected.property,
@@ -93,6 +96,7 @@ pub(super) fn controls(
                                 return Acceptance::Obsolete;
                             }
                             let checked = response.and_then(|future| {
+                                verify_work_charge(&work_limit, &[future.setup_work, future.continuation_work])?;
                                 if future.kind == RecordingResponseKind::RecordingContinuation
                                     && future.recording_report_sha256 == expected.recording_report_sha256
                                     && future.source_sha256 == expected.source_sha256
