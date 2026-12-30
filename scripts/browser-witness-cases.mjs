@@ -2,11 +2,19 @@ import { readFileSync } from "node:fs";
 
 export function registerWitnessCases({test, expect, ready, run}) {
   test("lease guide deep link starts at the snapshot only on initial load", async ({page}) => {
-    await page.setViewportSize({width:390,height:844});
-    await ready(page, "/nested/workbench/?example=fencing#handoff-guide");
     const guide = page.locator("#handoff-guide");
-    await expect(guide).toBeFocused();
-    await expect(guide.locator("summary")).toBeInViewport();
+    for (const width of [360, 768, 390]) {
+      await page.setViewportSize({width,height:844});
+      await ready(page, "/nested/workbench/?example=fencing#handoff-guide");
+      await expect(guide).toBeFocused();
+      await expect(guide.locator("summary")).toBeInViewport();
+      const clearance = await guide.locator("summary").evaluate(async el => {
+        await new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return el.getBoundingClientRect().top -
+          document.querySelector(".investigation-links").getBoundingClientRect().bottom;
+      });
+      expect(clearance, "Guide below sticky navigation at " + width).toBeGreaterThanOrEqual(0);
+    }
     await expect(guide.getByRole("button",{name:"1. Read a snapshot"})).toHaveAttribute("aria-pressed","true");
     await expect(page.locator("#property")).toHaveValue("GrantAloneIsNotFence");
     await page.locator("#example").selectOption("rollback");
