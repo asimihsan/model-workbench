@@ -23,6 +23,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
         await expect(destination).toBeInViewport();
         // A sticky shortcut bar can hide a focused fragment even inside the viewport.
         if (name !== "Query") {
+          await expect(nav).toBeInViewport({ratio:1});
           const top = await destination.evaluate(el => el.getBoundingClientRect().top);
           const bottom = await nav.evaluate(el => el.getBoundingClientRect().bottom);
           expect(top, name).toBeGreaterThanOrEqual(bottom);
