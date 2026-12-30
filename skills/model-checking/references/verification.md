@@ -48,6 +48,12 @@ Only `Shed` holds. Hail is observed only in failing scenarios. The
 separate problem. All four results match the declared expectations,
 so the batch exits 0.
 
+Now require `watered` in the guard for `hailFalls` and change the
+expected verdict for `HailWithShed` to `holds`. Run the same command
+on the edited model. Hail can now occur in a passing scenario, but
+`while_pending` shows its absence before watering finishes. The
+modified model never tests whether watering would finish through hail.
+
 At the service desk, consider an execution where a replacement key
 arrives and the clerk tries it. Ask whether the key can work and
 whether a failed attempt prevents service to another person.

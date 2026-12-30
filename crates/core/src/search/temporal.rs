@@ -1,5 +1,6 @@
 mod assessment;
 mod continuation;
+mod coverage;
 mod fairness;
 mod graph;
 mod ids;
@@ -17,6 +18,10 @@ mod witness;
 
 pub use assessment::{AssessedFairnessRule, LassoAssessment};
 pub use continuation::{TemporalChoices, TemporalContinuation};
+pub use coverage::{
+    AtomTriggerAbsence, PendingActionCount, PendingActionCoverage, ResponseCoverage,
+    TemporalCoverage,
+};
 pub use observe_prefix::PinnedResponse;
 pub use refinement::{
     RefinementAction, RefinementArgument, RefinementError, RefinementFailures, RefinementMapping,
@@ -159,46 +164,17 @@ impl TemporalCutoffPhase {
 
 enum TemporalObservation<'a> {
     Phase(Option<TemporalCutoffPhase>),
+    PendingAction {
+        clause: usize,
+        action: usize,
+        discharges: bool,
+    },
     CompletedScan {
         clause: usize,
         triggered: bool,
         seeds: usize,
         bindings: &'a [Value],
     },
-}
-
-/// An atom binding whose completed response scan found no trigger.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AtomTriggerAbsence {
-    /// Zero-based position of the response clause.
-    pub clause: usize,
-    pub atom: Value,
-}
-
-/// Counts for one response clause across the instances and bindings visited.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ResponseCoverage {
-    /// Bindings with no trigger on any reachable state.
-    pub no_trigger: u64,
-    /// Bindings with a trigger, all of whose trigger states satisfy the response.
-    pub immediate: u64,
-    /// Bindings with at least one trigger state that does not satisfy the response.
-    pub pending: u64,
-    /// Pairs of one visited binding and one pending trigger state.
-    pub pending_seeds: u64,
-}
-
-/// Trigger observations from one exact temporal check.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TemporalCoverage {
-    /// One entry per response clause in query order. An interrupted trigger
-    /// scan contributes no counts. A finished scan counts even if its later
-    /// suffix search is interrupted.
-    pub responses: Vec<ResponseCoverage>,
-    /// The check returned `Holds` after examining every response binding in
-    /// every admissible instance with an initial state. For other verdicts,
-    /// use the verdict and instance counts to identify why the check ended.
-    pub exhaustive: bool,
 }
 
 impl From<&Edge> for GroundAction {
@@ -249,8 +225,14 @@ impl TemporalGraphSession {
         pinned: Option<&[Value]>,
         meter: &Meter,
     ) -> (TemporalReport, TemporalCoverage) {
-        self.model
-            .temporal_with_coverage(query, pinned, meter, Some(&mut self.cache), |_, _| {})
+        self.model.temporal_with_coverage(
+            query,
+            pinned,
+            meter,
+            Some(&mut self.cache),
+            |_, _| {},
+            |_, _, _| {},
+        )
     }
 }
 
@@ -458,87 +440,6 @@ impl CheckedTemplate {
             phase = None;
         }
         (report, phase)
-    }
-
-    /// Run the exact check and count completed trigger scans without charging
-    /// extra work or continuing past a verdict.
-    pub fn run_temporal_with_coverage(
-        &self,
-        query: &TemporalQuery,
-        pinned: Option<&[Value]>,
-        meter: &Meter,
-    ) -> (TemporalReport, TemporalCoverage) {
-        self.temporal_with_coverage(query, pinned, meter, None, |_, _| {})
-    }
-
-    /// Retain up to 16 absent atom bindings from an exhaustive check of one
-    /// admissible, initialized configuration. Collection adds no logical work.
-    pub fn run_temporal_with_atom_trigger_absences(
-        &self,
-        query: &TemporalQuery,
-        pinned: Option<&[Value]>,
-        meter: &Meter,
-    ) -> (TemporalReport, TemporalCoverage, Vec<AtomTriggerAbsence>) {
-        const MAX_EXAMPLES: usize = 16;
-        let mut examples = Vec::new();
-        let (report, scans) =
-            self.temporal_with_coverage(query, pinned, meter, None, |clause, bindings| {
-                if examples.len() < MAX_EXAMPLES
-                    && let [atom] = bindings
-                    && matches!(atom.kind(), crate::value::ValueRef::Atom(..))
-                {
-                    examples.push(AtomTriggerAbsence {
-                        clause,
-                        atom: atom.clone(),
-                    });
-                }
-            });
-        if !scans.exhaustive
-            || report.instances.admissible != 1
-            || report.instances.initialized != 1
-        {
-            examples.clear();
-        }
-        (report, scans, examples)
-    }
-
-    fn temporal_with_coverage(
-        &self,
-        query: &TemporalQuery,
-        pinned: Option<&[Value]>,
-        meter: &Meter,
-        cache: Option<&mut GraphCache>,
-        mut observe_absence: impl FnMut(usize, &[Value]),
-    ) -> (TemporalReport, TemporalCoverage) {
-        let mut responses = vec![ResponseCoverage::default(); query.responses.len()];
-        let report = self.run_temporal_with(query, pinned, meter, cache, |observation| {
-            if let TemporalObservation::CompletedScan {
-                clause,
-                triggered,
-                seeds,
-                bindings,
-            } = observation
-            {
-                let coverage = &mut responses[clause];
-                if seeds != 0 {
-                    coverage.pending = coverage.pending.saturating_add(1);
-                    coverage.pending_seeds = coverage.pending_seeds.saturating_add(seeds as u64);
-                } else if triggered {
-                    coverage.immediate = coverage.immediate.saturating_add(1);
-                } else {
-                    coverage.no_trigger = coverage.no_trigger.saturating_add(1);
-                    observe_absence(clause, bindings);
-                }
-            }
-        });
-        let exhaustive = report.verdict == TemporalVerdict::Holds;
-        (
-            report,
-            TemporalCoverage {
-                responses,
-                exhaustive,
-            },
-        )
     }
 
     fn run_temporal_with(
@@ -778,22 +679,31 @@ impl Bound<'_> {
                 )));
                 meter.charge()?;
                 let bindings = tuple(&clause.binders, ordinals, meter, &self.storage)?;
-                let search = witness::Suffix::build(
+                let search = witness::Suffix::build_observed(
                     self,
                     run,
                     graph,
                     clause,
                     &bindings,
-                    |triggers, seeds| {
-                        observe(TemporalObservation::CompletedScan {
-                            clause: response,
-                            triggered: triggers != 0,
-                            seeds: seeds.len(),
-                            bindings: &bindings,
-                        });
-                        observe(TemporalObservation::Phase(Some(
-                            TemporalCutoffPhase::SuffixReachability,
-                        )));
+                    |event| match event {
+                        witness::SuffixObservation::Scan { triggers, seeds } => {
+                            observe(TemporalObservation::CompletedScan {
+                                clause: response,
+                                triggered: triggers != 0,
+                                seeds: seeds.len(),
+                                bindings: &bindings,
+                            });
+                            observe(TemporalObservation::Phase(Some(
+                                TemporalCutoffPhase::SuffixReachability,
+                            )));
+                        }
+                        witness::SuffixObservation::Named { action, discharges } => {
+                            observe(TemporalObservation::PendingAction {
+                                clause: response,
+                                action,
+                                discharges,
+                            });
+                        }
                     },
                 )?;
                 observe(TemporalObservation::Phase(Some(
@@ -830,6 +740,8 @@ struct InstanceSearch {
     named_edges: u64,
 }
 
+#[cfg(test)]
+mod pending_action_tests;
 #[cfg(test)]
 mod progress_tests;
 #[cfg(test)]

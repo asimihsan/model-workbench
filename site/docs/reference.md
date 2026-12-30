@@ -142,6 +142,29 @@ Violating checks can stop at the first counterexample. The summary
 cannot infer action absence in those scenarios. A named action may
 count as observed even when it preserves the model state.
 
+### Action activity during a pending response
+
+For supported temporal checks, `--quality` also reports named actions
+whose source state can be reached while a response is owed. The trigger
+and response use the same grounding throughout that history. The
+report combines observations across groundings. An action argument
+need not name the entity with the pending response.
+
+The `named` count includes each named graph edge once per response
+grounding and initialized instance. It can exceed the ordinary action
+count. The `discharging` count records the edges that discharge the
+obligation. An action that first
+establishes an obligation counts only if some execution already owed
+that response at the start of the action. A trigger and response
+satisfied together create no pending interval.
+
+An observed action establishes a possible finite history. It gives
+no scheduling guarantee. A complete observation can establish an
+absence within the selected scope. Cutoffs and early termination
+leave unobserved actions unknown. Tables exceeding 4,096 pairs of
+response clauses and actions are unavailable. The quality
+observations use the original search and work allowance.
+
 The [quality guide](how-to.md#check-model-quality) runs a trigger probe
 on Print Shop and shows the manifest for a fault probe.
 

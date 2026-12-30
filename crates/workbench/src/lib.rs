@@ -63,8 +63,8 @@ pub use core::{
 };
 pub use core::{LassoAssessment, OrderFailureSteps};
 pub use core::{
-    MaximumResponseCost, ResponseCoverage, ResponseOperationCost, TemporalCoverage,
-    TemporalCutoffPhase, observe,
+    MaximumResponseCost, PendingActionCoverage, ResponseCoverage, ResponseOperationCost,
+    TemporalCoverage, TemporalCutoffPhase, observe,
 };
 pub use description::{ModelDescription, QueryDescription, QueryKind, describe, describe_query};
 pub use expectation::{Expectation, Judgement};

@@ -1,6 +1,8 @@
 #[cfg(feature = "branch-coverage")]
 mod passing_actions;
 #[cfg(feature = "branch-coverage")]
+mod pending_actions;
+#[cfg(feature = "branch-coverage")]
 pub(super) use passing_actions::PassingActions;
 
 use std::io::{self, Write};
@@ -17,6 +19,8 @@ pub(super) struct Observation {
     branches: Option<workbench::InvariantBranchCoverage>,
     #[cfg(feature = "branch-coverage")]
     actions: Option<workbench::ActionActivityReport>,
+    #[cfg(feature = "branch-coverage")]
+    pending_actions: Option<workbench::PendingActionCoverage>,
     #[cfg(feature = "branch-coverage")]
     atom_trigger_absences: Vec<workbench::AtomTriggerExample>,
     #[cfg(not(feature = "branch-coverage"))]
@@ -42,6 +46,7 @@ pub(super) fn check(
                 triggers,
                 branches: observed.branches,
                 actions: observed.actions,
+                pending_actions: observed.pending_actions,
                 atom_trigger_absences: observed.atom_trigger_absences,
             }),
         )
@@ -100,6 +105,9 @@ impl Observation {
             }
             if let Some(activity) = &self.actions {
                 render_actions(out, label, activity)?;
+                if let Some(pending) = &self.pending_actions {
+                    pending_actions::render(out, label, activity, pending)?;
+                }
             }
         }
         #[cfg(not(feature = "branch-coverage"))]

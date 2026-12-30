@@ -86,11 +86,11 @@ pub use replay::{ReplayError, ReplayFailure};
 pub use temporal::{
     AssessedFairnessRule, AtomTriggerAbsence, Fairness, FairnessKind, GraphReuseStats,
     GroundedFairnessRule, Lasso, LassoAssessment, LassoSchedule, LassoStart, MaximumResponseCost,
-    PinnedResponse, ReplayDisablingEdges, ReplayFairness, ReplayFairnessPosition,
-    ReplayFairnessRule, ReplayGuard, Response, ResponseCoverage, ResponseOperationCost,
-    TemporalCall, TemporalChoices, TemporalContinuation, TemporalCoverage, TemporalCutoffPhase,
-    TemporalGraphSession, TemporalQuery, TemporalReport, TemporalScheduleObservations,
-    TemporalScheduleReport, TemporalStep, TemporalVerdict,
+    PendingActionCount, PendingActionCoverage, PinnedResponse, ReplayDisablingEdges,
+    ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard, Response,
+    ResponseCoverage, ResponseOperationCost, TemporalCall, TemporalChoices, TemporalContinuation,
+    TemporalCoverage, TemporalCutoffPhase, TemporalGraphSession, TemporalQuery, TemporalReport,
+    TemporalScheduleObservations, TemporalScheduleReport, TemporalStep, TemporalVerdict,
 };
 pub use temporal::{
     RefinementAction, RefinementArgument, RefinementError, RefinementFailures, RefinementMapping,

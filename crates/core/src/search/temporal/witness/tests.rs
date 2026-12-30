@@ -14,7 +14,7 @@ fn lasso<'a>(
 ) -> Result<Option<Lasso>, Diagnostic> {
     let run = &run.graph_search();
     let bindings = [Value::Bool(active)];
-    let suffix = Suffix::build_with_view(bound, run, graph, response, &bindings, view, |_, _| {})?;
+    let suffix = Suffix::build_with_view(bound, run, graph, response, &bindings, view, |_| {})?;
     let evidence = FairEvidence::build(graph, &[], run.meter)?;
     let component = fair_component_with_storage(
         graph,

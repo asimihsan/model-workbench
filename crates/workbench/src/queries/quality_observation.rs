@@ -1,6 +1,6 @@
 //! Observe a declared check without extending its traversal past its verdict.
 use super::branch_observation::branch_coverage;
-use super::{Observation, check_meter, run_selected};
+use super::{Observation, TemporalQualityObservation, check_meter, run_selected};
 use crate::elaborate::{
     BranchSites, SelectedQuery, elaborate_invariant_branches, elaborate_with_storage,
 };
@@ -23,6 +23,7 @@ pub struct QualityCheck {
     pub check: ObservedCheck,
     pub branches: Option<InvariantBranchCoverage>,
     pub actions: Option<ActionActivityReport>,
+    pub pending_actions: Option<crate::PendingActionCoverage>,
     /// Bounded examples from an exhaustive check of one initialized configuration.
     pub atom_trigger_absences: Vec<AtomTriggerExample>,
 }
@@ -44,6 +45,7 @@ pub fn check_with_quality_coverage(
     let mut actions = None;
     let mut work = 0;
     let mut absences = Vec::new();
+    let mut pending_actions = None;
     let mut observe_branches = query.kind == QueryKind::Invariant;
     let selected = if observe_branches {
         match elaborate_invariant_branches(root, scenario, property, options.storage, &mut sites) {
@@ -82,7 +84,10 @@ pub fn check_with_quality_coverage(
             Some(Observation::Quality {
                 triggers: &mut triggers,
                 initialized: &mut initialized,
-                atom_trigger_absences: &mut absences,
+                temporal: TemporalQualityObservation {
+                    atom_trigger_absences: &mut absences,
+                    pending_actions: &mut pending_actions,
+                },
             }),
         );
         work = meter.work();
@@ -134,6 +139,7 @@ pub fn check_with_quality_coverage(
         },
         branches,
         actions,
+        pending_actions,
         atom_trigger_absences,
     }
 }

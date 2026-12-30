@@ -11,6 +11,17 @@ pub(super) struct Suffix {
     parents: Vec<Option<(usize, usize)>>,
 }
 
+pub(super) enum SuffixObservation<'a> {
+    Scan {
+        triggers: usize,
+        seeds: &'a VecDeque<usize>,
+    },
+    Named {
+        action: usize,
+        discharges: bool,
+    },
+}
+
 impl Suffix {
     pub fn build(
         bound: &Bound<'_>,
@@ -19,6 +30,22 @@ impl Suffix {
         response: &Response,
         bindings: &[Value],
         observe: impl FnOnce(usize, &VecDeque<usize>),
+    ) -> Result<Self, Diagnostic> {
+        let mut observe = Some(observe);
+        Self::build_observed(bound, run, graph, response, bindings, |event| {
+            if let SuffixObservation::Scan { triggers, seeds } = event {
+                observe.take().expect("one trigger scan")(triggers, seeds);
+            }
+        })
+    }
+
+    pub fn build_observed(
+        bound: &Bound<'_>,
+        run: &GraphSearch<'_>,
+        graph: &Graph,
+        response: &Response,
+        bindings: &[Value],
+        observe: impl FnMut(SuffixObservation<'_>),
     ) -> Result<Self, Diagnostic> {
         Self::build_with_view(
             bound,
@@ -38,7 +65,7 @@ impl Suffix {
         response: &Response,
         bindings: &[Value],
         view: impl Fn(usize) -> crate::expression::Current<'a, Value>,
-        observe: impl FnOnce(usize, &VecDeque<usize>),
+        mut observe: impl FnMut(SuffixObservation<'_>),
     ) -> Result<Self, Diagnostic> {
         #[cfg(feature = "instrumentation")]
         let _phase = crate::observe::span(crate::observe::Phase::TemporalSuffix);
@@ -66,19 +93,28 @@ impl Suffix {
                 }
             }
         }
-        observe(triggers, &queue);
+        observe(SuffixObservation::Scan {
+            triggers,
+            seeds: &queue,
+        });
         let mut suffix = Self { allowed, parents };
-        suffix.follow(graph, meter, queue, |target| {
-            if let Some(cached) = q_free[target] {
-                return Ok(cached);
-            }
-            let mut context = bound
-                .context_with_current(view(target), &[], bindings, Some(meter))
-                .with_binding_sorts(&response.binders);
-            let lacks_response = !response.response.predicate(&mut context)?;
-            q_free[target] = Some(lacks_response);
-            Ok(lacks_response)
-        })?;
+        suffix.follow(
+            graph,
+            meter,
+            queue,
+            |target| {
+                if let Some(cached) = q_free[target] {
+                    return Ok(cached);
+                }
+                let mut context = bound
+                    .context_with_current(view(target), &[], bindings, Some(meter))
+                    .with_binding_sorts(&response.binders);
+                let lacks_response = !response.response.predicate(&mut context)?;
+                q_free[target] = Some(lacks_response);
+                Ok(lacks_response)
+            },
+            |action, discharges| observe(SuffixObservation::Named { action, discharges }),
+        )?;
         Ok(suffix)
     }
 
@@ -88,12 +124,16 @@ impl Suffix {
         meter: &Meter,
         mut queue: VecDeque<usize>,
         mut lacks_response: impl FnMut(usize) -> Result<bool, Diagnostic>,
+        mut visit_named: impl FnMut(usize, bool),
     ) -> Result<(), Diagnostic> {
         while let Some(source) = queue.pop_front() {
             meter.charge()?;
             for (ordinal, edge) in graph.outgoing[source].iter().enumerate() {
                 meter.charge()?;
                 let lacks_response = lacks_response(edge.target.index())?;
+                if let Some(label) = &edge.label {
+                    visit_named(label.action, !lacks_response);
+                }
                 if lacks_response && self.allowed.insert(edge.target.index()) {
                     self.parents[edge.target.index()] = Some((source, ordinal));
                     queue.push_back(edge.target.index());
@@ -114,7 +154,13 @@ impl Suffix {
             allowed: BTreeSet::from([seed]),
             parents: vec![None; graph.outgoing.len()],
         };
-        suffix.follow(graph, meter, VecDeque::from([seed]), lacks_response)?;
+        suffix.follow(
+            graph,
+            meter,
+            VecDeque::from([seed]),
+            lacks_response,
+            |_, _| {},
+        )?;
         Ok(suffix)
     }
 
