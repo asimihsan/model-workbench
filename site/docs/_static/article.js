@@ -27,7 +27,7 @@ if (bar) {
   fallback.setAttribute("aria-label", "Markdown for manual copying");
   bar.append(fallback);
   let text, summary = "", generation = 0, failure = "";
-  if (document.getElementById("rollback-lesson")) {
+  if (document.querySelector("#rollback-lesson, #fence-lab")) {
     const note = document.createElement("small");
     note.textContent = "Copy the published page. Guided results are optional. Edits, workspace runs and raw traces stay out of the copy.";
     bar.append(note);
@@ -85,3 +85,4 @@ if (bar) {
 }
 
 if (document.querySelector("#rollback-lesson")) await import("./rollback.js");
+if (document.querySelector("#fence-lab")) await import("./fencing.js");

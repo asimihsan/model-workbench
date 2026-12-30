@@ -13,7 +13,7 @@ from sphinx.application import Sphinx
 from sphinx.environment import BuildEnvironment
 from sphinx.util.docutils import SphinxDirective
 from teaching import NOTES, annotated_source
-from tutorial_cases import ROLLBACK, render
+from tutorial_cases import CASES, FENCING, ROLLBACK, render
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -42,6 +42,30 @@ class Tutorial(SphinxDirective):
         self.env.note_dependency(str(ROOT / "scripts/tutorial_cases.py"))
         name = self.arguments[0]
         commands = nodes.literal_block(text=render(name), language="fish")
+        if name == "fencing":
+            source = ROOT / FENCING
+            self.env.note_dependency(str(source))
+            content = source.read_bytes()
+            questions = []
+            for step in CASES[name]:
+                if step.args[0] == "check":
+                    _, model, scenario_flag, scenario, prop_flag, prop, *_ = step.args
+                    if (model, scenario_flag, prop_flag) != (FENCING, "--scenario", "--property"):
+                        raise self.error("Fencing exercise differs from the checked command")
+                    questions.append([scenario, prop, step.verdict])
+            data = escape(
+                json.dumps(
+                    {
+                        "source": content.decode("utf-8"),
+                        "digest": hashlib.sha256(content).hexdigest(),
+                        "questions": questions,
+                    }
+                )
+            )
+            return [
+                commands,
+                nodes.raw("", f'<div hidden id="fence-data">{data}</div>', format="html"),
+            ]
         if name != "rollback":
             return [commands]
         [example] = [item for item in load_catalog(self)["examples"] if item["id"] == name]

@@ -4,7 +4,33 @@ Alice sends a write and pauses. Her lease expires. Bob receives a new
 lease while Alice’s request is still in the network. If the request
 arrives now, must storage reject it?
 
-## Investigate the handoff
+(investigate-the-handoff)=
+## When does protection begin?
+
+Predict what storage will do when Alice’s old write arrives. Does Bob need
+a new lease, a promise from storage, or a promise that survives a restart?
+Alice has token One and Bob has Two. Zero means no token yet.
+Run the checks here. Compare the last two states. The first violation challenges
+a deliberately stronger claim about the grant. Then select **What if
+storage restarts?** to find an actual stale write. The model allows one
+restart and one pending write per client. The checker may find an
+execution where Alice sends her request **after** expiry.
+
+```{raw} html
+<section id="fence-lab" aria-label="Test the storage policy" hidden>
+  <div class="fence-controls">
+    <button type="button" id="fence-run">Run six checks and replay the traces</button>
+    <button type="button" id="fence-stop" hidden>Cancel</button>
+    <span role="status"></span>
+  </div>
+  <div class="fence-grid" hidden>
+    <div role="group" aria-label="Choose a question"></div>
+    <div id="fence-detail" aria-live="polite"></div>
+  </div>
+</section>
+```
+
+## Investigate the handoff in the full workbench
 
 1. {workbench}`Open the browser workbench <fencing>` with **Lease fencing** loaded.
    Select `Safe` and run `GrantAloneIsNotFence`. You can find a state
@@ -65,14 +91,19 @@ All three policies face the same observer property, `NoStaleWrites`. Keeping the
 
 The model has two clients, two issued epochs plus the `Zero` sentinel, at most two outstanding writes and at most one resource restart. Epochs never wrap. These bounds make complete exploration and an independent direct-state oracle practical.
 
-## Run safety, positive examples and broken controls
+(run-safety-positive-examples-and-broken-controls)=
+## Repeat the six checks in a terminal
+
+[Build the CLI](getting-started.md#native-command-line) and run these
+commands from the repository root in Fish. The [interactive checks](#when-does-protection-begin)
+use the same model and replay every witness, including the end-state example.
 
 ```{workbench-tutorial} fencing
 ```
 
 These commands come from the executable tutorial cases. Commands finding the intended broken-control violations exit with status **1**. That exit is part of the example's expected semantic result, and the documentation gate checks it explicitly. Replay then validates the saved evidence rather than searching for a new execution.
 
-In the browser, select **Lease fencing**, choose the policy scenario, and keep `NoStaleWrites` as the property. Compare the result with `NewOwnerWrote`: the latter establishes that a useful new-owner write can occur under the safe rule. A safety property that held only because no writes could ever happen would be much less convincing.
+Compare `NoStaleWrites` with `NewOwnerWrote` in the safe design. The latter establishes that a useful new-owner write can occur under the safe rule. A safety property that held only because no writes could ever happen would be much less convincing.
 
 `Defined` is intentionally true and exists for exhaustive graph measurement and independent oracle comparison. It is not a substitute for `NoStaleWrites`; its holding result makes no meaningful stale-writer guarantee.
 
