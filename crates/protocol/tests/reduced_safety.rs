@@ -195,3 +195,42 @@ proptest::proptest! {
         proptest::prop_assert!(Report::decode(&serde_json::to_vec(&value).unwrap()).is_err());
     }
 }
+
+#[test]
+fn binding_evidence_requires_a_requested_strategy_and_consistent_activation() {
+    let mut valid = report();
+    valid["request"]["classes"] = json!([{"sort":"Role","members":["Viewer","Reader"]}]);
+    valid["request"]["binding_strategy"] = json!("membership");
+    valid["binding_execution"] = json!({
+        "planned_actions":{"enumerate":"0","prefix":"2","membership":"1"},
+        "started_groups":{"enumerate":"0","prefix":"20","membership":"10"},
+        "candidates":"60","prefix_rejections":"10"
+    });
+    let accepts = |report: &Value| Report::decode(&serde_json::to_vec(report).unwrap()).is_ok();
+    assert!(accepts(&valid));
+    for (field, bad) in [
+        ("/request/classes", json!([])),
+        ("/request/binding_strategy", json!("prefix")),
+        ("/binding_execution/planned_actions/membership", json!("0")),
+        ("/binding_execution/started_groups/enumerate", json!("1")),
+        ("/binding_execution/started_groups/prefix", json!("39")),
+        ("/binding_execution/candidates", json!(60)),
+        ("/binding_execution/candidates", json!("9007199254740994")),
+        ("/binding_execution/prefix_rejections", json!("61")),
+    ] {
+        let mut wrong = valid.clone();
+        *wrong.pointer_mut(field).unwrap() = bad;
+        assert!(!accepts(&wrong), "{field}");
+    }
+    let mut incomplete = valid;
+    incomplete
+        .as_object_mut()
+        .unwrap()
+        .remove("binding_execution");
+    assert!(!accepts(&incomplete));
+    incomplete["check"]["result"]["verdict"] = json!({"kind":"cutoff","reason":"planning"});
+    incomplete["check"]["result"]["judgement"] = json!("unresolved");
+    incomplete["check"]["result"]["representatives"] = json!("0");
+    incomplete["check"]["result"]["generated_named_edges"] = json!("0");
+    assert!(accepts(&incomplete));
+}

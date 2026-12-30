@@ -37,6 +37,7 @@ const TOPICS: &[Topic] = &[
             "Exhaustive single checks in text or v1 format accept --progress and diagram options.",
             "A single owned check in text or v1 format accepts --proof-out PATH and --proof-work-limit N.",
             "Single v2 checks with --solver auto or owned accept --proof-out PATH within --work-limit.",
+            "Single --reduce-safety checks with --symmetry-class accept --binding-strategy prefix|membership.",
             "--mermaid PATH writes a witness diagram. --diagram-style FILE supplies project terms and labels.",
             "--lane ACTION=FROM:TO assigns participants and can repeat. --caption TEXT sets the title.",
             "--diagram-detail explained|full selects state detail.",

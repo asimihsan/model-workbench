@@ -984,6 +984,22 @@ the labeled state space when you omit the reduction flags. See the
 [authorization benchmark](https://github.com/asimihsan/model-workbench/tree/main/examples/authorization-scale#try-certified-reduction-through-the-cli)
 for runnable examples.
 
+### Select a binding strategy for ordered symmetry
+
+For a single reduced check with `--symmetry-class`, use
+`--binding-strategy prefix` or `--binding-strategy membership`.
+Prefix pruning evaluates supported guards as arguments become bound.
+Membership indexing can also obtain candidates directly from supported
+membership tests over the current state. Actions outside its supported
+form use prefix pruning or enumeration.
+
+The JSON request records the requested strategy. Once planning finishes,
+`binding_execution` reports the planned actions and started binding
+groups by strategy, plus candidate and prefix-rejection counts. A
+membership request can have zero planned membership actions. The
+binding strategy changes traversal work. The checker still certifies
+the quotient and replays any concrete counterexample.
+
 ### Reduce a batch of safety checks
 
 Use `--all --reduce-safety` to request reduction for each selected query.

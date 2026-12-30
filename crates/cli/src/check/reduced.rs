@@ -3,8 +3,9 @@
 use std::{io::Write, path::PathBuf};
 
 use model_workbench::{
-    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, Outcome, ProjectionCutoff, ProjectionOutcome,
-    ProjectionVerdict, ReducedSafetyCheck, WorkUnits, check_reduced_safety_with_analysis_limit,
+    BindingStrategy, BindingStrategyCounts, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind,
+    Outcome, ProjectionCutoff, ProjectionOutcome, ProjectionVerdict, ReducedCheckOptions,
+    ReducedSafetyCheck, WorkUnits, check_reduced_safety_with_options,
 };
 use model_workbench_protocol::reduced_safety as wire;
 
@@ -21,6 +22,7 @@ pub(crate) struct Request {
     pub(crate) property: String,
     pub(crate) work_limit: Option<u64>,
     pub(crate) analysis_work_limit: Option<u64>,
+    pub(crate) binding_strategy: Option<wire::BindingStrategy>,
     pub(crate) classes: Vec<(String, Vec<String>)>,
     pub(crate) trace: Option<PathBuf>,
     pub(crate) replace_trace: bool,
@@ -85,8 +87,13 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 })
                 .collect(),
             trace_requested: request.trace.is_some(),
+            binding_strategy: request.binding_strategy,
         },
         check,
+        binding_execution: checked
+            .as_ref()
+            .ok()
+            .and_then(|check| check.binding_execution),
         trace: publication.as_ref().map(versioned::artifact::publication),
     };
     if request.json {
@@ -98,6 +105,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             property: &request.property,
             limit,
             symmetry: !request.classes.is_empty(),
+            binding_strategy: request.binding_strategy,
         };
         text(out, &display, checked).map_err(output_error)?;
     }
@@ -121,14 +129,21 @@ fn search(
         trace_output::check_aliases(path, [request.model.as_path()])?;
     }
     with_class_refs(&request.classes, |classes| {
-        check_reduced_safety_with_analysis_limit(
+        check_reduced_safety_with_options(
             doc,
             &request.scenario,
             &request.property,
             classes,
-            limit,
-            request.trace.is_some(),
-            request.analysis_work_limit,
+            ReducedCheckOptions {
+                work_limit: limit,
+                include_trace: request.trace.is_some(),
+                analysis_work_limit: request.analysis_work_limit,
+                bindings: match request.binding_strategy {
+                    None => BindingStrategy::Enumerate,
+                    Some(wire::BindingStrategy::Prefix) => BindingStrategy::Prefix,
+                    Some(wire::BindingStrategy::Membership) => BindingStrategy::Membership,
+                },
+            },
         )
     })
 }
@@ -185,16 +200,36 @@ struct Checked {
     outcome: Outcome,
     judgement: Option<model_workbench::Judgement>,
     trace: Option<Result<Vec<u8>, Diagnostic>>,
+    binding_execution: Option<wire::BindingExecution>,
 }
 
 fn checked_result(mut report: ReducedSafetyCheck) -> Result<Checked, Diagnostic> {
     let outcome = report.outcome()?;
+    let binding_execution = report
+        .projection
+        .binding_execution
+        .zip(report.projection.binding_counts)
+        .map(|(execution, counts)| wire::BindingExecution {
+            planned_actions: binding_counts(execution.planned_actions),
+            started_groups: binding_counts(execution.started_groups),
+            candidates: WorkUnits(counts.candidates),
+            prefix_rejections: WorkUnits(counts.rejections),
+        });
     Ok(Checked {
         evidence: evidence(&report, outcome)?,
         outcome,
         judgement: report.expectation.map(|expected| expected.judge(outcome)),
         trace: report.trace.take(),
+        binding_execution,
     })
+}
+
+fn binding_counts(counts: BindingStrategyCounts) -> wire::BindingCounts {
+    wire::BindingCounts {
+        enumerate: WorkUnits(counts.enumerate),
+        prefix: WorkUnits(counts.prefix),
+        membership: WorkUnits(counts.membership),
+    }
 }
 
 struct DisplayQuery<'a> {
@@ -202,6 +237,7 @@ struct DisplayQuery<'a> {
     property: &'a str,
     limit: u64,
     symmetry: bool,
+    binding_strategy: Option<wire::BindingStrategy>,
 }
 
 fn text(
@@ -223,6 +259,22 @@ fn text(
         "dependency projection and ordered symmetry"
     };
     writeln!(out, "Reduced safety search ({method})")?;
+    if let Some(strategy) = request.binding_strategy {
+        let mode = match strategy {
+            wire::BindingStrategy::Prefix => "prefix",
+            wire::BindingStrategy::Membership => "membership",
+        };
+        writeln!(out, "Requested binding strategy: {mode}.")?;
+        if let Some(execution) = checked.binding_execution {
+            writeln!(
+                out,
+                "Started binding groups: {} enumerated, {} prefix, {} membership.",
+                execution.started_groups.enumerate.0,
+                execution.started_groups.prefix.0,
+                execution.started_groups.membership.0
+            )?;
+        }
+    }
     writeln!(
         out,
         "Representatives: {}. Generated named edges: {}.",
@@ -293,4 +345,12 @@ pub(crate) fn class(value: &str) -> Result<(String, Vec<String>), Diagnostic> {
         ));
     }
     Ok((sort.to_owned(), members))
+}
+
+pub(crate) fn binding_strategy(value: &str) -> Result<wire::BindingStrategy, Diagnostic> {
+    match value {
+        "prefix" => Ok(wire::BindingStrategy::Prefix),
+        "membership" => Ok(wire::BindingStrategy::Membership),
+        _ => Err(input("--binding-strategy requires prefix or membership")),
+    }
 }

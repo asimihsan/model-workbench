@@ -27,6 +27,8 @@ pub struct Report<'a> {
     pub source_sha256: Option<Cow<'a, str>>,
     pub request: Request<'a>,
     pub check: Check<'a>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding_execution: Option<BindingExecution>,
     pub trace: Option<ArtifactPublication<'a>>,
 }
 
@@ -40,6 +42,8 @@ pub struct Request<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analysis_work_limit: Option<WorkUnits>,
     pub classes: Vec<AtomClass<'a>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding_strategy: Option<BindingStrategy>,
     pub trace_requested: bool,
 }
 
@@ -100,6 +104,33 @@ pub struct Work {
     pub replay: WorkUnits,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BindingStrategy {
+    Prefix,
+    Membership,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct BindingExecution {
+    pub planned_actions: BindingCounts,
+    pub started_groups: BindingCounts,
+    pub candidates: WorkUnits,
+    pub prefix_rejections: WorkUnits,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct BindingCounts {
+    pub enumerate: WorkUnits,
+    pub prefix: WorkUnits,
+    pub membership: WorkUnits,
+}
+
 impl Report<'static> {
     /// Decode bounded evidence and check internal consistency.
     /// Replay remains necessary to establish the validity of a saved trace.
@@ -131,6 +162,7 @@ impl Report<'static> {
             return false;
         }
         (self.source_sha256.is_some() || matches!(self.check, Check::Error { .. }))
+            && self.consistent_bindings()
             && consistent_analysis_limit(
                 &self.check,
                 self.request.work_limit,
@@ -143,6 +175,41 @@ impl Report<'static> {
                 self.request.work_limit,
                 valid_classes(&self.request.classes),
             )
+    }
+
+    fn consistent_bindings(&self) -> bool {
+        let Some(strategy) = self.request.binding_strategy else {
+            return self.binding_execution.is_none();
+        };
+        if self.request.classes.is_empty() {
+            return false;
+        }
+        let result = match &self.check {
+            Check::Checked { result } => result,
+            Check::Error { .. } => return self.binding_execution.is_none(),
+        };
+        let planning_cutoff = matches!(
+            result.verdict,
+            Verdict::Cutoff {
+                reason: Cutoff::Planning | Cutoff::DependencyAnalysis,
+            }
+        );
+        let Some(execution) = &self.binding_execution else {
+            return planning_cutoff;
+        };
+        let planned = &execution.planned_actions;
+        let started = &execution.started_groups;
+        !planning_cutoff
+            && execution.prefix_rejections.0 <= execution.candidates.0
+            && execution.candidates.0 <= result.work.used.0
+            && (strategy == BindingStrategy::Membership || planned.membership.0 == 0)
+            && [
+                (started.enumerate, planned.enumerate),
+                (started.prefix, planned.prefix),
+                (started.membership, planned.membership),
+            ]
+            .into_iter()
+            .all(|(groups, actions)| groups.0 <= result.representatives.0.saturating_mul(actions.0))
     }
 }
 

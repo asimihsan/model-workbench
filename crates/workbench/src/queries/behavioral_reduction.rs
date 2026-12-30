@@ -27,7 +27,8 @@ pub use shared::{
 
 mod explain;
 pub use counterexample::{
-    ReducedSafetyCheck, check_reduced_safety, check_reduced_safety_with_analysis_limit,
+    ReducedCheckOptions, ReducedSafetyCheck, check_reduced_safety,
+    check_reduced_safety_with_analysis_limit, check_reduced_safety_with_options,
     study_fixed_projected_counterexample,
 };
 pub use explain::{

@@ -1,5 +1,8 @@
 #![cfg(feature = "behavioral-reduction-study")]
 
+#[path = "reduced_safety/bindings.rs"]
+mod bindings;
+
 use std::{
     fs,
     path::Path,

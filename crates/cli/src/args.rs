@@ -154,6 +154,8 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
     let mut jobs = None;
     #[cfg(feature = "behavioral-reduction-study")]
     let (mut reduce_safety, mut classes, mut analysis_work_limit) = (false, Vec::new(), None);
+    #[cfg(feature = "behavioral-reduction-study")]
+    let mut binding_strategy = None;
     let mut progress = false;
     let mut json = false;
     let mut json_v2 = false;
@@ -176,9 +178,12 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
                 filters.properties.push(text(&mut args, "--property")?);
             }
             #[cfg(not(feature = "behavioral-reduction-study"))]
-            Some("--reduce-safety" | "--symmetry-class" | "--analysis-work-limit")
-                if command == "check" =>
-            {
+            Some(
+                "--reduce-safety"
+                | "--symmetry-class"
+                | "--analysis-work-limit"
+                | "--binding-strategy",
+            ) if command == "check" => {
                 return Err(input(
                     "this CLI was built without certified safety reduction support",
                 ));
@@ -192,6 +197,13 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
                 classes.push(crate::check::reduced::class(&text(
                     &mut args,
                     "--symmetry-class",
+                )?)?);
+            }
+            #[cfg(feature = "behavioral-reduction-study")]
+            Some("--binding-strategy") if command == "check" && binding_strategy.is_none() => {
+                binding_strategy = Some(crate::check::reduced::binding_strategy(&text(
+                    &mut args,
+                    "--binding-strategy",
                 )?)?);
             }
             #[cfg(feature = "behavioral-reduction-study")]
@@ -439,6 +451,11 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
         if analysis_work_limit.is_some() && !reduce_safety {
             return Err(input("--analysis-work-limit requires --reduce-safety"));
         }
+        if binding_strategy.is_some() && (!reduce_safety || classes.is_empty() || all) {
+            return Err(input(
+                "--binding-strategy requires a single --reduce-safety check with --symmetry-class",
+            ));
+        }
         if reduce_safety {
             let reduced_conflicts = [
                 (pinned_v2, "--json-v2"),
@@ -490,6 +507,7 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
                 property: property.ok_or_else(|| input("--reduce-safety requires --property"))?,
                 work_limit,
                 analysis_work_limit,
+                binding_strategy,
                 classes,
                 trace,
                 replace_trace,

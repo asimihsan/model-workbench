@@ -171,6 +171,7 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                                         property: &query.property,
                                         limit,
                                         symmetry: !groups.is_empty(),
+                                        binding_strategy: None,
                                     },
                                     checked,
                                 )

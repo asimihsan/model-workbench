@@ -5,12 +5,12 @@ use super::{
     execution_plan::{BindingPolicy, ExecutionRequest, ReusePolicy},
     traversal,
 };
-use crate::Meter;
 use crate::search::{
     CheckedTemplate, EmptyGroupCacheLimits, ProjectedDeltaCacheReport, ProjectedEmptyCacheReport,
     ProjectedTransitionReuseReport, ProjectionOutcome, ProjectionReport, Query, ReductionDecline,
     transition_census::{TransitionCacheExecution, TransitionCensus},
 };
+use crate::{BindingStrategy, Meter};
 
 mod planning;
 use planning::ClassPlanningFailure;
@@ -188,7 +188,23 @@ impl CheckedTemplate {
         } else {
             BindingPolicy::Prefix
         };
-        self.projected_ordered_classes(
+        self.check_fixed_projected_ordered_classes_with_bindings(
+            query, partitions, lifts, meter, bindings, None,
+        )
+    }
+
+    /// Check the certified ordered quotient using the requested binding strategy.
+    /// Unsupported actions retain their certified fallback. Replay uses the original model.
+    pub fn check_fixed_projected_ordered_classes_with_bindings(
+        &self,
+        query: &Query,
+        partitions: &[OrderedAtomPartition<'_>],
+        lifts: &[&[OrderedAtomSwap<'_>]],
+        meter: &Meter,
+        bindings: BindingStrategy,
+        analysis_work_limit: Option<u64>,
+    ) -> ProjectionReport {
+        self.projected_ordered_classes_with_analysis_limit(
             query,
             partitions,
             lifts,
@@ -197,6 +213,7 @@ impl CheckedTemplate {
                 bindings,
                 reuse: ReusePolicy::Disabled,
             },
+            analysis_work_limit.unwrap_or(super::super::reduction::ANALYSIS_WORK_LIMIT),
         )
         .0
     }

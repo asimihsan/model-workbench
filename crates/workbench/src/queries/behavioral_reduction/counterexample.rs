@@ -1,7 +1,7 @@
 //! Export a concrete reduced-search witness through the ordinary trace protocol.
 
 use model_workbench_core::{
-    Meter, ProjectionOutcome, ProjectionReport, Query, StorageMode, Verdict,
+    BindingStrategy, Meter, ProjectionOutcome, ProjectionReport, Query, StorageMode, Verdict,
 };
 
 use crate::elaborate::{SelectedQuery, Selection, elaborate_with_storage, with_trace_classes};
@@ -14,6 +14,15 @@ pub struct ReducedSafetyCheck {
     pub expectation: Option<Expectation>,
     /// Encoding failure leaves the semantic verdict and counts available.
     pub trace: Option<Result<Vec<u8>, Diagnostic>>,
+}
+
+/// Resource limits and binding selection for one reduced safety check.
+#[derive(Clone, Copy, Debug)]
+pub struct ReducedCheckOptions {
+    pub work_limit: u64,
+    pub include_trace: bool,
+    pub analysis_work_limit: Option<u64>,
+    pub bindings: BindingStrategy,
 }
 
 /// Find a fixed-scenario safety violation and export its strictly replayed path.
@@ -72,6 +81,29 @@ pub fn check_reduced_safety_with_analysis_limit(
     include_trace: bool,
     analysis_work_limit: Option<u64>,
 ) -> Result<ReducedSafetyCheck, Diagnostic> {
+    check_reduced_safety_with_options(
+        document,
+        scenario,
+        property,
+        groups,
+        ReducedCheckOptions {
+            work_limit,
+            include_trace,
+            analysis_work_limit,
+            bindings: BindingStrategy::Enumerate,
+        },
+    )
+}
+
+/// Run a certified reduced safety check. Alternative binding generators
+/// currently require ordered symmetry classes.
+pub fn check_reduced_safety_with_options(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    groups: &[(&str, &[&str])],
+    options: ReducedCheckOptions,
+) -> Result<ReducedSafetyCheck, Diagnostic> {
     let finish = |selection: &Selection, projection: ProjectionReport| {
         finish_check(
             document,
@@ -79,10 +111,16 @@ pub fn check_reduced_safety_with_analysis_limit(
             property,
             selection,
             projection,
-            include_trace,
+            options.include_trace,
         )
     };
     if groups.is_empty() {
+        if options.bindings != BindingStrategy::Enumerate {
+            return Err(Diagnostic::new(
+                DiagnosticKind::Unsupported,
+                "reduced binding selection requires ordered symmetry classes",
+            ));
+        }
         let selected =
             elaborate_with_storage(document.tree.root(), scenario, property, StorageMode::Auto)?;
         let SelectedQuery::Behavior {
@@ -94,15 +132,17 @@ pub fn check_reduced_safety_with_analysis_limit(
         };
         finish(
             &selected,
-            match analysis_work_limit {
-                Some(cap) => {
-                    model.study_fixed_safety_projection_with_analysis_limit(query, work_limit, cap)
-                }
-                None => model.study_fixed_safety_projection(query, work_limit),
+            match options.analysis_work_limit {
+                Some(cap) => model.study_fixed_safety_projection_with_analysis_limit(
+                    query,
+                    options.work_limit,
+                    cap,
+                ),
+                None => model.study_fixed_safety_projection(query, options.work_limit),
             },
         )
     } else {
-        let meter = Meter::new(Some(work_limit));
+        let meter = Meter::new(Some(options.work_limit));
         let (expectation, planned) = with_trace_classes(
             document.tree.root(),
             scenario,
@@ -112,15 +152,14 @@ pub fn check_reduced_safety_with_analysis_limit(
             |model, query, selected, partitions, lifts| {
                 finish(
                     selected,
-                    match analysis_work_limit {
-                        Some(cap) => model
-                            .study_fixed_projected_ordered_classes_with_analysis_limit(
-                                query, partitions, lifts, &meter, cap,
-                            ),
-                        None => model.study_fixed_projected_ordered_classes(
-                            query, partitions, lifts, &meter,
-                        ),
-                    },
+                    model.check_fixed_projected_ordered_classes_with_bindings(
+                        query,
+                        partitions,
+                        lifts,
+                        &meter,
+                        options.bindings,
+                        options.analysis_work_limit,
+                    ),
                 )
             },
         )?;
