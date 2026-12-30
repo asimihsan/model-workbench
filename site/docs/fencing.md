@@ -34,6 +34,8 @@ execution where Alice sends her request **after** expiry.
 ## Investigate the handoff in the full workbench
 
 1. {workbench}`Open the browser workbench <fencing>` with **Lease fencing** loaded.
+   Choose **Lease guide** to follow the questions beside the controls.
+   Each numbered button sets the scenario and property. **Run this check** starts the search.
    Select `Safe` and run `GrantAloneIsNotFence`. You can find a state
    with Bob’s new lease and Alice’s value. Could Alice have written
    **before** the grant and left that value behind?

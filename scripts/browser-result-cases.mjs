@@ -1,6 +1,48 @@
 import { readFileSync } from "node:fs";
 
 export function registerResultCases({test, expect, ready, example, run}) {
+  test("lease guide uses six ordinary checks and retires stale guidance", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page,"/?example=fencing");
+    const guide = page.locator("#handoff-guide");
+    await page.getByRole("link",{name:"Lease guide"}).press("Enter");
+    await expect(guide).toBeFocused();
+    const questions = guide.getByRole("group",{name:"Fencing questions"}).getByRole("button");
+    await expect(questions).toHaveCount(6);
+    const prompt = guide.getByRole("status");
+    for (const [index,scenario,property,verdict,prediction,inspection] of [
+      [0,"Safe","GrantAloneIsNotFence","found","Bob hold","final state"],
+      [1,"Safe","GrantBlocksFirstOldWrite","violation","immediately","last two states"],
+      [2,"Safe","NoStaleWrites","holds","older token","event that starts"],
+      [3,"Safe","NewOwnerWrote","found","never write","one successful write"],
+      [4,"LeaseOnly","NoStaleWrites","violation","without checking","after delivery"],
+      [5,"VolatileFence","NoStaleWrites","violation","forgets","Find restart"],
+    ]) {
+      await questions.nth(index).press("Enter");
+      await expect(questions.nth(index)).toHaveAttribute("aria-pressed","true");
+      await expect(page.locator("#scenario")).toHaveValue(scenario);
+      await expect(page.locator("#property")).toHaveValue(property);
+      await expect(prompt).toContainText(prediction);
+      await guide.locator("#guide-run").press("Enter");
+      await expect(prompt).toContainText(inspection);
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome",verdict);
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    }
+    await guide.getByRole("link",{name:"View evidence"}).press("Enter");
+    await expect(page.locator("#check-evidence")).toBeFocused();
+    await page.locator("#replay-witness").click();
+    await expect(page.locator(".replay-diagram")).toContainText("Replay verified");
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("0");
+    await expect(prompt).not.toContainText("Find restart");
+    await guide.locator("#guide-run").click();
+    await expect(prompt).toContainText("question remains open");
+    await page.locator(".cm-content").press("Control+End");
+    await page.keyboard.type(" ");
+    await expect(guide).toHaveCount(0);
+    await expect(page.getByRole("link",{name:"Lease guide"})).toHaveCount(0);
+  });
+
   test("a valid trace from another question cannot supply the replay diagram", async ({page}) => {
     await page.route("**/pkg/engine-worker.js", async route => {
       const worker = await route.fetch();

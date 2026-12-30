@@ -19,6 +19,8 @@ mod continuation;
 #[cfg(target_arch = "wasm32")]
 mod contrast;
 #[cfg(target_arch = "wasm32")]
+mod handoff;
+#[cfg(target_arch = "wasm32")]
 mod quality;
 #[cfg(target_arch = "wasm32")]
 mod recording;

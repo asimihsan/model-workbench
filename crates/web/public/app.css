@@ -106,3 +106,15 @@ select { padding-block: 0; }
 .replay-diagram iframe {display:block;width:100%;height:min(55vh,540px);margin-block:.7rem;border:1px solid var(--line);background:white}
 .replay-diagram button {margin:0 .5rem .4rem 0}
 .replay-diagram pre {max-height:18rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+
+#handoff-guide {border:1px solid var(--line);border-radius:.75rem;background:var(--surface);margin-block:1rem;padding:1rem}
+#handoff-guide summary {font-weight:650;cursor:pointer;color:var(--blue)}
+.handoff-grid {display:grid;gap:1rem;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:1rem;line-height:1.5}
+.handoff-grid p {margin:0 0 .75rem}
+.handoff-choices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
+.handoff-choices button {text-align:left;height:auto;white-space:normal}
+.handoff-choices button[aria-pressed=true] {background:var(--blue-soft);border-color:var(--blue);box-shadow:inset 4px 0 var(--blue)}
+.handoff-prompt {border-inline-start:3px solid var(--blue);padding-inline:1rem;overflow-wrap:anywhere}
+.handoff-prompt strong {display:block;margin-bottom:.6rem}
+@media(max-width:50rem){.handoff-grid{grid-template-columns:1fr}}
+@media(max-width:24rem){.handoff-choices{grid-template-columns:1fr}}

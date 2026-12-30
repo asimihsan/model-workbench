@@ -94,6 +94,13 @@ pub(crate) fn App() -> impl IntoView {
             </section>
             <nav class="investigation-links" aria-label="Investigation">
                 <a href="#query-bar">"Query"</a>
+                <Show when=move || state.with(|s| s.example_id == "fencing")>
+                    <a href="#handoff-guide" on:click=move |_| {
+                        if let Some(panel) = document().get_element_by_id("handoff-guide") {
+                            let _ = panel.set_attribute("open", "");
+                        }
+                    }>"Lease guide"</a>
+                </Show>
                 <a href="#source-heading">"Source"</a>
                 <a href="#check-evidence">{move || state.with(|s| {
                     if s.response.is_some() && !s.stale() {"View result"} else {"Results"}
@@ -107,6 +114,7 @@ pub(crate) fn App() -> impl IntoView {
                 <a href="#artifact-heading">"Configuration and traces"</a>
                 <a href="#recording-heading">"Recording"</a>
             </nav>
+            <crate::handoff::Handoff state=state />
             <ContrastControls state=state />
             <ModelGuide state=state />
             <details class="advanced"><summary>"Advanced search options"</summary><div class="option-grid">
