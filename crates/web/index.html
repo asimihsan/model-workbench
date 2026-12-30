@@ -25,6 +25,15 @@
       await import("./pkg/editor.js");
       const { default: init } = await import("./pkg/ui.js");
       await init();
+      // Link wrapping depends on available width, fonts and the current result.
+      const navigation = document.querySelector(".investigation-links");
+      if (navigation && window.ResizeObserver) {
+        new ResizeObserver(() => {
+          const style = document.documentElement.style;
+          style.setProperty("--navigation-height", navigation.offsetHeight + "px");
+          style.setProperty("--navigation-position", "sticky");
+        }).observe(navigation);
+      }
     } catch (error) {
       const loading = document.getElementById("loading");
       if (loading) loading.textContent = `Could not start the workbench: ${String(error)}`;

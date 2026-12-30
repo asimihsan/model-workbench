@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 export function registerResultCases({test, expect, ready, example, run}) {
-  for (const width of [390, 1280]) {
+  for (const width of [360, 390, 768, 1280]) {
     test(`investigation navigation keeps the current evidence at ${width}px`, async ({page}) => {
       await page.setViewportSize({width, height: 844});
       await ready(page, "/?example=rollback");
@@ -21,6 +21,12 @@ export function registerResultCases({test, expect, ready, example, run}) {
         const destination = page.locator("#" + target);
         await expect(destination).toBeFocused();
         await expect(destination).toBeInViewport();
+        // A sticky shortcut bar can hide a focused fragment even inside the viewport.
+        if (name !== "Query") {
+          const top = await destination.evaluate(el => el.getBoundingClientRect().top);
+          const bottom = await nav.evaluate(el => el.getBoundingClientRect().bottom);
+          expect(top, name).toBeGreaterThanOrEqual(bottom);
+        }
         if (name === "Compare") await expect(page.locator("#contrast-mode")).toBeVisible();
         if (name === "Coverage") {
           await page.locator("#run-coverage").click();

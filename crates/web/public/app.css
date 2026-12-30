@@ -96,10 +96,10 @@ select { padding-block: 0; }
   border-radius:5px;
 }
 .investigation-links a:is(:hover,:focus-visible) {background:var(--blue-soft)}
-@media (min-height:40rem) and (min-width:22rem) {
-  .investigation-links {position:sticky;top:0;z-index:5}
-  html {scroll-padding-top:7rem}
+@media (max-width:38rem) {
+  .investigation-links a {padding:.4rem .32rem}
 }
-@media (min-height:40rem) and (min-width:58rem) {
-  html {scroll-padding-top:4rem}
+@media (min-height:40rem) and (min-width:22rem) {
+  html {scroll-padding-top:calc(var(--navigation-height, 0px) + .75rem)}
+  .investigation-links {position:var(--navigation-position, static);top:0;z-index:5}
 }
