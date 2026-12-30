@@ -155,8 +155,17 @@ Read `mapping.json` in the completed case. The delivery starts with
 finishes when `pending` becomes `Idle`. The independent read in
 `sqlite-observations.json` shows the effect before the marker, then both
 writes at the acknowledgement boundary. Workbench uses that last
-observation to check the completed delivery. If you generate the case
-with `--internal-steps 0`, Workbench reports a budget cutoff at command 2.
+observation to check the completed delivery. Capture the completed
+operation again in a new directory, this time with no internal steps
+allowed.
+
+```sh
+PYTHONPATH=scripts python3 -B examples/durable-inbox/conformance/record_operation.py \
+  --case complete --internal-steps 0 --output "$evidence/budget" --workbench "$cli"
+```
+
+Open `$evidence/budget/check.json`. The capture completed, and Workbench
+reports command 2 as `unresolved` with reason `budget`.
 For longer recordings, the [operation limits](reference.md#operation-mappings)
 also include a total of 256 modeled steps across all commands.
 
@@ -206,8 +215,18 @@ attachment=(--operation-recording Split "$case_dir/mapping.json" "$case_dir/reco
 
 Find **Recording 12** after the eleven declared checks. Explain that the
 receiver acknowledged delivery while the marker was missing, and cite
-the recording with `<!-- workbench-cite: 12 -->`. Replace every other
-pending marker with a citation or an explained omission. Then run:
+the recording with `<!-- workbench-cite: 12 -->`. Account for every other
+finding exactly once. A citation follows your explanation. For an
+omission, put the reason inside the marker. For example, replace the
+pending marker for finding 1 with this line if it is outside your review.
+
+```markdown
+<!-- workbench-omit: 1 This review covers the recorded discrepancy. -->
+```
+
+Place each marker on its own unindented line outside code fences. Keep
+the inventory digest marker from the draft. Run verification with the
+same model, inventory and attachment.
 
 ```bash
 "$cli" review verify "$model" "$evidence/inventory.json" "$evidence/review.md" "${attachment[@]}"
