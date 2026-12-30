@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { install } from "../crates/web/public/webmcp.js";
+
+test("registration and page lifetime own every agent worker", async () => {
+  const workers = [];
+  globalThis.window = new EventTarget();
+  globalThis.Worker = class {
+    constructor() { workers.push(this); }
+    postMessage(input) { this.input = input; }
+    terminate() { this.stopped = true; }
+  };
+  const request = {source:"model Test {}"};
+  let stale, early, attempts = 0;
+  await install({async registerTool(tool) {
+    attempts++;
+    if (stale) throw Error("Unavailable");
+    stale = tool;
+    early = (await stale.execute(request)).status;
+  }});
+  assert.equal(attempts,2);
+  assert.equal(early,"unavailable");
+  assert.equal((await stale.execute(request)).status,"unavailable");
+  assert.equal(workers.length,0);
+  globalThis.window = new EventTarget();
+  let restored;
+  const tools = [];
+  await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
+  const [describe,check] = tools;
+  for (const args of [{}, {...request,path:"secret"}, {source:"\ud800"}, {source:"🚀".repeat(65537)}]) {
+    assert.equal((await describe.execute(args)).status,"invalid_input");
+  }
+  for (const work_limit of [0,"-1","00","5000001","1e3"]) {
+    assert.equal((await check.execute({...request,scenario:"A",property:"B",work_limit})).status,"invalid_input");
+  }
+  const controller = new AbortController();
+  const pending = describe.execute(request,{signal:controller.signal});
+  assert.equal((await describe.execute(request)).status,"busy");
+  controller.abort();
+  assert.equal((await pending).status,"cancelled");
+  assert(workers[0].stopped);
+  const second = describe.execute(request);
+  workers[0].onmessage({data:{status:"declared"}});
+  window.dispatchEvent(new Event("pagehide"));
+  assert.equal((await second).status,"cancelled");
+  assert.equal((await describe.execute(request)).status,"unavailable");
+  window.dispatchEvent(Object.assign(new Event("pageshow"), {persisted:true}));
+  await restored;
+  assert.equal(tools.length,4);
+  const valid = tools[2].execute(request);
+  workers[2].onmessage({data:{status:"declared"}});
+  assert.equal((await valid).status,"declared");
+  assert(workers.every(worker=>worker.stopped));
+});

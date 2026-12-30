@@ -42,15 +42,20 @@ try {
       await invoke("check",{...args,work_limit:"0"}),
       await invoke("check",{...args,scenario:"Missing"}),
       await invoke("describe",{source:generated}),
-      await invoke("describe",{source:generated.replaceAll(predicate,"Y".repeat(260))})
+      await invoke("describe",{source:generated.replaceAll(predicate,"Y".repeat(260))}),
+      await invoke("describe",{source:"model Demo { sig C predicate P = true scenario S { scope C = exactly 4097 } find instance P in S }"})
     ];
   },source);
-  const [description,fifo,broken,zero,missing,large,oversized] = answers;
+  const [description,fifo,broken,zero,missing,large,oversized,allocation] = answers;
   assert.equal(description.queries.length,4);
   assert.equal(fifo.outcome,"holds");
   assert.equal(fifo.stats.states,"6");
   assert.equal(broken.outcome,"violation");
-  assert.equal(zero.outcome ?? zero.kind,"cutoff");
+  assert.equal(zero.status,"cutoff");
+  assert.equal(zero.outcome,"cutoff");
+  assert.equal(zero.stats.work,"0");
+  assert.equal(allocation.status,"diagnostic");
+  assert.equal(allocation.kind,"cutoff");
   assert.equal(missing.status,"diagnostic");
   assert.equal(large.queries.length,270);
   assert.equal(oversized.status,"output_limit");
