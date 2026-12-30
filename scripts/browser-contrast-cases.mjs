@@ -118,7 +118,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await page.evaluate(text => {window.swapPin = text;},await readFile(off,"utf8"));
     await page.locator("#run-contrast").click();
     await expect(page.locator("#transport-status")).toContainText("comparison did not match",{timeout:3000});
-    await expect(page.locator("#contrast-alternative-verdict")).not.toContainText("Weak · violation");
+    await expect(page.locator("#contrast-alternative-verdict, #contrast-result")).toHaveCount(0);
   });
 
   async function compare(page, { scenario, property, mode, alternative }) {
