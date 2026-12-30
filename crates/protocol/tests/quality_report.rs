@@ -36,6 +36,116 @@ fn read(value: &Value) -> Result<QualityReport, serde_json::Error> {
     QualityReport::decode(value.to_string().as_bytes())
 }
 
+fn complete_standard_report(kind: &str, observation: Value) -> Value {
+    let mut evidence = json!({
+        "finding":"unknown", "work":"2", "work_is_lower_bound":false,
+        "selection":{"model":"M","scenario":"S","property":"Progress","scope":{},"bindings":[]},
+    });
+    evidence
+        .as_object_mut()
+        .unwrap()
+        .extend(observation.as_object().unwrap().clone());
+    json!({
+        "schema":"model-workbench/quality/v1",
+        "engine":{"version":"0.1.0","revision":null},
+        "source_sha256":"a".repeat(64),
+        "status":"complete", "work":"2", "work_limit":"20", "work_is_lower_bound":false,
+        "probes":[{
+            "id":"question", "kind":kind, "scenario":"S", "property":"Progress",
+            "status":"complete", "evidence":evidence, "diagnostic":null
+        }],
+    })
+}
+
+#[test]
+fn a_complete_action_scan_requires_exhaustion() {
+    let mut data = complete_standard_report(
+        "actions",
+        json!({
+            "action_activity":{
+                "exhaustive":true, "initialized_instances":"1",
+                "rows":[{"action":"deliver","named":"1","changing":"1","finding":"changing"}]
+            }
+        }),
+    );
+    assert!(read(&data).is_ok());
+    data["probes"][0]["evidence"]["action_activity"]["exhaustive"] = json!(false);
+    assert!(read(&data).is_err());
+    data["status"] = json!("cutoff");
+    data["probes"][0]["status"] = json!("cutoff");
+    data["probes"][0]["diagnostic"] =
+        json!({"kind":"cutoff","message":"Work limit reached","span":null});
+    assert!(
+        read(&data).is_ok(),
+        "a cutoff preserves positive observations"
+    );
+}
+
+#[test]
+fn a_complete_trigger_probe_requires_a_completed_temporal_verdict() {
+    let mut data = complete_standard_report(
+        "trigger",
+        json!({
+            "finding":"trigger_present",
+            "result":{"verdict":"violation","states":"1","named_edges":"0","has_witness":true},
+            "trigger_coverage":{
+                "status":"observed","exhaustive":false,"admissible_instances":"1","initialized_instances":"1",
+                "responses":[{"no_trigger":"0","immediate":"0","pending":"1","pending_seeds":"1"}]
+            }
+        }),
+    );
+    assert!(
+        read(&data).is_ok(),
+        "a valid violation can end coverage early"
+    );
+    data["probes"][0]["evidence"]["result"]["verdict"] = json!("cutoff");
+    data["probes"][0]["evidence"]["result"]["has_witness"] = json!(false);
+    assert!(read(&data).is_err());
+    data["probes"][0]["evidence"]["result"]["verdict"] = json!("holds");
+    assert!(read(&data).is_err());
+    data["probes"][0]["evidence"]["trigger_coverage"]["exhaustive"] = json!(true);
+    assert!(read(&data).is_ok());
+}
+
+#[test]
+fn a_complete_fault_probe_requires_the_corresponding_finding() {
+    let mut data = complete_standard_report(
+        "fault",
+        json!({
+            "finding":"fault_reachable",
+            "result":{"verdict":"found","states":"2","named_edges":"1","has_witness":true}
+        }),
+    );
+    assert!(read(&data).is_ok());
+    data["probes"][0]["evidence"]["finding"] = json!("unknown");
+    assert!(read(&data).is_err());
+    data["probes"][0]["evidence"]["result"]["verdict"] = json!("cutoff");
+    assert!(read(&data).is_err());
+}
+
+#[test]
+fn a_complete_witness_probe_requires_a_finding_and_exact_work() {
+    let mut data = complete_standard_report(
+        "witness",
+        json!({
+            "finding":"witness_requirements_met",
+            "verified_witness":{
+                "trace_sha256":"b".repeat(64),
+                "instance":{"scope":{},"bindings":[]},
+                "calls":1,"complete":true,
+                "events":[{"required":{"name":"deliver","arguments":[]},"first_call":1}]
+            }
+        }),
+    );
+    assert!(read(&data).is_ok());
+    data["probes"][0]["evidence"]["finding"] = json!("unknown");
+    assert!(read(&data).is_err());
+    data["probes"][0]["evidence"]["finding"] = json!("witness_requirements_met");
+    data["probes"][0]["evidence"]["work_is_lower_bound"] = json!(true);
+    data["work_is_lower_bound"] = json!(true);
+    assert!(read(&data).is_err());
+}
+
 fn streamed(report: &QualityReport) -> Vec<u8> {
     let mut writer = QualityWriter::begin(
         Vec::new(),
@@ -211,6 +321,10 @@ fn completed_branch_expectations_cannot_claim_unentered_arms() {
     result["probes"][0]["reason"] = json!("branch_missing");
     let decoded = read(&result).unwrap();
     assert_eq!(streamed(&decoded), serde_json::to_vec(&decoded).unwrap());
+    let mut unresolved = result.clone();
+    unresolved["probes"][0]["judgement"] = json!("unresolved");
+    unresolved["probes"][0]["reason"] = json!("cutoff");
+    assert!(read(&unresolved).is_err());
     result["probes"][0]["judgement"] = json!("met");
     result["probes"][0]["reason"] = Value::Null;
     assert!(read(&result).is_err());

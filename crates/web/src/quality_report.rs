@@ -159,6 +159,10 @@ mod tests {
         assert!(CoverageReport::read(&report.to_string(), source).is_err());
         report["probes"][1]["evidence"]["action_activity"]["rows"][0]["finding"] = json!("unknown");
         assert!(CoverageReport::read(&report.to_string(), source).is_ok());
+        report["status"] = json!("complete");
+        report["probes"][1]["status"] = json!("complete");
+        report["probes"][1]["diagnostic"] = Value::Null;
+        assert!(CoverageReport::read(&report.to_string(), source).is_err());
     }
 
     #[test]

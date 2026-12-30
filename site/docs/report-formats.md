@@ -189,8 +189,12 @@ covers reports without path evidence, including cutoffs and errors.
 
 Rust readers can use `model_workbench_protocol::quality::v3::QualityReport::decode`
 for all three quality report versions. The reader checks consistency between
-the verdict, probe status, and evidence. To verify the underlying result,
-run the corresponding check in Workbench with the original model. Run
+the verdict, probe status, and evidence. A completed action scan requires
+exhaustive evidence. A completed probe requires an exact work charge.
+An incomplete probe can still record positive observations.
+
+To verify the underlying result, run the corresponding check in
+Workbench with the original model. Run
 `mise run schemas:generate -- quality.json quality-report` to export the
 Draft 2020-12 schema for independent validation. The repository's
 `schemas/` directory contains the quality report, manifest, and action

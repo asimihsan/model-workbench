@@ -117,17 +117,23 @@ impl QualityReport {
                         }
                     })
                     || (probe.status != ProbeStatus::Complete
-                        && matches!(assertion.judgement, Some(Judgement::Met | Judgement::Unmet))))
+                        && matches!(assertion.judgement, Some(Judgement::Met | Judgement::Unmet)))
+                    || (probe.status == ProbeStatus::Complete
+                        && assertion.judgement == Some(Judgement::Unresolved)))
             {
                 return Err(
                     "quality judgement is inconsistent with its expectation or probe".into(),
                 );
             }
-            lower_bound |= match &probe.evidence {
+            let probe_lower_bound = match &probe.evidence {
                 Some(Evidence::Standard(evidence)) => evidence.work_is_lower_bound,
                 Some(Evidence::Branch(evidence)) => evidence.work_is_lower_bound,
                 None => false,
             };
+            if probe_lower_bound && probe.status == ProbeStatus::Complete {
+                return Err("a completed quality probe needs an exact work charge".into());
+            }
+            lower_bound |= probe_lower_bound;
             match probe.status {
                 ProbeStatus::Error => expected_status = ReportStatus::Error,
                 ProbeStatus::Cutoff | ProbeStatus::Unstarted
@@ -268,20 +274,7 @@ impl StandardEvidence {
                 &self.trigger_coverage,
                 Some(TriggerCoverage::Observed { .. })
             ) && probe.kind != ProbeKind::Trigger)
-            || (probe.status == ProbeStatus::Complete
-                && match probe.kind {
-                    ProbeKind::Actions => self.action_activity.is_none(),
-                    ProbeKind::Trigger => !matches!(
-                        &self.trigger_coverage,
-                        Some(TriggerCoverage::Observed { .. })
-                    ),
-                    ProbeKind::Fault => self.result.is_none(),
-                    ProbeKind::Witness => self
-                        .verified_witness
-                        .as_ref()
-                        .is_none_or(|witness| !witness.complete),
-                    ProbeKind::Branch => true,
-                })
+            || (probe.status == ProbeStatus::Complete && !self.supports_complete_status(probe.kind))
         {
             return false;
         }
@@ -358,6 +351,47 @@ impl StandardEvidence {
             return false;
         }
         true
+    }
+
+    fn supports_complete_status(&self, kind: ProbeKind) -> bool {
+        let verdict = self.result.as_ref().map(|result| result.verdict);
+        match kind {
+            ProbeKind::Actions => self
+                .action_activity
+                .as_ref()
+                .is_some_and(ActionActivity::exhaustive),
+            ProbeKind::Trigger => {
+                let Some(TriggerCoverage::Observed {
+                    exhaustive,
+                    initialized_instances,
+                    ..
+                }) = &self.trigger_coverage
+                else {
+                    return false;
+                };
+                initialized_instances.0 != 0
+                    && matches!(
+                        (verdict, *exhaustive),
+                        (Some(Verdict::Holds), true) | (Some(Verdict::Violation), false)
+                    )
+            }
+            ProbeKind::Fault => matches!(
+                (verdict, self.finding),
+                (Some(Verdict::Found), QualityFinding::FaultReachable)
+                    | (Some(Verdict::Unreachable), QualityFinding::FaultUnreachable)
+            ),
+            ProbeKind::Witness => {
+                self.verified_witness
+                    .as_ref()
+                    .is_some_and(|witness| witness.complete)
+                    && matches!(
+                        self.finding,
+                        QualityFinding::WitnessRequirementsMet
+                            | QualityFinding::WitnessEventsMissing
+                    )
+            }
+            ProbeKind::Branch => false,
+        }
     }
 
     fn supports_pending_expectation(&self, expectation: Option<&Expectation>) -> bool {
