@@ -2,20 +2,23 @@ use super::{AppState, Value, json};
 
 impl AppState {
     pub fn contrast_alternatives(&self) -> Vec<String> {
-        let Some(description) = &self.description else {
-            return Vec::new();
-        };
-        let Some(baseline) = description.queries.iter().find(|query| {
-            query.scenario == self.inputs.scenario && query.property == self.inputs.property
-        }) else {
-            return Vec::new();
-        };
-        if !matches!(baseline.kind.as_str(), "temporal" | "invariant")
-            || (self.inputs.contrast_mode == "fairness" && baseline.kind != "temporal")
-        {
-            return Vec::new();
+        self.comparison_choices().unwrap_or_default()
+    }
+
+    pub fn comparison_choices(&self) -> Result<Vec<String>, &'static str> {
+        let choose = "Select a scenario and property from the current model.";
+        let description = self.description.as_ref().ok_or(choose)?;
+        let baseline = description
+            .queries
+            .iter()
+            .find(|query| {
+                query.scenario == self.inputs.scenario && query.property == self.inputs.property
+            })
+            .ok_or(choose)?;
+        if !matches!(baseline.kind.as_str(), "temporal" | "invariant") {
+            return Err("Choose a state invariant or temporal property declared in two scenarios.");
         }
-        description
+        let choices: Vec<_> = description
             .queries
             .iter()
             .filter(|query| {
@@ -24,7 +27,18 @@ impl AppState {
                     && query.property == baseline.property
             })
             .map(|query| query.scenario.clone())
-            .collect()
+            .collect();
+        if choices.is_empty() {
+            return Err(
+                "Only this scenario declares the selected check. Declare the same check in a second scenario to compare them.",
+            );
+        }
+        if self.inputs.contrast_mode == "fairness" && baseline.kind != "temporal" {
+            return Err(
+                "Fairness needs a temporal property. Switch to Behavior to compare this invariant.",
+            );
+        }
+        Ok(choices)
     }
 
     pub fn contrast_detail_request(&self, index: u32) -> Result<Value, String> {

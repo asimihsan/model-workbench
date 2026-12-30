@@ -33,6 +33,7 @@ pub(crate) fn ContrastControls(state: RwSignal<AppState>) -> impl IntoView {
                 </label>
                 <label>"Alternative scenario"
                     <select id="contrast-alternative"
+                        disabled=move || state.with(|s| s.comparison_choices().is_err())
                         prop:value=move || {
                             let app = state.get();
                             if app.contrast_alternatives().contains(&app.inputs.alternative) {
@@ -58,7 +59,21 @@ pub(crate) fn ContrastControls(state: RwSignal<AppState>) -> impl IntoView {
                         || !app.contrast_alternatives().contains(&app.inputs.alternative)
                 } on:click=move |_| runtime::run_operation("contrast")>"Compare scenarios"</button>
             </div>
-            <p>"The scenario selected above is the baseline. Both scenarios must declare the selected property."</p>
+            <p aria-live="polite">{move || state.with(|s| match s.comparison_choices() {
+                Ok(_) => "The scenario selected above is the baseline. Both scenarios must declare the selected property.",
+                Err(message) => message,
+            })}</p>
+            {move || state.with(|s| {
+                let (href, label) = match s.example_id.as_str() {
+                    "backup-upload" => ("?example=backup-reconnect", "Open the reconnect design in a new tab"),
+                    "backup-reconnect" => ("?example=backup-upload", "Open the original design in a new tab"),
+                    _ => return None,
+                };
+                Some(view!{<p>"These backup designs are separate models. "
+                    <a href=href target="_blank" rel="noopener">{label}</a>
+                    ". Run BackupFinishes in each tab and check when the connection drops under Coverage."
+                </p>})
+            })}
         </details>
     }
 }

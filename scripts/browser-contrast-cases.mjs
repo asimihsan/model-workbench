@@ -5,6 +5,36 @@ const deliveryModel = new URL("../examples/delivery-policy/delivery.model", impo
 const sessionReadsModel = new URL("../examples/session-reads/session_reads.model", import.meta.url);
 
 export function registerContrastCases({ test, expect, ready, example, openSource, source }) {
+  test("Compare explains separate backup models without replacing the current evidence", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page, "/?example=backup-upload");
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "holds");
+    const shortcut = page.getByRole("navigation",{name:"Investigation"}).getByRole("link",{name:"Compare",exact:true});
+    await shortcut.focus();
+    await page.keyboard.press("Enter");
+    const panel = page.locator("#compare-panel");
+    await expect(panel).toContainText("separate models", {timeout:3000});
+    await expect(panel.locator("#contrast-alternative")).toBeDisabled();
+    const opened = page.waitForEvent("popup");
+    await panel.getByRole("link",{name:"Open the reconnect design in a new tab"}).click();
+    const other = await opened;
+    await expect(other.locator("#example")).toHaveValue("backup-reconnect");
+    await other.getByRole("link",{name:"Compare",exact:true}).click();
+    await expect(other.locator("#compare-panel a")).toHaveAttribute("href","?example=backup-upload");
+    await other.close();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
+    await openSource(page, source("rollback"));
+    await expect(panel.getByRole("link")).toHaveCount(0);
+    await page.locator("#scenario").selectOption("fifo");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    await page.locator("#contrast-mode").selectOption("fairness");
+    await expect(panel).toContainText("Switch to Behavior");
+    await page.locator("#contrast-mode").selectOption("behavior");
+    await expect(panel.locator("#contrast-alternative")).toBeEnabled();
+    await expect(panel).not.toContainText("Switch to Behavior");
+  });
+
   async function compare(page, { scenario, property, mode, alternative }) {
     await page.locator("#scenario").selectOption(scenario);
     await page.locator("#property").selectOption(property);
