@@ -107,6 +107,31 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(page.locator("#replay")).toBeEnabled();
   });
 
+  test("live coverage returns to the second condition until the caret moves", async ({page}) => {
+    await ready(page, "/?example=rollback");
+    const original = readFileSync(new URL("../examples/rollback/rollback.model",import.meta.url),"utf8");
+    const text = "// 📬 résumé\n" + original.replace("Quiescent implies running == intent",
+      "(Quiescent implies running == intent) and (running == intent implies true)");
+    await page.locator("#source-file").setInputFiles({
+      name:"paired.model", mimeType:"text/plain", buffer:Buffer.from(text.replaceAll("\n","\r\n")),
+    });
+    await page.locator("#scenario").selectOption("fifo");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    await page.locator("#run-coverage").click();
+    const rows = page.locator("#live-coverage li").filter({hasText:"Show condition in source"});
+    await expect(rows).toHaveCount(2);
+    const second = rows.nth(1);
+    await expect(second).toContainText("running == intent implies true");
+    await second.getByRole("button").click();
+    await page.keyboard.press("Alt+Enter");
+    await expect(second).toBeFocused();
+    await second.getByRole("button").click();
+    const back = page.getByRole("button",{name:"Back to coverage",exact:true});
+    await expect(back).toBeVisible();
+    await page.keyboard.press("ArrowLeft");
+    await expect(back).toHaveCount(0);
+  });
+
   test("live coverage distinguishes a disabled safeguard from a cutoff without files", async ({page}) => {
     await ready(page, "/?example=rollback");
     await page.locator("#scenario").selectOption("fifo");

@@ -91,7 +91,7 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                                 <button on:click=move |_| runtime::focus_coverage_probe(index)>"Show condition in source"</button>
                             }
                         });
-                        view! { <li><strong>{title}</strong><p>{status}</p>{observation}</li> }
+                        view! { <li id=format!("saved-observation-{index}") tabindex="-1"><strong>{title}</strong><p>{status}</p>{observation}</li> }
                     }).collect_view();
                     view! { <ul>{probes}</ul> }.into_any()
                 };

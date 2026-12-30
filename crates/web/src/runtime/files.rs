@@ -320,21 +320,26 @@ pub fn focus_coverage_probe(index: usize) {
     with(|runtime| {
         let state = runtime.state.get_untracked();
         let source = &state.inputs.source;
-        let Some((editor, coverage)) = runtime.editor.zip(
+        let Some((editor, report)) = runtime.editor.zip(
             state
                 .coverage_report
                 .as_ref()
-                .filter(|report| report.matches_source(source))
-                .and_then(|report| report.probes.get(index))
-                .and_then(|probe| probe.coverage.as_ref()),
+                .filter(|report| report.matches_source(source)),
         ) else {
             return;
         };
-        if let Err(error) = bridge::focus_span(
+        let Some(coverage) = report
+            .probes
+            .get(index)
+            .and_then(|probe| probe.coverage.as_ref())
+        else {
+            return;
+        };
+        if let Err(error) = runtime.context.focus_condition(
             editor,
             source,
-            coverage.span.start as f64,
-            coverage.span.end as f64,
+            coverage.span.clone(),
+            super::editor::CoverageLink::Saved(std::sync::Arc::downgrade(report), index),
         ) {
             runtime.fail(&format!(
                 "Could not show the branch source: {}",

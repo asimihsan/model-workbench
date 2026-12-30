@@ -3,10 +3,36 @@ mod binding;
 mod trace;
 use super::*;
 use crate::editor_index::{Action, Row, at};
+use crate::quality_report::CoverageReport;
 pub(crate) use binding::Settings;
 use model_workbench_protocol::quality::live::Report as LiveCoverage;
 use std::sync::{Arc, Weak};
-type CoverageLink = (Weak<LiveCoverage>, usize);
+
+#[derive(Clone)]
+pub(super) enum CoverageLink {
+    Live(Weak<LiveCoverage>, usize),
+    Saved(Weak<CoverageReport>, usize),
+}
+
+impl CoverageLink {
+    fn target(&self, state: &AppState) -> Option<String> {
+        match self {
+            Self::Live(origin, index)
+                if origin.ptr_eq(&Arc::downgrade(state.live_coverage.as_ref()?)) =>
+            {
+                Some(format!("coverage-observation-{index}"))
+            }
+            Self::Saved(origin, index) => {
+                let report = state.coverage_report.as_ref()?;
+                (origin.ptr_eq(&Arc::downgrade(report))
+                    && report.matches_source(&state.inputs.source))
+                .then(|| format!("saved-observation-{index}"))
+            }
+            _ => None,
+        }
+    }
+}
+
 pub(crate) use trace::trace_links;
 
 #[derive(Clone, Copy)]
@@ -46,20 +72,24 @@ impl Context {
         }
     }
 
-    pub(super) fn remember_site(
+    pub(super) fn focus_condition(
         self,
-        report: &Arc<LiveCoverage>,
-        index: usize,
+        editor: u32,
         source: &str,
-        site: &model_workbench_protocol::quality::live::Site,
-    ) {
+        span: std::ops::Range<usize>,
+        origin: CoverageLink,
+    ) -> Result<(), JsValue> {
         use crate::editor_index::width;
-        if let (Some(start), Some(end)) = (source.get(..site.start), source.get(..site.end))
-            && site.start < site.end
+        // Two reports can select the same span without a cursor change.
+        self.coverage.set(None);
+        bridge::focus_span(editor, source, span.start as f64, span.end as f64)?;
+        if let (Some(start), Some(end)) = (source.get(..span.start), source.get(..span.end))
+            && !span.is_empty()
             && self.cursor.get_untracked() == (width(start), width(end))
         {
-            self.coverage.set(Some((Arc::downgrade(report), index)));
+            self.coverage.set(Some(origin));
         }
+        Ok(())
     }
 
     pub(crate) fn has_variable(self, name: &str) -> bool {
@@ -201,13 +231,13 @@ pub(crate) fn Actions(state: RwSignal<AppState>) -> impl IntoView {
     view! {
         <div id="source-actions">
         {move || {
-            if let Some((origin,index)) = context.coverage.get()
-                && state.with(|s| s.live_coverage.as_ref().is_some_and(|r| origin.ptr_eq(&Arc::downgrade(r))))
+            if let Some(origin) = context.coverage.get()
+                && state.with(|s| origin.target(s).is_some())
             {
                 return view! {
                     <button on:click=move |_| {
-                        if state.with_untracked(|s| s.live_coverage.as_ref().is_some_and(|r| origin.ptr_eq(&Arc::downgrade(r)))) {
-                            focus(&format!("coverage-observation-{index}"));
+                        if let Some(id) = state.with_untracked(|s| origin.target(s)) {
+                            focus(&id);
                         }
                     }>"Back to coverage"</button>
                 }.into_any();
