@@ -111,6 +111,40 @@ export async function investigateInvitations(page, expect, origin, mount) {
   assert(await lab.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   const preview = page.locator(".page-copy details");
   await expect(preview.locator("pre")).toContainText("presentOld()");
+  // Keep the genuine witness but swap its receipt after it leaves the worker.
+  for (const field of ["trace_sha256","work","work_limit","policy","check_work"]) {
+    await page.evaluate(field=>{
+      const post = Worker.prototype.postMessage;
+      window.receipt = {post,count:0};
+      Worker.prototype.postMessage = function(input,...args) {
+        const check = field === "policy" || field === "check_work";
+        if (input?.operation === (check ? "check_all" : "replay")) {
+          const receive = this.onmessage;
+          this.onmessage = event=>{
+            if (check) {
+              const [exact,match] = event.data.rows.map(row=>row.report.result);
+              if (field === "policy") match.selection.bindings = exact.selection.bindings;
+              else match.evidence.stats.work = "500001";
+            } else if (field === "work_limit") event.data.work_limit = "500001";
+            else event.data.report[field] = field === "work" ? "500001" : "0".repeat(64);
+            window.receipt.count++;
+            receive.call(this,event);
+          };
+        }
+        return post.call(this,input,...args);
+      };
+    },field);
+    try {
+      await start.click();
+      await expect(lab.getByRole("status")).toContainText("Unresolved");
+      assert.equal(await page.evaluate(()=>window.receipt.count),1);
+      await expect(detail).toBeHidden();
+      await expect(preview).toBeHidden();
+      await expect(preview.locator("pre")).toHaveText("");
+    } finally {
+      await page.evaluate(()=>{Worker.prototype.postMessage = window.receipt.post;});
+    }
+  }
   const path = "**/workbench/examples/invitation-reissue.model";
   await page.route(path,route=>route.fulfill({body:"model Changed {}"}));
   await start.click();

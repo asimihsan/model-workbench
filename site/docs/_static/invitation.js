@@ -1,3 +1,4 @@
+import { replayMatches } from "../../workbench/tool-evidence.js";
 import { executeTool } from "../../workbench/webmcp.js";
 import { workspaceSourceDigest as digest } from "./rollback-workspace.js";
 
@@ -22,6 +23,17 @@ const questions = [
   ["AccountMatch",fresh,"found"], ["AccountBlock",fresh,"unreachable"]
 ];
 
+const policy = {Exact:"SameIdentity", AccountMatch:"AnyPending",
+  AccountBlock:"BlockAfterRevocation", NoPendingCheck:"NoPendingRequired"};
+
+function matches(selection,scenario,property) {
+  const [binding] = selection.bindings;
+  return selection.model === "InvitationReissue" && selection.scenario === scenario &&
+    selection.property === property && selection.bindings.length === 1 && binding.name === "policy" &&
+    binding.value.kind === "atom" && binding.value.value.sort === "Policy" &&
+    binding.value.value.name === policy[scenario];
+}
+
 async function compare(signal) {
   const response = await fetch(new URL("../../workbench/examples/invitation-reissue.model",import.meta.url),
     {signal,credentials:"omit",redirect:"error"});
@@ -29,19 +41,24 @@ async function compare(signal) {
   const source = await response.text();
   if (await digest(source) !== identity) throw Error();
   const batch = await executeTool("check_all",{source,solver:"auto",work_limit},signal);
-  if (batch.status !== "checked" || batch.source_sha256 !== identity || batch.rows.length !== questions.length)
+  if (batch.status !== "checked" || batch.solver !== "auto" || batch.work_limit !== work_limit ||
+       batch.source_sha256 !== identity || batch.rows.length !== questions.length)
     throw Error();
   const lines = [];
   for (const [index,[scenario,property,verdict]] of questions.entries()) {
-    const {status,report:{result,trace}} = batch.rows[index];
-    if (status !== "checked" || result.selection.scenario !== scenario ||
-        result.selection.property !== property || result.source_sha256 !== identity ||
+    const {query,status,report:{result,trace}} = batch.rows[index];
+    const work = result.evidence.stats.work;
+    if (status !== "checked" || query.scenario !== scenario || query.property !== property ||
+        !matches(result.selection,scenario,property) || result.source_sha256 !== identity ||
+        typeof work !== "string" || !/^(0|[1-9][0-9]*)$/.test(work) || BigInt(work) > BigInt(work_limit) ||
+        result.solver.requested !== "auto" || result.solver.selected !== "exhaustive" ||
         result.work_limit !== work_limit || result.verdict !== verdict || result.judgement !== "met") throw Error();
     let line = scenario+" · "+property+" · "+verdict;
     if (verdict === "found" || verdict === "violation") {
       const replay = await executeTool("replay",{source,trace,work_limit},signal);
       if (replay.status !== "valid_replay" || replay.source_sha256 !== identity ||
-          replay.report.selection.scenario !== scenario || replay.report.selection.property !== property ||
+          replay.work_limit !== work_limit || !matches(replay.report.selection,scenario,property) ||
+          !replayMatches(replay.report,trace,identity,await digest(trace),work_limit) ||
           JSON.stringify(replay.report.witness) !== JSON.stringify(result.evidence.witness)) throw Error();
       const steps = replay.report.witness.steps;
       const last = steps.at(-1);

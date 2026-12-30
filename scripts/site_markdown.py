@@ -33,6 +33,14 @@ def article_markdown(article: Tag) -> str:
             "html.parser",
         )
         lesson.replace_with(explanation)
+    invitation = article.select_one("#invitation-lab")
+    if invitation:
+        invitation.replace_with(
+            BeautifulSoup(
+                '<p><a href="#check-what-the-service-promises">Compare invitation rules</a> and replay the four traces.</p>',
+                "html.parser",
+            )
+        )
     inbox = article.select_one("#inbox-lab")
     if inbox:
         inbox.replace_with(
