@@ -137,8 +137,7 @@ The guarantee applies once both instructions arrive on this device.
 
 ## Try a different problem
 
-Two queue workers pass the same safety check. Can you tell whether
-either one finishes a request? [Compare the workers](../retry-backlog-tutorial.md#compare-workers)
+Two queue workers pass the same safety check. Would you deploy either one? [Compare the workers](../retry-backlog-tutorial.md#compare-workers)
 in your browser. Try to explain the difference before opening the hints.
 
 ## Run the checks locally

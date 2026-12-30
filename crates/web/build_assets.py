@@ -25,6 +25,9 @@ def stage_assets(stage: Path) -> None:
     if catalog["version"] != 1:
         raise SystemExit("unsupported example catalog")
     (stage / "examples").mkdir()
+    subprocess.run(
+        [sys.executable, "-B", root / "scripts/retry_workers.py", stage / "examples"], check=True
+    )
     shutil.copyfile(root / "examples/catalog.json", stage / "examples/catalog.json")
     for entry in catalog["examples"]:
         source = Path(entry["source"])

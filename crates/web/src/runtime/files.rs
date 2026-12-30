@@ -39,8 +39,24 @@ pub(super) fn load_catalog() {
         }
         .await;
         match result {
-            Ok(catalog) => {
+            Ok(mut catalog) => {
                 let requested = bridge::initial_example().unwrap_or_else(|_| "startup".into());
+                // Exercise links offer both variants without revealing the answer
+                // through the ordinary example guide or accepting arbitrary URLs.
+                if matches!(requested.as_str(), "worker-a" | "worker-b") {
+                    for (id, title) in [("worker-a", "Worker A"), ("worker-b", "Worker B")] {
+                        catalog.examples.push(crate::state::Example {
+                            id: id.into(),
+                            title: title.into(),
+                            source: format!("examples/{id}.model"),
+                            scenario: "ReservedCapacity".into(),
+                            property: "CompletionRequiresAdmission".into(),
+                            description: "Would you deploy this worker? Compare the two designs."
+                                .into(),
+                            guide: None,
+                        });
+                    }
+                }
                 let initial = catalog
                     .examples
                     .iter()

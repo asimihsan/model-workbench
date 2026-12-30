@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
 export async function compareWorkers(page, expect) {
+  const next = page.locator("#try-a-different-problem");
+  await expect(next).toContainText("Would you deploy either one?");
+  await expect(next).not.toContainText("finishes a request");
   await page.getByRole("link", {name: "Compare the workers", exact: true}).click();
   const exercise = page.locator("#compare-workers");
   await expect(exercise).toBeInViewport();
@@ -34,16 +37,23 @@ export async function compareWorkers(page, expect) {
   }
   await answer.locator("summary").click();
   await expect(answer).toContainText("Both admission checks hold over ten states");
-  await exercise.getByRole("link", {name: "browser workbench"}).click();
+  const lesson = page.url();
+  await exercise.getByRole("link", {name:"Open Worker A",exact:true}).click();
   await expect(page.locator("#run")).toBeEnabled();
   for (const [index, model] of models.entries()) {
-    await page.locator("#source-file").setInputFiles(model);
+    if (index === 1) await page.locator("#example").selectOption("worker-b");
+    await expect(page.locator("#example")).toHaveValue(index === 0 ? "worker-a" : "worker-b");
+    const path = new URL("examples/" + model.name, page.url());
+    const response = await page.request.get(path.href);
+    assert.deepEqual(await response.body(), model.buffer);
+    assert.equal((model.buffer.toString().match(/^  (check|find) /gm) ?? []).length,7);
     // The two files have the same model name but distinct byte lengths.
     await expect(page.locator(".source-size")).toHaveText(new RegExp("^" + model.buffer.length + " / "));
     await expect(page.locator("#run")).toBeEnabled();
     await expect(page.locator(".cm-content")).toContainText(index === 0 ? "Worker A" : "Worker B");
     await expect(page.locator(".cm-content")).toContainText("model RetryBacklog");
-    await page.locator("#scenario").selectOption("ReservedCapacity");
+    await expect(page.locator("#scenario")).toHaveValue("ReservedCapacity");
+    await expect(page.locator("#property")).toHaveValue("CompletionRequiresAdmission");
     for (const [property, expected] of [
       ["CompletionRequiresAdmission", "holds"],
       ["FreshCompleted", index === 0 ? "found" : "unreachable"],
@@ -52,6 +62,9 @@ export async function compareWorkers(page, expect) {
       await page.locator("#property").selectOption(property);
       await page.locator("#run").click();
       await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", expected);
+      if (property === "CompletionRequiresAdmission") {
+        await expect(page.getByRole("link",{name:"Inspect branch coverage"})).toBeVisible();
+      }
       if (property === "CompletionRequiresAdmission" || expected === "unreachable") {
         await expect(page.locator("#stat-states")).toHaveText("10");
       }
@@ -77,4 +90,8 @@ export async function compareWorkers(page, expect) {
       }
     }
   }
+  await page.goto(lesson);
+  await exercise.getByRole("link", {name:"open Worker B",exact:true}).click();
+  await expect(page.locator("#example")).toHaveValue("worker-b");
+  await expect(page.locator(".cm-content")).toContainText("Worker B");
 }

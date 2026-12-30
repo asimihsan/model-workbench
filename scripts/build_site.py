@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +13,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from catalog_schema import Catalog
+from retry_workers import write_workers
 from site_markdown import generate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,19 +93,7 @@ def render_docs(destination: Path) -> None:
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("__pycache__"),
         )
-        # Only the regression model should predict the results. Keep all queries.
-        retry = (ROOT / "examples/retry-backlog/retry_backlog.model").read_bytes()
-        retry = re.sub(
-            rb"(?m)^(  (?:check|find) .+?) expect (?:holds|violation|found)(?=\r?$)",
-            rb"\1",
-            retry,
-        )
-        update = b"completed := completed or head(queue) == Fresh"
-        if retry.count(update) != 1:
-            raise ValueError("Retry Backlog needs one completion update for the exercise")
-        (source / "worker-a.model").write_bytes(b"// Worker A\n" + retry)
-        changed = retry.replace(update, b"completed := completed")
-        (source / "worker-b.model").write_bytes(b"// Worker B\n" + changed)
+        write_workers(source)
         shutil.copyfile(ROOT / "examples/delivery-policy/delivery.model", source / "delivery.model")
         shutil.copyfile(
             ROOT / "examples/session-reads/session_reads.model", source / "session_reads.model"

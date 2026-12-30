@@ -19,15 +19,17 @@ Two workers reserve space for the fresh request. Both claim that a
 request can finish only after it enters the queue. Is that enough
 reason to deploy either one?
 
-1. Download {download}`Worker A <worker-a.model>` and
-   {download}`Worker B <worker-b.model>`.
-2. In the {workbench}`browser workbench`, choose **Open model**.
-   Load one file. Check the worker name on the first line of the
-   editor, select `ReservedCapacity`, and run `CompletionRequiresAdmission`.
-   Repeat for the other file.
+1. {workbench}`Open Worker A <worker-a>`. Predict the result of
+   `CompletionRequiresAdmission` in `ReservedCapacity`, then choose
+   **Run check**. Write down what the result establishes.
+2. Choose **Worker B** from **Example**, or
+   {workbench}`open Worker B <worker-b>` in a second tab. Run the same check.
 3. Find a check that distinguishes the workers. Explain what its result
    establishes for each worker. If you see a cutoff, leave the question
    open.
+
+For an offline copy, download {download}`Worker A <worker-a.model>` and
+{download}`Worker B <worker-b.model>`.
 
 ```{raw} html
 <details><summary>First hint</summary>
