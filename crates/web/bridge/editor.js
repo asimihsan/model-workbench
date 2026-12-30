@@ -2,7 +2,7 @@
 // The source model is plain text; language colouring has no semantic authority.
 import { isolateHistory } from "@codemirror/commands";
 import { basicSetup } from "codemirror";
-import { EditorState, Prec } from "@codemirror/state";
+import { EditorState, Prec, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { StreamLanguage } from "@codemirror/language";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
@@ -84,7 +84,13 @@ globalThis.WorkbenchEditor = {
     entry.crlf = uniformCRLF(text);
     entry.suppress = true;
     // A model load starts an independent history, even for identical text.
-    try { entry.view.setState(EditorState.create({ doc: text, extensions: entry.extensions })); }
+    try {
+      entry.view.setState(EditorState.create({ extensions: entry.extensions }));
+      entry.view.dispatch({
+        changes: { from: 0, insert: text },
+        annotations: Transaction.addToHistory.of(false),
+      });
+    }
     finally { entry.suppress = false; }
     this.clearDiagnostics(handle);
   },
