@@ -63,7 +63,9 @@ def check(lines: list[str]) -> None:
         states, edges, digest = graph(policy, ones)
         faulty = "".join(sorted(policy.faulty))
         votes = "".join(sorted(ones)) or "-"
-        flags = f"{int(policy.endorse == 4)}{int(policy.decide == 4)}{int(policy.decisions_enabled)}"
+        flags = (
+            f"{int(policy.endorse == 4)}{int(policy.decide == 4)}{int(policy.decisions_enabled)}"
+        )
         expected = f"BEN2 {scenario} {mask} {faulty} {votes} {flags} {states} {edges} {digest}"
         require(line == expected, f"One-round graph differs: expected {expected}, got {line}")
         total_states += states
