@@ -20,7 +20,7 @@ pub(crate) mod pending;
 
 use entities::{EntityCoverageProjection, EntityProjectionReport};
 
-pub const QUALITY_EVENT_LIMIT: usize = 64;
+pub use model_workbench_protocol::quality::QUALITY_EVENT_LIMIT;
 
 pub enum QualityProbe<'a> {
     Actions,

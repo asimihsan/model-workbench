@@ -196,7 +196,9 @@ Rust readers can use `model_workbench_protocol::quality::v3::QualityReport::deco
 for all three quality report versions. The reader checks consistency between
 the verdict, probe status, and evidence. A completed action scan requires
 exhaustive evidence. A completed probe requires an exact work charge.
-An incomplete probe can still record positive observations.
+A definitive fault or witness finding requires a completed probe.
+An incomplete probe can still record positive observations, such as
+calls observed before a witness scan reached its limit.
 
 To verify the underlying result, run the corresponding check in
 Workbench with the original model. Run

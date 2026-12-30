@@ -124,6 +124,106 @@ fn a_complete_fault_probe_requires_the_corresponding_finding() {
 }
 
 #[test]
+fn definitive_fault_and_witness_findings_require_complete_probes() {
+    for (kind, evidence) in [
+        (
+            "fault",
+            json!({
+                "finding":"fault_reachable",
+                "result":{"verdict":"found","states":"1","named_edges":"0","has_witness":true}
+            }),
+        ),
+        (
+            "fault",
+            json!({
+                "finding":"fault_unreachable",
+                "result":{"verdict":"unreachable","states":"1","named_edges":"0","has_witness":false}
+            }),
+        ),
+        (
+            "witness",
+            json!({
+                "finding":"witness_requirements_met",
+                "verified_witness":{
+                    "trace_sha256":"b".repeat(64),"instance":{"scope":{},"bindings":[]},
+                    "calls":1,"complete":true,
+                    "events":[{"required":{"name":"deliver","arguments":[]},"first_call":1}]
+                }
+            }),
+        ),
+        (
+            "witness",
+            json!({
+                "finding":"witness_events_missing",
+                "verified_witness":{
+                    "trace_sha256":"b".repeat(64),"instance":{"scope":{},"bindings":[]},
+                    "calls":1,"complete":true,
+                    "events":[{"required":{"name":"deliver","arguments":[]},"first_call":null}]
+                }
+            }),
+        ),
+    ] {
+        let mut report = complete_standard_report(kind, evidence);
+        assert!(read(&report).is_ok());
+        let finding = report["probes"][0]["evidence"]["finding"].clone();
+        let probe_evidence = &report["probes"][0]["evidence"];
+        let mut impossible = report.clone();
+        if kind == "fault" {
+            impossible["probes"][0]["evidence"]["result"]["has_witness"] =
+                json!(!probe_evidence["result"]["has_witness"].as_bool().unwrap());
+            assert!(read(&impossible).is_err());
+        } else {
+            let first = probe_evidence["verified_witness"]["events"][0].clone();
+            for length in [0, 1, 64, 65] {
+                impossible["probes"][0]["evidence"]["verified_witness"]["events"] =
+                    json!(vec![first.clone(); length]);
+                assert_eq!(read(&impossible).is_ok(), matches!(length, 1 | 64));
+            }
+        }
+        for (status, diagnostic) in [("cutoff", "cutoff"), ("error", "input")] {
+            report["probes"][0]["evidence"]["finding"] = finding.clone();
+            report["status"] = json!(status);
+            report["probes"][0]["status"] = json!(status);
+            report["probes"][0]["diagnostic"] =
+                json!({"kind":diagnostic,"message":"Probe did not finish","span":null});
+            assert!(
+                read(&report).is_err(),
+                "{} finding survived a {status}",
+                finding
+            );
+            report["probes"][0]["evidence"]["finding"] = json!("unknown");
+            assert!(
+                read(&report).is_err(),
+                "unknown hid unfinished {kind} evidence"
+            );
+        }
+    }
+}
+
+#[test]
+fn incomplete_witness_probe_keeps_events_observed_before_the_limit() {
+    let mut report = complete_standard_report(
+        "witness",
+        json!({
+            "verified_witness":{
+                "trace_sha256":"b".repeat(64),
+                "instance":{"scope":{},"bindings":[]},
+                "calls":2,"complete":false,
+                "events":[
+                    {"required":{"name":"deliver","arguments":[]},"first_call":1},
+                    {"required":{"name":"acknowledge","arguments":[]},"first_call":null}
+                ]
+            }
+        }),
+    );
+    report["status"] = json!("cutoff");
+    report["probes"][0]["status"] = json!("cutoff");
+    report["probes"][0]["diagnostic"] =
+        json!({"kind":"cutoff","message":"Work limit reached","span":null});
+    assert!(read(&report).is_ok());
+}
+
+#[test]
 fn a_complete_witness_probe_requires_a_finding_and_exact_work() {
     let mut data = complete_standard_report(
         "witness",

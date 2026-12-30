@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use serde::de;
 
 use super::*;
+use crate::quality::QUALITY_EVENT_LIMIT;
 use crate::strict_json::{Strict, binding_shapes, value_shapes};
 
 impl QualityReport {
@@ -284,6 +285,8 @@ impl StandardEvidence {
                 || (action.exhaustive() && probe.status != ProbeStatus::Complete)
         }) || self.verified_witness.as_ref().is_some_and(|witness| {
             probe.kind != ProbeKind::Witness
+                || (witness.complete && probe.status != ProbeStatus::Complete)
+                || !(1..=QUALITY_EVENT_LIMIT).contains(&witness.events.len())
                 || !is_digest(&witness.trace_sha256)
                 || witness.events.iter().any(|event| {
                     event
@@ -294,12 +297,26 @@ impl StandardEvidence {
             return false;
         }
         let verdict = self.result.as_ref().map(|result| result.verdict);
+        if probe.kind == ProbeKind::Fault
+            && probe.status != ProbeStatus::Complete
+            && matches!(verdict, Some(Verdict::Found | Verdict::Unreachable))
+        {
+            return false;
+        }
         match self.finding {
-            QualityFinding::FaultReachable => {
-                return probe.kind == ProbeKind::Fault && verdict == Some(Verdict::Found);
-            }
-            QualityFinding::FaultUnreachable => {
-                return probe.kind == ProbeKind::Fault && verdict == Some(Verdict::Unreachable);
+            QualityFinding::FaultReachable | QualityFinding::FaultUnreachable => {
+                return probe.kind == ProbeKind::Fault
+                    && self.result.as_ref().is_some_and(|result| {
+                        matches!(
+                            (self.finding, result.verdict, result.has_witness),
+                            (QualityFinding::FaultReachable, Verdict::Found, true)
+                                | (
+                                    QualityFinding::FaultUnreachable,
+                                    Verdict::Unreachable,
+                                    false
+                                )
+                        )
+                    });
             }
             QualityFinding::WitnessRequirementsMet | QualityFinding::WitnessEventsMissing => {
                 return self.verified_witness.as_ref().is_some_and(|witness| {
