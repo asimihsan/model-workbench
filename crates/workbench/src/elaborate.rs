@@ -79,6 +79,8 @@ impl AssumptionSource<'_> {
 pub(crate) struct ActionNames {
     pub name: String,
     pub parameters: Vec<String>,
+    #[cfg(feature = "behavioral-reduction-study")]
+    pub is_relational: bool,
 }
 
 pub(crate) fn describe(root: Node<'_>) -> Result<crate::ModelDescription, Diagnostic> {
@@ -363,6 +365,8 @@ fn lower_selected_inner(
             }
             _ => unreachable!("action grammar"),
         };
+        #[cfg(feature = "behavioral-reduction-study")]
+        let is_relational = matches!(&step, core::Step::Relation(_));
         actions.push(core::Action {
             name: Arc::from(name),
             parameters: parameters.iter().map(|(_, ty)| ty.sort(&atoms)).collect(),
@@ -371,6 +375,8 @@ fn lower_selected_inner(
         action_names.push(ActionNames {
             name: name.to_owned(),
             parameters: parameters.into_iter().map(|(name, _)| name).collect(),
+            #[cfg(feature = "behavioral-reduction-study")]
+            is_relational,
         });
     }
     let init = declarations

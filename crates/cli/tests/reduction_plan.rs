@@ -226,6 +226,56 @@ fn explains_declined_symmetry_unbound_constants_and_inadmissible_configurations(
 }
 
 #[test]
+fn a_relational_action_decline_names_the_first_blocking_action() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("fair-lock.model");
+    fs::write(
+        &model,
+        include_str!("../../../examples/fair-lock/fair_lock.model"),
+    )
+    .unwrap();
+    let (status, report) = inspect(&model, "Weak", "MutualExclusion", &[]);
+    assert_eq!(status, 2);
+    assert_eq!(
+        report["decision"],
+        serde_json::json!({
+            "status": "declined",
+            "reason": "transition_form",
+            "detail": "Action acquire uses a relational transition.",
+        })
+    );
+    let work: u64 = report["work"].as_str().unwrap().parse().unwrap();
+    let limit = (work - 1).to_string();
+    let (status, cutoff) = inspect(&model, "Weak", "MutualExclusion", &["--work-limit", &limit]);
+    assert_eq!(status, 3);
+    assert_eq!(
+        cutoff["decision"],
+        serde_json::json!({"status":"cutoff","phase":"planning"})
+    );
+
+    let source = MODEL.replace(
+        "  invariant Reflexive",
+        "  action relation() where { peer' == peer and scratch' == scratch }\n  invariant Reflexive",
+    );
+    fs::write(&model, source).unwrap();
+    let (status, report) = inspect(
+        &model,
+        "Fixed",
+        "Reflexive",
+        &["--symmetry-class", "Peer=B,C"],
+    );
+    assert_eq!(status, 2);
+    assert_eq!(
+        report["decision"],
+        serde_json::json!({
+            "status": "declined",
+            "reason": "transition_form",
+            "detail": "Action relation uses a relational transition.",
+        })
+    );
+}
+
+#[test]
 fn ready_text_preserves_the_options_needed_to_run_the_inspected_search() {
     let dir = tempfile::tempdir().unwrap();
     let model = dir.path().join("peer control.model");

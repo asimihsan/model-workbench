@@ -134,7 +134,21 @@ fn named(selection: &Selection, plan: ReductionPlan) -> ReducedSearchPlan {
         }
         ReductionPlanOutcome::Declined(reason) => ReductionDecision::Declined {
             reason,
-            detail: None,
+            detail: match reason {
+                // The dependency audit stops at the first relational step
+                // in the lowered declaration order.
+                ReductionDecline::TransitionForm => selection
+                    .actions
+                    .iter()
+                    .find(|action| action.is_relational)
+                    .map(|action| {
+                        Diagnostic::new(
+                            DiagnosticKind::Unsupported,
+                            format!("Action {} uses a relational transition.", action.name),
+                        )
+                    }),
+                _ => None,
+            },
         },
         ReductionPlanOutcome::Cutoff(phase) => ReductionDecision::Cutoff(phase),
         ReductionPlanOutcome::NoAdmissibleConfiguration => {
