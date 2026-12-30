@@ -114,6 +114,39 @@ impl super::Session {
         {
             return false;
         }
+        match (&result.evidence, report.get("trace")) {
+            (
+                Evidence::Exhaustive {
+                    witness: Some(witness),
+                    lasso,
+                    ..
+                },
+                Some(Json::String(text)),
+            ) => {
+                let Some(instance) = result.instance.as_deref() else {
+                    return false;
+                };
+                if !crate::trace::encode_witness(
+                    &result.source_sha256,
+                    &result.selection,
+                    instance,
+                    witness,
+                    lasso.as_deref(),
+                )
+                .is_ok_and(|canonical| canonical == text.as_bytes())
+                {
+                    return false;
+                }
+            }
+            (
+                Evidence::Exhaustive {
+                    witness: Some(_), ..
+                },
+                _,
+            ) => return false,
+            (_, Some(Json::Null)) => {}
+            _ => return false,
+        }
         match (result.instance.as_deref(), artifact) {
             (None, None) => true,
             (Some(instance), Some(text)) => crate::configuration::encode_configuration(

@@ -17,10 +17,11 @@ To draw a failure, choose **Rollback**, `reorderable` and
 `ConvergedWhenQuiescent`. Run the check, choose **View result**, then
 **Draw execution diagram**. Choose **Actual size** to read a small
 label, then **Fit width** to see both participants. Follow the four
-messages in order. Which
-release arrived last? Compare the state after each delivery in the
-witness. **Save Mermaid** exports the drawing as text. Keep **Save trace**
-for independent replay. The local renderer draws up to 128 steps within
+messages in order. Which release arrived last? Compare the state after
+each delivery in the witness.
+
+**Save Mermaid** exports the drawing as text. Choose **Save trace**
+to replay the execution independently. The local renderer draws up to 128 steps within
 a 48 KiB diagram and a 64 KiB report. The witness remains available
 if the drawing exceeds a limit.
 

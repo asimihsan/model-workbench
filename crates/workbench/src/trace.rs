@@ -153,26 +153,17 @@ pub fn encode_trace(report: &CheckReport) -> Result<Vec<u8>, Diagnostic> {
         .instance
         .as_ref()
         .ok_or_else(|| Diagnostic::new(DiagnosticKind::Input, "check witness has no instance"))?;
-    let payload = Payload {
-        source_sha256: &report.source_sha256,
-        model: &report.selection.model,
-        scenario: &report.selection.scenario,
-        property: &report.selection.property,
-        bindings: &instance.bindings,
+    encode_witness(
+        &report.source_sha256,
+        &report.selection,
+        instance,
         witness,
-    };
-    if let Some(lasso) = &report.lasso {
-        encode(
-            TEMPORAL_VERSION,
-            temporal::TemporalPayload {
-                base: payload,
-                lasso,
-            },
-        )
-    } else {
-        encode(FINITE_VERSION, payload)
-    }
+        report.lasso.as_ref(),
+    )
 }
+
+mod witness;
+pub(crate) use witness::encode_witness;
 
 fn encode(version: u32, payload: impl Serialize) -> Result<Vec<u8>, Diagnostic> {
     let envelope = Envelope {

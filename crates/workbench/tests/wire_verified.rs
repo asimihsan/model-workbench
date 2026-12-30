@@ -171,3 +171,22 @@ fn agent_rejects_unchecked_absence_and_inflated_work() {
     edited["evidence"]["work"]["budget"]["used"] = json!("5000001");
     assert!(!valid(&edited));
 }
+
+#[test]
+fn only_the_trace_for_this_question_and_witness_can_accompany_a_check() {
+    let rollback = include_str!("../../../examples/rollback/rollback.model");
+    let mut session = model_workbench::wire::Session::default();
+    let query =
+        |property| call(request(rollback, "reorderable", property, "auto"))["report"].clone();
+    let mut report = query("ConvergedWhenQuiescent");
+    let other = query("Quiescent");
+    assert!(session.matches_verified_evidence(rollback, &report.to_string(), None));
+    assert!(session.matches_verified_evidence(rollback, &other.to_string(), None));
+    assert_ne!(report["trace"], other["trace"]);
+    report["trace"] = other["trace"].clone();
+    assert!(!session.matches_verified_evidence(rollback, &report.to_string(), None));
+    let mut temporal = call(request(FAIR_LOCK, "Weak", "NoStarvation", "auto"))["report"].clone();
+    assert!(session.matches_verified_evidence(FAIR_LOCK, &temporal.to_string(), None));
+    temporal["trace"] = Value::Null;
+    assert!(!session.matches_verified_evidence(FAIR_LOCK, &temporal.to_string(), None));
+}
