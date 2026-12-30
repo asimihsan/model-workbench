@@ -42,6 +42,15 @@
           const style = document.documentElement.style;
           style.setProperty("--navigation-height", navigation.offsetHeight + "px");
           style.setProperty("--navigation-position", "sticky");
+          // The initial fragment may have scrolled before the first measurement.
+          // Correct only an obscured heading while the guide still has focus.
+          const guide = document.activeElement;
+          if (guide?.id === "handoff-guide" && location.hash === "#handoff-guide" &&
+              getComputedStyle(navigation).position === "sticky") {
+            const top = guide.querySelector("summary").getBoundingClientRect().top;
+            const bottom = navigation.getBoundingClientRect().bottom;
+            if (top >= 0 && top < bottom) window.scrollBy(0, Math.floor(top - bottom - 12));
+          }
         }).observe(navigation);
       }
     } catch (error) {

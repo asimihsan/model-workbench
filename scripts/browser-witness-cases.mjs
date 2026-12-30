@@ -1,6 +1,32 @@
 import { readFileSync } from "node:fs";
 
 export function registerWitnessCases({test, expect, ready, run}) {
+  test("late sticky navigation measurement keeps the focused lease guide readable", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await page.addInitScript(()=>{
+      const Native = window.ResizeObserver;
+      window.ResizeObserver = class extends Native {
+        constructor(update) {
+          super((entries,observer)=>{
+            if (entries.some(e=>e.target.matches(".investigation-links")) && !window.navigationReleased) {
+              window.measureNavigation = ()=>{ window.navigationReleased = true; update(entries,observer); };
+            } else update(entries,observer);
+          });
+        }
+      };
+    });
+    await ready(page, "/nested/workbench/?example=fencing#handoff-guide");
+    await expect(page.locator("#handoff-guide")).toBeFocused();
+    await page.waitForFunction(()=>typeof window.measureNavigation === "function");
+    const gap = await page.evaluate(async ()=>{
+      window.measureNavigation();
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+      return document.querySelector("#handoff-guide summary").getBoundingClientRect().top -
+        document.querySelector(".investigation-links").getBoundingClientRect().bottom;
+    });
+    expect(gap).toBeGreaterThanOrEqual(0);
+  });
+
   test("lease guide deep link starts at the snapshot only on initial load", async ({page}) => {
     const guide = page.locator("#handoff-guide");
     for (const width of [360, 768, 390]) {
