@@ -99,7 +99,9 @@ if (lesson) {
     if (fallback) fallback.hidden = false;
     const notice = document.createElement("p");
     notice.setAttribute("role", "alert");
-    notice.textContent = "The interactive lesson could not load. Reload the page or use the command-line steps below.";
+    notice.textContent = lesson.id === "invitation-lab"
+      ? "The interactive lesson could not load. Open the browser workbench below to step through the invitation model."
+      : "The interactive lesson could not load. Reload the page or use the command-line steps below.";
     lesson.before(notice);
     console.warn("Lesson module unavailable", error);
   }

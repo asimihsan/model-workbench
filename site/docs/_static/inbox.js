@@ -1,3 +1,4 @@
+import { lessonResult, replayLesson } from "./lesson-evidence.js";
 // Recompute the three public recording checks. Never read a saved answer.
 import { executeTool } from "../../workbench/webmcp.js";
 import { workspaceSourceDigest as digest } from "./rollback-workspace.js";
@@ -91,21 +92,13 @@ async function investigate(signal) {
         retry.reply+". Applications of First: "+count+".");
     }
   }
-  const check = await executeTool("check_verified",{
-    source,scenario:"Split",property:"AtMostOnce",solver:"auto",work_limit
-  },signal);
-  const selected = selection => selection.scenario === "Split" && selection.property === "AtMostOnce";
-  const result = check.report.result;
-  if (check.status !== "checked" || check.source_sha256 !== sourceHash ||
-      result.source_sha256 !== sourceHash || !selected(result.selection) ||
-      result.work_limit !== work_limit || result.verdict !== "violation") throw Error();
-  const replay = await executeTool("replay",{source,trace:check.report.trace,work_limit},signal);
-  if (replay.status !== "valid_replay" || replay.source_sha256 !== sourceHash ||
-      !selected(replay.report.selection) || replay.work_limit !== work_limit ||
-      replay.report.trace_sha256 !== await digest(check.report.trace) ||
-      JSON.stringify(replay.report.witness) !== JSON.stringify(check.report.result.evidence.witness)) throw Error();
+  const request = {source,scenario:"Split",property:"AtMostOnce",solver:"auto",work_limit};
+  const check = await executeTool("check_verified",request,signal);
+  const result = lessonResult(check,request,sourceHash);
+  if (check.source_sha256 !== sourceHash || result.verdict !== "violation") throw Error();
+  const witness = await replayLesson(source,check.report,signal);
   rows.push("Separate design check · Split violates AtMostOnce. Replayed model actions: " +
-    replay.report.witness.steps.map(step=>step.action).join(" → ")+".");
+    witness.steps.map(step=>step.action).join(" → ")+".");
   return rows;
 }
 

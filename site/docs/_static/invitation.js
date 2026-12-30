@@ -1,4 +1,4 @@
-import { lessonWitnessMatches, replayMatches } from "../../workbench/tool-evidence.js";
+import { lessonResult, replayLesson } from "./lesson-evidence.js";
 import { executeTool } from "../../workbench/webmcp.js";
 import { workspaceSourceDigest as digest } from "./rollback-workspace.js";
 
@@ -46,21 +46,14 @@ async function compare(signal) {
     throw Error();
   const lines = [];
   for (const [index,[scenario,property,verdict]] of questions.entries()) {
-    const {query,status,report:{result,trace}} = batch.rows[index];
-    const work = result.evidence.stats.work;
-    if (status !== "checked" || query.scenario !== scenario || query.property !== property ||
-        !matches(result.selection,scenario,property) || result.source_sha256 !== identity ||
-        typeof work !== "string" || !/^(0|[1-9][0-9]*)$/.test(work) || BigInt(work) > BigInt(work_limit) ||
-        result.solver.requested !== "auto" || result.solver.selected !== "exhaustive" ||
-        result.work_limit !== work_limit || result.verdict !== verdict || result.judgement !== "met") throw Error();
+    const row = batch.rows[index];
+    const result = lessonResult(row,{scenario,property,work_limit},identity);
+    if (row.query.scenario !== scenario || row.query.property !== property ||
+        !matches(result.selection,scenario,property) ||
+        result.verdict !== verdict || result.judgement !== "met") throw Error();
     let line = scenario+" · "+property+" · "+verdict;
     if (verdict === "found" || verdict === "violation") {
-      const replay = await executeTool("replay",{source,trace,work_limit},signal);
-      if (replay.status !== "valid_replay" || replay.source_sha256 !== identity ||
-          replay.work_limit !== work_limit || !matches(replay.report.selection,scenario,property) ||
-          !replayMatches(replay.report,trace,identity,await digest(trace),work_limit) ||
-          !lessonWitnessMatches(trace,result,replay.report)) throw Error();
-      const steps = replay.report.witness.steps;
+      const {steps} = await replayLesson(source,row.report,signal);
       const last = steps.at(-1);
       const tokens = state => ["oldToken","newToken"].map(name=>
         state.find(field=>field.name===name).value.value.name);

@@ -1,3 +1,4 @@
+import {rejectUnboundLesson} from "./site-lesson-receipts.mjs";
 import assert from "node:assert/strict";
 export async function investigateBundle(page,expect) {
   await expect(page.locator("#can-you-reuse-a-trace-after-adding-a-release")).toHaveCount(1);
@@ -24,6 +25,7 @@ export async function investigateBundle(page,expect) {
   await expect(preview).not.toContainText("StaysAtV1");
   await expect(preview).toContainText("StaysAtV2");
   assert(await lab.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+  await rejectUnboundLesson(page,expect,upgrade,lab,detail);
   const path="**/examples/rollback/releases.bundle.json";
   await page.route(path,route=>route.fulfill({contentType:"application/json",body:"{}"}));
   try {

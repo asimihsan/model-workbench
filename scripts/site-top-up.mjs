@@ -1,3 +1,4 @@
+import {rejectUnboundLesson} from "./site-lesson-receipts.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
@@ -48,6 +49,8 @@ export async function investigateTopUp(page, expect, origin, mount) {
   await run("Paid · found");
   await expect(status).toContainText("Replay verified");
   await expect(trace).toContainText("1. complete · credit = Once");
+  for (const field of ["action","property","work"])
+    await rejectUnboundLesson(page,expect,check,lab,trace,field);
   await lab.locator("#fare-limit").check();
   await expect(trace).toBeHidden();
   await run("inconclusive");

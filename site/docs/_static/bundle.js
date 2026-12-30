@@ -1,3 +1,4 @@
+import { lessonResult, replayLesson } from "./lesson-evidence.js";
 import { executeTool } from "../../workbench/webmcp.js";
 import { workspaceSourceDigest as digest } from "./rollback-workspace.js";
 
@@ -26,13 +27,15 @@ async function investigate(entry, signal) {
     return result.report.source;
   }
   async function check(source) {
-    const result = await executeTool("check_verified",{source,scenario:"Small",property,solver:"auto",work_limit},signal);
-    if (result.status !== "checked" || result.report.result.verdict !== "violation") throw Error();
-    const trace = result.report.trace;
-    const replay = await executeTool("replay",{source,trace,work_limit},signal);
-    if (replay.status !== "valid_replay" || replay.report.witness.steps.length !== 1 ||
-        JSON.stringify(replay.report.witness) !== JSON.stringify(result.report.result.evidence.witness)) throw Error();
-    const {initial,steps:[step]} = replay.report.witness;
+    const request = {source,scenario:"Small",property,solver:"auto",work_limit};
+    const check = await executeTool("check_verified",request,signal);
+    const identity = await digest(source);
+    const result = lessonResult(check,request,identity);
+    if (check.source_sha256 !== identity || result.verdict !== "violation") throw Error();
+    const {trace} = check.report;
+    const {initial,steps} = await replayLesson(source,check.report,signal);
+    if (steps.length !== 1) throw Error();
+    const [step] = steps;
     const running = state => state.find(field=>field.name === "running").value.value.name;
     const change = step.action + "() changes " + running(initial) + " → " + running(step.destination);
     return {trace,change};
@@ -41,7 +44,7 @@ async function investigate(entry, signal) {
   const before = await check(await resolve(manifest));
   const source = await resolve(manifest.replace("V1, V2","V1, V2, V3"));
   const stale = await executeTool("replay",{source,trace:before.trace,work_limit},signal);
-  if (stale.status !== "diagnostic" || stale.kind !== "invalid_replay" ||
+  if (stale.source_sha256 !== await digest(source) || stale.status !== "diagnostic" || stale.kind !== "invalid_replay" ||
       stale.message !== "trace source digest does not match this model") throw Error();
   const after = await check(source);
   if (before.change !== after.change) throw Error();

@@ -1,3 +1,5 @@
+import { workspaceSourceDigest as digest } from "./rollback-workspace.js";
+import { lessonResult, replayLesson } from "./lesson-evidence.js";
 import { executeTool } from "../../workbench/webmcp.js";
 
 const lab = document.querySelector("#fare-lab");
@@ -38,15 +40,12 @@ async function investigate(request, signal) {
   const response = await executeTool("check_verified", request, signal);
   if (response.status === "cutoff") return {message:"Work limit reached. The result is inconclusive."};
   if (response.status === "diagnostic") return {message:"Could not check this model. " + response.message};
-  if (response.status !== "checked") throw Error();
-  const {result, trace} = response.report;
+  const identity = await digest(request.source);
+  if (response.source_sha256 !== identity) throw Error();
+  const result = lessonResult(response,request,identity);
   const message = request.property + " · " + result.verdict + " · " + result.evidence.stats.work + " work units";
   if (["holds","unreachable"].includes(result.verdict)) return {message};
-  if (!["violation","found"].includes(result.verdict) || !trace) throw Error();
-  const replay = await executeTool("replay", {source:request.source,trace,work_limit:request.work_limit},signal);
-  if (replay.status !== "valid_replay" ||
-      JSON.stringify(replay.report.witness) !== JSON.stringify(result.evidence.witness)) throw Error();
-  const {initial,steps} = replay.report.witness;
+  const {initial,steps} = await replayLesson(request.source,response.report,signal);
   const rows = ["Start · " + state(initial), ...steps.map((step,i) =>
     (i+1) + ". " + step.action + " · " + state(step.destination))];
   return {message:message+" · Replay verified", trace:rows.join("\n")};

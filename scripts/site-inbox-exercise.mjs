@@ -1,3 +1,4 @@
+import {rejectUnboundLesson} from "./site-lesson-receipts.mjs";
 import { checkReading } from "./site-reading.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -29,6 +30,7 @@ export async function inspectInbox(page, expect, origin, mount) {
   await expect(page.locator(".page-copy pre")).toContainText("Safe disagrees at command 2");
   await expect(page.locator(".page-copy pre")).not.toContainText("source_sha256");
   await preview.click();
+  await rejectUnboundLesson(page,expect,check,lab,detail);
   // Forgotten has a real violation and replay on the same model. Neither
   // is evidence for the lesson's Split question.
   for (const change of ["scenario","recording","marker","identity","alternative","array-like"]) {
