@@ -108,6 +108,14 @@ export function registerResultCases({test, expect, ready, example, run}) {
   });
 
   test("live coverage returns to the second condition until the caret moves", async ({page}) => {
+    // Keep the previous example selectable while the replacement source loads.
+    await page.addInitScript(()=>{
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function(){
+        if (this.name === "paired.model") await new Promise(done=>setTimeout(done,250));
+        return read.call(this);
+      };
+    });
     await ready(page, "/?example=rollback");
     const original = readFileSync(new URL("../examples/rollback/rollback.model",import.meta.url),"utf8");
     const text = "// 📬 résumé\n" + original.replace("Quiescent implies running == intent",
@@ -115,6 +123,8 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await page.locator("#source-file").setInputFiles({
       name:"paired.model", mimeType:"text/plain", buffer:Buffer.from(text.replaceAll("\n","\r\n")),
     });
+    await expect(page.locator("#example")).toHaveValue("");
+    await expect(page.locator("#run")).toBeEnabled();
     await page.locator("#scenario").selectOption("fifo");
     await page.locator("#property").selectOption("ConvergedWhenQuiescent");
     await page.locator("#run-coverage").click();

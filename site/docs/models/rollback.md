@@ -210,9 +210,14 @@ Choose **Open in the workbench** under the example below. Select `fifo`
 and `ConvergedWhenQuiescent`. Choose **Run check**. When the invariant
 holds, choose **Coverage** below the query controls. Choose **Check
 coverage**, then
-**Show condition in source**. Use **View result** to revisit the verdict
-without clearing coverage. Edit the delivery guard and check coverage
-again. Use **Open quality report** only to inspect a saved CLI result.
+**Show condition in source**. Look for `Quiescent` on the left of
+`implies`. Before moving the cursor, choose **Back to coverage** or
+press **Alt+Enter**. You return to the same observation without running
+the check again. Use **View result** to revisit the verdict.
+
+Edit the delivery guard and check coverage again. Use **Open quality
+report** to inspect a saved CLI result. If both reports point to the
+same condition, **Back to coverage** returns to the report you came from.
 
 ```{workbench-examples} rollback
 ```
