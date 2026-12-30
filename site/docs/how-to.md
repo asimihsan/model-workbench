@@ -816,6 +816,25 @@ To save a trace, configuration, or diagram, use `--derived-model PATH`
 with a new destination. This writes a copy of the source with the added
 query. Replay a saved trace against that derived file.
 
+Use `--declared-or-ad-hoc` in scripts that should reuse an exact
+declared query and its expectation when present. If the scenario lacks
+that query, Workbench adds a check for a state, transition, or temporal
+property without an expectation. Invalid or ambiguous declarations
+produce a diagnostic.
+
+```sh
+model-workbench check design.model --scenario Candidate --property Safe \
+  --declared-or-ad-hoc --json
+```
+
+When the script saves a trace, configuration or proof from a synthesized
+query, pass `--derived-model PATH` and keep that copy with the evidence.
+If the query is already declared, Workbench uses the original model and
+leaves the requested derived path untouched. The v2 report's
+`request.query_origin` records the selection. A synthesized result binds
+the original digest there and the derived model digest in
+`source_sha256`.
+
 ## Save a machine-readable check result
 
 Use `--json` for the latest report schema in a single check or batch.

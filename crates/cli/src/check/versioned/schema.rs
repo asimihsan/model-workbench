@@ -37,6 +37,8 @@ fn schema_distinguishes_a_check_result_from_an_input_diagnostic() {
             replace_trace: false,
             instance: None,
             instance_out: None,
+            declared_or_ad_hoc: false,
+            derived_model: None,
         };
         let mut out = Vec::new();
         let status = run(&mut out, request);
@@ -106,6 +108,8 @@ fn schema_ties_trace_publication_to_a_checked_witness() {
                 replace_trace: false,
                 instance: None,
                 instance_out: None,
+                declared_or_ad_hoc: false,
+                derived_model: None,
             },
         );
         assert_eq!(status.unwrap(), expected_status);
@@ -156,6 +160,8 @@ fn checked_pinned_schema_requires_decoded_input_and_suppresses_the_scenario_expe
                 replace_trace: false,
                 instance: input,
                 instance_out: output,
+                declared_or_ad_hoc: false,
+                derived_model: None,
             },
         );
         match status {
@@ -211,6 +217,8 @@ fn schema_accepts_the_checked_owned_result_and_requires_its_proof_phase() {
         replace_trace: false,
         instance: None,
         instance_out: Some(configuration.clone()),
+        declared_or_ad_hoc: false,
+        derived_model: None,
     };
     let mut out = Vec::new();
     assert_eq!(run(&mut out, request).unwrap(), 0);

@@ -8,8 +8,8 @@ use model_workbench::{
     decode_instance,
 };
 use model_workbench_protocol::check::v2::{
-    Check, DiagnosticReport, Engine, PinnedRequest, Report, RequestedOptions, SelectionRequest,
-    SingleSchema, Span,
+    Check, DiagnosticReport, Engine, PinnedRequest, QueryOrigin, Report, RequestedOptions,
+    SelectionRequest, SingleSchema, Span,
 };
 
 use crate::{
@@ -34,6 +34,8 @@ pub(crate) struct Request {
     pub(crate) replace_trace: bool,
     pub(crate) instance: Option<PathBuf>,
     pub(crate) instance_out: Option<PathBuf>,
+    pub(crate) declared_or_ad_hoc: bool,
+    pub(crate) derived_model: Option<PathBuf>,
 }
 
 pub(crate) fn engine() -> Engine<'static> {
@@ -78,7 +80,45 @@ pub(crate) fn diagnostic(error: &Diagnostic) -> DiagnosticReport<'_> {
 pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnostic> {
     let mut source_sha256 = None;
     let mut pinned = None;
-    let result = result_json::source(&request.model, Some(&mut source_sha256)).and_then(|doc| {
+    let mut query_origin = request
+        .declared_or_ad_hoc
+        .then_some(QueryOrigin::Unresolved {});
+    let result = (|| {
+        let doc = if request.declared_or_ad_hoc {
+            let bytes = files::source_bytes(&request.model)?;
+            let original_source = result_json::sha256(&bytes);
+            source_sha256 = Some(original_source.clone());
+            let source = files::source_text(&request.model, &bytes)?;
+            let (derived, doc) = model_workbench::prepare_declared_or_ad_hoc(
+                source,
+                &request.scenario,
+                &request.property,
+            )?;
+            if let Some(derived) = derived {
+                source_sha256 = Some(doc.source_sha256().to_owned());
+                query_origin = Some(QueryOrigin::Synthesized {
+                    original_source_sha256: original_source.into(),
+                });
+                super::publish_derived(
+                    &derived,
+                    request.derived_model.as_deref(),
+                    request.instance.is_some(),
+                    [
+                        request.trace.as_deref(),
+                        request.instance_out.as_deref(),
+                        request.proof_out.as_deref(),
+                    ],
+                )?;
+                if !request.json {
+                    crate::note("query synthesized without an expectation");
+                }
+            } else {
+                query_origin = Some(QueryOrigin::Declared {});
+            }
+            doc
+        } else {
+            result_json::source(&request.model, Some(&mut source_sha256))?
+        };
         if request.replace_trace
             && let Some(path) = request.trace.as_deref()
         {
@@ -87,6 +127,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                 [
                     request.proof_out.as_deref(),
                     request.instance_out.as_deref(),
+                    request.derived_model.as_deref(),
                 ]
                 .into_iter()
                 .flatten(),
@@ -116,7 +157,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             &request.options,
             request.solver,
         )
-    });
+    })();
     let publication = request
         .proof_out
         .as_deref()
@@ -131,6 +172,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
                 request.instance.as_deref(),
                 request.proof_out.as_deref(),
                 request.instance_out.as_deref(),
+                request.derived_model.as_deref(),
             ]
             .into_iter()
             .flatten(),
@@ -150,6 +192,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, Diagnosti
             pinned: request.instance.as_ref().map(|_| PinnedRequest {
                 instance: pinned.as_ref().map(Cow::Borrowed),
             }),
+            query_origin,
             options: requested(request.solver, &request.options),
         },
         check: check(&result),

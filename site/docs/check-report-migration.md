@@ -55,6 +55,7 @@ batch requires a v2 report.
 | Option | Supported output |
 | --- | --- |
 | Single exhaustive check with diagram export, `--progress` or `--ad-hoc` | Text or `--json-v1` |
+| Single check that reuses a declaration or synthesizes one | `--declared-or-ad-hoc --json` |
 | Batch with `--verdict-words` | Text |
 | Single auto check with `--proof-out` | Text or v2, with proof checking within `--work-limit` |
 | Single owned check with `--proof-out` and v2 output | Proof checking within `--work-limit` |

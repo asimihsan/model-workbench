@@ -161,6 +161,7 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
     let mut verdict_words = false;
     let mut quality = false;
     let mut ad_hoc = false;
+    let mut declared_or_ad_hoc = false;
     let mut derived_model = None;
     let mut trace_dir: Option<PathBuf> = None;
     let mut explain_fairness = false;
@@ -281,6 +282,9 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
             }
             Some("--progress") if command == "check" && !progress => progress = true,
             Some("--ad-hoc") if command == "check" && !ad_hoc => ad_hoc = true,
+            Some("--declared-or-ad-hoc") if command == "check" && !declared_or_ad_hoc => {
+                declared_or_ad_hoc = true;
+            }
             Some("--derived-model") if command == "check" && derived_model.is_none() => {
                 derived_model = Some(required(&mut args, "--derived-model")?.into());
             }
@@ -339,6 +343,16 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
             _ => return Err(input(format!("unexpected or repeated argument {:?}", flag))),
         }
     }
+    if declared_or_ad_hoc && (ad_hoc || all) {
+        return Err(input(
+            "--declared-or-ad-hoc requires one check and cannot be combined with --ad-hoc",
+        ));
+    }
+    if declared_or_ad_hoc && json && solver == Some(SolverMode::Owned) {
+        return Err(input(
+            "--declared-or-ad-hoc with --solver owned requires --json or --json-v2",
+        ));
+    }
     if replace_trace && trace.is_none() {
         return Err(input("--replace-trace requires --trace"));
     }
@@ -366,7 +380,7 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
     if quality && !all {
         let incompatible = [
             (progress, "--progress"),
-            (ad_hoc, "--ad-hoc"),
+            (ad_hoc || declared_or_ad_hoc, "ad hoc queries"),
             (instance.is_some(), "--instance"),
         ];
         if let Some((_, flag)) = incompatible.into_iter().find(|(active, _)| *active) {
@@ -396,7 +410,10 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
     }
     let incompatible = [
         (json, "--json-v1"),
-        (ad_hoc || derived_model.is_some(), "ad hoc queries"),
+        (
+            ad_hoc || (derived_model.is_some() && !declared_or_ad_hoc),
+            "ad hoc queries",
+        ),
         (progress, "--progress"),
         (verdict_words, "--verdict-words"),
         (
@@ -423,6 +440,7 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
         if reduce_safety {
             let reduced_conflicts = [
                 (pinned_v2, "--json-v2"),
+                (declared_or_ad_hoc, "--declared-or-ad-hoc"),
                 (share_safety && !all, "--share-safety"),
                 (
                     share_safety && !classes.is_empty(),
@@ -476,8 +494,10 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
             }));
         }
     }
-    let default_verified =
-        solver.is_none() && !quality && !incompatible.iter().any(|(present, _)| *present);
+    let default_verified = (solver.is_none()
+        || (declared_or_ad_hoc && solver == Some(SolverMode::Owned)))
+        && !quality
+        && !incompatible.iter().any(|(present, _)| *present);
     let automatic_text = command == "check"
         && !json
         && (default_verified || solver == Some(SolverMode::Auto) || share_safety || jobs.is_some());
@@ -499,6 +519,8 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
                 trace_dir,
                 instance,
                 instance_out,
+                declared_or_ad_hoc,
+                derived_model,
                 options: CheckOptions {
                     storage: Default::default(),
                     work_limit,
@@ -527,6 +549,7 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
             || instance_out.is_some()
             || trace_dir.is_some()
             || ad_hoc
+            || declared_or_ad_hoc
             || derived_model.is_some()
             || verdict_words
             || generation.is_some()
@@ -629,8 +652,10 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
         {
             return Err(input("ad hoc evidence requires --derived-model"));
         }
-    } else if derived_model.is_some() {
-        return Err(input("--derived-model requires --ad-hoc"));
+    } else if derived_model.is_some() && !declared_or_ad_hoc {
+        return Err(input(
+            "--derived-model requires --ad-hoc or --declared-or-ad-hoc",
+        ));
     }
     if let Some(trace) = replay_trace {
         if shorten_loop.is_some() && (explain_fairness || guard_work.is_some() || diagram.is_some())
@@ -658,6 +683,7 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
             quality,
             json,
             ad_hoc,
+            declared_or_ad_hoc,
             derived_model,
             trace,
             replace_trace,

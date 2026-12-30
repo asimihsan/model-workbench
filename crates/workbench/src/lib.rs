@@ -314,6 +314,23 @@ pub fn prepare_ad_hoc(
     append_checks(source, &baseline, &[(scenario, property)])
 }
 
+/// Reuse an exact declared query or add an expectation-free check for a
+/// supported undeclared property. The returned source is present only
+/// when a check was synthesized.
+pub fn prepare_declared_or_ad_hoc(
+    source: &str,
+    scenario: &str,
+    property: &str,
+) -> Result<(Option<String>, Document), Diagnostic> {
+    let original = prepare(source)?;
+    let checks = elaborate::ad_hoc_contrast_names(original.tree.root(), scenario, &[], property)?;
+    if checks.is_empty() {
+        return Ok((None, original));
+    }
+    let (derived, document) = append_checks(source, &original, &checks)?;
+    Ok((Some(derived), document))
+}
+
 /// Add only the missing ordinary checks for a behavioral contrast.
 /// Existing checks and expectations are preserved, and other queries are not selected.
 pub fn prepare_ad_hoc_contrast(

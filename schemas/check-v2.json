@@ -717,6 +717,54 @@
         }
       ]
     },
+    "QueryOrigin": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "declared",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "synthesized",
+              "type": "string"
+            },
+            "original_source_sha256": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "original_source_sha256"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unresolved",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Schema": {
       "enum": [
         "model-workbench/check/v2"
@@ -779,6 +827,16 @@
         },
         "property": {
           "type": "string"
+        },
+        "query_origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueryOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "scenario": {
           "type": "string"

@@ -24,12 +24,13 @@ const TOPICS: &[Topic] = &[
     Topic {
         name: "check",
         forms: &[
-            "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH [--replace-trace]] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2 | --quality] [--ad-hoc [--derived-model PATH]]",
+            "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH [--replace-trace]] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2 | --quality] [--ad-hoc | --declared-or-ad-hoc] [--derived-model PATH]",
             "model-workbench check MODEL --all [--scenario S ...] [--property P ...] [--share-safety] [--jobs N] [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]",
         ],
         notes: &[
             "Use --json for the latest output schema. Use --json-v1 or --json-v2 to pin a version.",
             "--all checks selected queries in declaration order and judges them against their expect clauses.",
+            "--declared-or-ad-hoc keeps an exact declared query, or synthesizes one without an expectation.",
             "Batch text accepts --verdict-words. Declared text and v2 checks use automatic solver selection by default.",
             "--execution auto|enumerate controls finite-check execution.",
             "Exhaustive single checks in text or v1 format accept --progress and diagram options.",

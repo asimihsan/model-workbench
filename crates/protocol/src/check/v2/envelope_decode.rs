@@ -5,8 +5,8 @@ use serde_json::{Error, Value};
 
 use super::{
     ArtifactPublication, Basis, BatchSchema, Check, CheckResultV2, DiagnosticKind,
-    DiagnosticReport, Envelope, Evidence, Judgement, ProofPublication, QueryKind, Report,
-    RequestedOptions, SolverMode, SolverSelectionReason, Totals, Verdict,
+    DiagnosticReport, Envelope, Evidence, Judgement, ProofPublication, QueryKind, QueryOrigin,
+    Report, RequestedOptions, SolverMode, SolverSelectionReason, Totals, Verdict,
     decode::{instance_shape, result_shape, valid_digest},
 };
 use crate::{WorkUnits, strict_json::Strict};
@@ -22,6 +22,9 @@ impl Report<'static> {
                 && value["request"].get("pinned").is_none_or(|pin| {
                     pin.is_object() && pin.get("instance").is_some_and(instance_shape)
                 })
+                && value["request"]
+                    .get("query_origin")
+                    .is_none_or(|origin| origin.is_null() || origin.is_object())
                 && check_shape(&value)
                 && ["trace", "configuration", "proof"]
                     .into_iter()
@@ -44,6 +47,30 @@ impl Report<'_> {
             &self.request.scenario,
             &self.request.property,
         )?;
+        match self.request.query_origin.as_ref() {
+            Some(QueryOrigin::Declared {}) => require(
+                self.source_sha256.is_some(),
+                "a declared query requires a source identity",
+            )?,
+            Some(QueryOrigin::Synthesized {
+                original_source_sha256,
+            }) => require(
+                valid_digest(original_source_sha256)
+                    && self
+                        .source_sha256
+                        .as_deref()
+                        .is_some_and(|source| source != original_source_sha256)
+                    && result.is_none_or(|result| {
+                        result.expectation.is_none() && self.request.pinned.is_none()
+                    }),
+                "inconsistent synthesized query provenance",
+            )?,
+            Some(QueryOrigin::Unresolved {}) => require(
+                result.is_none(),
+                "a checked query must have a resolved origin",
+            )?,
+            None => (),
+        }
         if let Some(pin) = &self.request.pinned {
             require(
                 self.proof.is_none()

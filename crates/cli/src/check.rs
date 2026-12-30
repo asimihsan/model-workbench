@@ -29,12 +29,37 @@ pub(crate) struct Request {
     pub(crate) quality: bool,
     pub(crate) json: bool,
     pub(crate) ad_hoc: bool,
+    pub(crate) declared_or_ad_hoc: bool,
     pub(crate) derived_model: Option<PathBuf>,
     pub(crate) trace: Option<PathBuf>,
     pub(crate) replace_trace: bool,
     pub(crate) instance: Option<PathBuf>,
     pub(crate) instance_out: Option<PathBuf>,
     pub(crate) diagram: Option<Diagram>,
+}
+
+fn publish_derived<'a>(
+    source: &str,
+    path: Option<&std::path::Path>,
+    pinned: bool,
+    artifacts: impl IntoIterator<Item = Option<&'a std::path::Path>>,
+) -> Result<(), workbench::Diagnostic> {
+    if pinned {
+        return Err(crate::args::input(
+            "an undeclared query cannot use --instance",
+        ));
+    }
+    let mut artifacts = artifacts.into_iter().flatten().peekable();
+    match path {
+        Some(path) => {
+            trace_output::check_aliases(path, artifacts)?;
+            files::publish(path, source.as_bytes())
+        }
+        None if artifacts.peek().is_some() => Err(crate::args::input(
+            "ad hoc evidence requires --derived-model",
+        )),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench::Diagnostic> {
@@ -47,6 +72,7 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
         quality,
         json,
         ad_hoc,
+        declared_or_ad_hoc,
         derived_model,
         trace,
         replace_trace,
@@ -73,18 +99,42 @@ pub(crate) fn run(mut out: impl Write, request: Request) -> Result<u8, workbench
                 .flatten(),
             )?;
         }
-        let document = if ad_hoc {
+        let document = if ad_hoc || declared_or_ad_hoc {
             let bytes = files::source_bytes(&model)?;
+            let original_sha256 = result_json::sha256(&bytes);
             if let Some(record) = &mut record {
-                record.baseline_source_sha256 = Some(result_json::sha256(&bytes));
+                if ad_hoc {
+                    record.baseline_source_sha256 = Some(original_sha256.clone());
+                } else {
+                    record.source_sha256 = Some(original_sha256.clone());
+                }
             }
             let source = files::source_text(&model, &bytes)?;
-            let (derived, document) = workbench::prepare_ad_hoc(source, &scenario, &property)?;
+            let (derived, document) = if declared_or_ad_hoc {
+                workbench::prepare_declared_or_ad_hoc(source, &scenario, &property)?
+            } else {
+                let (derived, document) = workbench::prepare_ad_hoc(source, &scenario, &property)?;
+                (Some(derived), document)
+            };
             if let Some(record) = &mut record {
+                record.ad_hoc = derived.is_some();
+                record.baseline_source_sha256 = derived.as_ref().map(|_| original_sha256);
                 record.source_sha256 = Some(document.source_sha256().to_owned());
             }
-            if let Some(path) = &derived_model {
-                files::publish(path, derived.as_bytes())?;
+            if let Some(derived) = derived {
+                publish_derived(
+                    &derived,
+                    derived_model.as_deref(),
+                    instance.is_some(),
+                    [
+                        trace.as_deref(),
+                        instance_out.as_deref(),
+                        diagram.as_ref().map(|diagram| diagram.path.as_path()),
+                    ],
+                )?;
+                if declared_or_ad_hoc && !json {
+                    note("query synthesized without an expectation");
+                }
             }
             document
         } else {

@@ -33,8 +33,22 @@ pub struct SelectionRequest<'a> {
     pub property: Cow<'a, str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<PinnedRequest<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub query_origin: Option<QueryOrigin<'a>>,
     #[serde(flatten)]
     pub options: RequestedOptions<'a>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum QueryOrigin<'a> {
+    Declared {},
+    Synthesized {
+        #[cfg_attr(feature = "report-schema", schemars(regex(pattern = "^[a-f0-9]{64}$")))]
+        original_source_sha256: Cow<'a, str>,
+    },
+    Unresolved {},
 }
 
 #[derive(Debug, Serialize, Deserialize)]

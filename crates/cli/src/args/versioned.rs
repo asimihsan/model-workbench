@@ -23,6 +23,8 @@ pub(super) struct Selection {
     pub(super) trace_dir: Option<PathBuf>,
     pub(super) instance: Option<PathBuf>,
     pub(super) instance_out: Option<PathBuf>,
+    pub(super) declared_or_ad_hoc: bool,
+    pub(super) derived_model: Option<PathBuf>,
 }
 
 pub(super) fn batch_jobs(value: &str) -> Result<NonZeroUsize, Diagnostic> {
@@ -74,6 +76,8 @@ pub(super) fn select(
         trace_dir,
         instance,
         instance_out,
+        declared_or_ad_hoc,
+        derived_model,
     } = selection;
     if all {
         if instance.is_some() {
@@ -142,6 +146,8 @@ pub(super) fn select(
             replace_trace,
             instance,
             instance_out,
+            declared_or_ad_hoc,
+            derived_model,
         }))
     }
 }
