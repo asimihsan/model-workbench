@@ -163,7 +163,7 @@ pub fn encode_trace(report: &CheckReport) -> Result<Vec<u8>, Diagnostic> {
 }
 
 mod witness;
-pub(crate) use witness::encode_witness;
+pub(crate) use witness::{encode_witness, matches_replay_payload};
 
 fn encode(version: u32, payload: impl Serialize) -> Result<Vec<u8>, Diagnostic> {
     let envelope = Envelope {

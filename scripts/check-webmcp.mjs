@@ -439,7 +439,7 @@ try {
     corrupt(copy);
     assert.equal(contrastMatches(request,copy,fixed.source_sha256),false);
   }
-  for (const corrupt of [r=>r.selection={}, r=>delete r.witness.initial, r=>r.selection.scenario="fifo"]) {
+  for (const corrupt of [r=>r.selection={}, r=>delete r.witness.initial, r=>r.witness.steps.pop(), r=>r.selection.scenario="fifo"]) {
     const copy = structuredClone(replayed.report);
     corrupt(copy);
     assert.equal(replayMatches(copy,fixed.report.baseline.replay.trace,replayed.source_sha256,

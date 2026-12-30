@@ -212,3 +212,80 @@ fn canonical_requests_keep_ordered_keys_even_before_search_starts() {
         }
     }
 }
+
+#[test]
+fn replay_evidence_keeps_exact_steps_bindings_and_loop_across_encodings() {
+    let mut session = model_workbench::wire::Session::default();
+    for (source, scenario, property) in [
+        (
+            include_str!("../../../examples/rollback/rollback.model"),
+            "reorderable",
+            "ConvergedWhenQuiescent",
+        ),
+        (FAIR_LOCK, "Weak", "NoStarvation"),
+    ] {
+        let check = call(request(source, scenario, property, "auto"));
+        let original = check["report"]["trace"].as_str().unwrap();
+        let mut traces = vec![original.to_owned(), format!(" {original}\n")];
+        if scenario == "reorderable" {
+            let envelope: Value = serde_json::from_str(original).unwrap();
+            let p = &envelope["payload"];
+            let w = &p["witness"];
+            let steps: Vec<_> = w["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| json!([s["action"], s["arguments"], s["destination"]]))
+                .collect();
+            traces.push(
+                json!([
+                    envelope["version"],
+                    envelope["sha256"],
+                    [
+                        p["source_sha256"],
+                        p["model"],
+                        p["scenario"],
+                        p["property"],
+                        p["bindings"],
+                        [w["initial"], steps]
+                    ]
+                ])
+                .to_string(),
+            );
+        }
+        for trace in traces {
+            let replay = call(json!({"operation":"replay","source":source,"trace":trace}));
+            let report = &replay["report"];
+            assert!(
+                session.matches_replay_evidence(source, &trace, &report.to_string()),
+                "{replay}"
+            );
+            let mut rejects = |altered: Value| {
+                assert!(!session.matches_replay_evidence(source, &trace, &altered.to_string()))
+            };
+            for field in ["trace_sha256", "instance", "witness", "lasso"] {
+                let mut altered = report.clone();
+                altered.as_object_mut().unwrap().remove(field);
+                rejects(altered);
+            }
+            for index in 0..report["witness"]["steps"].as_array().unwrap().len() {
+                for field in ["action", "arguments", "destination"] {
+                    let mut altered = report.clone();
+                    altered["witness"]["steps"][index][field] = Value::Null;
+                    rejects(altered);
+                }
+            }
+            let mut altered = report.clone();
+            altered["witness"]["steps"].as_array_mut().unwrap().pop();
+            rejects(altered);
+            let mut altered = report.clone();
+            altered["instance"]["bindings"] = json!([false]);
+            rejects(altered);
+            if !report["lasso"].is_null() {
+                let mut altered = report.clone();
+                altered["lasso"]["loop_start"] = json!(999);
+                rejects(altered);
+            }
+        }
+    }
+}

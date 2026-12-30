@@ -47,6 +47,10 @@ impl WorkbenchSession {
             .matches_inspection(source, scenario, property, limit, report)
     }
 
+    pub fn matches_replay_evidence(&mut self, source: &str, trace: &str, report: &str) -> bool {
+        self.0.matches_replay_evidence(source, trace, report)
+    }
+
     /// Check v2 consistency before passing an engine result to a browser agent.
     pub fn matches_verified_evidence(
         &mut self,

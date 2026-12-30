@@ -75,7 +75,8 @@ export function diagramMatches(report, trace, sourceHash, traceHash, limit) {
 
 export function replayMatches(report, trace, sourceHash, traceHash, limit) {
   return report.kind === "replay" && replayIdentity(report,trace,sourceHash,traceHash,limit) &&
-    Array.isArray(report.witness?.initial) && Array.isArray(report.witness.steps);
+    Array.isArray(report.witness?.initial) && Array.isArray(report.witness.steps) &&
+    report.witness.steps.length === tracePayload(trace).witness?.steps?.length;
 }
 
 // First-party exercises use the engine's named trace format. Ordinary

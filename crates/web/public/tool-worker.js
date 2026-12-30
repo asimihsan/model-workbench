@@ -10,7 +10,7 @@ async function digest(text) {
   return Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,"0")).join("");
 }
 
-async function summarize(request, response, sourceHash, session) {
+async function summarize(request, response, sourceHash, session, local = false) {
   if (response.ok === false) {
     const {kind,message,span} = response.error;
     return {status:"diagnostic",kind,span,
@@ -115,7 +115,10 @@ async function summarize(request, response, sourceHash, session) {
     return {status:"replayed_diagram",report};
   }
   if (request.operation === "replay") {
-    if (!replayMatches(report, request.trace, sourceHash, await digest(request.trace), request.work_limit)) throw Error();
+    const serialized = JSON.stringify(report);
+    if (!local && encoder.encode(serialized).length > 65536) return {status:"output_limit"};
+    if (!replayMatches(report, request.trace, sourceHash, await digest(request.trace), request.work_limit) ||
+        !session.matches_replay_evidence(request.source,request.trace,serialized)) throw Error();
     return {status:"valid_replay", work_limit:request.work_limit, report};
   }
   if (request.operation === "contrast") {
@@ -200,7 +203,7 @@ self.onmessage = async ({data}) => {
     const request = local ? {...data,operation:"replay"} : data;
     const result = request.operation === "check_all"
       ? await checkAll(request,sourceHash,session)
-      : await summarize(request,JSON.parse(session.execute(JSON.stringify(request))),sourceHash,session);
+      : await summarize(request,JSON.parse(session.execute(JSON.stringify(request))),sourceHash,session,local);
     if (local && result.status === "valid_replay") {
       self.postMessage({status:"replay_receipt",steps:result.report.witness.steps.length,work:result.report.work});
       return;

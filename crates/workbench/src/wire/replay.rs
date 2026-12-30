@@ -10,6 +10,23 @@ use std::fmt::{self, Write};
 
 const MAX_BYTES: usize = 48 * 1024;
 
+impl Session {
+    /// Check that the returned execution matches the supplied artifact.
+    /// Strict replay separately establishes its validity against the model.
+    pub fn matches_replay_evidence(&mut self, source: &str, trace: &str, report: &str) -> bool {
+        if trace.len() > crate::trace::TRACE_BYTE_LIMIT || report.len() > super::WIRE_BYTE_LIMIT {
+            return false;
+        }
+        let Ok(crate::strict_json::Strict(report)) = serde_json::from_str(report) else {
+            return false;
+        };
+        report["trace_sha256"] == crate::lower_hex(&Sha256::digest(trace.as_bytes()))
+            && self.document(source).is_ok_and(|document| {
+                crate::trace::matches_replay_payload(document, trace.as_bytes(), &report)
+            })
+    }
+}
+
 pub(super) enum View {
     Steps,
     Diagram,

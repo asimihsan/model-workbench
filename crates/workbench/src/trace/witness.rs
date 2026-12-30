@@ -29,3 +29,35 @@ pub(crate) fn encode_witness(
         encode(FINITE_VERSION, payload)
     }
 }
+
+// Use the trace decoders for legacy positional records too. This checks the
+// transport after replay. It never evaluates the model or grants a verdict.
+pub(crate) fn matches_replay_payload(
+    document: &crate::Document,
+    trace: &[u8],
+    report: &serde_json::Value,
+) -> bool {
+    let matches = |payload: Payload<'_>, lasso: Option<&Lasso>| {
+        let selection = &report["selection"];
+        report["kind"] == "replay"
+            && selection["model"] == payload.model
+            && selection["scenario"] == payload.scenario
+            && selection["property"] == payload.property
+            && selection["scope"].is_object()
+            && selection["scope"] == report["instance"]["scope"]
+            && report["instance"]["bindings"] == serde_json::json!(payload.bindings)
+            && report["witness"] == serde_json::json!(payload.witness)
+            && report.get("lasso") == Some(&serde_json::json!(lasso))
+    };
+    match report.get("lasso") {
+        Some(serde_json::Value::Null) => super::read_finite_payload(document, trace)
+            .is_ok_and(|payload| matches(payload.payload(), None)),
+        Some(serde_json::Value::Object(_)) => {
+            temporal::read_payload(document, trace).is_ok_and(|trace| {
+                let payload = trace.payload();
+                matches(payload.base, Some(payload.lasso))
+            })
+        }
+        _ => false,
+    }
+}

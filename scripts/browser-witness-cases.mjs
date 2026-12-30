@@ -220,8 +220,23 @@ export function registerWitnessCases({test, expect, ready, run}) {
     await page.locator(".advanced summary").click();
     await page.locator("#work-limit").fill("10000000");
     await run(page, "found");
+    await page.evaluate(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function(data,...args) {
+        if (data.operation === "local_replay") window.largeReplay = data;
+        return post.call(this,data,...args);
+      };
+    });
     await page.locator("#replay-witness").click();
     await expect(page.locator(".replay-diagram")).toContainText("Replay verified · 90 steps",{timeout:5000});
+    const external = await page.evaluate(() => new Promise((resolve,reject) => {
+      const worker = new Worker("./tool-worker.js",{type:"module"});
+      worker.onmessage = ({data}) => {worker.terminate();resolve(data);};
+      worker.onerror = () => {worker.terminate();reject(Error("replay worker failed"));};
+      worker.postMessage({...window.largeReplay,operation:"replay",work_limit:"5000000"});
+    }));
+    expect(external.status).toBe("output_limit");
+    expect(external).not.toHaveProperty("report");
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","found");
   });
 

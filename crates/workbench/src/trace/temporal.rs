@@ -46,7 +46,7 @@ impl TemporalTrace {
     }
 }
 
-fn read_payload(document: &Document, bytes: &[u8]) -> Result<TemporalTrace, Diagnostic> {
+pub(super) fn read_payload(document: &Document, bytes: &[u8]) -> Result<TemporalTrace, Diagnostic> {
     if bytes.len() > TRACE_BYTE_LIMIT {
         return Err(bad_trace(format!("trace exceeds {TRACE_BYTE_LIMIT} bytes")));
     }
