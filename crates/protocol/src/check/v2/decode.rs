@@ -56,7 +56,7 @@ impl CheckResultV2<'_> {
             })
     }
 
-    pub(super) fn validate(&self) -> Result<(), Error> {
+    pub(crate) fn validate(&self) -> Result<(), Error> {
         if !valid_digest(&self.source_sha256) {
             return Err(Error::custom("invalid check source digest"));
         }
@@ -218,7 +218,7 @@ impl CheckResultV2<'_> {
     }
 }
 
-pub(super) fn unique_bindings(bindings: &[Binding]) -> Option<BTreeMap<&str, &crate::Value>> {
+pub(crate) fn unique_bindings(bindings: &[Binding]) -> Option<BTreeMap<&str, &crate::Value>> {
     let mut values = BTreeMap::new();
     for binding in bindings {
         if values
@@ -326,7 +326,7 @@ impl From<Expectation> for Verdict {
     }
 }
 
-pub(super) fn valid_digest(digest: &str) -> bool {
+pub(crate) fn valid_digest(digest: &str) -> bool {
     digest.len() == 64
         && digest
             .bytes()

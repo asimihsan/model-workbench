@@ -70,30 +70,36 @@ pub(super) fn coherent(assumptions: Option<&Assumptions<'_>>, stage: &Stage) -> 
     if stage.status != StageStatus::Complete || stage.work != Some(assumptions.work) {
         return false;
     }
-    let mut identities = BTreeSet::new();
-    if assumptions
-        .obligations
-        .iter()
-        .any(|rule| !identities.insert(rule.key()))
-    {
-        return false;
-    }
-    let mut grounded = vec![false; assumptions.obligations.len()];
-    for group in &assumptions.groups {
-        if group.span.start.0 >= group.span.end.0 {
+    assumptions.has_consistent_grounding()
+}
+
+impl Assumptions<'_> {
+    pub(crate) fn has_consistent_grounding(&self) -> bool {
+        let mut identities = BTreeSet::new();
+        if self
+            .obligations
+            .iter()
+            .any(|rule| !identities.insert(rule.key()))
+        {
             return false;
         }
-        for &index in group.obligation_indices.iter() {
-            let Some(obligation) = assumptions.obligations.get(index) else {
-                return false;
-            };
-            if obligation.strength != group.strength {
+        let mut grounded = vec![false; self.obligations.len()];
+        for group in &self.groups {
+            if group.span.start.0 >= group.span.end.0 {
                 return false;
             }
-            grounded[index] = true;
+            for &index in group.obligation_indices.iter() {
+                let Some(obligation) = self.obligations.get(index) else {
+                    return false;
+                };
+                if obligation.strength != group.strength {
+                    return false;
+                }
+                grounded[index] = true;
+            }
         }
+        grounded.into_iter().all(|present| present)
     }
-    grounded.into_iter().all(|present| present)
 }
 
 #[cfg(test)]

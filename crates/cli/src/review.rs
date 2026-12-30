@@ -14,7 +14,7 @@ use model_workbench::{
 };
 use model_workbench_protocol::{
     check::v2::{BatchFilters, QueryDescription},
-    review::{Entry, Fairness, Header, Replay, Schema},
+    review::{Entry, Fairness, Header, MAX_ENTRIES, MAX_INVENTORY_BYTES, Replay, Schema},
 };
 use sha2::{Digest, Sha256};
 
@@ -23,9 +23,6 @@ use crate::{
     check::versioned::{check, diagnostic, engine},
     files, output_error,
 };
-
-const BYTE_LIMIT: usize = 16 * 1024 * 1024;
-const DECLARATION_LIMIT: usize = 256;
 
 pub(crate) struct Request {
     model: PathBuf,
@@ -92,9 +89,9 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     };
     let plan = BatchCheckPlan::prepare(&document, BatchFilters::default(), options)?;
     let count = plan.selection().indices.len();
-    if count == 0 || count > DECLARATION_LIMIT {
+    if count == 0 || count > MAX_ENTRIES {
         return Err(args::input(format!(
-            "review inventory requires 1–{DECLARATION_LIMIT} declared checks"
+            "review inventory requires 1–{MAX_ENTRIES} declared checks"
         )));
     }
     let (bytes, unresolved) = inventory(&document, &plan, limit)?;
@@ -124,7 +121,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
 }
 
 fn read_bounded(path: &Path) -> Result<Vec<u8>, Diagnostic> {
-    files::read(path, BYTE_LIMIT, DiagnosticKind::Cutoff)
+    files::read(path, MAX_INVENTORY_BYTES, DiagnosticKind::Cutoff)
 }
 
 fn write_draft(
@@ -300,7 +297,7 @@ struct Bounded(Vec<u8>);
 
 impl Write for Bounded {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > BYTE_LIMIT - self.0.len() {
+        if bytes.len() > MAX_INVENTORY_BYTES - self.0.len() {
             return Err(io::Error::other("review inventory exceeds its byte limit"));
         }
         self.0.write(bytes)

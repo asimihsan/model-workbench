@@ -62,7 +62,7 @@ fn order_delivery_inventory_binds_all_declared_results_and_replays() {
     let wire: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     let schema = serde_json::to_value(schema).unwrap();
     assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&wire));
-    let inventory: Inventory<'_> = serde_json::from_slice(&result.stdout).unwrap();
+    let inventory = Inventory::decode(&result.stdout).unwrap();
     assert_eq!(inventory.header.source_sha256, digest(MODEL.as_bytes()));
     assert_eq!(
         inventory.header.executable_sha256,
@@ -182,7 +182,7 @@ fn a_review_of_incomplete_checks_retains_the_cutoff() {
         &["review", "inventory", "source.model", "--work-limit", "0"],
     );
     assert_eq!(result.status.code(), Some(3), "{result:?}");
-    let inventory: Inventory<'_> = serde_json::from_slice(&result.stdout).unwrap();
+    let inventory = Inventory::decode(&result.stdout).unwrap();
     assert!(inventory.entries.iter().all(|entry| match &entry.check {
         Check::Checked { result } => result.verdict == Verdict::Cutoff,
         Check::Error { diagnostic } =>
@@ -291,4 +291,109 @@ fn draft_retains_incomplete_evidence_status() {
             .unwrap()
             .contains("Some evidence remains unresolved.")
     );
+}
+
+#[test]
+fn inventory_decoder_rejects_misbound_and_malformed_evidence() {
+    let directory = fixture();
+    let output = run(directory.path(), &["review", "inventory", "source.model"]);
+    assert!(output.status.success(), "{output:?}");
+    let original: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(Inventory::decode(&output.stdout).is_ok());
+    for (pointer, value) in [
+        ("/header/source_sha256", serde_json::json!("a".repeat(64))),
+        ("/entries/1/id", serde_json::json!(1)),
+        ("/entries/1/query/kind", serde_json::json!("reachable")),
+        ("/entries/1/check/result/work_limit", serde_json::json!("0")),
+        (
+            "/entries/1/check/result/selection/scenario",
+            serde_json::json!("BestEffort"),
+        ),
+        (
+            "/entries/0/replay/work",
+            serde_json::json!("18446744073709551615"),
+        ),
+        (
+            "/entries/0/replay",
+            serde_json::json!({"status": "not_applicable"}),
+        ),
+        (
+            "/entries/2/assumptions",
+            serde_json::json!({"status": "not_applicable"}),
+        ),
+        (
+            "/entries/2/assumptions/report/instance/scope/Order/0",
+            serde_json::json!("UnrelatedParcel"),
+        ),
+        (
+            "/entries/0/assumptions/report/groups/0/obligation_indices/0",
+            serde_json::json!(999),
+        ),
+    ] {
+        let mut changed = original.clone();
+        *changed.pointer_mut(pointer).unwrap() = value;
+        assert!(
+            Inventory::decode(&serde_json::to_vec(&changed).unwrap()).is_err(),
+            "accepted mutation at {pointer}"
+        );
+    }
+    let mut repeated_binding = original.clone();
+    let bindings = repeated_binding["entries"][2]["assumptions"]["report"]["instance"]["bindings"]
+        .as_array_mut()
+        .unwrap();
+    bindings.push(bindings[0].clone());
+    assert!(Inventory::decode(&serde_json::to_vec(&repeated_binding).unwrap()).is_err());
+    let mut repeated = original.clone();
+    repeated["entries"][1] = repeated["entries"][0].clone();
+    repeated["entries"][1]["id"] = 2.into();
+    assert!(Inventory::decode(&serde_json::to_vec(&repeated).unwrap()).is_err());
+    let repeated_key =
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .replacen(r#""id":1"#, r#""id":1,"id":1"#, 1);
+    assert!(repeated_key.contains(r#""id":1,"id":1"#));
+    assert!(Inventory::decode(repeated_key.as_bytes()).is_err());
+}
+
+#[test]
+fn inventory_decoder_accepts_mixed_query_kinds_and_incomplete_evidence() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let startup =
+        include_str!("../../../examples/startup/startup.model").replace("exactly 4", "exactly 2");
+    fs::write(root.join("startup.model"), startup).unwrap();
+    let output = run(root, &["review", "inventory", "startup.model"]);
+    // Unbound constants can leave the separate fairness inspection unresolved.
+    assert!(matches!(output.status.code(), Some(0 | 3)), "{output:?}");
+    let inventory = Inventory::decode(&output.stdout).unwrap();
+    let verdicts = inventory.entries.iter().map(|entry| match &entry.check {
+        Check::Checked { result } => result.verdict,
+        unexpected => panic!("expected a checked result, got {unexpected:?}"),
+    });
+    assert_eq!(
+        verdicts.collect::<Vec<_>>(),
+        [
+            Verdict::InstanceFound,
+            Verdict::InstanceNotFound,
+            Verdict::Found,
+            Verdict::Holds,
+            Verdict::Violation,
+            Verdict::Holds,
+            Verdict::Violation,
+        ]
+    );
+    assert!(matches!(
+        inventory.entries[2].replay,
+        Replay::Verified { .. }
+    ));
+    assert!(matches!(
+        inventory.entries[2].assumptions,
+        Fairness::NotApplicable {}
+    ));
+    let cutoff = run(
+        root,
+        &["review", "inventory", "startup.model", "--work-limit", "0"],
+    );
+    assert_eq!(cutoff.status.code(), Some(3), "{cutoff:?}");
+    assert!(Inventory::decode(&cutoff.stdout).is_ok());
 }

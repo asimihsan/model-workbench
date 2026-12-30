@@ -248,7 +248,7 @@ impl Envelope<'_> {
     }
 }
 
-fn query_matches(kind: QueryKind, result: &CheckResultV2<'_>) -> bool {
+pub(crate) fn query_matches(kind: QueryKind, result: &CheckResultV2<'_>) -> bool {
     use QueryKind::{
         Invariant, Reachable, Structural, StructuralInvariant, Temporal, TransitionInvariant,
     };
