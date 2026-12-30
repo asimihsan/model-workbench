@@ -36,7 +36,7 @@ pub(crate) struct Request {
     baseline_trace: Option<PathBuf>,
     trace_dir: Option<PathBuf>,
     mode: ContrastMode,
-    distinguish: bool,
+    distinguish: Option<model_workbench::DistinguishingOptions>,
     observables: Vec<String>,
     json: bool,
     ad_hoc: bool,
@@ -52,8 +52,8 @@ impl Request {
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
-    if request.distinguish {
-        return distinguish::run(out, &request);
+    if let Some(limits) = request.distinguish {
+        return distinguish::run(out, &request, limits);
     }
     if !request.additional_alternatives.is_empty() {
         return batch::run(out, &request);

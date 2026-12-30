@@ -10,12 +10,12 @@ use model_workbench_protocol::{
 };
 use std::{borrow::Cow, io::Write};
 
-pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnostic> {
+pub(super) fn run(
+    out: &mut impl Write,
+    request: &Request,
+    limits: DistinguishingOptions,
+) -> Result<u8, Diagnostic> {
     let mut source = None;
-    let mut limits = DistinguishingOptions::default();
-    if let Some(work) = request.work_limit {
-        limits.work_limit = work;
-    }
     let result = result_json::source(&request.model, Some(&mut source)).and_then(|doc| {
         find_distinguishing_schedule(
             &doc,
@@ -100,7 +100,13 @@ pub(super) fn run(out: &mut impl Write, request: &Request) -> Result<u8, Diagnos
             r.property, r.baseline, r.alternative
         )
         .map_err(output_error)?;
-        writeln!(out,"pairs={} edges={} shared_failures={} retained_values={} search_work={} verification_charge={} work_limit={}",r.pairs,r.edges,r.shared_failures,r.retained_values,r.search_work,r.verification_charge,limits.work_limit).map_err(output_error)?;
+        writeln!(
+            out,
+            "pairs={} edges={} shared_failures={} retained_values={} search_work={} verification_charge={} work_limit={} pair_limit={} value_limit={}",
+            r.pairs, r.edges, r.shared_failures, r.retained_values, r.search_work,
+            r.verification_charge, limits.work_limit, limits.pair_limit, limits.value_limit,
+        )
+        .map_err(output_error)?;
         match &r.finding{
         ScheduleFinding::Exhausted=>writeln!(out,"No distinguishing schedule exists from the shared start. Both policies can still share failures."),
         ScheduleFinding::Cutoff(p)=>writeln!(out,"Inconclusive during {p:?}."),

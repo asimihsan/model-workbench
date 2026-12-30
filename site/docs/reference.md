@@ -91,6 +91,14 @@ out that path even if the alternative later recovers. Once the alternative
 blocks a call, only the baseline continues. Breadth-first order gives a
 shortest distinguishing schedule by call count.
 
+Use `--pair-limit N` to cap the number of retained safe pairs, including
+the starting pair. Use `--value-limit N` to cap the number of logical
+value nodes retained in pairs and predecessor arguments. They default to
+100,000 pairs and 1,000,000 nodes. A zero allowance is valid. Exhausting
+either limit yields a retention cutoff. The limits count retained search
+data. Process memory in bytes is a separate resource. Both options
+require `--mode distinguish`.
+
 With `--json`, read `model-workbench/distinguishing-schedule/v1`.
 Generate its schema with
 `mise run schemas:generate -- schedule.json distinguishing-schedule-v1`.

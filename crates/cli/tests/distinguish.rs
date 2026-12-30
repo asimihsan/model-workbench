@@ -242,3 +242,55 @@ check NothingLost in Old
         json!({"status":"cutoff","phase":"verification"})
     );
 }
+
+#[test]
+fn retention_limits_preserve_the_witness_and_cut_off_at_the_boundary() {
+    let root = tempfile::tempdir().unwrap();
+    let model = root.path().join("parcel.model");
+    fs::write(&model, SOURCE).unwrap();
+    let run_json = |extra: &[&str], code| decode(&run(&model, "New", "Old", extra, code));
+    let default = run_json(&["--json"], 0);
+    assert_eq!(default["pair_limit"], "100000");
+    assert_eq!(default["value_limit"], "1000000");
+    assert_eq!(default["result"]["status"], "distinguished");
+
+    for (flag, limit, measurement) in [
+        ("--pair-limit", "pair_limit", "pairs"),
+        ("--value-limit", "value_limit", "retained_values"),
+    ] {
+        let used = default["progress"][measurement].as_str().unwrap();
+        let exact = run_json(&["--json", flag, used], 0);
+        assert_eq!(exact[limit], used);
+        assert_eq!(exact["progress"], default["progress"]);
+        assert_eq!(exact["result"], default["result"]);
+        let below = (used.parse::<u64>().unwrap() - 1).to_string();
+        for allowance in [&below, "0"] {
+            let cutoff = run_json(&["--json", flag, allowance], 3);
+            assert_eq!(cutoff[limit], allowance);
+            assert_eq!(
+                cutoff["result"],
+                json!({"status":"cutoff","phase":"retention"})
+            );
+        }
+        for invalid in ["-1", "18446744073709551616"] {
+            assert!(run(&model, "New", "Old", &[flag, invalid], 2).is_empty());
+        }
+        assert!(run(&model, "New", "Old", &[flag, "1", flag, "2"], 2).is_empty());
+    }
+}
+
+#[test]
+fn retention_limits_require_distinguishing_mode() {
+    for (mode, flag) in [("behavior", "--pair-limit"), ("fairness", "--value-limit")] {
+        let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .args(["contrast", "unused.model", "--mode", mode, flag, "10"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let diagnostic = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            diagnostic.contains("require --mode distinguish"),
+            "{diagnostic}"
+        );
+    }
+}

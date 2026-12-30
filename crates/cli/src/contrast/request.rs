@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 
-use model_workbench::{ContrastMode, Diagnostic};
+use model_workbench::{ContrastMode, Diagnostic, DistinguishingOptions};
 
 use super::Request;
 use crate::args;
@@ -11,6 +11,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let mut alternatives = Vec::new();
     let mut mode = None;
     let mut distinguish = false;
+    let (mut pair_limit, mut value_limit) = (None, None);
     let mut instance = None;
     let mut baseline_trace = None;
     let mut trace_dir = None;
@@ -41,6 +42,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                         .parse()
                         .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
                 );
+            }
+            Some("--pair-limit") if pair_limit.is_none() => {
+                pair_limit = Some(retention_allowance(&mut args, "--pair-limit")?);
+            }
+            Some("--value-limit") if value_limit.is_none() => {
+                value_limit = Some(retention_allowance(&mut args, "--value-limit")?);
             }
             Some("--instance") if instance.is_none() => {
                 instance = Some(args::required(&mut args, "--instance")?.into());
@@ -99,6 +106,11 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         }
     }
     let mode = mode.unwrap_or(ContrastMode::Fairness);
+    if !distinguish && (pair_limit.is_some() || value_limit.is_some()) {
+        return Err(args::input(
+            "--pair-limit and --value-limit require --mode distinguish",
+        ));
+    }
     if distinguish
         && (alternatives.len() != 1
             || ad_hoc
@@ -108,7 +120,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             || !observables.is_empty())
     {
         return Err(args::input(
-            "--mode distinguish requires one alternative and supports only --work-limit, --json and --trace-dir with the named selections",
+            "--mode distinguish requires one alternative and supports only --work-limit, --pair-limit, --value-limit, --json and --trace-dir with the named selections",
         ));
     }
     if ad_hoc && mode != ContrastMode::Behavior {
@@ -166,6 +178,14 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             })
         })
         .transpose()?;
+    let distinguish = distinguish.then(|| {
+        let defaults = DistinguishingOptions::default();
+        DistinguishingOptions {
+            work_limit: work_limit.unwrap_or(defaults.work_limit),
+            pair_limit: pair_limit.unwrap_or(defaults.pair_limit),
+            value_limit: value_limit.unwrap_or(defaults.value_limit),
+        }
+    });
     Ok(Request {
         model,
         property: property.ok_or_else(|| args::input("missing --property"))?,
@@ -183,5 +203,16 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         ad_hoc,
         derived_model,
         diagram,
+    })
+}
+
+fn retention_allowance(
+    args: &mut impl Iterator<Item = OsString>,
+    flag: &str,
+) -> Result<usize, Diagnostic> {
+    args::text(args, flag)?.parse().map_err(|_| {
+        args::input(format!(
+            "{flag} requires an unsigned integer that fits this platform"
+        ))
     })
 }
