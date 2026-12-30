@@ -8,7 +8,13 @@ pub(super) fn write(
     report: &Report<'_>,
     trace_dir: Option<&std::path::Path>,
 ) -> Result<(), Diagnostic> {
-    let column = if let Some(events) = report.events {
+    let effects = report
+        .rows
+        .iter()
+        .any(|row| row.identity.effect_suppression.is_some());
+    let column = if effects {
+        "Hypothetical lost effects"
+    } else if let Some(events) = report.events {
         for switch in &events.switches {
             writeln!(
                 out,
@@ -42,6 +48,8 @@ pub(super) fn write(
                 .map(|(binding, _)| binding.name.clone())
                 .collect::<Vec<_>>();
             event_label(&names)
+        } else if let Some(suppression) = &row.identity.effect_suppression {
+            format!("{}: {}", suppression.action, suppression.targets.join(", "))
         } else if let Some(parameter) = &row.identity.parameter {
             let baseline = if row.identity.scenario == row.identity.derived_scenario {
                 " (baseline)"
@@ -90,6 +98,19 @@ pub(super) fn write(
                     cell.property, row.identity.derived_scenario
                 )
                 .map_err(output_error)?;
+            }
+            if effects && matches!(cell.status, super::Status::Violation) {
+                let setting = match &row.identity.effect_suppression {
+                    Some(loss) => format!("{}: {}", loss.action, loss.targets.join(", ")),
+                    None => "Baseline".to_owned(),
+                };
+                writeln!(
+                    out,
+                    "{} in {} ({setting})",
+                    cell.property, row.identity.scenario
+                )
+                .map_err(output_error)?;
+                explain::write_evidence(out, &cell.evidence, trace_dir).map_err(output_error)?;
             }
         }
     }

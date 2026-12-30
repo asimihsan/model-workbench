@@ -4,8 +4,9 @@ use model_workbench::{
     Diagnostic, DiagnosticKind, EventSwitch, FaultActivation, Instance, MAX_SENSITIVITY_JOBS,
     Outcome, QualityFinding, RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence,
     RuleSensitivityExecution, RuleSensitivityOptions, RuleSettingIdentity, SelectionInfo,
-    WorkUnits, compare_event_subsets, compare_rule_sensitivity_with_jobs,
-    compare_rule_subsets_with_jobs, recreate_rule_setting, sweep_rule_parameter_with_jobs,
+    WorkUnits, compare_effect_suppressions, compare_event_subsets,
+    compare_rule_sensitivity_with_jobs, compare_rule_subsets_with_jobs, recreate_rule_setting,
+    sweep_rule_parameter_with_jobs,
 };
 use model_workbench_protocol::event_subsets::EventSummary;
 use model_workbench_protocol::rule_subsets::SubsetSummary;
@@ -30,6 +31,7 @@ pub(crate) struct Request {
 }
 
 enum Experiment {
+    Effects,
     Events(Vec<EventSwitch>),
     Rules(String),
     Subsets(String),
@@ -43,6 +45,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let model = args::required(&mut args, "MODEL")?.into();
     let (mut rules, mut total, mut cell, mut trace_dir) = (None, None, None, None);
     let mut events = None;
+    let mut effects = false;
     let mut parameter = None;
     let mut values = Vec::new();
     let mut jobs = None;
@@ -65,6 +68,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             Some("--events") if events.is_none() => {
                 events = Some(args::text(&mut args, "--events")?)
             }
+            Some("--mutate-effects") if !effects => effects = true,
             Some("--rules") if rules.is_none() => rules = Some(args::text(&mut args, "--rules")?),
             Some("--sweep") if parameter.is_none() => {
                 parameter = Some(args::text(&mut args, "--sweep")?)
@@ -112,7 +116,22 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             "--subsets requires --rules and cannot use --pairs, --sweep, --value, or --json-v1",
         ));
     }
-    let experiment = if let Some(events) = events {
+    let experiment = if effects {
+        if events.is_some()
+            || rules.is_some()
+            || parameter.is_some()
+            || pairs
+            || subsets
+            || legacy
+            || !values.is_empty()
+            || !activations.is_empty()
+        {
+            return Err(args::input(
+                "--mutate-effects requires its own experiment without rule, event, sweep, activation, or legacy JSON options",
+            ));
+        }
+        Experiment::Effects
+    } else if let Some(events) = events {
         if rules.is_some()
             || parameter.is_some()
             || pairs
@@ -153,7 +172,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             _ if !values.is_empty() => return Err(args::input("--value requires --sweep")),
             _ => {
                 return Err(args::input(
-                    "sensitivity requires --rules, --events or --sweep",
+                    "sensitivity requires --rules, --events, --sweep or --mutate-effects",
                 ));
             }
         }
@@ -318,6 +337,11 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     };
     let mut events = None;
     let (checked, schema, summary) = match &request.experiment {
+        Experiment::Effects => (
+            compare_effect_suppressions(&document, &scenarios, &properties, execution)?,
+            "model-workbench/effect-sensitivity/v1",
+            None,
+        ),
         Experiment::Events(switches) => {
             let result = compare_event_subsets(
                 &document,

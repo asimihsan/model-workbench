@@ -186,6 +186,23 @@ impl<'a> Elaboration<'a> {
         (word(parts.at(3)) == "when").then(|| parts.at(4))
     }
 
+    pub(crate) fn action_write_spans(
+        &self,
+        action: &str,
+    ) -> Option<impl Iterator<Item = (&'a str, std::ops::Range<usize>)>> {
+        let parts = self
+            .declarations
+            .actions
+            .iter()
+            .copied()
+            .map(kids)
+            .find(|parts| word(parts.at(1)) == action)?;
+        (word(parts.at(3)) == "when").then(|| {
+            update_writes(parts.at(5))
+                .filter_map(|(target, value)| Some((word(target), value.span()?)))
+        })
+    }
+
     fn lower(
         &self,
         scenario: &str,
@@ -323,33 +340,24 @@ fn lower_selected_inner(
                 let guard = lower.in_phase(Phase::State, &parameters, parts.at(4), &Ty::Bool)?;
                 let mut writes = Vec::new();
                 let mut assigned = BTreeSet::new();
-                let mut next = parts.at(5);
-                loop {
-                    let parts = kids(next);
-                    let name = word(parts.at(0));
+                for (target, value) in update_writes(parts.at(5)) {
+                    let name = word(target);
                     let Some((index, (_, ty))) = lower
                         .variables
                         .iter()
                         .enumerate()
                         .find(|(_, (candidate, _))| candidate == name)
                     else {
-                        return Err(input(parts.at(0), format!("unknown state variable {name}")));
+                        return Err(input(target, format!("unknown state variable {name}")));
                     };
                     if !assigned.insert(index) {
-                        return Err(input(
-                            parts.at(0),
-                            format!("duplicate assignment to {name}"),
-                        ));
+                        return Err(input(target, format!("duplicate assignment to {name}")));
                     }
                     let ty = ty.clone();
                     writes.push((
                         index,
-                        lower.in_phase(Phase::State, &parameters, parts.at(2), &ty)?,
+                        lower.in_phase(Phase::State, &parameters, value, &ty)?,
                     ));
-                    match parts.get(3) {
-                        Some(rest) => next = rest,
-                        None => break,
-                    }
                 }
                 core::Step::Update { guard, writes }
             }
@@ -457,6 +465,11 @@ fn lower_selected_inner(
 
 fn kids(node: Node<'_>) -> Children<'_> {
     node.children()
+}
+
+fn update_writes(first: Node<'_>) -> impl Iterator<Item = (Node<'_>, Node<'_>)> {
+    std::iter::successors(Some(kids(first)), |parts| parts.get(3).map(kids))
+        .map(|parts| (parts.at(0), parts.at(2)))
 }
 
 fn name(node: Node<'_>) -> &'static str {

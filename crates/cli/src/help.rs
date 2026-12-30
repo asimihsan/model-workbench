@@ -68,6 +68,7 @@ const TOPICS: &[Topic] = &[
         name: "sensitivity",
         forms: &[
             "model-workbench sensitivity MODEL --scenario S [--scenario T] (--rules RULE,... | --events NAME,... | --sweep NAME --value VALUE ...) --property P [--property Q] [--activation-invariant NAME] [--pairs | --subsets] [--jobs N] [--work-limit N] [--cell-work-limit N] [--trace-dir DIR] [--json | --json-v1]",
+            "model-workbench sensitivity MODEL --scenario S [--scenario T] --mutate-effects --property P [--property Q] [--jobs N] [--work-limit N] [--cell-work-limit N] [--trace-dir DIR] [--json]",
         ],
         notes: &[],
     },

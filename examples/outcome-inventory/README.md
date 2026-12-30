@@ -41,3 +41,18 @@ model-workbench replay examples/outcome-inventory/grouped_effects.model \
 These switches specify hypothetical losses. A separate implementation
 investigation must establish whether the actual recording effects can
 fail together.
+
+Run the same comparison with automatic effect suppression by selecting
+the two baseline scenarios.
+
+```sh
+traces=$(mktemp -d)
+model-workbench sensitivity examples/outcome-inventory/grouped_effects.model \
+  --scenario TryFirst --scenario Flexible --property NextCustomerServed \
+  --mutate-effects --trace-dir "$traces"
+```
+
+Expect the same verdicts as the table above. The command returns 1
+and names the exact derived model and checked trace for the joint loss.
+Replay them together to verify that the attempt still consumes a
+fitting key.

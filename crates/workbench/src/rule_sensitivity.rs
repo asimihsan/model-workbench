@@ -2,7 +2,7 @@
 
 mod effects;
 mod events;
-pub use effects::{ConditionalEffects, conditional_effects};
+pub use effects::{ConditionalEffects, compare_effect_suppressions, conditional_effects};
 mod matrix;
 mod subsets;
 mod sweep;
@@ -53,6 +53,9 @@ pub struct RuleSettingIdentity {
     pub event_bindings: Vec<Binding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameter: Option<Binding>,
+    /// The action declaration and assignments changed by a version 4 setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect_suppression: Option<model_workbench_protocol::sensitivity::EffectSuppression>,
 }
 
 #[derive(Debug)]
@@ -210,6 +213,7 @@ fn derive_setting(
                 Changes::Parameter { .. } | Changes::Events(_) => Vec::new(),
             },
             parameter,
+            effect_suppression: None,
         },
         document: derived,
         source,
@@ -439,6 +443,11 @@ pub fn recreate_rule_setting(
                 &properties,
                 Changes::Events(&identity.event_bindings),
             )
+        }
+        (4, None) => {
+            let suppression = identity.effect_suppression.as_ref().ok_or_else(mismatch)?;
+            derive_rule_setting(document, &identity.scenario, &properties, &[])
+                .and_then(|baseline| effects::derive_effect_setting(baseline, suppression))
         }
         _ => return Err(mismatch()),
     }

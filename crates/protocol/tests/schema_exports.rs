@@ -275,6 +275,15 @@ fn write_event_subsets_schema() {
 
 #[test]
 #[ignore = "schema export via Mise"]
+fn write_effect_suppression_schema() {
+    export(
+        model_workbench_protocol::sensitivity::effect_suppression_schema(),
+        false,
+    );
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
 fn write_distinguishing_schedule_schema() {
     export(
         reference_schema::<contrast::distinguish::Report<'static>>(),

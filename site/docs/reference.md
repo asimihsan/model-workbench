@@ -476,6 +476,45 @@ and property. Each minimum points to a zero-based row and cell. A group's
 summary schema with
 `mise run schemas:generate -- OUTPUT.json event-subsets-v1`.
 
+### Compare hypothetical lost effects
+
+Use `--mutate-effects` to compare the baseline with each individual loss
+and with the loss of a whole group of related writes.
+
+```sh
+traces=$(mktemp -d)
+model-workbench sensitivity examples/outcome-inventory/grouped_effects.model \
+  --scenario TryFirst --scenario Flexible --property NextCustomerServed \
+  --mutate-effects --trace-dir "$traces"
+```
+
+In this example, the clerk records service and issues a receipt under
+the same success condition. Either effect suffices. Losing both permits
+a fair retry loop in `TryFirst`, so the command exits 1. The report
+names the saved derived model and trace. Pass those two paths to
+`model-workbench replay MODEL TRACE --explain-fairness`.
+
+This discovery pass groups Boolean assignments within one named action.
+Each assignment must use the same typed condition and retain its own
+current value on the false branch. Eligible conditions use scalar
+literals, reads, equality and Boolean connectives. Calls, quantifiers,
+and conditions exceeding 32 expression levels or 256 expression nodes
+are outside the discovery pass.
+
+Each derived model evaluates the selected original expressions and
+keeps the previous values of the chosen targets. The model retains the
+action guard, bindings, other updates and fairness assumptions. The
+result describes a hypothetical modeled loss. Establish separately
+whether the implementation can lose these effects.
+
+The usual work and cell limits apply. A cutoff or unstarted cell leaves
+that result unresolved. The mode takes its own scenario and property
+selection. With `--json`, `model-workbench/effect-sensitivity/v1` records
+the action and targets in `identity.effect_suppression` for each derived
+row, together with source digests and available replay evidence.
+Generate the selector schema with
+`mise run schemas:generate -- OUTPUT.json effect-suppression-v1`.
+
 (inspect-property-reads-and-influence)=
 
 ## Inspect a property's reads

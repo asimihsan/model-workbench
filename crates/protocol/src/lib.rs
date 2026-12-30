@@ -18,6 +18,7 @@ pub mod reduced_safety_batch;
 pub mod reduction_plan;
 pub mod refinement;
 pub mod rule_subsets;
+pub mod sensitivity;
 pub mod skill;
 #[doc(hidden)]
 pub mod strict_json;
