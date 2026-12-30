@@ -5,9 +5,30 @@ use std::{collections::BTreeSet, ops::Range};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
+    Binding(Binding),
     Variable(String),
     Query(String, String),
     Invariant(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Binding {
+    pub owner: String,
+    pub constant: String,
+    pub inherited_by: Vec<String>,
+    pub value: Span,
+    pub current: String,
+    pub choices: Vec<String>,
+    pub start: u32,
+}
+
+impl Binding {
+    pub fn permits(&self, source: &str, replacement: &str) -> bool {
+        self.value.text(source) == Some(&self.current)
+            && source.len() - self.current.len() + replacement.len() <= crate::state::SOURCE_LIMIT
+            && replacement != self.current
+            && self.choices.iter().any(|v| v == replacement)
+    }
 }
 
 #[derive(Debug)]
@@ -45,7 +66,38 @@ pub(crate) fn index(
         if d.name.start < d.span.start || d.name.end > d.span.end {
             return None;
         }
+        let start = position + width(gap);
         let action = match d.target {
+            Target::Binding {
+                owner,
+                value,
+                choices,
+                inherited_by,
+            } => {
+                let current = value.text(source)?;
+                if !text.starts_with("bind")
+                    || value.start <= d.name.end
+                    || value.end != d.span.end
+                    || !(2..=16).contains(&choices.len())
+                    || !choices.iter().any(|v| v == current)
+                    || choices.iter().any(|v| {
+                        v.is_empty() || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    })
+                    || choices.iter().collect::<BTreeSet<_>>().len() != choices.len()
+                {
+                    return None;
+                }
+                let offset = width(source.get(d.span.start as usize..value.start as usize)?);
+                Action::Binding(Binding {
+                    owner,
+                    constant: name.into(),
+                    inherited_by,
+                    value,
+                    current: current.into(),
+                    choices,
+                    start: start + offset,
+                })
+            }
             Target::Variable {} if variables.next()? == name && text.starts_with("var") => {
                 Action::Variable(name.into())
             }
@@ -66,7 +118,6 @@ pub(crate) fn index(
             }
             _ => return None,
         };
-        let start = position + width(gap);
         position = start + width(text);
         byte = d.span.end as usize;
         rows.push(Row {
@@ -169,5 +220,25 @@ check Safe in B
             index(source, &description, locations).is_none(),
             "extended A captured B"
         );
+    }
+
+    #[test]
+    fn longer_replacement_must_fit_and_match_the_original_token() {
+        let binding = Binding {
+            owner: "S".into(),
+            constant: "retry".into(),
+            value: Span { start: 0, end: 4 },
+            current: "true".into(),
+            choices: vec!["true".into(), "false".into()],
+            start: 0,
+            inherited_by: vec![],
+        };
+        let mut source = format!("true{}", " ".repeat(crate::state::SOURCE_LIMIT - 5));
+        assert!(binding.permits(&source, "false"));
+        assert!(!binding.permits(&source, "true"));
+        assert!(!binding.permits(&source, "no"));
+        assert!(!binding.permits("test", "false"));
+        source.push(' ');
+        assert!(!binding.permits(&source, "false"));
     }
 }

@@ -1,4 +1,5 @@
 //! Read spans from the same syntax tree and associations used by describe.
+mod bindings;
 use super::{Node, declaration_kind, input, kids, list, query_parts};
 use crate::Diagnostic;
 use model_workbench_protocol::editor::{Declaration, Locations, Schema, Span, Target};
@@ -13,7 +14,11 @@ fn span(node: Node<'_>) -> Result<Span, Diagnostic> {
     })
 }
 
-pub(crate) fn locations(root: Node<'_>, digest: &str) -> Result<Locations, Diagnostic> {
+pub(crate) fn locations(
+    root: Node<'_>,
+    digest: &str,
+    source: &str,
+) -> Result<Locations, Diagnostic> {
     let mut declarations = Vec::new();
     for node in list(kids(root).at(2), "declarations") {
         let (name, target) = match declaration_kind(node) {
@@ -36,6 +41,8 @@ pub(crate) fn locations(root: Node<'_>, digest: &str) -> Result<Locations, Diagn
             target,
         });
     }
+    declarations.extend(bindings::collect(root, source)?);
+    declarations.sort_by_key(|row| row.span.start);
     let encoded = serde_json::to_vec(&declarations)
         .map_err(|_| input(root, "cannot encode source locations"))?;
     Ok(Locations {

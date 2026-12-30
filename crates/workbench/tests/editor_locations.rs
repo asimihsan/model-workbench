@@ -98,3 +98,97 @@ fn only_queries_carry_scenario_locations() {
         );
     }
 }
+
+fn bindings(source: &str) -> Vec<(String, String, Vec<String>, Vec<String>)> {
+    describe(source)
+        .declarations
+        .into_iter()
+        .filter_map(|d| {
+            let Target::Binding {
+                owner,
+                value,
+                choices,
+                inherited_by,
+            } = d.target
+            else {
+                return None;
+            };
+            Some((
+                owner,
+                value.text(source).unwrap().into(),
+                choices,
+                inherited_by,
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn only_plain_local_values_can_change() {
+    let source = include_str!("../../../examples/rollback/rollback.model");
+    let options = vec!["Fifo".to_string(), "Reorderable".to_string()];
+    assert_eq!(
+        bindings(source),
+        vec![
+            ("fifo".into(), "Fifo".into(), options.clone(), vec![]),
+            ("reorderable".into(), "Reorderable".into(), options, vec![]),
+        ]
+    );
+    for unsupported in ["(Fifo)", "if true then Fifo else Reorderable", "bus"] {
+        let input = source.replace("bind order = Fifo", &format!("bind order = {unsupported}"));
+        assert_eq!(bindings(&input).len(), 1);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+    #[test]
+    fn overrides_cut_off_inheritance(
+        overrides in prop::collection::vec(any::<bool>(),1..8), crlf in any::<bool>()
+    ){
+        let mut source="model Trial { const retry: Bool\nscenario S0 {bind retry = true}\n".to_owned();
+        let mut expected=vec![("S0".to_owned(),Vec::new())];
+        for (i,local) in overrides.iter().enumerate(){
+            let name=format!("S{}",i+1);
+            let directive=if *local {
+                expected.push((name.clone(),vec![]));
+                "bind retry = false"
+            } else {
+                expected.last_mut().unwrap().1.push(name.clone());
+                ""
+            };
+            source+=&format!("scenario {name} extends S{i} {{ // 📬\n {directive} }}\n");
+        }
+        source+="predicate Ready = retry\nfind instance Ready in S0\n}";
+        if crlf {source=source.replace('\n',"\r\n");}
+        let actual=bindings(&source);
+        prop_assert_eq!(actual.len(),expected.len());
+        for ((owner,value,options,children),(name,expected_children)) in actual.into_iter().zip(expected) {
+            prop_assert_eq!(&owner,&name);
+            prop_assert_eq!(value,if owner=="S0"{"true"}else{"false"});
+            prop_assert_eq!(options,["false","true"]);
+            prop_assert_eq!(children,expected_children);
+        }
+    }
+}
+
+#[test]
+fn unqueried_computed_override_shields_its_branch() {
+    let rows = bindings(
+        "model Tree {
+        enum Item { Empty, Filled(Bool) }
+        const item: Item
+        const retry: Bool
+        scenario Root { bind retry = true bind item = Empty }
+        scenario Left extends Root {}
+        scenario Right extends Root { bind retry = not false }
+        scenario Leaf extends Right {}
+        scenario Other extends Left {}
+        predicate Ready = retry
+        find instance Ready in Left
+    }",
+    );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0, "Root");
+    assert_eq!(rows[0].3, ["Left", "Other"]);
+}

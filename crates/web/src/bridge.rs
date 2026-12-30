@@ -35,6 +35,16 @@ extern "C" {
     ) -> Result<(), JsValue>;
     #[wasm_bindgen(catch, js_namespace = WorkbenchEditor, js_name = focusSpan)]
     pub fn focus_span(handle: u32, source: &str, start: f64, end: f64) -> Result<(), JsValue>;
+    #[wasm_bindgen(catch, js_namespace = WorkbenchEditor,js_name=replaceBinding)]
+    pub fn replace_binding(
+        handle: u32,
+        source: &str,
+        start: u32,
+        old: &str,
+        replacement: &str,
+        from: u32,
+        to: u32,
+    ) -> Result<bool, JsValue>;
     #[wasm_bindgen(catch, js_namespace = WorkbenchEditor)]
     pub fn destroy(handle: u32) -> Result<(), JsValue>;
     #[wasm_bindgen(catch, js_namespace = WorkbenchEditor)]

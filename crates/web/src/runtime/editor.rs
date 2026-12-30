@@ -1,4 +1,5 @@
 //! Source navigation never changes the investigation until the user acts.
+mod binding;
 use super::*;
 use crate::editor_index::{Action, Row, at};
 use std::sync::Arc;
@@ -89,6 +90,7 @@ fn label(action: &Action, app: &AppState) -> Result<String, &'static str> {
     }
     let scenario = &app.inputs.scenario;
     match action {
+        Action::Binding(_) => Err("Choose a value from the source preview."),
         Action::Query(name, scenario) => Ok(format!("Run {name} in {scenario}")),
         Action::Invariant(name) => {
             if !app
@@ -129,6 +131,7 @@ fn execute(context: Context, state: RwSignal<AppState>) {
         return;
     }
     match action {
+        Action::Binding(_) => (),
         Action::Variable(name) => {
             if compared(&app, &name) {
                 focus("compared-variables");
@@ -170,8 +173,9 @@ pub(crate) fn Actions(state: RwSignal<AppState>) -> impl IntoView {
         <div id="source-actions">
         {move || {
             let Some(action)=context.selected.get() else {
-                return view!{<span>"Select a check, invariant or variable declaration for actions."</span>}.into_any();
+                return view!{<span>"Select a check, invariant, variable or binding for actions."</span>}.into_any();
             };
+            if let Action::Binding(binding)=action {return binding::preview(context,state,binding).into_any();}
             let (label,busy,limit)=state.with(|s|(label(&action,s),s.busy,s.inputs.work_limit.clone()));
             let Ok(text)=label else {return view!{<span>{label.unwrap_err()}</span>}.into_any()};
             let variable=matches!(action,Action::Variable(_));

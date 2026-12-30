@@ -203,6 +203,75 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     }
   });
 
+  test("binding preview changes only the chosen assumption and undo restores the failure", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page);
+    const original = ("// 🚎 é\n"+source("rollback")).replaceAll("\n","\r\n");
+    const replacement = original.replace("bind order = Reorderable","bind order = Fifo");
+    await openSource(page,original);
+    await page.locator("#scenario").selectOption("reorderable");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    const check = async outcome => {
+      await page.locator("#run").click();
+      await expect(page.locator("#stale-result")).toHaveCount(0);
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome",outcome);
+    };
+    const saved = async () => {
+      const file = page.waitForEvent("download");
+      await page.getByRole("button",{name:"Save source",exact:true}).click();
+      return readFileSync(await (await file).path(),"utf8");
+    };
+    await check("violation");
+    const editor = page.locator(".cm-content");
+    await editor.focus();
+    await page.keyboard.press("ControlOrMeta+Alt+g");
+    const line = original.split("\n").findIndex(text=>text.includes("bind order = Reorderable"))+1;
+    await page.locator(".cm-goto-line input").fill(`${line}:10`);
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#binding-preview")).toContainText("reorderable · order = Reorderable");
+    await page.keyboard.press("Alt+Enter");
+    await expect(page.locator("#binding-choice")).toBeFocused();
+    await expect(page.locator("#apply-binding")).toHaveText("Replace Reorderable with Fifo");
+    await expect(page.locator("#stale-result")).toHaveCount(0);
+    await page.locator("#apply-binding").click();
+    await expect(page.locator("#stale-result")).toBeVisible();
+    expect(await saved()).toBe(replacement);
+    await check("holds");
+    await editor.focus();
+    await page.keyboard.press("Control+z");
+    await expect(page.locator("#stale-result")).toBeVisible();
+    expect(await saved()).toBe(original);
+    await check("violation");
+    await editor.focus();
+    await page.keyboard.press("Control+Shift+z");
+    expect(await saved()).toBe(replacement);
+    await expect(page.locator("#stale-result")).toBeVisible();
+  });
+
+  test("binding preview names inherited effects and isolates adjacent typing", async ({page}) => {
+    await ready(page);
+    const text = "model Toggle { const enabled: Bool\nscenario Base { bind enabled = true }\nscenario Child extends Base {}\npredicate Ready = enabled\nfind instance Ready in Child\n}";
+    await openSource(page,text);
+    await expect(page.locator("#scenario")).toHaveValue("Child");
+    const editor=page.locator(".cm-content");
+    await page.locator(".cm-line").filter({hasText:"bind enabled"}).click({position:{x:175,y:8}});
+    const preview = page.locator("#binding-preview");
+    await expect(preview).toContainText("Also changes Child.");
+    await expect(preview).toContainText("This edits Base.");
+    await page.locator("#apply-binding").click();
+    await expect(editor).toContainText("bind enabled = false");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type(" ");
+    await page.keyboard.press("Control+z");
+    await expect(editor).toContainText("bind enabled = false");
+    await page.keyboard.press("Control+z");
+    await expect(editor).toContainText("bind enabled = true");
+    await openSource(page,text.replace("\n","\r\n"));
+    await page.locator(".cm-line").filter({hasText:"bind enabled"}).click({position:{x:175,y:8}});
+    await expect(page.locator("#source-actions")).toContainText("uniform CRLF");
+    await expect(page.locator("#apply-binding")).toHaveCount(0);
+  });
+
   test("source actions run the exact Rollback query without searching on cursor movement", async ({page}) => {
     await page.addInitScript(() => {
       window.sent = [];

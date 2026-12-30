@@ -1,5 +1,6 @@
 // Adapted to a narrow global bridge from SheepText's CodeMirror host pattern.
 // The source model is plain text; language colouring has no semantic authority.
+import { isolateHistory } from "@codemirror/commands";
 import { basicSetup } from "codemirror";
 import { EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -8,6 +9,7 @@ import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { editorText, utf8ToEditorUtf16 } from "./offsets.js";
 
 const editors = new Map();
+const uniformCRLF = text => text.includes("\r\n") && !/[\r\n]/.test(text.replaceAll("\r\n",""));
 let nextHandle = 1;
 const modelLanguage = StreamLanguage.define({
   token(stream) {
@@ -26,7 +28,7 @@ globalThis.WorkbenchEditor = {
   initialExample() { return new URL(globalThis.location.href).searchParams.get("example") || "startup"; },
   mount(host, initial, onChange, onRun, onCursor) {
     const handle = nextHandle++;
-    const entry = { suppress: false, view: null, rawSource: initial };
+    const entry = { suppress: false, view: null, rawSource: initial, crlf: uniformCRLF(initial) };
     const reportSelection = (state) => {
       const { selection, doc } = state;
       const { from, to } = selection.main;
@@ -43,7 +45,9 @@ globalThis.WorkbenchEditor = {
       Prec.highest(keymap.of([
         { key: "Mod-Enter", run: () => { onRun(); return true; } },
         { key: "Alt-Enter", run: () => {
-          document.querySelector("#source-actions button:first-child")?.click();
+          const preview = document.getElementById("binding-choice");
+          if (preview) preview.focus();
+          else document.querySelector("#source-actions button:first-child")?.click();
           return true;
         } },
       ])),
@@ -53,9 +57,9 @@ globalThis.WorkbenchEditor = {
           reportSelection(update.state);
         }
         if (update.docChanged && !entry.suppress) {
-          const text = update.state.doc.toString();
-          // User edits create a new LF source. Programmatic imports retain
-          // exact raw bytes until the user changes the document.
+          const normalized = update.state.doc.toString();
+          // Preserve a uniform CRLF convention across typing, undo and redo.
+          const text = entry.crlf ? normalized.replaceAll("\n", "\r\n") : normalized;
           entry.rawSource = text;
           queueMicrotask(() => {
             if (entry.rawSource === text && entry.view.state.doc === update.state.doc) {
@@ -77,6 +81,7 @@ globalThis.WorkbenchEditor = {
     const entry = editors.get(handle);
     if (!entry) return;
     entry.rawSource = text;
+    entry.crlf = uniformCRLF(text);
     entry.suppress = true;
     // A model load starts an independent history, even for identical text.
     try { entry.view.setState(EditorState.create({ doc: text, extensions: entry.extensions })); }
@@ -103,6 +108,21 @@ globalThis.WorkbenchEditor = {
     const head = utf8ToEditorUtf16(source, end);
     entry.view.dispatch({ selection: { anchor, head }, scrollIntoView: true });
     entry.view.focus();
+  },
+  replaceBinding(handle, source, start, old, replacement, from, to) {
+    const entry = editors.get(handle);
+    if (!entry || entry.rawSource !== source || (source.includes("\r") && !entry.crlf)) return false;
+    const { doc, selection } = entry.view.state;
+    if (doc.toString() !== editorText(source) || selection.ranges.length !== 1 ||
+        selection.main.from !== from || selection.main.to !== to ||
+        doc.sliceString(start, start + old.length) !== old) return false;
+    entry.view.dispatch({
+      changes: { from: start, to: start + old.length, insert: replacement },
+      selection: { anchor: start, head: start + replacement.length },
+      annotations: isolateHistory.of("full"), scrollIntoView: true,
+    });
+    entry.view.focus();
+    return true;
   },
   destroy(handle) {
     editors.get(handle)?.view.destroy();

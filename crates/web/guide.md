@@ -31,6 +31,28 @@ On the invariant declaration, check coverage in the named toolbar scenario.
 This runs a separate investigation. Clear a configuration pin before using
 source actions. After editing, wait for the model to be ready again.
 
+### Try a different delivery order
+
+In Rollback, run `ConvergedWhenQuiescent` in `reorderable` and replay the
+violation. Place the cursor on `bind order = Reorderable`. The preview
+names the scenario that owns the setting and any scenarios that inherit
+it. **Alt+Enter** focuses the choices. Choose **Replace Reorderable with
+Fifo** and run the same check again.
+
+The guarantee now holds in this finite scope because the channel excludes
+the failing delivery order. A real deployment that can reorder commands
+still needs a repair. The scenario name and expectations stay unchanged.
+
+With focus in the editor, undo once and run the check again. The original
+failure returns. Editing and undo both leave previous evidence stale.
+Opening another file starts a fresh undo history.
+
+The preview supports local Boolean literals and plain enums with 2 to 16
+choices. Edit inherited settings at their declaring scenario. Use LF or
+uniform CRLF line endings. The preview skips computed expressions,
+payload enums and models with more than 64 scenarios, 128 constants or
+128 explicit bindings. The editor remains available for manual changes.
+
 ### Response coverage
 
 For a temporal property with one response clause, choose **Check coverage**

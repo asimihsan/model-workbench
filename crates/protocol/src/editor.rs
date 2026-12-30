@@ -38,7 +38,7 @@ impl Span {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Declaration {
@@ -47,11 +47,19 @@ pub struct Declaration {
     pub target: Target,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
+    Binding {
+        owner: String,
+        value: Span,
+        choices: Vec<String>,
+        inherited_by: Vec<String>,
+    },
     Variable {},
     Invariant {},
-    Query { scenario: Span },
+    Query {
+        scenario: Span,
+    },
 }

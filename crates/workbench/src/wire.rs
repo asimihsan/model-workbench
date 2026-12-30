@@ -283,7 +283,8 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             if include_locations {
                 report["locations"] = json!(crate::elaborate::locations(
                     document.tree.root(),
-                    document.source_sha256()
+                    document.source_sha256(),
+                    &source
                 )?);
             }
             Ok(report)
