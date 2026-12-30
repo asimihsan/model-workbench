@@ -26,6 +26,15 @@ if [[ -n ${WORKBENCH_BROWSER_RECORDING_FIXTURE:-} ]]; then
   test -x "$recording_cli"
   export WORKBENCH_BROWSER_RECORDING_CLI="$recording_cli"
 fi
+if [[ -n ${WORKBENCH_BROWSER_OPERATION_FIXTURE:-} ]]; then
+  fixture=$(cd -- "$WORKBENCH_BROWSER_OPERATION_FIXTURE" && pwd -P)
+  for case in complete missing-marker interrupted budget; do
+    for file in inbox.model recording.json check.json; do
+      test -s "$fixture/$case/$file"
+    done
+  done
+  export WORKBENCH_BROWSER_OPERATION_FIXTURE="$fixture"
+fi
 mkdir -p target
 cargo run --locked --quiet -p model-workbench-wasm \
   --example parity_fixtures > target/browser-native-fixtures.json

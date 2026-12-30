@@ -382,6 +382,7 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           export WORKBENCH_BROWSER_RECORDING_FIXTURE="${INBOX_EVIDENCE:?}/inbox-recording-exports"
+          export WORKBENCH_BROWSER_OPERATION_FIXTURE="${INBOX_EVIDENCE:?}/inbox-operation-recordings"
           mise run check:browser -- 164
       - name: Compare Ben-Or transitions with the independent receive oracle
         if: >-

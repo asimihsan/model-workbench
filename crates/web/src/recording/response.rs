@@ -27,10 +27,13 @@ pub(super) fn ResponseObservation(
     state: RwSignal<AppState>,
     pair: LoadedPair,
 ) -> impl IntoView {
-    let Outcome::Matched { steps, .. } = &investigation.outcome else {
+    let Outcome::Matched { path, .. } = &investigation.outcome else {
         return ().into_any();
     };
-    let path_states = steps + 1;
+    if investigation.uses_operation_mapping {
+        return ().into_any();
+    }
+    let path_states = path.steps.len() + 1;
     let scenario = investigation.recording.scenario.clone();
     let choices = Memo::new(move |_| {
         state.with(|current| {

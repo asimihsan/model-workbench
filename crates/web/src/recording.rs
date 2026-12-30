@@ -200,7 +200,9 @@ fn show_recording(
     );
     let mapping_digest = recording.mapping_sha256.clone();
     let label = match &investigation.outcome {
-        Outcome::Matched { steps, .. } => format!("Saved check matched {steps} commands"),
+        Outcome::Matched { command_ends, .. } => {
+            format!("Saved check matched {} commands", command_ends.len())
+        }
         Outcome::Mismatch { step: 0, .. } => "Saved check found an initial mismatch".into(),
         Outcome::Mismatch { step, .. } => format!("Saved check found a mismatch at command {step}"),
         Outcome::Unresolved { step, reason } => {
@@ -260,24 +262,33 @@ fn show_recording(
         Outcome::Matched { path, .. } => {
             if current == 0 {
                 view! { <h4>"Saved model path · initial state"</h4> {display_fields(&path.initial)} }.into_any()
-            } else if let Some(step) = path.steps.get(current - 1) {
-                view! {
-                    <h4>{format!("Saved model path · {}", step.action)}</h4>
-                    {display_fields(&step.arguments)}
-                    {display_fields(&step.destination)}
-                }
-                .into_any()
             } else {
-                ().into_any()
+                investigation
+                    .modeled_steps(current)
+                    .iter()
+                    .map(|step| {
+                        view! {
+                            <h4>{format!("Saved model path · {}", step.action)}</h4>
+                            {display_fields(&step.arguments)}
+                            {display_fields(&step.destination)}
+                        }
+                    })
+                    .collect_view()
+                    .into_any()
             }
         }
         _ => ().into_any(),
+    };
+    let recheck = if investigation.uses_operation_mapping {
+        "Recheck a saved prefix with the same model and operation mapping. The original report applies to the full recording."
+    } else {
+        "Recheck a saved prefix with the same model and observation mapping. The original report applies to the full recording."
     };
     let exports = if let Outcome::Mismatch { step, .. } = &investigation.outcome {
         let before = Arc::clone(&investigation);
         let through = Arc::clone(&investigation);
         view! {
-            <p>"Recheck a saved prefix with the same model and observation mapping. The original report applies to the full recording."</p>
+            <p>{recheck}</p>
             <div class="button-row">
                 <button disabled=*step == 0 on:click=move |_| {
                     if pair.is_current() && state.with_untracked(|current| before.matches_source(&current.inputs.source)) {
@@ -298,7 +309,7 @@ fn show_recording(
     } else if matches!(investigation.outcome, Outcome::Matched { .. }) && current < last {
         let selected = Arc::clone(&investigation);
         view! {
-            <p>"Recheck a saved prefix with the same model and observation mapping. The original report applies to the full recording."</p>
+            <p>{recheck}</p>
             <button on:click=move |_| {
                 if pair.is_current() && state.with_untracked(|current| selected.matches_source(&current.inputs.source)) {
                     save_prefix(selected.observed_prefix(current), action_error);

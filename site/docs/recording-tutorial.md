@@ -145,6 +145,12 @@ The interrupted recording ends after the sender checkpoint. The SQLite
 readings show what happened during the attempted delivery. The recording
 check only assesses the captured prefix.
 
+Open the generated `inbox.model`, `recording.json` and `check.json`
+in the browser workbench to inspect the completed capture. Advance to
+command 2. The observation shows one delivery and one acknowledgement.
+The saved model path shows both `apply` and `recordMarker` at that
+position. Use the native command to recheck the recording.
+
 A match explains the captured commands under `Split`. The design can
 still allow a crash and retry that charges twice, which is a separate
 question for `check`.

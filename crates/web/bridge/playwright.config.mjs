@@ -5,7 +5,10 @@ const output = process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "1"
   ? "../../../target/browser-owned" : "../../../target/browser";
 export default defineConfig({
   testDir: "../../../scripts",
-  testMatch: ["check-browser-workbench.spec.mjs", "check-browser-source-load.spec.mjs"],
+  testMatch: [
+    "check-browser-workbench.spec.mjs", "check-browser-source-load.spec.mjs",
+    "check-browser-recorded-operation.spec.mjs",
+  ],
   timeout: 60_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,

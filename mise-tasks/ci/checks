@@ -19,6 +19,7 @@ mise run conformance:inbox -- "$revision" "$evidence/inbox"
 mise run check:wasm
 mise run check:docs
 WORKBENCH_BROWSER_RECORDING_FIXTURE="$evidence/inbox/inbox-recording-exports" \
+  WORKBENCH_BROWSER_OPERATION_FIXTURE="$evidence/inbox/inbox-operation-recordings" \
   mise run check:browser -- 164
 git diff --exit-code HEAD -- Cargo.lock
 mise run conformance:recovery -- "$revision" "$evidence/replay-identity-case"
