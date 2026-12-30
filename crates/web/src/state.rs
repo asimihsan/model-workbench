@@ -215,6 +215,8 @@ pub struct AppState {
     pub example_id: String,
     pub description: Option<Description>,
     #[cfg(target_arch = "wasm32")]
+    pub retry_choices: bool,
+    #[cfg(target_arch = "wasm32")]
     pub coverage_report: Option<Arc<crate::quality_report::CoverageReport>>,
     #[cfg(target_arch = "wasm32")]
     pub coverage_status: String,
@@ -249,6 +251,8 @@ impl Default for AppState {
             example_id: String::new(),
             description: None,
             #[cfg(target_arch = "wasm32")]
+            retry_choices: false,
+            #[cfg(target_arch = "wasm32")]
             coverage_report: None,
             #[cfg(target_arch = "wasm32")]
             coverage_status: String::new(),
@@ -280,6 +284,7 @@ impl AppState {
         self.original = None;
         #[cfg(target_arch = "wasm32")]
         {
+            self.retry_choices = false;
             self.live_coverage = None;
             self.pending_coverage = None;
             self.pending_error = None;

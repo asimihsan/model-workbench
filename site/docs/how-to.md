@@ -456,7 +456,12 @@ interrupt the upload. Does a passing progress check tell you whether
 the design handles that interruption?
 
 {workbench}`Open the original backup design <backup-upload>`.
-Workbench selects `Standard` and `BackupFinishes`. Choose **Run check**.
+Workbench selects `Standard` and `BackupFinishes`. If loading the choices
+times out, choose **Retry loading choices**. Your edits stay in the browser.
+The work limit applies to checking the model, so changing it won't help
+load the choices.
+
+Choose **Run check**.
 The check holds.
 
 In the result, choose **Check whether a fault can happen before

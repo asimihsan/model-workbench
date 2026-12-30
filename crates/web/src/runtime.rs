@@ -170,6 +170,17 @@ pub fn refresh_choices() {
 pub fn run_operation(operation: &str) {
     with(|runtime| {
         runtime.debounce.take();
+        // Refresh may race the edit debounce. Never restart the same read.
+        if operation == "describe"
+            && runtime.pending.as_ref().is_some_and(|pending| {
+                pending.operation == operation
+                    && runtime.state.with_untracked(|state| {
+                        pending.revision == state.revision && pending.inputs == state.inputs
+                    })
+            })
+        {
+            return;
+        }
         if operation == "replay" {
             let state = runtime.state.get_untracked();
             if let Some(text) = state.evidence("trace") {
@@ -381,7 +392,7 @@ impl Runtime {
             // A failed worker module fetch can dispatch a plain Event.
             let message = match event.dyn_ref::<ErrorEvent>() {
                 Some(error) => format!("Worker crashed: {}", error.message()),
-                None => "Worker failed to load. Retry or refresh the page.".into(),
+                None => "Worker failed to load. Retry the operation.".into(),
             };
             with(|runtime| runtime.fail(&message));
         }) as Box<dyn FnMut(Event)>);
@@ -492,6 +503,7 @@ impl Runtime {
             recording_receiver: None,
         });
         self.state.update(|state| {
+            state.retry_choices = false;
             state.busy = true;
             prepare(state);
         });
@@ -509,17 +521,28 @@ impl Runtime {
                     .as_ref()
                     .is_some_and(|pending| pending.id == id)
                 {
-                    runtime.stop_worker();
-                    runtime.state.update(|state| { state.busy = false; state.status = "Worker timed out after 30 seconds. This is a transport timeout, not a semantic cutoff. Lower the work limit or retry.".into(); });
+                    if runtime.reading_choices() {
+                        runtime.fail("Worker timed out after 30 seconds while loading choices. Your source is unchanged. Choose Retry loading choices.");
+                    } else {
+                        runtime.fail("Worker timed out after 30 seconds. No verification result was established. Lower the work limit or retry.");
+                    }
                 }
             });
         })?);
         Ok(())
     }
+    fn reading_choices(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|pending| pending.operation == "describe")
+    }
+
     fn fail(&mut self, message: &str) {
+        let retry_choices = self.reading_choices();
         self.stop_worker();
         self.state.update(|state| {
             state.busy = false;
+            state.retry_choices = retry_choices;
             state.status = format!("Transport error: {message}");
         });
     }

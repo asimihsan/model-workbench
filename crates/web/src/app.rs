@@ -78,6 +78,14 @@ pub(crate) fn App() -> impl IntoView {
                 </select></label>
                 <div class="run-controls"><button id="run" class="primary" aria-describedby=move || pin_conflicts().then_some("pin-conflict-message") disabled=move || { let s=state.get(); s.busy || s.description.is_none() || s.inputs.scenario.is_empty() || s.inputs.property.is_empty() || !s.inputs.pin_compatible() } on:click=move |_| runtime::run_operation("check")>"Run check"</button>
                 <button id="cancel" disabled=move || !state.get().busy on:click=move |_| runtime::cancel()>"Cancel"</button></div>
+                <Show when=move || state.with(|s| s.retry_choices && !s.busy)>
+                    <button aria-describedby="transport-status" on:click=move |_| {
+                        runtime::refresh_choices();
+                        if let Some(select) = property.get_untracked() {
+                            let _ = select.focus();
+                        }
+                    }>"Retry loading choices"</button>
+                </Show>
                 <div class="pin-conflict" class:active=pin_conflicts>
                     <p id="pin-conflict-message" class="stale" role="status">
                         {move || pin_conflicts().then_some("The pinned configuration belongs to a different model source.")}

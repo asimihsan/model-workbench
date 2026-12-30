@@ -4,6 +4,58 @@ import { readFileSync } from "node:fs";
 export function registerResultCases({test, expect, ready, example, run}) {
   registerWitnessCases({test, expect, ready, run});
 
+  for (const timeout of [false, true]) {
+    test(timeout ? "stalled declaration recovery retries only the current source" :
+      "repeat refresh keeps the same declaration request alive", async ({page}) => {
+      await page.setViewportSize({width:390,height:844});
+      await page.addInitScript(()=>{
+        const post = Worker.prototype.postMessage;
+        const schedule = window.setTimeout.bind(window);
+        window.reads = [];
+        Worker.prototype.postMessage = function(message,...args){
+          if (typeof message === "string") {
+            const query = JSON.parse(JSON.parse(message).request);
+            window.reads.push(query);
+            if (query.operation === "describe" && window.reads.length === 1) {
+              window.resumeRead = ()=>post.call(this,message,...args);
+              return;
+            }
+          }
+          return post.call(this,message,...args);
+        };
+        window.setTimeout = (callback,delay,...args)=>{
+          if (window.resumeRead && !window.expireRead && delay === 30000 &&
+              typeof callback?._wbg_cb_unref === "function") {
+            window.expireRead = ()=>callback(...args);
+            return schedule(()=>{},60000);
+          }
+          return schedule(callback,delay,...args);
+        };
+      });
+      await page.goto("/?example=backup-upload");
+      await page.waitForFunction(()=>typeof window.expireRead === "function");
+      const retry = page.getByRole("button",{name:"Retry loading choices"});
+      if (timeout) {
+        await page.evaluate(()=>window.expireRead());
+        await expect(page.locator("#transport-status")).toContainText("loading choices",{timeout:2500});
+        await expect(page.locator("#transport-status")).not.toContainText("work limit");
+        await expect(page.locator("#verdict")).toHaveCount(0);
+        await expect(page.locator("#run")).toBeDisabled();
+        await retry.click();
+      } else {
+        await page.getByRole("button",{name:"Refresh choices"}).click();
+        expect(await page.evaluate(()=>window.reads.length)).toBe(1);
+        await page.evaluate(()=>window.resumeRead());
+      }
+      await expect(page.locator("#run")).toBeEnabled();
+      await expect(retry).toHaveCount(0);
+      await expect(page.locator("#property")).toHaveValue("BackupFinishes");
+      const reads = await page.evaluate(()=>window.reads);
+      expect(reads).toEqual(timeout ? [reads[0],reads[0]] : [reads[0]]);
+      await run(page,"holds");
+    });
+  }
+
   test("wrapped source keeps the entire drop guard readable without changing evidence", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page, "/?example=backup-upload");
