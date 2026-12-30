@@ -9,6 +9,12 @@ const trace = {type:"string", minLength:1, maxLength:1048576, description:"Exact
 const mode = {type:"string", enum:["behavior","fairness"]};
 const solver = {type:"string",enum:["auto","exhaustive","owned"]};
 const instance = {type:"string",minLength:1,maxLength:1048576,description:"Optional configuration artifact as exact JSON text, up to 1 MiB."};
+const branch = {
+  source, scenario:name, property:name, work_limit, trace,
+  instance:{...instance,description:"Exact instance_artifact from the temporal violation."},
+  through:{type:"integer",minimum:0,maximum:4294967295,description:"Number of original steps to retain."}
+};
+const selected = {type:"string",minLength:1,maxLength:65536,description:"Compact JSON.stringify of one complete step in report.choices, including its destination."};
 const fields = {
   describe: {source},
   check: {source, scenario:name, property:name, work_limit},
@@ -17,9 +23,13 @@ const fields = {
   replay_diagram: {source, trace, work_limit},
   invariant_coverage: {source, scenario:name, property:name, work_limit},
   pending_coverage: {source, scenario:name, property:name, work_limit},
-  check_verified: {source, scenario:name, property:name, work_limit, solver, instance}
+  check_verified: {source, scenario:name, property:name, work_limit, solver, instance},
+  continuation_choices:{...branch,limit:{type:"integer",minimum:1,maximum:64}},
+  continuation_check:{...branch,selected}
 };
 const descriptions = {
+  continuation_choices:"Replay a temporal failure prefix and list concrete next steps. Supply report.trace and report.instance_artifact from check_verified. Truncated and cutoff lists do not establish absence. Choices alone cannot establish fairness.",
+  continuation_check:"Check one exact next step after a temporal failure prefix. Inspect report.outcome for this obligation only. Replay report.failure_trace for fair_failure. A cutoff is inconclusive.",
   describe:"List declared scenario and property pairs for a supplied finite model. Does not check the design or validate all expressions.",
   check:"Check one supplied model and exact declared pair with ordinary exhaustive checking. A cutoff is inconclusive. Returns a summary without witness or trace.",
   contrast:"Compare two scenarios for one property. Inspect assessment for the baseline path and alternative.result for the independent verdict. Blocking one path does not establish safety. Includes replayable trace text when available.",
@@ -44,10 +54,28 @@ function request(operation, args) {
     if (spec === work_limit) {
       if (typeof value !== "string" || !new RegExp(work_limit.pattern).test(value) ||
           Number(value) > 5000000) return;
+    } else if (spec.type === "integer") {
+      if (!Number.isInteger(value) || value < spec.minimum || value > spec.maximum) return;
     } else if (spec === mode || spec === solver) {
       if (!spec.enum.includes(value)) return;
     } else if (!validText(value,spec.maxLength)) return;
     input[key] = value;
+  }
+  if (operation === "continuation_choices") {
+    input.operation = "continuation";
+    input.command = {kind:"choices",limit:input.limit};
+    delete input.limit;
+  }
+  if (operation === "continuation_check") {
+    try {
+      const step = JSON.parse(input.selected);
+      // Reject duplicate keys and lossy number conversions before forwarding.
+      if (JSON.stringify(step) !== input.selected || typeof step?.action !== "string" ||
+          !Array.isArray(step.arguments) || !Array.isArray(step.destination)) return;
+      input.operation = "continuation";
+      input.command = {kind:"check",selected:step};
+      delete input.selected;
+    } catch { return; }
   }
   if (operation === "check" || operation === "check_verified") {
     input.options = {work_limit:input.work_limit};

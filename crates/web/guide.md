@@ -77,6 +77,22 @@ agent.
   Read `report.mermaid` as sequence diagram text after `replayed_diagram`.
   A diagram can include up to 128 steps and 48 KiB of text. Keep the
   original trace to reproduce the execution.
+- `model_workbench_continuation_choices` takes the same four inputs as
+  `model_workbench_check`, plus the original `trace` and `instance`
+  strings from a temporal violation (use `report.instance_artifact` for
+  `instance`). Set `through` to the number of original steps to keep and
+  `limit` to an integer from 1 to 64. Only `complete` lists every next
+  step. A `truncated` list or `cutoff` can omit alternatives.
+- `model_workbench_continuation_check` replaces `limit` with `selected`.
+  Pass `JSON.stringify(report.choices[i])` including the destination.
+  In [Order Delivery](../examples/delivery-policy/order_delivery.model),
+  check `DeliveredAfterAcceptance` in `ScheduledRetry` with
+  `model_workbench_check_verified` and `solver` set to `auto`. Keep
+  one step, then list four choices. Several have the same action name.
+  Delivery discharges the obligation. Queuing a retry admits no fair
+  failure for this obligation. Forgetting the order still allows a fair
+  failure. Replay `report.failure_trace` to see why. A successful branch
+  does not establish progress for the whole design.
 - `model_workbench_pending_coverage` takes `source`, `scenario`, `property`
   and `work_limit` for one temporal response clause. Each row counts
   named edges, pending obligations on those edges and how many the

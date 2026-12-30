@@ -1,6 +1,6 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
+import { continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
@@ -46,6 +46,11 @@ async function summarize(request, response, sourceHash, session) {
         (request.operation === "invariant_coverage" ? !report.branches || !Array.isArray(report.actions?.rows) :
           typeof report.exhaustive !== "boolean" || (report.exhaustive && report.verdict !== "holds") || !Array.isArray(report.rows))) throw Error();
     return {status:report.verdict === "cutoff" ? "cutoff" : "checked",report};
+  }
+  if (request.operation === "continuation") {
+    if (!continuationMatches(request, report, await digest(request.trace), sourceHash)) throw Error();
+    const status = request.command.kind === "choices" ? report.completeness : report.outcome;
+    return {status, report};
   }
   if (request.operation === "replay_diagram") {
     if (!diagramMatches(report, request.trace, sourceHash, await digest(request.trace), request.work_limit)) throw Error();
