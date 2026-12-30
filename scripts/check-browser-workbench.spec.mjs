@@ -316,8 +316,21 @@ test("startup generate/save/pin/safety/liveness/unsafe/replay uses one configura
   });
   await expect(page.locator("#pin-status")).toContainText("earlier source");
   await expect(page.locator("#run")).toBeDisabled();
-  await page.locator("#clear-pin").click();
+  await page.locator("#run").scrollIntoViewIfNeeded();
+  await expect(page.locator("#pin-conflict-message")).toContainText("different model source");
+  await expect(page.locator("#pin-conflict-message")).toBeInViewport();
+  await expect(page.locator("#run")).toHaveAttribute("aria-describedby","pin-conflict-message");
+  const resolvePin=page.getByRole("button",{name:"Clear previous configuration"});
+  await resolvePin.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#pin-status")).toContainText("No configuration pinned");
+  await expect(page.locator("#pin-conflict-message")).toBeEmpty();
+  await expect(page.locator("#run")).not.toHaveAttribute("aria-describedby");
+  await expect(page.locator("#property")).toBeFocused();
   await expect(page.locator("#run")).toBeEnabled();
+  await page.locator("#scenario").selectOption("Strong");
+  await page.locator("#property").selectOption("MutualExclusion");
+  await run(page,"holds");
 });
 
 test("fencing controls and valid scenario/property associations", async ({page}) => {

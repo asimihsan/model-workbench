@@ -16,9 +16,9 @@ the file. Both services start out stopped. Each action adds a service
 to the set called `running`. The condition after `when` is its guard.
 The action can run only when its guard is true.
 
-If a configuration from another model is still pinned, scroll to
-**Keep a configuration or replay a trace**. Under **Configuration**,
-choose **Clear pin** before running the check.
+If a configuration from another model is still pinned, an explanation
+appears beside **Run check**. Choose **Clear previous configuration**
+there before running the check.
 
 ```{literalinclude} startup-pair.model
 :language: text

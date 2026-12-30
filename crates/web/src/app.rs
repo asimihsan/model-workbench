@@ -37,6 +37,7 @@ fn field(name: &'static str, value: String) {
 pub(crate) fn App() -> impl IntoView {
     let state = RwSignal::new(AppState::default());
     let editor = NodeRef::<leptos::html::Div>::new();
+    let property = NodeRef::<leptos::html::Select>::new();
     runtime::install(state);
     Effect::new(move |_| {
         if let Some(host) = editor.get() {
@@ -44,6 +45,7 @@ pub(crate) fn App() -> impl IntoView {
         }
     });
     on_cleanup(runtime::dispose);
+    let pin_conflicts = move || state.with(|app| !app.inputs.pin_compatible());
     view! {
         <header class="site-header">
             <a class="brand" href="../">"Model Workbench"</a>
@@ -60,12 +62,25 @@ pub(crate) fn App() -> impl IntoView {
                     <option value="">"Choose a scenario"</option>
                     {move || state.get().scenarios().into_iter().map(|name| view! { <option value=name.clone()>{name.clone()}</option> }).collect_view()}
                 </select></label>
-                <label>"Property"<select id="property" prop:value=move || state.get().inputs.property on:change=move |ev| field("property",event_target_value(&ev))>
+                <label>"Property"<select id="property" node_ref=property prop:value=move || state.get().inputs.property on:change=move |ev| field("property",event_target_value(&ev))>
                     <option value="">"Choose a property"</option>
                     {move || state.get().properties().into_iter().map(|query| view! { <option value=query.property.clone()>{format!("{} · {}",query.property,query.kind)}</option> }).collect_view()}
                 </select></label>
-                <div class="run-controls"><button id="run" class="primary" disabled=move || { let s=state.get(); s.busy || s.description.is_none() || s.inputs.scenario.is_empty() || s.inputs.property.is_empty() || !s.inputs.pin_compatible() } on:click=move |_| runtime::run_operation("check")>"Run check"</button>
+                <div class="run-controls"><button id="run" class="primary" aria-describedby=move || pin_conflicts().then_some("pin-conflict-message") disabled=move || { let s=state.get(); s.busy || s.description.is_none() || s.inputs.scenario.is_empty() || s.inputs.property.is_empty() || !s.inputs.pin_compatible() } on:click=move |_| runtime::run_operation("check")>"Run check"</button>
                 <button id="cancel" disabled=move || !state.get().busy on:click=move |_| runtime::cancel()>"Cancel"</button></div>
+                <div class="pin-conflict" class:active=pin_conflicts>
+                    <p id="pin-conflict-message" class="stale" role="status">
+                        {move || pin_conflicts().then_some("The pinned configuration belongs to a different model source.")}
+                    </p>
+                    {move || pin_conflicts().then(|| view! {
+                        <button on:click=move |_| {
+                            runtime::clear_pin();
+                            if let Some(select) = property.get_untracked() {
+                                let _ = select.focus();
+                            }
+                        }>"Clear previous configuration"</button>
+                    })}
+                </div>
             </section>
             <ContrastControls state=state />
             <ModelGuide state=state />

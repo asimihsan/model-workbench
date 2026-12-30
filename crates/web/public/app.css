@@ -52,3 +52,19 @@
 .continuation-assumption { color: var(--muted); }
 .lasso p { margin: 0 0 6px; }
 .lasso .loop-jumps { flex-wrap: wrap; }
+
+.pin-conflict {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.pin-conflict p { margin: 0; }
+.pin-conflict:not(.active) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
