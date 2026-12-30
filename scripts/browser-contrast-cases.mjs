@@ -162,6 +162,24 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     });
   }
 
+  test("long blocked calls remain readable on phones", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await ready(page);
+    const command = "Rollback" + "X".repeat(70);
+    await openSource(page, source("rollback").replaceAll("RollbackCommand", command));
+    await compare(page, {
+      scenario: "reorderable", property: "ConvergedWhenQuiescent",
+      alternative: "fifo", mode: "behavior",
+    });
+    await page.getByRole("button", { name: "Before blocked call" }).click();
+    await page.locator("#contrast-next-state").click();
+    for (const id of ["contrast-blocked", "contrast-incoming-call"]) {
+      const label = page.locator("#" + id);
+      await expect(label).toContainText(command);
+      expect.soft(await label.evaluate(el => el.scrollWidth <= el.clientWidth), id).toBe(true);
+    }
+  });
+
   test("excluding the baseline loop does not hide a different alternative failure", async ({ page }) => {
     await ready(page);
     await openSource(page, readFileSync(deliveryModel, "utf8"));

@@ -31,6 +31,7 @@ select { padding-block: 0; }
 }
 .contrast-controls summary { cursor: pointer; margin-left: 15px; }
 .contrast-controls .option-grid { align-items: end; }
+#contrast-result { overflow-wrap: anywhere; }
 #contrast-result .step-navigation { flex-wrap: wrap; margin-top: 8px; }
 #contrast-state-detail table { width: 100%; table-layout: fixed; }
 #contrast-state-detail td, #contrast-state-detail th { overflow-wrap: anywhere; text-align: left; }

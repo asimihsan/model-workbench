@@ -207,3 +207,39 @@ mod tests {
         assert!(app.contrast_replay_request("baseline").is_err());
     }
 }
+
+pub(crate) fn grounded_call(call: &Value) -> String {
+    let name = call["action"].as_str().unwrap_or("?");
+    let Some(arguments) = call["arguments"].as_array() else {
+        return format!("{name} (arguments unavailable)");
+    };
+    if arguments.iter().any(|arg| arg["value"].is_null()) {
+        return format!("{name} (arguments unavailable)");
+    }
+    let args = arguments
+        .iter()
+        .map(|arg| super::format_value(&arg["value"]))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{name}({args})")
+}
+
+#[cfg(test)]
+mod call_tests {
+    use super::grounded_call;
+    use serde_json::json;
+
+    #[test]
+    fn absent_arguments_are_distinct_from_zero_parameters() {
+        let mut call = json!({"action": "deliver"});
+        let unavailable = "deliver (arguments unavailable)";
+        assert_eq!(grounded_call(&call), unavailable);
+        call["arguments"] = json!([]);
+        assert_eq!(grounded_call(&call), "deliver()");
+        for missing in [json!({"name": "id"}), json!({"name": "id", "value": null})] {
+            call["arguments"] =
+                json!([{"name": "first", "value": {"kind": "bool", "value": true}}, missing]);
+            assert_eq!(grounded_call(&call), unavailable);
+        }
+    }
+}

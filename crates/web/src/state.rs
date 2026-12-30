@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 mod continuation;
 mod contrast;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use contrast::grounded_call;
 pub(crate) mod loop_positions;
 mod progress;
 use continuation::ContinuationState;

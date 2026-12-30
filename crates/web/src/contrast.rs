@@ -2,7 +2,7 @@
 
 use crate::{
     runtime,
-    state::{AppState, format_value},
+    state::{AppState, grounded_call},
 };
 use leptos::prelude::*;
 use serde_json::Value;
@@ -192,19 +192,6 @@ fn side_result(side: &Value) -> String {
     };
     let name = side["scenario"].as_str().unwrap_or("Unknown scenario");
     format!("{name} · {verdict}")
-}
-
-fn grounded_call(call: &Value) -> String {
-    let name = call["action"].as_str().unwrap_or("?");
-    let Some(arguments) = call["arguments"].as_array() else {
-        return format!("{name} (arguments unavailable)");
-    };
-    let args = arguments
-        .iter()
-        .map(|arg| format_value(&arg["value"]))
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!("{name}({args})")
 }
 
 fn action(rule: &Value) -> String {
