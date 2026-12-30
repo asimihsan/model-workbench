@@ -1,6 +1,31 @@
 import { readFileSync } from "node:fs";
 
 export function registerResultCases({test, expect, ready, example, run}) {
+  test("a valid trace from another question cannot supply the replay diagram", async ({page}) => {
+    await page.route("**/pkg/engine-worker.js", async route => {
+      const worker = await route.fetch();
+      const script = await worker.text();
+      const execute = "const response = session.execute(request.request);";
+      expect(script).toContain(execute);
+      await route.fulfill({response:worker,body:script.replace(execute, `
+        let response = session.execute(request.request);
+        const input = JSON.parse(request.request);
+        if (input.operation === "check_verified" && input.property === "ConvergedWhenQuiescent") {
+          const other = JSON.parse(session.execute(JSON.stringify({...input,property:"Quiescent"})));
+          const envelope = JSON.parse(response);
+          if (!other.report.trace || other.report.trace === envelope.report.trace) throw Error("Missing alternative");
+          envelope.report.trace = other.report.trace;
+          response = JSON.stringify(envelope);
+        }
+      `)});
+    });
+    await ready(page, "/?example=rollback");
+    await run(page,"violation");
+    await page.locator("#draw-replay").click();
+    await expect(page.locator(".replay-diagram")).toContainText("No matching trace");
+    await expect(page.locator(".replay-diagram iframe")).toHaveCount(0);
+  });
+
   test("replay diagram module failure leaves checking available", async ({page}) => {
     await page.route("**/diagram.js", route => route.abort());
     await ready(page, "/?example=rollback");

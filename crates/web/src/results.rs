@@ -230,13 +230,7 @@ fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
             if app.stale() || app.busy {
                 return;
             }
-            let trace = app.evidence("trace").or_else(|| {
-                let artifact = app.inputs.trace.as_ref()?;
-                let digest = app.evidence("trace_sha256")?;
-                (artifact.source_at_load == app.inputs.source
-                    && crate::artifact_digest::sha256(artifact.text.as_bytes()) == digest)
-                    .then(|| artifact.text.as_ref().clone())
-            });
+            let trace = diagram_trace(app);
             if !trace.is_some_and(|trace| {
                 crate::bridge::draw(
                     host.as_ref(),
@@ -254,4 +248,29 @@ fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
         <button id="draw-replay" disabled=move || state.with(|s| s.busy) on:click=draw>"Draw execution diagram"</button>
         <div class="replay-diagram" node_ref=host></div>
     }
+}
+
+// Replaying a valid trace establishes its own semantics. A diagram beside
+// a check must additionally describe the particular result on screen.
+fn diagram_trace(app: &AppState) -> Option<String> {
+    let report = &app.response.as_ref()?["report"];
+    if report["kind"] == "replay" {
+        let artifact = app.inputs.trace.as_ref()?;
+        let digest = app.evidence("trace_sha256")?;
+        return (artifact.source_at_load == app.inputs.source
+            && crate::artifact_digest::sha256(artifact.text.as_bytes()) == digest)
+            .then(|| artifact.text.as_ref().clone());
+    }
+    let trace = app.evidence("trace")?;
+    let encoded: Value = serde_json::from_str(&trace).ok()?;
+    let payload = &encoded["payload"];
+    (report["kind"] == "check"
+        && payload["source_sha256"] == crate::artifact_digest::sha256(app.inputs.source.as_bytes())
+        && ["model", "scenario", "property"]
+            .iter()
+            .all(|key| payload[*key].is_string() && payload[*key] == report["selection"][*key])
+        && payload["bindings"] == report["instance"]["bindings"]
+        && payload["witness"] == report["witness"]
+        && payload["lasso"] == report["lasso"])
+        .then_some(trace)
 }
