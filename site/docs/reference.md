@@ -259,10 +259,12 @@ and charged work follow the same order for every worker count.
 For rule removals, `--json` and `--json-v1` emit
 `model-workbench/rule-sensitivity/v1`. Each row
 identifies the original and derived sources and the selected overrides.
-When `--trace-dir` names an existing directory, verified witnesses are
-saved with their exact derived model. Use that model for ordinary replay.
-A violation stays visible when its replay allowance runs out or a file
-cannot be written. The command preserves existing files.
+With `--trace-dir DIR`, Workbench creates the directory if needed and
+checks that it can write there before searching. It saves verified
+witnesses alongside their exact derived model. Use that model for
+ordinary replay. A violation stays visible when its replay allowance
+runs out or saving encounters a later error. The command preserves
+existing evidence files.
 
 For each property, a joint violation means the baseline and both singles
 hold while the pair fails. A masked violation means the baseline and pair

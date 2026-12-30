@@ -2,24 +2,26 @@ use std::process::{Command, Output};
 
 use serde_json::{Value, json};
 
+fn command(events: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_model-workbench"));
+    command.args([
+        "sensitivity",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/weather_events.model"
+        ),
+        "--scenario",
+        "Everything",
+        "--property",
+        "PicnicGoesOn",
+        "--events",
+        events,
+    ]);
+    command
+}
+
 fn run(events: &str, flags: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_model-workbench"))
-        .args([
-            "sensitivity",
-            concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/tests/fixtures/weather_events.model"
-            ),
-            "--scenario",
-            "Everything",
-            "--property",
-            "PicnicGoesOn",
-            "--events",
-            events,
-        ])
-        .args(flags)
-        .output()
-        .unwrap()
+    command(events).args(flags).output().unwrap()
 }
 
 const EVENTS: &str = "wind,rain,ants,lateGuests";
@@ -48,9 +50,10 @@ fn all_weather_settings_match_the_independent_truth_table_and_replay() {
         assert_eq!(parallel.stdout, serial.stdout);
     }
     let root = tempfile::tempdir().unwrap();
+    let evidence_dir = root.path().join("nested").join("evidence");
     let output = run(
         EVENTS,
-        &["--json", "--trace-dir", root.path().to_str().unwrap()],
+        &["--json", "--trace-dir", evidence_dir.to_str().unwrap()],
     );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -91,8 +94,8 @@ fn all_weather_settings_match_the_independent_truth_table_and_replay() {
     assert_eq!(location["cell"], 0);
     let replay = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
         .arg("replay")
-        .arg(root.path().join(evidence["model_file"].as_str().unwrap()))
-        .arg(root.path().join(evidence["trace_file"].as_str().unwrap()))
+        .arg(evidence_dir.join(evidence["model_file"].as_str().unwrap()))
+        .arg(evidence_dir.join(evidence["trace_file"].as_str().unwrap()))
         .output()
         .unwrap();
     assert!(replay.status.success(), "{replay:?}");
@@ -165,4 +168,50 @@ fn final_replay_boundary_is_independent_of_worker_count() {
             }
         }
     }
+}
+
+#[test]
+fn non_directory_trace_destination_fails_before_search() {
+    let root = tempfile::tempdir().unwrap();
+    let occupied = root.path().join("existing-file");
+    std::fs::write(&occupied, b"keep this file").unwrap();
+    for path in [occupied.clone(), occupied.join("nested")] {
+        let output = run(
+            EVENTS,
+            &[
+                "--work-limit",
+                "0",
+                "--json",
+                "--trace-dir",
+                path.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let diagnostic = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            diagnostic.contains("cannot prepare trace directory"),
+            "{diagnostic}"
+        );
+        assert!(diagnostic.contains(path.to_str().unwrap()), "{diagnostic}");
+    }
+    assert_eq!(std::fs::read(occupied).unwrap(), b"keep this file");
+}
+
+#[test]
+fn empty_trace_destination_does_not_save_in_the_current_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let output = command(EVENTS)
+        .current_dir(root.path())
+        .args(["--trace-dir", ""])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let diagnostic = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        diagnostic.contains("requires a nonempty directory path"),
+        "{diagnostic}"
+    );
+    assert_eq!(root.path().read_dir().unwrap().count(), 0);
 }

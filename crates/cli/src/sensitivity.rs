@@ -306,6 +306,9 @@ fn result(cell: &RuleSensitivityCell) -> (Status, Option<&SelectionInfo>, Option
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
     let document = files::source(&request.model)?;
+    if let Some(directory) = &request.trace_dir {
+        files::prepare_trace_directory(directory)?;
+    }
     let properties: Vec<_> = request.properties.iter().map(String::as_str).collect();
     let scenarios: Vec<_> = request.scenarios.iter().map(String::as_str).collect();
     let activations: Vec<_> = request.activations.iter().map(String::as_str).collect();

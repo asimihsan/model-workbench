@@ -65,6 +65,23 @@ pub(crate) fn read(
     Ok(bytes)
 }
 
+/// Prepare a writable directory without reserving or replacing evidence files.
+pub(crate) fn prepare_trace_directory(path: &Path) -> Result<(), Diagnostic> {
+    if path.as_os_str().is_empty() {
+        return Err(crate::args::input(
+            "--trace-dir requires a nonempty directory path",
+        ));
+    }
+    std::fs::create_dir_all(path)
+        .and_then(|()| tempfile::NamedTempFile::new_in(path)?.close())
+        .map_err(|error| {
+            crate::args::input(format!(
+                "cannot prepare trace directory {}: {error}",
+                path.display()
+            ))
+        })
+}
+
 pub(crate) fn publish(path: &Path, bytes: &[u8]) -> Result<(), Diagnostic> {
     write_atomically(path, bytes, false)
 }
