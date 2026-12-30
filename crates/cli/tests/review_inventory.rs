@@ -45,7 +45,7 @@ fn write_review(root: &Path, bytes: &[u8], markers: &str) {
     .unwrap();
 }
 
-const COVERED: &str = "The baseline and its scheduling alternative can both fail.\n\
+const COVERED: &str = "< 5 steps suffice for the baseline failure.\n\
 <!-- workbench-cite: 1 -->\n\
 <!-- workbench-cite: 2 -->\n\
 <!-- workbench-omit: 3 The proposed full change is discussed in a separate review. -->";

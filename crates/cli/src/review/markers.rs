@@ -116,7 +116,9 @@ fn block_start(line: &str) -> Option<Block> {
         return Some(Block::Fence(marker, length));
     }
     let html = line.trim_start();
-    if !html.starts_with('<') {
+    let after_bracket = html.as_bytes().strip_prefix(b"<")?.first().copied()?;
+    // Comparisons and other plain text can begin with '<'.
+    if !after_bracket.is_ascii_alphabetic() && !matches!(after_bracket, b'/' | b'!' | b'?') {
         return None;
     }
     let lower = html.to_ascii_lowercase();
