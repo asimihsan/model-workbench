@@ -6,6 +6,9 @@ use crate::{
 use model_workbench_protocol::{WorkUnits, diagram::Diagram};
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
+use std::fmt::{self, Write};
+
+const MAX_BYTES: usize = 48 * 1024;
 
 pub(super) enum View {
     Steps,
@@ -38,7 +41,7 @@ pub(super) fn execute(
         })),
         View::Diagram => {
             let steps = report.witness.steps.len();
-            if steps > 128 {
+            if steps > 128 || display_floor(&report).is_err() {
                 return Err(too_large());
             }
             let diagram = crate::witness_mermaid(
@@ -51,7 +54,7 @@ pub(super) fn execute(
                 },
                 &MermaidOptions::default(),
             );
-            if diagram.text.len() > 48 * 1024 {
+            if diagram.text.len() > MAX_BYTES {
                 return Err(too_large());
             }
             Ok(json!(Diagram::Replay {
@@ -72,4 +75,49 @@ fn too_large() -> Diagnostic {
         DiagnosticKind::Cutoff,
         "The diagram exceeds 128 steps or 48 KiB. Use the trace viewer or export with replay --mermaid.",
     )
+}
+
+// Count only text the default replay view always emits. Layout may collapse
+// whitespace and add escapes, so the final UTF-8 length is still authoritative.
+// Stream large maps and sequences into a counter before allocating labels.
+struct Remaining(usize);
+
+impl Write for Remaining {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        for ch in text.chars().filter(|c| !c.is_whitespace()) {
+            self.0 = self.0.checked_sub(ch.len_utf8()).ok_or(fmt::Error)?;
+        }
+        Ok(())
+    }
+}
+
+fn display_floor(report: &crate::ReplayReport) -> fmt::Result {
+    let mut remaining = Remaining(MAX_BYTES);
+    let selection = &report.selection;
+    write!(
+        remaining,
+        "{}{}{}",
+        selection.model, selection.scenario, selection.property
+    )?;
+    for binding in &report.instance.bindings {
+        if !selection.bindings.contains(binding) {
+            write!(remaining, "{}{}", binding.name, binding.value)?;
+        }
+    }
+    if let Some(lasso) = &report.lasso {
+        for binding in &lasso.grounding {
+            write!(remaining, "{}{}", binding.name, binding.value)?;
+        }
+    }
+    let mut previous = &report.witness.initial;
+    for step in &report.witness.steps {
+        if step.action != model_workbench_protocol::STUTTER_ACTION {
+            remaining.write_str(&step.action)?;
+            for binding in step.arguments.iter().chain(step.changes(previous)) {
+                write!(remaining, "{}{}", binding.name, binding.value)?;
+            }
+        }
+        previous = &step.destination;
+    }
+    Ok(())
 }

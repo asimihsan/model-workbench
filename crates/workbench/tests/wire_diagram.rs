@@ -127,3 +127,39 @@ fn long_replays_never_return_a_partial_drawing() {
         }
     }
 }
+
+#[test]
+fn a_single_step_can_reach_the_exact_diagram_byte_limit() {
+    fn draw(extra: usize) -> Value {
+        let source = format!(
+            "model Delivery {{
+            var delivered: Bool
+            init {{ not delivered }}
+            action deliver{}() when not delivered {{ delivered := true }}
+            predicate Done = delivered
+            scenario Run {{}}
+            find reachable Done in Run
+        }}",
+            "a".repeat(extra)
+        );
+        let checked = call(
+            &json!({"operation":"check_verified", "source":source, "scenario":"Run",
+            "property":"Done", "solver":"auto"}),
+        );
+        assert_eq!(checked["ok"], true, "{checked}");
+        call(
+            &json!({"operation":"replay_diagram", "source":source, "trace":checked["report"]["trace"]}),
+        )
+    }
+    let limit = 48 * 1024;
+    let pad = limit - draw(0)["report"]["mermaid"].as_str().unwrap().len();
+    assert_eq!(
+        draw(pad)["report"]["mermaid"].as_str().unwrap().len(),
+        limit
+    );
+    for extra in [pad + 1, limit + 1] {
+        let error = draw(extra);
+        assert_eq!(error["error"]["kind"], "cutoff");
+        assert!(error.get("report").is_none());
+    }
+}

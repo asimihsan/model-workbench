@@ -47,6 +47,16 @@ fn main() {
         json!({"operation":"replay","source":lock,"trace":lasso["report"]["trace"]}),
     );
     assert_eq!(replayed["ok"], true, "{replayed}");
+    for (source, trace) in [
+        (package, &pinned["report"]["trace"]),
+        (lock, &lasso["report"]["trace"]),
+    ] {
+        let drawn = add(
+            &mut cases,
+            json!({"operation":"replay_diagram","source":source,"trace":trace}),
+        );
+        assert_eq!(drawn["report"]["kind"], "replay_diagram_v1", "{drawn}");
+    }
     for limit in [
         "0",
         "9007199254740991",
