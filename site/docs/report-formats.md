@@ -248,18 +248,23 @@ the native CLI. Read `result.solver.selected` and `result.evidence` to
 see what the checker established. The response includes saved
 configuration and replay artifacts when the check produces them.
 
-Standard WebAssembly builds use exhaustive checking. An unpinned
-`auto` request records `solver_unavailable` as the selection reason
-when the owned solver is absent. The optional `owned-structural-solver` build can
-use the owned engine for supported structural queries. Run
-`mise run check:wasm -- --owned-solver` to compare that build's results
-against the equivalent native calls. In the browser, the advanced
-verification engine setting opts into this operation. Automatic
-selection reports any fallback. Use `mise run web:build -- --owned-solver`
-to build the optional browser distribution in `target/web-owned-solver`.
-Run `mise run web:solver-test` to exercise the optional build in Chromium
-and WebKit.
+The default browser build includes the owned solver. In **Advanced
+search options**, choose **Automatic selection** under **Verification
+engine**. Try the [publishing permissions model](structural-evidence.md).
+A supported large structural check can use the owned solver. Small
+search spaces, behavioral checks and temporal checks still use exhaustive
+checking. Read the selected engine and reason alongside the verdict.
 
+The standalone WASM crate keeps the solver behind its
+`owned-structural-solver` feature. Run
+`mise run check:wasm -- --owned-solver` to check native parity.
+`mise run web:build` enables the feature in `target/web`.
+For the solver-disabled control, run
+`mise run web:build -- --without-owned-solver`. An unpinned `auto`
+request in this build reports `solver_unavailable` and uses exhaustive
+checking. `mise run web:solver-test` tests that fallback in Chromium
+and WebKit. The previous explicit `--owned-solver` build flag still
+writes the enabled bundle to `target/web-owned-solver`.
 
 The exported modeling skill includes a `model-workbench/skill/v1`
 manifest with the build identity and digests for the packaged files.

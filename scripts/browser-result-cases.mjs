@@ -55,7 +55,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
   });
 
   test("verified solver shows the selected engine and preserves its evidence", async ({page}) => {
-    const owned = process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "1";
+    const owned = (process.env.WORKBENCH_EXPECT_OWNED_SOLVER ?? "1") === "1";
     const model = readFileSync(new URL("../examples/structural-proof/publishing.model", import.meta.url), "utf8");
     await ready(page);
     await page.locator("#source-file").setInputFiles({

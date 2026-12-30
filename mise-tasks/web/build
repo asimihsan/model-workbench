@@ -4,16 +4,20 @@ set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
 test "$(wasm-bindgen --version)" = "wasm-bindgen 0.2.130"
 case "$(node --version)" in v26.*) ;; *) echo 'Node 26 required' >&2; exit 1 ;; esac
-if [[ $# -gt 1 || ($# -eq 1 && $1 != --owned-solver) ]]; then
-  echo 'Usage: mise run web:build -- [--owned-solver]' >&2
+if (( $# > 1 )); then
+  echo 'Usage: mise run web:build -- [--without-owned-solver|--owned-solver]' >&2
   exit 2
 fi
-features=()
-distribution="$PWD/target/web"
-if [[ $# -eq 1 ]]; then
-  features=(--features model-workbench-wasm/owned-structural-solver)
-  distribution="$PWD/target/web-owned-solver"
-fi
+features=(--features model-workbench-wasm/owned-structural-solver)
+case "${1-}" in
+  "") distribution="$PWD/target/web" ;;
+  --without-owned-solver)
+    features=()
+    distribution="$PWD/target/web-without-owned-solver" ;;
+  # Keep the original explicit build path for existing consumers.
+  --owned-solver) distribution="$PWD/target/web-owned-solver" ;;
+  *) echo "Unknown browser build option: $1" >&2; exit 2 ;;
+esac
 mise run web:setup
 cargo build --locked --release --target wasm32-unknown-unknown -p model-workbench-web -p model-workbench-wasm "${features[@]}"
 stage=$(mktemp -d "$PWD/target/web-stage.XXXXXX")

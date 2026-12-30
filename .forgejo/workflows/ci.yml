@@ -487,12 +487,12 @@ jobs:
           path: ${{ steps.ben_or_comparison.outputs.directory }}
           if-no-files-found: error
           retention-days: 14
-      - name: Check opt-in structural solving in Chromium and WebKit
+      - name: Check structural solver fallback in Chromium and WebKit
         if: matrix.lane == 'checks'
         env:
           CARGO_NET_OFFLINE: "true"
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run web:solver-test
-      - name: Measure opt-in structural solving in browser Workers
+      - name: Compare structural solver builds in browser Workers
         if: >-
           matrix.lane == 'checks' &&
           (github.ref == 'refs/heads/validation/roadmap/browser-solver-benchmark' ||
@@ -503,7 +503,7 @@ jobs:
           unset GITHUB_TOKEN FORGEJO_TOKEN GITEA_TOKEN
           evidence="${RUNNER_TEMP:?}/browser-solver-evidence"
           mkdir -p "$evidence"
-          mise run web:solver-benchmark -- "$GITHUB_SHA" target/web target/web-owned-solver > "$evidence/measurements.json"
+          mise run web:solver-benchmark -- "$GITHUB_SHA" target/web-without-owned-solver target/web > "$evidence/measurements.json"
           printf 'report=%s/measurements.json\n' "$evidence" >> "$GITHUB_OUTPUT"
       - name: Retain browser solver measurements
         if: steps.browser_solver.outputs.report != ''

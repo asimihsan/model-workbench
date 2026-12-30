@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-#MISE description="Check the opt-in structural solver in Chromium and WebKit"
+#MISE description="Check the fallback without the structural solver in Chromium and WebKit"
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
-mise run web:build -- --owned-solver
+mise run web:build -- --without-owned-solver
 unset WORKBENCH_BROWSER_BASE_URL
-export WORKBENCH_WEB_DIST="$PWD/target/web-owned-solver"
-export WORKBENCH_EXPECT_OWNED_SOLVER=1
+export WORKBENCH_WEB_DIST="$PWD/target/web-without-owned-solver"
+export WORKBENCH_EXPECT_OWNED_SOLVER=0
 cd crates/web/bridge
 bunx playwright test --config playwright.config.mjs --grep "verified solver"

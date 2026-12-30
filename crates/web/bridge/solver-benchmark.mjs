@@ -11,7 +11,8 @@ import { chromium, webkit } from "@playwright/test";
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 const [revision, standard, owned] = process.argv.slice(2);
 assert(/^[a-f0-9]{40}$/.test(revision ?? "") && standard && owned && process.argv.length === 5,
-  "usage: solver-benchmark.mjs REVISION STANDARD_DIST OWNED_DIST");
+  "usage: solver-benchmark.mjs REVISION SOLVER_DISABLED_DIST OWNED_DIST");
+// Preserve the historical evidence key "standard" for the solver-disabled control.
 const directories = { standard, owned };
 const variants = Object.keys(directories);
 const memoryCeilingBytes = 512 * 1024 * 1024;

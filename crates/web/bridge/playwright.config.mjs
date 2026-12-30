@@ -1,8 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 const external = process.env.WORKBENCH_BROWSER_BASE_URL;
 const port = process.env.WORKBENCH_WEB_PORT || "4791";
-const output = process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "1"
-  ? "../../../target/browser-owned" : "../../../target/browser";
+const output = process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "0"
+  ? "../../../target/browser-without-owned" : "../../../target/browser";
 export default defineConfig({
   testDir: "../../../scripts",
   testMatch: [
