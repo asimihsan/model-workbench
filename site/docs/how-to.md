@@ -530,6 +530,7 @@ and {download}`the reconnect model <backup-reconnect.model>`.
 Try a different design. [Can one payment buy two fares?](top-up.md)
 asks you to identify the missing outcome yourself.
 
+(garden-cli)=
 #### Compare passing scenarios and grouped faults with the CLI
 
 The garden model promises that a bed eventually gets watered. A shed

@@ -61,5 +61,5 @@ ask which restarts occurred while the service still owed a reply.
 
 Download the {download}`original model <garden.model>` and the
 {download}`late storm model <late-hail.model>` to repeat the
-[command-line investigation](how-to.md#compare-passing-scenarios-and-grouped-faults-with-the-cli).
+[command-line investigation](how-to.md#garden-cli).
 Both versions cover one bed and at most one storm.
