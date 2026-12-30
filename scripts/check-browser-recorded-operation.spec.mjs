@@ -1,8 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+
+const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
+const { test, expect } = require("@playwright/test");
 
 test("inspect the model actions within one recorded SQLite delivery", async ({ page }) => {
   const evidence = process.env.WORKBENCH_BROWSER_OPERATION_FIXTURE;
