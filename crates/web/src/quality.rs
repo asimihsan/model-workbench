@@ -1,4 +1,4 @@
-//! Inspect source-bound coverage computed by the native quality command.
+//! Explore the current invariant and inspect saved coverage separately.
 
 use leptos::prelude::*;
 
@@ -16,12 +16,28 @@ fn arms(arms: &[u8]) -> String {
 
 #[component]
 pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
+    let eligible = move || {
+        state.with(|s| {
+            s.description.as_ref().is_some_and(|d| {
+                d.queries.iter().any(|q| {
+                    q.scenario == s.inputs.scenario
+                        && q.property == s.inputs.property
+                        && q.kind == "invariant"
+                })
+            })
+        })
+    };
     view! {
         <section class="artifacts" aria-labelledby="branch-coverage-heading">
             <div class="artifact-intro">
-                <h2 id="branch-coverage-heading">"Branch coverage"</h2>
-                <p>"Inspect branch results saved by the CLI for the exact model open in the editor."</p>
+                <h2 id="branch-coverage-heading" tabindex="-1">"Branch coverage"</h2>
+                <p>"Explore the selected state invariant and its actions with the current work limit. Coverage uses labeled exploration."</p>
             </div>
+            <button id="run-coverage" disabled=move || state.with(|s| s.busy) || !eligible()
+                on:click=move |_| runtime::run_operation("invariant_coverage")>"Check coverage"</button>
+            {move || (!eligible()).then(||view! {<p>"Choose a state invariant to check coverage."</p>})}
+            {move || state.with(|s| s.live_coverage.as_ref().map(|report| live_results(report, &s.inputs.source)))}
+
             <label class="file-button">
                 "Open quality report"
                 <input id="coverage-report-file" type="file" accept=".json,application/json"
@@ -63,5 +79,64 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                 Some(view)
             }}
         </section>
+    }
+}
+
+fn live_results(
+    report: &model_workbench_protocol::quality::live::Report,
+    source: &str,
+) -> impl IntoView + use<> {
+    use model_workbench_protocol::quality::{
+        live::{Branches, Construct, Verdict},
+        v3::ActionActivityFinding,
+    };
+    let verdict = match report.verdict {
+        Verdict::Holds if report.states.0 == 0 => "No reachable state observed",
+        Verdict::Holds => "Holds",
+        Verdict::Violation => "Violation · partial coverage",
+        Verdict::Cutoff => "Cutoff · partial coverage",
+    };
+    let title = format!("{} in {} · {verdict}", report.property, report.scenario);
+    let stats = format!("{} states · {} work units", report.states.0, report.work.0);
+    let branches = match &report.branches {
+        Branches::Unsupported { reason } => view! {<p>{format!("Coverage unavailable. {reason}")}</p>}.into_any(),
+        Branches::Observed { sites, .. } if sites.is_empty() =>
+            view! {<p>"No runtime branches found in this invariant body. Helper functions and guards are outside this measurement."</p>}.into_any(),
+        Branches::Observed { sites, exhaustive } => {
+            let items = sites.iter().enumerate().map(|(index,site)| {
+                let expression = &source[site.start..site.end];
+                let preview = expression.chars().take(120).collect::<String>();
+                let warning = *exhaustive && site.kind == Construct::Implication && !site.entered[1];
+                let arms = site.entered.iter().enumerate().map(|(i, seen)| {
+                    let label = match site.kind {
+                        Construct::Implication => ["Condition false","Condition true"][i].into(),
+                        Construct::Conditional => ["Then","Else"][i].into(),
+                        Construct::Match => format!("Arm {}", i+1),
+                    };
+                    let observation = if *seen {"Observed"} else if *exhaustive {"Never observed"} else {"Unknown"};
+                    format!("{label} · {observation}")
+                }).collect::<Vec<_>>().join(" / ");
+                view! {<li><code>{preview}</code><p>{arms}</p>
+                    {warning.then(|| view! {<strong>"This implication was never exercised. Its condition was never observed true."</strong>})}
+                    <button on:click=move |_| runtime::focus_live_site(index)>"Show condition in source"</button>
+                </li>}
+            }).collect_view();
+            view! {<ul>{items}</ul>}.into_any()
+        }
+    };
+    let actions = report.actions.rows().iter().map(|row| {
+        let status = match row.finding {
+            ActionActivityFinding::Changing => "Changed state",
+            ActionActivityFinding::EnabledNoChange => "Enabled without a state change",
+            ActionActivityFinding::Disabled => "Disabled",
+            ActionActivityFinding::Unknown => "Unknown",
+        };
+        view! { <li>{format!("{} · {status} · {} executions, {} changes", row.action, row.named.0, row.changing.0)}</li> }
+    }).collect_view();
+    view! {
+        <div id="live-coverage" aria-live="polite">
+            <h3>{title}</h3><p>{stats}</p>{branches}
+            <h3>"Action activity"</h3><ul>{actions}</ul>
+        </div>
     }
 }

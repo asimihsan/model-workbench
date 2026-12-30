@@ -148,6 +148,29 @@ pub(super) fn receive(text: &str) {
             recording_response::accept(runtime, receiver, response);
             return;
         }
+        if operation == "invariant_coverage" {
+            let result = crate::quality_report::live(response, &current.inputs);
+            runtime.state.update(|state| {
+                state.busy = false;
+                state.status = match result {
+                    Ok(report) => {
+                        let status = match report.verdict {
+                            model_workbench_protocol::quality::live::Verdict::Cutoff => {
+                                "Work limit reached. Coverage is incomplete."
+                            }
+                            model_workbench_protocol::quality::live::Verdict::Violation => {
+                                "Coverage stopped at a violation."
+                            }
+                            _ => "Coverage results available.",
+                        };
+                        state.live_coverage = Some(report.into());
+                        status.into()
+                    }
+                    Err(message) => message,
+                };
+            });
+            return;
+        }
         if continuation::is_operation(&operation) {
             continuation::accept(runtime, &operation, response);
             return;

@@ -285,6 +285,29 @@ pub fn download(kind: &str) {
         }
     });
 }
+pub fn focus_live_site(index: usize) {
+    use model_workbench_protocol::quality::live::Branches;
+    with(|runtime| {
+        let state = runtime.state.get_untracked();
+        let Some((editor, report)) = runtime.editor.zip(state.live_coverage) else {
+            return;
+        };
+        let Branches::Observed { sites, .. } = &report.branches else {
+            return;
+        };
+        if let Some(site) = sites.get(index)
+            && let Err(error) = bridge::focus_span(
+                editor,
+                &state.inputs.source,
+                site.start as f64,
+                site.end as f64,
+            )
+        {
+            runtime.fail(&format!("Could not focus condition: {}", js_error(error)));
+        }
+    });
+}
+
 pub fn select_step(step: usize) {
     with(|runtime| {
         if runtime.state.get_untracked().selected_step != step {
@@ -368,6 +391,11 @@ impl Runtime {
             _ => snapshot.inputs.request(operation, trace.as_deref())?,
         };
         self.dispatch(operation, request, snapshot, |state| {
+            if operation == "invariant_coverage" {
+                state.live_coverage = None;
+                state.status = "Measuring branch and action coverage…".into();
+                return;
+            }
             if operation != "describe" && detail.is_none() && replay_side.is_none() {
                 state.response = None;
                 state.response_revision = None;

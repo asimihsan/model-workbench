@@ -137,6 +137,22 @@ impl Inputs {
         if !self.pin_compatible() {
             return Err("The pinned configuration belongs to an earlier editor source. Clear it or reopen a compatible artifact.".into());
         }
+        if operation == "invariant_coverage" {
+            if self.solver == Some(SolverMode::Owned) {
+                return Err("Coverage requires exhaustive checking. Select Automatic or Require exhaustive.".into());
+            }
+            if self.pin.is_some()
+                || !self.canonical_keys.trim().is_empty()
+                || self.execution != "auto"
+                || self.generation != "auto"
+            {
+                return Err("For labeled coverage, clear the pin and canonical keys and reset generation and execution to Automatic.".into());
+            }
+            return Ok(
+                json!({"operation":operation,"source":self.source,"scenario":self.scenario,
+                "property":self.property,"work_limit":self.work_limit}),
+            );
+        }
         if operation == "contrast" {
             if self.alternative.is_empty() || self.alternative == self.scenario {
                 return Err("Choose a different scenario to compare.".into());
@@ -186,6 +202,8 @@ pub struct AppState {
     pub coverage_report: Option<Arc<crate::quality_report::CoverageReport>>,
     #[cfg(target_arch = "wasm32")]
     pub coverage_status: String,
+    #[cfg(target_arch = "wasm32")]
+    pub live_coverage: Option<Arc<model_workbench_protocol::quality::live::Report>>,
     pub response: Option<Arc<Value>>,
     pub response_revision: Option<u64>,
     pub status: String,
@@ -208,6 +226,8 @@ impl Default for AppState {
             coverage_report: None,
             #[cfg(target_arch = "wasm32")]
             coverage_status: String::new(),
+            #[cfg(target_arch = "wasm32")]
+            live_coverage: None,
             response: None,
             response_revision: None,
             status: "Loading examples…".into(),
@@ -222,6 +242,10 @@ impl Default for AppState {
 
 impl AppState {
     pub fn invalidate(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.live_coverage = None;
+        }
         self.revision = self
             .revision
             .checked_add(1)

@@ -108,6 +108,31 @@ fn coverage(
     }))
 }
 
+pub(crate) fn live(
+    response: serde_json::Value,
+    inputs: &crate::state::Inputs,
+) -> Result<model_workbench_protocol::quality::live::Report, String> {
+    let invalid = "The worker returned invalid coverage evidence.";
+    if response["ok"] == false {
+        return Err(response["error"]["message"]
+            .as_str()
+            .unwrap_or(invalid)
+            .to_owned());
+    }
+    let report: model_workbench_protocol::quality::live::Report =
+        serde::Deserialize::deserialize(&response["report"]).map_err(|_| invalid)?;
+    if response["ok"] != true
+        || report.scenario != inputs.scenario
+        || report.property != inputs.property
+        || report.work_limit.0.to_string() != inputs.work_limit
+        || report.source_sha256 != sha256(inputs.source.as_bytes())
+        || !report.consistent(&inputs.source)
+    {
+        return Err(invalid.into());
+    }
+    Ok(report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,5 +277,55 @@ mod tests {
         let mut data = report(source);
         data["probes"][0]["evidence"]["selection"]["scenario"] = json!("Different");
         assert!(CoverageReport::read(&data.to_string(), source).is_err());
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_completed_and_initialized_evidence_can_claim_absence() {
+        let inputs = crate::state::Inputs {
+            source: "é implies true".into(),
+            scenario: "S".into(),
+            property: "P".into(),
+            work_limit: "10".into(),
+            ..Default::default()
+        };
+        let valid = json!({"ok":true,"report":{
+            "kind":"invariant_coverage_v1", "source_sha256":sha256(inputs.source.as_bytes()),
+            "scenario":"S","property":"P","work_limit":"10","work":"9","states":"1","verdict":"holds",
+            "branches":{"status":"observed","exhaustive":true,"sites":[
+                {"start":0,"end":inputs.source.len(),"kind":"implication","entered":[true,false]}
+            ]},"actions":{"exhaustive":true,"initialized_instances":"1","rows":[]}
+        }});
+        live(valid.clone(), &inputs).unwrap();
+        for (path, value) in [
+            ("/report/work", json!("11")),
+            ("/report/source_sha256", json!("other")),
+            ("/report/property", json!("Q")),
+            ("/report/scenario", json!("T")),
+            ("/report/verdict", json!("cutoff")),
+            ("/report/verdict", json!("violation")),
+            ("/report/branches/sites/0/start", json!(1)),
+            ("/report/branches/sites/0/entered", json!([true])),
+        ] {
+            let mut changed = valid.clone();
+            *changed.pointer_mut(path).unwrap() = value;
+            assert!(live(changed, &inputs).is_err(), "{path}");
+        }
+        let mut incomplete = valid;
+        incomplete["report"]["actions"]["exhaustive"] = json!(false);
+        incomplete["report"]["actions"]["initialized_instances"] = json!("0");
+        assert!(live(incomplete.clone(), &inputs).is_err());
+        incomplete["report"]["branches"]["exhaustive"] = json!(false);
+        incomplete["report"]["verdict"] = json!("violation");
+        incomplete["report"]["states"] = json!("0");
+        assert!(live(incomplete.clone(), &inputs).is_err());
+        incomplete["report"]["verdict"] = json!("cutoff");
+        incomplete["report"]["actions"]["initialized_instances"] = json!("1");
+        live(incomplete, &inputs).unwrap();
     }
 }

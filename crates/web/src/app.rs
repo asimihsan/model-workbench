@@ -107,6 +107,14 @@ pub(crate) fn App() -> impl IntoView {
                 <label>"Canonical keys"<input id="canonical-keys" type="text" placeholder="name,version" prop:value=move || state.get().inputs.canonical_keys on:input=move |ev| field("canonical",event_target_value(&ev)) /></label>
             </div><p>"Representative coverage is available only for certified structural queries. A cutoff always means incomplete exploration."</p></details>
             <div class="status-strip" role="status" aria-live="polite"><span class="status-dot" class:running=move || state.get().busy></span><span id="transport-status">{move || state.get().status}</span></div>
+            <nav class="investigation-links" aria-label="Investigation">
+                <a href="#check-evidence">{move || state.with(|s| {
+                    if s.response.is_some() && !s.stale() {"View result"} else {"Results"}
+                })}</a>
+                <a href="#branch-coverage-heading">"Coverage"</a>
+                <a href="#artifact-heading">"Configuration and traces"</a>
+            </nav>
+            <CoveragePanel state=state />
             <div class="workspace-grid">
                 <section class="source-panel" aria-labelledby="source-heading">
                     <div class="panel-heading"><div><h2 id="source-heading">"Model source"</h2><span class="source-size" class:over-limit=move || {state.get().inputs.source.len()>SOURCE_LIMIT}>{move || format!("{} / {} bytes",state.get().inputs.source.len(),SOURCE_LIMIT)}</span></div>
@@ -114,7 +122,7 @@ pub(crate) fn App() -> impl IntoView {
                     <div class="source-editor" id="source-editor" node_ref=editor></div>
                     <div class="source-footer"><span>"⌘/Ctrl + Enter to run · explicit checks, no automatic search"</span></div>
                 </section>
-                <section class="evidence-panel" aria-label="Check results and evidence"><Results state=state /></section>
+                <section id="check-evidence" tabindex="-1" class="evidence-panel" aria-label="Check results and evidence"><Results state=state /></section>
             </div>
             <section class="artifacts" aria-labelledby="artifact-heading"><div class="artifact-intro"><h2 id="artifact-heading">"Keep a configuration or replay a trace"</h2><p>"Files stay local. Imported artifacts are validated by the engine when you use them."</p></div>
                 <div class="artifact-columns"><div><h3>"Configuration"</h3><p id="pin-status">{move || {let s=state.get();if s.inputs.pin.is_none(){"No configuration pinned. A check may generate one."}else if !s.inputs.pin_compatible(){"Pinned configuration belongs to an earlier source. Clear it or reopen a compatible file."}else{"Configuration pinned. The next check uses this exact assignment."}}}</p>
@@ -123,7 +131,6 @@ pub(crate) fn App() -> impl IntoView {
                     <div class="button-row"><label class="file-button">"Open trace"<input id="trace-file" type="file" accept=".json,application/json" on:change=move |ev| {let input=event_target::<web_sys::HtmlInputElement>(&ev);runtime::open_file(input.files().and_then(|files|files.get(0)),FileKind::Trace);input.set_value("");} /></label><button id="replay" disabled=move || {let s=state.get();s.busy || !s.trace_available()} on:click=move |_| runtime::run_operation("replay")>"Replay trace"</button><button id="save-trace" disabled=move || {let s=state.get();!s.trace_available()} on:click=move |_| runtime::download("trace")>"Save trace"</button></div>
                 </div></div>
             </section>
-            <CoveragePanel state=state />
             <RecordingPanel state=state />
             <footer class="workbench-footer"><span>"Exhaustive results apply to the chosen finite scope and stated assumptions."</span><a href="../docs/reference/">"Understand verdicts and limits"</a><a href="notices/rust.txt">"Rust dependency notices"</a><a href="notices/rust-stdlib.html">"Rust standard-library notices"</a></footer>
         </main>

@@ -261,8 +261,9 @@ The standalone WASM crate keeps the solver behind its
 `mise run web:build` enables the feature in `target/web`.
 For the solver-disabled control, run
 `mise run web:build -- --without-owned-solver`. An unpinned `auto`
-request in this build reports `solver_unavailable` and uses exhaustive
-checking. `mise run web:solver-test` tests that fallback in Chromium
+request in this build tries exhaustive checking. Completed reports record
+`solver_unavailable`. Publishing can exceed the enumerator's domain limit
+and return a diagnostic instead. `mise run web:solver-test` tests that fallback in Chromium
 and WebKit. The previous explicit `--owned-solver` build flag still
 writes the enabled bundle to `target/web-owned-solver`.
 

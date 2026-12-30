@@ -73,3 +73,10 @@ select { padding-block: 0; }
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+#live-coverage{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
+#live-coverage strong{color:var(--warn);display:block;margin-bottom:.6rem}
+#live-coverage li{margin-block:.5rem}
+
+.investigation-links{display:flex;gap:.6rem 1.2rem;flex-wrap:wrap;margin-block:.5rem}
+#branch-coverage-heading,#check-evidence,#artifact-heading{scroll-margin-top:1rem}

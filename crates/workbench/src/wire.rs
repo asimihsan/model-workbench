@@ -8,6 +8,8 @@ use std::io::{self, Write};
 
 mod continuation;
 mod contrast;
+#[cfg(feature = "branch-observation-study")]
+mod coverage;
 #[cfg(feature = "model-session-study")]
 mod recording_response;
 mod session;
@@ -31,6 +33,13 @@ enum Request {
     },
     Describe {
         source: String,
+    },
+    #[cfg(feature = "branch-observation-study")]
+    InvariantCoverage {
+        source: String,
+        scenario: String,
+        property: String,
+        work_limit: crate::WorkUnits,
     },
     Check {
         source: String,
@@ -213,6 +222,19 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             let document = session.document(&source)?;
             Ok(json!({"kind": "description", "description": crate::describe(document)?}))
         }
+        #[cfg(feature = "branch-observation-study")]
+        Request::InvariantCoverage {
+            source,
+            scenario,
+            property,
+            work_limit,
+        } => coverage::inspect(
+            session.document(&source)?,
+            &scenario,
+            &property,
+            work_limit,
+            storage,
+        ),
         Request::Check {
             source,
             scenario,

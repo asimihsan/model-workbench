@@ -2,6 +2,10 @@ use super::AppState;
 
 impl AppState {
     pub fn shows_failure_exercise(&self) -> bool {
+        self.passing_query("temporal")
+    }
+
+    pub fn passing_query(&self, kind: &str) -> bool {
         let (Some(response), Some(description)) = (&self.response, &self.description) else {
             return false;
         };
@@ -15,7 +19,7 @@ impl AppState {
             && selection["scenario"] == self.inputs.scenario
             && selection["property"] == self.inputs.property
             && description.queries.iter().any(|query| {
-                query.kind == "temporal"
+                query.kind == kind
                     && query.scenario == self.inputs.scenario
                     && query.property == self.inputs.property
             })
@@ -78,8 +82,15 @@ mod tests {
         let mut invariant = passing;
         invariant["report"]["selection"]["property"] = json!("Safe");
         state.inputs.property = "Safe".into();
-        state.response = Some(invariant.into());
+        state.response = Some(invariant.clone().into());
         state.response_revision = Some(state.revision);
         assert!(!state.shows_failure_exercise());
+        assert!(state.passing_query("invariant"));
+        for field in ["model", "scenario", "property"] {
+            let mut wrong = invariant.clone();
+            wrong["report"]["selection"][field] = json!("Other");
+            state.response = Some(wrong.into());
+            assert!(!state.passing_query("invariant"));
+        }
     }
 }

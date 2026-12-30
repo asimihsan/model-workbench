@@ -1,6 +1,44 @@
 import { readFileSync } from "node:fs";
 
 export function registerResultCases({test, expect, ready, example, run}) {
+  test("live coverage distinguishes a disabled safeguard from a cutoff without files", async ({page}) => {
+    await ready(page, "/?example=rollback");
+    await page.locator("#scenario").selectOption("fifo");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    await run(page, "holds");
+    await page.getByRole("link",{name:"View result"}).click();
+    await page.getByRole("link",{name:"Inspect branch coverage"}).click();
+    const runCoverage = page.getByRole("button", {name:"Check coverage"});
+    const report = page.locator("#live-coverage");
+    await runCoverage.click();
+    await expect(report).toContainText("Condition true · Observed");
+    await expect(report).toContainText("deliver · Changed state");
+    const editor = page.locator(".cm-content");
+    const model = readFileSync(new URL("../examples/rollback/rollback.model",import.meta.url),"utf8");
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText(model.replace("when queueCanTake(", "when false and queueCanTake("));
+    await expect(report).toHaveCount(0);
+    await runCoverage.click();
+    await expect(report).toContainText("Holds");
+    await expect(report).toContainText("This implication was never exercised");
+    await expect(report).toContainText("deliver · Disabled");
+    await report.getByRole("button",{name:"Show condition in source"}).click();
+    await expect(editor).toBeFocused();
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("0");
+    await expect(report).toHaveCount(0);
+    await runCoverage.click();
+    await expect(report).toContainText("Cutoff");
+    await expect(report).toContainText("Unknown");
+    await expect(report).not.toContainText("Never observed");
+    await expect(report).not.toContainText("Disabled");
+    await page.locator("#solver").selectOption("owned");
+    await runCoverage.click();
+    await expect(page.locator("#transport-status")).toContainText("requires exhaustive");
+    await expect(report).toHaveCount(0);
+  });
+
   test("unsupported check outcomes hide evidence and unavailable stats stay distinct from zero", async ({page}) => {
     await page.context().route("**/pkg/engine-worker.js", async (route) => {
       const response = await route.fetch();
