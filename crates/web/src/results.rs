@@ -169,20 +169,37 @@ fn Witness(report: Report, state: RwSignal<AppState>) -> impl IntoView {
     } else {
         steps[selected - 2]["destination"].clone()
     };
+    let before = previous
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| Some((row["name"].as_str()?, row)))
+        .collect::<std::collections::BTreeMap<_, _>>();
     let changed: Vec<_> = current
         .as_array()
         .into_iter()
         .flatten()
         .filter(|binding| {
-            !previous
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|old| old == *binding)
+            binding["name"]
+                .as_str()
+                .and_then(|name| before.get(name).copied())
+                != Some(*binding)
         })
         .cloned()
         .collect();
     let links = runtime::editor::trace_links(state, &changed);
+    let changes = changed
+        .iter()
+        .map(|row| {
+            let name = row["name"].as_str().unwrap_or("?");
+            let old = before
+                .get(name)
+                .map(|old| format_value(&old["value"]))
+                .unwrap_or_else(|| "unavailable".into());
+            let new = format_value(&row["value"]);
+            view! {<dt>{name.to_owned()}</dt><dd>{old}" → "{new}</dd>}
+        })
+        .collect_view();
     let caption = if selected == 0 {
         "Initial state".into()
     } else {
@@ -217,7 +234,11 @@ fn Witness(report: Report, state: RwSignal<AppState>) -> impl IntoView {
         <ol class="step-list" start=start.to_string()>{(start..end).map(|index|{let label=if index==0{"Initial".into()}else{action_label(&steps[index-1])};view!{<li><button class:active=index==selected on:click=move |_|runtime::select_step(index)>{format!("{index}. {label}")}</button></li>}}).collect_view()}</ol>
         <h4 id="selected-step" tabindex="-1">{caption}</h4>
         {links}
-        {(selected>0).then(||view!{<p class="muted">"Changed values"</p><Bindings values=Value::Array(changed) />})}
+        {(selected>0).then(|| if changed.is_empty() {
+            view!{<p class="muted">"No state values changed."</p>}.into_any()
+        } else {
+            view!{<p class="muted">"Changed values · before → after"</p><dl class="bindings" id="witness-changes">{changes}</dl>}.into_any()
+        })}
         <details open=expand><summary>"Full state"</summary><Bindings values=current /></details>
         <Continuations state=state />
     </section> }.into_any()
@@ -270,7 +291,7 @@ fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
     };
     view! {
         <div class="button-row">
-            <button id="replay-witness" disabled=move || state.with(|s| s.busy) on:click=move |_| replay(false)>"Replay this execution"</button>
+            <button id="replay-witness" disabled=move || state.with(|s| s.busy) on:click=move |_| replay(false)>"Verify by replay"</button>
             <button id="draw-replay" disabled=move || state.with(|s| s.busy) on:click=move |_| replay(true)>"Draw execution diagram"</button>
         </div>
         <div class="replay-diagram" node_ref=host>

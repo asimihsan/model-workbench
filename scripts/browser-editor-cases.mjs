@@ -220,6 +220,10 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
       await state.fill(String(index));
       await state.press("Tab");
       await expect(heading).toHaveText(index+". "+action);
+      const changes = page.locator("#witness-changes");
+      const row = changes.locator("dt").filter({hasText:new RegExp("^"+variable+"$")});
+      await expect(row.locator("+ dd")).toHaveText(index===5 ? "Two → Zero" : "false → true");
+      await expect(changes).not.toContainText("acknowledged");
       expect(await links.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
       await links.getByRole("button",{name:"Show assignment to "+variable, exact:true}).click();
       await expect(page.locator(".cm-content")).toBeFocused();

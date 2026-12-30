@@ -161,7 +161,7 @@ export function registerWitnessCases({test, expect, ready, run}) {
     await run(page, "violation");
     await page.locator("#step-index").fill("2");
     await page.locator("#step-index").press("Tab");
-    const replay = page.getByRole("button",{name:"Replay this execution"});
+    const replay = page.getByRole("button",{name:"Verify by replay"});
     await replay.focus();
     await replay.press("Enter");
     await expect(page.locator(".replay-diagram")).toContainText("Replay verified · 4 steps · 682 work units");

@@ -24,7 +24,7 @@ const QUESTIONS: [Question; 6] = [
         scenario: "Safe",
         property: "GrantBlocksFirstOldWrite",
         prediction: "Does granting Bob the lease immediately block Alice’s first write?",
-        inspect: "Compare the last two states. Before delivery, check lease and acknowledged. What happens to applied? Replay this execution to verify its order.",
+        inspect: "Compare the last two states. Before delivery, check lease and acknowledged. What happens to applied? Choose Verify by replay to check the recorded order.",
     },
     Question {
         title: "Keep the fence",

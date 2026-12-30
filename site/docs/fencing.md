@@ -150,7 +150,22 @@ A shortest lease-only failure takes five actions: expire Alice's lease, grant Bo
 
 A shortest volatile-fence failure takes six actions. It places a resource restart after acknowledgement and before the delayed old write is delivered. Restart clears the resource fence, so token checking alone now accepts a request that the persistent observer still identifies as stale.
 
-Step through the witness in the workbench. Compare `stored`, `acknowledged`, `applied` and `stale` before and after restart and delivery. Their different roles are the explanation: persistence of the resource's enforcement state matters even when the token ordering rule itself is correct.
+In the workbench, check `NoStaleWrites` in `VolatileFence`.
+Choose **Verify by replay** to validate the recorded steps. Use **Next**
+to move through them. Stop at `restart()`. Which value did the resource
+forget?
+
+1. Find `stored` under **Changed values**. It went from `Two` to `Zero`.
+   Open **Full state** to confirm that `acknowledged` still reads `Two`.
+2. Choose **Show assignment to stored**. Read the policy condition,
+   then return to the same step. The resource has lost the information
+   it needs to enforce its promise.
+3. Open **Compare two scenarios**, choose `Safe` and select `stored`.
+   Choose **Compare scenarios**. Find the first difference, then use
+   **Back to original witness** to revisit the restart.
+4. Advance to `deliver(Alice)`. Check `applied` and `stale`.
+   The delayed write passes the check against `Zero` even though the
+   resource already acknowledged `Two`.
 
 ## What completed exploration establishes
 
