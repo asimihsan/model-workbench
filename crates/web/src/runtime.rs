@@ -222,7 +222,10 @@ pub fn cancel() {
             continuation::is_operation(&pending.operation)
                 || matches!(
                     pending.operation.as_str(),
-                    "contrast_detail" | "replay_baseline" | "replay_alternative"
+                    "inspect_property"
+                        | "contrast_detail"
+                        | "replay_baseline"
+                        | "replay_alternative"
                 )
         });
         runtime.stop_worker();

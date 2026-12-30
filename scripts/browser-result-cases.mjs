@@ -68,6 +68,45 @@ export function registerResultCases({test, expect, ready, example, run}) {
     });
   }
 
+  test("dependency reads wrap long state names on mobile", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page, "/?example=rollback");
+    const name = "state".repeat(32);
+    const source = readFileSync(new URL("../examples/rollback/rollback.model",import.meta.url),"utf8")
+      .replaceAll(/\brunning\b/g,name);
+    await page.locator("#source-file").setInputFiles({name:"mobile.model",mimeType:"text/plain",buffer:Buffer.from(source)});
+    await page.locator("#scenario").selectOption("fifo");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    await page.getByRole("button",{name:"Inspect dependencies"}).click();
+    await expect(page.locator("#dependency-report")).toContainText(name);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+
+  test("cancelling dependency inspection preserves replay and coverage", async ({page}) => {
+    await page.addInitScript(() => {
+      const send = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function(packet,...rest) {
+        if (typeof packet === "string" && JSON.parse(packet).request?.includes('"inspect_property"')) {
+          Worker.prototype.postMessage = send;
+          return;
+        }
+        return send.call(this,packet,...rest);
+      };
+    });
+    await ready(page, "/?example=rollback");
+    await page.locator("#scenario").selectOption("reorderable");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    await run(page,"violation");
+    await page.locator("#run-coverage").click();
+    await expect(page.locator("#live-coverage")).toContainText("Violation");
+    await page.getByRole("button",{name:"Inspect dependencies"}).click();
+    await page.locator("#cancel").click();
+    await expect(page.locator("#transport-status")).toContainText("Cancelled");
+    await expect(page.locator("#live-coverage")).toContainText("Violation",{timeout:2500});
+    await expect(page.locator("#stale-result")).toHaveCount(0);
+    await expect(page.locator("#replay")).toBeEnabled();
+  });
+
   test("live coverage distinguishes a disabled safeguard from a cutoff without files", async ({page}) => {
     await ready(page, "/?example=rollback");
     await page.locator("#scenario").selectOption("fifo");
