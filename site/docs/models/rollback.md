@@ -162,7 +162,8 @@ empties after publication.
 
 In the [interactive investigation](#rollback-interactive), run the check,
 replay its trace and try FIFO. Then choose **Check FIFO**.
-The browser measures both outcomes of `Quiescent`. Continue to **Disable
+The browser measures both outcomes of `Quiescent`. Choose **Find an empty queue**
+to see a completed delivery. Continue to **Disable
 delivery and check**. The same invariant holds, but now the condition is
 never true. Choose **Check completion again** to test whether an empty
 queue is still reachable after publication. The lesson restores the

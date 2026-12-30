@@ -55,7 +55,7 @@ From the repository root, [build the CLI](getting-started.md#native-command-line
 evidence=$(mktemp -d)
 target/release/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SamePhaseDisjoint --instance-out "$evidence/quorums.instance.json"
 target/release/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SingleFailureAvailable --instance "$evidence/quorums.instance.json"
-target/release/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SingleFailureAvailable --work-limit 20000000
+target/release/model-workbench check examples/flexible-paxos/quorums.model --scenario Safe --property SingleFailureAvailable --solver exhaustive --work-limit 20000000
 ```
 
 The second command may intentionally return no matching configuration and exit status 1. That is an answer about the pin, not a command-line failure. It is also possible that the selected pin already has the requested availability property; inspect the actual outcome.

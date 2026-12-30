@@ -1299,7 +1299,7 @@ unique start state.
 
 ## Increase a budget deliberately
 
-`--work-limit N` changes the semantic work cap, not the finite model. A cutoff is incomplete exploration. For the quorum example, finding a design available after every single-acceptor failure requires an explicit 20-million budget; the example's default query stays within the usual five-million limit.
+`--work-limit N` changes the semantic work cap, not the finite model. A cutoff is incomplete exploration. In the [quorum example](quorums.md), the generic exhaustive search needs more than five million units to find a robust design. Automatic selection can find one within that budget.
 
 ## Work in the browser
 
