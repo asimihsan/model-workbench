@@ -438,6 +438,99 @@ throughout the loop. Weak fairness permits the failure. The exercise
 establishes what can happen if the modeled effects are lost. Whether
 the real service can lose both effects requires implementation evidence.
 
+(review-a-progress-repair)=
+### Review what a progress repair changes
+
+The grouped-effect exercise shows why deferring an attempt can matter.
+Use the separate service-desk closure model to check what the deferral
+policy changes when both policies can also fail by closing the desk.
+
+Run these commands from the repository root with Model Workbench on
+your path. Keep the copied source with its reports and traces.
+
+```sh
+evidence=$(mktemp -d)
+model="$evidence/service_desk_closure.model"
+cp examples/outcome-inventory/service_desk_closure.model "$model"
+model-workbench --version > "$evidence/cli-version.txt"
+model-workbench contrast "$model" --mode behavior --property NextCustomerServed \
+  --baseline TryFirst --alternative Flexible --work-limit 5000000 \
+  --json > "$evidence/shared-closure.json"
+```
+
+The first comparison follows the closure loop. Both policies permit
+that execution and both independently violate the progress property.
+In `shared-closure.json`, look for `assessment.disposition` set to
+`survives` and a `violation` verdict on each side. Search for a loop
+that distinguishes them.
+
+```sh
+model-workbench contrast "$model" --mode distinguish-temporal \
+  --property NextCustomerServed --baseline TryFirst --alternative Flexible \
+  --work-limit 5000000 --prefix-limit 1 --loop-limit 2 \
+  --trace-dir "$evidence/distinction" --json > "$evidence/distinction.json"
+model-workbench replay "$model" "$evidence/distinction/01-baseline.trace.json"
+model-workbench replay "$model" "$evidence/distinction/02-alternative.trace.json"
+```
+
+In `TryFirst`, the retry loop alternates receiving and trying an
+unusable key. Deferral is disabled in the middle of each attempt.
+In `Flexible`, deferral stays enabled throughout the same loop, so
+weak fairness excludes it. The alternative's own replay shows closure.
+In `distinction.json`, `result.status` is `distinguished` and
+`result.verification.assessment.disposition` is `excluded_by_fairness`.
+The design decision is to allow deferral during attempts and examine
+closure separately before claiming that service is guaranteed.
+
+Try the same search with no retained values. It exits 3 and leaves
+the distinction unresolved. The saved `result.status` is `cutoff`.
+
+```sh
+model-workbench contrast "$model" --mode distinguish-temporal \
+  --property NextCustomerServed --baseline TryFirst --alternative Flexible \
+  --work-limit 5000000 --prefix-limit 1 --loop-limit 2 --value-limit 0 \
+  --json > "$evidence/distinction-cutoff.json"
+```
+
+Generate a review inventory for the two declared checks, then draft
+the review.
+
+```sh
+model-workbench review inventory "$model" > "$evidence/inventory.json"
+model-workbench review draft "$model" "$evidence/inventory.json" > "$evidence/review.md"
+```
+
+Keep the inventory digest in the draft. Explain that closure can block
+the customer in both scenarios. Replace each pending marker with a
+citation next to its explanation.
+
+```markdown
+<!-- workbench-cite: 1 -->
+<!-- workbench-cite: 2 -->
+```
+
+```sh
+model-workbench review verify "$model" "$evidence/inventory.json" "$evidence/review.md"
+```
+
+Verification reproduces the two declared checks and their replay
+evidence, then checks the citations. Verify a modified copy against the
+same inventory to see how a source change invalidates its evidence.
+
+```sh
+cp "$model" "$evidence/changed.model"
+printf '\n// Changed after review\n' >> "$evidence/changed.model"
+model-workbench review verify "$evidence/changed.model" \
+  "$evidence/inventory.json" "$evidence/review.md"
+```
+
+The command exits 2 and identifies the different source. Attach both
+contrast reports and the separate cutoff to explain why the loops lead
+to different conclusions. A reviewer can rerun those comparisons with
+the copied source and the displayed allowances. The review command
+checks the inventory and citations. The reviewer checks the conclusions
+in the prose and the separate contrast claims.
+
 ### Find an unexercised entity in a response
 
 ```sh
