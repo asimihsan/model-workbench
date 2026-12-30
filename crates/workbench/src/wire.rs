@@ -198,12 +198,26 @@ pub fn execute_json(request: &str) -> String {
 impl Session {
     /// Execute a request, reusing at most one successfully prepared source document.
     pub fn execute_json(&mut self, request: &str) -> String {
+        #[cfg(feature = "branch-observation-study")]
+        {
+            self.coverage_digest = None;
+        }
         let result = execute(request, self)
             .map(|report| json!({"ok": true, "report": report}))
             .unwrap_or_else(error);
         let mut output = Capped::<WIRE_BYTE_LIMIT>(Vec::new());
         match serde_json::to_writer(&mut output, &result) {
-            Ok(()) => String::from_utf8(output.0).expect("JSON is UTF-8"),
+            Ok(()) => {
+                #[cfg(feature = "branch-observation-study")]
+                if matches!(
+                    result["report"]["kind"].as_str(),
+                    Some("invariant_coverage_v1" | "pending_coverage_v1")
+                ) {
+                    use sha2::{Digest, Sha256};
+                    self.coverage_digest = Some(Sha256::digest(&output.0).into());
+                }
+                String::from_utf8(output.0).expect("JSON is UTF-8")
+            }
             Err(_) => serde_json::to_string(&error(Diagnostic::new(
                 DiagnosticKind::Cutoff,
                 "wire response exceeds size limit",

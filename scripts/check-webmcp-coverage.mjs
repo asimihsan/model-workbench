@@ -10,12 +10,17 @@ export async function checkCoverage(page, source, backup) {
       if (request.operation === "invariant_coverage") {
         if (report.verdict === "cutoff") {
           report.actions.rows[0].finding = "disabled";
+        } else if (request.work_limit === "4999999") {
+          report.actions.rows.pop();
+        } else if (request.work_limit === "4999998") {
+          report.branches.sites = [];
         } else {
           report.branches.sites[0].entered = [true];
         }
       } else if (request.operation === "pending_coverage") {
         const row = report.rows.find(row => row.action === "connectionDrops");
-        row.discharging = "1";
+        if (request.work_limit === "4999999") row.action = "differentAction";
+        else row.discharging = "1";
       }`)});
   };
   await page.context().route(path,corrupt);
@@ -27,6 +32,9 @@ export async function checkCoverage(page, source, backup) {
       for (const [name,args] of [
         ["invariant_coverage",{...invariant,work_limit:"1"}],
         ["invariant_coverage",{...invariant,work_limit:"5000000"}],
+        ["invariant_coverage",{...invariant,work_limit:"4999999"}],
+        ["invariant_coverage",{...invariant,work_limit:"4999998"}],
+        ["pending_coverage",{source:backup,scenario:"Standard",property:"BackupFinishes",work_limit:"4999999"}],
         ["pending_coverage",{source:backup,scenario:"Standard",property:"BackupFinishes",work_limit:"5000000"}]
       ]) {
         const raw = await api.executeTool(tools.find(t => t.name === "model_workbench_"+name),args);

@@ -167,3 +167,73 @@ fn dependency_planning_cutoff_is_not_a_bad_request() {
         assert!(report.findings().all(|(_, f)| f == PendingFinding::Unknown));
     }
 }
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(32))]
+    #[test]
+    fn coverage_reader_requires_named_consistent_evidence(
+        temporal in proptest::bool::ANY,
+        budget in 0u64..=1_000,
+        index in 0usize..16,
+    ) {
+        use proptest::prop_assert;
+        let (operation, source, scenario, property) = if temporal {
+            ("pending_coverage", include_str!("../../../site/docs/backup-upload.model"), "Standard", "BackupFinishes")
+        } else {
+            ("invariant_coverage", SOURCE, "fifo", "ConvergedWhenQuiescent")
+        };
+        let mut session = model_workbench::wire::Session::default();
+        let request = json!({"operation":operation,"source":source,"scenario":scenario,
+            "property":property,"work_limit":budget.to_string()});
+        let response: Value = serde_json::from_str(&session.execute_json(&request.to_string())).unwrap();
+        let report = &response["report"];
+        prop_assert!(session.matches_coverage(source, &report.to_string()));
+        let changed_source = format!("{source} ");
+        prop_assert!(!session.matches_coverage(&changed_source, &report.to_string()));
+        let mut changed = report.clone();
+        let rows = if temporal { &mut changed["rows"] } else { &mut changed["actions"]["rows"] };
+        let position = index % rows.as_array().unwrap().len();
+        let row = &mut rows[position];
+        let original = row.clone();
+        row["action"] = json!("replacementAction");
+        prop_assert!(!session.matches_coverage(source, &changed.to_string()));
+        let row = if temporal { &mut changed["rows"][position] } else { &mut changed["actions"]["rows"][position] };
+        *row = original.clone();
+        if temporal {
+            row["discharging"] = json!((budget+1).to_string());
+        } else {
+            row["changing"] = json!((original["named"].as_str().unwrap().parse::<u64>().unwrap()+1).to_string());
+        }
+        prop_assert!(!session.matches_coverage(source, &changed.to_string()));
+        let (rows, fields) = if temporal {
+            (&mut changed["rows"], ["action","named","pending","discharging"])
+        } else {
+            (&mut changed["actions"]["rows"], ["action","named","changing","finding"])
+        };
+        rows[position] = json!(fields.map(|field| &original[field]));
+        prop_assert!(!session.matches_coverage(source, &changed.to_string()));
+        session.execute_json("{}");
+        prop_assert!(!session.matches_coverage(source, &report.to_string()));
+    }
+}
+
+#[test]
+fn named_edges_share_the_invariant_work_budget() {
+    let report = check(SOURCE, "fifo", 5_000_000);
+    let named = report
+        .actions
+        .rows()
+        .iter()
+        .map(|row| row.named.0)
+        .sum::<u64>();
+    assert!(named > 1);
+    for work in [0, named - 1] {
+        let mut changed = serde_json::to_value(&report).unwrap();
+        changed["work"] = json!(work.to_string());
+        assert!(
+            !serde_json::from_value::<Report>(changed)
+                .unwrap()
+                .consistent(SOURCE)
+        );
+    }
+}

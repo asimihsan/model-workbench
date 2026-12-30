@@ -9,6 +9,8 @@ use crate::{Diagnostic, Document};
 #[derive(Default)]
 pub struct Session {
     pub(super) storage: crate::StorageMode,
+    #[cfg(feature = "branch-observation-study")]
+    pub(super) coverage_digest: Option<[u8; 32]>,
     prepared: Option<(String, Document)>,
 }
 
@@ -42,8 +44,6 @@ impl Session {
     /// contract. This checks consistency, not the truth of observations.
     #[cfg(feature = "branch-observation-study")]
     pub fn matches_coverage(&self, source: &str, report: &str) -> bool {
-        use model_workbench_protocol::quality::live::{PendingReport, Report};
-
         let Some((cached, document)) = &self.prepared else {
             return false;
         };
@@ -56,16 +56,15 @@ impl Session {
         if actual["source_sha256"] != document.source_sha256() {
             return false;
         }
-        // Serde also accepts positional structs. Agents consume named fields.
-        match actual["kind"].as_str() {
-            Some("invariant_coverage_v1") => <Report as serde::Deserialize>::deserialize(&actual)
-                .is_ok_and(|r| r.consistent(source) && serde_json::json!(r) == actual),
-            Some("pending_coverage_v1") => {
-                <PendingReport as serde::Deserialize>::deserialize(&actual)
-                    .is_ok_and(|r| r.consistent() && serde_json::json!(r) == actual)
-            }
-            _ => false,
-        }
+        // Require the complete result from the last call, including ordered
+        // action names, exact site spans and observations. A different report
+        // may be internally consistent and still omit a disabled safeguard.
+        use sha2::{Digest, Sha256};
+        let Some(expected) = self.coverage_digest else {
+            return false;
+        };
+        let envelope = serde_json::json!({"ok":true,"report":actual});
+        Sha256::digest(envelope.to_string().as_bytes())[..] == expected
     }
 
     /// Validate the typed inspection before exposing it outside this Worker.

@@ -60,7 +60,16 @@ impl Report {
     /// Check structural consistency. The engine establishes reachability.
     pub fn consistent(&self, source: &str) -> bool {
         let complete = self.verdict == Verdict::Holds && self.states.0 > 0;
+        let mut remaining = self.work.0;
         if self.work.0 > self.work_limit.0
+            || (self.states.0 > 0 && self.work.0 == 0)
+            || !self.actions.rows().iter().all(|row| {
+                let Some(rest) = remaining.checked_sub(row.named.0) else {
+                    return false;
+                };
+                remaining = rest;
+                true
+            })
             || (self.actions.exhaustive() && !complete)
             || (self.verdict == Verdict::Violation && self.states.0 == 0)
             || (self.verdict != Verdict::Cutoff
