@@ -440,6 +440,8 @@ fn durable_inbox_preserves_both_guarantees_across_every_crash_policy() {
                     "{command:?}: {output:?}"
                 );
                 let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+                assert_eq!(report["request"]["scenario"], scenario);
+                assert_eq!(report["request"]["property"], property);
                 let verdict = if reduced {
                     &report["check"]["result"]["verdict"]["kind"]
                 } else {
@@ -452,6 +454,8 @@ fn durable_inbox_preserves_both_guarantees_across_every_crash_policy() {
                 assert_eq!(verdict, "violation", "{command:?}");
                 let replayed =
                     model_workbench::replay(&document, &fs::read(trace).unwrap(), None).unwrap();
+                assert_eq!(replayed.selection.scenario, scenario);
+                assert_eq!(replayed.selection.property, property);
                 assert_eq!(
                     replayed
                         .witness
