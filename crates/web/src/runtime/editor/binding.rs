@@ -110,3 +110,64 @@ pub(super) fn preview(
         </div>
     }.into_any()
 }
+
+fn applies(binding: &Binding, scenario: &str) -> bool {
+    binding.owner == scenario || binding.inherited_by.iter().any(|child| child == scenario)
+}
+
+fn reveal(expected: &Binding) {
+    with(|runtime| {
+        let state = runtime.state.get_untracked();
+        if state.busy || !applies(expected, &state.inputs.scenario) {
+            return;
+        }
+        let rows = runtime.context.rows.get_untracked();
+        if let Some(editor) = runtime.editor
+            && let Some(row) = rows
+                .iter()
+                .find(|r| matches!(&r.action,Action::Binding(b) if b==expected))
+        {
+            let _ = bridge::focus_span(
+                editor,
+                &state.inputs.source,
+                row.name.start.into(),
+                row.name.end.into(),
+            );
+        }
+    });
+}
+
+/// Keep the selected scenario's literal values visible even after an edit
+/// leaves the name of the scenario unchanged.
+#[component]
+pub(crate) fn Settings(state: RwSignal<AppState>) -> impl IntoView {
+    let context = expect_context::<Context>();
+    let items = move || {
+        let scenario = state.with(|s| s.inputs.scenario.clone());
+        let rows = context.rows.get();
+        rows.iter().filter_map(|row|{
+            let Action::Binding(b)=&row.action else{return None};
+            if !applies(b,&scenario) {return None}
+            let title=if b.owner==scenario {
+                format!("{} = {}",b.constant,b.current)
+            }else{
+                format!("{} = {} (from {})",b.constant,b.current,b.owner)
+            };
+            let target=b.clone();
+            Some(view!{
+                <button disabled=move ||state.with(|s|s.busy) on:click=move |_|reveal(&target)>{title}</button>
+            })
+        }).collect::<Vec<_>>()
+    };
+    view! {
+        {move || {
+            let buttons=items();
+            (!buttons.is_empty()).then(||view!{
+                <section id="scenario-settings" aria-label="Editable scenario settings">
+                    <strong>"Preview a setting in source"</strong>
+                    {buttons}
+                </section>
+            })
+        }}
+    }
+}

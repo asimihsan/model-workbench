@@ -2,6 +2,7 @@
 mod binding;
 use super::*;
 use crate::editor_index::{Action, Row, at};
+pub(crate) use binding::Settings;
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]

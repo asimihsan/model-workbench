@@ -92,6 +92,7 @@ pub(crate) fn App() -> impl IntoView {
                     })}
                 </div>
             </section>
+            <runtime::editor::Settings state=state />
             <nav class="investigation-links" aria-label="Investigation">
                 <a href="#query-bar">"Query"</a>
                 <Show when=move || state.with(|s| s.example_id == "fencing")>

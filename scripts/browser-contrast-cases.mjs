@@ -203,6 +203,32 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     }
   });
 
+  test("binding preview exposes the policy behind a Fencing result", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page,"/?example=fencing");
+    await page.locator("#scenario").selectOption("VolatileFence");
+    await page.locator("#property").selectOption("NoStaleWrites");
+    const settings=page.locator("#scenario-settings");
+    const check = async outcome=>{
+      await page.locator("#run").click();
+      await expect(page.locator("#stale-result")).toHaveCount(0);
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome",outcome);
+      await expect(page.locator("#scenario")).toHaveValue("VolatileFence");
+    };
+    await check("violation");
+    await settings.getByRole("button",{name:"policy = VolatileFence"}).click();
+    await expect(page.locator(".cm-content")).toBeFocused();
+    await page.locator("#binding-choice").selectOption("Fenced");
+    await page.getByRole("button",{name:"Replace VolatileFence with Fenced"}).click();
+    await expect(settings).toContainText("policy = Fenced");
+    await check("holds");
+    await page.locator(".cm-content").focus();
+    await page.keyboard.press("Control+z");
+    await expect(settings).toContainText("policy = VolatileFence");
+    await check("violation");
+    expect(await settings.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  });
+
   test("binding preview never substitutes an invisible choice after cursor movement", async ({page}) => {
     await ready(page);
     const text = "model Choice { enum Policy { A, B, C } const mode: Policy\nscenario Base { bind mode = A }\npredicate Ready = mode == A\nfind instance Ready in Base\n}";
@@ -274,7 +300,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await openSource(page,text);
     await expect(page.locator("#scenario")).toHaveValue("Child");
     const editor=page.locator(".cm-content");
-    await page.locator(".cm-line").filter({hasText:"bind enabled"}).click({position:{x:175,y:8}});
+    await page.locator("#scenario-settings").getByRole("button",{name:"enabled = true (from Base)"}).click();
     const preview = page.locator("#binding-preview");
     await expect(preview).toContainText("Also changes Child.");
     await expect(preview).toContainText("This edits Base.");

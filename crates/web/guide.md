@@ -34,7 +34,8 @@ source actions. After editing, wait for the model to be ready again.
 ### Try a different delivery order
 
 In Rollback, run `ConvergedWhenQuiescent` in `reorderable` and replay the
-violation. Place the cursor on `bind order = Reorderable`. The preview
+violation. Choose **order = Reorderable** under **Preview a setting in
+source**, or place the cursor on `bind order = Reorderable`. The preview
 names the scenario that owns the setting and any scenarios that inherit
 it. **Alt+Enter** focuses the choices. Choose **Replace Reorderable with
 Fifo** and run the same check again.
