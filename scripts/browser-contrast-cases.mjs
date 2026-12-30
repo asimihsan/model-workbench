@@ -41,6 +41,34 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await expect(panel).not.toContainText("Switch to Behavior");
   });
 
+  test("unobserved comparison rejects a substituted legacy check", async ({page}) => {
+    await page.context().route("**/pkg/engine-worker.js", async route => {
+      const worker = await route.fetch();
+      const script = await worker.text();
+      const execute = "const response = session.execute(request.request);";
+      expect(script).toContain(execute);
+      await route.fulfill({response:worker,body:script.replace(execute,`
+        const input = JSON.parse(request.request);
+        let response = session.execute(request.request);
+        if (input.operation === "contrast") {
+          const raw = JSON.parse(session.execute(JSON.stringify({operation:"check",
+            source:input.source,scenario:input.baseline,property:input.property,
+            options:{work_limit:input.work_limit}})));
+          if (!raw.ok || raw.report.outcome !== "violation") throw Error("Bad control");
+          raw.report.expectation_note = "Expected holds · met";
+          response = JSON.stringify(raw);
+        }
+      `)});
+    });
+    await ready(page);
+    await example(page,"rollback");
+    await page.getByText("Compare two scenarios",{exact:true}).click();
+    await page.locator("#contrast-alternative").selectOption("fifo");
+    await page.locator("#run-contrast").click();
+    await expect(page.locator("#transport-status")).toContainText("comparison did not match");
+    await expect(page.locator("#verdict, #query-expectation, #contrast-result")).toHaveCount(0);
+  });
+
   async function compare(page, { scenario, property, mode, alternative }) {
     await page.locator("#scenario").selectOption(scenario);
     await page.locator("#property").selectOption(property);

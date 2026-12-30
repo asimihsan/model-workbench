@@ -4,6 +4,21 @@ use super::{AppState, Value, json};
 impl super::Inputs {
     pub fn accepts_observations(&self, report: &Value, step: Option<usize>) -> bool {
         use model_workbench_protocol::contrast::v1::Assessment;
+        // An empty selection relaxes the observation requirement only.
+        let matches_request = report["kind"] == "contrast"
+            && report["mode"] == self.contrast_mode
+            && report["source_sha256"] == crate::artifact_digest::sha256(self.source.as_bytes())
+            && report["baseline"]["scenario"] == self.scenario
+            && report["alternative"]["scenario"] == self.alternative
+            && report["property"] == self.property
+            && report["work_limit"] == self.work_limit
+            && match step {
+                Some(i) => report["selected_state"]["state"] == i,
+                None => report["selected_state"].is_null(),
+            };
+        if !matches_request {
+            return false;
+        }
         if self.observables.is_empty() {
             return report.get("observables").is_none()
                 && report["assessment"].get("observations").is_none();
@@ -19,18 +34,7 @@ impl super::Inputs {
         let calls = report["baseline"]["replay"]["calls"]
             .as_u64()
             .and_then(|n| usize::try_from(n).ok());
-        report["kind"] == "contrast"
-            && report["mode"] == "behavior"
-            && self.contrast_mode == "behavior"
-            && report["source_sha256"] == crate::artifact_digest::sha256(self.source.as_bytes())
-            && report["baseline"]["scenario"] == self.scenario
-            && report["alternative"]["scenario"] == self.alternative
-            && report["property"] == self.property
-            && report["work_limit"] == self.work_limit
-            && match step {
-                Some(i) => report["selected_state"]["state"] == i,
-                None => report["selected_state"].is_null(),
-            }
+        self.contrast_mode == "behavior"
             && report["observables"] == json!(self.observables)
             && serde_json::from_value::<Assessment<'static>>(report["assessment"].clone())
                 .is_ok_and(|assessment| assessment.matches_observations(&self.observables, calls))
@@ -186,6 +190,45 @@ mod tests {
             app.remember_comparison(false);
             assert!(app.restore_comparison(&choices, true));
             assert!(app.inputs.observables.is_empty());
+        }
+    }
+
+    #[test]
+    fn unobserved_comparisons_still_require_the_requested_identity() {
+        for mode in ["behavior", "fairness"] {
+            let inputs = super::super::Inputs {
+                source: "source".into(),
+                scenario: "A".into(),
+                alternative: "B".into(),
+                property: "Safe".into(),
+                contrast_mode: mode.into(),
+                ..Default::default()
+            };
+            for step in [None, Some(0), Some(3)] {
+                let report = json!({"kind":"contrast","source_sha256":crate::artifact_digest::sha256(b"source"),
+                    "mode":mode,"baseline":{"scenario":"A"},"alternative":{"scenario":"B"},
+                    "property":"Safe","work_limit":"5000000",
+                    "assessment":{"status":"unstarted","disposition":null},
+                    "selected_state":step.map(|state|json!({"state":state}))});
+                assert!(inputs.accepts_observations(&report, step));
+                assert!(
+                    !inputs.accepts_observations(&json!({"kind":"check","outcome":"holds"}), step)
+                );
+                for key in [
+                    "kind",
+                    "source_sha256",
+                    "mode",
+                    "baseline",
+                    "alternative",
+                    "property",
+                    "work_limit",
+                ] {
+                    let mut changed = report.clone();
+                    changed[key] = Value::Null;
+                    assert!(!inputs.accepts_observations(&changed, step), "{mode} {key}");
+                }
+                assert!(!inputs.accepts_observations(&report, Some(1)));
+            }
         }
     }
 
