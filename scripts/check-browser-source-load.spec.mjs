@@ -17,7 +17,9 @@ function holdEditDebounce(initiallyHeld) {
   const operations = [];
   let holding = initiallyHeld;
   window.setTimeout = (callback, delay, ...args) => {
-    if (!holding || delay !== 500 || !new Error().stack?.includes("wasm")) {
+    // Identify the callback itself. An editor timer may have a WASM caller
+    // anywhere on its stack. The pinned wasm-bindgen marks Rust closures.
+    if (!holding || delay !== 500 || typeof callback?._wbg_cb_unref !== "function") {
       return schedule(callback, delay, ...args);
     }
     const id = schedule(() => {}, 60_000);
@@ -64,10 +66,15 @@ test("editor run shortcut leaves pending policy refresh intact", async ({ page }
   }
   const settings = page.locator("#scenario-settings");
   await settings.getByRole("button", {name:"order = Reorderable"}).click();
+  // A UI callback nested under a WASM frame may schedule its own 500 ms timer.
+  await page.evaluate(function wasmEditorRender() {
+    window.setTimeout(() => { window.renderFinished = true; }, 500);
+  });
   await page.locator("#apply-binding").click();
   await expect(page.locator("#run")).toBeDisabled();
   await expect(page.locator(".cm-content")).toBeFocused();
   await page.keyboard.press("ControlOrMeta+Enter");
+  await expect.poll(() => page.evaluate(() => window.renderFinished)).toBe(true);
   expect(await page.evaluate(() => window.choiceRefresh.held())).toBe(1);
   expect(await page.evaluate(() => window.choiceRefresh.operations())).toEqual(["describe"]);
   await page.evaluate(() => window.choiceRefresh.release());
