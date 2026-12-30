@@ -39,7 +39,7 @@ export async function investigateBackup(page, expect, origin, mount) {
     await property.selectOption(name);
     await run.click();
     await expect(verdict).toHaveAttribute("data-outcome", outcome);
-    await expect(page.locator(".result-body .query-kind")).toHaveText(name);
+    await expect(page.locator(".result-body .query-kind")).toHaveText(`${name} in Standard`);
     await expect(page.locator("#stale-result")).toHaveCount(0);
   }
 
