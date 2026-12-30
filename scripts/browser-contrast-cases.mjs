@@ -249,7 +249,9 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await page.keyboard.type(" ");
     await expect(action).toHaveCount(0);
     await expect(action).toHaveText("Run ConvergedWhenQuiescent in reorderable");
+    await expect(page.locator("#stale-result")).toBeVisible();
     await page.keyboard.press("Alt+Enter");
+    await expect(page.locator("#stale-result")).toHaveCount(0);
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await editor.focus();
     await page.keyboard.type("!");
@@ -277,6 +279,8 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await page.locator(".cm-line").filter({hasText:"invariant ConvergedWhenQuiescent"}).click({position:{x:36,y:8}});
     await actions.getByRole("button",{name:"Check coverage of ConvergedWhenQuiescent in reorderable"}).click();
     await expect(page.locator("#branch-coverage-heading")).toBeFocused();
+    await expect(page.locator("#live-coverage")).toBeVisible();
+    await expect(page.locator("#transport-status")).toContainText("Coverage stopped at a violation.");
     await expect(page.locator("#run-coverage")).toBeEnabled();
     expect(await actions.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   });
