@@ -63,12 +63,11 @@ impl PassingActions<'_> {
 }
 
 impl<'a> PassingActions<'a> {
-    pub(in crate::check) fn new(
-        queries: impl Iterator<Item = &'a QueryDescription>,
-        requested_scenarios: &[String],
-    ) -> Self {
+    pub(in crate::check) fn new(queries: impl Iterator<Item = &'a QueryDescription>) -> Self {
         let mut summary = Self::default();
+        let mut selected_scenarios = BTreeSet::new();
         for query in queries {
+            selected_scenarios.insert(query.scenario.as_str());
             if matches!(
                 query.kind,
                 QueryKind::Invariant | QueryKind::TransitionInvariant | QueryKind::Temporal
@@ -81,11 +80,10 @@ impl<'a> PassingActions<'a> {
                     .push(&query.scenario);
             }
         }
+        let scenario_count = selected_scenarios.len();
         summary.properties.retain(|_, property| {
-            property.missing = requested_scenarios
-                .len()
-                .saturating_sub(property.scenarios.len());
-            property.scenarios.len() + property.missing >= 2
+            property.missing = scenario_count - property.scenarios.len();
+            scenario_count >= 2
         });
         summary
     }
@@ -134,6 +132,7 @@ mod tests {
         #[test]
         fn classification_matches_quantified_reference(
             inputs in prop::collection::vec((0u8..4, any::<bool>(), any::<bool>(), any::<bool>()), 2..=6),
+            unchecked_scenarios in 0usize..3,
         ) {
             let observations: Vec<_> = inputs
                 .into_iter()
@@ -142,13 +141,13 @@ mod tests {
                     (outcome, seen, exhaustive, listed)
                 })
                 .collect();
-            let queries: Vec<_> = (0..observations.len()).map(|index| QueryDescription {
+            let queries: Vec<_> = (0..observations.len() + unchecked_scenarios).map(|index| QueryDescription {
                 scenario: format!("S{index}"),
-                property: "Safe".into(),
+                property: if index < observations.len() { "Safe" } else { "Other" }.into(),
                 kind: QueryKind::Invariant,
                 expectation: None,
             }).collect();
-            let mut actual = PassingActions::new(queries.iter(), &[]);
+            let mut actual = PassingActions::new(queries.iter());
             for (query, &(outcome, seen, exhaustive, listed)) in queries.iter().zip(&observations) {
                 let action = ActionActivityReport {
                     exhaustive,
@@ -175,7 +174,7 @@ mod tests {
             let observed = |expected| observations.iter().any(|(outcome, seen, _, listed)| *outcome == Some(expected) && *seen && *listed);
             let expected = if observed(Outcome::Holds) {
                 "observed_passing"
-            } else if all_resolved && any_passing && all_passes_cover {
+            } else if unchecked_scenarios == 0 && all_resolved && any_passing && all_passes_cover {
                 if observed(Outcome::Violation) { "only_failing" } else { "absent_from_passing" }
             } else {
                 "unknown"

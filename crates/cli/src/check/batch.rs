@@ -104,16 +104,11 @@ pub(crate) fn run_batch(
     }
     #[cfg(feature = "branch-coverage")]
     let mut passing_actions = if quality {
-        let scenarios = queries
-            .selection
-            .as_ref()
-            .map_or(&[][..], |selection| selection.filters.scenarios.as_slice());
         quality::PassingActions::new(
             queries
                 .indices
                 .iter()
                 .map(|&index| &description.queries[index]),
-            scenarios,
         )
     } else {
         quality::PassingActions::default()

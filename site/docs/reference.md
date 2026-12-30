@@ -177,6 +177,12 @@ in their checks. It uses the original searches and their work
 allowances. An expected violation still counts as a failing scenario
 for this summary.
 
+The summary considers every scenario represented by the selected
+checks. Its `scenarios=` list names those with a check for the
+guarantee. Each remaining scenario counts as undeclared and leaves
+negative coverage findings unknown. A positive observation remains
+evidence.
+
 | Finding | Meaning within the selected scenarios |
 | --- | --- |
 | `observed_passing` | An action ran in a scenario where the guarantee held. |

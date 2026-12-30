@@ -105,6 +105,7 @@ fn batch_quality_identifies_actions_missing_from_passing_scenarios() {
         "  scenario Extra extends WithShed {}\n  invariant ToolsStartDry = not watered or tools\n  check ToolsStartDry in Extra expect holds\n  check BedIsWatered in WithShed expect holds",
     );
     fs::write(&model, sparse).unwrap();
+    let implicit = invoke(&[], 0);
     let partial = invoke(
         &[
             "--scenario",
@@ -119,6 +120,21 @@ fn batch_quality_identifies_actions_missing_from_passing_scenarios() {
             "ToolsStartDry",
         ],
         0,
+    );
+    assert_eq!(
+        implicit.split_once("\nqueries=").unwrap().0,
+        partial.split_once("\nqueries=").unwrap().0,
+        "both commands select the same checks",
+    );
+    assert_eq!(invoke(&["--jobs", "4"], 0), implicit);
+    let selected_property = invoke(&["--property", "BedIsWatered"], 0);
+    assert!(
+        selected_property.contains("passing=1 unresolved=0 undeclared=0 scenarios=WithShed,NoShed"),
+        "{selected_property}"
+    );
+    assert!(
+        selected_property.contains("action hailFalls coverage=only_failing"),
+        "{selected_property}"
     );
     assert!(
         partial
