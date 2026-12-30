@@ -76,8 +76,8 @@ table { font-size: .94rem; }
 .page-copy summary { cursor: pointer; }
 .page-copy pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
-#fence-lab, #bundle-lab { margin-block: 1rem; }
-#fence-lab button, #bundle-lab button, #fare-lab button {
+#inbox-lab, #fence-lab, #bundle-lab { margin-block: 1rem; }
+#inbox-lab button, #fence-lab button, #bundle-lab button, #fare-lab button {
   font: inherit; color: inherit; background: transparent; border-radius: .4rem;
   border: 1px solid currentColor; padding: .5rem .75rem; text-align: left; cursor: pointer;
 }
@@ -86,7 +86,7 @@ table { font-size: .94rem; }
 .fence-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
 .fence-grid:not([hidden]) { display: grid; grid-template-columns: 2fr 3fr; gap: 1rem; margin-top: 1rem; }
 .fence-grid [role=group] { display: grid; align-content: start; gap: .4rem; }
-#fence-detail { overflow-wrap: anywhere; min-width: 0; }
+#inbox-detail, #fence-detail { overflow-wrap: anywhere; min-width: 0; }
 #fence-detail li:last-child { font-weight: bold; }
 @media (max-width: 46rem) {
   .fence-grid:not([hidden]) { grid-template-columns: 1fr; }
@@ -104,5 +104,5 @@ article img[src$="/ddia_0906.png"] {
   display: block; box-sizing: border-box; width: 100%; margin: .5rem 0 1rem;
   font: .95rem/1.45 monospace; padding: .6rem; resize: vertical;
 }
-#fare-lab #fare-check { background: #115b59; color: white; }
+#inbox-lab #inbox-run, #fare-lab #fare-check { background: #115b59; color: white; }
 #fare-lab pre { white-space: pre-wrap; overflow-wrap: anywhere; }

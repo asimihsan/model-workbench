@@ -27,7 +27,7 @@ if (bar) {
   fallback.setAttribute("aria-label", "Markdown for manual copying");
   bar.append(fallback);
   let text, summary = "", generation = 0, failure = "";
-  if (document.querySelector("#rollback-lesson, #fence-lab, #bundle-lab, #fare-lab")) {
+  if (document.querySelector("#rollback-lesson, #fence-lab, #bundle-lab, #fare-lab, #inbox-lab")) {
     const note = document.createElement("small");
     note.textContent = "Copy the published page. Guided results are optional. Edits, workspace runs and raw traces stay out of the copy.";
     bar.append(note);
@@ -84,12 +84,13 @@ if (bar) {
   });
 }
 
-const lesson = document.querySelector("#rollback-lesson, #fence-lab, #bundle-lab, #fare-lab");
+const lesson = document.querySelector("#rollback-lesson, #fence-lab, #bundle-lab, #fare-lab, #inbox-lab");
 if (lesson) {
   try {
     if (lesson.id === "rollback-lesson") await import("./rollback.js");
     else if (lesson.id === "bundle-lab") await import("./bundle.js");
     else if (lesson.id === "fare-lab") await import("./top-up.js");
+    else if (lesson.id === "inbox-lab") await import("./inbox.js");
     else await import("./fencing.js");
   } catch (error) {
     lesson.hidden = true;

@@ -10,6 +10,22 @@ Each charge here is a row in a SQLite database. A second row, the
 marker, tells the receiver to skip a request it has already processed.
 The `Safe` design commits the charge and marker together.
 
+Predict what happens if a receiver stores the charge first, crashes
+and forgets the marker. A and C show the same five commands under
+different designs. B shows the repaired receiver. Can a recording
+match its design even when the customer pays twice?
+
+```{raw} html
+<section id="inbox-lab" aria-label="Compare recorded deliveries" hidden>
+<button type="button" id="inbox-run">Check all three recordings</button>
+<button type="button" id="inbox-stop" hidden>Cancel</button>
+<p role="status"></p>
+<ol id="inbox-detail" tabindex="-1" hidden></ol>
+</section>
+```
+
+### Inspect the commands one at a time
+
 1. {workbench}`Open Durable Inbox <durable-inbox>` and choose **Recording**.
    Choose **Check A · Safe**. Workbench runs the recorded commands
    against the model in your browser. Which command first disagrees?

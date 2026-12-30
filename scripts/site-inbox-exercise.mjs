@@ -6,6 +6,63 @@ export async function inspectInbox(page, expect, origin, mount) {
   await page.goto(origin + mount + "docs/recording-tutorial/");
   await checkReading(page, expect, "recording-tutorial");
   const article = page.locator("article");
+  const check = article.getByRole("button",{name:"Check all three recordings"});
+  const detail = article.locator("#inbox-detail");
+  const lab = article.locator("#inbox-lab");
+  await check.evaluate(button=>{button.click(); document.querySelector("#inbox-stop").click();});
+  await expect(lab.getByRole("status")).toHaveText("Cancelled.");
+  await expect(check).toBeFocused();
+  await check.press("Enter");
+  await expect(detail.locator("li")).toHaveCount(4,{timeout:35000});
+  await expect(detail).toBeFocused();
+  assert(await lab.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  for (const finding of ["Safe disagrees at command 2","Safe matches all 7 commands",
+      "Applications of First: Once","Split matches all 5 commands","Applications of First: Repeated",
+      "Split violates AtMostOnce","Replayed model actions"]) await expect(detail).toContainText(finding);
+  const preview = page.getByText("Preview guided results",{exact:true});
+  await preview.click();
+  await expect(page.locator(".page-copy pre")).toContainText("Safe disagrees at command 2");
+  await expect(page.locator(".page-copy pre")).not.toContainText("source_sha256");
+  await preview.click();
+  // Forgotten has a real violation and replay on the same model. Neither
+  // is evidence for the lesson's Split question.
+  for (const change of ["scenario","recording"]) {
+    await page.evaluate(change=>{
+      window.inboxSwap = {post:Worker.prototype.postMessage, count:0};
+      Worker.prototype.postMessage = function(input,...args) {
+        if (change === "scenario" && input?.operation === "check_verified" && input.scenario === "Split") {
+          window.inboxSwap.count++;
+          input = {...input,scenario:"Forgotten"};
+        } else if (change === "recording" && input?.operation === "check_recording" &&
+            JSON.parse(input.recording).steps.length === 7) {
+          // Still a valid match but for different bytes.
+          window.inboxSwap.count++;
+          input = {...input,recording:input.recording+" "};
+        }
+        return window.inboxSwap.post.call(this,input,...args);
+      };
+    },change);
+    try {
+      await check.click();
+      await expect(lab.getByRole("status")).not.toContainText("Checking",{timeout:35000});
+      assert.equal(await page.evaluate(()=>window.inboxSwap.count),1);
+      await expect(lab.getByRole("status")).toContainText("Unresolved",{timeout:1000});
+      await expect(detail).toBeHidden();
+      await expect(preview).toBeHidden();
+    } finally {
+      await page.evaluate(()=>{ Worker.prototype.postMessage=window.inboxSwap.post; delete window.inboxSwap; });
+    }
+  }
+  // A stale recording must invalidate both the explanation and the copy preview.
+  const altered = "**/a.recording.json";
+  await page.route(altered,route=>route.fulfill({contentType:"application/json",body:"{}"}));
+  try {
+    await check.click();
+    await expect(lab.getByRole("status")).toContainText("Unresolved");
+    await expect(detail).toBeHidden();
+    await expect(preview).toBeHidden();
+    await expect(page.locator(".page-copy pre")).toBeEmpty();
+  } finally { await page.unroute(altered); }
   async function download(label, source, mimeType = "application/json") {
     const pending = page.waitForEvent("download");
     await article.getByRole("link", {name: label, exact: true}).click();
