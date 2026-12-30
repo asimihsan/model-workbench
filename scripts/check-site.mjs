@@ -355,7 +355,15 @@ async function lessonRecovery(browser, url) {
 
   const page = await browser.newPage();
   try {
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/rollback.js", route => route.abort(), {times: 1});
     await page.goto(url);
+    await expect(page.getByRole("alert")).toContainText("interactive lesson could not load");
+    await expect(page.locator("#lesson-fallback a")).toBeVisible();
+    await expect(page.locator("#lesson-run")).toBeHidden();
+    assert.deepEqual(errors, []);
+    await page.reload();
     const run = page.locator("#lesson-run");
     const output = page.locator("#lesson-result");
     await page.route("**/engine-worker.js", route => route.abort(), {times: 1});
@@ -399,7 +407,7 @@ async function journey(browser,browserName,mount,viewport){
   const errors=[];
   const failures=[];
   const networkViolations=[];
-  page.on("pageerror",error=>errors.push(String(error)));
+  page.on("pageerror",error=>errors.push([page.url(), String(error), error.stack]));
   page.on("response",response=>{if(response.status()>=400)failures.push(`${response.status()} ${response.url()}`);});
   page.on("request",request=>{
     if(request.method()!=="GET")networkViolations.push(`${request.method()} ${request.url()}`);

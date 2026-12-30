@@ -84,5 +84,19 @@ if (bar) {
   });
 }
 
-if (document.querySelector("#rollback-lesson")) await import("./rollback.js");
-if (document.querySelector("#fence-lab")) await import("./fencing.js");
+const lesson = document.querySelector("#rollback-lesson, #fence-lab");
+if (lesson) {
+  try {
+    if (lesson.id === "rollback-lesson") await import("./rollback.js");
+    else await import("./fencing.js");
+  } catch (error) {
+    lesson.hidden = true;
+    const fallback = document.querySelector("#lesson-fallback");
+    if (fallback) fallback.hidden = false;
+    const notice = document.createElement("p");
+    notice.setAttribute("role", "alert");
+    notice.textContent = "The interactive lesson could not load. Reload the page or use the command-line steps below.";
+    lesson.before(notice);
+    console.warn("Lesson module unavailable", error);
+  }
+}

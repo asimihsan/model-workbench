@@ -94,4 +94,7 @@ export async function compareWorkers(page, expect) {
   await exercise.getByRole("link", {name:"open Worker B",exact:true}).click();
   await expect(page.locator("#example")).toHaveValue("worker-b");
   await expect(page.locator(".cm-content")).toContainText("Worker B");
+  await expect(page.locator("#run")).toBeEnabled();
+  await expect(page.locator("#scenario")).toHaveValue("ReservedCapacity");
+  await expect(page.locator("#property")).toHaveValue("CompletionRequiresAdmission");
 }
