@@ -472,9 +472,11 @@ both effects under each policy.
 
 ```sh
 traces=$(mktemp -d)
+status=0
 model-workbench sensitivity examples/outcome-inventory/grouped_effects.model \
   --scenario TryFirst --scenario Flexible --property NextCustomerServed \
-  --mutate-effects --trace-dir "$traces"
+  --mutate-effects --trace-dir "$traces" || status=$?
+test "$status" -eq 1
 ```
 
 Both policies hold at baseline and after either single loss. The
@@ -529,8 +531,8 @@ The grouped-effect exercise shows why deferring an attempt can matter.
 Use the separate service-desk closure model to check what the deferral
 policy changes when both policies can also fail by closing the desk.
 
-Run these commands from the repository root with Model Workbench on
-your path. Keep the copied source with its reports and traces.
+Run these blocks in the same shell from the repository root with Model
+Workbench on your path. Keep the copied source with its reports and traces.
 
 ```sh
 evidence=$(mktemp -d)
@@ -570,10 +572,12 @@ Try the same search with no retained values. It exits 3 and leaves
 the distinction unresolved. The saved `result.status` is `cutoff`.
 
 ```sh
+status=0
 model-workbench contrast "$model" --mode distinguish-temporal \
   --property NextCustomerServed --baseline TryFirst --alternative Flexible \
   --work-limit 5000000 --prefix-limit 1 --loop-limit 2 --value-limit 0 \
-  --json > "$evidence/distinction-cutoff.json"
+  --json > "$evidence/distinction-cutoff.json" || status=$?
+test "$status" -eq 3
 ```
 
 Generate a review inventory for the two declared checks and attach the
@@ -615,8 +619,10 @@ its evidence.
 ```sh
 cp "$model" "$evidence/changed.model"
 printf '\n// Changed after review\n' >> "$evidence/changed.model"
+status=0
 model-workbench review verify "$evidence/changed.model" \
-  "$evidence/inventory.json" "$evidence/review.md" --temporal-comparison "$comparison"
+  "$evidence/inventory.json" "$evidence/review.md" --temporal-comparison "$comparison" || status=$?
+test "$status" -eq 2
 ```
 
 The command exits 2 and identifies the different source. Include the
