@@ -1,6 +1,7 @@
 use super::{
     Diagnostic, Evidence, FaultActivation, Report, Trigger, explain, output_error, subsets,
 };
+use model_workbench_protocol::event_subsets::{EventSummary, MatchedOutcome};
 use std::io::{self, Write};
 
 pub(super) fn write(
@@ -37,17 +38,7 @@ pub(super) fn write(
     for row in &report.rows {
         let removed = &row.identity.removed;
         let label = if let Some(events) = report.events {
-            let names = row
-                .identity
-                .event_bindings
-                .iter()
-                .zip(&events.switches)
-                .filter(|(binding, switch)| {
-                    binding.value == model_workbench::Value::Bool(switch.enabled_when)
-                })
-                .map(|(binding, _)| binding.name.clone())
-                .collect::<Vec<_>>();
-            event_label(&names)
+            event_setting(events, row)
         } else if let Some(suppression) = &row.identity.effect_suppression {
             format!("{}: {}", suppression.action, suppression.targets.join(", "))
         } else if let Some(parameter) = &row.identity.parameter {
@@ -117,6 +108,41 @@ pub(super) fn write(
     explain::write(out, report, trace_dir).map_err(output_error)?;
     subsets::write(out, report, trace_dir).map_err(output_error)?;
     write_events(out, report, trace_dir).map_err(output_error)?;
+    if let (Some(events), Some(comparisons)) = (report.events, report.event_comparisons) {
+        for comparison in comparisons {
+            let unresolved = comparison
+                .assignments
+                .iter()
+                .filter(|assignment| assignment.outcome == MatchedOutcome::Unresolved)
+                .count();
+            writeln!(
+                out,
+                "{} in {} and {} ({} matched settings, {unresolved} unresolved)",
+                comparison.property,
+                comparison.first,
+                comparison.second,
+                comparison.assignments.len(),
+            )
+            .map_err(output_error)?;
+            for assignment in &comparison.assignments {
+                let violation = match assignment.outcome {
+                    MatchedOutcome::FirstOnlyViolates => assignment.first_row,
+                    MatchedOutcome::SecondOnlyViolates => assignment.second_row,
+                    _ => continue,
+                };
+                let row = &report.rows[violation];
+                writeln!(
+                    out,
+                    "  {} violates only in {}",
+                    event_setting(events, row),
+                    row.identity.scenario,
+                )
+                .map_err(output_error)?;
+                explain::write_evidence(out, &row.cells[comparison.cell].evidence, trace_dir)
+                    .map_err(output_error)?;
+            }
+        }
+    }
     writeln!(
         out,
         "Charged work {} of {}",
@@ -131,6 +157,20 @@ fn event_label(names: &[String]) -> String {
     } else {
         names.join(", ")
     }
+}
+
+fn event_setting(events: &EventSummary, row: &super::Row<'_>) -> String {
+    let names = row
+        .identity
+        .event_bindings
+        .iter()
+        .zip(&events.switches)
+        .filter(|(binding, switch)| {
+            binding.value == model_workbench::Value::Bool(switch.enabled_when)
+        })
+        .map(|(binding, _)| binding.name.clone())
+        .collect::<Vec<_>>();
+    event_label(&names)
 }
 
 fn write_events(

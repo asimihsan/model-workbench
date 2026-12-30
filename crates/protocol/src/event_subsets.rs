@@ -46,10 +46,52 @@ pub struct MinimalFailure {
     pub absent_trigger_subsets: usize,
 }
 
+/// One matched comparison between two scenarios for the same guarantee.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct EventComparison {
+    pub first: String,
+    pub second: String,
+    pub property: String,
+    /// Zero-based cell index in both referenced rows.
+    pub cell: usize,
+    pub assignments: Vec<MatchedAssignment>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct MatchedAssignment {
+    /// The referenced rows have identical typed event bindings.
+    pub first_row: usize,
+    pub second_row: usize,
+    pub outcome: MatchedOutcome,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum MatchedOutcome {
+    BothHold,
+    BothViolate,
+    FirstOnlyViolates,
+    SecondOnlyViolates,
+    Unresolved,
+}
+
 /// Draft 2020-12 schema for the `events` field of an event sensitivity v1 report.
 #[cfg(feature = "report-schema")]
 pub fn schema() -> schemars::Schema {
     schemars::generate::SchemaSettings::draft2020_12()
         .into_generator()
         .into_root_schema_for::<EventSummary>()
+}
+
+/// Draft 2020-12 schema for the `event_comparisons` field of a v2 report.
+#[cfg(feature = "report-schema")]
+pub fn comparisons_schema() -> schemars::Schema {
+    schemars::generate::SchemaSettings::draft2020_12()
+        .into_generator()
+        .into_root_schema_for::<Vec<EventComparison>>()
 }

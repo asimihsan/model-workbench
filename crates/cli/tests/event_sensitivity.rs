@@ -57,7 +57,8 @@ fn all_weather_settings_match_the_independent_truth_table_and_replay() {
     );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["schema"], "model-workbench/event-sensitivity/v1");
+    assert_eq!(report["schema"], "model-workbench/event-sensitivity/v2");
+    assert_eq!(report["event_comparisons"], json!([]));
     let summary = &report["events"];
     let schema = serde_json::to_value(model_workbench_protocol::event_subsets::schema()).unwrap();
     jsonschema::draft202012::meta::validate(&schema).unwrap();
@@ -117,7 +118,6 @@ fn polarity_cutoffs_and_conflicts_are_visible() {
     assert_eq!(group["minimal_failing"], json!([]));
     for flags in [
         &["--pairs"][..],
-        &["--json-v1"],
         &["--subsets"],
         &["--rules", "wind"],
         &["--sweep", "wind", "--value", "true"],
@@ -127,6 +127,95 @@ fn polarity_cutoffs_and_conflicts_are_visible() {
     for events in ["rain=maybe", "rain,rain=false", "wind,", ""] {
         assert_eq!(run(events, &[]).status.code(), Some(2));
     }
+}
+
+#[test]
+fn compares_identical_hail_settings_even_when_minimal_failures_change() {
+    let source = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/outcome-inventory/garden.model"
+    );
+    let command = |flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .args([
+                "sensitivity",
+                source,
+                "--scenario",
+                "Shed",
+                "--scenario",
+                "NoShed",
+                "--property",
+                "BedIsWatered",
+                "--events",
+                "hailPossible",
+            ])
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    let full = command(&["--json"]);
+    assert_eq!(full.status.code(), Some(1), "{full:?}");
+    let mut report: Value = serde_json::from_slice(&full.stdout).unwrap();
+    let comparisons = &report["event_comparisons"];
+    let schema =
+        serde_json::to_value(model_workbench_protocol::event_subsets::comparisons_schema())
+            .unwrap();
+    jsonschema::draft202012::meta::validate(&schema).unwrap();
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    validator.validate(comparisons).unwrap();
+    let mut malformed = comparisons.clone();
+    malformed[0]["assignments"][0]["outcome"] = json!("holds");
+    assert!(!validator.is_valid(&malformed));
+    assert_eq!(comparisons.as_array().unwrap().len(), 1);
+    let comparison = &comparisons[0];
+    assert_eq!(comparison["first"], "NoShed");
+    assert_eq!(comparison["second"], "Shed");
+    assert_eq!(comparison["property"], "BedIsWatered");
+    assert_eq!(
+        report["events"]["groups"][0]["minimal_failing"][0]["enabled"],
+        json!([])
+    );
+    assert_eq!(
+        report["events"]["groups"][1]["minimal_failing"][0]["enabled"],
+        json!(["hailPossible"])
+    );
+    assert_eq!(comparison["assignments"].as_array().unwrap().len(), 2);
+    let rows = report["rows"].as_array().unwrap();
+    for pair in comparison["assignments"].as_array().unwrap() {
+        let first = &rows[pair["first_row"].as_u64().unwrap() as usize];
+        let second = &rows[pair["second_row"].as_u64().unwrap() as usize];
+        let binding = &first["identity"]["event_bindings"];
+        assert_eq!(binding, &second["identity"]["event_bindings"]);
+        let hail = binding[0]["value"]["value"].as_bool().unwrap();
+        let expected = if hail {
+            "both_violate"
+        } else {
+            "first_only_violates"
+        };
+        assert_eq!(pair["outcome"], expected);
+    }
+    let end: u64 = report["charged_work"].as_str().unwrap().parse().unwrap();
+    let below = command(&["--json", "--work-limit", &(end - 1).to_string()]);
+    let below: Value = serde_json::from_slice(&below.stdout).unwrap();
+    assert_eq!(
+        below["event_comparisons"][0]["assignments"][1]["outcome"],
+        "unresolved"
+    );
+    assert_eq!(below["rows"][3]["cells"][0]["status"], "violation");
+    assert_eq!(
+        below["rows"][3]["cells"][0]["evidence"]["status"],
+        "incomplete"
+    );
+    assert_eq!(
+        below["event_comparisons"][0]["assignments"][0],
+        comparisons[0]["assignments"][0]
+    );
+    let legacy = command(&["--json-v1"]);
+    assert_eq!(legacy.status, full.status);
+    let legacy: Value = serde_json::from_slice(&legacy.stdout).unwrap();
+    report["schema"] = json!("model-workbench/event-sensitivity/v1");
+    report.as_object_mut().unwrap().remove("event_comparisons");
+    assert_eq!(legacy, report);
 }
 
 #[test]

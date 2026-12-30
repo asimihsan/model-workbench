@@ -8,7 +8,7 @@ use model_workbench::{
     compare_rule_sensitivity_with_jobs, compare_rule_subsets_with_jobs, recreate_rule_setting,
     sweep_rule_parameter_with_jobs,
 };
-use model_workbench_protocol::event_subsets::EventSummary;
+use model_workbench_protocol::event_subsets::{EventComparison, EventSummary};
 use model_workbench_protocol::rule_subsets::SubsetSummary;
 use serde::Serialize;
 
@@ -32,7 +32,10 @@ pub(crate) struct Request {
 
 enum Experiment {
     Effects,
-    Events(Vec<EventSwitch>),
+    Events {
+        switches: Vec<EventSwitch>,
+        legacy: bool,
+    },
     Rules(String),
     Subsets(String),
     Sweep {
@@ -132,15 +135,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         }
         Experiment::Effects
     } else if let Some(events) = events {
-        if rules.is_some()
-            || parameter.is_some()
-            || pairs
-            || subsets
-            || legacy
-            || !values.is_empty()
-        {
+        if rules.is_some() || parameter.is_some() || pairs || subsets || !values.is_empty() {
             return Err(args::input(
-                "--events cannot use --rules, --pairs, --subsets, --sweep, --value, or --json-v1",
+                "--events cannot use --rules, --pairs, --subsets, --sweep, or --value",
             ));
         }
         let switches = events
@@ -156,7 +153,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                 })
             })
             .collect::<Result<_, Diagnostic>>()?;
-        Experiment::Events(switches)
+        Experiment::Events { switches, legacy }
     } else {
         match (rules, parameter) {
             (Some(rules), None) if subsets => Experiment::Subsets(rules),
@@ -212,6 +209,8 @@ struct Report<'a> {
     subsets: Option<&'a SubsetSummary>,
     #[serde(skip_serializing_if = "Option::is_none")]
     events: Option<&'a EventSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    event_comparisons: Option<&'a [EventComparison]>,
 }
 
 #[derive(Serialize)]
@@ -336,13 +335,14 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         jobs: request.jobs,
     };
     let mut events = None;
+    let mut event_comparisons = None;
     let (checked, schema, summary) = match &request.experiment {
         Experiment::Effects => (
             compare_effect_suppressions(&document, &scenarios, &properties, execution)?,
             "model-workbench/effect-sensitivity/v1",
             None,
         ),
-        Experiment::Events(switches) => {
+        Experiment::Events { switches, legacy } => {
             let result = compare_event_subsets(
                 &document,
                 &scenarios,
@@ -352,7 +352,13 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 execution,
             )?;
             events = Some(result.summary);
-            (result.checked, "model-workbench/event-sensitivity/v1", None)
+            let schema = if *legacy {
+                "model-workbench/event-sensitivity/v1"
+            } else {
+                event_comparisons = Some(result.comparisons);
+                "model-workbench/event-sensitivity/v2"
+            };
+            (result.checked, schema, None)
         }
         Experiment::Subsets(rules) => {
             let rules: Vec<_> = rules.split(',').map(str::trim).collect();
@@ -410,6 +416,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         rows: Vec::with_capacity(checked.rows.len()),
         subsets: summary.as_ref(),
         events: events.as_ref(),
+        event_comparisons: event_comparisons.as_deref(),
     };
     let mut tally = crate::exit::Tally::default();
     for (row_index, row) in checked.rows.iter().enumerate() {

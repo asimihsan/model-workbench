@@ -2,6 +2,7 @@ use model_workbench::{
     DiagnosticKind, EventSwitch, RuleSensitivityEvidence, RuleSensitivityOptions,
     compare_event_subsets, prepare, recreate_rule_setting, replay_rule_setting,
 };
+use model_workbench_protocol::event_subsets::MatchedOutcome;
 
 fn event(name: &str, enabled_when: bool) -> EventSwitch {
     EventSwitch {
@@ -41,6 +42,36 @@ fn independent_minima_follow_each_property_and_environment_with_mixed_polarity()
     .unwrap();
     assert_eq!(result.checked.rows.len(), 8);
     assert_eq!(result.summary.groups.len(), 4);
+    assert_eq!(result.comparisons.len(), 2);
+    for (comparison, (property, cell)) in
+        result.comparisons.iter().zip([("First", 0), ("Second", 2)])
+    {
+        assert_eq!(
+            (comparison.property.as_str(), comparison.cell),
+            (property, cell)
+        );
+        assert_eq!(
+            (comparison.first.as_str(), comparison.second.as_str()),
+            ("Left", "Right")
+        );
+        assert_eq!(comparison.assignments.len(), 4);
+        for assignment in &comparison.assignments {
+            let left = &result.checked.rows[assignment.first_row];
+            let right = &result.checked.rows[assignment.second_row];
+            assert_eq!(left.identity.event_bindings, right.identity.event_bindings);
+            let bindings = &left.identity.event_bindings;
+            let a = bindings[0].value == model_workbench::Value::Bool(true);
+            let b = bindings[1].value == model_workbench::Value::Bool(false);
+            let (first_fails, second_fails) = if property == "First" { (a, b) } else { (b, a) };
+            let expected = match (first_fails, second_fails) {
+                (false, false) => MatchedOutcome::BothHold,
+                (true, true) => MatchedOutcome::BothViolate,
+                (true, false) => MatchedOutcome::FirstOnlyViolates,
+                (false, true) => MatchedOutcome::SecondOnlyViolates,
+            };
+            assert_eq!(assignment.outcome, expected);
+        }
+    }
     for group in result.summary.groups {
         let a = (group.property == "First") == (group.scenario == "Left");
         let expected = if a { "allowA" } else { "preventB" };

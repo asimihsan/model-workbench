@@ -1,8 +1,10 @@
 //! Classify an event lattice separately for every environment and guarantee.
 
+mod matched;
+
 pub use model_workbench_protocol::event_subsets::EventSwitch;
 use model_workbench_protocol::{
-    event_subsets::{EventGroup, EventSummary, MinimalFailure},
+    event_subsets::{EventComparison, EventGroup, EventSummary, MinimalFailure},
     rule_subsets::FailureLocation,
 };
 
@@ -20,6 +22,7 @@ use crate::{Outcome, QualityFinding};
 pub struct EventSubsetReport {
     pub checked: RuleSensitivityReport,
     pub summary: EventSummary,
+    pub comparisons: Vec<EventComparison>,
 }
 
 /// Vary only the selected Boolean bindings in each fully bound scenario.
@@ -99,9 +102,11 @@ pub fn compare_event_subsets(
             });
         }
     }
+    let comparisons = matched::compare(&checked.rows, size, &scenarios, &properties, activations)?;
     Ok(EventSubsetReport {
         checked,
         summary: EventSummary { switches, groups },
+        comparisons,
     })
 }
 

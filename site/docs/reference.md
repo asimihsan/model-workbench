@@ -468,13 +468,30 @@ report. Unresolved smaller sets prevent certification. Review absent
 triggers before relying on a holding result. Activation probes describe
 separate executions and do not count as guarantees.
 
-With `--json`, `model-workbench/event-sensitivity/v1` records the actual
+With `--json`, `model-workbench/event-sensitivity/v2` records the actual
 Boolean assignments in each row's `identity.event_bindings`. The
 `events` summary lists switch polarities and groups results by scenario
 and property. Each minimum points to a zero-based row and cell. A group's
 `complete` flag covers that guarantee across all settings. Generate the
 summary schema with
 `mise run schemas:generate -- OUTPUT.json event-subsets-v1`.
+
+When you select several scenarios, the report also compares each pair
+for each guarantee. The `event_comparisons` field points to rows with
+the same Boolean event assignments. A finding that only one scenario
+violates requires a completed holding result on the other side and
+an independently replayed violation. A cutoff, diagnostic or incomplete
+replay leaves the pair unresolved. The text report prints the differing
+settings and counts unresolved ones.
+
+Compare the matched settings before interpreting changes in minimal
+failures. In the garden, the scenario without a shed can fail without
+hail. Adding a shed allows watering without hail, so the minimal
+failing set changes even though adding the shed improves that setting.
+
+Generate the comparison-field schema with
+`mise run schemas:generate -- OUTPUT.json event-comparisons-v2`.
+Use `--json-v1` for the previous report without matched comparisons.
 
 ### Compare hypothetical lost effects
 
