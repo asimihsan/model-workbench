@@ -240,9 +240,16 @@ pub(super) fn receive(text: &str) {
             });
             if !current.inputs.observables.is_empty() {
                 use wasm_bindgen::JsCast;
-                request_animation_frame(|| {
+                let requested = current.selected_step.to_string();
+                request_animation_frame(move || {
+                    let active = document().active_element();
+                    let on_jump = active
+                        .as_ref()
+                        .and_then(|e| e.get_attribute("data-variable-jump"))
+                        .as_ref()
+                        == Some(&requested);
                     if let Some(panel) = document().get_element_by_id("contrast-state-detail")
-                        && document().active_element() == document().body().map(Into::into)
+                        && (on_jump || active == document().body().map(Into::into))
                         && let Some(element) = panel.dyn_ref::<web_sys::HtmlElement>()
                     {
                         let _ = element.focus();

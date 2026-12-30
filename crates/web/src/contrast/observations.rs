@@ -79,7 +79,7 @@ pub(super) fn summary(report: &Value, state: RwSignal<AppState>) -> Option<impl 
             <li><code>{label}</code>" "{text}
                 {sample.map(|text|view!{<p>{text}</p>})}
                 {first.map(|index| view! {
-                    <button disabled=move || !trace_available || state.with(|s| s.busy || s.stale())
+                    <button data-variable-jump=index disabled=move || !trace_available || state.with(|s| s.busy || s.stale())
                         on:click=move |_| runtime::select_contrast_state(index)>
                         {format!("First differs at state {index}")}
                     </button>
