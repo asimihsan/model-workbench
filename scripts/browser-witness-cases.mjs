@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 export function registerWitnessCases({test, expect, ready, run}) {
@@ -344,8 +345,14 @@ export function registerWitnessCases({test, expect, ready, run}) {
       const markdown = await page.evaluate(() => window.copied);
       expect(markdown).toContain("```mermaid\n"+text+"```");
       expect(markdown).toContain("This does not establish safety.");
-      expect(markdown).toMatch(/Model SHA-256 `[a-f0-9]{64}`/);
-      expect(markdown).toMatch(/Trace SHA-256 `[a-f0-9]{64}`/);
+      expect(markdown).toContain(`one execution (${steps} steps,`);
+      for (const [label,name] of [["Model","Save source"],["Trace","Save trace"]]) {
+        const pending = page.waitForEvent("download");
+        await page.getByRole("button",{name,exact:true}).click();
+        const bytes = readFileSync(await (await pending).path());
+        const digest = createHash("sha256").update(bytes).digest("hex");
+        expect(markdown).toContain(label+" SHA-256 `"+digest+"`");
+      }
       expect(text).not.toContain("initial<br/>");
       await panel.getByRole("button",{name:"Show initial state and bindings"}).press("Enter");
       await expect(panel).toContainText(`Replayed ${steps} steps`);
