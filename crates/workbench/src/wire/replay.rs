@@ -20,9 +20,10 @@ impl Session {
         let Ok(crate::strict_json::Strict(report)) = serde_json::from_str(report) else {
             return false;
         };
+        let storage = self.storage;
         report["trace_sha256"] == crate::lower_hex(&Sha256::digest(trace.as_bytes()))
             && self.document(source).is_ok_and(|document| {
-                crate::trace::matches_replay_payload(document, trace.as_bytes(), &report)
+                crate::trace::matches_replay_payload(document, trace.as_bytes(), &report, storage)
             })
     }
 }

@@ -31,20 +31,27 @@ pub(crate) fn encode_witness(
 }
 
 // Use the trace decoders for legacy positional records too. This checks the
-// transport after replay. It never evaluates the model or grants a verdict.
+// transport after replay. It resolves the declared selection without rerunning the search.
 pub(crate) fn matches_replay_payload(
     document: &crate::Document,
     trace: &[u8],
     report: &serde_json::Value,
+    storage: crate::StorageMode,
 ) -> bool {
     let matches = |payload: Payload<'_>, lasso: Option<&Lasso>| {
-        let selection = &report["selection"];
+        let Ok(selected) = super::elaborate_with_storage(
+            document.tree.root(),
+            payload.scenario,
+            payload.property,
+            storage,
+        ) else {
+            return false;
+        };
+        let selection = super::selection(&selected, payload.scenario, payload.property);
         report["kind"] == "replay"
-            && selection["model"] == payload.model
-            && selection["scenario"] == payload.scenario
-            && selection["property"] == payload.property
-            && selection["scope"].is_object()
-            && selection["scope"] == report["instance"]["scope"]
+            && selection.model == payload.model
+            && report["selection"] == serde_json::json!(selection)
+            && report["selection"]["scope"] == report["instance"]["scope"]
             && report["instance"]["bindings"] == serde_json::json!(payload.bindings)
             && report["witness"] == serde_json::json!(payload.witness)
             && report.get("lasso") == Some(&serde_json::json!(lasso))

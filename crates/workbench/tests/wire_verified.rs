@@ -223,6 +223,11 @@ fn replay_evidence_keeps_exact_steps_bindings_and_loop_across_encodings() {
             "ConvergedWhenQuiescent",
         ),
         (FAIR_LOCK, "Weak", "NoStarvation"),
+        (
+            include_str!("../../../examples/pip/packages.model"),
+            "inferred",
+            "InstalledDependencies",
+        ),
     ] {
         let check = call(request(source, scenario, property, "auto"));
         let original = check["report"]["trace"].as_str().unwrap();
@@ -263,6 +268,25 @@ fn replay_evidence_keeps_exact_steps_bindings_and_loop_across_encodings() {
             let mut rejects = |altered: Value| {
                 assert!(!session.matches_replay_evidence(source, &trace, &altered.to_string()))
             };
+            let mut altered = report.clone();
+            altered["selection"]
+                .as_object_mut()
+                .unwrap()
+                .remove("bindings");
+            rejects(altered);
+            let mut altered = report.clone();
+            altered["selection"]["scope"] = json!({"Unknown":["Injected"]});
+            altered["instance"]["scope"] = altered["selection"]["scope"].clone();
+            rejects(altered);
+            if scenario == "inferred" {
+                let mut altered = report.clone();
+                assert_ne!(
+                    altered["selection"]["bindings"],
+                    altered["instance"]["bindings"]
+                );
+                altered["selection"]["bindings"] = altered["instance"]["bindings"].clone();
+                rejects(altered);
+            }
             for field in ["trace_sha256", "instance", "witness", "lasso"] {
                 let mut altered = report.clone();
                 altered.as_object_mut().unwrap().remove(field);
@@ -282,6 +306,9 @@ fn replay_evidence_keeps_exact_steps_bindings_and_loop_across_encodings() {
             altered["instance"]["bindings"] = json!([false]);
             rejects(altered);
             if !report["lasso"].is_null() {
+                let mut altered = report.clone();
+                altered["lasso"]["trigger"] = json!(999);
+                rejects(altered);
                 let mut altered = report.clone();
                 altered["lasso"]["loop_start"] = json!(999);
                 rejects(altered);
