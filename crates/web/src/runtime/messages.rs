@@ -155,7 +155,7 @@ pub(super) fn receive(text: &str) {
             .take()
             .and_then(|pending| pending.recording_receiver);
         if let Some(receiver) = recording_receiver {
-            recording_response::accept(runtime, receiver, response);
+            recording_response::accept(runtime, receiver, &operation, response);
             return;
         }
         if operation == "inspect_property" {
