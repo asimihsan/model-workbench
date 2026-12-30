@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+
+// Independent transition relation for this one-bed example. Each event
+// can occur at most once. Record the source state of every possible storm.
+function storms(policy) {
+  const pending = [];
+  const reachable = new Set([0]);
+  const tools = 1, hail = 2, water = 4;
+  for (const state of reachable) {
+    reachable.add(state | tools);
+    if ((state & tools) && !(state & hail)) reachable.add(state | water);
+    if (policy === "off" || (state & hail) || (policy === "late" && !(state & water))) continue;
+    reachable.add(state | hail);
+    pending.push(!(state & water));
+  }
+  return [reachable.size,pending.length,pending.filter(Boolean).length];
+}
+
+export async function investigateGarden(page,expect,origin,mount) {
+  await page.goto(origin+mount+"docs/garden-tutorial/");
+  const lab = page.locator("#garden-lab");
+  const run = lab.locator("#garden-run");
+  const status = lab.getByRole("status");
+  const detail = lab.locator("#garden-detail");
+  const preview = page.locator(".page-copy details");
+  const source = await readFile(new URL("../examples/outcome-inventory/garden.model",import.meta.url),"utf8");
+  for (const [name,expected] of [["garden.model",source],["late-hail.model",
+    source.replace("when hailPossible","when watered and hailPossible")
+      .replace("in HailWithShed expect violation","in HailWithShed expect holds")]]) {
+    const href = await page.locator('article a[download][href$="/'+name+'"]').getAttribute("href");
+    const response = await page.request.get(new URL(href,page.url()).href);
+    assert.equal(await response.text(),expected);
+  }
+  await expect(run).toBeVisible();
+  await run.evaluate(button=>{button.click();document.querySelector("#garden-stop").click();});
+  await expect(status).toHaveText("Cancelled.");
+  await expect(run).toBeFocused();
+  await run.press("Enter");
+  await expect(status).toContainText("One failure replayed");
+  await expect(detail).toBeFocused();
+  assert.deepEqual(storms("off"),[3,0,0]);
+  assert.deepEqual(storms("late"),[4,1,0]);
+  const [,all,dry] = storms("any");
+  await expect(detail.locator("li")).toContainText([
+    "No hail transitions",dry+" of "+all+" hail transitions while dry","none while dry"
+  ]);
+  await expect(detail).toContainText("hailFalls → fetchTools → repeat the dry state forever");
+  await expect(preview.locator("pre")).toContainText("Hail at any time · violation");
+  assert(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await lab.locator("#garden-cutoff").press("Enter");
+  await expect(status).toContainText("work limit");
+  await expect(detail).toContainText("remains unresolved");
+  await expect(preview.locator("pre")).not.toContainText("violation");
+
+  // Alter only the message returned by the real worker. A valid replay
+  // cannot establish different coverage counts or a different scenario.
+  await page.evaluate(()=>{
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("message",({data:{report}})=>{
+          if (report?.kind === "pending_coverage_v1" && report.scenario === "HailWithShed") {
+            if (window.alter === "zero" && report.verdict === "cutoff") {
+              report.rows.find(r=>r.action==="hailFalls").named = "1";
+              window.changed++;
+            }
+            if (window.alter === "budget" && report.verdict === "holds") {
+              report.work = "100001";
+              window.changed++;
+            }
+          }
+          if (window.alter === "counts" && report?.kind === "pending_coverage_v1" &&
+              report.verdict === "violation") {
+            Object.assign(report.rows.find(r=>r.action==="hailFalls"),{named:"5",pending:"4"});
+            window.changed++;
+          }
+          if (window.alter === "binding" && report?.result?.selection.scenario === "HailWithShed" &&
+              report.result.verdict === "holds") {
+            report.result.selection.bindings.find(b=>b.name==="hailPossible").value.value = false;
+            window.changed++;
+          }
+        });
+      }
+    };
+  });
+  const accepted = [];
+  for (const mutation of ["counts","binding","zero","budget"]) {
+    await page.evaluate(name=>{window.alter=name;window.changed=0;},mutation);
+    await (mutation === "zero" ? lab.locator("#garden-cutoff") : run).press("Enter");
+    await expect(run).toBeEnabled();
+    assert.equal(await page.evaluate(()=>window.changed),1);
+    if (!(await status.innerText()).includes("Could not verify")) accepted.push(mutation);
+    else {
+      await expect(detail).toBeHidden();
+      await expect(preview).toBeHidden();
+      await expect(preview.locator("pre")).toHaveText("");
+    }
+  }
+  assert.deepEqual(accepted,[],"Published substituted Garden evidence: "+accepted);
+}

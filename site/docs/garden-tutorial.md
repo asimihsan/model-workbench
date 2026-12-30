@@ -38,9 +38,9 @@ which ones start while watering is pending. These counts measure
 possibilities in the search. They tell us nothing about the probability
 of a storm.
 
-In **Shed**, hail cannot fall. In **HailWithShed**, hail can fall before
-the gardener fetches the tools. Once the gardener has them, no action
-can change the situation. The loop repeats the dry state forever.
+In **Shed**, hail cannot fall. In the **HailWithShed** replay, hail
+falls before the gardener fetches the tools. Once the gardener has
+them, no action can change the situation. The loop repeats the dry state forever.
 The fairness assumption cannot help because watering is disabled.
 
 The late version changes the guard from `hailPossible and not hailed`

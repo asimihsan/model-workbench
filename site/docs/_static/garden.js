@@ -31,28 +31,46 @@ async function investigate(source, identity, scenario, work_limit, signal) {
   if (coverage.source_sha256 !== identity || report.source_sha256 !== identity ||
       report.kind !== "pending_coverage_v1" || report.work_limit !== work_limit ||
       report.scenario !== scenario || report.property !== request.property) throw Error();
-  if (work_limit === "0") {
+  // For these pinned sources each action can fire at most once per path.
+  // Check the observed transition counts separately from the verdict.
+  const enabled = scenario === "HailWithShed";
+  const fails = enabled && identity === original;
+  const empty = work_limit === "0";
+  const expected = [
+    ["hailFalls",fails ? "3" : enabled ? "1" : "0",fails ? "2" : "0","0"],
+    ["fetchTools",fails ? "2" : "1",fails ? "2" : "1","0"],
+    ["water","1","1","1"]
+  ];
+  if (!Array.isArray(report.rows) || report.rows.length !== expected.length) throw Error();
+  for (const [action,named,pending,discharging] of expected) {
+    const rows = report.rows.filter(row=>row.action === action);
+    if (rows.length !== 1 || rows[0].named !== (empty ? "0" : named) ||
+        rows[0].pending !== (empty ? "0" : pending) ||
+        rows[0].discharging !== (empty ? "0" : discharging)) throw Error();
+  }
+  if (empty) {
     if (coverage.status !== "cutoff" || report.verdict !== "cutoff" || report.states !== "0" ||
         report.work !== "0" || report.exhaustive !== false) throw Error();
     return "Late hail · cutoff at zero work. No states examined. Hail while dry remains unresolved.";
   }
   const check = await executeTool("check_verified",{...request,solver:"auto"},signal);
   const result = lessonResult(check,request,identity);
-  const enabled = scenario === "HailWithShed";
-  const fails = enabled && identity === original;
-  const rows = report.rows.filter(row => row.action === "hailFalls");
-  const [hail] = rows;
+  const hail = report.rows.find(row=>row.action === "hailFalls");
+  const bindings = result.selection.bindings;
+  const bound = (name,value) => bindings.some(b=>b.name === name &&
+    b.value.kind === "bool" && b.value.value === value);
   if (coverage.status !== "checked" || result.selection.model !== "Garden" ||
+      !Array.isArray(bindings) || bindings.length !== 2 ||
+      !bound("hasShed",true) || !bound("hailPossible",enabled) ||
       result.verdict !== report.verdict || result.verdict !== (fails ? "violation" : "holds") ||
-      result.judgement !== "met" || rows.length !== 1 || hail.discharging !== "0" ||
-      ![hail.named,hail.pending].every(n=>typeof n === "string" && /^(0|[1-9][0-9]{0,5})$/.test(n)) ||
-      Number(hail.pending) > Number(hail.named)) throw Error();
+      result.judgement !== "met" || report.exhaustive !== !fails ||
+      report.states !== (fails ? "6" : enabled ? "4" : "3") ||
+      typeof report.work !== "string" || !/^[1-9][0-9]{0,5}$/.test(report.work) ||
+      Number(report.work) > Number(work_limit)) throw Error();
   if (!fails) {
-    if (report.exhaustive !== true || hail.pending !== "0" || hail.named !== (enabled ? "1" : "0")) throw Error();
     return enabled ? "Late hail · holds. One hail transition, none while dry. Watering had already finished."
       : "Hail disabled · holds. No hail transitions anywhere in the complete search.";
   }
-  if (hail.pending === "0") throw Error();
   const {steps} = await replayLesson(source,check.report,signal);
   const actions = steps.map(step=>step.action);
   if (actions.join(",") !== "hailFalls,fetchTools,@stutter" ||
