@@ -952,9 +952,13 @@ memory, so total memory can grow with worker count. One job uses the
 ordinary sequential path.
 
 With `--share-safety`, a worker takes up to eight consecutive safety
-queries in the same scenario. If shared checking is unavailable, that
-worker evaluates those queries individually. Groups finish independently,
+queries in the same fully bound scenario. Inherited bindings count.
+If any constant remains free, the scheduler can assign those queries
+to separate workers. If a planned group fails a later eligibility check,
+the worker checks the first query independently and can still share
+the remaining queries. Groups finish independently,
 and results and saved traces still appear in declared order.
+
 If all queries fit in one group, extra workers stay idle. Try independent
 workers for lower latency or sharing to save CPU time. With several
 groups, workers can explore different scenarios at the same time.

@@ -88,6 +88,13 @@ pub(crate) fn describe(root: Node<'_>) -> Result<crate::ModelDescription, Diagno
     Declarations::read(root)?.describe(root)
 }
 
+pub(crate) fn describe_batch(
+    root: Node<'_>,
+    fixed: &mut Vec<bool>,
+) -> Result<crate::ModelDescription, Diagnostic> {
+    Declarations::read(root)?.describe_bindings(root, |bound| fixed.push(bound))
+}
+
 pub(crate) fn describe_with_variables(
     root: Node<'_>,
 ) -> Result<(crate::ModelDescription, Vec<String>), Diagnostic> {

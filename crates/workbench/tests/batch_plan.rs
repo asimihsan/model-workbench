@@ -271,3 +271,97 @@ fn describe_requires_named_filter_fields() {
         assert!(value.get("report").is_none());
     }
 }
+
+#[cfg(feature = "shared-safety-study")]
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(32))]
+    #[test]
+    fn only_fixed_scenarios_reserve_a_worker_for_multiple_rows(
+        parent in 0u8..4, child in 0u8..4, filter in proptest::bool::ANY
+    ) {
+        let binds = |mask: u8, value: bool| {
+            ["left", "right"]
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, name)| format!("bind {name} = {value} "))
+                .collect::<String>()
+        };
+        let source = format!(
+            "model Choices {{
+                const left: Bool const right: Bool
+                var bit: Bool init {{ not bit }}
+                action set() when left or right {{ bit := true }}
+                invariant Early = not bit
+                invariant Full = bit or not bit
+                scenario Base {{ {} }}
+                scenario Child extends Base {{ {} }}
+                check Early in Base check Full in Base
+                check Early in Child check Full in Child
+            }}",
+            binds(parent, false),
+            binds(child, true)
+        );
+        let document = prepare(&source).unwrap();
+        let filters = BatchFilters {
+            scenarios: if filter { vec!["Child".into()] } else { vec![] },
+            ..Default::default()
+        };
+        let plan = BatchCheckPlan::prepare(
+            &document,
+            filters,
+            BatchCheckOptions {
+                share_safety: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let offset = if filter { 0 } else { 2 };
+        if !filter {
+            proptest::prop_assert_eq!(plan.proposed_group_len(0), if parent == 3 { 2 } else { 1 });
+        }
+        proptest::prop_assert_eq!(
+            plan.proposed_group_len(offset),
+            if parent | child == 3 { 2 } else { 1 }
+        );
+        let mut rows = plan.sequential(&document).unwrap();
+        for (index, (_, result)) in rows.by_ref().enumerate() {
+            let expected = plan.check_independent(&document, index).unwrap();
+            proptest::prop_assert_eq!(result.unwrap().verdict(), expected.verdict());
+        }
+        proptest::prop_assert_eq!(
+            rows.sharing_stats().groups,
+            usize::from(!filter && parent == 3) + usize::from(parent | child == 3)
+        );
+    }
+}
+
+#[cfg(feature = "shared-safety-study")]
+#[test]
+fn two_free_queries_do_not_collapse_to_one_worker() {
+    let document = prepare(
+        "model Free {
+            const flag: Bool
+            var bit: Bool
+            init { not bit }
+            action set() when flag { bit := true }
+            invariant First = not bit
+            invariant Second = bit or not bit
+            scenario S {}
+            check First in S
+            check Second in S
+        }",
+    )
+    .unwrap();
+    let plan = BatchCheckPlan::prepare(
+        &document,
+        BatchFilters::default(),
+        BatchCheckOptions {
+            share_safety: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(plan.proposed_group_len(0), 1);
+    assert_eq!(plan.proposed_group_len(1), 1);
+}

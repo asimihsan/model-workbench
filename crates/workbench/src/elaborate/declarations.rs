@@ -62,12 +62,22 @@ pub(super) struct Declarations<'a> {
 
 impl<'a> Declarations<'a> {
     pub(super) fn describe(&self, root: Node<'_>) -> Result<crate::ModelDescription, Diagnostic> {
+        self.describe_bindings(root, |_| {})
+    }
+
+    pub(super) fn describe_bindings(
+        &self,
+        root: Node<'_>,
+        mut record_fixed: impl FnMut(bool),
+    ) -> Result<crate::ModelDescription, Diagnostic> {
         let queries = self
             .queries
             .iter()
             .map(|query| {
                 let (property, scenario, _) = query_parts(*query);
-                self.describe_query(word(scenario), word(property))
+                let (description, fixed) = self.query_bindings(word(scenario), word(property))?;
+                record_fixed(fixed);
+                Ok(description)
             })
             .collect::<Result<_, Diagnostic>>()?;
         Ok(crate::ModelDescription {
@@ -81,13 +91,26 @@ impl<'a> Declarations<'a> {
         scenario: &str,
         property: &str,
     ) -> Result<crate::QueryDescription, Diagnostic> {
+        Ok(self.query_bindings(scenario, property)?.0)
+    }
+
+    fn query_bindings(
+        &self,
+        scenario: &str,
+        property: &str,
+    ) -> Result<(crate::QueryDescription, bool), Diagnostic> {
         let selected = self.select(scenario, property, None)?;
-        Ok(crate::QueryDescription {
-            scenario: scenario.to_owned(),
-            property: property.to_owned(),
-            kind: selected.query_kind.public(),
-            expectation: selected.expectation,
-        })
+        // select resolves inherited overrides and rejects unknown binding names.
+        let fixed = selected.binds.len() == self.constants.len();
+        Ok((
+            crate::QueryDescription {
+                scenario: scenario.to_owned(),
+                property: property.to_owned(),
+                kind: selected.query_kind.public(),
+                expectation: selected.expectation,
+            },
+            fixed,
+        ))
     }
 
     pub fn read(root: Node<'a>) -> Result<Self, Diagnostic> {

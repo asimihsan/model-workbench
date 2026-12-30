@@ -53,6 +53,7 @@ fn shared_cli_preserves_versioned_rows_traces_fallback_and_cutoff_evidence() {
         &[][..],
         &["--solver", "exhaustive"],
         &["--scenario", "S"],
+        &["--scenario", "Free"],
         &[
             "--scenario",
             "S",

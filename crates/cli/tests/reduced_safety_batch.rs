@@ -373,7 +373,7 @@ fn reduced_shared_workers_match_streamed_reports_across_group_boundaries() {
         writeln!(source, "invariant Extra{i} = ready or not ready").unwrap();
         writeln!(source, "check Extra{i} in S expect holds").unwrap();
     }
-    source.push_str("check BooleanIgnored in Free\n");
+    source.push_str("check BooleanIgnored in Free\ncheck Extra0 in Free\n");
     source.push_str("check BooleanReady in Alt expect holds\n");
     source.push_str("check NeverReady in Alt expect violation\n}");
     fs::write(&model, &source).unwrap();
@@ -411,7 +411,7 @@ fn reduced_shared_workers_match_streamed_reports_across_group_boundaries() {
             &[&options[..], &["--trace-dir", serial_dir.to_str().unwrap()]].concat(),
         );
         let serial_report = Envelope::decode(&serial.stdout).unwrap();
-        assert_eq!(serial_report.rows.len(), 25);
+        assert_eq!(serial_report.rows.len(), 26);
         let expected_traces = snapshot(&serial_dir);
         if limit == "100000" {
             assert!(expected_traces.contains_key(std::ffi::OsStr::new("S-NeverReady.trace.json")));

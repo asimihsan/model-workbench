@@ -70,6 +70,7 @@ pub struct BatchCheckPlan {
     source_sha256: String,
     model: ModelDescription,
     selected: BatchQuerySelection,
+    fixed_by_declaration: Vec<bool>,
     options: BatchCheckOptions,
 }
 
@@ -85,12 +86,18 @@ impl BatchCheckPlan {
                 "shared safety requires a build with the shared-safety-study feature",
             ));
         }
-        let model = describe(document)?;
+        let mut fixed_by_declaration = Vec::new();
+        let model = if options.share_safety {
+            crate::elaborate::describe_batch(document.tree.root(), &mut fixed_by_declaration)?
+        } else {
+            describe(document)?
+        };
         let selected = select_batch_queries(&model.queries, filters)?;
         Ok(Self {
             source_sha256: document.source_sha256().to_owned(),
             model,
             selected,
+            fixed_by_declaration,
             options,
         })
     }
@@ -131,7 +138,12 @@ impl BatchCheckPlan {
                 QueryKind::Invariant | QueryKind::TransitionInvariant
             )
         };
-        if !self.options.share_safety || !safety(first) {
+        // The shared checker requires a fixed configuration. Keep free
+        // scenarios independently schedulable even when sharing was requested.
+        if !self.options.share_safety
+            || !safety(first)
+            || !self.fixed_by_declaration[self.selected.indices[position]]
+        {
             return 1;
         }
         1 + self.selected.indices[position + 1..]
