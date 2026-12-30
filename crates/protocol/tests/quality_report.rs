@@ -115,6 +115,59 @@ fn a_complete_trigger_probe_requires_a_completed_temporal_verdict() {
 }
 
 #[test]
+fn trigger_result_matches_probe_status_and_witness_availability() {
+    let mut report = complete_standard_report(
+        "trigger",
+        json!({
+            "finding":"trigger_present",
+            "result":{"verdict":"violation","states":"1","named_edges":"0","has_witness":true},
+            "trigger_coverage":{
+                "status":"observed","exhaustive":false,"admissible_instances":"1",
+                "initialized_instances":"1","responses":[
+                    {"no_trigger":"0","immediate":"0","pending":"1","pending_seeds":"1"}
+                ]
+            }
+        }),
+    );
+    assert!(read(&report).is_ok());
+    report["probes"][0]["evidence"]["result"]["has_witness"] = json!(false);
+    assert!(read(&report).is_err(), "violation lacked a witness");
+    report["probes"][0]["evidence"]["result"]["has_witness"] = json!(true);
+    report["status"] = json!("cutoff");
+    report["probes"][0]["status"] = json!("cutoff");
+    report["probes"][0]["diagnostic"] =
+        json!({"kind":"cutoff","message":"Work limit reached","span":null});
+    assert!(
+        read(&report).is_err(),
+        "a cutoff claimed a definitive verdict"
+    );
+    report["probes"][0]["evidence"]["result"]["verdict"] = json!("cutoff");
+    assert!(read(&report).is_err(), "a cutoff claimed a witness");
+    report["probes"][0]["evidence"]["result"]["has_witness"] = json!(false);
+    assert!(
+        read(&report).is_ok(),
+        "a cutoff can still observe a trigger"
+    );
+    report["probes"][0]["evidence"]["trigger_coverage"]["exhaustive"] = json!(true);
+    assert!(read(&report).is_err(), "a cutoff cannot exhaust coverage");
+    let coverage = &mut report["probes"][0]["evidence"]["trigger_coverage"];
+    coverage["exhaustive"] = json!(false);
+    coverage["initialized_instances"] = json!("0");
+    assert!(
+        read(&report).is_err(),
+        "a response scan requires initialization"
+    );
+    let evidence = &mut report["probes"][0]["evidence"];
+    evidence["finding"] = json!("unknown");
+    evidence["trigger_coverage"]["responses"][0] =
+        json!({"no_trigger":"0","immediate":"0","pending":"0","pending_seeds":"0"});
+    assert!(
+        read(&report).is_ok(),
+        "the cutoff can precede initialization"
+    );
+}
+
+#[test]
 fn a_complete_fault_probe_requires_the_corresponding_finding() {
     let mut data = complete_standard_report(
         "fault",
@@ -507,8 +560,32 @@ fn retains_a_completed_trigger_scan_when_the_expectation_cannot_be_judged() {
         }
     }]);
     assert!(read(&data).is_ok());
+    data["probes"][0]["evidence"]["trigger_coverage"]["admissible_instances"] = json!("2");
+    assert!(
+        read(&data).is_err(),
+        "exhaustive coverage requires every admissible instance"
+    );
     data["probes"][0]["evidence"]["trigger_coverage"]["exhaustive"] = json!(false);
     assert!(read(&data).is_err());
+
+    let evidence = &mut data["probes"][0]["evidence"];
+    evidence["finding"] = json!("trigger_present");
+    evidence["trigger_coverage"]["responses"][0] =
+        json!({"no_trigger":"0","immediate":"0","pending":"1","pending_seeds":"1"});
+    evidence["result"]["verdict"] = json!("violation");
+    evidence["result"]["has_witness"] = json!(true);
+    assert!(
+        read(&data).is_ok(),
+        "an invalid expectation preserves a completed violation"
+    );
+    data["probes"][0]["evidence"]["trigger_coverage"]["exhaustive"] = json!(true);
+    assert!(read(&data).is_err(), "a violation cannot exhaust coverage");
+    data["probes"][0]["evidence"]["trigger_coverage"]["exhaustive"] = json!(false);
+    data["probes"][0]["evidence"]["trigger_coverage"]["initialized_instances"] = json!("0");
+    assert!(
+        read(&data).is_err(),
+        "a completed result requires observed coverage"
+    );
 }
 
 #[test]

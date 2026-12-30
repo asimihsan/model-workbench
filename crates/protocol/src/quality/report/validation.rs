@@ -305,7 +305,15 @@ impl StandardEvidence {
                         | (ProbeStatus::Complete, Verdict::Unreachable, false)
                         | (ProbeStatus::Cutoff, Verdict::Cutoff, false)
                 ),
-                ProbeKind::Trigger => true,
+                ProbeKind::Trigger => match (result.verdict, result.has_witness) {
+                    (Verdict::Holds, false) | (Verdict::Violation, true) => {
+                        probe.status == ProbeStatus::Complete
+                            || (probe.has_expectation_error()
+                                && self.supports_complete_status(ProbeKind::Trigger))
+                    }
+                    (Verdict::Cutoff, false) => probe.status == ProbeStatus::Cutoff,
+                    _ => false,
+                },
                 ProbeKind::Actions | ProbeKind::Witness | ProbeKind::Branch => false,
             };
             if !valid {
@@ -338,10 +346,17 @@ impl StandardEvidence {
             responses,
         }) = &self.trigger_coverage
         {
-            if initialized_instances.0 > admissible_instances.0
-                || responses
-                    .iter()
-                    .any(|response| response.pending_seeds.0 < response.pending.0)
+            if (*exhaustive
+                && (verdict != Some(Verdict::Holds)
+                    || initialized_instances != admissible_instances))
+                || initialized_instances.0 > admissible_instances.0
+                || responses.iter().any(|response| {
+                    response.pending_seeds.0 < response.pending.0
+                        || (initialized_instances.0 == 0
+                            && (response.no_trigger.0 != 0
+                                || response.immediate.0 != 0
+                                || response.pending_seeds.0 != 0))
+                })
             {
                 return false;
             }
