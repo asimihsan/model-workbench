@@ -329,6 +329,7 @@ mod live_tests {
         live(valid.clone(), &inputs).unwrap();
         for (path, value) in [
             ("/report/work", json!("11")),
+            ("/report/work", json!("0")),
             ("/report/source_sha256", json!("other")),
             ("/report/property", json!("Q")),
             ("/report/scenario", json!("T")),
