@@ -60,6 +60,9 @@ export async function investigateBackup(page, expect, origin, mount) {
   await expect(property).toHaveValue("BackupFinishes");
   await expect(editor).toContainText("model BackupUpload");
   await expect(run).toBeEnabled();
+  await expect(page.locator("#example")).toHaveValue("backup-upload");
+  await expect(property.locator('option[value="RecoveredAndUploaded"]')).toHaveCount(0);
+  await expect(editor).toContainText("connectionDrops() when uploaded and not disconnected");
   await check("BackupFinishes", "holds");
   const nextTab = page.waitForEvent("popup");
   await exerciseLink.click();
@@ -102,6 +105,7 @@ export async function investigateBackup(page, expect, origin, mount) {
   await expect(guide).toHaveURL(origin + mount + "workbench/?example=backup-reconnect");
   const repaired = await guide.request.get(new URL("examples/" + repair.name, guide.url()).href);
   assert.deepEqual(await repaired.body(), repair.buffer);
+  await expect(guide.locator("#example")).toHaveValue("backup-reconnect");
   await expect(guide.locator("#property")).toHaveValue("BackupFinishes");
   await expect(guide.locator('#property option[value="RecoveredAndUploaded"]')).toHaveCount(1);
   await guide.locator("#run").click();
