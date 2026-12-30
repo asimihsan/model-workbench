@@ -151,6 +151,12 @@ command 2. The observation shows one delivery and one acknowledgement.
 The saved model path shows both `apply` and `recordMarker` at that
 position. Use the native command to recheck the recording.
 
+If your model declares a response property in the recorded scenario,
+**Observe response** replays the saved model path before checking the
+obligation. A response can trigger between two modeled writes in one
+caller command. The observation reports model state positions, so
+those positions can advance faster than the recording's command count.
+
 A match explains the captured commands under `Split`. The design can
 still allow a crash and retry that charges twice, which is a separate
 question for `check`.

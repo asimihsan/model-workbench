@@ -1,7 +1,8 @@
 //! A normalized command can span an explicitly bounded modeled operation.
 use serde::{Deserialize, Serialize};
+use serde_json::Value as Json;
 
-use super::decode::{decode, mapping_shape, objects, report_shape};
+use super::decode::{decode, decode_document, mapping_shape, objects, read_document, report_shape};
 use super::{
     ArgumentMapping, ComparedObservation, DecodeError, OBSERVATION_MAPPING_BYTE_LIMIT,
     ObservationCandidate, ObservationMapping, RECORDING_CHECK_BYTE_LIMIT, RECORDING_STEP_LIMIT,
@@ -156,7 +157,11 @@ impl OperationRecordingCheck {
     /// Validate portable boundaries and counts. The engine must independently
     /// verify that the recorded observations match the modeled execution.
     pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
-        let report: Self = decode(bytes, RECORDING_CHECK_BYTE_LIMIT, |doc| {
+        Self::decode_document(read_document(bytes, RECORDING_CHECK_BYTE_LIMIT)?)
+    }
+
+    pub(super) fn decode_document(doc: Json) -> Result<Self, DecodeError> {
+        let report: Self = decode_document(doc, |doc| {
             doc["schema"].is_string()
                 && doc["completion"].is_string()
                 && report_shape(doc)

@@ -214,7 +214,7 @@ fn check_fair_wire(source: &str, checked: &RecordingCheck) {
     assert_eq!(run_wire(&request)["error"]["kind"], "invalid_replay");
 }
 
-fn run_wire(request: &Value) -> Value {
+pub(super) fn run_wire(request: &Value) -> Value {
     serde_json::from_str(&model_workbench::wire::execute_json(&request.to_string())).unwrap()
 }
 

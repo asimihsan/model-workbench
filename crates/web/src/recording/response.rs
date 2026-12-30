@@ -30,9 +30,6 @@ pub(super) fn ResponseObservation(
     let Outcome::Matched { path, .. } = &investigation.outcome else {
         return ().into_any();
     };
-    if investigation.uses_operation_mapping {
-        return ().into_any();
-    }
     let path_states = path.steps.len() + 1;
     let scenario = investigation.recording.scenario.clone();
     let choices = Memo::new(move |_| {
@@ -62,6 +59,9 @@ pub(super) fn ResponseObservation(
                 <section aria-labelledby="recording-response-heading">
                     <h4 id="recording-response-heading">"Response obligations on the saved model path"</h4>
                     <p>"This follows one replayed model path. It does not assess other possible paths or prove eventual progress."</p>
+                    {investigation.uses_operation_mapping.then(|| view! {
+                        <p>"State positions start at zero and include the modeled states within each command."</p>
+                    })}
                     <label>"Response property"
                         <select id="recording-response-property"
                             prop:value=move || selected.get()

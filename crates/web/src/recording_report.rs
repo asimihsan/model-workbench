@@ -8,12 +8,9 @@ pub(crate) use model_workbench_protocol::Binding as Field;
 use model_workbench_protocol::Step;
 pub(crate) use model_workbench_protocol::recording::RecordingStop as Stop;
 pub(crate) use model_workbench_protocol::recording::operations::OperationRecordingOutcome as Outcome;
-use model_workbench_protocol::recording::operations::{
-    OperationRecordingCheck, OperationRecordingSchema,
-};
 use model_workbench_protocol::recording::{
-    ExternalRecording, RECORDING_BYTE_LIMIT, RecordingCheck, RecordingCompletion, RecordingOutcome,
-    decode_recording, decode_recording_check,
+    ExternalRecording, RECORDING_BYTE_LIMIT, RecordingCompletion, SavedRecordingCheck,
+    decode_recording,
 };
 
 use crate::artifact_digest::sha256;
@@ -31,15 +28,8 @@ impl RecordingInvestigation {
     pub(crate) fn read(source: &str, recording: &str, report: &str) -> Result<Self, String> {
         let normalized = decode_recording(recording.as_bytes())
             .map_err(|error| format!("Invalid normalized recording: {error}"))?;
-        let (native, uses_operation_mapping) = match decode_recording_check(report.as_bytes()) {
-            Ok(legacy) => (into_operation_view(legacy), false),
-            Err(legacy_error) => (
-                OperationRecordingCheck::decode(report.as_bytes()).map_err(|operation_error| {
-                    format!("Invalid recording check report: {legacy_error}; {operation_error}")
-                })?,
-                true,
-            ),
-        };
+        let native = SavedRecordingCheck::decode(report.as_bytes())
+            .map_err(|error| format!("Invalid recording check report: {error}"))?;
 
         if native.source_sha256 != sha256(source.as_bytes()) {
             return Err("The recording check belongs to a different model source.".into());
@@ -65,7 +55,7 @@ impl RecordingInvestigation {
             recording: normalized,
             recording_sha256: native.recording_sha256,
             outcome: native.result,
-            uses_operation_mapping,
+            uses_operation_mapping: native.uses_operation_mapping,
         })
     }
 
@@ -123,42 +113,7 @@ impl RecordingInvestigation {
     }
 }
 
-// Normalize for display after the legacy decoder has checked its path length.
-fn into_operation_view(report: RecordingCheck) -> OperationRecordingCheck {
-    let result = match report.result {
-        RecordingOutcome::Matched { steps, path } => Outcome::Matched {
-            path,
-            command_ends: (1..=steps).collect(),
-        },
-        RecordingOutcome::Mismatch {
-            step,
-            observed,
-            expected_examples,
-        } => Outcome::Mismatch {
-            step,
-            observed,
-            expected_examples,
-        },
-        RecordingOutcome::Unresolved { step, reason } => Outcome::Unresolved { step, reason },
-    };
-    OperationRecordingCheck {
-        schema: OperationRecordingSchema::V1,
-        source_sha256: report.source_sha256,
-        scenario: report.scenario,
-        property: report.property,
-        instance: report.instance,
-        implementation_revision: report.implementation_revision,
-        mapping_revision: report.mapping_revision,
-        mapping_sha256: report.mapping_sha256,
-        recording_sha256: report.recording_sha256,
-        completion: report.completion,
-        work_limit: report.work_limit,
-        work: report.work,
-        result,
-    }
-}
-
-fn same_identity(report: &OperationRecordingCheck, recording: &ExternalRecording) -> bool {
+fn same_identity(report: &SavedRecordingCheck, recording: &ExternalRecording) -> bool {
     report.source_sha256 == recording.source_sha256
         && report.scenario == recording.scenario
         && report.property == recording.property

@@ -1231,5 +1231,10 @@ An interrupted capture with a fully matched prefix reports the next
 external command as unresolved. If a pending operation reaches its
 bound first, the report identifies that operation's external command.
 
+Response observations and fair continuation replay the complete matched
+model path. Their trigger and response positions count model states,
+starting at zero for the initial state. They can refer to an internal
+state that the recorder never sampled.
+
 Use the `operation-mapping-v1` and `operation-recording-check-v1`
 arguments to `mise run schemas:generate` to export these contracts.

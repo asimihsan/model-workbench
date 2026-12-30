@@ -2,12 +2,14 @@
 mod decode;
 pub mod operations;
 mod response;
+mod saved_check;
 
 pub use decode::{DecodeError, decode_mapping, decode_recording, decode_recording_check};
 pub use response::{
     ObservedObligation, RecordingContinuation, RecordingContinuationOutcome, RecordingResponse,
     RecordingResponseKind,
 };
+pub use saved_check::SavedRecordingCheck;
 use serde::{Deserialize, Serialize};
 
 use crate::{Binding, Instance, Value, Witness, WorkUnits};

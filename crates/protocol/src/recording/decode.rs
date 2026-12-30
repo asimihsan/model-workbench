@@ -51,7 +51,11 @@ pub fn decode_recording(bytes: &[u8]) -> Result<ExternalRecording, DecodeError> 
 /// Decode a saved report. Establishing the reported outcome requires checking
 /// the recording against the model and observation mapping.
 pub fn decode_recording_check(bytes: &[u8]) -> Result<RecordingCheck, DecodeError> {
-    let report: RecordingCheck = decode(bytes, RECORDING_CHECK_BYTE_LIMIT, report_shape)?;
+    decode_check_document(read_document(bytes, RECORDING_CHECK_BYTE_LIMIT)?)
+}
+
+pub(super) fn decode_check_document(doc: Json) -> Result<RecordingCheck, DecodeError> {
+    let report: RecordingCheck = decode_document(doc, report_shape)?;
     if report.work.0 > report.work_limit.0 {
         return Err(DecodeError::WorkCounts);
     }
@@ -81,10 +85,21 @@ pub(super) fn decode<T: DeserializeOwned>(
     limit: usize,
     shape: impl FnOnce(&Json) -> bool,
 ) -> Result<T, DecodeError> {
+    decode_document(read_document(bytes, limit)?, shape)
+}
+
+pub(super) fn read_document(bytes: &[u8], limit: usize) -> Result<Json, DecodeError> {
     if bytes.len() > limit {
         return Err(DecodeError::ByteLimit);
     }
     let Strict(doc) = serde_json::from_slice(bytes).map_err(DecodeError::Json)?;
+    Ok(doc)
+}
+
+pub(super) fn decode_document<T: DeserializeOwned>(
+    doc: Json,
+    shape: impl FnOnce(&Json) -> bool,
+) -> Result<T, DecodeError> {
     if !shape(&doc) {
         return Err(DecodeError::ObjectShape);
     }

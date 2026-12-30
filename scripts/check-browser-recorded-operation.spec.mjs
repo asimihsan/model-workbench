@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { readFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 test("inspect the model actions within one recorded SQLite delivery", async ({ page }) => {
@@ -54,4 +56,63 @@ test("inspect the model actions within one recorded SQLite delivery", async ({ p
   await open("budget");
   await expect(panel).toContainText("Saved check unresolved at position 2 · verification limit reached");
   await expect(panel).toContainText("Command 2 · deliver");
+});
+
+test("replay an obligation that starts between writes in one recorded command", async ({ page }, info) => {
+  const evidence = process.env.WORKBENCH_BROWSER_OPERATION_FIXTURE;
+  const cli = process.env.WORKBENCH_BROWSER_RECORDING_CLI;
+  test.skip(!evidence || !cli, "Supply the native operation recordings and checker");
+
+  const complete = join(evidence, "complete");
+  const original = await readFile(join(complete, "inbox.model"), "utf8");
+  const source = original.replace("  scenario Split", [
+    "  temporal MarkerAfterEffect = all r in Request:",
+    "    always((pending == AwaitingMarker(r)) implies eventually(r in inbox))",
+    "  temporal AcknowledgeAfterEffect = all r in Request:",
+    "    always((pending == AwaitingMarker(r)) implies eventually(r in acknowledged))",
+    "  check MarkerAfterEffect in Split",
+    "  check AcknowledgeAfterEffect in Split",
+    "  scenario Split",
+  ].join("\n"));
+  expect(source).not.toBe(original);
+  const sourceFile = info.outputPath("response.model");
+  const recordingFile = info.outputPath("response.recording.json");
+  const recording = JSON.parse(await readFile(join(complete, "recording.json"), "utf8"));
+  recording.source_sha256 = createHash("sha256").update(source).digest("hex");
+  await writeFile(sourceFile, source);
+  await writeFile(recordingFile, JSON.stringify(recording));
+  const checked = spawnSync(cli, [
+    "check-recording", sourceFile, "--scenario", "Split", "--json",
+    "--operation-mapping", join(complete, "mapping.json"), "--recording", recordingFile,
+  ], { encoding: "utf8", timeout: 15_000 });
+  expect(checked.error).toBeUndefined();
+  expect(checked.status, checked.stderr).toBe(0);
+
+  await page.goto("?example=rollback");
+  await expect(page.locator("#run")).toBeEnabled();
+  await page.locator("#source-file").setInputFiles(sourceFile);
+  await page.locator("#conformance-recording-file").setInputFiles(recordingFile);
+  await page.locator("#recording-check-file").setInputFiles({
+    name: "response.check.json", mimeType: "application/json", buffer: Buffer.from(checked.stdout),
+  });
+  const panel = page.getByRole("region", { name: "Implementation recording" });
+  await expect(panel).toContainText("Saved check matched 2 commands");
+  const property = panel.getByLabel("Response property");
+  const observe = panel.getByRole("button", { name: "Observe response" });
+  const result = panel.locator("#recording-response-result");
+  await property.selectOption("MarkerAfterEffect");
+  const request = recording.steps[1].arguments.find(({ name }) => name === "request").value;
+  await panel.getByLabel("Quantified bindings (JSON)").fill(JSON.stringify([{ name: "r", value: request }]));
+  await observe.click();
+  await expect(result).toContainText("Observed 4 states on the replayed path.");
+  await expect(result).toContainText("Triggered at state 2. Discharged at state 3.");
+
+  await property.selectOption("AcknowledgeAfterEffect");
+  await observe.click();
+  await expect(result).toContainText("Triggered at state 2. Pending at the last observed state.");
+  await panel.getByRole("button", { name: "Check fair futures for the trigger at state 2" }).click();
+  await expect(panel.locator("#recording-fair-result")).toContainText("can leave this obligation pending forever");
+  await panel.getByRole("button", { name: "Replay modeled failure" }).click();
+  await expect(panel.locator("#recording-fair-replay-result")).toContainText("Modeled failure replay verified");
+  await expect(panel).toContainText("Saved check matched 2 commands");
 });

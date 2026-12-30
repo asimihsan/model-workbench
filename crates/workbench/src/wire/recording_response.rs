@@ -4,7 +4,8 @@ use model_workbench_protocol::{
     WorkUnits,
     recording::{
         RecordingCompletion, RecordingContinuation, RecordingContinuationOutcome,
-        RecordingResponse, RecordingResponseKind, decode_recording_check,
+        RecordingResponse, RecordingResponseKind, SavedRecordingCheck,
+        operations::OperationRecordingOutcome,
     },
     strict_json::binding_shapes,
 };
@@ -13,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     Binding, CompatiblePath, ContinuationOutcome, Diagnostic, DiagnosticKind, Document,
-    RecordingOutcome, ReplayOptions, SessionError, SessionModel,
+    ReplayOptions, SessionError, SessionModel,
 };
 
 pub(super) fn execute(
@@ -125,7 +126,7 @@ fn decode_input(
     }
     let grounding: Vec<Binding> = serde_json::from_value(grounding)
         .map_err(|error| super::bad(format!("invalid response grounding: {error}")))?;
-    let report = decode_recording_check(recording_report.as_bytes())
+    let report = SavedRecordingCheck::decode(recording_report.as_bytes())
         .map_err(|error| super::bad(format!("invalid recording check report: {error}")))?;
     if report.source_sha256 != document.source_sha256() {
         return Err(Diagnostic::new(
@@ -144,7 +145,7 @@ fn decode_input(
             "the recording report needs a complete recording and a canonical digest",
         ));
     }
-    let RecordingOutcome::Matched { path, .. } = report.result else {
+    let OperationRecordingOutcome::Matched { path, .. } = report.result else {
         return Err(super::bad(
             "a matched recording with a modeled path is required",
         ));

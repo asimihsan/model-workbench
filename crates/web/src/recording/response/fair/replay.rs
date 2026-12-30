@@ -5,7 +5,7 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use model_workbench_protocol::{
     Instance, Lasso, SelectionInfo, Witness,
-    recording::{RecordingOutcome, decode_recording_check},
+    recording::{SavedRecordingCheck, operations::OperationRecordingOutcome},
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -53,8 +53,8 @@ pub(super) fn actions(
                 {
                     return;
                 }
-                let Ok(recorded) = decode_recording_check(bytes.as_bytes()) else { return };
-                let RecordingOutcome::Matched { path, .. } = recorded.result else { return };
+                let Ok(recorded) = SavedRecordingCheck::decode(bytes.as_bytes()) else { return };
+                let OperationRecordingOutcome::Matched { path, .. } = recorded.result else { return };
                 let Outcome::FairFailure { trace } = &future.outcome else { return };
                 let request = json!({
                     "operation": "replay", "source": snapshot.inputs.source,
