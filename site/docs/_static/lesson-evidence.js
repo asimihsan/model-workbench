@@ -8,6 +8,8 @@ export function lessonResult(check, {scenario,property,work_limit}, identity) {
   const {result,trace,kind} = check.report;
   const work = result.evidence.stats.work;
   if (check.status !== "checked" || kind !== "verified_check" ||
+      Object.hasOwn(check.report,"pin_sha256") || result.solver.reason === "pinned_configuration" ||
+      result.evidence.generation === "pinned" ||
       result.selection.scenario !== scenario || result.selection.property !== property ||
       result.source_sha256 !== identity || result.work_limit !== work_limit ||
       result.solver.requested !== "auto" || result.solver.selected !== "exhaustive" ||

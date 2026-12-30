@@ -55,6 +55,44 @@ export async function investigateTopUp(page, expect, origin, mount) {
   await expect(trace).toBeHidden();
   await run("inconclusive");
   await lab.locator("#fare-limit").uncheck();
+  // With a free setting, the completed instance includes a binding that
+  // the selected scenario leaves open. The paid witness chooses allowed.
+  const choices = original.replace("  var credit","  const allowed: Bool\n  var credit")
+    .replace("Paid = screen","Paid = allowed and screen")
+    .replace("credit != Twice","credit != Twice and allowed");
+  await editor.fill(choices);
+  await run("Paid · found");
+  await expect(status).toContainText("Replay verified");
+  await query.fill("OneFare");
+  await run("OneFare · violation");
+  // Supply the genuine passing configuration to a worker behind the
+  // lesson's back. It must never label this as full-scenario safety.
+  await page.evaluate(async source=>{
+    const {executeTool} = await import(new URL("../../workbench/webmcp.js",location.href));
+    const paid = await executeTool("check_verified",{source,scenario:"Kiosk",
+      property:"Paid",solver:"auto",work_limit:"5000000"});
+    if (!paid.report.instance_artifact) throw Error("Missing paid configuration");
+    window.pinTest = {post:Worker.prototype.postMessage};
+    Worker.prototype.postMessage = function(input,...args) {
+      if (input?.operation === "check_verified") {
+        input = {...input,instance:paid.report.instance_artifact};
+        this.addEventListener("message",({data})=>{
+          window.pinTest.verdict = data.report?.result.verdict;
+          window.pinTest.reason = data.report?.result.solver.reason;
+        });
+      }
+      return window.pinTest.post.call(this,input,...args);
+    };
+  },choices);
+  try {
+    await run("Could not verify");
+    assert.deepEqual(await page.evaluate(()=>[window.pinTest.verdict,window.pinTest.reason]),
+      ["holds","pinned_configuration"]);
+    await expect(trace).toBeHidden();
+    await expect(preview).toBeHidden();
+  } finally {
+    await page.evaluate(()=>{Worker.prototype.postMessage=window.pinTest.post;delete window.pinTest;});
+  }
   await editor.fill("model Incomplete {");
   await run("Could not check this model");
   const operation = "credit := if credit == NoneYet then Once else Twice";
