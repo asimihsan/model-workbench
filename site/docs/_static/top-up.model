@@ -1,0 +1,29 @@
+model TopUp {
+  enum Credit { NoneYet, Once, Twice }
+  enum Screen { Waiting, TimedOut, Confirmed }
+  var credit: Credit
+  var screen: Screen
+  var retried: Bool
+
+  init { credit == NoneYet and screen == Waiting and not retried }
+
+  action complete() when screen == Waiting {
+    credit := if credit == NoneYet then Once else Twice
+    screen := Confirmed
+  }
+
+  action timeout() when screen == Waiting {
+    screen := TimedOut
+  }
+
+  action retry() when screen == TimedOut and not retried {
+    retried := true
+    screen := Waiting
+  }
+
+  invariant OneFare = credit != Twice
+  predicate Paid = screen == Confirmed and credit == Once
+  scenario Kiosk {}
+  check OneFare in Kiosk
+  find reachable Paid in Kiosk
+}

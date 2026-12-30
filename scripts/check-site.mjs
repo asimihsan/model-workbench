@@ -1,3 +1,4 @@
+import { investigateTopUp } from "./site-top-up.mjs";
 import { investigateBundle, rejectSwappedBundleWitness } from "./site-bundle-exercise.mjs";
 import { checkMarkdown } from "./site-markdown.mjs";
 // Acceptance for the assembled static site and its real production WASM engine.
@@ -488,6 +489,7 @@ async function journey(browser,browserName,mount,viewport){
     await shot("tutorial");
     await authorStartup(page, expect);
     await investigateBackup(page, expect, origin, mount);
+    await investigateTopUp(page, expect, origin, mount);
     await inspectInbox(page, expect, origin, mount);
     await investigateInvitations(page, expect, origin, mount);
     await imagesLoaded(page,1);

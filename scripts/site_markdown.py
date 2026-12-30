@@ -33,6 +33,12 @@ def article_markdown(article: Tag) -> str:
             "html.parser",
         )
         lesson.replace_with(explanation)
+    fare = article.select_one("#fare-lab")
+    if fare:
+        fare.replace_with(BeautifulSoup(
+            '<p><a href="#test-your-prediction">Open the transit card editor</a> to check and replay your changes.</p>',
+            "html.parser",
+        ))
     bundle = article.select_one("#bundle-lab")
     if bundle:
         link = BeautifulSoup(

@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+
+// These changes are test inputs. Keep the learner's page free of worked answers.
+export async function investigateTopUp(page, expect, origin, mount) {
+  await page.goto(origin+mount+"docs/top-up/");
+  const lab = page.locator("#fare-lab");
+  const editor = lab.locator("textarea");
+  const query = lab.locator("#fare-query");
+  const status = lab.getByRole("status");
+  const trace = lab.locator("pre");
+  const preview = page.locator(".page-copy details");
+  const run = async message => {
+    await lab.locator("#fare-check").click();
+    await expect(status).toContainText(message, {timeout:15000});
+  };
+  const original = await fs.readFile(new URL("../site/docs/_static/top-up.model",import.meta.url),"utf8");
+  await expect(editor).toHaveValue(original);
+  const check = lab.locator("#fare-check");
+  const stop = lab.locator("#fare-stop");
+  const worker = "**/workbench/tool-worker.js";
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route(worker, async route => {
+    await pending;
+    await route.continue().catch(() => {});
+  });
+  try {
+    await check.focus();
+    await check.press("Enter");
+    await expect(check).toBeFocused({timeout:1500});
+    await page.keyboard.press("Tab");
+    await expect(stop).toBeFocused();
+    await stop.press("Enter");
+    await expect(status).toContainText("Stopped");
+    await expect(check).toBeFocused();
+    await check.press("Enter");
+    await stop.focus();
+  } finally {
+    release();
+    await page.unroute(worker);
+  }
+  await expect(status).toContainText("OneFare · holds",{timeout:15000});
+  await expect(check).toBeFocused();
+  await expect(preview).toBeVisible();
+  await query.fill("Paid");
+  await expect(preview).toBeHidden();
+  await run("Paid · found");
+  await expect(status).toContainText("Replay verified");
+  await expect(trace).toContainText("1. complete · credit = Once");
+  await lab.locator("#fare-limit").check();
+  await expect(trace).toBeHidden();
+  await run("inconclusive");
+  await lab.locator("#fare-limit").uncheck();
+  await editor.fill("model Incomplete {");
+  await run("Could not check this model");
+  const operation = "credit := if credit == NoneYet then Once else Twice";
+  const changed = original.replace("  invariant", `  action lostReply() when screen == Waiting {
+    ${operation}
+    screen := TimedOut
+  }
+  invariant`);
+  await editor.fill(changed);
+  await query.fill("OneFare");
+  await run("OneFare · violation");
+  await expect(status).toContainText("Replay verified");
+  await expect(trace).toContainText("1. lostReply · credit = Once, screen = TimedOut");
+  await expect(trace).toContainText("2. retry · credit = Once, screen = Waiting");
+  await expect(trace).toContainText("3. complete · credit = Twice");
+  await expect(preview).toBeHidden();
+  // A durable record for this single paid order changes atomically with the fare.
+  // Distinguish a retry of an applied order from a retry after a lost request.
+  const repaired = changed.replaceAll(operation, "credit := if credit == NoneYet then Once else credit")
+    .replace("  init", "  var creditedAtRetry: Bool\n  init")
+    .replace("init {", "init { not creditedAtRetry and")
+    .replace("retried := true", "creditedAtRetry := credit == Once\n    retried := true")
+    .replace("  scenario", `  predicate RequestLost = retried and not creditedAtRetry and Paid
+  predicate ReplyLost = retried and creditedAtRetry and Paid
+  predicate NoFare = retried and screen == TimedOut and credit == NoneYet
+  scenario`)
+    .replace("  check", `  find reachable RequestLost in Kiosk
+  find reachable ReplyLost in Kiosk
+  find reachable NoFare in Kiosk
+  check`);
+  await editor.fill(repaired);
+  await run("OneFare · holds");
+  for (const [name, first, last] of [
+    ["RequestLost", "timeout", "complete · credit = Once"],
+    ["ReplyLost", "lostReply", "complete · credit = Once"],
+    ["NoFare", "timeout", "timeout · credit = NoneYet"],
+  ]) {
+    await query.fill(name);
+    await run(name+" · found");
+    await expect(trace).toContainText("1. "+first+" ·");
+    await expect(trace).toContainText("3. "+last);
+  }
+  await expect(preview).toBeHidden();
+  await lab.locator("#fare-reset").click();
+  await expect(editor).toHaveValue(original);
+  await expect(trace).toBeHidden();
+  await expect(query).toHaveValue("OneFare");
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
+}

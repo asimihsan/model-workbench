@@ -40,6 +40,11 @@ export async function checkMarkdown(root, origin) {
       if (file === "docs/how-to/index.md") {
         assert(body.includes("[Run the shared release exercise](./#can-you-reuse-a-trace-after-adding-a-release)"));
       }
+      if (file === "docs/top-up/index.md") {
+        assert(body.includes("[Open the transit card editor](./#test-your-prediction)"));
+        assert(body.includes("invariant OneFare = credit != Twice"));
+        assert(body.includes("model-workbench replay trial.model trial.json"));
+      }
       if (file === "docs/fencing/index.md") {
         assert(body.includes("GrantBlocksFirstOldWrite --trace"));
         assert(body.includes("fencing-execution.svg"));
