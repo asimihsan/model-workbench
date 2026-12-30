@@ -18,7 +18,6 @@ extern "C" {
         host: &web_sys::Element,
         source: &str,
         change: &js_sys::Function,
-        run: &js_sys::Function,
         cursor: &js_sys::Function,
     ) -> Result<u32, JsValue>;
     #[wasm_bindgen(catch, js_namespace = WorkbenchEditor, js_name = setText)]

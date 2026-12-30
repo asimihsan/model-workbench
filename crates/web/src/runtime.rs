@@ -71,7 +71,6 @@ struct Runtime {
     context: editor::Context,
     _cursor: Option<Closure<dyn FnMut(u32, u32)>>,
     _edit: Option<Closure<dyn FnMut(String, bool)>>,
-    _run: Option<Closure<dyn FnMut()>>,
 }
 
 fn with(action: impl FnOnce(&mut Runtime)) {
@@ -99,7 +98,6 @@ pub fn install(state: RwSignal<AppState>) {
             context,
             _cursor: None,
             _edit: None,
-            _run: None,
         })
     });
     files::load_catalog();
@@ -124,13 +122,11 @@ pub fn mount_editor(host: &web_sys::Element) {
             Box::new(move |from, to| context.select(from, to)) as Box<dyn FnMut(u32, u32)>
         );
         let edit = Closure::wrap(Box::new(edit_source) as Box<dyn FnMut(String, bool)>);
-        let run = Closure::wrap(Box::new(|| run_operation("check")) as Box<dyn FnMut()>);
         let source = runtime.state.get_untracked().inputs.source;
         runtime.editor = bridge::mount(
             host,
             &source,
             edit.as_ref().unchecked_ref(),
-            run.as_ref().unchecked_ref(),
             cursor.as_ref().unchecked_ref(),
         )
         .map_err(|error| {
@@ -142,7 +138,6 @@ pub fn mount_editor(host: &web_sys::Element) {
         .ok();
         runtime._cursor = Some(cursor);
         runtime._edit = Some(edit);
-        runtime._run = Some(run);
     });
 }
 fn edit_source(source: String, binding_only: bool) {

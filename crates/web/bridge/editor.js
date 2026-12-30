@@ -30,7 +30,7 @@ const modelLanguage = StreamLanguage.define({
 
 globalThis.WorkbenchEditor = {
   initialExample() { return new URL(globalThis.location.href).searchParams.get("example") || "startup"; },
-  mount(host, initial, onChange, onRun, onCursor) {
+  mount(host, initial, onChange, onCursor) {
     const handle = nextHandle++;
     const entry = { suppress: false, view: null, rawSource: initial, reported: initial, crlf: uniformCRLF(initial) };
     const reportSelection = (state) => {
@@ -48,7 +48,7 @@ globalThis.WorkbenchEditor = {
       invertedEffects.of(tr => marked(tr) ? [bindingEdit.of(true)] : []),
       basicSetup, modelLanguage, lintGutter(), EditorView.lineWrapping,
       Prec.highest(keymap.of([
-        { key: "Mod-Enter", run: () => { onRun(); return true; } },
+        { key: "Mod-Enter", run: () => { document.getElementById("run")?.click(); return true; } },
         { key: "Alt-Enter", run: () => {
           const preview = document.getElementById("binding-choice");
           if (preview) preview.focus();

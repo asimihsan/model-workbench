@@ -228,7 +228,7 @@ pub struct AppState {
     pub response: Option<Arc<Value>>,
     // Editable source literals at check time, separate from the live draft.
     pub checked_settings: Arc<str>,
-    pending_observables: Vec<String>,
+    pub(crate) pending_observables: Vec<String>,
     pub response_revision: Option<u64>,
     pub status: String,
     pub busy: bool,

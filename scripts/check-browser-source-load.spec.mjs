@@ -52,6 +52,32 @@ function holdEditDebounce(initiallyHeld) {
   };
 }
 
+test("editor run shortcut leaves pending policy refresh intact", async ({ page }) => {
+  await page.addInitScript(holdEditDebounce, true);
+  await page.goto("?example=rollback");
+  await page.locator("#scenario").selectOption("reorderable");
+  await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+  await page.locator("#compare-heading").click();
+  const choices = page.locator("#compare-variables");
+  for (const name of ["running", "intent"]) {
+    await choices.getByRole("button", {name, exact:true}).click();
+  }
+  const settings = page.locator("#scenario-settings");
+  await settings.getByRole("button", {name:"order = Reorderable"}).click();
+  await page.locator("#apply-binding").click();
+  await expect(page.locator("#run")).toBeDisabled();
+  await expect(page.locator(".cm-content")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  expect(await page.evaluate(() => window.choiceRefresh.held())).toBe(1);
+  expect(await page.evaluate(() => window.choiceRefresh.operations())).toEqual(["describe"]);
+  await page.evaluate(() => window.choiceRefresh.release());
+  await expect(settings).toContainText("order = Fifo");
+  await expect(choices.locator("[aria-pressed=true]")).toHaveCount(2);
+  await page.locator(".cm-content").focus();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "holds");
+});
+
 test("catalog and exact local source populate choices without waiting for typing", async ({ page }) => {
   await page.addInitScript(holdEditDebounce, true);
   await page.goto("?example=order-delivery");
