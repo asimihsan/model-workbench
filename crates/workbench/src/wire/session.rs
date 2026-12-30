@@ -38,6 +38,36 @@ impl Session {
             .is_ok_and(|expected| serde_json::json!(expected) == actual)
     }
 
+    /// Check live coverage against the prepared document and the named JSON
+    /// contract. This checks consistency, not the truth of observations.
+    #[cfg(feature = "branch-observation-study")]
+    pub fn matches_coverage(&self, source: &str, report: &str) -> bool {
+        use model_workbench_protocol::quality::live::{PendingReport, Report};
+
+        let Some((cached, document)) = &self.prepared else {
+            return false;
+        };
+        if cached != source || report.len() > super::WIRE_BYTE_LIMIT {
+            return false;
+        }
+        let Ok(crate::strict_json::Strict(actual)) = serde_json::from_str(report) else {
+            return false;
+        };
+        if actual["source_sha256"] != document.source_sha256() {
+            return false;
+        }
+        // Serde also accepts positional structs. Agents consume named fields.
+        match actual["kind"].as_str() {
+            Some("invariant_coverage_v1") => <Report as serde::Deserialize>::deserialize(&actual)
+                .is_ok_and(|r| r.consistent(source) && serde_json::json!(r) == actual),
+            Some("pending_coverage_v1") => {
+                <PendingReport as serde::Deserialize>::deserialize(&actual)
+                    .is_ok_and(|r| r.consistent() && serde_json::json!(r) == actual)
+            }
+            _ => false,
+        }
+    }
+
     /// Validate the typed inspection before exposing it outside this Worker.
     pub fn matches_inspection(
         &self,

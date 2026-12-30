@@ -76,13 +76,11 @@ async function summarize(request, response, sourceHash, session, local = false) 
     return {status:result.verdict === "cutoff" ? "cutoff" : "checked", report};
   }
   if (["invariant_coverage","pending_coverage"].includes(request.operation)) {
-    // The engine validates the shared live coverage contract before serialization.
+    const serialized = JSON.stringify(report);
+    if (encoder.encode(serialized).length > 65536) return {status:"output_limit"};
     if (report.kind !== request.operation+"_v1" || report.source_sha256 !== sourceHash ||
         report.scenario !== request.scenario || report.property !== request.property ||
-        report.work_limit !== request.work_limit || !["holds","violation","cutoff"].includes(report.verdict) ||
-        typeof report.work !== "string" || !/^(0|[1-9][0-9]*)$/.test(report.work) || BigInt(report.work) > BigInt(request.work_limit) ||
-        (request.operation === "invariant_coverage" ? !report.branches || !Array.isArray(report.actions?.rows) :
-          typeof report.exhaustive !== "boolean" || (report.exhaustive && report.verdict !== "holds") || !Array.isArray(report.rows))) throw Error();
+        report.work_limit !== request.work_limit || !session.matches_coverage(request.source,serialized)) throw Error();
     return {status:report.verdict === "cutoff" ? "cutoff" : "checked",report};
   }
   if (request.operation === "check_recording") {

@@ -1,4 +1,5 @@
 // Exercise the browser registration surface against the actual packaged engine.
+import {checkCoverage} from "./check-webmcp-coverage.mjs";
 import {checkPolicy} from "./check-webmcp-policy.mjs";
 import {checkBatch} from "./check-webmcp-batch.mjs";
 import {checkRecording} from "./check-webmcp-recording.mjs";
@@ -36,6 +37,7 @@ try {
   await checkBundle(page,root);
   await checkRecording(page);
   const backup = await readFile(root+"/workbench/examples/backup-upload.model","utf8");
+  await checkCoverage(page,source,backup);
   const delivery = await readFile(root+"/examples/delivery-policy/order_delivery.model","utf8");
   const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,delivery}) => {
     const api = document.modelContext;
