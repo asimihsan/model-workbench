@@ -26,6 +26,7 @@ export async function investigateFence(page, expect) {
   await lab.getByRole("button", {name:"Does a durable fence protect Bob?"}).click();
   await expect(detail).toContainText("holds · 128 states");
   await lab.getByRole("button", {name:"What if storage restarts?"}).click();
+  await expect(detail).toContainText("State 3 → 4 · fence() · stored Zero → Two");
   await expect(detail).toContainText("State 4 → 5 · restart() · stored Two → Zero");
   await expect(detail).toContainText("stale false → true");
   const preview = page.locator(".page-copy details");

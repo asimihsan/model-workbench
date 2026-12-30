@@ -79,7 +79,8 @@ Excerpt and figure © 2026 Martin Kleppmann and Chris Riccomini. All rights rese
 Select the figure to open it at full size.
 
 In the figure, storage has already accepted token 34 when token 33 arrives.
-In the replay, Alice and Bob have tokens One and Two. Find the first
+Choose **What if storage restarts?** In that replay Alice and Bob have
+tokens One and Two. Find the first
 step where storage learns about Two. Is it the step where Bob gets the lease?
 
 The model adds a separate event, `fence()`, so we can ask exactly when storage
