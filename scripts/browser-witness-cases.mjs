@@ -293,7 +293,7 @@ export function registerWitnessCases({test, expect, ready, run}) {
     ["rollback","reorderable","ConvergedWhenQuiescent",4],
     ["fair-lock","Weak","NoStarvation",7],
   ]) {
-    test(`draw and save a local replay diagram for ${model}`, async ({page}) => {
+    test(`draw and save a local replay diagram for ${model}`, async ({page,browserName}) => {
       const requests = [];
       page.on("request", req => requests.push(req.url()));
       await page.setViewportSize({width:390,height:844});
@@ -333,16 +333,19 @@ export function registerWitnessCases({test, expect, ready, run}) {
       const download = await saved;
       expect(download.suggestedFilename()).toBe("execution.mmd");
       expect(readFileSync(await download.path(),"utf8")).toBe(text);
-      await page.evaluate(() => Object.defineProperty(navigator,"clipboard", {value:{
-        async writeText(text) {
-          if (window.copied) throw Error("Permission denied");
-          window.copied = text;
-        }
-      }}));
+      if (browserName === "chromium") {
+        await page.context().grantPermissions(["clipboard-read","clipboard-write"],{origin:new URL(page.url()).origin});
+      } else {
+        await page.evaluate(() => Object.defineProperty(navigator,"clipboard", {configurable:true,value:{
+          async writeText(text) { window.copied = text; }
+        }}));
+      }
       const copy = panel.getByRole("button",{name:"Copy as Markdown"});
       await copy.press("Enter");
       await expect(panel).toContainText("Diagram copied as Markdown.");
-      const markdown = await page.evaluate(() => window.copied);
+      const markdown = browserName === "chromium"
+        ? await page.evaluate(() => navigator.clipboard.readText())
+        : await page.evaluate(() => window.copied);
       expect(markdown).toContain("```mermaid\n"+text+"```");
       expect(markdown).toContain("This does not establish safety.");
       expect(markdown).toContain(`one execution (${steps} steps,`);
@@ -360,6 +363,9 @@ export function registerWitnessCases({test, expect, ready, run}) {
       await panel.locator("summary").click();
       const expanded = await panel.locator("pre").innerText();
       expect(expanded).toContain("initial<br/>");
+      await page.evaluate(() => Object.defineProperty(navigator,"clipboard", {value:{
+        async writeText() { throw Error("Permission denied"); }
+      }}));
       await copy.press("Enter");
       await expect(panel).toContainText("Clipboard unavailable");
       const fallback = page.waitForEvent("download");
