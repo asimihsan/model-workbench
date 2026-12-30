@@ -43,6 +43,39 @@ export function registerWitnessCases({test, expect, ready, run}) {
     await expect(page.getByRole("link",{name:"Lease guide"})).toHaveCount(0);
   });
 
+  test("lease guide keeps pins explicit and separates diagnostics from evidence", async ({page}) => {
+    await ready(page,"/?example=fencing");
+    await page.getByRole("link",{name:"Lease guide"}).click();
+    const guide = page.locator("#handoff-guide");
+    const start = guide.locator("#guide-run");
+    const prompt = guide.getByRole("status");
+    await guide.getByRole("button",{name:"2. Check the delivery"}).click();
+    await start.click();
+    await expect(prompt).toContainText("last two states");
+    await page.locator("#use-configuration").click();
+    await expect(start).toBeDisabled();
+    await expect(prompt).toContainText("A pin restricts");
+    await guide.getByRole("button",{name:"6. Forget on restart"}).click();
+    await expect(start).toBeDisabled();
+    await expect(page.locator("#clear-pin")).toBeEnabled();
+    await page.locator("#clear-pin").click();
+    await expect(start).toBeEnabled();
+    await page.locator(".advanced summary").click();
+    await page.locator("#solver").selectOption("owned");
+    await start.click();
+    await expect(prompt).toContainText("Read the diagnostic");
+    await expect(page.locator("#engine-error")).toBeVisible();
+    await expect(page.locator("#verdict")).toHaveCount(0);
+    await page.locator("#solver").selectOption("auto");
+    await page.locator("#property").selectOption("Defined");
+    await expect(start).toBeDisabled();
+    await expect(prompt).toContainText("Choose a question");
+    await expect(page.locator("#run")).toBeEnabled();
+    await guide.getByRole("button",{name:"6. Forget on restart"}).click();
+    await start.click();
+    await expect(prompt).toContainText("Find restart");
+  });
+
   test("a valid trace from another question cannot supply the replay diagram", async ({page}) => {
     await page.route("**/pkg/engine-worker.js", async route => {
       const worker = await route.fetch();
