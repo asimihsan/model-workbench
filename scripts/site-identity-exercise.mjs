@@ -19,17 +19,17 @@ export async function investigateFence(page, expect) {
   await start.click();
   await expect(lab.getByRole("status")).toContainText("Five traces replayed");
   await expect(detail).toContainText("violation · 31 states · replay verified");
-  await expect(detail).toContainText("deliver(Alice) · stored Zero → One · applied Zero → One");
+  await expect(detail).toContainText("State 3 → 4 · deliver(Alice) · stored Zero → One · applied Zero → One");
   await expect(detail).toContainText("acknowledged stays Zero · stale stays false");
   await lab.getByRole("button", {name:"Does a durable fence protect Bob?"}).click();
   await expect(detail).toContainText("holds · 128 states");
   await lab.getByRole("button", {name:"What if storage restarts?"}).click();
-  await expect(detail).toContainText("restart() · stored Two → Zero");
+  await expect(detail).toContainText("State 4 → 5 · restart() · stored Two → Zero");
   await expect(detail).toContainText("stale false → true");
   const preview = page.locator(".page-copy details");
   await expect(preview).toBeVisible();
   await expect(preview.locator("pre")).toContainText("VolatileFence / NoStaleWrites");
-  await expect(preview.locator("pre")).toContainText("restart() · stored Two → Zero");
+  await expect(preview.locator("pre")).toContainText("State 4 → 5 · restart() · stored Two → Zero");
   await page.locator("#fence-data").evaluate(data => {
     const input = JSON.parse(data.textContent);
     input.source += " ";

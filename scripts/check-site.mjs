@@ -120,8 +120,19 @@ async function rollbackLesson(page) {
   return comparison.work;
 }
 
+async function revealAnswer(page, phrase) {
+  const answer = page.locator("article details").filter({hasText: phrase});
+  const paragraph = answer.locator("p").filter({hasText: phrase});
+  await expect(paragraph).toHaveCount(1);
+  await expect(paragraph).toBeHidden();
+  await answer.locator("summary").click();
+  await expect(paragraph).toBeVisible();
+  await answer.locator("summary").click();
+}
+
 async function replayEditedLesson(page, origin, mount) {
   await page.goto(origin + mount + "docs/getting-started/");
+  await revealAnswer(page, "The FIFO check holds");
   await page.locator("article").getByRole("link", {name: "Can an upgrade undo a rollback?", exact: true}).click();
   await expect(page).toHaveURL(origin + mount + "docs/models/rollback/");
   await page.locator("#lesson-code summary").click();
@@ -400,7 +411,7 @@ async function journey(browser,browserName,mount,viewport){
     await expect(page.getByRole("heading",{level:1})).toContainText("Which version will run?");
     await page.getByRole("link",{name:"Run the Rollback walkthrough",exact:true}).click();
     await expect(page).toHaveURL(origin+mount+"docs/models/rollback/");
-    await expect(page.locator("article")).toContainText("Both messages can arrive");
+    await revealAnswer(page, "Both messages can arrive");
     const work = await rollbackLesson(page);
     await exploreRollbackWorkspace(page, expect);
     if (mount === "/" && viewport.width > 500) {

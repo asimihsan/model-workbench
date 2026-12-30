@@ -23,14 +23,20 @@ cargo build --locked --release -p model-workbench-cli
 target/release/model-workbench check examples/rollback/rollback.model --scenario fifo --property ConvergedWhenQuiescent
 ```
 
-The FIFO check holds. Try the same guarantee with a different delivery order.
+Record the result. Try the same guarantee with a different delivery order.
 
 ```sh
 target/release/model-workbench check examples/rollback/rollback.model --scenario reorderable --property ConvergedWhenQuiescent
 ```
 
-Expect a violation and exit code 1. Compare the delivery order in the
-witness with the order you saw in the browser. For a new problem,
+```{raw} html
+<details><summary>Compare your CLI results</summary>
+<p>The FIFO check holds. The reorderable check finds a violation and exits
+with code 1. Compare the delivery order in the witness with the order you
+saw in the browser.</p></details>
+```
+
+For a new problem,
 [write a startup rule](tutorial.md) and test it against a dependency graph.
 
 (session-cli)=

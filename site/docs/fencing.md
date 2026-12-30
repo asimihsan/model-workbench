@@ -149,7 +149,7 @@ scope. A reachability check asks whether storage can acknowledge the
 fence before applying any write. That check catches disabled persistence
 even when Bob can still write successfully.
 
-[Run the split-fence comparison](https://github.com/asimihsan/model-workbench/tree/main/examples/fencing#acknowledge-a-fence-before-it-is-durable).
+[Read the split-fence CLI instructions on GitHub (main)](https://github.com/asimihsan/model-workbench/tree/main/examples/fencing#acknowledge-a-fence-before-it-is-durable).
 
 ## Read the annotated source
 

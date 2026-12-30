@@ -35,7 +35,7 @@ function trace(witness) {
   const fields = state => Object.fromEntries(state.map(({name, value}) =>
     [name, value.kind === "atom" ? value.value.name : value.value]));
   let before = fields(witness.initial);
-  return witness.steps.map(step => {
+  return witness.steps.map((step, index) => {
     const after = fields(step.destination);
     const changes = ["lease","stored","acknowledged","applied","stale"]
       .filter(key => before[key] !== after[key])
@@ -47,7 +47,7 @@ function trace(witness) {
     }
     before = after;
     const args = step.arguments.map(arg => arg.value.value.name);
-    return [step.action + "(" + args.join(", ") + ")", ...changes].join(" · ");
+    return [`State ${index} → ${index + 1}`, step.action + "(" + args.join(", ") + ")", ...changes].join(" · ");
   });
 }
 

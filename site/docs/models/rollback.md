@@ -100,8 +100,7 @@ command, this rule places no restriction on the running release.
 
 ## Replay the failure
 
-The device receives the rollback first. The delayed upgrade then
-leaves the device on V2. Choose **Replay the trace** in the lesson.
+Choose **Replay the trace** in the lesson. Which command arrived first?
 Read the final delivery and compare it with the operator’s intent.
 You can replay, compare and check both policies without leaving this page.
 
@@ -126,14 +125,18 @@ lesson first.
 ## Check what ordered delivery fixes
 
 Use the [CLI contrast guide](../how-to.md#rollback-policy-contrast)
-to follow those same calls under first-in, first-out delivery. The third
-call tries to deliver the rollback while the upgrade is still at the front
-of the queue. This call is blocked. A separate check explores all six
-reachable FIFO states and finds that whenever both messages arrive, the
-device ends up on V1.
+to follow those same calls under first-in, first-out delivery.
+Does the trace still work? What else does the separate FIFO check establish?
 
-Both messages can arrive, and the model also permits waiting forever.
-The guarantee applies once both instructions arrive on this device.
+```{raw} html
+<details><summary>Worked answer for the two delivery orders</summary>
+<p>With reordering, the rollback arrives first. The delayed upgrade leaves
+the device on V2. FIFO blocks the third call because it tries to deliver
+the rollback while the upgrade is still at the front of the queue.</p>
+<p>A separate check explores all six reachable FIFO states. Whenever both
+messages arrive, the device ends up on V1. Both messages can arrive,
+and the model also permits waiting forever.</p></details>
+```
 
 ## Try a different problem
 
@@ -156,15 +159,13 @@ arrive. Which of those results would change if delivery stopped?
 
 ## Check that delivery can happen
 
-If a bug prevents delivery, the invariant still holds because the queue never
-empties after publication.
+Predict what the invariant will report if a bug prevents delivery.
 
 In the [interactive investigation](#rollback-interactive), run the check,
 replay its trace and try FIFO. Then choose **Check FIFO**.
 The browser measures both outcomes of `Quiescent`. Choose **Find an empty queue**
 to see a completed delivery. Continue to **Disable
-delivery and check**. The same invariant holds, but now the condition is
-never true. Choose **Check completion again** to test whether an empty
+delivery and check**. Which outcomes did you see this time? Choose **Check completion again** to test whether an empty
 queue is still reachable after publication. The lesson restores the
 working guard in the final step.
 

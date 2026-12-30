@@ -16,9 +16,10 @@ A team sends an upgrade followed by a rollback. Should the team require
 ordered delivery? Your colleagues want to see why.
 
 Open [Getting started](https://modelworkbench.dev/releases/RELEASE_SHA/docs/getting-started/)
-and follow the Rollback walkthrough. Make a prediction before each run.
-Say what you expect the next control to do. Finish the investigation
-on that page and pause before following a link to another lesson.
+and choose **Can an upgrade undo a rollback?** at the top. Stay in
+that lesson. Predict what each control will do before you use it.
+Pause after **Restore delivery and check**, before reading the worked
+answers or following another link.
 
 Give the facilitator a short design review. Include your recommendation,
 the result that most influenced you and something you would still want to
