@@ -10,6 +10,14 @@
   <link rel="stylesheet" href="./app.css">
 </head>
 <body>
+  <script>
+    if (window === window.top && typeof document.modelContext?.registerTool === "function") {
+      const registration = import("./webmcp.js")
+        .then(module => module.install(document.modelContext))
+        .catch(() => console.warn("Model Workbench browser tools unavailable."));
+      document.modelContext.waitForToolsUntil?.(registration);
+    }
+  </script>
   <div id="loading" style="font-family:system-ui;padding:3rem">Loading Model Workbench…</div>
   <noscript>This workbench requires JavaScript and WebAssembly. The documentation and native CLI remain available.</noscript>
   <script type="module">

@@ -11,6 +11,7 @@ cd "${MISE_PROJECT_ROOT:?}"
 node --test scripts/rollback-workspace.test.mjs
 mise run site:build
 node scripts/check-site.mjs
+mise run web:webmcp
 if [[ $mode == --exact-smoke ]]; then
   revision=$(git rev-parse HEAD)
   ROLLBACK_WORKSPACE_TRIALS=1 mise run bench:rollback-workspace -- target/site "$revision" target/site "$revision" - > /dev/null

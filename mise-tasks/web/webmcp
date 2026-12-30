@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Exercise native Chrome WebMCP registration against the built site"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+node scripts/check-webmcp.mjs target/site
