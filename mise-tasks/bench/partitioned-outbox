@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#MISE description="Compare labeled and reduced outbox batches using one native checker"
+set -euo pipefail
+cd "${MISE_PROJECT_ROOT:?}"
+PYTHONPATH=examples/authorization-scale exec python -B examples/transactional-outbox/compare_partitioned.py "$@"

@@ -170,3 +170,38 @@ when you want to compare the labeled search.
 The scope isolates marker identity and delivery retry. It assumes the
 effect and marker are recorded atomically. Use the crash and relay
 examples above to investigate persistence and progress.
+
+### Measure guarantees across a batch of orders
+
+The batch generator adds two guarantees per order. An order's effect can
+happen at most once, and it cannot happen before delivery. Both
+guarantees depend on that order's state. Redelivery from the sent state
+remains a named action and preserves state. This gives the labeled graph
+`4ⁿ` states and `n × 4ⁿ` named edges for `n` orders. Each reduced query
+visits four representatives and generates `4n` named edges, including
+unrelated order placements from those representatives.
+
+Build a native CLI with the `shared-safety-study` feature to compare
+sharing and reduction on the same executable. The existing release
+build and managed Cargo workflows can produce that executable.
+
+```sh
+evidence=$(mktemp -d)
+mise run bench:partitioned-outbox -- \
+  --workbench /path/to/model-workbench --output "$evidence/outbox" \
+  --orders 6 8 10 --repeats 4
+```
+
+The task records the executable digest, model sources, native reports
+and per-trial wall time, CPU time, peak RSS and outcomes. Pin the desired
+CPU affinity before invoking the task if you need a single-core
+comparison. For a revision-stamped build, pass `--revision` to check
+that every report identifies that revision.
+
+This campaign applies the same five-million-unit allowance per query.
+Compare completed investigations separately from cutoffs. Logical work
+is reported per query even when two queries share part of a traversal.
+The task measures the requested modes and verifies each logical result.
+The public reports supply no independent count of physical traversals.
+If a reduced trial reaches an external limit, the task saves the
+receipts and exits unsuccessfully.
