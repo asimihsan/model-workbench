@@ -4,6 +4,7 @@ Suppose an API needs its database to be running before it can serve
 requests. The machine boots both services independently. Which one can
 start first?
 
+(write-a-startup-rule-in-the-browser)=
 ## Write a startup rule in the browser
 
 Draw one arrow from Api to Database. It means “needs”. Keep that
@@ -14,6 +15,10 @@ In the {workbench}`browser workbench`, choose **Open model** and select
 the file. Both services start out stopped. Each action adds a service
 to the set called `running`. The condition after `when` is its guard.
 The action can run only when its guard is true.
+
+If a configuration from another model is still pinned, scroll to
+**Keep a configuration or replay a trace**. Under **Configuration**,
+choose **Clear pin** before running the check.
 
 ```{literalinclude} startup-pair.model
 :language: text
@@ -161,7 +166,17 @@ The initial `HasDependency` instance query searches for a nonempty graph. It doe
 
 Choosing a nonempty graph makes the unsafe comparison meaningful. With no dependency edges, an unguarded start cannot violate the dependency invariant. That would be a valid result for an uninteresting configuration, not evidence that the guard is unnecessary.
 
-Pinning the saved graph makes the later checks comparable. In the browser, run `HasDependency`, inspect the configuration, then choose **Use configuration**. The pin remains explicit. Source edits or incompatible fixed bindings require clearing or reopening a compatible artifact; they must not silently change the graph under investigation.
+Pinning the saved graph makes the later checks comparable. In the browser,
+run `HasDependency`, inspect the configuration, then choose **Use configuration**.
+The existing result is marked **Earlier inputs**. Choose the next property
+and run a new check to get evidence for the pinned graph.
+
+To reuse a file you saved, choose **Open configuration**. The file is
+pinned when it loads, and the configuration panel confirms the pin.
+
+Source edits or incompatible fixed bindings require clearing the pin or
+reopening a compatible artifact. Check the selected graph before using
+the new result.
 
 ## 5. Check a safety claim
 

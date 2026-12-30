@@ -279,8 +279,10 @@ test("startup generate/save/pin/safety/liveness/unsafe/replay uses one configura
   expect(JSON.parse(artifact).version).toBe(1);
   await page.locator("#use-configuration").click();
   await expect(page.locator("#pin-status")).toContainText("Configuration pinned");
+  await expect(page.locator("#stale-result")).toContainText("Earlier inputs");
   await page.locator("#property").selectOption("RunningDependencies");
   await run(page,"holds");
+  await expect(page.locator("#stale-result")).toHaveCount(0);
   await page.locator("#property").selectOption("EventuallyStarted");
   await run(page,"holds");
   await page.locator("#property").selectOption("UnsafeRunningDependencies");
@@ -296,13 +298,26 @@ test("startup generate/save/pin/safety/liveness/unsafe/replay uses one configura
   await page.locator("#trace-file").setInputFiles({name:"trace.json",mimeType:"application/json",buffer:Buffer.from(trace)});
   await page.locator("#replay").click();
   await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+  await page.locator("#clear-pin").click();
+  await expect(page.locator("#pin-status")).toContainText("No configuration pinned");
   await page.locator("#instance-file").setInputFiles({name:"instance.json",mimeType:"application/json",buffer:Buffer.from(artifact)});
+  await expect(page.locator("#pin-status")).toContainText("Configuration pinned");
   await page.locator("#scenario").selectOption("Unfair");
   await page.locator("#property").selectOption("EventuallyStarted");
   await run(page,"violation");
+  await expect(page.locator(".coverage")).toContainText("Generation: pinned");
   await expect(page.locator("#lasso")).toContainText("loop starts");
   await page.locator("#replay").click();
   await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+
+  await page.setViewportSize({width:390,height:844});
+  await page.locator("#source-file").setInputFiles({
+    name:"fair-lock.model", mimeType:"text/plain", buffer:Buffer.from(source("fair-lock")),
+  });
+  await expect(page.locator("#pin-status")).toContainText("earlier source");
+  await expect(page.locator("#run")).toBeDisabled();
+  await page.locator("#clear-pin").click();
+  await expect(page.locator("#run")).toBeEnabled();
 });
 
 test("fencing controls and valid scenario/property associations", async ({page}) => {
