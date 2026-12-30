@@ -210,3 +210,71 @@ test("replay an obligation that starts between writes in one recorded command", 
     await expect(panel).toContainText("Saved check matched 2 commands");
   }
 });
+
+test("check raw SQLite observations without uploading a model or a report", async ({page},testInfo)=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("?example=durable-inbox");
+  const panel = page.getByRole("region",{name:"Implementation recording"});
+  const button = name=>panel.getByRole("button",{name,exact:true});
+  await button("Check A · Safe").focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toContainText("Browser check found a mismatch at command 2");
+  await expect(panel).toContainText("Observed reply · effect_committed");
+  await expect(panel).toContainText("Expected reply · applied");
+  const pending = page.waitForEvent("download");
+  await button("Save recording check").click();
+  const saved = testInfo.outputPath("checked.json");
+  await (await pending).saveAs(saved);
+  const read = async path=>JSON.parse(await readFile(path,"utf8"));
+  const historical = await read(new URL("../site/docs/inbox-sample/a.check.json",import.meta.url));
+  expect(await read(saved)).toEqual(historical);
+  await button("Check B · Safe").click();
+  await expect(panel).toContainText("Browser check matched 7 commands");
+  await button("Check C · Split").click();
+  await expect(panel).toContainText("Browser check matched 5 commands");
+  await expect(panel).toContainText("AtMostOnce in Split");
+  await button("Check interrupted capture").click();
+  await expect(panel).toContainText("Browser check unresolved at position 2 · capture interrupted");
+  await page.locator("#work-limit").fill("1");
+  await button("Check B · Safe").click();
+  await expect(panel).toContainText("verification limit reached");
+  await expect(panel).not.toContainText("Browser check matched");
+  expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+});
+
+test("raw operation comparison binds the mapping and rejects late results", async ({page})=>{
+  await page.addInitScript(()=>{
+    const post=Worker.prototype.postMessage;
+    Worker.prototype.postMessage=function(packet,...args){
+      const envelope=typeof packet==="string"?JSON.parse(packet):{};
+      if(window.delayRecording && envelope.request && JSON.parse(envelope.request).operation==="check_recording"){
+        window.releaseRecording=()=>post.call(this,packet,...args);
+        return;
+      }
+      return post.call(this,packet,...args);
+    };
+  });
+  await page.goto("?example=durable-inbox");
+  await page.locator("#scenario").selectOption("Split");
+  const panel=page.getByRole("region",{name:"Implementation recording"});
+  const file=async name=>({name,mimeType:"application/json",buffer:await readFile(
+    new URL("../examples/durable-inbox/recordings/"+name,import.meta.url))});
+  const mapping=page.locator("#recording-mapping-file");
+  await page.locator("#conformance-recording-file").setInputFiles(await file("operation.recording.json"));
+  await mapping.setInputFiles(await file("operation.mapping.json"));
+  await page.locator("#recording-mapping-kind").selectOption("operation");
+  const check=page.locator("#check-recording");
+  await check.click();
+  await expect(panel).toContainText("Browser check matched 2 commands");
+  await panel.getByRole("button",{name:"Next observation"}).click();
+  await panel.getByRole("button",{name:"Next observation"}).click();
+  await expect(panel).toContainText("recordMarker");
+  await page.evaluate(()=>{window.delayRecording=true;});
+  await check.click();
+  await expect(page.locator("#cancel")).toBeEnabled();
+  await mapping.setInputFiles(await file("mapping.json"));
+  await page.evaluate(()=>window.releaseRecording());
+  await expect(page.locator("#transport-status")).toContainText("selected recording observation changed");
+  await expect(panel).not.toContainText("Browser check matched");
+  await expect(panel.getByRole("button",{name:"Save recording check"})).toHaveCount(0);
+});

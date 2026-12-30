@@ -1,0 +1,216 @@
+//! Match raw observations in the Worker. Imports and runs share one evidence viewer.
+use super::{FileSlot, LoadedPair, RecordingInvestigation, load};
+use crate::{
+    artifact_digest::sha256,
+    bridge,
+    runtime::{self, RecordingObservationAcceptance as Acceptance},
+    state::AppState,
+};
+use leptos::prelude::*;
+use model_workbench_protocol::recording::OBSERVATION_MAPPING_BYTE_LIMIT;
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+const INBOX: &str = include_str!("../../../../examples/durable-inbox/durable_inbox.model");
+const MAPPING: &str = include_str!("../../../../site/docs/inbox-sample/mapping.json");
+const CASES: [(&str, &str, &str); 4] = [
+    (
+        "Check A · Safe",
+        "Safe",
+        include_str!("../../../../site/docs/inbox-sample/a.recording.json"),
+    ),
+    (
+        "Check B · Safe",
+        "Safe",
+        include_str!("../../../../site/docs/inbox-sample/b.recording.json"),
+    ),
+    (
+        "Check C · Split",
+        "Split",
+        include_str!("../../../../site/docs/inbox-sample/c.recording.json"),
+    ),
+    (
+        "Check interrupted capture",
+        "Safe",
+        include_str!(
+            "../../../../examples/durable-inbox/recordings/observation_timeout.recording.json"
+        ),
+    ),
+];
+
+type Slot = RwSignal<FileSlot>;
+
+fn content(slot: Slot) -> Option<Arc<str>> {
+    slot.with_untracked(|s| s.content.clone().and_then(Result::ok))
+}
+
+pub(super) fn clear_report(slot: Slot) {
+    replace(slot, None);
+}
+
+fn replace(slot: Slot, value: Option<&str>) {
+    slot.update(|s| {
+        s.ticket = s
+            .ticket
+            .checked_add(1)
+            .expect("recording sequence exhausted");
+        s.content = value.map(|text| Ok(Arc::from(text)));
+        s.checked_here = false;
+    });
+}
+
+#[derive(Clone, Copy)]
+struct Panel {
+    state: RwSignal<AppState>,
+    recording: Slot,
+    report: Slot,
+    mapping: Slot,
+    operation: RwSignal<bool>,
+}
+
+impl Panel {
+    fn run(self, sample: Option<(&str, &str)>) {
+        let snapshot = self.state.get_untracked();
+        if snapshot.busy {
+            return;
+        }
+        let inputs = snapshot.inputs;
+        let mut scenario = inputs.scenario;
+        if let Some((name, text)) = sample {
+            if inputs.source != INBOX {
+                return;
+            }
+            scenario = name.into();
+            replace(self.recording, Some(text));
+            replace(self.mapping, Some(MAPPING));
+            self.operation.set(false);
+        }
+        let (Some(recording), Some(mapping)) = (content(self.recording), content(self.mapping))
+        else {
+            return;
+        };
+        replace(self.report, None);
+        let pair = LoadedPair {
+            recording: self.recording,
+            report: self.report,
+            recording_ticket: self.recording.with_untracked(|s| s.ticket),
+            report_ticket: self.report.with_untracked(|s| s.ticket),
+        };
+        let operation = self.operation.get_untracked();
+        let kind = if operation {
+            "operation"
+        } else {
+            "observation"
+        };
+        let source = inputs.source;
+        let limit = inputs.work_limit;
+        let request = json!({"operation":"check_recording","source":source,"scenario":scenario,
+            "mapping_kind":kind,"recording":recording.as_ref(),"mapping":mapping.as_ref(),"work_limit":limit});
+        runtime::investigate_recording(
+            request,
+            "check_recording",
+            "Checking recorded commands…",
+            move |result: Result<Value, String>| {
+                if !pair.is_current() {
+                    return Acceptance::Obsolete;
+                }
+                let checked = result.and_then(|report| {
+                    let text = report.to_string();
+                    let evidence = RecordingInvestigation::read(&source, &recording, &text)?;
+                    if evidence.recording.scenario != scenario
+                        || evidence.uses_operation_mapping != operation
+                        || evidence.recording.mapping_sha256 != sha256(mapping.as_bytes())
+                        || report["work_limit"] != limit
+                    {
+                        return Err(
+                            "The result belongs to another scenario, mapping or work limit.".into(),
+                        );
+                    }
+                    Ok(Arc::<str>::from(text))
+                });
+                let acceptance = if checked.is_ok() {
+                    Acceptance::Recording
+                } else {
+                    Acceptance::Invalid
+                };
+                self.report.update(|s| {
+                    s.checked_here = checked.is_ok();
+                    s.content = Some(checked);
+                });
+                acceptance
+            },
+        );
+    }
+}
+
+#[component]
+pub(super) fn CheckRecording(
+    state: RwSignal<AppState>,
+    recording: Slot,
+    report: Slot,
+) -> impl IntoView {
+    let mapping = RwSignal::new(FileSlot::default());
+    let operation = RwSignal::new(false);
+    let panel = Panel {
+        state,
+        recording,
+        report,
+        mapping,
+        operation,
+    };
+    let inbox = Memo::new(move |_| state.with(|s| s.inputs.source == INBOX));
+    let busy = move || state.with(|s| s.busy);
+    view! {
+        {move || if inbox.get(){
+            view!{
+                <p>"A charge and its marker should survive a restart together. Compare the recorded deliveries with each design."</p>
+                <div class="button-row">{CASES.into_iter().map(|(label,scenario,text)|view!{
+                    <button disabled=busy on:click=move |_|panel.run(Some((scenario,text)))>{label}</button>
+                }).collect_view()}</div>
+            }.into_any()
+        }else{
+            view!{<a href="?example=durable-inbox#recording-heading" target="_blank" rel="noopener">"Try the recorded deliveries in Durable Inbox (new tab)"</a>}.into_any()
+        }}
+        <p>"For your own run, open a recording and its mapping. The recording supplies the configuration and property. You can also inspect a saved CLI report with its recording."</p>
+        <div class="button-row">
+            <label class="file-button">"Open mapping"
+                <input id="recording-mapping-file" type="file" accept=".json,application/json" on:change=move |ev|{
+                    let input=event_target::<web_sys::HtmlInputElement>(&ev);
+                    if let Some(file)=input.files().and_then(|files|files.get(0)){
+                        replace(report,None);
+                        load(file,OBSERVATION_MAPPING_BYTE_LIMIT,mapping);
+                    }
+                    input.set_value("");
+                }/>
+            </label>
+            <label>"Mapping type"
+                <select id="recording-mapping-kind" prop:value=move || if operation.get(){"operation"}else{"observation"}
+                    on:change=move |ev|{
+                        replace(report,None);
+                        operation.set(event_target_value(&ev)=="operation");
+                    }>
+                    <option value="observation">"Observation"</option>
+                    <option value="operation">"Operation"</option>
+                </select>
+            </label>
+            <button id="check-recording" disabled=move ||busy() || state.with(|s|s.inputs.scenario.is_empty())
+                || !mapping.with(|s|matches!(s.content,Some(Ok(_)))) || !recording.with(|s|matches!(s.content,Some(Ok(_))))
+                on:click=move |_|panel.run(None)>
+                {move ||state.with(|s|format!("Check recording in {}",s.inputs.scenario))}
+            </button>
+        </div>
+        {move ||mapping.with(|s|s.content.as_ref().and_then(|result|match result {
+            Err(message)=>Some(message.clone()),
+            Ok(_)=>None,
+        })).map(|message|view!{<p role="status">{message}</p>})}
+    }
+}
+
+pub(super) fn download(pair: LoadedPair, error: RwSignal<Option<String>>) {
+    if pair.is_current()
+        && let Some(text) = content(pair.report)
+        && bridge::download("recording-check.json", &text).is_err()
+    {
+        error.set(Some("Could not save the recording check.".into()));
+    }
+}

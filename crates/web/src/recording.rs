@@ -1,5 +1,6 @@
 //! Inspect saved recording checks independently of the active model query.
 
+mod check;
 mod response;
 use response::ResponseObservation;
 
@@ -22,6 +23,7 @@ use crate::{
 #[derive(Clone, Default)]
 struct FileSlot {
     ticket: u64,
+    checked_here: bool,
     content: Option<Result<Arc<str>, String>>,
 }
 
@@ -52,6 +54,7 @@ fn load(file: web_sys::File, limit: usize, slot: RwSignal<FileSlot>) {
     });
     slot.set(FileSlot {
         ticket,
+        checked_here: false,
         content: None,
     });
     spawn_local(async move {
@@ -114,8 +117,9 @@ pub(crate) fn RecordingPanel(state: RwSignal<AppState>) -> impl IntoView {
         <section class="artifacts" aria-labelledby="recording-heading">
             <div class="artifact-intro">
                 <h2 id="recording-heading" tabindex="-1">"Implementation recording"</h2>
-                <p>"Inspect a normalized recording and the matching check report saved by the CLI."</p>
+                <p>"Check observed commands against the model. A match explains this run only."</p>
             </div>
+            <check::CheckRecording state=state recording=recording report=report />
             <div class="button-row">
                 <label class="file-button">
                     "Open recording"
@@ -123,6 +127,9 @@ pub(crate) fn RecordingPanel(state: RwSignal<AppState>) -> impl IntoView {
                         on:change=move |ev| {
                             let input=event_target::<web_sys::HtmlInputElement>(&ev);
                             if let Some(file) = input.files().and_then(|files| files.get(0)) {
+                                if report.with_untracked(|s|s.checked_here) {
+                                    check::clear_report(report);
+                                }
                                 load(file, RECORDING_LIMIT, recording);
                             }
                             input.set_value("");
@@ -213,6 +220,12 @@ fn show_recording(
             };
             format!("Saved check unresolved at position {step} · {reason}")
         }
+    };
+    let live = pair.report.with_untracked(|s| s.checked_here);
+    let label = if live {
+        label.replacen("Saved check", "Browser check", 1)
+    } else {
+        label
     };
     let last = recording
         .steps
@@ -323,7 +336,8 @@ fn show_recording(
     let selected = Arc::clone(&investigation);
     view! {
         <h3>{property}</h3>
-        <p>{label}</p>
+        <p role="status">{label}</p>
+        {live.then(||view!{<button on:click=move |_|check::download(pair,action_error)>"Save recording check"</button>})}
         <p title=mapping_digest>{identity}</p>
         <div class="step-navigation">
             <button disabled=current == 0 on:click=move |_| selection.set(current.saturating_sub(1))>"Previous observation"</button>

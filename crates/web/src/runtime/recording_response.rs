@@ -8,6 +8,7 @@ use serde_json::Value;
 pub(crate) type Receiver = Box<dyn FnOnce(Result<Value, String>) -> Acceptance>;
 
 pub(crate) enum Acceptance {
+    Recording,
     Complete,
     Cutoff,
     Invalid,
@@ -60,6 +61,7 @@ pub(super) fn accept(runtime: &mut Runtime, receiver: Receiver, mut response: Va
     runtime.state.update(|state| {
         state.busy = false;
         state.status = match acceptance {
+            Acceptance::Recording => "Recording result available.",
             Acceptance::Complete => "Model path observation complete.",
             Acceptance::Cutoff => "Response observation reached its work limit.",
             Acceptance::Invalid => "Model path observation could not complete.",
