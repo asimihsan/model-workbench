@@ -184,6 +184,11 @@ negative coverage findings unknown. The report names up to eight
 scenarios missing that check and indicates how many others remain.
 A positive observation remains evidence.
 
+Each explicit scenario filter must match at least one selected
+declaration. To inspect gaps in a sparse set of checks, include the
+properties that keep the relevant scenarios in scope. See
+[Find an undeclared check in a scenario](how-to.md#find-an-undeclared-check-in-a-scenario).
+
 | Finding | Meaning within the selected scenarios |
 | --- | --- |
 | `observed_passing` | An action ran in a scenario where the guarantee held. |

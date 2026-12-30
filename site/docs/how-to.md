@@ -494,6 +494,34 @@ throughout the loop. Weak fairness permits the failure. The exercise
 establishes what can happen if the modeled effects are lost. Whether
 the real service can lose both effects requires implementation evidence.
 
+(find-an-undeclared-check-in-a-scenario)=
+### Find an undeclared check in a scenario
+
+Copy the original `garden.model` to `partial-garden.model`. Replace
+`check BedIsWatered in HailWithShed expect violation` with these lines.
+
+```text
+invariant WaterNeedsTools = watered implies tools
+check WaterNeedsTools in HailWithShed expect holds
+```
+
+Compare the watering guarantee in the three scenarios. Each scenario
+filter must match a selected declaration. Include the tools check to keep
+`HailWithShed` in the selection.
+
+```sh
+model-workbench check partial-garden.model --all --quality \
+  --scenario Shed --scenario NoShed --scenario HailWithShed \
+  --property BedIsWatered --property WaterNeedsTools
+```
+
+The `BedIsWatered` summary names `HailWithShed` under
+`undeclared checks` and reports `hailFalls` coverage as `unknown`.
+The tools check passed. That scenario had no watering guarantee check.
+Select only `BedIsWatered` with all three scenario filters and the
+command exits 2 because `HailWithShed` matches no selected declaration.
+To verify watering in that scenario, restore its original check.
+
 (review-a-progress-repair)=
 ### Review what a progress repair changes
 
