@@ -36,6 +36,7 @@ pub use search::{
     TransitionReuseCounts, TransitionReuseReport,
 };
 pub use search::{ActionOrder, GroundedUpdate, OrderFailureSteps};
+pub use search::{BoundedLassoError, BoundedLassoLimits, MAX_BOUNDED_LASSO_STEPS};
 pub use search::{CheckedLayer, ExpansionProgress, InvariantInstanceProgress, InvariantProgress};
 pub use search::{
     GroundedStepError, ObservationScanError, PinnedExecution, PinnedInvariant, PinnedResponse,

@@ -69,6 +69,7 @@ pub use binding_prefix::{
 };
 pub use contrast::{PinnedInvariant, ScheduleFailure, ScheduleOutcome, ScheduleReport};
 pub use execution::{ExecutionInfo, ExecutionMode, InitializationFallback};
+pub use temporal::{BoundedLassoError, BoundedLassoLimits, MAX_BOUNDED_LASSO_STEPS};
 
 /// Transition counts for one named action in a labeled search.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

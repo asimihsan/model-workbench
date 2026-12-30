@@ -137,3 +137,159 @@ fn shared_closure_does_not_make_the_retry_loop_equivalent() {
         "closeDesk"
     );
 }
+
+#[test]
+fn bounded_search_finds_the_retry_lasso_after_the_shared_closure() {
+    use model_workbench::{
+        SchedulePhase, TemporalDistinguishingOptions, TemporalScheduleFinding,
+        find_distinguishing_lasso,
+    };
+    let document = prepare(MODEL).unwrap();
+    let run = |limits| {
+        find_distinguishing_lasso(
+            &document,
+            "NextCustomerServed",
+            "TryFirst",
+            "Flexible",
+            limits,
+        )
+        .unwrap()
+    };
+    let limits = TemporalDistinguishingOptions {
+        prefix_steps: 1,
+        loop_steps: 2,
+        ..Default::default()
+    };
+    let result = run(limits);
+    assert!(result.shared_lassos > 0);
+    let TemporalScheduleFinding::Distinguished(report) = result.finding else {
+        panic!("expected the distinguishing retry loop");
+    };
+    let trace = report.baseline.trace.as_ref().unwrap();
+    let replayed = replay(&document, trace.bytes(), None).unwrap();
+    assert_eq!(
+        replayed
+            .witness
+            .steps
+            .iter()
+            .map(|step| step.action.as_str())
+            .collect::<Vec<_>>(),
+        ["receiveReplacement", "tryReplacement"],
+    );
+    assert_eq!(
+        report
+            .alternative
+            .check
+            .as_ref()
+            .unwrap()
+            .result
+            .as_ref()
+            .unwrap()
+            .outcome,
+        Outcome::Violation
+    );
+
+    let short = run(TemporalDistinguishingOptions {
+        loop_steps: 1,
+        ..limits
+    });
+    assert!(matches!(
+        short.finding,
+        TemporalScheduleFinding::BoundsReached
+    ));
+    assert!(short.shared_lassos > 0);
+    let exhausted = run(TemporalDistinguishingOptions {
+        work_limit: result.search_work - 1,
+        ..limits
+    });
+    assert!(matches!(
+        exhausted.finding,
+        TemporalScheduleFinding::Cutoff(SchedulePhase::Expansion)
+    ));
+    let no_replay = run(TemporalDistinguishingOptions {
+        work_limit: result.search_work,
+        ..limits
+    });
+    assert!(matches!(
+        no_replay.finding,
+        TemporalScheduleFinding::Cutoff(SchedulePhase::Verification)
+    ));
+    let assessment = report
+        .stages
+        .iter()
+        .take_while(|stage| stage.stage != model_workbench::ContrastStage::AlternativeCheck)
+        .map(|stage| stage.charged.unwrap())
+        .sum::<u64>();
+    let independent_cutoff = run(TemporalDistinguishingOptions {
+        work_limit: result.search_work + assessment,
+        ..limits
+    });
+    assert!(matches!(
+        independent_cutoff.finding,
+        TemporalScheduleFinding::Distinguished(verified)
+            if matches!(verified.status, ContrastStatus::Cutoff(_))
+                && verified.baseline.trace.is_some()
+    ));
+    let check_cutoff = run(TemporalDistinguishingOptions {
+        work_limit: result.search_work + assessment + 1,
+        ..limits
+    });
+    assert!(matches!(
+        check_cutoff.finding,
+        TemporalScheduleFinding::Distinguished(verified)
+            if matches!(verified.status, ContrastStatus::Cutoff(_))
+                && verified.alternative.check.is_some()
+    ));
+    let exact = run(TemporalDistinguishingOptions {
+        work_limit: result.search_work + result.verification_charge,
+        ..limits
+    });
+    assert!(
+        matches!(exact.finding, TemporalScheduleFinding::Distinguished(verified) if verified.status == ContrastStatus::Complete)
+    );
+}
+
+#[test]
+fn a_valid_exclusion_preserves_an_independent_alternative_error() {
+    let source = r"
+model Branch {
+  enum Phase { Waiting, Trapped, Done }
+  const takePath: Bool
+  const missing: Seq<Phase, 1>
+  var phase: Phase
+  init { phase == Waiting }
+  action go() when takePath and phase == Waiting { phase := Trapped }
+  action broken() when not takePath and phase == Waiting { phase := head(missing) }
+  temporal Progress = always(phase != Done implies eventually(phase == Done))
+  scenario Baseline {
+    bind takePath = true
+    bind missing = []
+    assume weak_fair(go())
+  }
+  scenario Alternative extends Baseline { bind takePath = false }
+  check Progress in Baseline
+  check Progress in Alternative
+}";
+    let document = prepare(source).unwrap();
+    let result = model_workbench::find_distinguishing_lasso(
+        &document,
+        "Progress",
+        "Baseline",
+        "Alternative",
+        Default::default(),
+    )
+    .unwrap();
+    let model_workbench::TemporalScheduleFinding::Distinguished(report) = result.finding else {
+        panic!("expected the replayed baseline failure and blocked alternative");
+    };
+    assert!(report.baseline.trace.is_some());
+    let Some(ContrastAssessment::Behavior(assessment)) = report.assessment else {
+        panic!("missing alternative assessment");
+    };
+    assert_eq!(assessment.disposition(), Some("blocked"));
+    let ContrastStatus::Error(error) = report.status else {
+        panic!("expected the independent error");
+    };
+    assert_eq!(error.kind, DiagnosticKind::Evaluation);
+    assert!(error.message.contains("EmptyHead"));
+}

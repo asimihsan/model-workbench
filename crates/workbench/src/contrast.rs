@@ -9,6 +9,10 @@ pub use behavior::distinguish::{
     DistinguishingOptions, DistinguishingReport, ScheduleFinding, SchedulePhase,
     find_distinguishing_schedule,
 };
+pub use behavior::distinguish_temporal::{
+    TemporalDistinguishingOptions, TemporalDistinguishingReport, TemporalScheduleFinding,
+    find_distinguishing_lasso,
+};
 mod fairness;
 
 pub use behavior::{

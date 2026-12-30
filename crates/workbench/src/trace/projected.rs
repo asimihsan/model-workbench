@@ -1,7 +1,9 @@
 //! Bound named trace construction before copying source identifiers.
 use model_workbench_core::{Value, ValueRef, Witness};
 
-use super::{FINITE_VERSION, Payload, TRACE_BYTE_LIMIT, encode};
+use super::{
+    FINITE_VERSION, Payload, TEMPORAL_VERSION, TRACE_BYTE_LIMIT, encode, temporal::TemporalPayload,
+};
 use crate::{Diagnostic, DiagnosticKind, Scope, elaborate::Selection, report};
 
 pub(crate) fn encode_projected_trace(
@@ -36,6 +38,43 @@ pub(crate) fn encode_projected_trace(
     )
 }
 
+/// Encode a checked temporal candidate with the same preallocation bounds as a finite path.
+pub(crate) fn encode_projected_lasso(
+    source_sha256: &str,
+    scenario: &str,
+    property: &str,
+    selected: &Selection,
+    lasso: model_workbench_core::Lasso,
+) -> Result<Vec<u8>, Diagnostic> {
+    let mut size = ExpandedSize::new(selected, TRACE_BYTE_LIMIT)?;
+    size.row(&selected.variables, &lasso.initial)?;
+    for step in &lasso.steps {
+        match step {
+            model_workbench_core::TemporalStep::Named(edge) => size.edge(selected, edge)?,
+            model_workbench_core::TemporalStep::Stutter(state) => {
+                size.charge(crate::STUTTER_ACTION.len())?;
+                size.row(&selected.variables, state)?;
+            }
+        }
+    }
+    let bindings = report::selection(selected, scenario, property).bindings;
+    let (witness, lasso) = report::temporal_witness(selected, &[], lasso)?;
+    encode(
+        TEMPORAL_VERSION,
+        TemporalPayload {
+            base: Payload {
+                source_sha256,
+                model: &selected.model_name,
+                scenario,
+                property,
+                bindings: &bindings,
+                witness: &witness,
+            },
+            lasso: &lasso,
+        },
+    )
+}
+
 /// Lower bound on the emitted JSON length. The bounded encoder also checks
 /// escaping, delimiters and the envelope. This pass allocates no wire values.
 struct ExpandedSize<'a> {
@@ -45,6 +84,15 @@ struct ExpandedSize<'a> {
 
 impl<'a> ExpandedSize<'a> {
     fn check(selected: &'a Selection, witness: &Witness, limit: usize) -> Result<(), Diagnostic> {
+        let mut size = Self::new(selected, limit)?;
+        size.row(&selected.variables, &witness.initial)?;
+        for edge in &witness.edges {
+            size.edge(selected, edge)?;
+        }
+        Ok(())
+    }
+
+    fn new(selected: &'a Selection, limit: usize) -> Result<Self, Diagnostic> {
         let mut size = Self {
             atoms: &selected.atoms,
             remaining: limit,
@@ -54,15 +102,19 @@ impl<'a> ExpandedSize<'a> {
                 size.binding(name, value)?;
             }
         }
-        size.row(&selected.variables, &witness.initial)?;
-        for edge in &witness.edges {
-            let action = &selected.actions[edge.action];
-            size.charge(br#"{"action":"","arguments":[],"destination":[]}"#.len())?;
-            size.charge(action.name.len())?;
-            size.row(&action.parameters, &edge.bindings)?;
-            size.row(&selected.variables, &edge.target)?;
-        }
-        Ok(())
+        Ok(size)
+    }
+
+    fn edge(
+        &mut self,
+        selected: &Selection,
+        edge: &model_workbench_core::Edge,
+    ) -> Result<(), Diagnostic> {
+        let action = &selected.actions[edge.action];
+        self.charge(br#"{"action":"","arguments":[],"destination":[]}"#.len())?;
+        self.charge(action.name.len())?;
+        self.row(&action.parameters, &edge.bindings)?;
+        self.row(&selected.variables, &edge.target)
     }
 
     fn charge(&mut self, bytes: usize) -> Result<(), Diagnostic> {

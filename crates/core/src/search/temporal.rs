@@ -1,4 +1,5 @@
 mod assessment;
+mod bounded;
 mod continuation;
 mod coverage;
 mod fairness;
@@ -17,6 +18,7 @@ mod seen;
 mod witness;
 
 pub use assessment::{AssessedFairnessRule, LassoAssessment};
+pub use bounded::{BoundedLassoError, BoundedLassoLimits, MAX_BOUNDED_LASSO_STEPS};
 pub use continuation::{TemporalChoices, TemporalContinuation};
 pub use coverage::{
     AtomTriggerAbsence, PendingActionCount, PendingActionCoverage, ResponseCoverage,

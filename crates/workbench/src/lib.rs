@@ -6,6 +6,10 @@ mod bindings;
 mod comparison;
 mod configuration;
 mod contrast;
+pub use contrast::{
+    TemporalDistinguishingOptions, TemporalDistinguishingReport, TemporalScheduleFinding,
+    find_distinguishing_lasso,
+};
 mod description;
 mod elaborate;
 mod expectation;
