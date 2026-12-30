@@ -1190,3 +1190,38 @@ cargo run --locked -p model-workbench-protocol --example read_recording_report -
 The reader bounds its input and displays the saved outcome. To verify
 the result against the model and the actual observations, run
 `check-recording` with the original model, mapping and recording.
+
+
+### Match a command that spans several model actions
+
+Use `--operation-mapping operations.json` in place of `--mapping`
+when one external command can execute several modeled actions. The
+recording format stays the same. Record the caller's command, reply,
+and final observations. The mapping supplies the permitted internal
+actions.
+
+An operation mapping uses `model-workbench/operation-mapping/v1`.
+Its `observations` field contains an ordinary observation mapping. For
+a command listed in `operations`, the original alternatives select
+the entry action. Each operation supplies `command`, an `internal`
+list of named action and argument mappings, `internal_steps`, and
+typed model bindings in `complete_when`. Commands outside the list
+still use one modeled step.
+
+For example, a request processor can apply an effect and then record
+a deduplication marker within one delivery command. The entry applies
+the effect, the internal allowlist permits writing the marker, and
+the completion bindings require the pending write to be idle. Reply
+rules apply to the completed state. An intermediate state can match
+the recorded effect count while the marker remains unwritten.
+
+Workbench retains compatible paths up to the verification limits.
+Each operation allows up to 64 internal steps. A pending path that
+reaches the bound leaves the command unresolved. The report uses
+`model-workbench/operation-recording-check/v1`. A successful result's
+`command_ends` lists cumulative modeled step counts after each
+external command. These boundaries identify the intervening modeled
+actions without requiring the implementation recorder to observe them.
+
+Use the `operation-mapping-v1` and `operation-recording-check-v1`
+arguments to `mise run schemas:generate` to export these contracts.

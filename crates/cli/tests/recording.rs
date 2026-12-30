@@ -1,3 +1,6 @@
+#[path = "recording/operations.rs"]
+mod operations;
+
 #[path = "recording/tutorial.rs"]
 mod tutorial;
 

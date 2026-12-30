@@ -62,7 +62,7 @@ const TOPICS: &[Topic] = &[
     Topic {
         name: "check-recording",
         forms: &[
-            "model-workbench check-recording MODEL --scenario S --mapping FILE --recording FILE [--work-limit N] [--json]",
+            "model-workbench check-recording MODEL --scenario S (--mapping FILE | --operation-mapping FILE) --recording FILE [--work-limit N] [--json]",
         ],
         notes: &[],
     },

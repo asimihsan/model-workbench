@@ -1,7 +1,9 @@
 use std::{ffi::OsString, io::Write, path::PathBuf};
 
 use model_workbench::{
-    DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, RecordingOutcome, check_recording,
+    ComparedObservation, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, ObservationCandidate,
+    RecordingOutcome, RecordingStop, check_operation_recording, check_recording,
+    operations::OperationRecordingOutcome,
 };
 
 use crate::{args, files, output_error};
@@ -9,6 +11,7 @@ use crate::{args, files, output_error};
 pub(crate) struct Request {
     model: PathBuf,
     mapping: PathBuf,
+    operation_mapping: bool,
     recording: PathBuf,
     scenario: String,
     work_limit: u64,
@@ -19,10 +22,15 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let model = args::required(&mut args, "MODEL")?.into();
     let (mut mapping, mut recording, mut scenario, mut work_limit) = (None, None, None, None);
     let mut json = false;
+    let mut operation_mapping = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--mapping") if mapping.is_none() => {
                 mapping = Some(args::required(&mut args, "--mapping")?.into());
+            }
+            Some("--operation-mapping") if mapping.is_none() => {
+                mapping = Some(args::required(&mut args, "--operation-mapping")?.into());
+                operation_mapping = true;
             }
             Some("--recording") if recording.is_none() => {
                 recording = Some(args::required(&mut args, "--recording")?.into());
@@ -47,7 +55,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     }
     Ok(Request {
         model,
-        mapping: mapping.ok_or_else(|| args::input("missing --mapping"))?,
+        mapping: mapping.ok_or_else(|| args::input("missing --mapping or --operation-mapping"))?,
+        operation_mapping,
         recording: recording.ok_or_else(|| args::input("missing --recording"))?,
         scenario: scenario.ok_or_else(|| args::input("missing --scenario"))?,
         work_limit: work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
@@ -67,6 +76,30 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         model_workbench::RECORDING_BYTE_LIMIT,
         DiagnosticKind::Input,
     )?;
+    if request.operation_mapping {
+        let report = check_operation_recording(
+            &document,
+            &request.scenario,
+            &mapping,
+            &recording,
+            request.work_limit,
+        )?;
+        let result = match &report.result {
+            OperationRecordingOutcome::Matched { command_ends, path } => View::Matched {
+                commands: command_ends.len(),
+                modeled_steps: Some(path.steps.len()),
+            },
+            OperationRecordingOutcome::Mismatch {
+                step,
+                observed,
+                expected_examples,
+            } => View::Mismatch(*step, observed, expected_examples),
+            OperationRecordingOutcome::Unresolved { step, reason } => {
+                View::Unresolved(*step, *reason)
+            }
+        };
+        return write_report(out, request.json, &report, &report.scenario, result);
+    }
     let report = check_recording(
         &document,
         &request.scenario,
@@ -74,26 +107,59 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         &recording,
         request.work_limit,
     )?;
-    if request.json {
-        serde_json::to_writer(&mut *out, &report).map_err(|error| {
+    let result = match &report.result {
+        RecordingOutcome::Matched { steps, .. } => View::Matched {
+            commands: *steps,
+            modeled_steps: None,
+        },
+        RecordingOutcome::Mismatch {
+            step,
+            observed,
+            expected_examples,
+        } => View::Mismatch(*step, observed, expected_examples),
+        RecordingOutcome::Unresolved { step, reason } => View::Unresolved(*step, *reason),
+    };
+    write_report(out, request.json, &report, &report.scenario, result)
+}
+
+enum View<'a> {
+    Matched {
+        commands: usize,
+        modeled_steps: Option<usize>,
+    },
+    Mismatch(usize, &'a ComparedObservation, &'a [ObservationCandidate]),
+    Unresolved(usize, RecordingStop),
+}
+
+fn write_report(
+    out: &mut impl Write,
+    json: bool,
+    report: &impl serde::Serialize,
+    scenario: &str,
+    result: View<'_>,
+) -> Result<u8, Diagnostic> {
+    if json {
+        serde_json::to_writer(&mut *out, report).map_err(|error| {
             args::input(format!("could not write the recording report: {error}"))
         })?;
         writeln!(out).map_err(output_error)?;
     } else {
-        match &report.result {
-            RecordingOutcome::Matched { steps, .. } => {
+        match result {
+            View::Matched {
+                commands,
+                modeled_steps,
+            } => {
                 writeln!(
                     out,
-                    "Recording matched after {steps} commands in {}.",
-                    report.scenario
+                    "Recording matched after {commands} commands in {scenario}."
                 )
                 .map_err(output_error)?;
+                if let Some(steps) = modeled_steps {
+                    writeln!(out, "  The modeled path contains {steps} steps.")
+                        .map_err(output_error)?;
+                }
             }
-            RecordingOutcome::Mismatch {
-                step,
-                observed,
-                expected_examples,
-            } => {
+            View::Mismatch(step, observed, expected_examples) => {
                 let command = observed.command.as_deref().unwrap_or("initial observation");
                 writeln!(out, "Recording mismatch at step {step} ({command}).")
                     .map_err(output_error)?;
@@ -120,8 +186,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                     }
                 }
             }
-            RecordingOutcome::Unresolved { step, reason } => {
-                use model_workbench::RecordingStop;
+            View::Unresolved(step, reason) => {
                 let reason = match reason {
                     RecordingStop::Budget => "verification limit reached",
                     RecordingStop::MissingObservation => "missing required observation",
@@ -132,9 +197,9 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             }
         }
     }
-    Ok(match report.result {
-        RecordingOutcome::Matched { .. } => 0,
-        RecordingOutcome::Mismatch { .. } => 1,
-        RecordingOutcome::Unresolved { .. } => 3,
+    Ok(match result {
+        View::Matched { .. } => 0,
+        View::Mismatch(..) => 1,
+        View::Unresolved(..) => 3,
     })
 }
