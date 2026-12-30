@@ -177,7 +177,10 @@ try {
     const matches = rows => session.matches_action_locations(located,JSON.stringify(rows));
     const altered = structuredClone(locations);
     altered.declarations.find(d=>d.target.kind==="action").target.assignments[0].expression.start++;
-    if (!matches(locations) || matches(altered) || matches({...locations,declarations:[]}) ||
+    const positional = structuredClone(locations);
+    const action = positional.declarations.find(d=>d.target.kind==="action");
+    action.name = [action.name.start,action.name.end];
+    if (!matches(locations) || matches(positional) || matches(altered) || matches({...locations,declarations:[]}) ||
         matches({...locations,declarations_sha256:[locations.declarations_sha256]})) throw Error("Unverified action inventory");
     if (locations?.schema!=="model-workbench/editor-locations/v2" ||
         locations.source_sha256!==compact.source_sha256 ||

@@ -29,13 +29,13 @@ impl Session {
         if cached != source || inventory.len() > super::WIRE_BYTE_LIMIT {
             return false;
         }
-        let Ok(actual) =
-            serde_json::from_str::<model_workbench_protocol::editor::Locations>(inventory)
-        else {
+        // Typed deserialization also accepts positional arrays and omitted
+        // optional fields. Clients read the original JSON by field name.
+        let Ok(crate::strict_json::Strict(actual)) = serde_json::from_str(inventory) else {
             return false;
         };
         crate::elaborate::locations(document.tree.root(), document.source_sha256(), source, true)
-            .is_ok_and(|expected| expected == actual)
+            .is_ok_and(|expected| serde_json::json!(expected) == actual)
     }
 
     /// Validate the typed inspection before exposing it outside this Worker.

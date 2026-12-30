@@ -291,8 +291,33 @@ fn changed_inventories_cannot_borrow_a_valid_digest_or_another_document() {
         assert!(!session.matches_action_locations(source, &corrupted.to_string()));
     }
     let mut malformed = locations.clone();
+    let name = &mut malformed["declarations"][0]["name"];
+    *name = json!([name["start"], name["end"]]);
+    assert!(!session.matches_action_locations(source, &malformed.to_string()));
+    let duplicated = valid.replacen('{', r#"{"declarations":[],"#, 1);
+    assert!(!session.matches_action_locations(source, &duplicated));
+    let mut malformed = locations.clone();
     malformed["declarations_sha256"] = json!([locations["declarations_sha256"]]);
     assert!(!session.matches_action_locations(source, &malformed.to_string()));
-    session.execute_json(&json!({"operation":"describe","source":"model Other {}"}).to_string());
+    let other = include_str!("../../../examples/fair-lock/fair_lock.model");
+    let request = json!({"operation":"describe","source":other,"include_action_locations":true});
+    let mut report: Value =
+        serde_json::from_str(&session.execute_json(&request.to_string())).unwrap();
+    let rows = &mut report["report"]["locations"];
+    assert!(session.matches_action_locations(other, &rows.to_string()));
+    let relational = rows["declarations"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|row| row["target"]["kind"] == "action" && row["target"]["guard"].is_null())
+        .unwrap();
+    assert_eq!(
+        relational["target"]
+            .as_object_mut()
+            .unwrap()
+            .remove("guard"),
+        Some(Value::Null)
+    );
+    assert!(!session.matches_action_locations(other, &rows.to_string()));
     assert!(!session.matches_action_locations(source, &valid));
 }
