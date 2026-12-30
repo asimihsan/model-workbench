@@ -241,7 +241,9 @@ fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
                 )
                 .is_ok()
             }) {
-                host.set_text_content(Some("No matching trace is available. Run the check again."));
+                if let Some(status) = host.first_element_child() {
+                    status.set_text_content(Some("No matching trace is available. Run the check again."));
+                }
             }
         });
     };
@@ -250,7 +252,10 @@ fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
             <button id="replay-witness" disabled=move || state.with(|s| s.busy) on:click=move |_| replay(false)>"Replay this execution"</button>
             <button id="draw-replay" disabled=move || state.with(|s| s.busy) on:click=move |_| replay(true)>"Draw execution diagram"</button>
         </div>
-        <div class="replay-diagram" node_ref=host></div>
+        <div class="replay-diagram" node_ref=host>
+            <div role="status"></div>
+            <div class="replay-controls"></div>
+        </div>
     }
 }
 

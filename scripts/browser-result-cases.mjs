@@ -56,6 +56,31 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
   });
 
+  for (const cancel of [true, false]) {
+    test(`replay beside a mobile witness restores keyboard focus on ${cancel ? "cancel" : "completion"}`, async ({page}) => {
+      let release;
+      const held = new Promise(resolve => { release = resolve; });
+      await page.route("**/tool-worker.js", async route => {
+        await held;
+        await route.continue();
+      }, {times:1});
+      await page.setViewportSize({width:390,height:844});
+      await ready(page, "/?example=rollback");
+      await run(page, "violation");
+      const start = page.locator("#replay-witness");
+      const requested = page.waitForRequest("**/tool-worker.js");
+      await start.press("Enter");
+      await requested;
+      const stop = page.getByRole("button",{name:"Cancel replay"});
+      await stop.focus();
+      if (cancel) await stop.press("Enter");
+      release();
+      await expect(start).toBeFocused({timeout:4000});
+      await expect(page.locator(".replay-diagram [role=status]")).toContainText(cancel ? "Replay cancelled" : "Replay verified");
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    });
+  }
+
   test("cancel a replay diagram without disturbing the witness", async ({page}) => {
     let release;
     const held = new Promise(resolve => { release = resolve; });
@@ -70,7 +95,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await requested;
     await page.getByRole("button",{name:"Cancel diagram"}).click();
     release();
-    await expect(page.locator(".replay-diagram")).toBeEmpty();
+    await expect(page.locator(".replay-diagram [role=status]")).toHaveText("Diagram cancelled.");
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await page.route("**/mermaid.min.js", route => route.abort());
     await page.locator("#draw-replay").click();

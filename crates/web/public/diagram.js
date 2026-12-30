@@ -22,8 +22,9 @@ function save(text) {
 export function draw(host, source, trace, work_limit, render = true) {
   active.get(host)?.();
   let worker, timer, frame, port;
-  const status = document.createElement("p");
-  status.setAttribute("role","status");
+  const status = host.querySelector("[role=status]");
+  const controls = host.querySelector(".replay-controls");
+  const trigger = document.getElementById(render ? "draw-replay" : "replay-witness");
   status.textContent = "Replaying this execution…";
   const watch = new MutationObserver(() => { if (!host.isConnected) close(); });
   const close = () => {
@@ -32,18 +33,23 @@ export function draw(host, source, trace, work_limit, render = true) {
     worker?.terminate();
     port?.close();
     active.delete(host);
-    host.replaceChildren();
+    if (document.activeElement === cancel && host.isConnected) trigger?.focus();
+    controls.replaceChildren();
   };
   active.set(host, close);
   watch.observe(document.body, {childList:true,subtree:true});
-  const cancel = button(render ? "Cancel diagram" : "Cancel replay", close);
-  host.replaceChildren(status, cancel);
+  const cancel = button(render ? "Cancel diagram" : "Cancel replay", () => {
+    close();
+    status.textContent = render
+      ? (cancel.textContent === "Close diagram" ? "Diagram closed." : "Diagram cancelled.")
+      : "Replay cancelled.";
+  });
+  controls.replaceChildren(cancel);
   const current = () => host.isConnected && active.get(host) === close;
   const fail = message => {
     if (!current()) return;
     close();
     status.textContent = message;
-    host.append(status);
   };
   const label = render ? "Diagram" : "Replay";
   const unavailable = () => fail(label + " unavailable. Inspect the witness below or try again.");
@@ -59,10 +65,7 @@ export function draw(host, source, trace, work_limit, render = true) {
         if (data?.status === "output_limit") return fail("Replay report exceeds 64 KiB. Use Replay trace under Configuration and traces.");
         if (data?.status !== "valid_replay") return unavailable();
         const count = data.report.witness.steps.length;
-        clearTimeout(timer);
-        watch.disconnect();
-        active.delete(host);
-        cancel.remove();
+        close();
         status.textContent = `Replay verified · ${count} ${count === 1 ? "step" : "steps"} · ${data.report.work} work units. This confirms one execution.`;
         return;
       }
@@ -102,7 +105,7 @@ export function draw(host, source, trace, work_limit, render = true) {
       frame.addEventListener("load", () => {
         if (current()) frame.contentWindow.postMessage(mermaid, "*", [channel.port2]);
       }, {once:true});
-      host.append(button("Save Mermaid", () => save(mermaid)), frame, alternate);
+      controls.append(button("Save Mermaid", () => save(mermaid)), frame, alternate);
     };
     worker.postMessage({operation:render ? "replay_diagram" : "replay", source, trace, work_limit});
   } catch { unavailable(); }
