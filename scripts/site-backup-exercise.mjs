@@ -54,8 +54,12 @@ export async function investigateBackup(page, expect, origin, mount) {
   const probes = await exercise(page).locator("pre").textContent();
   await exercise(page).getByRole("link", {name: "browser workbench", exact: true}).click();
   await expect(page).toHaveURL(origin + mount + "workbench/");
-  const sourceFile = page.locator("#source-file");
-  await sourceFile.setInputFiles(starter);
+  const sourceFile = page.getByLabel("Open model", {exact: true});
+  await expect(sourceFile).toBeInViewport({ratio: 1});
+  await sourceFile.focus();
+  const chooser = page.waitForEvent("filechooser");
+  await page.keyboard.press("Enter");
+  await (await chooser).setFiles(starter);
   await expect(editor).toContainText("model BackupUpload");
   await expect(run).toBeEnabled();
   await check("BackupFinishes", "holds");

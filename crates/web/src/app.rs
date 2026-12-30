@@ -54,10 +54,20 @@ pub(crate) fn App() -> impl IntoView {
         <main class="workbench">
             <div class="page-intro"><div><h1>"Explore a finite model"</h1><p>{move || {let s=state.get();s.catalog.iter().find(|e|e.id==s.example_id).map(|e|e.description.clone()).unwrap_or_else(||"Write a model, choose a question, and inspect the evidence.".into())}}</p></div><span class="local-note">"Runs locally in your browser"</span></div>
             <section class="query-bar" aria-label="Choose a model query">
-                <label>"Example"<select id="example" prop:value=move || state.get().example_id on:change=move |ev| runtime::load_example(&event_target_value(&ev))>
-                    <option value="">"Your model"</option>
-                    {move || state.get().catalog.into_iter().map(|entry| view! { <option value=entry.id>{entry.title}</option> }).collect_view()}
-                </select></label>
+                <div class="model-selection">
+                    <label>"Example"<select id="example" prop:value=move || state.get().example_id on:change=move |ev| runtime::load_example(&event_target_value(&ev))>
+                        <option value="">"Your model"</option>
+                        {move || state.get().catalog.into_iter().map(|entry| view! { <option value=entry.id>{entry.title}</option> }).collect_view()}
+                    </select></label>
+                    <label class="file-button">
+                        "Open model"
+                        <input id="source-file" type="file" accept=".model,text/plain" on:change=move |ev| {
+                            let input = event_target::<web_sys::HtmlInputElement>(&ev);
+                            runtime::open_file(input.files().and_then(|files| files.get(0)), FileKind::Source);
+                            input.set_value("");
+                        } />
+                    </label>
+                </div>
                 <label>"Scenario"<select id="scenario" prop:value=move || state.get().inputs.scenario on:change=move |ev| field("scenario",event_target_value(&ev))>
                     <option value="">"Choose a scenario"</option>
                     {move || state.get().scenarios().into_iter().map(|name| view! { <option value=name.clone()>{name.clone()}</option> }).collect_view()}
@@ -102,7 +112,7 @@ pub(crate) fn App() -> impl IntoView {
                     <div class="panel-heading"><div><h2 id="source-heading">"Model source"</h2><span class="source-size" class:over-limit=move || {state.get().inputs.source.len()>SOURCE_LIMIT}>{move || format!("{} / {} bytes",state.get().inputs.source.len(),SOURCE_LIMIT)}</span></div>
                     <div class="editor-actions"><button on:click=move |_| runtime::refresh_choices()>"Refresh choices"</button><button on:click=move |_| runtime::download("source")>"Save source"</button></div></div>
                     <div class="source-editor" id="source-editor" node_ref=editor></div>
-                    <div class="source-footer"><label class="file-button">"Open model"<input id="source-file" type="file" accept=".model,text/plain" on:change=move |ev| { let input=event_target::<web_sys::HtmlInputElement>(&ev); runtime::open_file(input.files().and_then(|files| files.get(0)),FileKind::Source); input.set_value(""); } /></label><span>"⌘/Ctrl + Enter to run · explicit checks, no automatic search"</span></div>
+                    <div class="source-footer"><span>"⌘/Ctrl + Enter to run · explicit checks, no automatic search"</span></div>
                 </section>
                 <section class="evidence-panel" aria-label="Check results and evidence"><Results state=state /></section>
             </div>
