@@ -1,0 +1,49 @@
+// Exercise the shipped registration and compare every policy to direct WASM.
+export async function checkPolicy(page, source) {
+  await page.evaluate(async source => {
+    const api = document.modelContext;
+    const tool = (await api.getTools()).find(tool => tool.name === "model_workbench_check");
+    const engine = await import("./pkg/engine.js");
+    await engine.default();
+    const session = new engine.WorkbenchSession();
+    async function invoke(args) {
+      const result = await api.executeTool(tool,args);
+      return typeof result === "string" ? JSON.parse(result) : result;
+    }
+    const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
+    // A DAG admits structured search. Its independent Boolean gives projection
+    // an unread axis. Rollback admits neither request.
+    const dag = {source:"model G { sig V const edges: Rel<V,V> const unused: Bool fact Dag = acyclic(edges) predicate Pick = true scenario S {scope V = exactly 2} find instance Pick in S }",
+      scenario:"S",property:"Pick"};
+    for (const generation of ["auto","generic","structured","projected"]) {
+      for (const execution of ["auto","enumerate"]) {
+        for (const work_limit of ["0","50000"]) {
+          const options = {generation,execution,work_limit};
+          const answer = await invoke({...dag,...options});
+          const raw = JSON.parse(session.execute(JSON.stringify({operation:"check",...dag,options})));
+          if (!raw.ok || answer.outcome !== (work_limit === "0" ? "cutoff" : "instance_found") ||
+              answer.status !== (work_limit === "0" ? "cutoff" : "checked") ||
+              answer.generation !== generation || answer.execution.mode !== execution ||
+              answer.stats.work !== raw.report.stats.work || answer.engine !== raw.report.engine ||
+              answer.coverage !== raw.report.coverage) throw Error("Generation or execution policy lost");
+          if (work_limit !== "0" && (answer.engine !== (generation === "generic" ? "generic" : "structured") ||
+              answer.coverage !== (generation === "projected" ? "projected" : "labeled"))) {
+            throw Error("Wrong generator or coverage");
+          }
+        }
+      }
+    }
+    const noUnused = await invoke({...dag,source:dag.source.replace("const unused: Bool ",""),
+      generation:"projected",work_limit:"50000"});
+    if (noUnused.outcome !== "instance_found" || noUnused.coverage !== "labeled") {
+      throw Error("A fully read model has no axes to project: "+noUnused.status);
+    }
+    for (const generation of ["projected","structured"]) {
+      const answer = await invoke({...args,generation});
+      if (answer.status !== "diagnostic" || answer.kind !== "unsupported") throw Error("Silent generator fallback");
+    }
+    const reference = await invoke({...args,execution:"enumerate"});
+    if (reference.outcome !== "holds" || reference.execution.direct_actions !== 0 ||
+        reference.execution.direct_initialization !== false) throw Error("Expected enumerative execution");
+  },source);
+}

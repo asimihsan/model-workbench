@@ -29,6 +29,12 @@ test("registration and page lifetime own every agent worker", async () => {
   await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
   const [describe,check,contrast,replay,diagram,coverage,pendingCoverage,verified] = tools;
   assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_property","recording_response","recording_continuation","check_recording","check_all","resolve_bundle"].map(n=>"model_workbench_"+n));
+  assert.deepEqual(check.inputSchema.required,["source","scenario","property","work_limit"]);
+  assert.deepEqual(check.inputSchema.properties.generation.enum,["auto","generic","structured","projected"]);
+  assert.deepEqual(check.inputSchema.properties.execution.enum,["auto","enumerate"]);
+  for (const options of [{generation:"enumerate"},{execution:"generic"},{execution:null},{generation:["auto"]}]) {
+    assert.equal((await check.execute({...request,scenario:"A",property:"B",work_limit:"5",...options})).status,"invalid_input");
+  }
   const batch = tools.find(t=>t.name==="model_workbench_check_all");
   assert.deepEqual(batch.inputSchema.required,["source","solver","work_limit"]);
   for (const key of ["scenarios","properties"]) {

@@ -137,6 +137,17 @@ agent.
 - `model_workbench_check` takes `source`, `scenario`, `property` and a
   decimal string `work_limit` from `"0"` to `"5000000"`. It checks the
   selected pair by ordinary exhaustive checking in a separate worker.
+  Two optional settings default to `auto`. Use `generation` to require
+  `generic` or `structured` configuration generation. For a structural
+  query, `projected` can use one representative for each unread constant.
+  Read `generation` for the request and `engine` and `coverage` for the
+  reported search. If every constant matters, coverage stays `labeled` even
+  with `projected`. An unsupported request produces a diagnostic. A cutoff
+  can occur before the engine selects a generator.
+  To cross-check Rollback, repeat the FIFO check with
+  `"execution": "enumerate"`. This disables direct initial states and
+  guarded updates. Compare the verdict and `stats.work` with the default.
+  The `execution` object describes which shortcuts were available.
 - `model_workbench_check_verified` takes the same four inputs as
   `model_workbench_check` plus `solver` (`auto`, `exhaustive` or `owned`).
   Start with `auto`. Read `report.result.verdict`, `report.result.solver`

@@ -25,6 +25,7 @@ const recorded = {
 };
 const batchNames = {type:"array",items:name,minItems:1,maxItems:32,uniqueItems:true};
 const optional = {
+  check:["generation","execution"],
   check_all:["scenarios","properties"],
   describe:["include_action_locations"],
   check_verified:["instance"],
@@ -34,7 +35,11 @@ const required = (operation,key) => !optional[operation]?.includes(key);
 const fields = {
   describe: {source, include_action_locations:{type:"boolean",
     description:"Include editor-locations/v2 with half-open UTF-8 declaration, guard and assignment spans. Omit for compact output."}},
-  check: {source, scenario:name, property:name, work_limit},
+  check: {source, scenario:name, property:name, work_limit,
+    generation:{type:"string",enum:["auto","generic","structured","projected"],
+      description:"Configuration generation. Defaults to auto. Projected represents unread structural constants."},
+    execution:{type:"string",enum:["auto","enumerate"],
+      description:"Defaults to auto. Enumerate disables direct initialization and guarded updates."}},
   contrast: {source, mode, baseline:name, alternative:name, property:name, work_limit,
     instance:{...instance,description:"Optional common configuration artifact for fairness comparisons only."},
     baseline_trace:trace,
@@ -102,7 +107,7 @@ function request(operation, args) {
       if (typeof value !== "boolean") return;
     } else if (spec.type === "integer") {
       if (!Number.isInteger(value) || value < spec.minimum || value > spec.maximum) return;
-    } else if (spec === mode || spec === solver || spec === mappingKind) {
+    } else if (spec.enum) {
       if (!spec.enum.includes(value)) return;
     } else if (!validText(value,spec.maxLength)) return;
     input[key] = value;
@@ -134,6 +139,12 @@ function request(operation, args) {
   }
   if (operation === "check" || operation === "check_verified") {
     input.options = {work_limit:input.work_limit};
+    if (operation === "check") {
+      input.options.generation = input.generation ?? "auto";
+      input.options.execution = input.execution ?? "auto";
+      delete input.generation;
+      delete input.execution;
+    }
     delete input.work_limit;
   }
   return input;

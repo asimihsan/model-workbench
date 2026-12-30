@@ -122,14 +122,22 @@ async function summarize(request, response, sourceHash, session) {
     if (!contrastMatches(request, report, sourceHash, session)) throw Error();
     return {status:report.status,report};
   }
-  const {selection,outcome,stats} = report;
+  const {selection,outcome,stats,engine,coverage,execution} = report;
+  const {generation} = request.options;
+  // An early cutoff can precede selection of the required generator.
+  if (!["generic","structured"].includes(engine) || !["labeled","projected"].includes(coverage) ||
+      execution.mode !== request.options.execution || typeof execution.direct_initialization !== "boolean" ||
+      !Number.isSafeInteger(execution.direct_actions) || execution.direct_actions < 0 ||
+      (execution.mode === "enumerate" && (execution.direct_initialization || execution.direct_actions)) ||
+      (coverage === "projected" && generation !== "projected") ||
+      (outcome !== "cutoff" && ["generic","structured"].includes(generation) && generation !== engine)) throw Error();
   if (request.operation !== "check" || report.kind !== "check" ||
       typeof selection.model !== "string" || !selection.scope || typeof selection.scope !== "object" ||
       Array.isArray(selection.scope) || request.scenario !== selection.scenario || request.property !== selection.property ||
       !outcomes.has(outcome) || typeof stats.work !== "string" || !/^(0|[1-9][0-9]*)$/.test(stats.work) ||
       BigInt(stats.work) > BigInt(request.options.work_limit)) throw Error();
   return {status:outcome === "cutoff" ? "cutoff" : "checked",selection,outcome,stats,
-    work_limit:request.options.work_limit, expectation:report.expectation, engine:report.engine};
+    work_limit:request.options.work_limit, expectation:report.expectation, generation, engine, coverage, execution};
 }
 
 async function resolveBundle({entry,bundle}, session) {
