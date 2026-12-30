@@ -53,6 +53,16 @@ pub(super) fn preview(
     let old = binding.current.clone();
     let apply = move |_| {
         let next = choice.get_untracked();
+        // A select can survive a reactive rebuild. The displayed option must
+        // agree with the preview even when its backing signal was replaced.
+        if !document()
+            .get_element_by_id("binding-choice")
+            .and_then(|element| element.dyn_into::<web_sys::HtmlSelectElement>().ok())
+            .is_some_and(|select| select.value() == next)
+        {
+            state.update(|s| s.status = "Preview changed. Choose the new value again.".into());
+            return;
+        }
         with(|runtime| {
             let app = state.get_untracked();
             let Some(handle) = runtime.editor else {
@@ -91,7 +101,7 @@ pub(super) fn preview(
             {warning.map(|message|view!{<p>{message}</p>})}
             <p>{affected}" Changing an assumption can exclude a failure without repairing the design."</p>
             <label>"New value "
-                <select id="binding-choice" on:change=move |ev|choice.set(event_target_value(&ev))>
+                <select id="binding-choice" prop:value=move ||choice.get() on:change=move |ev|choice.set(event_target_value(&ev))>
                     {options.into_iter().map(|v|view!{<option>{v}</option>}).collect_view()}
                 </select>
             </label>

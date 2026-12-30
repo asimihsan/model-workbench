@@ -203,6 +203,26 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     }
   });
 
+  test("binding preview never substitutes an invisible choice after cursor movement", async ({page}) => {
+    await ready(page);
+    const text = "model Choice { enum Policy { A, B, C } const mode: Policy\nscenario Base { bind mode = A }\npredicate Ready = mode == A\nfind instance Ready in Base\n}";
+    await openSource(page,text);
+    await expect(page.locator("#scenario")).toHaveValue("Base");
+    const editor=page.locator(".cm-content");
+    await page.locator(".cm-line").filter({hasText:"bind mode"}).click({position:{x:175,y:8}});
+    const choice=page.locator("#binding-choice");
+    const apply=page.locator("#apply-binding");
+    await choice.selectOption("C");
+    await expect(apply).toHaveText("Replace A with C");
+    await editor.focus();
+    await page.keyboard.press("ArrowRight");
+    const displayed=await choice.inputValue();
+    expect(["B","C"]).toContain(displayed);
+    expect(await apply.innerText()).toBe("Replace A with "+displayed);
+    await apply.click();
+    await expect(editor).toContainText("bind mode = "+displayed);
+  });
+
   test("binding preview changes only the chosen assumption and undo restores the failure", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page);
