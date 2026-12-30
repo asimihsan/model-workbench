@@ -4,12 +4,15 @@ import {createHash} from "node:crypto";
 import {createRequire} from "node:module";
 import {resolve} from "node:path";
 import {readFile} from "node:fs/promises";
+import {contrastMatches,replayMatches} from "../crates/web/public/tool-evidence.js";
 import {serveSite} from "./site-server.mjs";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
 const {chromium, expect} = require("@playwright/test");
 const root = resolve(process.argv[2] ?? "target/site");
 const source = await readFile(root+"/examples/rollback/rollback.model","utf8");
+const changed = await readFile(new URL("../crates/workbench/tests/fixtures/behavior-contrast-prefix.model",import.meta.url),"utf8");
+const fair = await readFile(root+"/examples/fair-lock/fair_lock.model","utf8");
 const {server,origin} = await serveSite(root);
 const browser = await chromium.launch({args:["--enable-features=WebMCP"]});
 try {
@@ -22,19 +25,40 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(2);
-  const answers = await page.evaluate(async source => {
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(4);
+  const answers = await page.evaluate(async ({source,changed,fair}) => {
     const api = document.modelContext;
     const tools = await api.getTools();
+    const engine = await import("./pkg/engine.js");
+    await engine.default();
+    const session = new engine.WorkbenchSession();
     async function invoke(name,args) {
       const tool = tools.find(t => t.name === "model_workbench_"+name);
       const result = await api.executeTool(tool,args);
-      return typeof result === "string" ? JSON.parse(result) : result;
+      const answer = typeof result === "string" ? JSON.parse(result) : result;
+      if (name === "contrast" || name === "replay") {
+        const direct = JSON.parse(session.execute(JSON.stringify({...args,operation:name})));
+        if (direct.ok ? JSON.stringify(direct.report) !== JSON.stringify(answer.report)
+                      : answer.status !== "diagnostic" || answer.kind !== direct.error.kind) {
+          throw Error(name+" diverged from direct WASM execution: "+answer.status);
+        }
+        const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(args.source));
+        if (answer.source_sha256 !== new Uint8Array(digest).toHex()) throw Error("Incorrect model identity");
+      }
+      return answer;
     }
     const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
     const predicate = "Y".repeat(177);
     const generated = "model Demo { predicate "+predicate+" = true " +
       Array.from({length:270},(_,i)=>"scenario S"+i+" {} find instance "+predicate+" in S"+i).join(" ")+" }";
+    const pair = {source,mode:"behavior",baseline:"reorderable",alternative:"fifo",property:args.property,work_limit:args.work_limit};
+    const repaired = await invoke("contrast",pair);
+    const trace = repaired.report.baseline.replay.trace;
+    const replay = {source,trace,work_limit:args.work_limit};
+    const envelope = JSON.parse(trace);
+    const positional = JSON.stringify([envelope.version,envelope.sha256,Object.values(envelope.payload)]);
+    const fairPair = {...pair,source:fair,mode:"fairness",baseline:"Weak",alternative:"Strong",property:"NoStarvation"};
+    const fairness = await invoke("contrast",fairPair);
     return [
       await invoke("describe",{source}),
       await invoke("check",args),
@@ -43,10 +67,70 @@ try {
       await invoke("check",{...args,scenario:"Missing"}),
       await invoke("describe",{source:generated}),
       await invoke("describe",{source:generated.replaceAll(predicate,"Y".repeat(260))}),
-      await invoke("describe",{source:"model Demo { sig C predicate P = true scenario S { scope C = exactly 4097 } find instance P in S }"})
+      await invoke("describe",{source:"model Demo { sig C predicate P = true scenario S { scope C = exactly 4097 } find instance P in S }"}),
+      repaired,
+      await invoke("replay",replay),
+      await invoke("replay",{...replay,source:source+" "}),
+      await invoke("contrast",{...pair,work_limit:"0"}),
+      await invoke("contrast",{...pair,baseline:"fifo",alternative:"reorderable"}),
+      await invoke("contrast",{...pair,source:changed,baseline:"A",alternative:"B",property:"Safe"}),
+      fairness,
+      await invoke("replay",{...replay,work_limit:"0"}),
+      await invoke("contrast",{...pair,work_limit:String(BigInt(repaired.report.work)-1n)}),
+      await invoke("contrast",{...pair,mode:"fairness"}),
+      await invoke("contrast",{...fairPair,mode:"behavior"}),
+      await invoke("replay",{...replay,trace:" "+trace+" "}),
+      await invoke("replay",{...replay,trace:positional}),
+      await invoke("replay",{...replay,source:fair,trace:fairness.report.baseline.replay.trace}),
+      await invoke("replay",{...replay,trace:JSON.stringify(Object.values(envelope))}),
+      await invoke("replay",{...replay,trace:JSON.stringify({...envelope,payload:Object.values(envelope.payload)})})
     ];
-  },source);
-  const [description,fifo,broken,zero,missing,large,oversized,allocation] = answers;
+  },{source,changed,fair});
+  const [description,fifo,broken,zero,missing,large,oversized,allocation,
+    fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
+    padded,legacy,lasso,legacyEnvelope,legacyPayload] = answers;
+  assert.equal(partial.status,"cutoff");
+  assert.equal(partial.report.assessment.path.status,"blocked");
+  assert.equal(partial.report.alternative.result.outcome,"cutoff");
+  assert.equal(incompatible.kind,"unsupported");
+  assert.equal(failed.status,"error");
+  assert.equal(failed.report.alternative.search_status,"unstarted");
+  assert.equal(padded.status,"valid_replay");
+  assert.notEqual(padded.report.trace_sha256,replayed.report.trace_sha256);
+  for (const receipt of [legacy,legacyEnvelope,legacyPayload]) assert.equal(receipt.status,"valid_replay");
+  assert.equal(lasso.report.witness.steps.length,7);
+  assert(lasso.report.lasso);
+  const request = {mode:"behavior",baseline:"reorderable",alternative:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
+  for (const corrupt of [
+    r=>delete r.assessment, r=>delete r.alternative.result, r=>r.alternative.result.outcome="unknown",
+    r=>r.alternative.result.selection.scenario="reorderable", r=>r.baseline.result.stats.work="5000001"
+  ]) {
+    const copy = structuredClone(fixed.report);
+    corrupt(copy);
+    assert.equal(contrastMatches(request,copy,fixed.source_sha256),false);
+  }
+  for (const corrupt of [r=>r.selection={}, r=>delete r.witness.initial, r=>r.selection.scenario="fifo"]) {
+    const copy = structuredClone(replayed.report);
+    corrupt(copy);
+    assert.equal(replayMatches(copy,fixed.report.baseline.replay.trace,replayed.source_sha256,
+      replayed.report.trace_sha256,"5000000"),false);
+  }
+  assert.equal(fixed.status,"complete");
+  assert.equal(fixed.report.assessment.path.status,"blocked");
+  assert.equal(fixed.report.alternative.result.outcome,"holds");
+  assert.equal(replayed.status,"valid_replay");
+  assert.equal(replayed.report.witness.steps.length,4);
+  assert.equal(replayed.report.trace_sha256,createHash("sha256").update(fixed.report.baseline.replay.trace).digest("hex"));
+  assert.equal(stale.kind,"invalid_replay");
+  assert.equal(limited.status,"cutoff");
+  assert.equal(limited.report.baseline.replay,null);
+  assert.equal(reverse.report.assessment.disposition,"no_baseline_violation");
+  assert.equal(different.report.assessment.path.blocked_step.call,3);
+  assert.equal(different.report.alternative.result.outcome,"violation");
+  assert.equal(different.report.alternative.replay.calls,1);
+  assert.equal(fairness.report.assessment.disposition,"excluded_by_fairness");
+  assert.equal(fairness.report.alternative.result.outcome,"holds");
+  assert.equal(shortReplay.kind,"cutoff");
   assert.equal(description.queries.length,4);
   assert.equal(fifo.outcome,"holds");
   assert.equal(fifo.stats.states,"6");

@@ -20,7 +20,7 @@ Check the proposed repair independently within its stated scope.
 ## Browser agents
 
 On browsers exposing `document.modelContext`, the top-level application
-offers two experimental WebMCP tools. Both use only explicitly supplied
+offers four experimental WebMCP tools. They use only explicitly supplied
 input. They cannot read your editor, pins, files or previous results.
 Your agent receives the result. Share only models you may send to that
 agent.
@@ -30,10 +30,30 @@ agent.
 - `model_workbench_check` takes `source`, `scenario`, `property` and a
   decimal string `work_limit` from `"0"` to `"5000000"`. It checks the
   selected pair by ordinary exhaustive checking in a separate worker.
+- `model_workbench_contrast` takes `source`, `mode` (`behavior` or `fairness`),
+  `baseline`, `alternative`, `property` and the same decimal `work_limit`.
+  The allowance covers the whole comparison. Inspect `report.assessment`
+  for what happened to the original failure. Read
+  `report.alternative.result.outcome` separately. A repair can exclude
+  one failing path and still allow a different failure.
+- `model_workbench_replay` takes `source`, `trace` (up to 1 MiB of UTF-8)
+  and `work_limit`. Pass the original trace string unchanged. A
+  `valid_replay` verifies that execution against the source.
+
+Try the [Rollback model](../examples/rollback/rollback.model). Supply
+its text as `source` and compare `reorderable` against `fifo` in
+`behavior` mode for `ConvergedWhenQuiescent` with `work_limit` set to
+`"5000000"`. Expect a blocked path and an independent `holds` result.
+Replay `report.baseline.replay.trace` with the same source and allowance.
+Look for four actions in `report.witness.steps`. If you reverse the
+scenarios, FIFO has no baseline violation to replay.
 
 The source limit is 256 KiB of UTF-8. Each selection name may use 64 KiB.
-The response limit is 64 KiB. Responses omit raw traces and witnesses.
+The response limit is 64 KiB. The check summary omits traces. Contrast
+can return trace text and replay can return concrete witness states.
+Oversized responses return `output_limit` in place of the report.
 A checked outcome describes only the finite scope in the response.
 A cutoff, diagnostic, output limit, timeout, cancellation or unavailable
-worker gives no definitive conclusion. Only one tool call can run at
+worker gives no definitive conclusion. Contrast status `complete` means
+the comparison finished. Inspect each outcome before judging the design. Only one tool call can run at
 a time. Other calls return `busy`. A worker times out after 30 seconds.

@@ -4,22 +4,43 @@ const validText = (value, max) => typeof value === "string" && value.length <= m
   value.trim() !== "" && !/[\uD800-\uDFFF]/u.test(value) && bytes.encode(value).length <= max;
 const source = {type:"string", minLength:1, maxLength:262144, description:"Complete UTF-8 model, up to 262144 bytes."};
 const name = {type:"string", minLength:1, maxLength:65536};
+const work_limit = {type:"string", pattern:"^(0|[1-9][0-9]{0,6})$", description:"Decimal work allowance from 0 through 5000000."};
+const trace = {type:"string", minLength:1, maxLength:1048576, description:"Exact Workbench trace JSON text, up to 1 MiB. Do not reserialize."};
+const mode = {type:"string", enum:["behavior","fairness"]};
 const fields = {
   describe: {source},
-  check: {source, scenario:name, property:name, work_limit:{type:"string", pattern:"^(0|[1-9][0-9]{0,6})$", description:"Decimal work allowance from 0 through 5000000."}}
+  check: {source, scenario:name, property:name, work_limit},
+  contrast: {source, mode, baseline:name, alternative:name, property:name, work_limit},
+  replay: {source, trace, work_limit}
+};
+const descriptions = {
+  describe:"List declared scenario and property pairs for a supplied finite model. Does not check the design or validate all expressions.",
+  check:"Check one supplied model and exact declared pair with ordinary exhaustive checking. A cutoff is inconclusive. Returns a summary without witness or trace.",
+  contrast:"Compare two scenarios for one property. Inspect assessment for the baseline path and alternative.result for the independent verdict. Blocking one path does not establish safety. Includes replayable trace text when available.",
+  replay:"Strictly replay a trace against its original model. A valid replay confirms this execution only. Returns the selection, witness and trace digest."
 };
 
 function request(operation, args) {
-  const keys = Object.keys(fields[operation]);
+  const entries = Object.entries(fields[operation]);
   if (!args || typeof args !== "object" || Array.isArray(args) ||
-      Object.keys(args).length !== keys.length || !keys.every(key => Object.hasOwn(args,key)) ||
-      !validText(args.source, source.maxLength)) return;
-  if (operation === "describe") return {operation,source:args.source};
-  if (!validText(args.scenario,name.maxLength) || !validText(args.property,name.maxLength) ||
-      typeof args.work_limit !== "string" || !/^(0|[1-9][0-9]{0,6})$/.test(args.work_limit) ||
-      Number(args.work_limit) > 5000000) return;
-  return {operation,source:args.source,scenario:args.scenario,property:args.property,
-    options:{work_limit:args.work_limit}};
+      Object.keys(args).length !== entries.length) return;
+  const input = {operation};
+  for (const [key, spec] of entries) {
+    if (!Object.hasOwn(args,key)) return;
+    const value = args[key];
+    if (spec === work_limit) {
+      if (typeof value !== "string" || !new RegExp(work_limit.pattern).test(value) ||
+          Number(value) > 5000000) return;
+    } else if (spec === mode) {
+      if (!mode.enum.includes(value)) return;
+    } else if (!validText(value,spec.maxLength)) return;
+    input[key] = value;
+  }
+  if (operation === "check") {
+    input.options = {work_limit:input.work_limit};
+    delete input.work_limit;
+  }
+  return input;
 }
 
 let cancel;
@@ -75,9 +96,7 @@ async function register(context, controller) {
       if (controller.signal.aborted) return;
       await context.registerTool({
         name:"model_workbench_" + operation,
-        description:operation === "describe"
-          ? "List declared scenario and property pairs for a supplied finite model. Does not check the design or validate all expressions."
-          : "Check one supplied model and exact declared pair with ordinary exhaustive checking. A cutoff is inconclusive. Returns a summary without witness or trace.",
+        description:descriptions[operation],
         inputSchema:{type:"object",properties,required:Object.keys(properties),additionalProperties:false},
         annotations:{readOnlyHint:true,untrustedContentHint:true},
         async execute(args, options) {

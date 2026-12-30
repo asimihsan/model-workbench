@@ -1,10 +1,16 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
+import { contrastMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
 
-function summarize(request, response) {
+async function digest(text) {
+  const hash = await crypto.subtle.digest("SHA-256",encoder.encode(text));
+  return Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,"0")).join("");
+}
+
+async function summarize(request, response, sourceHash) {
   if (response.ok === false) {
     const {kind,message,span} = response.error;
     return {status:"diagnostic",kind,span,
@@ -17,6 +23,14 @@ function summarize(request, response) {
     if (typeof model !== "string" || !Array.isArray(queries) || !queries.every(q =>
       typeof q.scenario === "string" && typeof q.property === "string" && typeof q.kind === "string")) throw Error();
     return {status:"declared",model,queries};
+  }
+  if (request.operation === "replay") {
+    if (!replayMatches(report, request.trace, sourceHash, await digest(request.trace), request.work_limit)) throw Error();
+    return {status:"valid_replay", work_limit:request.work_limit, report};
+  }
+  if (request.operation === "contrast") {
+    if (!contrastMatches(request, report, sourceHash)) throw Error();
+    return {status:report.status,report};
   }
   const {selection,outcome,stats} = report;
   if (request.operation !== "check" || report.kind !== "check" ||
@@ -32,9 +46,9 @@ self.onmessage = async ({data}) => {
   try {
     await init();
     const session = new WorkbenchSession();
-    const result = summarize(data,JSON.parse(session.execute(JSON.stringify(data))));
-    const hash = await crypto.subtle.digest("SHA-256",encoder.encode(data.source));
-    result.source_sha256 = Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,"0")).join("");
+    const sourceHash = await digest(data.source);
+    const result = await summarize(data,JSON.parse(session.execute(JSON.stringify(data))),sourceHash);
+    result.source_sha256 = sourceHash;
     self.postMessage(encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"});
   } catch {
     self.postMessage({status:"execution_error"});

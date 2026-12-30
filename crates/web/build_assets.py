@@ -41,7 +41,7 @@ def stage_assets(stage: Path) -> None:
         subprocess.check_output(["git", "status", "--porcelain"], cwd=root, text=True).strip()
     )
     shutil.copyfile(root / "crates/web/guide.md", stage / "index.md")
-    for asset in ("webmcp.js", "tool-worker.js"):
+    for asset in ("webmcp.js", "tool-worker.js", "tool-evidence.js"):
         shutil.copyfile(root / "crates/web/public" / asset, stage / asset)
     artifacts = {
         str(p.relative_to(stage)): hashlib.sha256(p.read_bytes()).hexdigest()
