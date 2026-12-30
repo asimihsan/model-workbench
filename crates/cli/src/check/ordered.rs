@@ -3,7 +3,6 @@
 use std::{
     io,
     num::NonZeroUsize,
-    ops::Range,
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -12,7 +11,7 @@ use std::{
     thread,
 };
 
-use model_workbench::{BatchCheckPlan, Diagnostic};
+use model_workbench::Diagnostic;
 
 use crate::args;
 
@@ -35,7 +34,13 @@ pub(super) fn diagnostic(failure: Failure<Diagnostic>) -> Diagnostic {
     }
 }
 
-pub(super) fn candidate_groups(plan: &BatchCheckPlan) -> impl Iterator<Item = Range<usize>> + '_ {
+#[cfg(any(
+    feature = "behavioral-reduction-study",
+    feature = "shared-safety-study"
+))]
+pub(super) fn candidate_groups(
+    plan: &model_workbench::BatchCheckPlan,
+) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
     let count = plan.selection().indices.len();
     let mut start = 0;
     std::iter::from_fn(move || {
@@ -66,6 +71,11 @@ pub(super) fn visit<R: Send, E, Check: FnMut(usize) -> R>(
     )
 }
 
+#[cfg(any(
+    test,
+    feature = "behavioral-reduction-study",
+    feature = "shared-safety-study"
+))]
 pub(super) fn collect_until_stopped<R>(
     mut rows: impl Iterator<Item = R>,
     stop: &AtomicBool,

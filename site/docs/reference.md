@@ -923,6 +923,24 @@ exploration within consecutive groups of up to eight state or action
 invariants in the same fully bound scenario. Every row keeps the
 ordinary work budget and trace format. Other queries run independently.
 
+To measure reuse in that build, set `WORKBENCH_MEASURE_SHARING=1` for
+an ordinary batch. After writing the report, the CLI prints one study
+line to standard error. For example, two safety checks can follow the
+same first transition before one finds a violation and the other
+continues for one more step.
+
+```text
+sharing/v1 groups=1 queries=2 generated_edges=2 query_edges=3
+```
+
+`groups` and `queries` count accepted groups and their checks.
+`generated_edges` counts physical named transitions in those groups.
+`query_edges` adds the transitions each check reached. Here the first
+transition served both checks. A group can generate zero transitions
+when its facts conflict. Independent checks and fallback contribute
+zero to all four counts. Legacy and reduced batches omit this line.
+Measure elapsed time and memory separately.
+
 Use `check MODEL --all --jobs 4 --json` to run independent checks
 concurrently. The experimental option accepts one to eight workers
 and supports automatic text, exhaustive quality text, and v2 JSON.

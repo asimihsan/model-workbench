@@ -49,6 +49,7 @@ fn visit(
     document: &model_workbench::Document,
     plan: &BatchCheckPlan,
     jobs: NonZeroUsize,
+    #[cfg(feature = "shared-safety-study")] stats: &mut model_workbench::SharingStats,
     mut emit: impl FnMut(&QueryDescription, Checked) -> Result<(), Diagnostic>,
 ) -> Result<(), Diagnostic> {
     let count = plan.selection().indices.len();
@@ -56,11 +57,17 @@ fn visit(
         || count < 2
         || (plan.options().share_safety && plan.proposed_group_len(0) == count)
     {
-        for (query, result) in plan.sequential(document)? {
+        let mut rows = plan.sequential(document)?;
+        for (query, result) in rows.by_ref() {
             emit(query, result)?;
+        }
+        #[cfg(feature = "shared-safety-study")]
+        {
+            *stats = rows.sharing_stats();
         }
         return Ok(());
     }
+    #[cfg(feature = "shared-safety-study")]
     if plan.options().share_safety {
         let starts: Vec<_> = ordered::candidate_groups(plan)
             .map(|range| range.start)
@@ -72,11 +79,19 @@ fn visit(
             || {
                 move |group, stop: &std::sync::atomic::AtomicBool| {
                     plan.sequential_group(document, starts[group])
-                        .map(|rows| ordered::collect_until_stopped(rows, stop))
+                        .map(|mut rows| {
+                            let results = ordered::collect_until_stopped(rows.by_ref(), stop);
+                            (results, rows.sharing_stats())
+                        })
                 }
             },
             |_, results| {
-                for (query, result) in results? {
+                let (results, group) = results?;
+                stats.groups += group.groups;
+                stats.queries += group.queries;
+                stats.generated_edges += group.generated_edges;
+                stats.query_edges += group.query_edges;
+                for (query, result) in results {
                     emit(query, result)?;
                 }
                 Ok(())
@@ -156,8 +171,10 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
         Ok((_, plan)) => Some(WorkUnits(plan.selection().indices.len() as u64)),
         Err(_) => None,
     };
+    #[cfg(feature = "shared-safety-study")]
+    let mut stats = model_workbench::SharingStats::default();
     if let Ok((document, plan)) = &prepared {
-        visit(document, plan, request.jobs, |query, result| {
+        let emit = |query: &QueryDescription, result: Checked| {
             let trace = trace_dir.map(|directory| {
                 artifact::batch_trace(directory, query, result.as_ref().ok(), &request.model)
             });
@@ -226,7 +243,15 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                 Output::Text(out) => out.flush(),
             }
             .map_err(output_error)
-        })?;
+        };
+        visit(
+            document,
+            plan,
+            request.jobs,
+            #[cfg(feature = "shared-safety-study")]
+            &mut stats,
+            emit,
+        )?;
     }
     let totals = Totals {
         queries: query_count,
@@ -266,6 +291,21 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
         }
     };
     out.flush().map_err(output_error)?;
+    #[cfg(feature = "shared-safety-study")]
+    if prepared.is_ok()
+        && std::env::var_os("WORKBENCH_MEASURE_SHARING").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+    {
+        writeln!(
+            io::stderr().lock(),
+            "sharing/v1 groups={} queries={} generated_edges={} query_edges={}",
+            stats.groups,
+            stats.queries,
+            stats.generated_edges,
+            stats.query_edges,
+        )
+        .map_err(output_error)?;
+    }
     prepared.map(|_| if trace_errors == 0 { tally.code() } else { 2 })
 }
 
