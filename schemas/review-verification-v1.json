@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Verification",
+  "type": "object",
+  "properties": {
+    "inventory_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Item"
+      },
+      "minItems": 1
+    },
+    "review_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "schema": {
+      "$ref": "#/$defs/Schema"
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "status": {
+      "$ref": "#/$defs/Status"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "status",
+    "source_sha256",
+    "inventory_sha256",
+    "review_sha256",
+    "items"
+  ],
+  "$defs": {
+    "Disposition": {
+      "type": "string",
+      "enum": [
+        "cited",
+        "omitted"
+      ]
+    },
+    "Item": {
+      "type": "object",
+      "properties": {
+        "disposition": {
+          "$ref": "#/$defs/Disposition"
+        },
+        "id": {
+          "description": "One-based ID in the reproduced inventory.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/ItemKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "disposition"
+      ]
+    },
+    "ItemKind": {
+      "type": "string",
+      "enum": [
+        "check",
+        "recording",
+        "temporal_comparison"
+      ]
+    },
+    "Schema": {
+      "type": "string",
+      "enum": [
+        "model-workbench/review-verification/v1"
+      ]
+    },
+    "Status": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "unresolved"
+      ]
+    }
+  }
+}

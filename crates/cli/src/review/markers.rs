@@ -1,11 +1,15 @@
 use model_workbench::Diagnostic;
+use model_workbench_protocol::review::verification::Disposition;
 
 use crate::args;
 
-pub(super) fn coverage(prose: &str, sha256: &str, count: usize) -> Result<usize, Diagnostic> {
-    let mut seen = vec![false; count];
+pub(super) fn coverage(
+    prose: &str,
+    sha256: &str,
+    count: usize,
+) -> Result<Vec<Disposition>, Diagnostic> {
+    let mut seen = vec![None; count];
     let mut inventory = false;
-    let mut cited = 0;
     let mut block = None;
     for line in prose.lines() {
         if let Some(active) = block {
@@ -37,8 +41,8 @@ pub(super) fn coverage(prose: &str, sha256: &str, count: usize) -> Result<usize,
                 "review check {id} is pending a citation or explained omission"
             )));
         }
-        let (id, citation) = if let Some(id) = marker.strip_prefix("cite: ") {
-            (id, true)
+        let (id, disposition) = if let Some(id) = marker.strip_prefix("cite: ") {
+            (id, Disposition::Cited)
         } else if let Some(omission) = marker.strip_prefix("omit: ") {
             let (id, reason) = omission
                 .split_once(' ')
@@ -46,7 +50,7 @@ pub(super) fn coverage(prose: &str, sha256: &str, count: usize) -> Result<usize,
             if reason.trim().is_empty() {
                 return Err(args::input("review omission needs a reason"));
             }
-            (id, false)
+            (id, Disposition::Omitted)
         } else {
             return Err(args::input("unknown Workbench review marker"));
         };
@@ -56,24 +60,22 @@ pub(super) fn coverage(prose: &str, sha256: &str, count: usize) -> Result<usize,
             .and_then(|id| id.checked_sub(1))
             .and_then(|index| seen.get_mut(index))
             .ok_or_else(|| args::input(format!("unknown review check {id:?}")))?;
-        if *position {
+        if position.replace(disposition).is_some() {
             return Err(args::input(format!(
                 "review check {id} is accounted for twice"
             )));
         }
-        *position = true;
-        cited += usize::from(citation);
     }
     if !inventory {
         return Err(args::input("review omits the inventory digest"));
     }
-    if let Some(index) = seen.iter().position(|found| !found) {
+    if let Some(index) = seen.iter().position(Option::is_none) {
         return Err(args::input(format!(
             "review does not account for check {}",
             index + 1
         )));
     }
-    Ok(cited)
+    Ok(seen.into_iter().flatten().collect())
 }
 
 // A review marker is a top-level, single-line HTML comment, outside fenced examples.

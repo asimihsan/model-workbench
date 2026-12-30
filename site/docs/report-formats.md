@@ -88,6 +88,7 @@ Download the Draft 2020-12 schemas for
 {download}`review inventory v2 <review-inventory-v2.json>`,
 {download}`review inventory v3 <review-inventory-v3.json>`,
 {download}`review inventory v4 <review-inventory-v4.json>`,
+{download}`review verification v1 <review-verification-v1.json>`,
 {download}`operation mapping v1 <operation-mapping-v1.json>`, and
 {download}`operation recording check v1 <operation-recording-check-v1.json>`.
 Review inventories carry the version at `header.schema`. The native
@@ -96,6 +97,19 @@ the saved format. A temporal attachment binds the original report's
 bytes and reruns its model evidence. It leaves saved trace files alone.
 The `check-report-contracts` artifact includes field references and the
 native SQLite and service-desk review examples.
+
+Use `review verify --json` for an automation receipt after reproducing
+the inventory and checking every citation. The receipt carries SHA-256
+digests of the source, inventory, and Markdown. It lists every
+inventory-local ID in order with its kind and `cited` or `omitted`
+disposition. The reason for an omission stays in the Markdown.
+
+A `complete` receipt covers the selected evidence, including
+reproduced violations and explained omissions. Read the associated
+inventory for missing requested combinations. An `unresolved` receipt
+returns exit 3. Some diagnostics also return exit 3 without a receipt.
+Check the exit status and decode stdout before using the receipt. A
+human reviewer still evaluates the prose.
 
 Use `model_workbench_protocol::proof_replay::Report::decode` to read a
 proof replay receipt and check that its fields agree. A verified

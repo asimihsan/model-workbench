@@ -113,6 +113,17 @@ cp -- examples/outcome-inventory/service_desk_closure.model "$temporal_case/desk
   > "$temporal_case/inventory-v3.json"
 "$cli" review inventory "$temporal_case/desk.model" --scenario TryFirst \
   --temporal-comparison "$temporal_case/contrast.json" > "$temporal_case/inventory-v4.json"
+temporal_inventory_digest=$(sha256sum -- "$temporal_case/inventory-v4.json")
+{
+  printf '<!-- workbench-inventory: %s -->\n\n' "${temporal_inventory_digest%% *}"
+  printf '%s\n' \
+    'The restrictive policy can repeatedly try an unusable key.' \
+    '<!-- workbench-cite: 2 -->' \
+    '<!-- workbench-omit: 1 The closure failure is covered in a separate review. -->'
+} > "$temporal_case/review.md"
+"$cli" review verify "$temporal_case/desk.model" "$temporal_case/inventory-v4.json" \
+  "$temporal_case/review.md" --scenario TryFirst --temporal-comparison "$temporal_case/contrast.json" \
+  --json > "$temporal_case/verification.json"
 
 if [[ -n $retained_revision && $(sha256sum -- "$cli") != "$cli_digest" ]]; then
   echo 'The Workbench executable changed during report capture.' >&2
@@ -195,7 +206,7 @@ PY
 python -B -m unittest discover -s scripts -p test_render_report_schema.py
 mise run schemas:reference -- "$output/schema-evidence/reference"
 for schema in recording recording-mapping recording-report \
-  review-inventory-v1 review-inventory-v2 review-inventory-v3 review-inventory-v4 operation-mapping-v1 operation-recording-check-v1 \
+  review-inventory-v1 review-inventory-v2 review-inventory-v3 review-inventory-v4 review-verification-v1 operation-mapping-v1 operation-recording-check-v1 \
   quality-manifest quality-action-activity quality-report owned-enumeration-v1 fairness-v1 contrast-v1 contrast-batch-v1 enumeration-v1 proof-replay-v1 \
   refinement-v1 refinement-mapping-v1; do
   mise run schemas:generate -- "$output/schema-evidence/$schema.json" "$schema"
@@ -203,7 +214,7 @@ for schema in recording recording-mapping recording-report \
     mise run schemas:check -- "$output/schema-evidence/$schema.json" "$schema"
   fi
 done
-for schema in review-inventory-v1 review-inventory-v2 review-inventory-v3 review-inventory-v4 operation-mapping-v1 operation-recording-check-v1; do
+for schema in review-inventory-v1 review-inventory-v2 review-inventory-v3 review-inventory-v4 review-verification-v1 operation-mapping-v1 operation-recording-check-v1; do
   python -B scripts/render_report_schema.py \
     "$output/schema-evidence/$schema.json" "$output/schema-evidence/$schema.md"
 done
@@ -252,9 +263,10 @@ if [[ $# -eq 2 ]]; then
       schema-evidence/reference/check-all-v2.{json,md} \
       schema-evidence/recording{,-mapping,-report}.json \
       schema-evidence/review-inventory-v{1,2,3,4}.{json,md} \
+      schema-evidence/review-verification-v1.{json,md} \
       schema-evidence/operation-{mapping,recording-check}-v1.{json,md} \
       review-conformance/{inbox.model,mapping.json,recording.json,check.json,sqlite-observations.json,inventory-v1.json,inventory-v2.json} \
-      review-temporal/{desk.model,contrast.json,inventory-v3.json,inventory-v4.json} \
+      review-temporal/{desk.model,contrast.json,inventory-v3.json,inventory-v4.json,review.md,verification.json} \
       schema-evidence/quality-{manifest,action-activity,report}.json \
       schema-evidence/owned-enumeration-v1.json rust-enumeration-reader.txt \
       schema-evidence/{fairness,contrast,contrast-batch,enumeration,proof-replay}-v1.json \

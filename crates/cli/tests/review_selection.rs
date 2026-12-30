@@ -79,6 +79,73 @@ fn a_large_inventory_can_verify_one_exact_selection() {
         String::from_utf8_lossy(&reordered.stderr).contains("same declared selection"),
         "{reordered:?}"
     );
+
+    use model_workbench_protocol::review::verification::{
+        Disposition, Item, ItemKind, Status, Verification,
+    };
+    use sha2::{Digest, Sha256};
+    let hash = |bytes: &[u8]| -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
+    let inventory = fs::read(root.join("inventory.json")).unwrap();
+    let review = format!(
+        "<!-- workbench-inventory: {} -->\n\
+         <!-- workbench-omit: 2 Separate review -->\n\
+         <!-- workbench-cite: 1 -->\n",
+        hash(&inventory)
+    );
+    fs::write(root.join("review.md"), &review).unwrap();
+    let request = [&verify[..], &scope, &["--json"]].concat();
+    let output = run(root, &request);
+    assert!(output.status.success(), "{output:?}");
+    let schema = serde_json::from_slice(include_bytes!(
+        "../../../schemas/review-verification-v1.json"
+    ))
+    .unwrap();
+    jsonschema::draft202012::new(&schema)
+        .unwrap()
+        .validate(&serde_json::from_slice(&output.stdout).unwrap())
+        .unwrap();
+    let receipt = Verification::decode(&output.stdout).unwrap();
+    assert_eq!(receipt.status, Status::Complete);
+    assert_eq!(receipt.inventory_sha256, hash(&inventory));
+    assert_eq!(receipt.review_sha256, hash(review.as_bytes()));
+    assert_eq!(
+        receipt.source_sha256,
+        hash(&fs::read(root.join("design.model")).unwrap())
+    );
+    assert_eq!(
+        receipt.items,
+        [
+            Item {
+                id: 1,
+                kind: ItemKind::Check,
+                disposition: Disposition::Cited
+            },
+            Item {
+                id: 2,
+                kind: ItemKind::Check,
+                disposition: Disposition::Omitted
+            },
+        ]
+    );
+    let respaced = format!("{review}\n");
+    fs::write(root.join("review.md"), &respaced).unwrap();
+    let output = run(root, &request);
+    assert!(output.status.success(), "{output:?}");
+    let respaced_receipt = Verification::decode(&output.stdout).unwrap();
+    assert_eq!(respaced_receipt.review_sha256, hash(respaced.as_bytes()));
+    fs::write(
+        root.join("review.md"),
+        review.replace("workbench-cite: 1", "workbench-pending: 1"),
+    )
+    .unwrap();
+    let rejected = run(root, &request);
+    assert_eq!(rejected.status.code(), Some(2), "{rejected:?}");
+    assert!(rejected.stdout.is_empty());
 }
 
 #[test]

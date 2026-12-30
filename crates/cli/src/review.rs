@@ -9,6 +9,7 @@ mod comparisons;
 mod markers;
 mod preflight;
 mod recordings;
+mod summary;
 
 use model_workbench::{
     BatchCheckOptions, BatchCheckPlan, CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic,
@@ -16,7 +17,7 @@ use model_workbench::{
     WorkUnits, encode_trace, inspect_fairness_assumptions, replay, wire::contrast_assumptions,
 };
 use model_workbench_protocol::{
-    check::v2::{BatchFilters, BatchSelection},
+    check::v2::BatchFilters,
     review::{
         Entry, Fairness, Header, MAX_ENTRIES, MAX_INVENTORY_BYTES, Replay, Schema,
         comparison::{ComparisonSchema, MAX_TEMPORAL_COMPARISONS, TemporalEvidence},
@@ -40,6 +41,7 @@ pub(crate) struct Request {
     work_limit: u64,
     filters: BatchFilters,
     action: Action,
+    json: bool,
     recordings: Vec<recordings::Request>,
     comparisons: Vec<PathBuf>,
 }
@@ -65,11 +67,15 @@ pub(crate) fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Req
         _ => return Err(args::input("review requires inventory, draft or verify")),
     };
     let mut work_limit = None;
+    let mut json = false;
     let mut filters = BatchFilters::default();
     let mut recordings = Vec::new();
     let mut comparisons = Vec::new();
     while let Some(flag) = arguments.next() {
         match flag.to_str() {
+            Some("--json") if !json && matches!(action, Action::Verify { .. }) => {
+                json = true;
+            }
             Some("--work-limit") if work_limit.is_none() => {
                 work_limit = Some(
                     args::text(&mut arguments, "--work-limit")?
@@ -112,6 +118,7 @@ pub(crate) fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Req
         work_limit: work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
         filters,
         action,
+        json,
         recordings,
         comparisons,
     })
@@ -204,73 +211,34 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         }
         Action::Verify { .. } => {
             // The saved bytes whose citations were checked equal the reproduced inventory.
-            let covered = covered.expect("verify checked review coverage");
-            if let Some(selection) = &plan.selection().selection {
-                write_scope(out, count, selection)?;
-            }
-            if !comparisons.is_empty() {
-                let comparisons_count = comparisons.len();
-                let suffix = if comparisons_count == 1 { "" } else { "s" };
-                let checks = if count == 1 { "check" } else { "checks" };
-                write!(out, "Review accounts for {count} declared {checks}")
-                    .map_err(output_error)?;
-                if !recordings.is_empty() {
-                    let label = if recordings.len() == 1 {
-                        "recording"
-                    } else {
-                        "recordings"
-                    };
-                    write!(out, ", {} {label}", recordings.len()).map_err(output_error)?;
-                }
-                writeln!(
+            let coverage = covered.expect("verify checked review coverage");
+            let counts = summary::Counts {
+                checks: count,
+                recordings: recordings.len(),
+                comparisons: comparisons.len(),
+            };
+            if request.json {
+                summary::write_json(
                     out,
-                    " and {comparisons_count} temporal comparison{suffix} ({covered} cited)."
-                )
-                .map_err(output_error)?;
-            } else if recordings.is_empty() {
-                writeln!(
-                    out,
-                    "Review accounts for {count} declared checks ({covered} cited)."
-                )
-                .map_err(output_error)?;
+                    &header.source_sha256,
+                    &bytes,
+                    prose.as_deref().expect("verify loaded review prose"),
+                    counts,
+                    coverage,
+                    unresolved,
+                )?;
             } else {
-                let checks = if count == 1 { "check" } else { "checks" };
-                let recording = if recordings.len() == 1 {
-                    "recording"
-                } else {
-                    "recordings"
-                };
-                writeln!(out, "Review accounts for {count} declared {checks} and {} {recording} ({covered} cited).", recordings.len())
-                    .map_err(output_error)?;
-            }
-            if unresolved {
-                writeln!(out, "Some evidence remains unresolved.").map_err(output_error)?;
+                summary::write_text(
+                    out,
+                    plan.selection().selection.as_ref(),
+                    counts,
+                    &coverage,
+                    unresolved,
+                )?;
             }
         }
     }
     Ok(if unresolved { 3 } else { 0 })
-}
-
-fn write_scope(
-    out: &mut impl Write,
-    count: usize,
-    selection: &BatchSelection<'_>,
-) -> Result<(), Diagnostic> {
-    writeln!(
-        out,
-        "Selected {count} of {} declared checks.",
-        selection.declared.len(),
-    )
-    .map_err(output_error)?;
-    if selection.missing_combinations.0 != 0 {
-        writeln!(
-            out,
-            "{} requested scenario/property combinations have no declared check.",
-            selection.missing_combinations.0,
-        )
-        .map_err(output_error)?;
-    }
-    Ok(())
 }
 
 fn read_bounded(path: &Path) -> Result<Vec<u8>, Diagnostic> {
@@ -297,7 +265,7 @@ fn write_draft(
     let count = plan.selection().indices.len();
     if let Some(selection) = &plan.selection().selection {
         writeln!(out).map_err(output_error)?;
-        write_scope(out, count, selection)?;
+        summary::write_scope(out, count, selection)?;
     }
     for position in 0..count {
         let query = plan.query(position).expect("position is in the selection");

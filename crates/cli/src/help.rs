@@ -68,11 +68,12 @@ const TOPICS: &[Topic] = &[
         forms: &[
             "model-workbench review inventory MODEL [--scenario S ...] [--property P ...] [ATTACHMENTS] [--work-limit N]",
             "model-workbench review draft MODEL INVENTORY [--scenario S ...] [--property P ...] [ATTACHMENTS] [--work-limit N]",
-            "model-workbench review verify MODEL INVENTORY REVIEW [--scenario S ...] [--property P ...] [ATTACHMENTS] [--work-limit N]",
+            "model-workbench review verify MODEL INVENTORY REVIEW [--scenario S ...] [--property P ...] [ATTACHMENTS] [--work-limit N] [--json]",
         ],
         notes: &[
             "Draft creates pending references for a reproduced inventory. Resolve every reference before verification.",
             "Reproduce declared checks, strict replays and the review's explicit evidence references.",
+            "Use verify --json to record the reproduced inventory identity and citation coverage.",
             "Attach recordings with --recording SCENARIO MAPPING RECORDING or --operation-recording SCENARIO MAPPING RECORDING. Pass the same attachments in order for every action.",
             "Attach bounded progress evidence with --temporal-comparison REPORT.",
         ],

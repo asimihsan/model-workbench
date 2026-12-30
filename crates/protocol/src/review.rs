@@ -2,6 +2,7 @@
 pub mod comparison;
 pub mod conformance;
 pub mod scoped;
+pub mod verification;
 
 use std::{borrow::Cow, collections::BTreeSet};
 

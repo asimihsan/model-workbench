@@ -141,6 +141,19 @@ fn reproducible_review_separates_the_temporal_distinction_and_the_cutoff() {
     .unwrap();
     let verified = run(root, &[verify.as_slice(), &both].concat(), 3);
     assert!(String::from_utf8_lossy(&verified.stdout).contains("2 temporal comparisons (4 cited)"));
+    use model_workbench_protocol::review::verification::{
+        Disposition as CitationDisposition, ItemKind, Status, Verification,
+    };
+    fs::write(
+        root.join("review.md"),
+        format!("{body}<!-- workbench-omit: 4 No definitive result -->\n"),
+    )
+    .unwrap();
+    let json = run(root, &[verify.as_slice(), &both, &["--json"]].concat(), 3);
+    let receipt = Verification::decode(&json.stdout).unwrap();
+    assert_eq!(receipt.status, Status::Unresolved);
+    assert_eq!(receipt.items[3].kind, ItemKind::TemporalComparison);
+    assert_eq!(receipt.items[3].disposition, CitationDisposition::Omitted);
     assert_eq!(
         fs::read(root.join("traces/01-baseline.trace.json")).unwrap(),
         trace
@@ -357,7 +370,7 @@ fn mixed_temporal_and_recording_attachments_keep_disjoint_citation_positions() {
         text.replace("workbench-pending:", "workbench-cite:"),
     )
     .unwrap();
-    run(
+    let verified = run(
         root,
         &[
             &[
@@ -366,11 +379,26 @@ fn mixed_temporal_and_recording_attachments_keep_disjoint_citation_positions() {
                 "desk.model",
                 "inventory.json",
                 "scoped.md",
+                "--json",
             ][..],
             &scope,
             &attachments,
         ]
         .concat(),
         0,
+    );
+    use model_workbench_protocol::review::verification::{ItemKind, Verification};
+    let receipt = Verification::decode(&verified.stdout).unwrap();
+    assert_eq!(
+        receipt
+            .items
+            .iter()
+            .map(|item| item.kind)
+            .collect::<Vec<_>>(),
+        [
+            ItemKind::Check,
+            ItemKind::Recording,
+            ItemKind::TemporalComparison
+        ],
     );
 }

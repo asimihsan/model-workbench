@@ -7,14 +7,15 @@ use model_workbench_protocol::{
         comparison::ComparisonInventory,
         conformance::{ConformanceInventory, ConformanceOutcome},
         scoped::ScopedInventory,
+        verification::{Disposition, ItemKind, Status, Verification},
     },
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-pub(super) const SCHEMAS: usize = 6;
-pub(super) const DOCUMENTS: usize = 6;
-pub(super) const MALFORMED: usize = 11;
+pub(super) const SCHEMAS: usize = 7;
+pub(super) const DOCUMENTS: usize = 7;
+pub(super) const MALFORMED: usize = 14;
 
 pub(super) fn validate(root: &Path) {
     let case = root.join("review-conformance");
@@ -173,6 +174,36 @@ fn validate_scoped(root: &Path) {
         inventory.temporal_comparisons[0].report_sha256,
         hash(&fs::read(case.join("contrast.json")).unwrap())
     );
+    let verification = fs::read(case.join("verification.json")).unwrap();
+    let schema: Value = serde_json::from_slice(
+        &fs::read(root.join("schema-evidence/review-verification-v1.json")).unwrap(),
+    )
+    .unwrap();
+    jsonschema::draft202012::meta::validate(&schema).unwrap();
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let receipt_json: Value = serde_json::from_slice(&verification).unwrap();
+    validator.validate(&receipt_json).unwrap();
+    for (path, value) in [
+        ("/source_sha256", json!("bad digest")),
+        ("/items/0/id", json!(0)),
+        ("/items", json!([])),
+    ] {
+        let mut invalid = receipt_json.clone();
+        *invalid.pointer_mut(path).unwrap() = value;
+        assert!(!validator.is_valid(&invalid), "{path}");
+    }
+    let receipt = Verification::decode(&verification).unwrap();
+    assert_eq!(receipt.inventory_sha256, hash(&bytes));
+    assert_eq!(receipt.source_sha256, inventory.header.source_sha256);
+    assert_eq!(
+        receipt.review_sha256,
+        hash(&fs::read(case.join("review.md")).unwrap())
+    );
+    assert_eq!(receipt.status, Status::Complete);
+    assert_eq!(receipt.items[0].kind, ItemKind::Check);
+    assert_eq!(receipt.items[0].disposition, Disposition::Omitted);
+    assert_eq!(receipt.items[1].kind, ItemKind::TemporalComparison);
+    assert_eq!(receipt.items[1].disposition, Disposition::Cited);
 }
 
 fn hash(bytes: &[u8]) -> String {
