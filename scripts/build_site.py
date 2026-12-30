@@ -99,6 +99,9 @@ def render_docs(destination: Path) -> None:
         (source / "worker-b.model").write_bytes(b"// Worker B\n" + changed)
         shutil.copyfile(ROOT / "examples/delivery-policy/delivery.model", source / "delivery.model")
         shutil.copyfile(
+            ROOT / "examples/session-reads/session_reads.model", source / "session_reads.model"
+        )
+        shutil.copyfile(
             ROOT / "examples/authorization-scale/invitation_reissue.model",
             source / "invitation_reissue.model",
         )

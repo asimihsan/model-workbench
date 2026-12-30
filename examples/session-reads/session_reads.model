@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MPL-2.0
+model SessionReads {
+  enum Policy { Unrestricted, SessionFloor, GlobalFloor }
+  enum Read { Idle, Pending, Fresh, Stale }
+  const policy: Policy
+  const copyAllowed: Bool
+
+  var posted: Bool
+  var onReplica: Bool
+  var copied: Bool
+  var author: Read
+  var visitor: Read
+
+  init { not posted and not onReplica and not copied and author == Idle and visitor == Idle }
+
+  // The author receives a successful write reply from the primary.
+  action publish() when not posted { posted := true }
+  action failover() when posted and not onReplica { onReplica := true }
+  action copyVersion() when posted and copyAllowed and not copied { copied := true }
+
+  action requestAuthor() when onReplica and author == Idle { author := Pending }
+  action requestVisitor() when onReplica and visitor == Idle { visitor := Pending }
+
+  action answerAuthor() when author == Pending and (policy == Unrestricted or copied) {
+    author := if copied then Fresh else Stale
+  }
+  action answerVisitor() when visitor == Pending and (policy != GlobalFloor or copied) {
+    visitor := if copied then Fresh else Stale
+  }
+
+  invariant ReadsOwnWrite = author != Stale
+  predicate VisitorReadsOld = visitor == Stale
+  predicate AuthorReadsNew = author == Fresh
+  temporal AuthorGetsReply = always(author == Pending implies eventually(author == Fresh or author == Stale))
+
+  scenario Immediate {
+    bind policy = Unrestricted
+    bind copyAllowed = false
+    assume Answers: weak_fair(answerAuthor())
+  }
+  scenario SessionOnly extends Immediate { bind policy = SessionFloor }
+  scenario Global extends Immediate { bind policy = GlobalFloor }
+  scenario CopyPossible extends SessionOnly { bind copyAllowed = true }
+  scenario CopyScheduled extends CopyPossible {
+    assume Copies: weak_fair(copyVersion())
+  }
+
+  check ReadsOwnWrite in Immediate expect violation
+  check ReadsOwnWrite in SessionOnly expect holds
+  check ReadsOwnWrite in Global expect holds
+  check ReadsOwnWrite in CopyPossible expect holds
+  check ReadsOwnWrite in CopyScheduled expect holds
+
+  find reachable VisitorReadsOld in Immediate expect found
+  find reachable VisitorReadsOld in SessionOnly expect found
+  find reachable VisitorReadsOld in Global expect unreachable
+  find reachable VisitorReadsOld in CopyPossible expect found
+  find reachable VisitorReadsOld in CopyScheduled expect found
+  find reachable AuthorReadsNew in SessionOnly expect unreachable
+  find reachable AuthorReadsNew in CopyPossible expect found
+
+  check AuthorGetsReply in Immediate expect holds
+  check AuthorGetsReply in SessionOnly expect violation
+  check AuthorGetsReply in Global expect violation
+  check AuthorGetsReply in CopyPossible expect violation
+  check AuthorGetsReply in CopyScheduled expect holds
+}
