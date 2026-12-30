@@ -80,6 +80,12 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await runCoverage.click();
     await expect(report).toContainText("Condition true · Observed");
     await expect(report).toContainText("deliver · Changed state");
+    const inspect = page.getByRole("button",{name:"Inspect dependencies"});
+    const dependencies = page.locator("#dependency-report");
+    await inspect.click();
+    await expect(dependencies).toContainText("pending (current via helper)");
+    await expect(dependencies).toContainText("deliver write targets · pending, running");
+    await expect(report).toContainText("deliver · Changed state");
     const editor = page.locator(".cm-content");
     const model = readFileSync(new URL("../examples/rollback/rollback.model",import.meta.url),"utf8");
     await editor.click();
@@ -90,6 +96,10 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(report).toContainText("Holds");
     await expect(report).toContainText("This implication was never exercised");
     await expect(report).toContainText("deliver · Disabled");
+    await expect(dependencies).toHaveCount(0);
+    await inspect.click();
+    await expect(dependencies).toContainText("deliver write targets · pending, running");
+    await expect(report).toContainText("deliver · Disabled");
     await report.getByRole("button",{name:"Show condition in source"}).click();
     await expect(editor).toBeFocused();
     await page.locator(".advanced summary").click();
@@ -98,6 +108,10 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await runCoverage.click();
     await expect(report).toContainText("Cutoff");
     await expect(report).toContainText("Unknown");
+    await expect(dependencies).toHaveCount(0);
+    await inspect.click();
+    await expect(dependencies).toContainText("Upstream dependencies unknown");
+    await expect(dependencies).not.toContainText("write targets");
     await expect(report).not.toContainText("Never observed");
     await expect(report).not.toContainText("Disabled");
     await page.locator("#solver").selectOption("owned");

@@ -44,6 +44,19 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                 {move || state.with(|s|s.pending_error.clone().map(|message|view!{<p>{message}</p>}))}
                 {move || state.with(|s|s.pending_coverage.as_deref().map(pending_results))}
             })}
+            <div class="artifact-intro">
+                <h3>"What can affect this property?"</h3>
+                <p>"Inspect possible reads and writes for the selected scenario. This uses the source and work limit, ignoring pins and solver settings. Use coverage to see what ran."</p>
+                <button disabled=move || state.with(|s|s.busy || s.inputs.property.is_empty() || s.inputs.scenario.is_empty())
+                    on:click=move |_|runtime::run_operation("inspect_property")>"Inspect dependencies"</button>
+                {move || state.with(|s|s.inspection.as_deref().map(|result| {
+                    let lines = match result {
+                        Ok(report)=> report.lines.clone(),
+                        Err(message)=> vec![message.clone()],
+                    };
+                    view!{<ul id="dependency-report">{lines.into_iter().map(|line|view!{<li>{line}</li>}).collect_view()}</ul>}
+                }))}
+            </div>
             <label class="file-button">
                 "Open quality report"
                 <input id="coverage-report-file" type="file" accept=".json,application/json"

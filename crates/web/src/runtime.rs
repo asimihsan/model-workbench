@@ -399,6 +399,11 @@ impl Runtime {
             _ => snapshot.inputs.request(operation, trace.as_deref())?,
         };
         self.dispatch(operation, request, snapshot, |state| {
+            if operation == "inspect_property" {
+                state.inspection = None;
+                state.status = "Inspecting property dependencies…".into();
+                return;
+            }
             if matches!(operation, "invariant_coverage" | "pending_coverage") {
                 state.live_coverage = None;
                 state.pending_coverage = None;

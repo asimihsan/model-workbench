@@ -134,6 +134,12 @@ impl Inputs {
         if self.scenario.is_empty() || self.property.is_empty() {
             return Err("Choose a declared scenario and property first.".into());
         }
+        if operation == "inspect_property" {
+            return Ok(
+                json!({"operation":operation,"source":self.source,"scenario":self.scenario,
+                "property":self.property,"work_limit":self.work_limit}),
+            );
+        }
         if !self.pin_compatible() {
             return Err("The pinned configuration belongs to an earlier editor source. Clear it or reopen a compatible artifact.".into());
         }
@@ -203,6 +209,8 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub coverage_status: String,
     #[cfg(target_arch = "wasm32")]
+    pub inspection: Option<Arc<Result<crate::inspection::Inspection, String>>>,
+    #[cfg(target_arch = "wasm32")]
     pub pending_error: Option<String>,
     #[cfg(target_arch = "wasm32")]
     pub pending_coverage: Option<Arc<model_workbench_protocol::quality::live::PendingReport>>,
@@ -231,6 +239,8 @@ impl Default for AppState {
             #[cfg(target_arch = "wasm32")]
             coverage_status: String::new(),
             #[cfg(target_arch = "wasm32")]
+            inspection: None,
+            #[cfg(target_arch = "wasm32")]
             pending_error: None,
             #[cfg(target_arch = "wasm32")]
             pending_coverage: None,
@@ -255,6 +265,7 @@ impl AppState {
             self.live_coverage = None;
             self.pending_coverage = None;
             self.pending_error = None;
+            self.inspection = None;
         }
         self.revision = self
             .revision

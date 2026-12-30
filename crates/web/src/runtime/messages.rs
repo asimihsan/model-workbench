@@ -148,6 +148,19 @@ pub(super) fn receive(text: &str) {
             recording_response::accept(runtime, receiver, response);
             return;
         }
+        if operation == "inspect_property" {
+            let result = crate::inspection::read(&response, &current.inputs);
+            runtime.state.update(|state| {
+                state.busy = false;
+                state.status = match &result {
+                    Ok(report) if report.complete => "Property dependencies available.".into(),
+                    Ok(_) => "Some property dependencies remain unknown.".into(),
+                    Err(message) => message.clone(),
+                };
+                state.inspection = Some(result.into());
+            });
+            return;
+        }
         if operation == "pending_coverage" {
             let result = crate::quality_report::pending(response, &current.inputs);
             runtime.state.update(|state| {
