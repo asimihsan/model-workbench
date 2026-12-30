@@ -1020,14 +1020,19 @@ for runnable examples.
 
 ### Select a binding strategy for ordered symmetry
 
-For a reduced check with `--symmetry-class`, use
-`--binding-strategy prefix` or `--binding-strategy membership`.
-Prefix pruning evaluates supported guards as arguments become bound.
-Membership indexing can also obtain candidates directly from supported
-membership tests over the current state. Actions outside its supported
-form use prefix pruning or enumeration.
+For a reduced check with `--symmetry-class`, the CLI now uses
+`--binding-strategy membership` by default. It takes candidates directly
+from supported membership tests over the current state. Other actions
+use prefix pruning or enumeration. Prefix pruning evaluates supported
+guards as arguments become bound.
 
-The JSON request records the requested strategy. Once planning finishes,
+Use `--binding-strategy prefix` to skip indexing. To reproduce the previous
+default and its work charges, use `--binding-strategy enumerate`.
+Changing the strategy can change which checks finish within a work limit.
+Checks without symmetry classes keep their existing behavior.
+
+The JSON request records the effective strategy. In version 1 an absent
+`binding_strategy` means enumeration, including in older reports. Once planning finishes,
 `binding_execution` reports the planned actions and started binding
 groups by strategy, plus candidate and prefix-rejection counts. A
 membership request can have zero planned membership actions. The

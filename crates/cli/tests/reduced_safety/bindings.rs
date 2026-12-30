@@ -39,12 +39,30 @@ fn explicit_binding_strategy_reports_activation_and_preserves_concrete_replay() 
     };
     let prefix = run("prefix");
     let indexed = run("membership");
+    let default = read(
+        check(
+            &source,
+            "Queued",
+            "DeliveryRequiresTicket",
+            &["--symmetry-class", "Peer=First,Second", "--json"],
+        ),
+        0,
+    );
+    assert_eq!(default["request"]["binding_strategy"], "membership");
+    assert_eq!(default, indexed);
+    let enumerated = run("enumerate");
+    assert!(enumerated["request"].get("binding_strategy").is_none());
+    assert!(enumerated.get("binding_execution").is_none());
     assert_eq!(indexed["request"]["binding_strategy"], "membership");
     assert_eq!(
         indexed["check"]["result"]["verdict"],
         json!({"kind":"holds"})
     );
     for field in ["verdict", "representatives", "generated_named_edges"] {
+        assert_eq!(
+            enumerated["check"]["result"][field],
+            indexed["check"]["result"][field]
+        );
         assert_eq!(
             indexed["check"]["result"][field],
             prefix["check"]["result"][field]
@@ -78,8 +96,6 @@ fn explicit_binding_strategy_reports_activation_and_preserves_concrete_replay() 
             &[
                 "--symmetry-class",
                 "Reviewer=FirstReviewer,SecondReviewer",
-                "--binding-strategy",
-                "membership",
                 "--json",
             ],
         ),
@@ -109,8 +125,6 @@ fn explicit_binding_strategy_reports_activation_and_preserves_concrete_replay() 
             &[
                 "--symmetry-class",
                 "Role=Viewer,Role2",
-                "--binding-strategy",
-                "membership",
                 "--json",
                 "--work-limit",
                 work,
@@ -163,4 +177,32 @@ fn explicit_binding_strategy_reports_activation_and_preserves_concrete_replay() 
     );
     assert_eq!(unsupported.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&unsupported.stderr).contains("with --symmetry-class"));
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(24))]
+    #[test]
+    fn default_and_enumerated_checks_agree_with_ticket_oracle(
+        tickets in proptest::collection::vec(proptest::prelude::any::<(bool, bool)>(), 1..=2),
+    ) {
+        use serde_json::Value;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tickets.model");
+        let entries = tickets.iter().map(|(flag, allowed)| format!("ticket({flag}, {allowed})"))
+            .collect::<Vec<_>>().join(", ");
+        let source = include_str!("../../../../examples/authorization-scale/index_cache_control.model")
+            .replace("Seq<Ticket, 1>", "Seq<Ticket, 2>")
+            .replace("[ticket(false, true)]", &format!("[{entries}]"))
+            .replace("(delivered implies ticket(false, true) in queue)", "not delivered")
+            .replace(" expect holds", "");
+        fs::write(&path, &source).unwrap();
+        let expected = if tickets.iter().any(|(_, allowed)| *allowed) { "violation" } else { "holds" };
+        for policy in [&[][..], &["--binding-strategy", "enumerate"]] {
+            let flags = [policy, &["--symmetry-class", "Peer=First,Second", "--json"]].concat();
+            let out = check(&path, "Queued", "DeliveryRequiresTicket", &flags);
+            proptest::prop_assert_eq!(out.status.code(), Some(i32::from(expected == "violation")));
+            let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+            proptest::prop_assert_eq!(&report["check"]["result"]["verdict"]["kind"], expected, "{}", report);
+        }
+    }
 }

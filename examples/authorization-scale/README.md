@@ -370,10 +370,12 @@ that prevented a definitive result. Use the ordinary check command
 without reduction flags to inspect the labeled search with its own
 resource allowance.
 
-Add `--binding-strategy membership --json` to the Medium check to
-request the membership index. Inspect `binding_execution.started_groups`
+The Medium check uses membership indexing by default. Add `--json`
+and inspect `binding_execution.started_groups`
 to see which generators ran. Use `--binding-strategy prefix` to compare
 the result with prefix pruning under the same certified classes.
+The matched Lab comparison pins `--binding-strategy enumerate` to
+preserve the original traversal and work accounting.
 
 To investigate a failure, generate the Small model and ask Workbench to
 save a concrete trace.

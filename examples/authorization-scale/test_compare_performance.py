@@ -382,6 +382,8 @@ class AuthorizationCompletionTest(TestCase):
                         "--work-limit",
                         str(request.limit),
                         "--reduce-safety",
+                        "--binding-strategy",
+                        "enumerate",
                         "--json",
                         "--symmetry-class",
                         "User=U2,U3",

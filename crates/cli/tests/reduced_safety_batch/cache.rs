@@ -42,6 +42,8 @@ fn bounded_cache_preserves_indexed_batch_evidence_and_replay() {
         let (status, parallel) = with_workers("4");
         assert_eq!(status, 0);
         assert_eq!(with_workers("1"), (status, parallel.clone()));
+        let implicit = [&INDEXED[..2], &["--empty-cache-limits", limits]].concat();
+        assert_eq!(batch(&model, &implicit), (status, parallel.clone()));
         Envelope::decode(&serde_json::to_vec(&parallel).unwrap()).unwrap();
         for (baseline, optimized) in uncached["rows"]
             .as_array()
@@ -154,6 +156,18 @@ fn count(value: &Value) -> u64 {
 fn empty_cache_rejects_missing_indexing_and_excessive_retention() {
     let model = Path::new("unused.model");
     for (options, diagnostic) in [
+        (
+            &[
+                "--reduce-safety",
+                "--symmetry-class",
+                "Peer=First,Second",
+                "--binding-strategy",
+                "enumerate",
+                "--empty-cache-limits",
+                "16,0",
+            ][..],
+            "requires --binding-strategy membership",
+        ),
         (
             &["--empty-cache-limits", "16,0"][..],
             "requires --binding-strategy membership",

@@ -21,7 +21,6 @@ fn indexed_batch_workers_match_independent_activation_and_replay() {
             &model,
             &[
                 classes.as_slice(),
-                &policy,
                 &[
                     "--jobs",
                     workers,

@@ -300,7 +300,7 @@ fn text(
             wire::BindingStrategy::Prefix => "prefix",
             wire::BindingStrategy::Membership => "membership",
         };
-        writeln!(out, "Requested binding strategy: {mode}.")?;
+        writeln!(out, "Binding strategy: {mode}.")?;
         if let Some(execution) = checked.binding_execution {
             writeln!(
                 out,
@@ -310,6 +310,8 @@ fn text(
                 execution.started_groups.membership.0
             )?;
         }
+    } else if request.symmetry {
+        writeln!(out, "Binding strategy: enumerate.")?;
     }
     match checked.empty_cache_execution {
         Some(wire::EmptyCacheExecution::Ready {
@@ -424,11 +426,14 @@ fn core_empty_cache(limits: wire::EmptyCacheLimits) -> EmptyGroupCacheLimits {
         .expect("parsed empty-cache limits")
 }
 
-pub(crate) fn binding_strategy(value: &str) -> Result<wire::BindingStrategy, Diagnostic> {
+pub(crate) fn binding_strategy(value: &str) -> Result<Option<wire::BindingStrategy>, Diagnostic> {
     match value {
-        "prefix" => Ok(wire::BindingStrategy::Prefix),
-        "membership" => Ok(wire::BindingStrategy::Membership),
-        _ => Err(input("--binding-strategy requires prefix or membership")),
+        "enumerate" => Ok(None),
+        "prefix" => Ok(Some(wire::BindingStrategy::Prefix)),
+        "membership" => Ok(Some(wire::BindingStrategy::Membership)),
+        _ => Err(input(
+            "--binding-strategy requires enumerate, prefix or membership",
+        )),
     }
 }
 

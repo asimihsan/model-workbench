@@ -466,6 +466,12 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
                 "--binding-strategy requires --reduce-safety with --symmetry-class",
             ));
         }
+        // In reduced v1 reports an absent binding strategy denotes enumeration.
+        // Resolve omission only after parsing all flags, including the classes.
+        let binding_strategy = binding_strategy.unwrap_or_else(|| {
+            (!classes.is_empty())
+                .then_some(model_workbench_protocol::reduced_safety::BindingStrategy::Membership)
+        });
         if empty_cache_limits.is_some()
             && binding_strategy
                 != Some(model_workbench_protocol::reduced_safety::BindingStrategy::Membership)

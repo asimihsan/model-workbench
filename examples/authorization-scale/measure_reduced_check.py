@@ -31,6 +31,8 @@ def run_reduced_check(
         "--work-limit",
         str(request.limit),
         "--reduce-safety",
+        "--binding-strategy",
+        "enumerate",
         "--json",
     ]
     classes = SYMMETRY_CLASSES[request.scope]
