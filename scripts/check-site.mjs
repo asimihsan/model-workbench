@@ -72,9 +72,13 @@ async function rollbackLesson(page) {
   await expect(output).toContainText("3. deliver(RollbackCommand)");
   assert.equal(comparison.baseline.origin, "supplied");
   assert.equal(comparison.baseline.replay.trace, first.trace);
-  await result("Check FIFO", "holds · 6 states");
+  const working = await result("Check FIFO", "holds · 6 states");
+  assert.deepEqual(working.branches.sites[0].entered, [true,true]);
+  await expect(output).toContainText("Quiescent was both false and true");
   await result("Find an empty queue", "found");
-  await result("Disable delivery and check", "holds · 3 states");
+  const blocked = await result("Disable delivery and check", "holds · 3 states");
+  assert.deepEqual(blocked.branches.sites[0].entered, [true,false]);
+  await expect(output).toContainText("The convergence guarantee was never exercised");
   await expect(page.locator("#lesson-download")).toBeHidden();
   await result("Check completion again", "unreachable");
   await result("Restore delivery and check", "found");

@@ -1,3 +1,4 @@
+(rollback-interactive)=
 # Can an upgrade undo a rollback?
 
 A device runs V1. An operator releases V2, making a new version available,
@@ -27,7 +28,7 @@ result means the device actually received both commands.
   <pre id="lesson-result" role="status"></pre>
   <button id="lesson-model" type="button">Download current model</button>
   <button id="lesson-download" type="button" hidden>Download failure trace</button>
-  <p><a href="#replay-the-failure">Replay your files in the full Workbench</a></p>
+  <p><a href="#keep-a-replay-for-later">Keep a replay for later</a></p>
   <details><summary>Inspect the engine response</summary><pre id="lesson-evidence"></pre></details>
   <details id="lesson-workspace">
     <summary>Try your own commands</summary>
@@ -100,8 +101,14 @@ command, this rule places no restriction on the running release.
 ## Replay the failure
 
 The device receives the rollback first. The delayed upgrade then
-leaves the device on V2. To inspect the actions and states yourself,
-save the failure before changing the model.
+leaves the device on V2. Choose **Replay the trace** in the lesson.
+Read the final delivery and compare it with the operator’s intent.
+You can replay, compare and check both policies without leaving this page.
+
+### Keep a replay for later
+
+If you want to reopen an edited model and its exact trace in a later session,
+save the pair before changing the model.
 
 1. Choose **Run the check**, then **Download current model** and
    **Download failure trace**. Keep the two files together.
@@ -153,7 +160,16 @@ arrive. Which of those results would change if delivery stopped?
 If a bug prevents delivery, the invariant still holds because the queue never
 empties after publication.
 
-Run the branch probe from the repository root with the native CLI.
+In the [interactive investigation](#rollback-interactive), run the check,
+replay its trace and try FIFO. Then choose **Check FIFO**.
+The browser measures both outcomes of `Quiescent`. Continue to **Disable
+delivery and check**. The same invariant holds, but now the condition is
+never true. Choose **Check completion again** to test whether an empty
+queue is still reachable after publication. The lesson restores the
+working guard in the final step.
+
+To require both outcomes in CI, run the native branch probe from the
+repository root.
 
 ```fish
 target/release/model-workbench quality examples/rollback/rollback.model \
@@ -189,11 +205,10 @@ Read the
 [branch probe reference](../reference.md#branch-coverage-probes) to
 interpret a missing arm or an incomplete search.
 
-To see the condition in the browser, open `blocked.model` with **Open
-model** and `quality.json` with **Open quality report**. In the branch
-probe, choose **Show condition in source** to select the implication.
-Editing the model makes the saved report stale. Generate a new report
-from the edited source to inspect it.
+Choose **Open in the workbench** under the example below. Select `fifo`
+and `ConvergedWhenQuiescent`. Choose **Check coverage**, then
+**Show condition in source**. Edit the delivery guard and check coverage
+again. Use **Open quality report** only to inspect a saved CLI result.
 
 ```{workbench-examples} rollback
 ```

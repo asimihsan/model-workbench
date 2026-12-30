@@ -1,3 +1,4 @@
+import { coverageSummary, verifyLessonReplay } from "./rollback-coverage.js";
 import { attachDeclarationPicker } from "./rollback-declarations.js";
 import { modelFile, readWorkspaceModel, requireWorkspaceSource, savedWorkspaceTrace, workspaceCommand, workspaceFiles, workspaceSourceDigest } from "./rollback-workspace.js";
 
@@ -110,7 +111,7 @@ if (exercise) {
     }
   }
 
-  function show(response, request) {
+  async function show(response, request, stillActive) {
     raw.textContent = JSON.stringify(response, null, 2);
     if (!response.ok) {
       if (response.error.kind === "cutoff" && request.operation === "check") return explainCutoff();
@@ -118,8 +119,19 @@ if (exercise) {
       return;
     }
     const report = response.report;
+    if (request.operation === "invariant_coverage") {
+      const summary = await coverageSummary(request, report, step === 3);
+      if (!stillActive()) return;
+      if (!summary) return explainCutoff();
+      output.textContent = summary;
+      step++;
+      advance();
+      return;
+    }
     if (report.kind !== request.operation) throw Error("Unexpected response.");
     if (step === 1) {
+      await verifyLessonReplay(request, report);
+      if (!stillActive()) return;
       if (!baseline?.witness || JSON.stringify(report.witness) !== JSON.stringify(baseline.witness)
           || JSON.stringify(report.selection) !== JSON.stringify(baseline.selection)) {
         throw Error("Replay differs from the saved execution.");
@@ -267,6 +279,8 @@ if (exercise) {
       workspaceOutput.textContent = lines.join("\n");
       updateWorkspace();
     } else if (request.operation === "replay") {
+      await verifyLessonReplay(request, report);
+      if (!stillActive()) return;
       if (JSON.stringify(report.witness) !== JSON.stringify(workspaceTrace.witness)
           || JSON.stringify(report.selection) !== JSON.stringify(workspaceTrace.selection)) {
         throw new Error("Replay differs from the saved execution.");
@@ -376,6 +390,8 @@ if (exercise) {
       if (step === 1) execute({operation:"replay", source, trace, work_limit:limit});
       else if (step === 2) execute({operation:"contrast", source, mode:"behavior",
         baseline:exercise.baseline, alternative, property, baseline_trace:trace, work_limit:limit});
+      else if (step === 3 || step === 5) execute({operation:"invariant_coverage",
+        source, scenario:alternative, property, work_limit:limit});
       else execute({operation:"check", source, scenario:step === 0 ? exercise.baseline : alternative,
         property:[4,6,7].includes(step) ? completion : property, options:{work_limit:step === 0 && small.checked ? "1" : limit}});
     } catch {
