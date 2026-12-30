@@ -13,6 +13,8 @@ const paragraph = text => digest(text.trim().replace(/\s+/gu, " "));
 export async function checkReading(page, expect, lesson) {
   const expected = excerpts[lesson];
   const article = page.locator("article");
+  // URL changes can precede the article body on a streamed page.
+  await expect(article.locator("blockquote").first()).toBeAttached();
   const blocks = await article.locator("blockquote").allTextContents();
   assert.ok(blocks.some(text => paragraph(text) === expected));
   const notice = "© 2026 Martin Kleppmann and Chris Riccomini";
