@@ -7,8 +7,16 @@ use std::{collections::BTreeSet, ops::Range};
 pub(crate) enum Action {
     Binding(Binding),
     Variable(String),
+    Transition(std::sync::Arc<Transition>),
     Query(String, String),
     Invariant(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Transition {
+    pub name: String,
+    pub guard: Option<Span>,
+    pub writes: Vec<(String, Span)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +62,12 @@ pub(crate) fn index(
     {
         return None;
     }
+    let fields = description
+        .variables
+        .iter()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>();
+    let mut actions = BTreeSet::new();
     let mut variables = description.variables.iter();
     let mut queries = description.queries.iter();
     let mut invariants = BTreeSet::new();
@@ -97,6 +111,52 @@ pub(crate) fn index(
                     choices,
                     start: start + offset,
                 })
+            }
+            Target::Action { guard, assignments }
+                if locations.schema == model_workbench_protocol::editor::Schema::V2
+                    && actions.insert(name)
+                    && text.starts_with("action") =>
+            {
+                let mut end = d.name.end;
+                if guard.is_some() == assignments.is_empty() {
+                    return None;
+                }
+                if let Some(g) = guard {
+                    g.text(source)?;
+                    if g.start < end || g.end > d.span.end {
+                        return None;
+                    }
+                    end = g.end;
+                }
+                let mut writes = Vec::new();
+                let mut seen = BTreeSet::new();
+                for assignment in assignments {
+                    let variable = assignment.variable;
+                    let expression = assignment.expression;
+                    let field = variable.text(source)?;
+                    expression.text(source)?;
+                    if !fields.contains(field)
+                        || !seen.insert(field)
+                        || variable.start < end
+                        || variable.end > expression.start
+                        || expression.end > d.span.end
+                    {
+                        return None;
+                    }
+                    writes.push((
+                        field.to_owned(),
+                        Span {
+                            start: variable.start,
+                            end: expression.end,
+                        },
+                    ));
+                    end = expression.end;
+                }
+                Action::Transition(std::sync::Arc::new(Transition {
+                    name: name.into(),
+                    guard,
+                    writes,
+                }))
             }
             Target::Variable {} if variables.next()? == name && text.starts_with("var") => {
                 Action::Variable(name.into())

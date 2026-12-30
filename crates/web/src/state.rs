@@ -108,7 +108,7 @@ impl Inputs {
         }
         if operation == "describe" {
             return Ok(
-                json!({"operation":"describe", "source":self.source,"include_variables":true,"include_locations":true}),
+                json!({"operation":"describe", "source":self.source,"include_variables":true,"include_action_locations":true}),
             );
         }
         if self

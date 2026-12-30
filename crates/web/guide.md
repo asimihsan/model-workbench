@@ -234,3 +234,18 @@ A cutoff, diagnostic, output limit, timeout, cancellation or unavailable
 worker gives no definitive conclusion. Contrast status `complete` means
 the comparison finished. Inspect each outcome before judging the design. Only one tool call can run at
 a time. Other calls return `busy`. A worker times out after 30 seconds.
+
+### Follow a write back to the model
+
+In Fencing, check `NoStaleWrites` in `VolatileFence`. Choose state 2.
+**Show assignment to stored** takes you to the update in `restart()`.
+It clears the resource’s fence. Choose **Back to step 2**. At state 3,
+follow **Show assignment to stale** to see how the resource accepted
+Alice’s older token. The witness tells you which values changed. The
+source shows the rule that computed each update.
+
+The action link takes you to its declaration. Use the previous and next
+call buttons to compare repeated calls in this witness. A relational
+action describes allowed outcomes directly, so it has no assignment
+links. Editing the source retires the links until you check or replay
+again.

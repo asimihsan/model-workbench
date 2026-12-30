@@ -289,12 +289,15 @@ pub(super) fn receive(text: &str) {
                 return;
             };
             description.variables = variables;
-            let rows = serde_json::from_value(response["report"]["locations"].take())
-                .ok()
-                .and_then(|locations| {
-                    crate::editor_index::index(&current.inputs.source, &description, locations)
-                })
-                .unwrap_or_default();
+            let rows = serde_json::from_value::<model_workbench_protocol::editor::Locations>(
+                response["report"]["locations"].take(),
+            )
+            .ok()
+            .filter(|locations| locations.schema == model_workbench_protocol::editor::Schema::V2)
+            .and_then(|locations| {
+                crate::editor_index::index(&current.inputs.source, &description, locations)
+            })
+            .unwrap_or_default();
             let indexed = !rows.is_empty();
             runtime.context.reset(rows);
             runtime.state.update(|state| {

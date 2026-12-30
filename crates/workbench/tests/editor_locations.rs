@@ -245,3 +245,31 @@ proptest! {
             vec![(Some("ready"),Some("ready")),(Some("done"),Some("not done"))]);
     }
 }
+
+#[test]
+fn action_locations_take_precedence_without_losing_variables_or_inventing_actions() {
+    let source = include_str!("../../../examples/fencing/fencing.model");
+    let request = json!({"operation":"describe","source":source,"include_variables":true,
+        "include_locations":true,"include_action_locations":true});
+    let response: Value = serde_json::from_str(&execute_json(&request.to_string())).unwrap();
+    let v2: Locations = serde_json::from_value(response["report"]["locations"].clone()).unwrap();
+    assert_eq!(v2, with_actions(source));
+    assert!(
+        response["report"]["variables"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("stored"))
+    );
+    let names = v2
+        .declarations
+        .iter()
+        .filter(|d| matches!(d.target, Target::Action { .. }))
+        .map(|d| d.name.text(source).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        [
+            "expire", "grant", "pause", "resume", "publish", "deliver", "fence", "restart"
+        ]
+    );
+}

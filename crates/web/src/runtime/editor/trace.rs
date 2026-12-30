@@ -1,0 +1,150 @@
+//! Only link a current, concrete witness to declarations in its own source.
+use super::*;
+use crate::editor_index::Transition;
+use model_workbench_protocol::editor::Span;
+use serde_json::Value;
+
+fn steps(state: &AppState) -> Option<&[Value]> {
+    if state.stale() || state.busy {
+        return None;
+    }
+    let response = state.response.as_ref()?;
+    let report = &response["report"];
+    if response["ok"] != true || !matches!(report["kind"].as_str(), Some("check" | "replay")) {
+        return None;
+    }
+    report["witness"]["steps"].as_array().map(Vec::as_slice)
+}
+
+fn reveal(response: &Arc<Value>, step: usize, name: &str, span: Span) {
+    with(|runtime| {
+        let state = runtime.state.get_untracked();
+        if !state
+            .response
+            .as_ref()
+            .is_some_and(|r| Arc::ptr_eq(r, response))
+            || state.selected_step != step
+            || !steps(&state)
+                .and_then(|s| s.get(step - 1))
+                .is_some_and(|s| s["action"] == name)
+        {
+            return;
+        }
+        if let Some(editor) = runtime.editor {
+            let _ = bridge::focus_span(
+                editor,
+                &state.inputs.source,
+                span.start.into(),
+                span.end.into(),
+            );
+        }
+    });
+}
+
+pub(crate) fn trace_links(
+    state: RwSignal<AppState>,
+    changed: &[Value],
+) -> Option<impl IntoView + use<>> {
+    let context = expect_context::<Context>();
+    let app = state.get_untracked();
+    let step = app.selected_step;
+    let name = steps(&app)?.get(step.checked_sub(1)?)?["action"].as_str()?;
+    let response = app.response.as_ref()?;
+    if name == model_workbench_protocol::STUTTER_ACTION {
+        return None;
+    }
+    let rows = context.rows.get_untracked();
+    let (site, declaration) = rows.iter().find_map(|row| match &row.action {
+        Action::Transition(site) if site.name == name => Some((site, row.name)),
+        _ => None,
+    })?;
+    let button = |label: String, span: Span| {
+        let name = name.to_owned();
+        let response = response.clone();
+        view! { <button on:click=move |_|reveal(&response,step,&name,span)>{label}</button> }
+    };
+    let mut buttons = vec![button(format!("Show action {name}"), declaration)];
+    if let Some(guard) = site.guard {
+        buttons.push(button(format!("Show guard for {name}"), guard));
+    }
+    let changed = changed
+        .iter()
+        .filter_map(|v| v["name"].as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut omitted = false;
+    for (variable, span) in &site.writes {
+        if changed.contains(variable.as_str()) {
+            if buttons.len() >= 10 {
+                omitted = true;
+                break;
+            }
+            buttons.push(button(format!("Show assignment to {variable}"), *span));
+        }
+    }
+    Some(view! {
+        <div id="trace-links" class="step-navigation">{buttons}{omitted.then_some("Open the action to see additional assignments.")}</div>
+    })
+}
+
+fn jump(state: RwSignal<AppState>, response: Arc<Value>, name: &str, step: usize) {
+    if !state.with_untracked(|s| {
+        s.response
+            .as_ref()
+            .is_some_and(|r| Arc::ptr_eq(r, &response))
+            && steps(s)
+                .and_then(|steps| steps.get(step - 1))
+                .is_some_and(|entry| entry["action"] == name)
+    }) {
+        return;
+    }
+    select_step(step);
+    request_animation_frame(move || {
+        if state.try_with_untracked(|s| {
+            s.selected_step == step
+                && steps(s).is_some()
+                && s.response
+                    .as_ref()
+                    .is_some_and(|r| Arc::ptr_eq(r, &response))
+        }) == Some(true)
+        {
+            focus("selected-step");
+        }
+    });
+}
+
+pub(super) fn occurrences(site: Arc<Transition>, state: RwSignal<AppState>) -> impl IntoView {
+    let app = state.get();
+    let Some(steps) = steps(&app) else {
+        return view! {<span>"Run a check or replay to follow this action in a witness."</span>}
+            .into_any();
+    };
+    let mut previous = None;
+    let mut current = None;
+    let mut next = None;
+    for (index, step) in steps.iter().enumerate() {
+        if step["action"] != site.name {
+            continue;
+        }
+        let number = index + 1;
+        match number.cmp(&app.selected_step) {
+            std::cmp::Ordering::Less => previous = Some(number),
+            std::cmp::Ordering::Equal => current = Some(number),
+            std::cmp::Ordering::Greater => {
+                next = Some(number);
+                break;
+            }
+        }
+    }
+    if previous.is_none() && current.is_none() && next.is_none() {
+        return view! {<span>"This action does not occur in the displayed witness."</span>}
+            .into_any();
+    }
+    let links=[("Back to",current),("Previous call at",previous),("Next call at",next)]
+        .into_iter().filter_map(|(title,step)|{
+            let step=step?;
+            let name=site.name.clone();
+            let response=app.response.clone()?;
+            Some(view!{<button on:click=move |_|jump(state,response.clone(),&name,step)>{format!("{title} step {step}")}</button>})
+        }).collect_view();
+    view! {<span>{format!("{} in this witness",site.name)}</span>{links}}.into_any()
+}

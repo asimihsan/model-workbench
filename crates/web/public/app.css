@@ -137,3 +137,5 @@ select { padding-block: 0; }
 #scenario-settings{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;padding:.5rem 0;font-size:.875rem;color:var(--muted)}
 #scenario-settings button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #checked-settings { overflow-wrap: anywhere; }
+#trace-links {flex-wrap:wrap}
+#trace-links button {max-width:100%;white-space:normal;height:auto;overflow-wrap:anywhere}

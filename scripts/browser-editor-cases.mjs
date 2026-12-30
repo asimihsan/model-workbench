@@ -153,6 +153,80 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await expect(page.locator("#engine-error")).toContainText("cannot interpret");
   });
 
+  test("trace links return to the exact Fencing assignment without a new search", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page,"/?example=fencing");
+    await page.locator("#scenario").selectOption("VolatileFence");
+    await page.locator("#property").selectOption("NoStaleWrites");
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    const links = page.locator("#trace-links");
+    await expect(links).toHaveCount(0);
+    const heading = page.locator("#selected-step");
+    const state = page.locator("#step-index");
+    const original = await page.locator("#stat-work").textContent();
+    for (const [index, action, variable] of [[2,"restart()", "stored"],[3,"deliver(c=Alice)", "stale"]]) {
+      await state.fill(String(index));
+      await state.press("Tab");
+      await expect(heading).toHaveText(index+". "+action);
+      expect(await links.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+      await links.getByRole("button",{name:"Show assignment to "+variable, exact:true}).click();
+      await expect(page.locator(".cm-content")).toBeFocused();
+      await expect(page.locator("#source-actions")).toContainText("Back to step "+index);
+      await page.keyboard.press("Alt+Enter");
+      await expect(heading).toBeFocused();
+      await expect(heading).toHaveText(index+". "+action);
+      await expect(page.locator("#stat-work")).toHaveText(original);
+    }
+    await links.getByRole("button",{name:"Show guard for deliver"}).click();
+    await page.keyboard.insertText("true");
+    await expect(page.locator("#stale-result")).toBeVisible();
+    await expect(links).toHaveCount(0);
+    await expect(page.locator("#source-actions button")).toHaveCount(0);
+  });
+
+  test("trace links distinguish two Rollback deliveries in one witness", async ({page}) => {
+    await ready(page);
+    await openSource(page, ("// 📬 action deliver\n"+source("rollback")).replaceAll("\n","\r\n"));
+    await page.locator("#scenario").selectOption("reorderable");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    await page.locator("#run").click();
+    const state = page.locator("#step-index");
+    await state.fill("4");
+    await state.press("Tab");
+    const heading = page.locator("#selected-step");
+    const show = page.getByRole("button",{name:"Show action deliver",exact:true});
+    const actions = page.locator("#source-actions");
+    await expect(heading).toHaveText("4. deliver(id=Upgrade)");
+    await show.click();
+    await expect(actions).toContainText("Back to step 4");
+    await actions.getByRole("button",{name:"Previous call at step 3"}).click();
+    await expect(heading).toBeFocused();
+    await expect(heading).toHaveText("3. deliver(id=RollbackCommand)");
+    await show.click();
+    await actions.getByRole("button",{name:"Next call at step 4"}).click();
+    await expect(heading).toHaveText("4. deliver(id=Upgrade)");
+    await expect(page.locator("#stale-result")).toHaveCount(0);
+  });
+
+  test("trace links bound large write sets and omit unchanged assignments", async ({page}) => {
+    const fields=Array.from({length:16},(_,i)=>"b"+i);
+    await ready(page);
+    await openSource(page, [
+      "model Switches {", ...fields.map(f=>"var "+f+": Bool"),
+      "init { "+fields.map(f=>"not "+f).join(" and ")+" }",
+      "action start() when not b1 { b0 := b0", ...fields.slice(1).map(f=>f+" := true"),"}",
+      "invariant Safe = not b1", "scenario S {}", "check Safe in S", "}",
+    ].join("\n"));
+    await page.locator("#run").click();
+    await page.locator("#step-index").fill("1");
+    await page.locator("#step-index").press("Tab");
+    const links=page.locator("#trace-links");
+    await expect(links.locator("button")).toHaveCount(10);
+    await expect(links).toContainText("additional assignments");
+    await expect(links).not.toContainText("assignment to b0");
+  });
+
   test("binding preview changes only the chosen assumption and undo restores the failure", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page);
