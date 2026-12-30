@@ -107,21 +107,29 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
   });
 
   test("a previous exhaustive check cannot borrow a newer policy label", async ({page}) => {
-    await page.context().route("**/pkg/engine-worker.js", async route => {
-      const response = await route.fetch();
-      const original = await response.text();
-      const sender = "const send = (message) => self.postMessage(JSON.stringify(message));";
-      expect(original).toContain(sender);
-      await route.fulfill({response, body:original.replace(sender, `
-        let previous;
-        const send = message => {
-          if (message.type === "result" && JSON.parse(message.response).report?.kind === "check") {
-            if (previous) message.response = previous;
-            else previous = message.response;
-          }
-          self.postMessage(JSON.stringify(message));
-        };
-      `)});
+    await page.addInitScript(() => {
+      // Edits terminate the original Worker. Keep its packet in the page,
+      // then preserve the replacement Worker's current request ID and revision.
+      let previous;
+      window.Worker = class extends Worker {
+        set onmessage(handler) {
+          super.onmessage = handler && (event => {
+            const message = JSON.parse(event.data);
+            if (message.type === "result" && JSON.parse(message.response).report?.kind === "check") {
+              if (previous) {
+                window.substituted = [previous, message.response].map(text => {
+                  const {selection, outcome} = JSON.parse(text).report;
+                  return [selection.bindings.find(b => b.name === "policy").value.value.name, outcome];
+                });
+                message.response = previous;
+                return handler(new MessageEvent("message", {data: JSON.stringify(message)}));
+              }
+              previous = message.response;
+            }
+            handler(event);
+          });
+        }
+      };
     });
     await ready(page,"/?example=fencing");
     await page.locator("#scenario").selectOption("VolatileFence");
@@ -137,6 +145,9 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await expect(page.locator("#scenario-settings")).toContainText("policy = Fenced");
     await page.locator("#run").click();
     await expect(page.locator("#run")).toBeEnabled();
+    expect(await page.evaluate(() => window.substituted)).toEqual([
+      ["VolatileFence", "violation"], ["Fenced", "holds"],
+    ]);
     await expect(page.locator("#verdict")).toHaveCount(0,{timeout:2000});
     await expect(page.locator("#checked-settings")).toHaveCount(0);
     await expect(page.locator("#engine-error")).toContainText("cannot interpret");
