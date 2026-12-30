@@ -14,6 +14,10 @@ fn recording_command_can_complete_across_split_writes() {
         let bytes = serde_json::to_vec(mapping).unwrap();
         let mut recording = split_recording(&bytes);
         recording["completion"] = json!(completion);
+        let submit = &mapping["observations"]["commands"][0];
+        recording["steps"][0]["command"] = submit["command"].clone();
+        recording["steps"][0]["arguments"][0]["name"] = submit["parameters"][0].clone();
+        recording["steps"][0]["reply"] = submit["alternatives"][0]["reply"]["value"].clone();
         write_inputs(
             dir.path(),
             SOURCE,
@@ -76,13 +80,26 @@ fn recording_command_can_complete_across_split_writes() {
     assert!(explained.status.success(), "{explained:?}");
     let text = String::from_utf8(explained.stdout).unwrap();
     assert!(
-        text.contains("Command 1\n    1. submit(r=Second)"),
+        text.contains(
+            "Command 1 \"submit\"(request=Second) replied \"submitted\"\n    1. submit(r=Second)"
+        ),
         "{text}"
     );
     assert!(
-        text.contains("Command 2\n    2. apply(r=Second)\n    3. recordMarker(r=Second)"),
+        text.contains("Command 2 \"deliver\"(request=Second) replied \"applied\"\n    2. apply(r=Second)\n    3. recordMarker(r=Second)"),
         "{text}"
     );
+    let mut escaped = mapping.clone();
+    let submit = &mut escaped["observations"]["commands"][0];
+    submit["command"] = json!("submit\n");
+    submit["parameters"][0] = json!("request\t");
+    submit["alternatives"][0]["arguments"][0]["input"] = json!("request\t");
+    submit["alternatives"][0]["reply"]["value"] = json!("submitted\u{1b}");
+    let escaped = execute(&escaped, RecordingCompletion::Complete, &["--explain-path"]);
+    assert!(escaped.status.success(), "{escaped:?}");
+    let text = String::from_utf8(escaped.stdout).unwrap();
+    assert!(text.contains(r#"Command 1 "submit\n"(request\t=Second) replied "submitted\u{1b}""#));
+    assert!(!text.contains(['\t', '\u{1b}']));
     let invalid = execute(
         &mapping,
         RecordingCompletion::Complete,

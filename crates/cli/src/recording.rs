@@ -5,6 +5,7 @@ use model_workbench::{
     RecordingOutcome, RecordingStop, Witness, check_operation_recording, check_recording,
     operations::OperationRecordingOutcome,
 };
+use model_workbench_protocol::recording::{RecordedCommand, decode_recording};
 
 use crate::{args, files, output_error, render};
 
@@ -111,7 +112,9 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         if request.explain_path
             && let OperationRecordingOutcome::Matched { command_ends, path } = &report.result
         {
-            write_operation_path(out, path, command_ends)?;
+            let capture =
+                decode_recording(&recording).map_err(|error| args::input(error.to_string()))?;
+            write_operation_path(out, &capture.steps, path, command_ends)?;
         }
         return Ok(status);
     }
@@ -139,12 +142,30 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
 
 fn write_operation_path(
     out: &mut impl Write,
+    commands: &[RecordedCommand],
     path: &Witness,
     command_ends: &[usize],
 ) -> Result<(), Diagnostic> {
+    if commands.len() != command_ends.len() {
+        return Err(args::input(
+            "matched path differs from the recording command count",
+        ));
+    }
     let mut start = 0;
-    for (command, &end) in command_ends.iter().enumerate() {
-        writeln!(out, "  Command {}", command + 1).map_err(output_error)?;
+    for (index, (command, &end)) in commands.iter().zip(command_ends).enumerate() {
+        let arguments = render::bindings(command.arguments.iter());
+        let reply = command
+            .reply
+            .as_deref()
+            .ok_or_else(|| args::input("matched recording command has no observed reply"))?;
+        writeln!(
+            out,
+            "  Command {} {:?}({}) replied {reply:?}",
+            index + 1,
+            command.command,
+            arguments.escape_debug(),
+        )
+        .map_err(output_error)?;
         for (offset, step) in path.steps[start..end].iter().enumerate() {
             let arguments = render::bindings(step.arguments.iter());
             writeln!(

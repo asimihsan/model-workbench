@@ -172,8 +172,9 @@ case_dir="$evidence/complete"
   --explain-path
 ```
 
-Command 1 shows `submit`. Command 2 shows `apply` followed by
-`recordMarker`, both for the same request. To see the state after each
+The command headers show the recorded call, request and reply. The
+second call, `deliver`, has two modeled steps, `apply` followed by
+`recordMarker`, for the same request. To see the state after each
 modeled action, open the generated `inbox.model`, `recording.json`
 and `check.json` in the browser workbench and advance to command 2.
 
