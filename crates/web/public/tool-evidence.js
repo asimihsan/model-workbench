@@ -369,3 +369,14 @@ export async function recordingMatches(request, report, sourceHash, reportHash, 
       lasso.loop_start < witness.steps.length;
   } catch { return false; }
 }
+
+export function generationMatches(requested, {engine,coverage,outcome,stats}) {
+  if (!["generic","structured"].includes(engine) || !["labeled","projected"].includes(coverage) ||
+      (coverage === "projected" && requested !== "projected")) return false;
+  if (["auto","projected"].includes(requested) || engine === requested) return true;
+  // The engine initializes the report as generic before planning consumes
+  // work. Only an interrupted plan may lack the required structured engine.
+  return requested === "structured" && engine === "generic" && outcome === "cutoff" &&
+    ["candidates_started","admissible_instances","states","named_edges","transition_work"]
+      .every(key => stats?.[key] === "0");
+}

@@ -1,6 +1,6 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
+import { generationMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
@@ -124,13 +124,10 @@ async function summarize(request, response, sourceHash, session) {
   }
   const {selection,outcome,stats,engine,coverage,execution} = report;
   const {generation} = request.options;
-  // An early cutoff can precede selection of the required generator.
-  if (!["generic","structured"].includes(engine) || !["labeled","projected"].includes(coverage) ||
+  if (!generationMatches(generation,report) ||
       execution.mode !== request.options.execution || typeof execution.direct_initialization !== "boolean" ||
       !Number.isSafeInteger(execution.direct_actions) || execution.direct_actions < 0 ||
-      (execution.mode === "enumerate" && (execution.direct_initialization || execution.direct_actions)) ||
-      (coverage === "projected" && generation !== "projected") ||
-      (outcome !== "cutoff" && ["generic","structured"].includes(generation) && generation !== engine)) throw Error();
+      (execution.mode === "enumerate" && (execution.direct_initialization || execution.direct_actions))) throw Error();
   if (request.operation !== "check" || report.kind !== "check" ||
       typeof selection.model !== "string" || !selection.scope || typeof selection.scope !== "object" ||
       Array.isArray(selection.scope) || request.scenario !== selection.scenario || request.property !== selection.property ||

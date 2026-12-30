@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { continuationMatches } from "../crates/web/public/tool-evidence.js";
+import { generationMatches, continuationMatches } from "../crates/web/public/tool-evidence.js";
 import { install } from "../crates/web/public/webmcp.js";
 
 test("registration and page lifetime own every agent worker", async () => {
@@ -155,5 +155,19 @@ test("continuation evidence stays bound to the exact branch and budget", () => {
     assert(matches({completeness:"complete",choices:[idle]}));
     assert(!matches({choices:[...listed.choices.slice(1),idle]}));
     assert(!matches({completeness:"complete",choices:[idle,idle]}));
+  }
+});
+
+test("only a cutoff before exploration can lack a requested structured generator", () => {
+  const counters = ["candidates_started","admissible_instances","states","named_edges","transition_work"];
+  const stats = Object.fromEntries(counters.map(key => [key,"0"]));
+  const early = {engine:"generic",coverage:"labeled",outcome:"cutoff",stats};
+  assert(generationMatches("structured",early));
+  assert(!generationMatches("generic",{...early,engine:"structured"}));
+  assert(!generationMatches("structured",{...early,outcome:"instance_not_found"}));
+  for (const key of counters) {
+    for (const changed of ["1",0,null,undefined]) {
+      assert(!generationMatches("structured",{...early,stats:{...stats,[key]:changed}}));
+    }
   }
 });

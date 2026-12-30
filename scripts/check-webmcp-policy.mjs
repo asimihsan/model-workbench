@@ -33,6 +33,14 @@ export async function checkPolicy(page, source) {
         }
       }
     }
+    const {generationMatches} = await import("./tool-evidence.js");
+    for (const [generation,work_limit,opposite] of [["structured","17","generic"],["generic","5","structured"]]) {
+      const options = {generation,work_limit};
+      const {report} = JSON.parse(session.execute(JSON.stringify({operation:"check",...dag,options})));
+      if (report.outcome !== "cutoff" || report.engine !== generation || report.stats.candidates_started !== "1" ||
+          !generationMatches(generation,report)) throw Error("Expected a cutoff after the first candidate started");
+      if (generationMatches(opposite,report)) throw Error("Cutoff hid a swapped generator: "+generation);
+    }
     const noUnused = await invoke({...dag,source:dag.source.replace("const unused: Bool ",""),
       generation:"projected",work_limit:"50000"});
     if (noUnused.outcome !== "instance_found" || noUnused.coverage !== "labeled") {
