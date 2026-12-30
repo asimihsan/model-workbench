@@ -23,6 +23,7 @@ finite scope and assumptions.
 getting-started
 tutorial
 retry-backlog-tutorial
+garden-tutorial
 top-up
 delivery-policy-tutorial
 invitation-tutorial

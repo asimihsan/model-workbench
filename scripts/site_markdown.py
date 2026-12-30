@@ -33,6 +33,14 @@ def article_markdown(article: Tag) -> str:
             "html.parser",
         )
         lesson.replace_with(explanation)
+    garden = article.select_one("#garden-lab")
+    if garden:
+        garden.replace_with(
+            BeautifulSoup(
+                '<p><a href="#change-when-hail-can-fall">Compare storm timings</a> and replay the dry bed failure.</p>',
+                "html.parser",
+            )
+        )
     invitation = article.select_one("#invitation-lab")
     if invitation:
         invitation.replace_with(

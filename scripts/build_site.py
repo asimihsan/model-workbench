@@ -94,6 +94,12 @@ def render_docs(destination: Path) -> None:
             ignore=shutil.ignore_patterns("__pycache__"),
         )
         write_workers(source)
+        garden = (ROOT / "examples/outcome-inventory/garden.model").read_bytes()
+        (source / "garden.model").write_bytes(garden)
+        late = garden.replace(b"when hailPossible", b"when watered and hailPossible").replace(
+            b"in HailWithShed expect violation", b"in HailWithShed expect holds"
+        )
+        (source / "late-hail.model").write_bytes(late)
         shutil.copyfile(ROOT / "examples/delivery-policy/delivery.model", source / "delivery.model")
         shutil.copyfile(
             ROOT / "examples/session-reads/session_reads.model", source / "session_reads.model"

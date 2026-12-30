@@ -535,6 +535,8 @@ asks you to identify the missing outcome yourself.
 The garden model promises that a bed eventually gets watered. A shed
 provides tools and hail blocks watering. Before running the checks,
 predict whether the passing scenario ever sees hail.
+[Try the timing experiment in your browser](garden-tutorial.md)
+or run the checks below.
 
 ```sh
 model-workbench check examples/outcome-inventory/garden.model --all --quality
