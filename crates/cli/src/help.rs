@@ -66,9 +66,9 @@ const TOPICS: &[Topic] = &[
     Topic {
         name: "review",
         forms: &[
-            "model-workbench review inventory MODEL [ATTACHMENTS] [--work-limit N]",
-            "model-workbench review draft MODEL INVENTORY [ATTACHMENTS] [--work-limit N]",
-            "model-workbench review verify MODEL INVENTORY REVIEW [ATTACHMENTS] [--work-limit N]",
+            "model-workbench review inventory MODEL [--scenario S ...] [--property P ...] [ATTACHMENTS] [--work-limit N]",
+            "model-workbench review draft MODEL INVENTORY [--scenario S ...] [--property P ...] [ATTACHMENTS] [--work-limit N]",
+            "model-workbench review verify MODEL INVENTORY REVIEW [--scenario S ...] [--property P ...] [ATTACHMENTS] [--work-limit N]",
         ],
         notes: &[
             "Draft creates pending references for a reproduced inventory. Resolve every reference before verification.",

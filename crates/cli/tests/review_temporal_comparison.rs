@@ -321,4 +321,56 @@ fn mixed_temporal_and_recording_attachments_keep_disjoint_citation_positions() {
     );
     let text = String::from_utf8(draft.stdout).unwrap();
     assert!(text.find("## Recording 4").unwrap() < text.find("## Temporal comparison 5").unwrap());
+
+    let scope = ["--property", "HasPhase"];
+    let inventory = run(
+        root,
+        &[
+            &["review", "inventory", "desk.model"][..],
+            &scope,
+            &attachments,
+        ]
+        .concat(),
+        0,
+    );
+    let decoded =
+        model_workbench_protocol::review::scoped::ScopedInventory::decode(&inventory.stdout)
+            .unwrap();
+    assert_eq!(decoded.entries.len(), 1);
+    assert_eq!(decoded.recordings[0].id, 2);
+    assert_eq!(decoded.temporal_comparisons[0].id, 3);
+    fs::write(root.join("inventory.json"), &inventory.stdout).unwrap();
+    let draft = run(
+        root,
+        &[
+            &["review", "draft", "desk.model", "inventory.json"][..],
+            &scope,
+            &attachments,
+        ]
+        .concat(),
+        0,
+    );
+    let text = String::from_utf8(draft.stdout).unwrap();
+    assert!(text.contains("Selected 1 of 3 declared checks."));
+    fs::write(
+        root.join("scoped.md"),
+        text.replace("workbench-pending:", "workbench-cite:"),
+    )
+    .unwrap();
+    run(
+        root,
+        &[
+            &[
+                "review",
+                "verify",
+                "desk.model",
+                "inventory.json",
+                "scoped.md",
+            ][..],
+            &scope,
+            &attachments,
+        ]
+        .concat(),
+        0,
+    );
 }

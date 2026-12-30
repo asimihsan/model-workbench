@@ -6,14 +6,15 @@ use model_workbench_protocol::{
         Inventory,
         comparison::ComparisonInventory,
         conformance::{ConformanceInventory, ConformanceOutcome},
+        scoped::ScopedInventory,
     },
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-pub(super) const SCHEMAS: usize = 5;
-pub(super) const DOCUMENTS: usize = 5;
-pub(super) const MALFORMED: usize = 10;
+pub(super) const SCHEMAS: usize = 6;
+pub(super) const DOCUMENTS: usize = 6;
+pub(super) const MALFORMED: usize = 11;
 
 pub(super) fn validate(root: &Path) {
     let case = root.join("review-conformance");
@@ -109,6 +110,7 @@ pub(super) fn validate(root: &Path) {
     assert_eq!(receipt.instance, document.instance);
     OperationMapping::decode(&mapping).unwrap();
     validate_comparison(root);
+    validate_scoped(root);
 }
 
 fn validate_comparison(root: &Path) {
@@ -139,6 +141,36 @@ fn validate_comparison(root: &Path) {
     };
     assert_eq!(
         evidence.report_sha256,
+        hash(&fs::read(case.join("contrast.json")).unwrap())
+    );
+}
+
+fn validate_scoped(root: &Path) {
+    let case = root.join("review-temporal");
+    let bytes = fs::read(case.join("inventory-v4.json")).unwrap();
+    let schema: Value = serde_json::from_slice(
+        &fs::read(root.join("schema-evidence/review-inventory-v4.json")).unwrap(),
+    )
+    .unwrap();
+    jsonschema::draft202012::meta::validate(&schema).unwrap();
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let report: Value = serde_json::from_slice(&bytes).unwrap();
+    validator.validate(&report).unwrap();
+    let old: Value =
+        serde_json::from_slice(&fs::read(case.join("inventory-v3.json")).unwrap()).unwrap();
+    assert!(!validator.is_valid(&old), "v4 accepted an unscoped report");
+    let inventory = ScopedInventory::decode(&bytes).unwrap();
+    assert_eq!(
+        inventory.header.source_sha256,
+        hash(&fs::read(case.join("desk.model")).unwrap())
+    );
+    assert_eq!(inventory.selection.filters.scenarios, ["TryFirst"]);
+    assert_eq!(inventory.selection.declared.len(), 2);
+    assert_eq!(inventory.entries.len(), 1);
+    assert_eq!(report["entries"][0], old["entries"][0]);
+    assert_eq!(inventory.temporal_comparisons[0].id, 2);
+    assert_eq!(
+        inventory.temporal_comparisons[0].report_sha256,
         hash(&fs::read(case.join("contrast.json")).unwrap())
     );
 }

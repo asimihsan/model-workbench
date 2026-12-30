@@ -109,6 +109,7 @@ def render_docs(destination: Path) -> None:
             "review-inventory-v1.json",
             "review-inventory-v2.json",
             "review-inventory-v3.json",
+            "review-inventory-v4.json",
             "operation-mapping-v1.json",
             "operation-recording-check-v1.json",
         ):

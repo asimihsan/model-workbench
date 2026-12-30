@@ -598,6 +598,35 @@ temporal comparison, the new inventory, draft and verification exit 3
 even after the citations are complete. The attached search is still
 inconclusive. The reviewer checks that the prose reflects these results.
 
+### Review selected checks in a large model
+
+Use `--scenario` or `--property` to keep a review focused on the
+declared checks that support the decision. Repeat a filter to select
+several names. Use the same scenario list and property list, in the
+same order, for `inventory`, `draft`, and `verify`.
+
+```sh
+model-workbench review inventory "$model" --scenario TryFirst \
+  --temporal-comparison "$comparison" > "$evidence/selected.json"
+model-workbench review draft "$model" "$evidence/selected.json" \
+  --scenario TryFirst --temporal-comparison "$comparison" > "$evidence/selected.md"
+```
+
+The draft identifies how many declared checks are in scope. It also
+reports requested combinations without a declared check. Account for
+the selected check and the comparison, then verify with the same
+filters and attachment.
+
+```sh
+model-workbench review verify "$model" "$evidence/selected.json" \
+  "$evidence/selected.md" --scenario TryFirst --temporal-comparison "$comparison"
+```
+
+The filtered inventory preserves declaration order and includes the
+complete declaration list so another reader can see what was selected.
+Declaration filters apply to checks. Workbench also reproduces each
+attachment you explicitly include.
+
 ### Find an unexercised entity in a response
 
 ```sh

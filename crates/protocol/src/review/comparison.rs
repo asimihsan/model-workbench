@@ -89,34 +89,51 @@ impl ComparisonInventory<'static> {
             inventory.entries.len(),
             &inventory.recordings,
         )?;
-        let comparisons = &inventory.temporal_comparisons;
-        if comparisons.is_empty() || comparisons.len() > MAX_TEMPORAL_COMPARISONS {
+        if inventory.temporal_comparisons.is_empty() {
             return Err(serde_json::Error::custom(
                 "invalid temporal comparison inventory size",
             ));
         }
-        for (index, evidence) in comparisons.iter().enumerate() {
-            if evidence.id != inventory.entries.len() + inventory.recordings.len() + index + 1
-                || evidence.property.is_empty()
-                || evidence.baseline.is_empty()
-                || evidence.alternative.is_empty()
-                || !valid_digest(&evidence.report_sha256)
-                || evidence.work_limit.0 > inventory.header.work_limit_per_phase.0
-                || evidence.loop_limit.0 == 0
-                || evidence
-                    .prefix_limit
-                    .0
-                    .saturating_add(evidence.loop_limit.0)
-                    > 64
-                || !valid_outcome(&evidence.outcome)
-            {
-                return Err(serde_json::Error::custom(
-                    "invalid temporal comparison evidence",
-                ));
-            }
-        }
+        validate_comparisons(
+            &inventory.header,
+            inventory.entries.len() + inventory.recordings.len(),
+            &inventory.temporal_comparisons,
+        )?;
         Ok(inventory)
     }
+}
+
+pub(super) fn validate_comparisons<Version>(
+    header: &Header<'_, Version>,
+    previous: usize,
+    comparisons: &[TemporalEvidence],
+) -> Result<(), serde_json::Error> {
+    if comparisons.len() > MAX_TEMPORAL_COMPARISONS {
+        return Err(serde_json::Error::custom(
+            "invalid temporal comparison inventory size",
+        ));
+    }
+    for (index, evidence) in comparisons.iter().enumerate() {
+        if evidence.id != previous + index + 1
+            || evidence.property.is_empty()
+            || evidence.baseline.is_empty()
+            || evidence.alternative.is_empty()
+            || !valid_digest(&evidence.report_sha256)
+            || evidence.work_limit.0 > header.work_limit_per_phase.0
+            || evidence.loop_limit.0 == 0
+            || evidence
+                .prefix_limit
+                .0
+                .saturating_add(evidence.loop_limit.0)
+                > 64
+            || !valid_outcome(&evidence.outcome)
+        {
+            return Err(serde_json::Error::custom(
+                "invalid temporal comparison evidence",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn valid_outcome(outcome: &TemporalOutcome) -> bool {

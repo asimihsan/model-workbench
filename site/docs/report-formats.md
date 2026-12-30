@@ -78,6 +78,7 @@ output writer as they arrive. Use Workbench to verify the model evidence.
 | `review inventory` | `review-inventory/v1` | Source-ordered declared checks, verified traces and scoped fairness evidence. Rust consumers can call `review::Inventory::decode`. |
 | `review inventory` with a recording attachment | `review-inventory/v2` | Declared checks and conformance receipts in citation order. Rust consumers can call `review::conformance::ConformanceInventory::decode`. |
 | `review inventory --temporal-comparison …` | `review-inventory/v3` | Declared checks, optional recordings and bounded temporal comparison receipts. Rust consumers can call `review::comparison::ComparisonInventory::decode`. |
+| `review inventory` with scenario or property filters | `review-inventory/v4` | Explicit selection from the source-ordered declarations, selected check results and optional attachments. Rust consumers can call `review::scoped::ScopedInventory::decode`. |
 | `check-recording --json` | `recording-check/v1` | `result.status` and its matching path, mismatch or unresolved step |
 | `check-recording --operation-mapping … --json` | `operation-recording-check/v1` | Matching model path with external command boundaries, mismatch or unresolved step |
 | `replay-proof --json` | `structural-proof-replay/v1` | `status`, checked phase, work and any diagnostic |
@@ -86,6 +87,7 @@ Download the Draft 2020-12 schemas for
 {download}`review inventory v1 <review-inventory-v1.json>`,
 {download}`review inventory v2 <review-inventory-v2.json>`,
 {download}`review inventory v3 <review-inventory-v3.json>`,
+{download}`review inventory v4 <review-inventory-v4.json>`,
 {download}`operation mapping v1 <operation-mapping-v1.json>`, and
 {download}`operation recording check v1 <operation-recording-check-v1.json>`.
 Review inventories carry the version at `header.schema`. The native

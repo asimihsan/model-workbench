@@ -1,6 +1,7 @@
 //! Reproducible inventory of checks and scoped evidence for a design review.
 pub mod comparison;
 pub mod conformance;
+pub mod scoped;
 
 use std::{borrow::Cow, collections::BTreeSet};
 

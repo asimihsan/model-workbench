@@ -3,8 +3,9 @@ use model_workbench_protocol::{
     check::v2::QueryDescription,
     review::{
         Entry, Header, Inventory,
-        comparison::ComparisonInventory,
+        comparison::{ComparisonInventory, TemporalEvidence},
         conformance::{ConformanceInventory, RecordingEvidence},
+        scoped::ScopedInventory,
     },
 };
 
@@ -20,21 +21,21 @@ pub(super) fn preflight_inventory(
     comparisons: &[comparisons::Capture],
 ) -> Result<(), Diagnostic> {
     let invalid = |error| args::input(format!("invalid saved review inventory: {error}"));
-    if !comparisons.is_empty() {
+    if let Some(selection) = &plan.selection().selection {
+        let saved = ScopedInventory::decode(bytes).map_err(invalid)?;
+        preflight_checks(&saved.header, &saved.entries, expected, plan)?;
+        if &saved.selection != selection {
+            return Err(args::input(
+                "saved review inventory requires the same declared selection",
+            ));
+        }
+        match_recordings(captures, &saved.recordings)?;
+        match_comparisons(comparisons, &saved.temporal_comparisons)
+    } else if !comparisons.is_empty() {
         let saved = ComparisonInventory::decode(bytes).map_err(invalid)?;
         preflight_checks(&saved.header, &saved.entries, expected, plan)?;
         match_recordings(captures, &saved.recordings)?;
-        if comparisons.len() != saved.temporal_comparisons.len()
-            || comparisons
-                .iter()
-                .zip(&saved.temporal_comparisons)
-                .any(|(capture, evidence)| !capture.matches(evidence))
-        {
-            return Err(args::input(
-                "saved review inventory requires the same temporal comparisons in order",
-            ));
-        }
-        Ok(())
+        match_comparisons(comparisons, &saved.temporal_comparisons)
     } else if captures.is_empty() {
         let saved = Inventory::decode(bytes).map_err(invalid)?;
         preflight_checks(&saved.header, &saved.entries, expected, plan)
@@ -43,6 +44,23 @@ pub(super) fn preflight_inventory(
         preflight_checks(&saved.header, &saved.entries, expected, plan)?;
         match_recordings(captures, &saved.recordings)
     }
+}
+
+fn match_comparisons(
+    captures: &[comparisons::Capture],
+    saved: &[TemporalEvidence],
+) -> Result<(), Diagnostic> {
+    if captures.len() != saved.len()
+        || captures
+            .iter()
+            .zip(saved)
+            .any(|(capture, evidence)| !capture.matches(evidence))
+    {
+        return Err(args::input(
+            "saved review inventory requires the same temporal comparisons in order",
+        ));
+    }
+    Ok(())
 }
 
 fn match_recordings(

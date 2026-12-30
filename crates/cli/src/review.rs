@@ -16,13 +16,14 @@ use model_workbench::{
     WorkUnits, encode_trace, inspect_fairness_assumptions, replay, wire::contrast_assumptions,
 };
 use model_workbench_protocol::{
-    check::v2::BatchFilters,
+    check::v2::{BatchFilters, BatchSelection},
     review::{
         Entry, Fairness, Header, MAX_ENTRIES, MAX_INVENTORY_BYTES, Replay, Schema,
         comparison::{ComparisonSchema, MAX_TEMPORAL_COMPARISONS, TemporalEvidence},
         conformance::{
             ConformanceOutcome, ConformanceSchema, MAX_RECORDINGS, MappingKind, RecordingEvidence,
         },
+        scoped::ScopedSchema,
     },
 };
 use preflight::{preflight_inventory, wire_query};
@@ -37,6 +38,7 @@ use crate::{
 pub(crate) struct Request {
     model: PathBuf,
     work_limit: u64,
+    filters: BatchFilters,
     action: Action,
     recordings: Vec<recordings::Request>,
     comparisons: Vec<PathBuf>,
@@ -63,6 +65,7 @@ pub(crate) fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Req
         _ => return Err(args::input("review requires inventory, draft or verify")),
     };
     let mut work_limit = None;
+    let mut filters = BatchFilters::default();
     let mut recordings = Vec::new();
     let mut comparisons = Vec::new();
     while let Some(flag) = arguments.next() {
@@ -74,6 +77,12 @@ pub(crate) fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Req
                         .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
                 );
             }
+            Some("--scenario") => filters
+                .scenarios
+                .push(args::text(&mut arguments, "--scenario")?),
+            Some("--property") => filters
+                .properties
+                .push(args::text(&mut arguments, "--property")?),
             Some("--recording" | "--operation-recording") => {
                 if recordings.len() == MAX_RECORDINGS {
                     return Err(args::input(format!(
@@ -101,6 +110,7 @@ pub(crate) fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Req
     Ok(Request {
         model,
         work_limit: work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
+        filters,
         action,
         recordings,
         comparisons,
@@ -127,7 +137,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         },
         ..BatchCheckOptions::default()
     };
-    let plan = BatchCheckPlan::prepare(&document, BatchFilters::default(), options)?;
+    let plan = BatchCheckPlan::prepare(&document, request.filters, options)?;
     let count = plan.selection().indices.len();
     if count == 0 || count > MAX_ENTRIES {
         return Err(args::input(format!(
@@ -195,6 +205,9 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         Action::Verify { .. } => {
             // The saved bytes whose citations were checked equal the reproduced inventory.
             let covered = covered.expect("verify checked review coverage");
+            if let Some(selection) = &plan.selection().selection {
+                write_scope(out, count, selection)?;
+            }
             if !comparisons.is_empty() {
                 let comparisons_count = comparisons.len();
                 let suffix = if comparisons_count == 1 { "" } else { "s" };
@@ -238,6 +251,28 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     Ok(if unresolved { 3 } else { 0 })
 }
 
+fn write_scope(
+    out: &mut impl Write,
+    count: usize,
+    selection: &BatchSelection<'_>,
+) -> Result<(), Diagnostic> {
+    writeln!(
+        out,
+        "Selected {count} of {} declared checks.",
+        selection.declared.len(),
+    )
+    .map_err(output_error)?;
+    if selection.missing_combinations.0 != 0 {
+        writeln!(
+            out,
+            "{} requested scenario/property combinations have no declared check.",
+            selection.missing_combinations.0,
+        )
+        .map_err(output_error)?;
+    }
+    Ok(())
+}
+
 fn read_bounded(path: &Path) -> Result<Vec<u8>, Diagnostic> {
     files::read(path, MAX_INVENTORY_BYTES, DiagnosticKind::Cutoff)
 }
@@ -259,7 +294,12 @@ fn write_draft(
     if unresolved {
         writeln!(out, "\nSome evidence remains unresolved.").map_err(output_error)?;
     }
-    for position in 0..plan.selection().indices.len() {
+    let count = plan.selection().indices.len();
+    if let Some(selection) = &plan.selection().selection {
+        writeln!(out).map_err(output_error)?;
+        write_scope(out, count, selection)?;
+    }
+    for position in 0..count {
         let query = plan.query(position).expect("position is in the selection");
         let id = position + 1;
         writeln!(
@@ -305,7 +345,11 @@ fn inventory(
     let limit = header.work_limit_per_phase.0;
     let mut out = Bounded(Vec::new());
     out.write_all(b"{\"header\":").map_err(cutoff)?;
-    if !comparisons.is_empty() {
+    if let Some(selection) = &plan.selection().selection {
+        write_json(&mut out, &header_with_schema(header, ScopedSchema::V4))?;
+        out.write_all(b",\"selection\":").map_err(cutoff)?;
+        write_json(&mut out, selection)?;
+    } else if !comparisons.is_empty() {
         write_json(&mut out, &header_with_schema(header, ComparisonSchema::V3))?;
     } else if recordings.is_empty() {
         write_json(&mut out, header)?;
@@ -354,14 +398,15 @@ fn inventory(
         write_json(&mut out, &entry)?;
     }
     out.write_all(b"]").map_err(cutoff)?;
-    if !recordings.is_empty() || !comparisons.is_empty() {
+    let scoped = plan.selection().selection.is_some();
+    if scoped || !recordings.is_empty() || !comparisons.is_empty() {
         unresolved |= recordings
             .iter()
             .any(|receipt| matches!(receipt.outcome, ConformanceOutcome::Unresolved { .. }));
         out.write_all(b",\"recordings\":").map_err(cutoff)?;
         write_json(&mut out, &recordings)?;
     }
-    if !comparisons.is_empty() {
+    if scoped || !comparisons.is_empty() {
         unresolved |= comparisons
             .iter()
             .any(|comparison| comparison.outcome.is_unresolved());
