@@ -82,7 +82,7 @@ table { font-size: .94rem; }
   border: 1px solid currentColor; padding: .5rem .75rem; text-align: left; cursor: pointer;
 }
 #fence-lab #fence-run, #fence-lab [aria-pressed=true] { background: #115b59; color: white; }
-#fence-lab button:disabled { opacity: .65; cursor: wait; }
+#fence-lab button:disabled, #fence-run[aria-disabled=true] { opacity: .65; cursor: wait; }
 .fence-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
 .fence-grid:not([hidden]) { display: grid; grid-template-columns: 2fr 3fr; gap: 1rem; margin-top: 1rem; }
 .fence-grid [role=group] { display: grid; align-content: start; gap: .4rem; }

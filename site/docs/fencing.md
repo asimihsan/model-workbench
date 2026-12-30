@@ -138,7 +138,9 @@ These commands come from the executable tutorial cases. Commands finding the int
 
 Compare `NoStaleWrites` with `NewOwnerWrote` in the safe design. The latter establishes that a useful new-owner write can occur under the safe rule. Find `deliver(Bob)` in the replay. What does `acknowledged` say just before delivery?
 The final state shows both a write and an acknowledgement. It leaves their order open.
-To require a write after acknowledgement, check the transition that changes `applied` to `Two`.
+To show a write after acknowledgement, find a `deliver(Bob)` step where
+`acknowledged` is already `Two` and `accepts(Bob)` is true before delivery.
+A repeated write can leave `applied` unchanged.
 
 `Defined` is intentionally true and exists for exhaustive graph measurement and independent oracle comparison. It is not a substitute for `NoStaleWrites`; its holding result makes no meaningful stale-writer guarantee.
 

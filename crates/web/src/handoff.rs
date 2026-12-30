@@ -38,7 +38,7 @@ const QUESTIONS: [Question; 6] = [
         scenario: "Safe",
         property: "NewOwnerWrote",
         prediction: "Could this policy be safe simply because Bob can never write?",
-        inspect: "Find deliver(Bob). Was Two already acknowledged? The final state alone leaves the order open. Does one successful write prove eventual delivery?",
+        inspect: "Find deliver(c=Bob). Open Full state just before delivery. Was Two already acknowledged? The final state alone leaves the order open. Does one successful write prove eventual delivery?",
     },
     Question {
         title: "Ignore the fence",
@@ -130,7 +130,7 @@ pub(crate) fn Handoff(state: RwSignal<AppState>) -> impl IntoView {
                         <p role="status">{move || state.with(prompt)}</p>
                         <div class="button-row">
                             <button id="guide-run" class="primary"
-                                aria-disabled=move || state.with(|s| s.busy).to_string()
+                                aria-disabled=move || state.with(|s| s.busy.then_some("true"))
                                 disabled=move || state.with(|s| s.description.is_none() || s.inputs.pin.is_some() || !QUESTIONS.iter().any(|q| selected(s,*q)))
                                 on:click=move |_| { if !state.with_untracked(|s| s.busy) { runtime::run_operation("check"); } }>"Run this check"</button>
                             <a href="#check-evidence">"View evidence"</a>
