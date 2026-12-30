@@ -32,7 +32,7 @@ globalThis.WorkbenchEditor = {
       state: EditorState.create({
         doc: initial,
         extensions: [
-          basicSetup, modelLanguage, lintGutter(),
+          basicSetup, modelLanguage, lintGutter(), EditorView.lineWrapping,
           Prec.highest(keymap.of([{ key: "Mod-Enter", run: () => { onRun(); return true; } }])),
           EditorView.contentAttributes.of({ "aria-label": "Model source", "spellcheck": "false" }),
           EditorView.updateListener.of((update) => {

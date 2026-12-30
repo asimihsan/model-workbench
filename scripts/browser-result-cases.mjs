@@ -4,6 +4,29 @@ import { readFileSync } from "node:fs";
 export function registerResultCases({test, expect, ready, example, run}) {
   registerWitnessCases({test, expect, ready, run});
 
+  test("wrapped source keeps the entire drop guard readable without changing evidence", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page, "/?example=backup-upload");
+    await run(page,"holds");
+    const editor = page.locator(".cm-content");
+    const source = await editor.textContent();
+    const line = editor.locator(".cm-line").filter({hasText:"connectionDrops() when uploaded and not disconnected"});
+    await expect(line).toHaveCount(1);
+    for (const width of [390, 1280, 360]) {
+      await page.setViewportSize({width,height:844});
+      await expect.poll(() => line.evaluate(element => {
+        const frame = element.closest(".cm-scroller").getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const pieces = Array.from(range.getClientRects());
+        return pieces.length > 0 && pieces.every(r => r.left >= frame.left - 1 && r.right <= frame.right + 1);
+      }), {timeout:3000}).toBe(true);
+      expect(await editor.textContent()).toEqual(source);
+      await expect(page.locator("#stale-result")).toHaveCount(0);
+      await expect(page.locator("#example")).toHaveValue("backup-upload");
+    }
+  });
+
   for (const width of [360, 390, 768, 1280]) {
     test(`investigation navigation keeps the current evidence at ${width}px`, async ({page}) => {
       await page.setViewportSize({width, height: 844});
