@@ -103,19 +103,52 @@ test("replay an obligation that starts between writes in one recorded command", 
   const property = panel.getByLabel("Response property");
   const observe = panel.getByRole("button", { name: "Observe response" });
   const result = panel.locator("#recording-response-result");
+  const work = page.getByLabel("Work limit", { exact: true });
+  const fair = panel.getByRole("button", { name: "Check fair futures for the trigger at state 2" });
+  const replay = panel.getByRole("button", { name: "Replay modeled failure" });
+  const save = panel.getByRole("button", { name: "Save modeled failure trace" });
+  const fairResult = panel.locator("#recording-fair-result");
+  await page.getByText("Advanced search options", { exact: true }).click();
   await property.selectOption("MarkerAfterEffect");
   const request = recording.steps[1].arguments.find(({ name }) => name === "request").value;
   await panel.getByLabel("Quantified bindings (JSON)").fill(JSON.stringify([{ name: "r", value: request }]));
+
+  // Fixture-specific work boundaries separate a truncated observation from a completed one.
+  await work.fill("924");
+  await observe.click();
+  await expect(result).toContainText("Work limit reached after observing 3 states.");
+  await expect(result).toContainText("Triggered at state 2. Pending at the last observed state.");
+  await expect(fair).toHaveCount(0);
+  await expect(panel).toContainText("Saved check matched 2 commands");
+
+  await work.fill("925");
+  await expect(result).toHaveCount(0);
   await observe.click();
   await expect(result).toContainText("Observed 4 states on the replayed path.");
   await expect(result).toContainText("Triggered at state 2. Discharged at state 3.");
+  await expect(fair).toHaveCount(0);
 
   await property.selectOption("AcknowledgeAfterEffect");
+  await work.fill("65023");
+  await observe.click();
+  await expect(result).toContainText("Observed 4 states on the replayed path.");
+  await expect(result).toContainText("Triggered at state 2. Pending at the last observed state.");
+  await fair.click();
+  await expect(fairResult).toContainText("The fair continuation check reached its work limit.");
+  await expect(replay).toHaveCount(0);
+  await expect(save).toHaveCount(0);
+  await expect(panel).toContainText("Saved check matched 2 commands");
+
+  await work.fill("65024");
+  await expect(result).toHaveCount(0);
+  await expect(fair).toHaveCount(0);
+  await expect(fairResult).toHaveCount(0);
   await observe.click();
   await expect(result).toContainText("Triggered at state 2. Pending at the last observed state.");
-  await panel.getByRole("button", { name: "Check fair futures for the trigger at state 2" }).click();
-  await expect(panel.locator("#recording-fair-result")).toContainText("can leave this obligation pending forever");
-  await panel.getByRole("button", { name: "Replay modeled failure" }).click();
+  await fair.click();
+  await expect(fairResult).toContainText("can leave this obligation pending forever");
+  await expect(save).toBeEnabled();
+  await replay.click();
   await expect(panel.locator("#recording-fair-replay-result")).toContainText("Modeled failure replay verified");
   await expect(panel).toContainText("Saved check matched 2 commands");
 });
