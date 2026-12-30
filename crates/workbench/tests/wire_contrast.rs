@@ -109,3 +109,69 @@ fn selected_state_reports_the_last_aligned_prefix_without_inventing_a_destinatio
     assert!(selected["baseline"].is_null());
     assert!(selected["alternative_reached"].is_null());
 }
+
+#[test]
+fn discovered_variables_and_aligned_observations_preserve_their_respective_orders() {
+    let mut session = Session::default();
+    let mut describe = json!({"operation":"describe", "source":PREFIX});
+    let original = request(&mut session, &describe);
+    assert!(original["report"].get("variables").is_none());
+    describe["include_variables"] = json!(true);
+    let expanded = request(&mut session, &describe);
+    assert_eq!(expanded["report"]["variables"], json!(["phase", "bad"]));
+    assert_eq!(
+        expanded["report"]["description"],
+        original["report"]["description"]
+    );
+
+    let mut input = json!({"operation":"contrast","mode":"behavior","source":PREFIX,
+        "baseline":"A","alternative":"B","property":"Safe"});
+    let plain = request(&mut session, &input);
+    assert!(plain["report"].get("observables").is_none());
+    input["observables"] = json!(["bad", "phase"]);
+    let result = request(&mut session, &input);
+    let report = &result["report"];
+    assert_eq!(report["observables"], input["observables"], "{result}");
+    let observations = &report["assessment"]["observations"];
+    assert_eq!(observations["scheduled_states"], 4);
+    assert_eq!(observations["compared_states"], 3);
+    let rows = &observations["variables"];
+    assert_eq!(rows[0]["name"], "bad");
+    assert_eq!(rows[0]["first_different_state"], 1);
+    assert_eq!(rows[0]["differing_states"], 1);
+    assert_eq!(rows[0]["last_state_differs"], false);
+    assert_eq!(rows[1]["name"], "phase");
+    assert_eq!(rows[1]["differing_states"], 0);
+    let work = |v: &Value| v["work"].as_str().unwrap().parse::<u64>().unwrap();
+    assert_eq!(work(report) - work(&plain["report"]), 2 * 3);
+    let mut supplied = input.clone();
+    supplied["baseline_trace"] = report["baseline"]["replay"]["trace"].clone();
+    supplied["state"] = json!(1);
+    let detail = request(&mut session, &supplied);
+    assert_eq!(detail["report"]["selected_state"]["state"], 1);
+    assert_eq!(
+        detail["report"]["assessment"]["observations"],
+        *observations
+    );
+    for (limit, count) in [("0", None), ("249", Some(0)), ("287", Some(1))] {
+        input["work_limit"] = json!(limit);
+        let limited = request(&mut session, &input);
+        let report = &limited["report"];
+        assert_eq!(report["observables"], input["observables"]);
+        assert_eq!(report["status"], "cutoff");
+        assert_eq!(
+            report["assessment"]["observations"]["compared_states"],
+            json!(count)
+        );
+    }
+    for invalid in [json!(["missing"]), json!(["phase", "phase"])] {
+        input["observables"] = invalid;
+        assert_eq!(request(&mut session, &input)["ok"], false);
+    }
+    input["observables"] = json!(vec!["phase"; 17]);
+    let capped = request(&mut session, &input);
+    assert_eq!(capped["error"]["message"], "observe at most 16 variables");
+    let fairness = json!({"operation":"contrast","mode":"fairness","source":FAIR_LOCK,
+        "baseline":"Weak","alternative":"Strong","property":"NoStarvation","observables":["phase"]});
+    assert_eq!(request(&mut session, &fairness)["ok"], false);
+}

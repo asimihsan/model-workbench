@@ -87,6 +87,19 @@ pub(crate) fn describe(root: Node<'_>) -> Result<crate::ModelDescription, Diagno
     Declarations::read(root)?.describe(root)
 }
 
+pub(crate) fn describe_with_variables(
+    root: Node<'_>,
+) -> Result<(crate::ModelDescription, Vec<String>), Diagnostic> {
+    let declarations = Declarations::read(root)?;
+    let description = declarations.describe(root)?;
+    let names = declarations
+        .variables
+        .iter()
+        .map(|(name, _)| word(*name).to_owned())
+        .collect();
+    Ok((description, names))
+}
+
 pub(crate) fn describe_query(
     root: Node<'_>,
     scenario: &str,

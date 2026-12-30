@@ -39,6 +39,8 @@ enum Request {
     },
     Describe {
         source: String,
+        #[serde(default)]
+        include_variables: bool,
     },
     #[cfg(feature = "branch-observation-study")]
     InvariantCoverage {
@@ -93,6 +95,8 @@ enum Request {
         property: String,
         instance: Option<String>,
         baseline_trace: Option<String>,
+        #[serde(default)]
+        observables: Vec<String>,
         state: Option<u32>,
         work_limit: Option<String>,
     },
@@ -250,8 +254,18 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             )?;
             Ok(json!(report))
         }
-        Request::Describe { source } => {
+        Request::Describe {
+            source,
+            include_variables,
+        } => {
             let document = session.document(&source)?;
+            if include_variables {
+                let (description, variables) =
+                    crate::elaborate::describe_with_variables(document.tree.root())?;
+                return Ok(
+                    json!({"kind":"description", "description":description, "variables":variables}),
+                );
+            }
             Ok(json!({"kind": "description", "description": crate::describe(document)?}))
         }
         #[cfg(feature = "branch-observation-study")]
@@ -354,6 +368,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             property,
             instance,
             baseline_trace,
+            observables,
             state,
             work_limit,
         } => {
@@ -365,7 +380,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                 work_limit: limit(work_limit)?,
                 instance: instance.as_ref(),
                 baseline_trace: baseline_trace.as_deref().map(str::as_bytes),
-                observables: &[],
+                observables: &observables,
             };
             contrast::execute(
                 document,

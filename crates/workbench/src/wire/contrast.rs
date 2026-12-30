@@ -53,7 +53,7 @@ pub(super) fn execute(
         ContrastStatus::Cutoff(diagnostic) => ("cutoff", diagnostic.clone()),
         ContrastStatus::Error(diagnostic) => ("error", Some(diagnostic.clone())),
     };
-    Ok(json!({
+    let mut evidence = json!({
         "kind": "contrast",
         "mode": report.mode.name(),
         "source_sha256": report.source_sha256,
@@ -72,7 +72,11 @@ pub(super) fn execute(
         })),
         "assessment": contrast_evidence(&report),
         "selected_state": state.map(|index| step::encode(&report, index as usize)),
-    }))
+    });
+    if !options.observables.is_empty() {
+        evidence["observables"] = json!(options.observables);
+    }
+    Ok(evidence)
 }
 
 fn side(side: &crate::ContrastSide) -> Value {
