@@ -11,6 +11,14 @@ For a structural failure, inspect the counterexample configuration. To
 compare a structural result with ordinary enumeration, choose **Require
 exhaustive** in **Advanced search options** and run again.
 
+For a structural question, try **Project unread constants** under
+**Structural generation**. Clear pins and canonical keys and leave the
+engine on automatic selection. If neither the facts nor the question
+reads a constant, the checker can use one value to represent its domain.
+With **Coverage: projected**, the count describes admissible representatives.
+To count labeled configurations visited, rerun with **Generic**. A search
+can stop at the first witness, so either count can be partial.
+
 Open **Run a group of checks** in Rollback. Choose **This property across
 scenarios** with `ConvergedWhenQuiescent` selected. The FIFO guarantee holds,
 but reordered delivery violates it. Choose **Rerun to inspect** on the

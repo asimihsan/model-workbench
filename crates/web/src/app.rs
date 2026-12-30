@@ -147,10 +147,10 @@ pub(crate) fn App() -> impl IntoView {
                     <option value="exhaustive">"Require exhaustive"</option><option value="owned">"Require owned solver"</option>
                     <option value="standard">"Legacy exhaustive report"</option>
                 </select></label>
-                <label>"Structural generation"<select id="generation" prop:value=move || state.get().inputs.generation on:change=move |ev| field("generation",event_target_value(&ev))><option value="auto">"Automatic"</option><option value="generic">"Generic"</option><option value="structured">"Require structured"</option></select></label>
+                <label>"Structural generation"<select id="generation" prop:value=move || state.get().inputs.generation on:change=move |ev| field("generation",event_target_value(&ev))><option value="auto">"Automatic"</option><option value="generic">"Generic"</option><option value="structured">"Require structured"</option><option value="projected">"Project unread constants"</option></select></label>
                 <label>"Execution"<select id="execution" prop:value=move || state.get().inputs.execution on:change=move |ev| field("execution",event_target_value(&ev))><option value="auto">"Automatic"</option><option value="enumerate">"Enumerate"</option></select></label>
                 <label>"Canonical keys"<input id="canonical-keys" type="text" placeholder="name,version" prop:value=move || state.get().inputs.canonical_keys on:input=move |ev| field("canonical",event_target_value(&ev)) /></label>
-            </div><p>"Representative coverage is available only for certified structural queries. A cutoff always means incomplete exploration."</p></details>
+            </div><p>"Project unread constants checks one value for each unused constant in a structural query. Clear pins and canonical keys first. A cutoff always means incomplete exploration."</p></details>
             <div class="status-strip" role="status" aria-live="polite"><span class="status-dot" class:running=move || state.get().busy></span><span id="transport-status">{move || state.get().status}</span></div>
             <CoveragePanel state=state />
             <div class="workspace-grid">

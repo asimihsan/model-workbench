@@ -102,6 +102,10 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
         let solver=report["verification"]["solver"].as_str().map(str::to_owned);
         let solver_reason=report["verification"]["reason"].as_str().unwrap_or("").to_owned();
         let verification=report["verification"]["evidence"].as_str().map(str::to_owned);
+        let count_label = match report["coverage"].as_str() {
+            Some("projected" | "representatives") => "Admissible representatives",
+            _ => "Admissible instances",
+        };
         let show_generation=!replay && (report["verification"].is_null() || report["engine"].is_string());
         let scope=report["selection"]["scope"].as_object().cloned().unwrap_or_default();
         let bindings=report["instance"]["bindings"].clone();
@@ -144,7 +148,7 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
             {verification.map(|verification|view!{<p id="solver-evidence">{verification}</p>})}
             {show_generation.then(||view!{<p class="coverage">{format!("Generation: {} · Coverage: {}",report["engine"].as_str().unwrap_or("?"),report["coverage"].as_str().unwrap_or("?"))}</p>})}
             <dl class="stats"><dt>"Work"</dt><dd id="stat-work">{if replay{statistic(&report["work"])}else{statistic(&stats["work"])}}</dd>
-                {show_generation.then(||view!{<dt>"States"</dt><dd id="stat-states">{statistic(&stats["states"])}</dd><dt>"Named edges"</dt><dd>{statistic(&stats["named_edges"])}</dd><dt>"Admissible instances"</dt><dd>{statistic(&stats["admissible_instances"])}</dd>})}
+                {show_generation.then(||view!{<dt>"States"</dt><dd id="stat-states">{statistic(&stats["states"])}</dd><dt>"Named edges"</dt><dd>{statistic(&stats["named_edges"])}</dd><dt>{count_label}</dt><dd id="stat-admissible">{statistic(&stats["admissible_instances"])}</dd>})}
             </dl>
             <details class="scope"><summary>"Finite scope"</summary><dl>{scope.into_iter().map(|(name,atoms)|view!{<dt>{name}</dt><dd>{atoms.as_array().map(|a|a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default()}</dd>}).collect_view()}</dl></details>
             {bindings.is_array().then(||view!{<details class="configuration-inspector" open><summary>"Configuration values"</summary><Bindings values=bindings /></details>})}
