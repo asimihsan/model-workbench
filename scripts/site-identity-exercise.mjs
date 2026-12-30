@@ -1,8 +1,10 @@
+import { checkReading } from "./site-reading.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
 // Inspect the transition itself. The same final state can hide an earlier write.
 export async function investigateFence(page, expect) {
+  await checkReading(page, expect, "fencing");
   for (const id of ["investigate-the-handoff", "run-safety-positive-examples-and-broken-controls"]) {
     await expect(page.locator("#" + id)).toHaveCount(1);
   }

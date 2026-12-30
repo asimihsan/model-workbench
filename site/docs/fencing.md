@@ -60,15 +60,31 @@ remembers the promise, so it still detects a subsequent stale write.</p>
 
 ### From a fencing token to a storage promise
 
-A storage service can compare tokens on successive writes. Our model
-adds a separate event, `fence()`, so we can ask exactly when storage
+> Let’s assume that every time the lock service grants a lock or lease, it
+> also returns a *fencing token*, which is a number that increases every
+> time a lock is granted (e.g., incremented by the lock service). We can
+> then require that every time a client sends a write request to the storage
+> service, it must include its current fencing token.
+
+```{image} figures/ddia_0906.png
+:width: 100%
+:alt: Client 1 pauses with token 33. Client 2 acquires token 34 and writes. Storage rejects client 1’s later write with token 33.
+```
+
+**Figure 9-6.** Martin Kleppmann and Chris Riccomini,
+[*Designing Data-Intensive Applications*, second edition](https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/),
+O’Reilly, 2026, chapter 9, “Fencing off zombies and delayed requests.”
+Excerpt and figure © 2026 Martin Kleppmann and Chris Riccomini. All rights reserved.
+
+Select the figure to open it at full size.
+
+In the figure, storage has already accepted token 34 when token 33 arrives.
+In the replay, Alice and Bob have tokens One and Two. Find the first
+step where storage learns about Two. Is it the step where Bob gets the lease?
+
+The model adds a separate event, `fence()`, so we can ask exactly when storage
 has promised to reject older tokens. The restart experiment tests
 whether that promise survives a crash.
-
-**Further reading.** Martin Kleppmann and Chris Riccomini,
-[*Designing Data-Intensive Applications*, second edition](https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/),
-O’Reilly, 2026, chapter 9, “Fencing off zombies and delayed requests,”
-figure 9-6.
 
 If storage accepted a token but crashed before replying, which part
 of this model would you have to split to investigate that case?

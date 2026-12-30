@@ -1,8 +1,10 @@
+import { checkReading } from "./site-reading.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
 export async function inspectInbox(page, expect, origin, mount) {
   await page.goto(origin + mount + "docs/recording-tutorial/");
+  await checkReading(page, expect, "recording-tutorial");
   const article = page.locator("article");
   async function download(label, source, mimeType = "application/json") {
     const pending = page.waitForEvent("download");

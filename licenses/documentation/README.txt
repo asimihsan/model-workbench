@@ -19,3 +19,10 @@ Feather-MIT.txt, Tabler-Icons-MIT.txt and Ant-Design-Icons-MIT.txt.
 
 Sphinx uses Pygments 2.21.0 to generate syntax highlighting. See
 Pygments-BSD-2-Clause.txt and Pygments-AUTHORS.txt.
+
+The Fencing and Durable Inbox lessons quote chapters 9 and 13 of
+Designing Data-Intensive Applications, second edition (O’Reilly, 2026).
+The Fencing lesson also reproduces Figure 9-6 (ddia_0906.png).
+These excerpts and the figure are copyright © 2026 Martin Kleppmann
+and Chris Riccomini. All rights reserved. They are excluded from the
+Model Workbench software license.

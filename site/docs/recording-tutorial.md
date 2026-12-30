@@ -71,18 +71,27 @@ model-workbench check-recording durable_inbox.model --scenario Safe \
 
 ### What survives a retry?
 
+> To make a request idempotent through several hops of network
+> communication, it is not sufficient to rely on a transaction mechanism
+> provided by a database. You need to consider the *end-to-end* flow of the
+> request.
+
+Martin Kleppmann and Chris Riccomini,
+[*Designing Data-Intensive Applications*, second edition](https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/),
+O’Reilly, 2026, chapter 13, “Uniquely identifying requests.”
+Excerpt © 2026 Martin Kleppmann and Chris Riccomini. All rights reserved.
+
 The charge row still names the request after a crash. The receiver checks
 the inbox marker to recognize retries. If the marker is missing, the
 receiver treats the retry as new work. These SQLite runs show both writes
 separately and compare them with a single atomic commit.
 
-**Further reading.** Martin Kleppmann and Chris Riccomini,
-[*Designing Data-Intensive Applications*, second edition](https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/),
-O’Reilly, 2026, chapter 8, “Exactly-Once Message Processing Revisited,”
-and chapter 13, “Duplicate suppression” and “Uniquely identifying requests.”
-
 Suppose the caller creates a new request ID after every timeout.
 Which duplicate could this receiver still recognize?
+
+For the database side of the comparison, see chapter 8, “Exactly-Once
+Message Processing Revisited.” Compare the scope of that transaction
+with the request identity in chapter 13, “Duplicate suppression.”
 
 ## Capture what the receiver did
 

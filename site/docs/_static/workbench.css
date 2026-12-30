@@ -91,3 +91,10 @@ table { font-size: .94rem; }
 @media (max-width: 46rem) {
   .fence-grid:not([hidden]) { grid-template-columns: 1fr; }
 }
+
+/* Keep the transparent diagram legible in dark mode. */
+article img[src$="/ddia_0906.png"] {
+  background: white;
+  max-width: 100%;
+  height: auto;
+}
