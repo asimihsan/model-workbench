@@ -18,10 +18,26 @@ pub(crate) fn locations(
     root: Node<'_>,
     digest: &str,
     source: &str,
+    include_actions: bool,
 ) -> Result<Locations, Diagnostic> {
     let mut declarations = Vec::new();
     for node in list(kids(root).at(2), "declarations") {
         let (name, target) = match declaration_kind(node) {
+            "action" if include_actions => {
+                let parts = kids(node);
+                let mut assignments = Vec::new();
+                let mut guard = None;
+                if super::word(parts.at(3)) == "when" {
+                    guard = Some(span(parts.at(4))?);
+                    for (target, value) in super::super::update_writes(parts.at(5)) {
+                        assignments.push(model_workbench_protocol::editor::Assignment {
+                            variable: span(target)?,
+                            expression: span(value)?,
+                        });
+                    }
+                }
+                (parts.at(1), Target::Action { guard, assignments })
+            }
             "var" => (kids(node).at(1), Target::Variable {}),
             "invariant" => (kids(node).at(1), Target::Invariant {}),
             "find" | "check" => {
@@ -47,7 +63,11 @@ pub(crate) fn locations(
         .map_err(|_| input(root, "cannot encode source locations"))?;
     Ok(Locations {
         declarations_sha256: crate::lower_hex(&Sha256::digest(encoded)),
-        schema: Schema::V1,
+        schema: if include_actions {
+            Schema::V2
+        } else {
+            Schema::V1
+        },
         source_sha256: digest.into(),
         declarations,
     })

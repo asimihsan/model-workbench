@@ -45,6 +45,8 @@ enum Request {
         include_variables: bool,
         #[serde(default)]
         include_locations: bool,
+        #[serde(default)]
+        include_action_locations: bool,
     },
     #[cfg(feature = "branch-observation-study")]
     InvariantCoverage {
@@ -271,6 +273,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             source,
             include_variables,
             include_locations,
+            include_action_locations,
         } => {
             let document = session.document(&source)?;
             let mut report = if include_variables {
@@ -280,11 +283,12 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             } else {
                 json!({"kind":"description","description":crate::describe(document)?})
             };
-            if include_locations {
+            if include_locations || include_action_locations {
                 report["locations"] = json!(crate::elaborate::locations(
                     document.tree.root(),
                     document.source_sha256(),
-                    &source
+                    &source,
+                    include_action_locations
                 )?);
             }
             Ok(report)

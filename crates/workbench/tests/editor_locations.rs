@@ -192,3 +192,56 @@ fn unqueried_computed_override_shields_its_branch() {
     assert_eq!(rows[0].0, "Root");
     assert_eq!(rows[0].3, ["Left", "Other"]);
 }
+
+fn with_actions(source: &str) -> Locations {
+    let v1 = describe(source);
+    let request = json!({"operation":"describe","source":source,"include_action_locations":true});
+    let answer: Value = serde_json::from_str(&execute_json(&request.to_string())).unwrap();
+    let v2: Locations = serde_json::from_value(answer["report"]["locations"].clone()).unwrap();
+    use model_workbench_protocol::editor::Schema;
+    assert_eq!(v1.schema, Schema::V1);
+    assert_eq!(v2.schema, Schema::V2);
+    assert_eq!(v1.source_sha256, v2.source_sha256);
+    assert_eq!(
+        v1.declarations,
+        v2.declarations
+            .iter()
+            .filter(|row| !matches!(row.target, Target::Action { .. }))
+            .cloned()
+            .collect::<Vec<_>>()
+    );
+    v2
+}
+
+#[test]
+fn relational_action_has_no_invented_writes() {
+    let source = include_str!("../../../examples/fair-lock/fair_lock.model");
+    let locations = with_actions(source);
+    assert!(locations.declarations.iter().any(|d|{
+        d.name.text(source)==Some("acquire") &&
+        matches!(&d.target, Target::Action {guard:None, assignments} if assignments.is_empty())
+    }));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+    #[test]
+    fn written_assignments_preserve_original_byte_locations(
+        prefix in 0usize..5, crlf in any::<bool>(), suffix in "[A-Z]{1,5}"
+    ){
+        let name = format!("step{suffix}");
+        let decoy = format!("// {} action {name}() when ready {{ ready := false }}", "📬".repeat(prefix));
+        let text = format!("model Test {{\n{decoy}\nvar ready: Bool\nvar done: Bool\ninit {{ ready and not done }}\naction {name}() when ready {{\n ready := ready\n done := not done\n}}\ninvariant Safe = ready\nscenario S {{}}\ncheck Safe in S\n}}");
+        let source = if crlf {text.replace('\n',"\r\n")}else{text};
+        let rows = with_actions(&source).declarations;
+        let [(row,guard,assignments)] = rows.iter().filter_map(|row| match &row.target {
+            Target::Action{guard:Some(guard),assignments}=>Some((row,guard,assignments)),
+            _=>None,
+        }).collect::<Vec<_>>()[..] else {panic!("expected exactly one guarded action")};
+        prop_assert_eq!(row.name.text(&source),Some(name.as_str()));
+        prop_assert_eq!(row.name.start as usize,source.rfind(&name).unwrap());
+        prop_assert_eq!(guard.text(&source),Some("ready"));
+        prop_assert_eq!(assignments.iter().map(|a|(a.variable.text(&source),a.expression.text(&source))).collect::<Vec<_>>(),
+            vec![(Some("ready"),Some("ready")),(Some("done"),Some("not done"))]);
+    }
+}

@@ -19,6 +19,8 @@ pub struct Locations {
 pub enum Schema {
     #[serde(rename = "model-workbench/editor-locations/v1")]
     V1,
+    #[serde(rename = "model-workbench/editor-locations/v2")]
+    V2,
 }
 
 /// Half-open UTF-8 byte offsets in the original source, before newline normalization.
@@ -57,9 +59,23 @@ pub enum Target {
         choices: Vec<String>,
         inherited_by: Vec<String>,
     },
+    /// V2 only. Relational actions have neither a guard nor assignments.
+    Action {
+        guard: Option<Span>,
+        assignments: Vec<Assignment>,
+    },
     Variable {},
     Invariant {},
     Query {
         scenario: Span,
     },
+}
+
+/// Declared write, independent of whether the value changed on a step.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Assignment {
+    pub variable: Span,
+    pub expression: Span,
 }
