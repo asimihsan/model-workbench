@@ -124,7 +124,7 @@
           {
             "title": "Designing Data-Intensive Applications",
             "url": "https://dataintensive.net/",
-            "context": "Conceptual background from the locally converted research library; this example is an explicit small abstraction, not a transcription or verification of the book."
+            "context": "Second edition, chapter 13, Ordering events to capture causality. The rollback model isolates message ordering. It lets you compare delivery policies for two commands on one device."
           },
           {
             "title": "Specifying Systems — Leslie Lamport",
@@ -330,7 +330,7 @@
           {
             "title": "Designing Data-Intensive Applications",
             "url": "https://dataintensive.net/",
-            "context": "Conceptual background from the locally converted research library; this example is an explicit small abstraction, not a transcription or verification of the book."
+            "context": "Second edition, chapter 12, Acknowledgments and redelivery. This model asks when retrying a message helps. Its scheduling assumptions belong to this example."
           },
           {
             "title": "Specifying Systems — Leslie Lamport",
@@ -394,7 +394,7 @@
           {
             "title": "Designing Data-Intensive Applications",
             "url": "https://dataintensive.net/",
-            "context": "Conceptual background from the locally converted research library; this example is an explicit small abstraction, not a transcription or verification of the book."
+            "context": "Second edition, chapter 2, Tolerating hardware faults through redundancy. The rack model isolates replica placement and the loss of one rack. It leaves timing and recovery out of scope."
           }
         ]
       }
@@ -548,7 +548,7 @@
           {
             "title": "Designing Data-Intensive Applications",
             "url": "https://dataintensive.net/",
-            "context": "Locally inspected sections Distributed Locks and Leases / Fencing off zombies and delayed requests. The small resource model isolates that argument rather than reproducing a complete lock service."
+            "context": "Kleppmann and Riccomini, second edition, chapter 9, figure 9-6. This model adds an explicit storage acknowledgement and compares durable and volatile fences."
           }
         ]
       }
@@ -616,7 +616,7 @@
           {
             "title": "Flexible Paxos: Quorum intersection revisited — Howard, Malkhi and Spiegelman",
             "url": "https://arxiv.org/abs/1608.06696",
-            "context": "Locally inspected converted paper, sections 3–5. The model checks finite membership designs; the protocol reasoning remains in the paper. See research catalog for conversion-fidelity caveats."
+            "context": "Sections 3–5 explain the protocol. This model checks which finite quorum memberships meet the intersection rule."
           }
         ]
       }
@@ -840,7 +840,7 @@
           {
             "title": "Designing Data-Intensive Applications",
             "url": "https://dataintensive.net/",
-            "context": "Locally inspected chapter 8, Exactly-Once Message Processing Revisited: record message identity and effects in one database transaction."
+            "context": "Kleppmann and Riccomini, second edition, chapters 8 and 13. This example tests whether the charge and its deduplication marker survive the same crash."
           }
         ],
         "outcomes": {

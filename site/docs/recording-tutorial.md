@@ -69,6 +69,21 @@ model-workbench check-recording durable_inbox.model --scenario Safe \
   --mapping mapping.json --recording a.recording.json
 ```
 
+### What survives a retry?
+
+The charge row still names the request after a crash. The receiver checks
+the inbox marker to recognize retries. If the marker is missing, the
+receiver treats the retry as new work. These SQLite runs show both writes
+separately and compare them with a single atomic commit.
+
+**Further reading.** Martin Kleppmann and Chris Riccomini,
+[*Designing Data-Intensive Applications*, second edition](https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/),
+O’Reilly, 2026, chapter 8, “Exactly-Once Message Processing Revisited,”
+and chapter 13, “Duplicate suppression” and “Uniquely identifying requests.”
+
+Suppose the caller creates a new request ID after every timeout.
+Which duplicate could this receiver still recognize?
+
 ## Capture what the receiver did
 
 To reproduce the experiment from scratch, capture a receiver that

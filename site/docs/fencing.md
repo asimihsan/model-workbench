@@ -58,7 +58,20 @@ remembers the promise, so it still detects a subsequent stale write.</p>
 </details>
 ```
 
-The argument is motivated by [*Designing Data-Intensive Applications*](https://dataintensive.net/), particularly “Process Pauses,” “Distributed Locks and Leases,” and “Fencing off zombies and delayed requests.” The executable model is a small resource-side abstraction. It is not a transcription of a complete lease service.
+### From a fencing token to a storage promise
+
+A storage service can compare tokens on successive writes. Our model
+adds a separate event, `fence()`, so we can ask exactly when storage
+has promised to reject older tokens. The restart experiment tests
+whether that promise survives a crash.
+
+**Further reading.** Martin Kleppmann and Chris Riccomini,
+[*Designing Data-Intensive Applications*, second edition](https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/),
+O’Reilly, 2026, chapter 9, “Fencing off zombies and delayed requests,”
+figure 9-6.
+
+If storage accepted a token but crashed before replying, which part
+of this model would you have to split to investigate that case?
 
 ## The obligation starts at acknowledgement
 
