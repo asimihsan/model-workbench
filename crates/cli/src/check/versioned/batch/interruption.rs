@@ -181,6 +181,7 @@ fn batch_completion_requires_delivering_totals() {
                     classes: Vec::new(),
                     work_limit: None,
                     analysis_work_limit: None,
+                    binding_strategy: None,
                     trace_dir: None,
                     filters: BatchFilters::default(),
                 },
