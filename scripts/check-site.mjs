@@ -365,6 +365,7 @@ async function lessonRecovery(browser, url) {
     assert.deepEqual(errors, []);
     await page.reload();
     const run = page.locator("#lesson-run");
+    await expect(run).toBeVisible();
     const output = page.locator("#lesson-result");
     await page.route("**/engine-worker.js", route => route.abort(), {times: 1});
     await run.press("Enter");
