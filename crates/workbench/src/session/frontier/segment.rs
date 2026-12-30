@@ -1,7 +1,7 @@
 //! Follow explicitly allowed modeled calls between command boundaries.
-use super::*;
+use model_workbench_protocol::recording::operations::INTERNAL_STEP_LIMIT;
 
-const MAX_INTERNAL_STEPS: usize = 64;
+use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OperationPhase {
@@ -44,7 +44,7 @@ impl<H> ObservationFrontier<'_, H> {
         }
         validate_call_inventory(entry)?;
         if internal.len() > MAX_CALLS
-            || internal_steps > MAX_INTERNAL_STEPS
+            || internal_steps > INTERNAL_STEP_LIMIT
             || internal
                 .iter()
                 .any(|call| matches!(call, FrontierCall::Stutter))

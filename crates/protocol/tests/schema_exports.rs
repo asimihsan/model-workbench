@@ -328,9 +328,28 @@ fn write_skill_manifest_schema() {
 
 #[test]
 #[ignore = "schema export via Mise"]
+fn write_operation_mapping_schema() {
+    export(
+        reference_schema::<model_workbench_protocol::recording::operations::OperationMapping>(),
+        false,
+    );
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
 fn write_distinguishing_lasso_schema() {
     export(
         reference_schema::<contrast::distinguish_temporal::Report<'static>>(),
+        false,
+    );
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_operation_recording_schema() {
+    export(
+        reference_schema::<model_workbench_protocol::recording::operations::OperationRecordingCheck>(
+        ),
         false,
     );
 }

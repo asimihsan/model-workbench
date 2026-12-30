@@ -7,8 +7,8 @@ use crate::{Binding, Diagnostic, STUTTER_ACTION, State, Value};
 
 use super::super::{FrontierCall, SessionModel, state_field};
 use super::{
-    ObservationCandidate, ObservationMapping, RecordedCommand, ReplyMapping, evaluation_error,
-    input,
+    ArgumentMapping, ObservationCandidate, ObservationMapping, RecordedCommand, ReplyMapping,
+    evaluation_error, input,
 };
 
 const MAX_FIELDS: usize = 64;
@@ -47,34 +47,21 @@ pub(super) fn validate_mapping(
             return Err(input("invalid mapped command inventory"));
         }
         for alternative in &entry.alternatives {
-            let expected_parameters = if alternative.action == STUTTER_ACTION {
-                &[][..]
-            } else {
-                model
-                    .selected
-                    .actions
-                    .iter()
-                    .find(|action| action.name == alternative.action)
-                    .ok_or_else(|| input(format!("unknown mapped action {}", alternative.action)))?
-                    .parameters
-                    .as_slice()
-            };
-            if alternative.arguments.len() != expected_parameters.len()
-                || !alternative.arguments.iter().zip(expected_parameters).all(
-                    |(mapped, expected)| {
-                        &mapped.parameter == expected && entry.parameters.contains(&mapped.input)
-                    },
-                )
-                || !unique(
-                    alternative
-                        .when
-                        .iter()
-                        .map(|condition| condition.name.as_str()),
-                )
-                || !alternative
+            validate_action_arguments(
+                model,
+                &alternative.action,
+                &alternative.arguments,
+                &entry.parameters,
+            )?;
+            if !unique(
+                alternative
                     .when
                     .iter()
-                    .all(|condition| entry.parameters.contains(&condition.name))
+                    .map(|condition| condition.name.as_str()),
+            ) || !alternative
+                .when
+                .iter()
+                .all(|condition| entry.parameters.contains(&condition.name))
             {
                 return Err(input("mapped action parameters or command guards disagree"));
             }
@@ -95,6 +82,37 @@ pub(super) fn validate_mapping(
                 }
             }
         }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_action_arguments(
+    model: &SessionModel,
+    action: &str,
+    arguments: &[ArgumentMapping],
+    parameters: &[String],
+) -> Result<(), Diagnostic> {
+    let expected_parameters = if action == STUTTER_ACTION {
+        &[][..]
+    } else {
+        model
+            .selected
+            .actions
+            .iter()
+            .find(|known| known.name == action)
+            .ok_or_else(|| input(format!("unknown mapped action {action}")))?
+            .parameters
+            .as_slice()
+    };
+    if arguments.len() != expected_parameters.len()
+        || !arguments
+            .iter()
+            .zip(expected_parameters)
+            .all(|(mapped, expected)| {
+                &mapped.parameter == expected && parameters.contains(&mapped.input)
+            })
+    {
+        return Err(input("mapped action parameters or command guards disagree"));
     }
     Ok(())
 }
@@ -142,7 +160,7 @@ pub(super) fn validate_observation(
     Ok(())
 }
 
-fn validate_field(
+pub(super) fn validate_field(
     model: &SessionModel,
     field: &Binding,
     meter: &core::Meter,
@@ -211,40 +229,11 @@ pub(super) fn calls<'a>(
             step.command
         )));
     }
-    let weights = step
-        .arguments
-        .iter()
-        .map(|arg| (arg.name.as_str(), value_units(&arg.value)))
-        .collect::<std::collections::BTreeMap<_, _>>();
-    let expansion = alternatives
-        .iter()
-        .flat_map(|alternative| &alternative.arguments)
-        .map(|argument| weights[argument.input.as_str()] + argument.parameter.len())
-        .sum::<usize>();
-    if expansion > MAX_EXPANDED_CALL_UNITS {
-        return Err(Diagnostic::new(
-            crate::DiagnosticKind::Cutoff,
-            "expanded recording calls exceed the size limit",
-        ));
-    }
+    check_expanded_size(step, alternatives.iter().flat_map(|entry| &entry.arguments))?;
     let mut calls = Vec::new();
     let mut replies: Vec<Vec<_>> = Vec::new();
     for alternative in alternatives {
-        let call = if alternative.action == STUTTER_ACTION {
-            FrontierCall::Stutter
-        } else {
-            FrontierCall::named(
-                &alternative.action,
-                alternative.arguments.iter().map(|mapping| {
-                    Binding::new(
-                        &mapping.parameter,
-                        state_field(&step.arguments, &mapping.input)
-                            .expect("validated command parameter")
-                            .clone(),
-                    )
-                }),
-            )
-        };
+        let call = ground_call(&alternative.action, &alternative.arguments, step);
         if let Some(index) = calls.iter().position(|existing| existing == &call) {
             replies[index].push(&alternative.reply);
         } else {
@@ -253,6 +242,49 @@ pub(super) fn calls<'a>(
         }
     }
     Ok((calls, replies))
+}
+
+pub(super) fn ground_call(
+    action: &str,
+    arguments: &[ArgumentMapping],
+    step: &RecordedCommand,
+) -> FrontierCall {
+    if action == STUTTER_ACTION {
+        FrontierCall::Stutter
+    } else {
+        FrontierCall::named(
+            action,
+            arguments.iter().map(|argument| {
+                Binding::new(
+                    &argument.parameter,
+                    state_field(&step.arguments, &argument.input)
+                        .expect("validated command parameter")
+                        .clone(),
+                )
+            }),
+        )
+    }
+}
+
+pub(super) fn check_expanded_size<'a>(
+    step: &RecordedCommand,
+    arguments: impl Iterator<Item = &'a ArgumentMapping>,
+) -> Result<(), Diagnostic> {
+    let weights = step
+        .arguments
+        .iter()
+        .map(|arg| (arg.name.as_str(), value_units(&arg.value)))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let expansion = arguments
+        .map(|argument| weights[argument.input.as_str()] + argument.parameter.len())
+        .sum::<usize>();
+    if expansion > MAX_EXPANDED_CALL_UNITS {
+        return Err(Diagnostic::new(
+            crate::DiagnosticKind::Cutoff,
+            "expanded recording calls exceed the size limit",
+        ));
+    }
+    Ok(())
 }
 
 fn value_units(value: &Value) -> usize {

@@ -1,5 +1,6 @@
 //! Typed, versioned recording contracts used by the library and CLI.
 mod decode;
+pub mod operations;
 mod response;
 
 pub use decode::{DecodeError, decode_mapping, decode_recording, decode_recording_check};

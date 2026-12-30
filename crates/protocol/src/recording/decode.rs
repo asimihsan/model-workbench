@@ -71,7 +71,7 @@ pub fn decode_recording_check(bytes: &[u8]) -> Result<RecordingCheck, DecodeErro
     Ok(report)
 }
 
-fn decode<T: DeserializeOwned>(
+pub(super) fn decode<T: DeserializeOwned>(
     bytes: &[u8],
     limit: usize,
     shape: impl FnOnce(&Json) -> bool,
@@ -86,7 +86,7 @@ fn decode<T: DeserializeOwned>(
     serde_json::from_value(doc).map_err(DecodeError::Data)
 }
 
-fn objects(value: &Json, mut valid: impl FnMut(&Json) -> bool) -> bool {
+pub(super) fn objects(value: &Json, mut valid: impl FnMut(&Json) -> bool) -> bool {
     value
         .as_array()
         .is_some_and(|items| items.iter().all(|item| item.is_object() && valid(item)))
@@ -105,7 +105,7 @@ fn recording_shape(doc: &Json) -> bool {
         })
 }
 
-fn mapping_shape(doc: &Json) -> bool {
+pub(super) fn mapping_shape(doc: &Json) -> bool {
     doc.is_object()
         && objects(&doc["fields"], |_| true)
         && objects(&doc["commands"], |command| {
@@ -121,7 +121,7 @@ fn mapping_shape(doc: &Json) -> bool {
         })
 }
 
-fn report_shape(doc: &Json) -> bool {
+pub(super) fn report_shape(doc: &Json) -> bool {
     if !has_instance(doc) || !doc["result"].is_object() {
         return false;
     }

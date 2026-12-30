@@ -1,5 +1,6 @@
 //! Compare normalized external recordings against their exact model selection.
 mod mapping;
+mod segmented;
 
 use model_workbench_core as core;
 use sha2::{Digest, Sha256};
@@ -10,7 +11,10 @@ use mapping::{
     calls, candidate, fields_match, has_required, reply_in, validate_arguments, validate_mapping,
     validate_observation,
 };
+use model_workbench_protocol::recording::operations::{Operation, OperationRecordingOutcome};
 pub use model_workbench_protocol::recording::*;
+pub use segmented::check_operation_recording;
+use segmented::{assess_command, validate_operations};
 
 const FRONTIER_WIDTH: usize = 256;
 
@@ -35,7 +39,7 @@ pub fn check_recording(
         return Err(input("recording source or scenario differs"));
     }
     let model = SessionModel::prepare(document, scenario, &recording.property)?;
-    let (result, work) = assess(&model, &mapping, &recording, work_limit)?;
+    let (result, work) = assess(&model, &mapping, &[], &recording, work_limit)?;
     Ok(RecordingCheck {
         schema: RecordingReportSchema::V1,
         source_sha256: recording.source_sha256,
@@ -49,18 +53,41 @@ pub fn check_recording(
         completion: recording.completion,
         work_limit: WorkUnits(work_limit),
         work: WorkUnits(work),
-        result,
+        result: legacy_result(result),
     })
+}
+
+fn legacy_result(result: OperationRecordingOutcome) -> RecordingOutcome {
+    match result {
+        OperationRecordingOutcome::Matched { path, command_ends } => RecordingOutcome::Matched {
+            steps: command_ends.len(),
+            path,
+        },
+        OperationRecordingOutcome::Mismatch {
+            step,
+            observed,
+            expected_examples,
+        } => RecordingOutcome::Mismatch {
+            step,
+            observed,
+            expected_examples,
+        },
+        OperationRecordingOutcome::Unresolved { step, reason } => {
+            RecordingOutcome::Unresolved { step, reason }
+        }
+    }
 }
 
 fn assess(
     model: &SessionModel,
     mapping: &ObservationMapping,
+    operations: &[Operation],
     recording: &ExternalRecording,
     limit: u64,
-) -> Result<(RecordingOutcome, u64), Diagnostic> {
+) -> Result<(OperationRecordingOutcome, u64), Diagnostic> {
     let validation = core::Meter::new(Some(limit));
     if let Err(error) = validate_mapping(model, mapping, &validation).and_then(|()| {
+        validate_operations(model, mapping, operations, &validation)?;
         for observed in recording.initial.iter().chain(
             recording
                 .steps
@@ -88,16 +115,24 @@ fn assess(
         }
         Err(error) => return Err(error),
     };
-    verify(&bound, mapping, recording, limit, used + bound.setup_work())
+    verify(
+        &bound,
+        mapping,
+        operations,
+        recording,
+        limit,
+        used + bound.setup_work(),
+    )
 }
 
 fn verify(
     bound: &SessionInstance<'_>,
     mapping: &ObservationMapping,
+    operations: &[Operation],
     recording: &ExternalRecording,
     limit: u64,
     used: u64,
-) -> Result<(RecordingOutcome, u64), Diagnostic> {
+) -> Result<(OperationRecordingOutcome, u64), Diagnostic> {
     let Some(initial) = recording
         .initial
         .as_ref()
@@ -114,14 +149,14 @@ fn verify(
     let mut examples = Vec::new();
     let mut frontier = match bound.observation_frontier(limit - used, FRONTIER_WIDTH, |state| {
         remember(&mut examples, || candidate(state, mapping, None, None));
-        Ok(fields_match(state, initial).then_some(()))
+        Ok(fields_match(state, initial).then_some(None))
     }) {
         Ok(frontier) => frontier,
         Err(failure) => return stop_or_error(failure.error, 0, used + failure.work),
     };
     if matches!(frontier.status(), FrontierStatus::Mismatch { .. }) {
         return Ok((
-            RecordingOutcome::Mismatch {
+            OperationRecordingOutcome::Mismatch {
                 step: 0,
                 observed: ComparedObservation {
                     command: None,
@@ -157,32 +192,31 @@ fn verify(
             ));
         };
         examples.clear();
-        let matched = frontier
-            .advance(&choices, |_, call, state, _| {
-                let index = choices
-                    .iter()
-                    .position(|choice| choice == call)
-                    .ok_or_else(|| input("unknown mapped frontier call"))?;
-                let name = match call {
-                    FrontierCall::Named { action, .. } => action.as_str(),
-                    FrontierCall::Stutter => STUTTER_ACTION,
-                };
-                let mut reply_matches = false;
-                for rule in &replies[index] {
-                    let expected_reply = reply_in(rule, state)?;
-                    remember(&mut examples, || {
-                        candidate(state, mapping, Some(name), Some(expected_reply))
-                    });
-                    reply_matches |= expected_reply == reply;
-                }
-                Ok((reply_matches && fields_match(state, observed)).then_some(()))
-            })
+        let operation = operations
+            .iter()
+            .find(|entry| entry.command == step.command);
+        let assess_destination = |entry: usize, call: &FrontierCall, state: &crate::State| {
+            let name = match call {
+                FrontierCall::Named { action, .. } => action.as_str(),
+                FrontierCall::Stutter => STUTTER_ACTION,
+            };
+            let mut reply_matches = false;
+            for rule in &replies[entry] {
+                let expected_reply = reply_in(rule, state)?;
+                remember(&mut examples, || {
+                    candidate(state, mapping, Some(name), Some(expected_reply))
+                });
+                reply_matches |= expected_reply == reply;
+            }
+            Ok(reply_matches && fields_match(state, observed))
+        };
+        let matched = assess_command(&mut frontier, operation, step, &choices, assess_destination)
             .map_err(session_error)?;
         match matched {
             FrontierStatus::Compatible { .. } => {}
             FrontierStatus::Mismatch { step: position } => {
                 return Ok((
-                    RecordingOutcome::Mismatch {
+                    OperationRecordingOutcome::Mismatch {
                         step: position,
                         observed: ComparedObservation {
                             command: Some(step.command.clone()),
@@ -210,13 +244,13 @@ fn verify(
             used,
         ));
     }
-    let path = frontier
-        .example_path()
+    let (path, command_ends) = frontier
+        .example_operation_path()
         .ok_or_else(|| input("compatible recording path is absent"))?;
     match bound.verify_compatible_path(&path, limit - used) {
         Ok(verification) => Ok((
-            RecordingOutcome::Matched {
-                steps: path.steps.len(),
+            OperationRecordingOutcome::Matched {
+                command_ends,
                 path: Witness {
                     initial: path.initial,
                     steps: path.steps,
@@ -240,15 +274,15 @@ fn remember(
     }
 }
 
-fn unresolved(step: usize, reason: RecordingStop) -> RecordingOutcome {
-    RecordingOutcome::Unresolved { step, reason }
+fn unresolved(step: usize, reason: RecordingStop) -> OperationRecordingOutcome {
+    OperationRecordingOutcome::Unresolved { step, reason }
 }
 
 fn stop_or_error(
     error: SessionError,
     step: usize,
     work: u64,
-) -> Result<(RecordingOutcome, u64), Diagnostic> {
+) -> Result<(OperationRecordingOutcome, u64), Diagnostic> {
     let error = session_error(error);
     if error.kind == DiagnosticKind::Cutoff {
         Ok((unresolved(step, RecordingStop::Budget), work))
