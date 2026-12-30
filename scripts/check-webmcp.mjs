@@ -26,8 +26,9 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(7);
-  const answers = await page.evaluate(async ({source,changed,fair,publishing}) => {
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(8);
+  const backup = await readFile(root+"/workbench/examples/backup-upload.model","utf8");
+  const answers = await page.evaluate(async ({source,changed,fair,publishing,backup}) => {
     const api = document.modelContext;
     const tools = await api.getTools();
     const engine = await import("./pkg/engine.js");
@@ -37,7 +38,7 @@ try {
       const tool = tools.find(t => t.name === "model_workbench_"+name);
       const result = await api.executeTool(tool,args);
       const answer = typeof result === "string" ? JSON.parse(result) : result;
-      if (name === "contrast" || name === "replay" || name === "replay_diagram" || name === "invariant_coverage" || name === "check_verified") {
+      if (name === "contrast" || name === "replay" || name === "replay_diagram" || name === "invariant_coverage" || name === "pending_coverage" || name === "check_verified") {
         const {work_limit,...query} = args;
         const request = name === "check_verified" ? {...query,options:{work_limit}} : args;
         const direct = JSON.parse(session.execute(JSON.stringify({...request,operation:name})));
@@ -51,6 +52,12 @@ try {
       return answer;
     }
     const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
+    const upload = {source:backup,scenario:"Standard",property:"BackupFinishes",work_limit:"5000000"};
+    const coverage = await invoke("pending_coverage",upload);
+    const drop = coverage.report.rows.find(row=>row.action==="connectionDrops");
+    if (!coverage.report.exhaustive || drop.named!=="1" || drop.pending!=="0") throw Error("Wrong drop timing");
+    if ((await invoke("pending_coverage",{...upload,work_limit:"1"})).status!=="cutoff") throw Error("Missing cutoff");
+    await invoke("pending_coverage",args);
     const predicate = "Y".repeat(177);
     const generated = "model Demo { predicate "+predicate+" = true " +
       Array.from({length:270},(_,i)=>"scenario S"+i+" {} find instance "+predicate+" in S"+i).join(" ")+" }";
@@ -123,7 +130,7 @@ try {
       behavior,
       await invoke("replay",{...replay,trace:behavior.report.trace})
     ];
-  },{source,changed,fair,publishing});
+  },{source,changed,fair,publishing,backup});
   const [description,fifo,broken,zero,missing,large,oversized,allocation,
     fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
     padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload,

@@ -102,6 +102,7 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
             })}
             {current.shows_failure_exercise().then(||view!{
                 <p class="evidence-interpretation">"A passing progress check can leave a fault unexercised while a response is owed. "
+                    <a href="#branch-coverage-heading">"Inspect response coverage"</a>" or try a worked example. "
                     <a href="../docs/how-to/#check-an-early-drop-in-the-browser" target="_blank" rel="noopener">
                         "Check whether a fault can happen before completion"
                     </a>

@@ -13,6 +13,10 @@ exhaustive** in **Advanced search options** and run again.
 For a passing state invariant, **Check coverage** runs a separate
 labeled search to show which conditions were exercised. A cutoff leaves the question unresolved.
 
+For a temporal property with one response clause, choose **Check coverage**
+to see which actions occurred while a response was due. A fault that
+occurs only after completion tells you little about recovery.
+
 To verify a witness without losing your place, choose **Replay this
 execution** beside it. The checker validates the steps against the model.
 The original verdict stays visible. Use **Configuration and traces** to
@@ -73,6 +77,12 @@ agent.
   Read `report.mermaid` as sequence diagram text after `replayed_diagram`.
   A diagram can include up to 128 steps and 48 KiB of text. Keep the
   original trace to reproduce the execution.
+- `model_workbench_pending_coverage` takes `source`, `scenario`, `property`
+  and `work_limit` for one temporal response clause. Each row counts
+  named edges, pending obligations on those edges and how many the
+  action resolved. One edge can serve several obligations. Only an
+  exhaustive search can establish that an action never occurred while
+  a response was due.
 - `model_workbench_invariant_coverage` takes `source`, `scenario`,
   `property` and `work_limit`. For a state invariant, read
   `report.verdict` separately from `report.branches` and `report.actions`.

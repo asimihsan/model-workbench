@@ -454,6 +454,11 @@ completion** to open this guide beside your model. Before reading the
 guard on `connectionDrops()`, predict whether you can reach a
 disconnected state before the upload finishes.
 
+Choose **Inspect response coverage**, then **Check coverage**.
+Find `connectionDrops`. It ran once, but never while the upload was
+pending. The design passed without facing the interruption. To see
+why, check the order of events in a witness.
+
 In **Model source**, place the cursor just before the model's final
 `}` and insert these lines above it. They ask whether each state is
 reachable without changing the design.
@@ -467,7 +472,7 @@ reachable without changing the design.
 
 Choose **Refresh choices**, select `EarlyDrop` under **Property**, and
 choose **Run check**. The state is unreachable. Now select `LateDrop`
-and run it. In the witness, enter `2` in **State** and press Tab. The
+and run it. In the witness, choose **Next** twice or enter `2` in **State** and press Tab. The
 upload finished first. The passing check never exercised a drop during
 upload.
 
@@ -493,7 +498,7 @@ Both models have the same name. Only the repair offers
 
 This version permits one drop and assumes weak fairness for reconnection
 and upload. Run `BackupFinishes` and then `RecoveredAndUploaded`. The guarantee holds. In the reachability
-witness, enter `3` in **State** and press Tab to see the last action.
+witness, choose **Next** three times or enter `3` in **State** and press Tab to see the last action.
 The witness shows `connectionDrops()`, `reconnect()`, then `upload()`.
 The witness confirms that this model exercises recovery. The progress
 result covers the declared scope, including its one-drop limit and

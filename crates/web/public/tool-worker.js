@@ -37,13 +37,14 @@ async function summarize(request, response, sourceHash, session) {
         !session.matches_verified_evidence(request.source,serialized,request.instance)) throw Error();
     return {status:result.verdict === "cutoff" ? "cutoff" : "checked", report};
   }
-  if (request.operation === "invariant_coverage") {
+  if (["invariant_coverage","pending_coverage"].includes(request.operation)) {
     // The engine validates the shared live coverage contract before serialization.
-    if (report.kind !== "invariant_coverage_v1" || report.source_sha256 !== sourceHash ||
+    if (report.kind !== request.operation+"_v1" || report.source_sha256 !== sourceHash ||
         report.scenario !== request.scenario || report.property !== request.property ||
         report.work_limit !== request.work_limit || !["holds","violation","cutoff"].includes(report.verdict) ||
         typeof report.work !== "string" || !/^(0|[1-9][0-9]*)$/.test(report.work) || BigInt(report.work) > BigInt(request.work_limit) ||
-        !report.branches || !Array.isArray(report.actions?.rows)) throw Error();
+        (request.operation === "invariant_coverage" ? !report.branches || !Array.isArray(report.actions?.rows) :
+          typeof report.exhaustive !== "boolean" || (report.exhaustive && report.verdict !== "holds") || !Array.isArray(report.rows))) throw Error();
     return {status:report.verdict === "cutoff" ? "cutoff" : "checked",report};
   }
   if (request.operation === "replay_diagram") {

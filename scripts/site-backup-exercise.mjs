@@ -64,6 +64,9 @@ export async function investigateBackup(page, expect, origin, mount) {
   await expect(property.locator('option[value="RecoveredAndUploaded"]')).toHaveCount(0);
   await expect(editor).toContainText("connectionDrops() when uploaded and not disconnected");
   await check("BackupFinishes", "holds");
+  await page.getByRole("link",{name:"Inspect response coverage"}).click();
+  await page.locator("#run-coverage").click();
+  await expect(page.locator("#pending-results")).toContainText("connectionDrops · Only observed outside a pending response");
   const nextTab = page.waitForEvent("popup");
   await exerciseLink.click();
   const guide = await nextTab;
@@ -74,6 +77,7 @@ export async function investigateBackup(page, expect, origin, mount) {
   const withProbes = starter.buffer.toString("utf8").replace(/}\s*$/, probes.trimEnd() + "\n}\n");
   await edit(withProbes);
   await expect(exerciseLink).toHaveCount(0);
+  await expect(page.locator("#pending-results")).toHaveCount(0);
   await check("EarlyDrop", "unreachable");
   await expect(exerciseLink).toHaveCount(0);
   await check("LateDrop", "found");
@@ -83,6 +87,9 @@ export async function investigateBackup(page, expect, origin, mount) {
   await work.fill("1");
   await check("EarlyDrop", "cutoff");
   await check("BackupFinishes", "cutoff");
+  await page.locator("#run-coverage").click();
+  await expect(page.locator("#pending-results")).toContainText("Unknown. Exploration incomplete");
+  await expect(page.locator("#pending-results")).not.toContainText("Only observed");
   await expect(exerciseLink).toHaveCount(0);
   await work.fill("5000000");
 
@@ -91,6 +98,8 @@ export async function investigateBackup(page, expect, origin, mount) {
   await edit(early);
   await check("EarlyDrop", "found");
   await check("BackupFinishes", "violation");
+  await page.locator("#run-coverage").click();
+  await expect(page.locator("#pending-results")).toContainText("connectionDrops · Observed while a response was due");
   await expect(exerciseLink).toHaveCount(0);
   await page.getByRole("button", {name: "Go to loop start", exact: true}).click();
   await expect(page.locator("#step-index")).toHaveValue("1");
@@ -110,6 +119,8 @@ export async function investigateBackup(page, expect, origin, mount) {
   await expect(guide.locator('#property option[value="RecoveredAndUploaded"]')).toHaveCount(1);
   await guide.locator("#run").click();
   await expect(guide.locator("#verdict")).toHaveAttribute("data-outcome","holds");
+  await guide.locator("#run-coverage").click();
+  await expect(guide.locator("#pending-results")).toContainText("reconnect · Observed while a response was due");
   await guide.locator("#property").selectOption("RecoveredAndUploaded");
   await guide.locator("#run").click();
   await expect(guide.locator("#verdict")).toHaveAttribute("data-outcome","found");

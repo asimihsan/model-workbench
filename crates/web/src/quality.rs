@@ -16,28 +16,34 @@ fn arms(arms: &[u8]) -> String {
 
 #[component]
 pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
-    let eligible = move || {
+    let selected = move |kind: &str| {
         state.with(|s| {
             s.description.as_ref().is_some_and(|d| {
                 d.queries.iter().any(|q| {
                     q.scenario == s.inputs.scenario
                         && q.property == s.inputs.property
-                        && q.kind == "invariant"
+                        && q.kind == kind
                 })
             })
         })
     };
+    let temporal = move || selected("temporal");
+    let eligible = move || temporal() || selected("invariant");
     view! {
         <section class="artifacts" aria-labelledby="branch-coverage-heading">
             <div class="artifact-intro">
-                <h2 id="branch-coverage-heading" tabindex="-1">"Branch coverage"</h2>
-                <p>"Explore the selected state invariant and its actions with the current work limit. Coverage uses labeled exploration."</p>
+                <h2 id="branch-coverage-heading" tabindex="-1">{move || if temporal() {"Response coverage"} else {"Branch coverage"}}</h2>
+                <p>{move || if temporal() {"Which actions happened while a response was still due? Check one response clause with the current work limit."} else {"Explore the selected state invariant and its actions with the current work limit. Coverage uses labeled exploration."}}</p>
             </div>
             <button id="run-coverage" disabled=move || state.with(|s| s.busy) || !eligible()
-                on:click=move |_| runtime::run_operation("invariant_coverage")>"Check coverage"</button>
-            {move || (!eligible()).then(||view! {<p>"Choose a state invariant to check coverage."</p>})}
+                on:click=move |_| runtime::run_operation(if temporal() {"pending_coverage"} else {"invariant_coverage"})>"Check coverage"</button>
+            {move || (!eligible()).then(||view! {<p>"Choose a state invariant or a temporal response to check coverage."</p>})}
             {move || state.with(|s| s.live_coverage.as_ref().map(|report| live_results(report, &s.inputs.source)))}
 
+            {move || temporal().then(||view!{
+                <p role="status">{move || state.with(|s|s.status.clone())}</p>
+                {move || state.with(|s|s.pending_coverage.as_deref().map(pending_results))}
+            })}
             <label class="file-button">
                 "Open quality report"
                 <input id="coverage-report-file" type="file" accept=".json,application/json"
@@ -139,4 +145,39 @@ fn live_results(
             <h3>"Action activity"</h3><ul>{actions}</ul>
         </div>
     }
+}
+
+fn pending_results(
+    report: &model_workbench_protocol::quality::live::PendingReport,
+) -> impl IntoView + use<> {
+    use model_workbench_protocol::quality::live::{PendingFinding::*, Verdict};
+    let summary = match report.verdict {
+        Verdict::Holds if report.exhaustive => "Holds. Exploration complete.",
+        Verdict::Holds => "Holds. Action observations are incomplete.",
+        Verdict::Violation => "Violation. Exploration stopped early.",
+        Verdict::Cutoff => "Work limit reached. The result is unresolved.",
+    };
+    let rows = report
+        .findings()
+        .map(|(row, finding)| {
+            let label = match finding {
+                Observed => "Observed while a response was due",
+                OutsideOnly => "Only observed outside a pending response",
+                Disabled => "Never executed",
+                Unknown => "Unknown. Exploration incomplete",
+            };
+            let counts = format!(
+                "Named edges {} · While pending {} · Resolved {}",
+                row.named.0, row.pending.0, row.discharging.0
+            );
+            let action = row.action.clone();
+            view! {<li><strong>{action}</strong>" · "{label}<br/>{counts}</li>}
+        })
+        .collect_view();
+    view! {<section id="pending-results">
+        <h3>{format!("{} in {}",report.property,report.scenario)}</h3>
+        <p>{summary}" "{format!("{} states · {} work units",report.states.0, report.work.0)}</p>
+        <ul>{rows}</ul>
+        <p>"Pending counts include each outstanding obligation on an edge. Resolved counts those that the action fulfilled. Seeing an action here does not guarantee that a fair execution takes it."</p>
+    </section>}
 }

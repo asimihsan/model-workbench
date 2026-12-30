@@ -72,3 +72,71 @@ fn interruption_before_initialization_can_contain_only_unknown_rows() {
     artifact["initialized_instances"] = json!("0");
     assert!(ActionActivity::decode(artifact.to_string().as_bytes()).is_ok());
 }
+
+#[test]
+fn pending_counts_are_per_obligation_and_absence_requires_completion() {
+    use model_workbench_protocol::quality::live::{PendingFinding::*, PendingReport};
+    for verdict in ["holds", "cutoff", "violation"] {
+        for exhaustive in [true, false] {
+            for named in 0..=2 {
+                for pending in 0..=3 {
+                    for discharge in 0..=4 {
+                        let mut value = json!({"kind":"pending_coverage_v1","source_sha256":"a".repeat(64),
+                            "scenario":"Standard","property":"BackupFinishes","work_limit":"10","work":"10",
+                            "verdict":verdict,"exhaustive":exhaustive,"states":"2",
+                            "rows":[{"action":"upload","named":named.to_string(),"pending":pending.to_string(),"discharging":discharge.to_string()}]});
+                        let report: PendingReport = serde_json::from_value(value.clone()).unwrap();
+                        let valid = (!exhaustive || verdict == "holds")
+                            && discharge <= pending
+                            && (named != 0 || pending == 0);
+                        assert_eq!(report.consistent(), valid, "{value}");
+                        if valid {
+                            let expected = match (pending, exhaustive, named) {
+                                (1.., _, _) => Observed,
+                                (_, false, _) => Unknown,
+                                (_, true, 0) => Disabled,
+                                _ => OutsideOnly,
+                            };
+                            assert_eq!(report.findings().next().unwrap().1, expected);
+                            if verdict == "cutoff" {
+                                for field in ["states", "work"] {
+                                    let mut empty = value.clone();
+                                    empty[field] = json!("0");
+                                    assert_eq!(
+                                        serde_json::from_value::<PendingReport>(empty)
+                                            .unwrap()
+                                            .consistent(),
+                                        named == 0 && field == "states"
+                                    );
+                                }
+                            }
+                            if pending > 1 {
+                                let mut too_many = value.clone();
+                                too_many["work"] = json!("1");
+                                assert!(
+                                    !serde_json::from_value::<PendingReport>(too_many)
+                                        .unwrap()
+                                        .consistent()
+                                );
+                            }
+                            let mut impossible = value.clone();
+                            impossible["rows"][0]["named"] = json!(u64::MAX.to_string());
+                            assert!(
+                                !serde_json::from_value::<PendingReport>(impossible)
+                                    .unwrap()
+                                    .consistent()
+                            );
+                            let duplicate = value["rows"][0].clone();
+                            value["rows"].as_array_mut().unwrap().push(duplicate);
+                            assert!(
+                                !serde_json::from_value::<PendingReport>(value)
+                                    .unwrap()
+                                    .consistent()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

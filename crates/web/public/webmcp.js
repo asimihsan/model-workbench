@@ -16,6 +16,7 @@ const fields = {
   replay: {source, trace, work_limit},
   replay_diagram: {source, trace, work_limit},
   invariant_coverage: {source, scenario:name, property:name, work_limit},
+  pending_coverage: {source, scenario:name, property:name, work_limit},
   check_verified: {source, scenario:name, property:name, work_limit, solver, instance}
 };
 const descriptions = {
@@ -25,6 +26,7 @@ const descriptions = {
   replay:"Strictly replay a trace against its original model. A valid replay confirms this execution only. Returns the selection, witness and trace digest.",
   replay_diagram:"Strictly replay a supplied trace and return Mermaid sequence diagram text. A diagram describes this execution only. Keep the original trace for replay.",
   check_verified:"Check one supplied scenario and property with explicit solver selection. Prefer auto. Inspect report.result.verdict, solver and evidence. A cutoff is inconclusive. Optionally supply an instance to restrict the claim to one configuration. Replay report.trace separately.",
+  pending_coverage:"For a single temporal response clause, count named edges and those taken while a response was due. Pending and discharging counts are per obligation. Only exhaustive reports establish absence. This does not establish fairness.",
   invariant_coverage:"Check a state invariant and measure branch and action activity in one labeled search. A passing implication can be unexercised. Only exhaustive observations establish absence. A cutoff leaves the check unresolved."
 };
 

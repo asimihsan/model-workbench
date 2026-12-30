@@ -137,7 +137,7 @@ impl Inputs {
         if !self.pin_compatible() {
             return Err("The pinned configuration belongs to an earlier editor source. Clear it or reopen a compatible artifact.".into());
         }
-        if operation == "invariant_coverage" {
+        if matches!(operation, "invariant_coverage" | "pending_coverage") {
             if self.solver == Some(SolverMode::Owned) {
                 return Err("Coverage requires exhaustive checking. Select Automatic or Require exhaustive.".into());
             }
@@ -203,6 +203,8 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub coverage_status: String,
     #[cfg(target_arch = "wasm32")]
+    pub pending_coverage: Option<Arc<model_workbench_protocol::quality::live::PendingReport>>,
+    #[cfg(target_arch = "wasm32")]
     pub live_coverage: Option<Arc<model_workbench_protocol::quality::live::Report>>,
     pub response: Option<Arc<Value>>,
     pub response_revision: Option<u64>,
@@ -227,6 +229,8 @@ impl Default for AppState {
             #[cfg(target_arch = "wasm32")]
             coverage_status: String::new(),
             #[cfg(target_arch = "wasm32")]
+            pending_coverage: None,
+            #[cfg(target_arch = "wasm32")]
             live_coverage: None,
             response: None,
             response_revision: None,
@@ -245,6 +249,7 @@ impl AppState {
         #[cfg(target_arch = "wasm32")]
         {
             self.live_coverage = None;
+            self.pending_coverage = None;
         }
         self.revision = self
             .revision

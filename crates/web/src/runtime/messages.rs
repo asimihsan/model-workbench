@@ -148,6 +148,26 @@ pub(super) fn receive(text: &str) {
             recording_response::accept(runtime, receiver, response);
             return;
         }
+        if operation == "pending_coverage" {
+            let result = crate::quality_report::pending(response, &current.inputs);
+            runtime.state.update(|state| {
+                state.busy = false;
+                state.status = match result {
+                    Ok(report) => {
+                        let complete = report.exhaustive;
+                        state.pending_coverage = Some(report.into());
+                        if complete {
+                            "Response coverage available."
+                        } else {
+                            "Response coverage is incomplete."
+                        }
+                        .into()
+                    }
+                    Err(message) => message,
+                };
+            });
+            return;
+        }
         if operation == "invariant_coverage" {
             let result = crate::quality_report::live(response, &current.inputs);
             runtime.state.update(|state| {

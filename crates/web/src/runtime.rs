@@ -396,9 +396,10 @@ impl Runtime {
             _ => snapshot.inputs.request(operation, trace.as_deref())?,
         };
         self.dispatch(operation, request, snapshot, |state| {
-            if operation == "invariant_coverage" {
+            if matches!(operation, "invariant_coverage" | "pending_coverage") {
                 state.live_coverage = None;
-                state.status = "Measuring branch and action coverage…".into();
+                state.pending_coverage = None;
+                state.status = "Measuring coverage…".into();
                 return;
             }
             if operation != "describe" && detail.is_none() && replay_side.is_none() {

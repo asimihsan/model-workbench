@@ -133,6 +133,31 @@ pub(crate) fn live(
     Ok(report)
 }
 
+pub(crate) fn pending(
+    response: serde_json::Value,
+    inputs: &crate::state::Inputs,
+) -> Result<model_workbench_protocol::quality::live::PendingReport, String> {
+    let invalid = "The worker returned invalid coverage evidence.";
+    if response["ok"] == false {
+        return Err(response["error"]["message"]
+            .as_str()
+            .unwrap_or(invalid)
+            .to_owned());
+    }
+    let report: model_workbench_protocol::quality::live::PendingReport =
+        serde::Deserialize::deserialize(&response["report"]).map_err(|_| invalid)?;
+    if response["ok"] != true
+        || report.scenario != inputs.scenario
+        || report.property != inputs.property
+        || report.work_limit.0.to_string() != inputs.work_limit
+        || report.source_sha256 != sha256(inputs.source.as_bytes())
+        || !report.consistent()
+    {
+        return Err(invalid.into());
+    }
+    Ok(report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

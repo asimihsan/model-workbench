@@ -41,6 +41,13 @@ enum Request {
         property: String,
         work_limit: crate::WorkUnits,
     },
+    #[cfg(feature = "branch-observation-study")]
+    PendingCoverage {
+        source: String,
+        scenario: String,
+        property: String,
+        work_limit: crate::WorkUnits,
+    },
     Check {
         source: String,
         scenario: String,
@@ -234,6 +241,19 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             property,
             work_limit,
         } => coverage::inspect(
+            session.document(&source)?,
+            &scenario,
+            &property,
+            work_limit,
+            storage,
+        ),
+        #[cfg(feature = "branch-observation-study")]
+        Request::PendingCoverage {
+            source,
+            scenario,
+            property,
+            work_limit,
+        } => coverage::pending(
             session.document(&source)?,
             &scenario,
             &property,
