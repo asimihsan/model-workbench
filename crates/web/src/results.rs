@@ -81,6 +81,13 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
             {stale.then(||view!{<p class="stale" id="stale-result">"Earlier inputs — run again before using this evidence."</p>})}
             <p id="verdict" class=format!("verdict {verdict}") data-outcome=verdict>{readable}</p>
             <p id="evidence-interpretation" class="evidence-interpretation">{interpretation}</p>
+            {current.shows_failure_exercise().then(||view!{
+                <p class="evidence-interpretation">"A passing progress check can leave a fault unexercised while a response is owed. "
+                    <a href="../docs/how-to/#check-an-early-drop-in-the-browser" target="_blank" rel="noopener">
+                        "Check whether a fault can happen before completion"
+                    </a>
+                </p>
+            })}
             {solver.map(|solver|view!{<p id="selected-solver" class="coverage">{format!("{solver} · {solver_reason}")}</p>})}
             {verification.map(|verification|view!{<p id="solver-evidence">{verification}</p>})}
             {show_generation.then(||view!{<p class="coverage">{format!("Generation: {} · Coverage: {}",report["engine"].as_str().unwrap_or("?"),report["coverage"].as_str().unwrap_or("?"))}</p>})}
