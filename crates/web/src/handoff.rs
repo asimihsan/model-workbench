@@ -56,6 +56,38 @@ const QUESTIONS: [Question; 6] = [
     },
 ];
 
+fn guide_link() -> bool {
+    document().url().is_ok_and(|url| {
+        url.split_once('#')
+            .is_some_and(|(_, fragment)| fragment == "handoff-guide")
+    })
+}
+
+pub(crate) fn requested(example: &str) -> bool {
+    example == "fencing" && guide_link()
+}
+
+pub(crate) fn first_property() -> &'static str {
+    QUESTIONS[0].property
+}
+
+pub(crate) fn open_initial() {
+    use wasm_bindgen::JsCast;
+    request_animation_frame(|| {
+        if guide_link()
+            && let Some(panel) = document().get_element_by_id("handoff-guide")
+        {
+            let _ = panel.set_attribute("open", "");
+            if let Some(element) = panel.dyn_ref::<web_sys::HtmlElement>()
+                && document().active_element() == document().body().map(Into::into)
+            {
+                let _ = element.focus();
+                panel.scroll_into_view();
+            }
+        }
+    });
+}
+
 fn selected(app: &AppState, question: Question) -> bool {
     app.inputs.scenario == question.scenario && app.inputs.property == question.property
 }

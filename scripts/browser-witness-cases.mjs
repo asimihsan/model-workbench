@@ -1,6 +1,21 @@
 import { readFileSync } from "node:fs";
 
 export function registerWitnessCases({test, expect, ready, run}) {
+  test("lease guide deep link starts at the snapshot only on initial load", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page, "/nested/workbench/?example=fencing#handoff-guide");
+    const guide = page.locator("#handoff-guide");
+    await expect(guide).toBeFocused();
+    await expect(guide.locator("summary")).toBeInViewport();
+    await expect(guide.getByRole("button",{name:"1. Read a snapshot"})).toHaveAttribute("aria-pressed","true");
+    await expect(page.locator("#property")).toHaveValue("GrantAloneIsNotFence");
+    await page.locator("#example").selectOption("rollback");
+    await expect(guide).toHaveCount(0);
+    await page.locator("#example").selectOption("fencing");
+    await expect(page.locator("#property")).toHaveValue("NoStaleWrites");
+    await expect(guide).toHaveJSProperty("open",false);
+  });
+
   test("lease guide uses six ordinary checks and retires stale guidance", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page,"/?example=fencing");

@@ -73,7 +73,8 @@ pub(super) fn load_catalog() {
                         .update(|state| state.catalog = catalog.examples);
                 });
                 if untouched {
-                    load_example(&initial);
+                    let guided = requested == initial && crate::handoff::requested(&initial);
+                    load_selection(&initial, guided);
                 }
             }
             Err(message) => with(|runtime| runtime.fail(&message)),
@@ -81,6 +82,10 @@ pub(super) fn load_catalog() {
     });
 }
 pub fn load_example(id: &str) {
+    load_selection(id, false);
+}
+
+fn load_selection(id: &str, guided: bool) {
     let mut selection = None;
     with(|runtime| {
         selection = runtime
@@ -101,17 +106,25 @@ pub fn load_example(id: &str) {
         }
         match result {
             Ok(source) if source.len() <= SOURCE_LIMIT => {
+                let guided = guided && crate::handoff::requested(&example.id);
                 load_source(revision, source, |state, source| {
                     state.inputs = Inputs {
                         source,
                         scenario: example.scenario,
-                        property: example.property,
+                        property: if guided {
+                            crate::handoff::first_property().into()
+                        } else {
+                            example.property
+                        },
                         pin: state.inputs.pin.clone(),
                         trace: state.inputs.trace.clone(),
                         ..Inputs::default()
                     };
                     state.example_id = example.id;
                 });
+                if guided {
+                    crate::handoff::open_initial();
+                }
             }
             Ok(_) => with(|runtime| runtime.fail("The bundled model exceeds the source limit.")),
             Err(message) => with(|runtime| runtime.fail(&message)),

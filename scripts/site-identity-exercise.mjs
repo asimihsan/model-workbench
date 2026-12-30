@@ -59,6 +59,8 @@ export async function investigateFence(page, expect) {
   await expect(preview.locator("pre")).toHaveText("");
   await page.locator("article").getByRole("link", {name: "Open the browser workbench"}).click();
   await expect(page.locator("#example")).toHaveValue("fencing");
+  await expect(page.locator("#handoff-guide")).toHaveJSProperty("open",true);
+  await expect(page.locator("#property")).toHaveValue("GrantAloneIsNotFence");
   await page.locator("#scenario").selectOption("Safe");
   await run(page, expect, "GrantAloneIsNotFence", "found");
   await run(page, expect, "GrantBlocksFirstOldWrite", "violation");
