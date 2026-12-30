@@ -1,4 +1,5 @@
-import { modelFile, readWorkspaceModel, savedWorkspaceTrace, workspaceCommand, workspaceFiles, workspaceSourceDigest } from "./rollback-workspace.js";
+import { attachDeclarationPicker } from "./rollback-declarations.js";
+import { modelFile, readWorkspaceModel, requireWorkspaceSource, savedWorkspaceTrace, workspaceCommand, workspaceFiles, workspaceSourceDigest } from "./rollback-workspace.js";
 
 // Keep each exercise local to this document and its dedicated engine worker.
 const lesson = document.querySelector("#rollback-lesson");
@@ -58,6 +59,8 @@ if (exercise) {
   let workspaceFilename = modelFile;
   let fileRevision = 0;
   const currentSource = () => importedSource ?? editor.value;
+  const declarations = attachDeclarationPicker(byId, settings, currentSource);
+  const readDeclarations = byId("workspace-read-declarations");
   let worker, timer, trace, pending;
   let baseline;
   let step = 0;
@@ -201,6 +204,8 @@ if (exercise) {
   }
 
   function updateWorkspace() {
+    declarations.update(workspaceTrace);
+    readDeclarations.disabled = Boolean(pending);
     byId("workspace-selection").hidden = settings.operation.value !== "check";
     byId("workspace-comparison").hidden = settings.operation.value !== "contrast";
     byId("workspace-trace-status").textContent = workspaceTrace
@@ -294,17 +299,21 @@ if (exercise) {
   let currentRequest;
   function execute(request, workspace = false) {
     fallback.hidden = true;
-    currentRequest = workspace
-      ? {request, output: workspaceOutput, raw: workspaceRaw, show: showWorkspace}
-      : {request, output, raw, show};
+    currentRequest = request.operation === "describe"
+      ? {request, output: declarations.status, show: declarations.show}
+      : workspace
+        ? {request, output: workspaceOutput, raw: workspaceRaw, show: showWorkspace}
+        : {request, output, raw, show};
     const id = String(++serial);
     pending = id;
     run.disabled = true;
     workspaceRun.disabled = true;
     workspaceClear.disabled = true;
+    readDeclarations.disabled = true;
     (workspace ? workspaceCancel : cancel).hidden = false;
-    currentRequest.output.textContent = "Checking…";
-    currentRequest.raw.textContent = "";
+    currentRequest.output.textContent = request.operation === "describe"
+      ? "Reading declared checks…" : "Checking…";
+    if (currentRequest.raw) currentRequest.raw.textContent = "";
     timer = setTimeout(() => fail("The worker timed out. Try again or use the CLI steps below."), 30000);
     if (!worker) {
       const instance = new Worker(new URL("../../workbench/pkg/engine-worker.js", import.meta.url),
@@ -384,6 +393,22 @@ if (exercise) {
   download.onclick = () => {
     if (trace) save(trace, "application/json", exercise.trace);
   };
+  function describeWorkspace() {
+    if (pending) return;
+    const source = currentSource();
+    try {
+      requireWorkspaceSource(source);
+    } catch (error) {
+      declarations.status.textContent = error.message;
+      return;
+    }
+    try {
+      execute({operation: "describe", source}, true);
+    } catch {
+      fail("Could not read declared checks.");
+    }
+  }
+  readDeclarations.onclick = describeWorkspace;
   settings.work.value = limit;
   workspaceModel.onchange = async () => {
     const [file] = workspaceModel.files;
@@ -397,8 +422,10 @@ if (exercise) {
       workspaceFilename = loaded.filename;
       editor.value = loaded.source;
       restart("Model opened. Reset the lesson to restore Rollback.");
+      declarations.clear();
       clearWorkspace();
       workspaceModelStatus.textContent = "Opened " + workspaceFilename + ". Source and traces stay in this browser.";
+      describeWorkspace();
     } catch (error) {
       if (revision === fileRevision) workspaceModelStatus.textContent = error.message;
     }
@@ -421,7 +448,7 @@ if (exercise) {
     }
   };
   workspaceCancel.onclick = () => {
-    workspaceRaw.textContent = "";
+    if (currentRequest?.raw === workspaceRaw) workspaceRaw.textContent = "";
     fail("Cancelled. Run the command again when ready.");
   };
   workspaceClear.onclick = () => clearWorkspace("Saved trace cleared.");
@@ -429,10 +456,11 @@ if (exercise) {
     if (workspaceTrace) save(workspaceTrace.trace, "application/json", workspaceFiles(workspaceFilename).trace);
   };
   small.onchange = () => restart("Work limit changed. Run the check again.",
-    currentRequest?.output === workspaceOutput);
+    currentRequest?.output === workspaceOutput || currentRequest?.output === declarations.status);
   editor.oninput = () => {
     fileRevision++;
     importedSource = undefined;
+    declarations.clear();
     workspaceModelStatus.textContent = "Model edited.";
     restart("Source changed. Run a new investigation.");
     clearWorkspace("Source changed. The workspace trace was cleared.");
@@ -444,6 +472,7 @@ if (exercise) {
     importedSource = undefined;
     workspaceFilename = modelFile;
     workspaceModelStatus.textContent = "";
+    declarations.clear();
     editor.value = original;
     restart("");
     workspaceForm.reset();

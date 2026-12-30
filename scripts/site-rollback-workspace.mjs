@@ -183,3 +183,62 @@ export async function openWorkspaceModel(context, url, expect) {
     await page.close();
   }
 }
+
+export async function discoverWorkspaceChecks(context, url, expect) {
+  const page = await context.newPage();
+  const model = `
+model Notifications {
+  const permitted: Bool
+  var visible: Bool
+  init { not visible }
+  action publish() when permitted and not visible { visible := true }
+  invariant Hidden = not visible
+  predicate Published = visible
+  scenario Enabled { bind permitted = true }
+  scenario Disabled { bind permitted = false }
+  check Hidden in Disabled
+  check Hidden in Enabled
+  find reachable Published in Enabled
+}
+`;
+  try {
+    await page.goto(url);
+    await page.locator("#lesson-workspace > summary").click();
+    await page.locator("#workspace-model").setInputFiles({
+      name: "notifications.model", mimeType: "text/plain", buffer: Buffer.from(model),
+    });
+    const status = page.locator("#workspace-declaration-status");
+    const scenario = page.locator("#workspace-scenario");
+    const property = page.locator("#workspace-property");
+    const result = page.locator("#workspace-result");
+    await expect(status).toContainText("Loaded declared checks.");
+    await expect(scenario).toHaveValue("Disabled");
+    await expect(property).toHaveValue("Hidden");
+    assert.deepEqual(await page.locator("#workspace-properties option").allTextContents(), ["Hidden"]);
+    await page.locator("#workspace-run").click();
+    await expect(result).toContainText("Disabled · Hidden · holds");
+    await scenario.fill("Enabled");
+    assert.deepEqual(await page.locator("#workspace-properties option").allTextContents(),
+      ["Hidden", "Published"]);
+    await page.locator("#workspace-run").click();
+    await expect(result).toContainText("Enabled · Hidden · violation");
+    await page.locator("#workspace-operation").selectOption("contrast");
+    assert.deepEqual(await page.locator("#workspace-alternatives option").allTextContents(), ["Disabled"]);
+    await expect(page.locator("#workspace-alternative")).toHaveValue("Disabled");
+    await expect(page.locator("#workspace-command")).toHaveValue(/--alternative Disabled/);
+    await page.locator("#workspace-run").click();
+    await expect(result).toContainText("Saved execution · blocked");
+    await expect(result).toContainText("Independent Disabled check · holds");
+    await page.locator("#lesson-code summary").click();
+    await page.locator("#lesson-source").fill(model.replace("scenario Disabled", "scenario Waiting")
+      .replace("Hidden in Disabled", "Hidden in Waiting"));
+    await expect(page.locator("#workspace-scenarios option")).toHaveCount(0);
+    await page.locator("#workspace-read-declarations").click();
+    await expect(status).toContainText("Loaded declared checks.");
+    assert.deepEqual(await page.locator("#workspace-scenarios option").allTextContents(),
+      ["Waiting", "Enabled"]);
+    await expect(page.locator("#workspace-download")).toBeHidden();
+  } finally {
+    await page.close();
+  }
+}

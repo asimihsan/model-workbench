@@ -29,10 +29,14 @@ export async function readWorkspaceModel(file) {
   return {source, filename: workspaceFiles(file.name).model};
 }
 
-export function workspaceCommand({operation, scenario, property, alternative, work}, source, saved, ceiling, filename) {
+export function requireWorkspaceSource(source) {
   if (source.length > maxSourceBytes || !source.trim() || utf8.encode(source).length > maxSourceBytes) {
     throw new Error("Enter a model of at most 256 KiB.");
   }
+}
+
+export function workspaceCommand({operation, scenario, property, alternative, work}, source, saved, ceiling, filename) {
+  requireWorkspaceSource(source);
   if (!/^(0|[1-9][0-9]{0,15})$/.test(work) || BigInt(work) > BigInt(ceiling)) {
     throw new Error("Enter a work limit from 0 to " + ceiling + ".");
   }

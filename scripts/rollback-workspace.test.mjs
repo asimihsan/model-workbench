@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { declaredChoices } from "../site/docs/_static/rollback-declarations.js";
 import { maxSourceBytes, maxTraceBytes, readWorkspaceModel, savedWorkspaceTrace, workspaceCommand, workspaceFiles } from "../site/docs/_static/rollback-workspace.js";
 
 const source = "model Rollback {}";
@@ -71,4 +72,21 @@ test("import preserves UTF-8 bytes and bounds input before reading", async () =>
     assert.fail("oversized file was read");
   }}), /256 KiB/);
   await assert.rejects(readWorkspaceModel(new File([new Uint8Array([255])], "invalid.model")), /UTF-8/);
+});
+
+test("declarations retain only authored scenario-property pairs in order", () => {
+  const describe = queries => ({kind: "description", description: {queries}});
+  const input = [
+    {scenario: "Open", property: "CanFinish"},
+    {scenario: "Paused", property: "NoUnexpectedDelivery"},
+    {scenario: "Open", property: "NoUnexpectedDelivery"},
+  ];
+  const choices = declaredChoices(describe(input));
+  assert.deepEqual([...choices.keys()], ["Open", "Paused"]);
+  assert.deepEqual([...choices.get("Open")], ["CanFinish", "NoUnexpectedDelivery"]);
+  assert.deepEqual([...choices.get("Paused")], ["NoUnexpectedDelivery"]);
+  assert.equal(declaredChoices({kind: "check", description: {queries: input}}), undefined);
+  assert.equal(declaredChoices(describe([{scenario: 12, property: "Property"}])), undefined);
+  assert.equal(declaredChoices(describe([{scenario: "a; echo", property: "Property"}])), undefined);
+  assert.equal(declaredChoices(describe(Array(513).fill(input[0]))), undefined);
 });

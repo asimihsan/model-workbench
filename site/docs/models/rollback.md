@@ -35,12 +35,18 @@ result means the device actually received both commands.
       Save one trace, then replay it or compare it with another scenario.
       Download the model and trace before editing the source.
       The workspace retains up to 1 MiB per trace.</p>
-    <p>For an opened model, enter a scenario and property it declares.
+    <p>Choose a scenario and property from the opened model.
+      After editing the source, choose <strong>Read declared checks</strong> to refresh the choices.
       To replay the retained execution here, choose <strong>Replay saved trace</strong>.
       Clear the saved trace before saving a different one.</p>
     <p><label for="workspace-model">Open model in this workspace</label>
       <input type="file" id="workspace-model" accept=".model,text/plain"></p>
     <p id="workspace-model-status" role="status"></p>
+    <button id="workspace-read-declarations" type="button">Read declared checks</button>
+    <p id="workspace-declaration-status" role="status"></p>
+    <datalist id="workspace-scenarios"></datalist>
+    <datalist id="workspace-properties"></datalist>
+    <datalist id="workspace-alternatives"></datalist>
     <form id="workspace-form">
       <label for="workspace-operation">Command</label>
       <select id="workspace-operation">
@@ -50,13 +56,13 @@ result means the device actually received both commands.
       </select>
       <div id="workspace-selection">
         <label for="workspace-scenario">Scenario</label>
-        <input id="workspace-scenario" value="reorderable" maxlength="128" spellcheck="false">
+        <input id="workspace-scenario" list="workspace-scenarios" value="reorderable" maxlength="128" spellcheck="false">
         <label for="workspace-property">Property</label>
-        <input id="workspace-property" value="ConvergedWhenQuiescent" maxlength="128" spellcheck="false">
+        <input id="workspace-property" list="workspace-properties" value="ConvergedWhenQuiescent" maxlength="128" spellcheck="false">
       </div>
       <div id="workspace-comparison" hidden>
         <label for="workspace-alternative">Alternative scenario</label>
-        <input id="workspace-alternative" value="fifo" maxlength="128" spellcheck="false">
+        <input id="workspace-alternative" list="workspace-alternatives" value="fifo" maxlength="128" spellcheck="false">
       </div>
       <label for="workspace-work">Work limit</label>
       <input id="workspace-work" inputmode="numeric" maxlength="16">
