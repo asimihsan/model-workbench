@@ -31,10 +31,16 @@ result means the device actually received both commands.
   <details><summary>Inspect the engine response</summary><pre id="lesson-evidence"></pre></details>
   <details id="lesson-workspace">
     <summary>Try your own commands</summary>
-    <p>Use the current model above. Save one trace, then replay it or
-      compare it with another scenario. Download the model and trace
-      before editing the source. The workspace retains up to 1 MiB
-      per trace.</p>
+    <p>Check the model above or open a different model in this workspace.
+      Save one trace, then replay it or compare it with another scenario.
+      Download the model and trace before editing the source.
+      The workspace retains up to 1 MiB per trace.</p>
+    <p>For an opened model, enter a scenario and property it declares.
+      To replay the retained execution here, choose <strong>Replay saved trace</strong>.
+      Clear the saved trace before saving a different one.</p>
+    <p><label for="workspace-model">Open model in this workspace</label>
+      <input type="file" id="workspace-model" accept=".model,text/plain"></p>
+    <p id="workspace-model-status" role="status"></p>
     <form id="workspace-form">
       <label for="workspace-operation">Command</label>
       <select id="workspace-operation">
@@ -60,6 +66,7 @@ result means the device actually received both commands.
       <textarea id="workspace-command" rows="3" readonly wrap="soft"></textarea>
       <button id="workspace-run" type="submit">Run command</button>
       <button id="workspace-cancel" type="button" hidden>Cancel command</button>
+      <button id="workspace-download-model" type="button">Download workspace model</button>
       <button id="workspace-download" type="button" hidden>Download saved trace</button>
       <button id="workspace-clear" type="button" hidden>Clear saved trace</button>
     </form>

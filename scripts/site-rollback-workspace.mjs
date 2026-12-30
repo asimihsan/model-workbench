@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import fs from "node:fs/promises";
 
 export async function exploreRollbackWorkspace(page, expect) {
   await page.locator("#lesson-workspace > summary").click();
@@ -124,6 +125,60 @@ export async function rejectStaleWorkspaceTrace(context, url, expect) {
     await page.evaluate(() => window.releaseWorkspaceDigest());
     await expect(result).toContainText("Cancelled");
     await expect(page.locator("#workspace-evidence")).toBeEmpty();
+  } finally {
+    await page.close();
+  }
+}
+
+export async function openWorkspaceModel(context, url, expect) {
+  const page = await context.newPage();
+  try {
+    await page.goto(url);
+    await page.locator("#lesson-workspace > summary").click();
+    const picker = page.locator("#workspace-model");
+    const editor = page.locator("#lesson-source");
+    const status = page.locator("#workspace-model-status");
+    const bytes = Buffer.from(("// Ω\n" + await editor.inputValue()).replaceAll("\n", "\r\n"));
+    await picker.setInputFiles({name: "other-device.model", mimeType: "text/plain", buffer: bytes});
+    await expect(status).toContainText("Opened other-device.model.");
+    await expect(page.locator("#workspace-command")).toHaveValue(/check other-device\.model/);
+    await page.locator("#workspace-run").click();
+    await expect(page.locator("#workspace-result")).toContainText("Saved the execution.");
+    const report = JSON.parse(await page.locator("#workspace-evidence").textContent()).report;
+    const payload = JSON.parse(report.trace).payload;
+    assert.equal(payload.source_sha256, createHash("sha256").update(bytes).digest("hex"));
+
+    const ownModel = page.waitForEvent("download");
+    await page.locator("#workspace-download-model").click();
+    const model = await ownModel;
+    assert.equal(model.suggestedFilename(), "other-device.model");
+    assert.deepEqual(await fs.readFile(await model.path()), bytes);
+    const ownTrace = page.waitForEvent("download");
+    await page.locator("#workspace-download").click();
+    const trace = await ownTrace;
+    assert.equal(trace.suggestedFilename(), "other-device.trace.json");
+    assert.equal(await fs.readFile(await trace.path(), "utf8"), report.trace);
+
+    await picker.setInputFiles({name: "bad.model", mimeType: "text/plain", buffer: Buffer.from([255])});
+    await expect(status).toContainText("Could not read the model as UTF-8");
+    await page.locator("#workspace-operation").selectOption("replay");
+    await page.locator("#workspace-run").click();
+    await expect(page.locator("#workspace-result")).toContainText("Replay verified");
+
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        await new Promise(resolve => { window.releaseWorkspaceFile = resolve; });
+        return read.call(this);
+      };
+    });
+    await picker.setInputFiles({name: "late.model", mimeType: "text/plain", buffer: bytes});
+    await page.locator("#lesson-code summary").click();
+    await editor.fill("// Edited before the file was read\n" + await editor.inputValue());
+    await page.evaluate(() => window.releaseWorkspaceFile());
+    await expect(editor).toHaveValue(/^\/\/ Edited before the file was read/);
+    await expect(status).toHaveText("Model edited.");
+    await expect(page.locator("#workspace-download")).toBeHidden();
   } finally {
     await page.close();
   }

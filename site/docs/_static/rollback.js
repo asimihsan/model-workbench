@@ -1,4 +1,4 @@
-import { modelFile, savedWorkspaceTrace, traceFile, workspaceCommand, workspaceSourceDigest } from "./rollback-workspace.js";
+import { modelFile, readWorkspaceModel, savedWorkspaceTrace, workspaceCommand, workspaceFiles, workspaceSourceDigest } from "./rollback-workspace.js";
 
 // Keep each exercise local to this document and its dedicated engine worker.
 const lesson = document.querySelector("#rollback-lesson");
@@ -49,10 +49,15 @@ if (exercise) {
   const workspaceRaw = byId("workspace-evidence");
   const workspaceDownload = byId("workspace-download");
   const workspaceClear = byId("workspace-clear");
+  const workspaceModel = byId("workspace-model");
+  const workspaceModelStatus = byId("workspace-model-status");
   const commandPreview = byId("workspace-command");
   const settings = Object.fromEntries(["operation", "scenario", "property", "alternative", "work"]
     .map(name => [name, byId("workspace-" + name)]));
-  let workspaceTrace;
+  let workspaceTrace, importedSource;
+  let workspaceFilename = modelFile;
+  let fileRevision = 0;
+  const currentSource = () => importedSource ?? editor.value;
   let worker, timer, trace, pending;
   let baseline;
   let step = 0;
@@ -172,7 +177,7 @@ if (exercise) {
         return;
       }
       if (step === 0) {
-        if (editor.value === original) {
+        if (request.source === original) {
           const final = report.witness.steps.at(-1).destination;
           const release = field => final.find(entry => entry.name === field).value.value[0][1].value.name;
           output.textContent += "\nOperator requested " + release("intent") +
@@ -192,7 +197,7 @@ if (exercise) {
 
   function buildWorkspaceCommand() {
     const fields = Object.fromEntries(Object.entries(settings).map(([key, input]) => [key, input.value]));
-    return workspaceCommand(fields, editor.value, workspaceTrace, exercise.work);
+    return workspaceCommand(fields, currentSource(), workspaceTrace, exercise.work, workspaceFilename);
   }
 
   function updateWorkspace() {
@@ -339,11 +344,13 @@ if (exercise) {
     if (step === 5 || step === 7) {
       const after = step === 5 ? blocked : guard;
       const disabled = original.replace(guard, blocked);
-      if (original.split(guard).length !== 2 || ![original, disabled].includes(editor.value)) {
+      if (original.split(guard).length !== 2 || ![original, disabled].includes(currentSource())) {
         return fail("The guided edit requires the original model. Reset the lesson to try it.");
       }
       const next = step === 5 ? disabled : original;
-      if (editor.value !== next) {
+      if (currentSource() !== next) {
+        fileRevision++;
+        importedSource = undefined;
         editor.value = next;
         trace = baseline = undefined;
         download.hidden = true;
@@ -355,7 +362,7 @@ if (exercise) {
       editor.scrollTop = (editor.value.slice(0, start).split("\n").length - 3)
         * parseFloat(getComputedStyle(editor).lineHeight);
     }
-    const source = editor.value;
+    const source = currentSource();
     try {
       if (step === 1) execute({operation:"replay", source, trace, work_limit:limit});
       else if (step === 2) execute({operation:"contrast", source, mode:"behavior",
@@ -373,11 +380,30 @@ if (exercise) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
-  byId("lesson-model").onclick = () => save(editor.value, "text/plain", modelFile);
+  byId("lesson-model").onclick = () => save(currentSource(), "text/plain", workspaceFilename);
   download.onclick = () => {
     if (trace) save(trace, "application/json", exercise.trace);
   };
   settings.work.value = limit;
+  workspaceModel.onchange = async () => {
+    const [file] = workspaceModel.files;
+    workspaceModel.value = "";
+    if (!file) return;
+    const revision = ++fileRevision;
+    try {
+      const loaded = await readWorkspaceModel(file);
+      if (revision !== fileRevision) return;
+      importedSource = loaded.source;
+      workspaceFilename = loaded.filename;
+      editor.value = loaded.source;
+      restart("Model opened. Reset the lesson to restore Rollback.");
+      clearWorkspace();
+      workspaceModelStatus.textContent = "Opened " + workspaceFilename + ". Source and traces stay in this browser.";
+    } catch (error) {
+      if (revision === fileRevision) workspaceModelStatus.textContent = error.message;
+    }
+  };
+  byId("workspace-download-model").onclick = () => save(currentSource(), "text/plain", workspaceFilename);
   workspaceForm.oninput = event => {
     if (!Object.values(settings).includes(event.target)) return;
     if (pending && currentRequest?.output === workspaceOutput) stop();
@@ -400,17 +426,24 @@ if (exercise) {
   };
   workspaceClear.onclick = () => clearWorkspace("Saved trace cleared.");
   workspaceDownload.onclick = () => {
-    if (workspaceTrace) save(workspaceTrace.trace, "application/json", traceFile);
+    if (workspaceTrace) save(workspaceTrace.trace, "application/json", workspaceFiles(workspaceFilename).trace);
   };
   small.onchange = () => restart("Work limit changed. Run the check again.",
     currentRequest?.output === workspaceOutput);
   editor.oninput = () => {
+    fileRevision++;
+    importedSource = undefined;
+    workspaceModelStatus.textContent = "Model edited.";
     restart("Source changed. Run a new investigation.");
     clearWorkspace("Source changed. The workspace trace was cleared.");
   };
   cancel.onclick = () => fail("Cancelled. Run this step again when ready.");
   reset.onclick = () => {
     small.checked = false;
+    fileRevision++;
+    importedSource = undefined;
+    workspaceFilename = modelFile;
+    workspaceModelStatus.textContent = "";
     editor.value = original;
     restart("");
     workspaceForm.reset();

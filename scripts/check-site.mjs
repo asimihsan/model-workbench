@@ -5,7 +5,7 @@ import { investigateFence, investigateInvitations } from "./site-identity-exerci
 import { inspectInbox } from "./site-inbox-exercise.mjs";
 import { authorStartup } from "./site-startup-exercise.mjs";
 import { compareWorkers } from "./site-retry-exercise.mjs";
-import { exploreRollbackWorkspace, rejectStaleWorkspaceTrace } from "./site-rollback-workspace.mjs";
+import { exploreRollbackWorkspace, openWorkspaceModel, rejectStaleWorkspaceTrace } from "./site-rollback-workspace.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
@@ -354,6 +354,7 @@ async function journey(browser,browserName,mount,viewport){
     await exploreRollbackWorkspace(page, expect);
     if (mount === "/" && viewport.width > 500) {
       await rejectStaleWorkspaceTrace(context, page.url(), expect);
+      await openWorkspaceModel(context, page.url(), expect);
       await partialContrast(page, work);
       await delayedLessonResult(context, page.url());
       await malformedLessonResults(context, page.url());

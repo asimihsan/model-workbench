@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { maxTraceBytes, savedWorkspaceTrace, workspaceCommand } from "../site/docs/_static/rollback-workspace.js";
+import { maxSourceBytes, maxTraceBytes, readWorkspaceModel, savedWorkspaceTrace, workspaceCommand, workspaceFiles } from "../site/docs/_static/rollback-workspace.js";
 
 const source = "model Rollback {}";
 const defaults = {operation: "check", scenario: "reorderable", property: "ConvergedWhenQuiescent",
@@ -55,4 +55,20 @@ test("the workspace retains only a matching bounded counterexample or reachabili
   assert.equal(savedWorkspaceTrace(build().request, {...checked, trace: " ".repeat(maxTraceBytes + 1)}), undefined);
   assert.throws(() => savedWorkspaceTrace(build({scenario: "fifo"}).request, checked), /belong/);
   assert.throws(() => savedWorkspaceTrace(build().request, checked, "b".repeat(64)), /belong/);
+});
+
+test("import preserves UTF-8 bytes and bounds input before reading", async () => {
+  const source = "\uFEFF// Δ\r\nmodel Rollback {}\r\n";
+  const loaded = await readWorkspaceModel(new File([source], "user-file.model"));
+  assert.deepEqual(loaded, {source, filename: "user-file.model"});
+  assert.deepEqual(workspaceFiles("two words.model"), {model: "workspace.model", trace: "workspace.trace.json"});
+  assert.deepEqual(workspaceFiles("-bad.model"), {model: "workspace.model", trace: "workspace.trace.json"});
+  const custom = workspaceCommand(defaults, source, undefined, 100, loaded.filename);
+  assert.equal(custom.request.source, source);
+  assert.equal(custom.args[1], "user-file.model");
+  assert.equal(custom.args.at(-1), "user-file.trace.json");
+  await assert.rejects(readWorkspaceModel({size: maxSourceBytes + 1, arrayBuffer() {
+    assert.fail("oversized file was read");
+  }}), /256 KiB/);
+  await assert.rejects(readWorkspaceModel(new File([new Uint8Array([255])], "invalid.model")), /UTF-8/);
 });

@@ -1,7 +1,6 @@
 // A Rollback workspace contains the edited model and, at most, one saved trace.
 export const modelFile = "rollback.model";
-export const traceFile = "rollback.trace.json";
-const maxSourceBytes = 256 * 1024;
+export const maxSourceBytes = 256 * 1024;
 export const maxTraceBytes = 1024 * 1024;
 const utf8 = new TextEncoder();
 
@@ -12,21 +11,40 @@ function identifier(value, label) {
   return value;
 }
 
-export function workspaceCommand({operation, scenario, property, alternative, work}, source, saved, ceiling) {
-  if (!source.trim() || utf8.encode(source).length > maxSourceBytes) {
+export function workspaceFiles(filename = modelFile) {
+  const model = /^[A-Za-z_0-9][A-Za-z_0-9.-]{0,127}\.model$/.test(filename)
+    ? filename : "workspace.model";
+  return {model, trace: model.replace(/\.model$/, ".trace.json")};
+}
+
+export async function readWorkspaceModel(file) {
+  if (!file.size || file.size > maxSourceBytes) throw new Error("Choose a model of at most 256 KiB.");
+  let source;
+  try {
+    source = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(await file.arrayBuffer());
+  } catch {
+    throw new Error("Could not read the model as UTF-8 text.");
+  }
+  if (!source.trim()) throw new Error("The model file is empty.");
+  return {source, filename: workspaceFiles(file.name).model};
+}
+
+export function workspaceCommand({operation, scenario, property, alternative, work}, source, saved, ceiling, filename) {
+  if (source.length > maxSourceBytes || !source.trim() || utf8.encode(source).length > maxSourceBytes) {
     throw new Error("Enter a model of at most 256 KiB.");
   }
   if (!/^(0|[1-9][0-9]{0,15})$/.test(work) || BigInt(work) > BigInt(ceiling)) {
     throw new Error("Enter a work limit from 0 to " + ceiling + ".");
   }
   const budget = ["--work-limit", work];
+  const files = workspaceFiles(filename);
   if (operation === "check") {
     const selected = identifier(scenario, "Scenario");
     const queried = identifier(property, "Property");
     return {
       request: {operation, source, scenario: selected, property: queried, options: {work_limit: work}},
-      args: [operation, modelFile, "--scenario", selected, "--property", queried, "--solver", "exhaustive", ...budget,
-        ...(saved ? [] : ["--trace", traceFile])],
+      args: [operation, files.model, "--scenario", selected, "--property", queried, "--solver", "exhaustive", ...budget,
+        ...(saved ? [] : ["--trace", files.trace])],
     };
   }
   if (operation !== "replay" && operation !== "contrast") throw new Error("Choose a supported command.");
@@ -34,7 +52,7 @@ export function workspaceCommand({operation, scenario, property, alternative, wo
   if (operation === "replay") {
     return {
       request: {operation, source, trace: saved.trace, work_limit: work},
-      args: [operation, modelFile, traceFile, ...budget],
+      args: [operation, files.model, files.trace, ...budget],
     };
   }
   const compared = identifier(alternative, "Alternative scenario");
@@ -44,8 +62,8 @@ export function workspaceCommand({operation, scenario, property, alternative, wo
   return {
     request: {operation, source, mode: "behavior", baseline, alternative: compared,
       property: queried, baseline_trace: saved.trace, work_limit: work},
-    args: [operation, modelFile, "--mode", "behavior", "--baseline", baseline, "--alternative", compared,
-      "--property", queried, "--baseline-trace", traceFile, ...budget],
+    args: [operation, files.model, "--mode", "behavior", "--baseline", baseline, "--alternative", compared,
+      "--property", queried, "--baseline-trace", files.trace, ...budget],
   };
 }
 
