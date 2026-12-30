@@ -1,0 +1,62 @@
+// Either a service record or a receipt lets the clerk proceed.
+// The switches describe hypothetical failures in recording those effects.
+model GroupedEffects {
+  const deferWithKey: Bool
+  const keyFits: Bool
+  const loseServiceRecord: Bool
+  const loseReceipt: Bool
+  var serviceRecorded: Bool
+  var receiptIssued: Bool
+  var deferred: Bool
+  var keyPresent: Bool
+  var nextServed: Bool
+
+  init {
+    not serviceRecorded and not receiptIssued and not deferred
+    and not keyPresent and not nextServed
+  }
+
+  predicate CanProceed = serviceRecorded or receiptIssued or deferred
+  action receiveReplacement() when not CanProceed and not keyPresent {
+    keyPresent := true
+  }
+  action tryReplacement() when not CanProceed and keyPresent {
+    serviceRecorded := if keyFits then serviceRecorded or not loseServiceRecord else serviceRecorded
+    receiptIssued := if keyFits then receiptIssued or not loseReceipt else receiptIssued
+    keyPresent := false
+  }
+  action deferRequest() when not CanProceed and (deferWithKey or not keyPresent) {
+    deferred := true
+  }
+  action serveNext() when CanProceed and not nextServed {
+    nextServed := true
+  }
+  temporal NextCustomerServed = always(not nextServed implies eventually(nextServed))
+
+  scenario TryFirst {
+    bind deferWithKey = false
+    bind keyFits = true
+    bind loseServiceRecord = false
+    bind loseReceipt = false
+    assume Receive: weak_fair(receiveReplacement())
+    assume Try: weak_fair(tryReplacement())
+    assume Defer: weak_fair(deferRequest())
+    assume Continue: weak_fair(serveNext())
+  }
+  scenario Flexible extends TryFirst { bind deferWithKey = true }
+  scenario TryLosesRecord extends TryFirst { bind loseServiceRecord = true }
+  scenario TryLosesReceipt extends TryFirst { bind loseReceipt = true }
+  scenario TryLosesBoth extends TryLosesRecord { bind loseReceipt = true }
+  scenario FlexibleLosesRecord extends Flexible { bind loseServiceRecord = true }
+  scenario FlexibleLosesReceipt extends Flexible { bind loseReceipt = true }
+  scenario FlexibleLosesBoth extends FlexibleLosesRecord { bind loseReceipt = true }
+
+  check NextCustomerServed in TryFirst expect holds
+  check NextCustomerServed in Flexible expect holds
+  check NextCustomerServed in TryLosesRecord expect holds
+  check NextCustomerServed in TryLosesReceipt expect holds
+  check NextCustomerServed in TryLosesBoth expect violation
+  check NextCustomerServed in FlexibleLosesRecord expect holds
+  check NextCustomerServed in FlexibleLosesReceipt expect holds
+  check NextCustomerServed in FlexibleLosesBoth expect holds
+}
