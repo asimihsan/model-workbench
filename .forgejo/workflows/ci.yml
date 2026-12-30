@@ -370,6 +370,11 @@ jobs:
         env:
           CARGO_NET_OFFLINE: "true"
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:wasm -- --owned-solver
+      - name: Compare shared safety checks across native and WASM
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run check:wasm -- --shared-safety
       - name: Check the documentation site
         if: matrix.lane == 'checks'
         env:

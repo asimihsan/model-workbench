@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 owned-structural-solver = ["model-workbench/owned-structural-solver"]
+shared-safety-study = ["model-workbench/shared-safety-study"]
 safety-orbit-study = ["model-workbench/safety-orbit-study", "dep:serde_json"]
 
 [dependencies]

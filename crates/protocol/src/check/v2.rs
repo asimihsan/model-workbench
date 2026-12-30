@@ -12,12 +12,14 @@ pub(crate) use envelope_decode::{query_matches, validate_diagnostic};
 mod policy;
 mod selection;
 mod structural_sat;
+mod study_batch;
 pub use crate::quality::v3::DiagnosticKind;
 pub use batch::*;
 pub use envelope::*;
 pub use policy::*;
 pub use selection::*;
 pub use structural_sat::*;
+pub use study_batch::*;
 
 use crate::{Instance, Lasso, SelectionInfo, Witness, WorkUnits};
 

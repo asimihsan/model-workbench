@@ -10,6 +10,8 @@ mod contrast;
 #[cfg(feature = "model-session-study")]
 mod recording_response;
 mod session;
+#[cfg(feature = "shared-safety-study")]
+mod study_batch;
 mod verified_check;
 pub use contrast::{
     assumptions, behavior_status, contrast_assessment, contrast_assumptions, contrast_evidence,
@@ -35,6 +37,13 @@ enum Request {
         property: String,
         #[serde(default)]
         options: Options,
+    },
+    #[cfg(feature = "shared-safety-study")]
+    StudySafetyBatch {
+        source: String,
+        filters: model_workbench_protocol::check::v2::BatchFilters,
+        share_safety: bool,
+        work_limit: Option<String>,
     },
     CheckPinned {
         source: String,
@@ -187,6 +196,10 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             "a supplied verified-check instance must be an artifact string",
         ));
     }
+    #[cfg(feature = "shared-safety-study")]
+    if json["operation"] == "study_safety_batch" && !json["filters"].is_object() {
+        return Err(bad("safety batch filters must be a JSON record"));
+    }
     let request: Request =
         serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))?;
     let storage = session.storage;
@@ -213,6 +226,21 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                 &options.decode(storage)?,
             )?;
             checked(report)
+        }
+        #[cfg(feature = "shared-safety-study")]
+        Request::StudySafetyBatch {
+            source,
+            filters,
+            share_safety,
+            work_limit,
+        } => {
+            let document = session.document(&source)?;
+            let options = CheckOptions {
+                storage,
+                work_limit: limit(work_limit)?,
+                ..CheckOptions::default()
+            };
+            study_batch::execute(document, options, filters, share_safety)
         }
         Request::CheckPinned {
             source,

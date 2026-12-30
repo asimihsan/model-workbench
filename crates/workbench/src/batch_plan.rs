@@ -219,6 +219,8 @@ impl BatchCheckPlan {
             end,
             #[cfg(feature = "shared-safety-study")]
             pending: Vec::new().into_iter(),
+            #[cfg(feature = "shared-safety-study")]
+            shared_groups: usize::default(),
         }
     }
 }
@@ -233,6 +235,8 @@ pub struct SequentialBatch<'a> {
     end: usize,
     #[cfg(feature = "shared-safety-study")]
     pending: std::vec::IntoIter<Checked>,
+    #[cfg(feature = "shared-safety-study")]
+    shared_groups: usize,
 }
 
 impl<'a> Iterator for SequentialBatch<'a> {
@@ -257,6 +261,11 @@ impl<'a> Iterator for SequentialBatch<'a> {
 
 #[cfg(feature = "shared-safety-study")]
 impl SequentialBatch<'_> {
+    /// Number of candidate groups executed through shared traversal so far.
+    pub fn shared_groups(&self) -> usize {
+        self.shared_groups
+    }
+
     fn shared(&mut self) -> Option<Checked> {
         if let Some(ready) = self.pending.next() {
             return Some(ready);
@@ -280,6 +289,7 @@ impl SequentialBatch<'_> {
             self.plan.options.solver,
         )?
         .into_iter();
+        self.shared_groups += 1;
         self.pending.next()
     }
 }
