@@ -508,8 +508,9 @@ model-workbench sensitivity examples/outcome-inventory/garden_cover.model \
 Each row has one cover value. Each cover gets its own Boolean matrix,
 minimal failure sets and matched comparisons. The report retains the
 original scenario settings even when their cover value was omitted
-from the sweep. Here the shed scenario retains its original `Indoor`
-setting. With `--json`, `event_parameter.baseline_rows` points to those
+from the sweep. Here the shed scenario retains its original `Indoor` setting.
+
+With `--json`, `event_parameter.baseline_rows` points to those
 original settings in scenario name order. Matrix rows use identity version
 5. A separate baseline row uses identity version 2 and records its original
 bindings in `effective.bindings`. The minima per enum value appear in
