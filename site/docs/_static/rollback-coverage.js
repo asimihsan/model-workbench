@@ -1,6 +1,7 @@
 import { workspaceSourceDigest } from "./rollback-workspace.js";
 
-const decimal = value => typeof value === "string" && /^(0|[1-9][0-9]{0,19})$/.test(value);
+const decimal = value => typeof value === "string" && /^(0|[1-9][0-9]{0,19})$/.test(value)
+  && BigInt(value) <= 18446744073709551615n;
 
 export async function verifyLessonReplay(request, report) {
   if (report?.kind !== "replay" || report.trace_sha256 !== await workspaceSourceDigest(request.trace)
@@ -28,8 +29,7 @@ export async function coverageSummary(request, report, enabled) {
       || site.start < 0 || site.end > source.length || site.start >= site.end
       || new TextDecoder().decode(source.slice(site.start, site.end)) !== condition
       || JSON.stringify(site.entered) !== JSON.stringify([true, enabled])
-      || report.actions.exhaustive !== true || !decimal(report.actions.initialized_instances)
-      || report.actions.initialized_instances === "0" || deliveries?.length !== 1
+      || report.actions.exhaustive !== true || report.actions.initialized_instances !== "1" || deliveries?.length !== 1
       || delivery.finding !== (enabled ? "changing" : "disabled")
       || !decimal(delivery.changing) || !decimal(delivery.named)
       || BigInt(delivery.changing) > BigInt(delivery.named)

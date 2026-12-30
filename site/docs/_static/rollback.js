@@ -113,6 +113,7 @@ if (exercise) {
 
   async function show(response, request, stillActive) {
     raw.textContent = JSON.stringify(response, null, 2);
+    if (typeof response.ok !== "boolean") throw Error("Unexpected worker status.");
     if (!response.ok) {
       if (response.error.kind === "cutoff" && request.operation === "check") return explainCutoff();
       output.textContent = response.error.message;
@@ -246,6 +247,7 @@ if (exercise) {
 
   async function showWorkspace(response, request, stillActive) {
     workspaceRaw.textContent = JSON.stringify(response, null, 2);
+    if (typeof response.ok !== "boolean") throw Error("Unexpected worker status.");
     if (!response.ok) {
       workspaceOutput.textContent = response.error.kind === "cutoff" ? unresolved : response.error.message;
       return;

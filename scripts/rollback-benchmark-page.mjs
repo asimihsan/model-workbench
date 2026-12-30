@@ -65,7 +65,15 @@ export async function guidedJourney(source) {
     if (index === 2 && (r.baseline.replay.trace !== trace || r.status !== "complete")) {
       throw Error("Different baseline or incomplete contrast");
     }
-    if (index === 3 && r.outcome !== "holds") throw Error("Missing FIFO verification");
+    if (index === 3) {
+      // Historical pages checked FIFO without observing its implication.
+      if (r.kind === "invariant_coverage_v1") {
+        if (r.verdict !== "holds" || r.branches.exhaustive !== true ||
+            JSON.stringify(r.branches.sites.map(site => site.entered)) !== "[[true,true]]") {
+          throw Error("Missing exercised FIFO guarantee");
+        }
+      } else if (r.kind !== "check" || r.outcome !== "holds") throw Error("Missing FIFO verification");
+    }
     const events = window.events.map(({type, now, id}) => ({type, ms:now-start, id}));
     rows.push({events, dom, frame, work:r.work ?? r.stats.work});
   }

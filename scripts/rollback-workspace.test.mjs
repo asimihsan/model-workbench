@@ -90,3 +90,24 @@ test("declarations retain only authored scenario-property pairs in order", () =>
   assert.equal(declaredChoices(describe([{scenario: "a; echo", property: "Property"}])), undefined);
   assert.equal(declaredChoices(describe(Array(513).fill(input[0]))), undefined);
 });
+
+test("guided coverage checks the selected instance and u64 counter bounds", async () => {
+  const {coverageSummary} = await import("../site/docs/_static/rollback-coverage.js");
+  const {workspaceSourceDigest} = await import("../site/docs/_static/rollback-workspace.js");
+  const condition = "Quiescent implies running == intent";
+  const request = {source: condition, scenario: "fifo", property: defaults.property, work_limit: "2000"};
+  const delivery = {action:"deliver", finding:"changing", named:"3", changing:"3"};
+  const report = {kind:"invariant_coverage_v1", scenario:"fifo", property:defaults.property,
+    work_limit:"2000", work:"1238", states:"6", verdict:"holds", source_sha256:await workspaceSourceDigest(condition),
+    branches:{status:"observed", exhaustive:true, sites:[{start:0, end:condition.length,
+      kind:"implication", entered:[true,true]}]},
+    actions:{exhaustive:true, initialized_instances:"1", rows:[delivery]}};
+  assert.match(await coverageSummary(request, report, true), /both false and true/);
+  for (const initialized_instances of ["0", "2", "01", 1]) {
+    await assert.rejects(coverageSummary(request, {...report, actions:{...report.actions, initialized_instances}}, true));
+  }
+  for (const named of ["18446744073709551616", "03", "2", 3]) {
+    delivery.named = named;
+    await assert.rejects(coverageSummary(request, report, true));
+  }
+});
