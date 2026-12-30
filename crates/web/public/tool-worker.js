@@ -130,6 +130,33 @@ async function resolveBundle({entry,bundle}, session) {
   return {status:"resolved",entry,bundle_sha256,source_sha256:await digest(report.source),report};
 }
 
+// Reuse one parsed document and the same evidence checks as individual calls.
+// Never return a successful prefix if the full answer would exceed the wire cap.
+async function checkAll({source,solver,work_limit}, sourceHash, session) {
+  const execute = request => summarize(request,
+    JSON.parse(session.execute(JSON.stringify(request))),sourceHash,session);
+  const declared = await execute({operation:"describe",source,include_variables:true});
+  if (declared.status !== "declared") return declared;
+  const count = declared.queries.length;
+  if (!count) return {status:"no_queries"};
+  if (count > 32 || count * Number(work_limit) > 5000000)
+    return {status:"batch_limit",count};
+  const rows = [];
+  let remaining = 65536;
+  for (const query of declared.queries) {
+    const {scenario,property} = query;
+    const result = await execute({operation:"check_verified",source,scenario,property,
+      solver,options:{work_limit}});
+    if (result.status === "output_limit") return result;
+    const row = {query,...result};
+    remaining -= encoder.encode(JSON.stringify(row)).length;
+    if (remaining < 0) return {status:"output_limit"};
+    rows.push(row);
+  }
+  return {status:rows.every(row=>row.status === "checked") ? "checked" : "incomplete",
+    solver,work_limit,rows};
+}
+
 function send(result) {
   self.postMessage(encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"});
 }
@@ -144,7 +171,9 @@ self.onmessage = async ({data}) => {
     // this worker before applying the cross-document response limit.
     const local = data.operation === "local_replay";
     const request = local ? {...data,operation:"replay"} : data;
-    const result = await summarize(request,JSON.parse(session.execute(JSON.stringify(request))),sourceHash,session);
+    const result = request.operation === "check_all"
+      ? await checkAll(request,sourceHash,session)
+      : await summarize(request,JSON.parse(session.execute(JSON.stringify(request))),sourceHash,session);
     if (local && result.status === "valid_replay") {
       self.postMessage({status:"replay_receipt",steps:result.report.witness.steps.length,work:result.report.work});
       return;

@@ -1,4 +1,5 @@
 // Exercise the browser registration surface against the actual packaged engine.
+import {checkBatch} from "./check-webmcp-batch.mjs";
 import {checkRecording} from "./check-webmcp-recording.mjs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
@@ -28,7 +29,8 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(15);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(16);
+  await checkBatch(page,source);
   await checkBundle(page,root);
   await checkRecording(page);
   const backup = await readFile(root+"/workbench/examples/backup-upload.model","utf8");

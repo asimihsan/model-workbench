@@ -125,6 +125,17 @@ agent.
   configuration, supply `report.instance_artifact` as the optional
   `instance` string (up to 1 MiB) with the same source and `auto`.
   Omit `instance` to check the full scenario.
+- `model_workbench_check_all` runs every declared check in source order.
+  Supply `source`, `solver` and a decimal `work_limit` **per check**.
+  For example, try `auto` and `"1000000"` on the four Rollback checks.
+  Inspect each entry in `rows` as you would a single verified check.
+  `checked` includes violations. A per-check diagnostic or cutoff makes the batch
+  `incomplete`. Other rows still carry their own results.
+  A parse or declaration error returns `diagnostic` without rows.
+  An empty selection returns `no_queries`. More than 32 checks or over
+  5,000,000 requested work units in total returns `batch_limit` before
+  search. If the complete response exceeds 64 KiB, the tool returns
+  `output_limit`. Use individual checks to retrieve larger batches.
 - `model_workbench_contrast` takes `source`, `mode` (`behavior` or `fairness`),
   `baseline`, `alternative`, `property` and the same decimal `work_limit`.
   The allowance covers the whole comparison. Inspect `report.assessment`
