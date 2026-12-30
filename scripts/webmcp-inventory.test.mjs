@@ -1,0 +1,52 @@
+// Track every entry point, including feature-gated variants. An entry names
+// a WebMCP tool or records the missing workflow for the next product change.
+import assert from "node:assert/strict";
+import test from "node:test";
+import {readFile} from "node:fs/promises";
+
+import {install} from "../crates/web/public/webmcp.js";
+
+const inventory = [
+  // CLI variants, browser wire variants, tool, remaining scope
+  ["", "Describe", "describe", ""],
+  ["Check", "Check", "check", "generation, storage, witnesses and diagrams"],
+  ["Contrast", "Contrast", "contrast", "pins, supplied traces and state inspection"],
+  ["Replay", "Replay", "replay", "fairness explanations, shortening and diagrams"],
+  ["VerifiedCheck OwnedCheck ReplayProof", "CheckVerified CheckPinned", "", "solver selection, pinned checks and proof files"],
+  ["Quality InspectProperty", "InvariantCoverage", "", "specification quality and property dependencies"],
+  ["CheckAll VerifiedBatch ReducedBatch ReducedCheck", "StudySafetyBatch", "", "batches, scheduling and certified reduction"],
+  ["Fairness", "Continuation", "", "fairness analysis and interactive continuation"],
+  ["CheckRecording", "RecordingResponse RecordingContinuation", "", "recording diagnosis and response obligations"],
+  ["Bundle", "ResolveBundle", "", "explicit multi-file bundles"],
+  ["Compare CompareRuns Sensitivity", "", "", "scenario comparison, saved reports and sensitivity"],
+  ["Refine ReplayRefinement", "", "", "refinement and replay"],
+  ["Enumerate Review", "", "", "enumeration and review exports"],
+  ["Help Version Skill", "", "", "reference, provenance and developer integration"]
+];
+
+async function variants(file, name) {
+  const rust = await readFile(new URL("../"+file, import.meta.url),"utf8");
+  const body = rust.split("enum "+name+" {")[1].split("\n}")[0];
+  const names = [];
+  for (const line of body.split("\n")) {
+    if (!line.trim() || line.trimStart().startsWith("//") || line.startsWith("    #[") ||
+        line.startsWith("        ") || line === "    },") continue;
+    const match = /^    (\w+)\s*(?:\(.*\),|\{|(?: = .+)?,)$/.exec(line);
+    assert(match, "Review dispatch syntax in "+file+" at "+line);
+    names.push(match[1]);
+  }
+  return names.sort();
+}
+
+test("each CLI and browser dispatch variant has a tool or an explicit gap", async () => {
+  const names = column => inventory.flatMap(row=>row[column].split(" ").filter(Boolean)).sort();
+  assert.deepEqual(names(0),await variants("crates/cli/src/args.rs","Command"));
+  assert.deepEqual(names(1),await variants("crates/workbench/src/wire.rs","Request"));
+  const registered = [];
+  globalThis.window = new EventTarget();
+  await install({registerTool: tool => registered.push(tool.name)});
+  assert.deepEqual(registered.sort(), names(2).map(name=>"model_workbench_"+name));
+  const guide = await readFile(new URL("../crates/web/guide.md",import.meta.url),"utf8");
+  assert.deepEqual(names(2), Array.from(guide.matchAll(/^- `model_workbench_(\w+)`/gm), m=>m[1]).sort());
+  for (const [,,tool,gap] of inventory) assert(tool || gap);
+});
