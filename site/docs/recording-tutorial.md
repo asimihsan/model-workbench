@@ -231,10 +231,10 @@ mismatch as separate findings.
 
 ```bash
 case_dir="$evidence/missing-marker"
-model="$case_dir/inbox.model"
+review_model="$case_dir/inbox.model"
 attachment=(--operation-recording Split "$case_dir/mapping.json" "$case_dir/recording.json")
-"$cli" review inventory "$model" "${attachment[@]}" > "$evidence/inventory.json"
-"$cli" review draft "$model" "$evidence/inventory.json" "${attachment[@]}" > "$evidence/review.md"
+"$cli" review inventory "$review_model" "${attachment[@]}" > "$evidence/inventory.json"
+"$cli" review draft "$review_model" "$evidence/inventory.json" "${attachment[@]}" > "$evidence/review.md"
 ```
 
 Find **Recording 12** after the eleven declared checks. Explain that the
@@ -253,7 +253,7 @@ the inventory digest marker from the draft. Run verification with the
 same model, inventory and attachment.
 
 ```bash
-"$cli" review verify "$model" "$evidence/inventory.json" "$evidence/review.md" "${attachment[@]}"
+"$cli" review verify "$review_model" "$evidence/inventory.json" "$evidence/review.md" "${attachment[@]}"
 ```
 
 Verification repeats the conformance check with the exact mapping and

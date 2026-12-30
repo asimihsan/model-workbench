@@ -536,9 +536,17 @@ model-workbench check late-hail.model --scenario HailWithShed \
 Now the guarantee holds and the action still has `status=changing`.
 Its pending-response row says `while_pending=absent` and
 `outside_pending_only=true`. In this model, the guard means
-watering must already be complete. Try the same command with
-`--work-limit 0`.
-The cutoff leaves the pending-action question unresolved.
+watering must already be complete. Give the checker no search work.
+
+```sh
+status=0
+model-workbench check late-hail.model --scenario HailWithShed \
+  --property BedIsWatered --quality --work-limit 0 || status=$?
+test "$status" -eq 3
+```
+
+The cutoff leaves the pending-action question unresolved. An unknown
+result gives you no evidence that hail was absent.
 
 Next, consider the service desk. A clerk can proceed after either
 recording service or issuing a receipt, and an attempt consumes a
@@ -571,6 +579,27 @@ throughout the loop. Weak fairness permits the failure. The exercise
 establishes what can happen if the modeled effects are lost. Whether
 the real service can lose both effects requires implementation evidence.
 
+The model also has switches for each loss. Compare the policies under
+the same four settings without changing the action definitions.
+
+```sh
+event_traces=$(mktemp -d)
+status=0
+model-workbench sensitivity examples/outcome-inventory/grouped_effects.model \
+  --scenario TryFirst --scenario Flexible --property NextCustomerServed \
+  --events loseServiceRecord,loseReceipt \
+  --work-limit 5000000 --cell-work-limit 100000 --trace-dir "$event_traces" || status=$?
+test "$status" -eq 1
+model-workbench replay "$event_traces/007.model" "$event_traces/007-000.trace.json"
+```
+
+Look for `4 matched settings, 0 unresolved`. Both policies hold in three
+settings. Only `TryFirst` fails with both switches on. Check the bindings
+in this replay. Both loss switches are true, so each attempt consumes
+the fitting key without recording service or issuing a receipt. The two
+experiments use the same filenames for different models. Keep each
+trace with its own model.
+
 (find-an-undeclared-check-in-a-scenario)=
 ### Find an undeclared check in a scenario
 
@@ -597,6 +626,15 @@ The `BedIsWatered` summary names `HailWithShed` under
 The tools check passed. That scenario had no watering guarantee check.
 Select only `BedIsWatered` with all three scenario filters and the
 command exits 2 because `HailWithShed` matches no selected declaration.
+
+```sh
+status=0
+model-workbench check partial-garden.model --all --quality \
+  --scenario Shed --scenario NoShed --scenario HailWithShed \
+  --property BedIsWatered || status=$?
+test "$status" -eq 2
+```
+
 To verify watering in that scenario, restore its original check.
 
 (review-a-progress-repair)=
