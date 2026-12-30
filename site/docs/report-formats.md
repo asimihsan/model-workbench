@@ -105,6 +105,11 @@ digests of the source, inventory, and Markdown. It lists every
 inventory-local ID in order with its kind and `cited` or `omitted`
 disposition. The reason for an omission stays in the Markdown.
 
+A bounded temporal comparison can finish while alternative loops remain
+open. The review remains unresolved in that case. Find the count in
+`progress.open_alternatives` in the attached report or use the text
+output from `review draft` or `review verify`.
+
 A `complete` receipt covers the selected evidence, including
 reproduced violations and explained omissions. Read the associated
 inventory for missing requested combinations. An `unresolved` receipt

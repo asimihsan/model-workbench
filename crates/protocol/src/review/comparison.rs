@@ -67,6 +67,9 @@ pub enum TemporalOutcome {
 }
 
 impl TemporalOutcome {
+    /// Detect an unresolved outcome from inventory fields alone. For
+    /// `BoundsReached`, also inspect the attached contrast report's
+    /// `progress.open_alternatives`.
     pub fn is_unresolved(&self) -> bool {
         matches!(
             self,

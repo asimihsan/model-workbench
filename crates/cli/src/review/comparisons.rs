@@ -19,6 +19,32 @@ pub(super) struct Capture {
     report: Report<'static>,
 }
 
+pub(super) struct Reproduced {
+    pub(super) evidence: TemporalEvidence,
+    // The inventory binds detailed progress to the attached report's digest.
+    open_alternatives: u64,
+}
+
+impl Reproduced {
+    pub(super) fn is_unresolved(&self) -> bool {
+        self.evidence.outcome.is_unresolved() || self.open_alternatives != 0
+    }
+
+    pub(super) fn explain_open_loops(&self, out: &mut impl Write) -> Result<(), Diagnostic> {
+        let count = self.open_alternatives;
+        if count != 0 {
+            let loops = if count == 1 { "loop" } else { "loops" };
+            writeln!(
+                out,
+                "Temporal comparison {} left {count} alternative {loops} open.",
+                self.evidence.id,
+            )
+            .map_err(output_error)?;
+        }
+        Ok(())
+    }
+}
+
 impl Capture {
     pub(super) fn load(path: &Path) -> Result<Self, Diagnostic> {
         let bytes = files::read(path, REPORT_BYTE_LIMIT, DiagnosticKind::Input)?;
@@ -46,7 +72,7 @@ impl Capture {
         document: &Document,
         id: usize,
         limit: u64,
-    ) -> Result<TemporalEvidence, Diagnostic> {
+    ) -> Result<Reproduced, Diagnostic> {
         verify_temporal_report(document, &mut self.report, limit)?;
         let outcome = match self.report.result {
             Finding::BoundsReached {} => TemporalOutcome::BoundsReached {},
@@ -78,24 +104,36 @@ impl Capture {
                 return Err(args::input("temporal comparison has a diagnostic"));
             }
         };
-        Ok(TemporalEvidence {
-            id,
-            property: self.report.property.into_owned(),
-            baseline: self.report.baseline.into_owned(),
-            alternative: self.report.alternative.into_owned(),
-            report_sha256: self.sha256,
-            work_limit: self.report.work_limit,
-            prefix_limit: self.report.prefix_limit,
-            loop_limit: self.report.loop_limit,
-            value_limit: self.report.value_limit,
-            outcome,
+        let open_alternatives = if matches!(outcome, TemporalOutcome::BoundsReached {}) {
+            self.report
+                .progress
+                .expect("a reproduced bounded search has progress")
+                .open_alternatives
+                .0
+        } else {
+            0
+        };
+        Ok(Reproduced {
+            evidence: TemporalEvidence {
+                id,
+                property: self.report.property.into_owned(),
+                baseline: self.report.baseline.into_owned(),
+                alternative: self.report.alternative.into_owned(),
+                report_sha256: self.sha256,
+                work_limit: self.report.work_limit,
+                prefix_limit: self.report.prefix_limit,
+                loop_limit: self.report.loop_limit,
+                value_limit: self.report.value_limit,
+                outcome,
+            },
+            open_alternatives,
         })
     }
 }
 
 pub(super) fn write_draft(
     out: &mut impl Write,
-    comparisons: &[TemporalEvidence],
+    comparisons: &[Reproduced],
 ) -> Result<(), Diagnostic> {
     for comparison in comparisons {
         let TemporalEvidence {
@@ -104,11 +142,18 @@ pub(super) fn write_draft(
             baseline,
             alternative,
             ..
-        } = comparison;
+        } = &comparison.evidence;
         writeln!(
             out,
-            "\n## Temporal comparison {id}\n\nProperty {property} in {baseline} and {alternative}.\n\nTODO: Explain the bounded comparison or give a reason for omitting it.\n\n<!-- workbench-pending: {id} -->",
-        ).map_err(output_error)?;
+            "\n## Temporal comparison {id}\n\nProperty {property} in {baseline} and {alternative}.",
+        )
+        .map_err(output_error)?;
+        comparison.explain_open_loops(out)?;
+        writeln!(
+            out,
+            "\nTODO: Explain the bounded comparison or give a reason for omitting it.\n\n<!-- workbench-pending: {id} -->",
+        )
+        .map_err(output_error)?;
     }
     Ok(())
 }

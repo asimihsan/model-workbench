@@ -20,7 +20,7 @@ use model_workbench_protocol::{
     check::v2::BatchFilters,
     review::{
         Entry, Fairness, Header, MAX_ENTRIES, MAX_INVENTORY_BYTES, Replay, Schema,
-        comparison::{ComparisonSchema, MAX_TEMPORAL_COMPARISONS, TemporalEvidence},
+        comparison::{ComparisonSchema, MAX_TEMPORAL_COMPARISONS},
         conformance::{
             ConformanceOutcome, ConformanceSchema, MAX_RECORDINGS, MappingKind, RecordingEvidence,
         },
@@ -235,6 +235,9 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                     &coverage,
                     unresolved,
                 )?;
+                for comparison in &comparisons {
+                    comparison.explain_open_loops(out)?;
+                }
             }
         }
     }
@@ -308,7 +311,7 @@ fn inventory(
     plan: &BatchCheckPlan,
     header: &Header<'_>,
     recordings: &[RecordingEvidence],
-    comparisons: &[TemporalEvidence],
+    comparisons: &[comparisons::Reproduced],
 ) -> Result<(Vec<u8>, bool), Diagnostic> {
     let limit = header.work_limit_per_phase.0;
     let mut out = Bounded(Vec::new());
@@ -377,10 +380,14 @@ fn inventory(
     if scoped || !comparisons.is_empty() {
         unresolved |= comparisons
             .iter()
-            .any(|comparison| comparison.outcome.is_unresolved());
+            .any(comparisons::Reproduced::is_unresolved);
         out.write_all(b",\"temporal_comparisons\":")
             .map_err(cutoff)?;
-        write_json(&mut out, &comparisons)?;
+        let evidence: Vec<_> = comparisons
+            .iter()
+            .map(|comparison| &comparison.evidence)
+            .collect();
+        write_json(&mut out, &evidence)?;
     }
     out.write_all(b"}\n").map_err(cutoff)?;
     Ok((out.0, unresolved))

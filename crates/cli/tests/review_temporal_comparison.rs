@@ -262,6 +262,115 @@ fn same_scenario_bounds_and_an_incomplete_alternative_are_usable_evidence() {
 }
 
 #[test]
+fn a_bounded_review_stays_unresolved_when_an_alternative_loop_is_open() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(
+        root.join("pulse.model"),
+        r#"model Pulse {
+          const toggles: Bool
+          var bit: Bool
+          init { not bit }
+          action pulse() when true { bit := if toggles then not bit else bit }
+          temporal Progress = always(true implies eventually(false))
+          scenario Fixed { bind toggles = false }
+          scenario Toggle { bind toggles = true }
+          check Progress in Fixed expect violation
+          check Progress in Toggle expect violation
+        }"#,
+    )
+    .unwrap();
+    let contrast = run(
+        root,
+        &[
+            "contrast",
+            "pulse.model",
+            "--mode",
+            "distinguish-temporal",
+            "--property",
+            "Progress",
+            "--baseline",
+            "Fixed",
+            "--alternative",
+            "Toggle",
+            "--prefix-limit",
+            "0",
+            "--loop-limit",
+            "1",
+            "--json",
+        ],
+        0,
+    );
+    let report = Report::decode(&contrast.stdout).unwrap();
+    let progress = report.progress.unwrap();
+    // Implicit stutter closes on both sides. A named pulse closes only
+    // in Fixed because Toggle changes the bit on the same call.
+    assert_eq!(progress.shared_lassos.0, 1);
+    assert_eq!(progress.open_alternatives.0, 1);
+    fs::write(root.join("contrast.json"), &contrast.stdout).unwrap();
+    let attachment = ["--temporal-comparison", "contrast.json"];
+    let inventory = run(
+        root,
+        &[&["review", "inventory", "pulse.model"][..], &attachment].concat(),
+        3,
+    );
+    let report = ComparisonInventory::decode(&inventory.stdout).unwrap();
+    assert!(matches!(
+        report.temporal_comparisons[0].outcome,
+        TemporalOutcome::BoundsReached {}
+    ));
+    fs::write(root.join("inventory.json"), &inventory.stdout).unwrap();
+
+    let draft = run(
+        root,
+        &[
+            &["review", "draft", "pulse.model", "inventory.json"][..],
+            &attachment,
+        ]
+        .concat(),
+        3,
+    );
+    assert!(
+        String::from_utf8_lossy(&draft.stdout)
+            .contains("Temporal comparison 3 left 1 alternative loop open.")
+    );
+    fs::write(
+        root.join("review.md"),
+        format!(
+            "<!-- workbench-inventory: {} -->\n\n\
+             <!-- workbench-cite: 1 -->\n\
+             <!-- workbench-cite: 2 -->\n\
+             <!-- workbench-omit: 3 Needs further analysis -->\n",
+            digest(&inventory.stdout)
+        ),
+    )
+    .unwrap();
+    let verify = [
+        "review",
+        "verify",
+        "pulse.model",
+        "inventory.json",
+        "review.md",
+    ];
+    let verified = run(root, &[verify.as_slice(), &attachment].concat(), 3);
+    assert!(
+        String::from_utf8_lossy(&verified.stdout)
+            .contains("Temporal comparison 3 left 1 alternative loop open.")
+    );
+    let json = run(
+        root,
+        &[verify.as_slice(), &attachment, &["--json"]].concat(),
+        3,
+    );
+    let receipt =
+        model_workbench_protocol::review::verification::Verification::decode(&json.stdout).unwrap();
+    assert_eq!(
+        receipt.status,
+        model_workbench_protocol::review::verification::Status::Unresolved
+    );
+}
+
+#[test]
 fn mixed_temporal_and_recording_attachments_keep_disjoint_citation_positions() {
     use serde_json::json;
 
