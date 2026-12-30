@@ -227,11 +227,12 @@ pub fn replay_contrast_side(side: &str) {
 
 pub fn cancel() {
     with(|runtime| {
-        let detail = runtime.pending.as_ref().is_some_and(|pending| {
+        let preserve_evidence = runtime.pending.as_ref().is_some_and(|pending| {
             continuation::is_operation(&pending.operation)
                 || matches!(
                     pending.operation.as_str(),
                     "inspect_property"
+                        | "contrast"
                         | "contrast_detail"
                         | "replay_baseline"
                         | "replay_alternative"
@@ -240,7 +241,7 @@ pub fn cancel() {
         runtime.stop_worker();
         runtime.debounce.take();
         runtime.state.update(|state| {
-            if detail {
+            if preserve_evidence {
                 state.busy = false;
             } else {
                 state.invalidate();

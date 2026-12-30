@@ -64,6 +64,18 @@ impl AppState {
         if operation == "contrast" {
             self.original = self.current_witness().or_else(|| self.original.take());
             if let Some(w) = &mut self.original {
+                // Comparison choices can change before the user finishes
+                // stepping through the original. Ignore later side selections.
+                if self
+                    .response
+                    .as_ref()
+                    .is_some_and(|r| Arc::ptr_eq(r, &w.response))
+                    && w.response["report"]["witness"]["steps"]
+                        .as_array()
+                        .is_some_and(|steps| self.selected_step <= steps.len())
+                {
+                    w.step = self.selected_step;
+                }
                 w.comparing = true;
             }
         } else {
@@ -119,7 +131,7 @@ mod tests {
         for kind in ["check", "replay"] {
             for step in 0..=2 {
                 for changes in 0..8 {
-                    let mut state = example(kind, step);
+                    let mut state = example(kind, (step + 1) % 3);
                     if changes & 1 != 0 {
                         state.edit_inputs(false, |s| s.inputs.observables.push("stored".into()));
                     }
@@ -130,6 +142,7 @@ mod tests {
                         state.edit_inputs(false, |s| s.inputs.contrast_mode = "fairness".into());
                     }
                     assert!(!state.restore_witness());
+                    state.selected_step = step;
                     state.replacing_result("contrast");
                     state.response = None;
                     state.selected_step = 0;

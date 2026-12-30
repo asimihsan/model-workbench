@@ -164,6 +164,34 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     });
   }
 
+  test("trace links survive cancelling the initial comparison", async ({page}) => {
+    await page.addInitScript(() => {
+      const send = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function(packet,...rest) {
+        const envelope = typeof packet === "string" ? JSON.parse(packet) : {};
+        if (typeof envelope.request === "string" && JSON.parse(envelope.request).operation === "contrast") return;
+        return send.call(this,packet,...rest);
+      };
+    });
+    await ready(page,"/?example=fencing");
+    await page.locator("#scenario").selectOption("VolatileFence");
+    await page.locator("#property").selectOption("NoStaleWrites");
+    await page.locator("#run").click();
+    await page.locator("#step-index").fill("5");
+    await page.locator("#step-index").press("Tab");
+    await page.locator("#compare-heading").click();
+    await page.locator("#contrast-alternative").selectOption("Safe");
+    await page.locator("#run-contrast").click();
+    const back = page.locator("#return-witness");
+    await expect(back).toBeDisabled();
+    await page.locator("#cancel").click();
+    await expect(page.locator("#transport-status")).toContainText("Cancelled");
+    await expect(back).toBeEnabled({timeout:3000});
+    await back.click();
+    await expect(page.locator("#selected-step")).toHaveText("5. restart()");
+    await expect(page.locator("#contrast-result")).toHaveCount(0);
+  });
+
   test("trace links return from Compare to the original witness after side replay", async ({page}) => {
     await countMessages(page);
     await page.setViewportSize({width:390,height:844});
@@ -173,13 +201,13 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await page.locator("#run").click();
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     const original = await page.locator("#stat-work").textContent();
+    await page.locator("#compare-heading").click();
+    await page.locator("#contrast-alternative").selectOption("Safe");
+    await page.locator("#compare-variables").getByRole("button",{name:"stored",exact:true}).click();
     await page.locator("#step-index").fill("5");
     await page.locator("#step-index").press("Tab");
     const step = page.locator("#selected-step");
     await expect(step).toHaveText("5. restart()");
-    await page.locator("#compare-heading").click();
-    await page.locator("#contrast-alternative").selectOption("Safe");
-    await page.locator("#compare-variables").getByRole("button",{name:"stored",exact:true}).click();
     await page.locator("#run-contrast").click();
     await page.locator("#contrast-replay-baseline").click();
     await expect(page.locator("#contrast-replay-result")).toContainText("original trace replayed");
