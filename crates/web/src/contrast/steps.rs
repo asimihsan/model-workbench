@@ -44,9 +44,11 @@ pub(super) fn ContrastSteps(state: RwSignal<AppState>) -> impl IntoView {
                 <div class="step-navigation">
                     <button disabled=disabled || selected == 0
                         on:click=move |_| runtime::select_contrast_state(selected.saturating_sub(1))>"Previous"</button>
-                    <button id="contrast-inspect-state" disabled=disabled
-                        on:click=move |_| runtime::select_contrast_state(selected)>{format!("Inspect state {selected}")}</button>
-                    <span>{format!("of {last}")}</span>
+                    <span id="contrast-position">{format!("State {selected} of {last}")}</span>
+                    {detail.is_none().then(||view!{
+                        <button id="contrast-inspect-state" disabled=disabled
+                            on:click=move |_| runtime::select_contrast_state(selected)>"Inspect state"</button>
+                    })}
                     <button id="contrast-next-state" disabled=disabled || selected == last
                         on:click=move |_| runtime::select_contrast_state(selected.saturating_add(1))>"Next"</button>
                 </div>
@@ -65,16 +67,9 @@ pub(super) fn ContrastSteps(state: RwSignal<AppState>) -> impl IntoView {
 fn SelectedState(detail: Value, position: Vec<String>) -> impl IntoView {
     let state = detail["state"].to_string();
     let incoming = &detail["incoming_call"];
-    let call = incoming["action"].as_str().map(|name| {
-        let args = incoming["arguments"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|argument| format_value(&argument["value"]))
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!("{name}({args})")
-    });
+    let call = incoming["action"]
+        .as_str()
+        .map(|_| super::grounded_call(incoming));
     let baseline = detail["baseline"].clone();
     let difference = &detail["difference"];
     let changes = difference["changes"]

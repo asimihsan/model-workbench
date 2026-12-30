@@ -57,6 +57,7 @@ pub(super) fn summary(report: &Value, state: RwSignal<AppState>) -> Option<impl 
         }
         _ => "No comparison available for the selected variables.".into(),
     };
+    let blocked = report["assessment"]["path"]["status"] == "blocked";
     let rows = names.iter().enumerate().map(|(i, name)| {
         let row = &observations["variables"][i];
         let first = row["first_different_state"].as_u64().and_then(|n| u32::try_from(n).ok());
@@ -94,7 +95,9 @@ pub(super) fn summary(report: &Value, state: RwSignal<AppState>) -> Option<impl 
     }).collect_view();
     Some(view! {
         <section id="compared-variables" tabindex="-1">
-            <h3>"State variables"</h3><p>{heading}</p><ul>{rows}</ul>
+            <h3>"State variables"</h3><p>{heading}</p>
+            {blocked.then(||view!{<p>"The comparison stops before the blocked call. No later values were compared."</p>})}
+            <ul>{rows}</ul>
         </section>
     })
 }

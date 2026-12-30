@@ -114,9 +114,9 @@ pub(crate) fn ContrastResults(
     let property = report["property"].as_str().unwrap_or("").to_owned();
     let blocked_summary = blocked.is_object().then(|| {
         format!(
-            "Call {} ({}) is disabled after state {}.",
+            "Call {} · {} is disabled after state {}.",
             blocked["call"],
-            blocked["action"].as_str().unwrap_or("?"),
+            grounded_call(blocked),
             blocked["source_state"]
         )
     });
@@ -194,17 +194,22 @@ fn side_result(side: &Value) -> String {
     format!("{name} · {verdict}")
 }
 
-fn action(rule: &Value) -> String {
-    let args = rule["arguments"]
-        .as_array()
-        .into_iter()
-        .flatten()
+fn grounded_call(call: &Value) -> String {
+    let name = call["action"].as_str().unwrap_or("?");
+    let Some(arguments) = call["arguments"].as_array() else {
+        return format!("{name} (arguments unavailable)");
+    };
+    let args = arguments
+        .iter()
         .map(|arg| format_value(&arg["value"]))
         .collect::<Vec<_>>()
         .join(", ");
+    format!("{name}({args})")
+}
+
+fn action(rule: &Value) -> String {
     let strength = rule["kind"].as_str().unwrap_or("?");
-    let name = rule["action"].as_str().unwrap_or("?");
-    format!("{strength}_fair({name}({args}))")
+    format!("{strength}_fair({})", grounded_call(rule))
 }
 
 fn rule_origins(rule: &Value, groups: &Value) -> String {

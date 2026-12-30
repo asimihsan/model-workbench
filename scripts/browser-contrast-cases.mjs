@@ -146,9 +146,11 @@ export function registerContrastCases({ test, expect, ready, example, openSource
         await expect(page.locator("#contrast-disposition")).toContainText("fairness assumptions exclude");
         await expect(page.locator("#contrast-fairness")).toContainText("weak_fair(inspect())");
       } else if (spec.id === "rollback") {
-        await expect(page.locator("#contrast-blocked")).toContainText("Call 3 (deliver)");
+        await expect(page.locator("#contrast-blocked")).toContainText("Call 3 · deliver(RollbackCommand) is disabled after state 2.");
         await page.getByRole("button", { name: "Before blocked call" }).click();
         await expect(page.locator("#contrast-state-detail")).toContainText("State 2");
+        await expect(page.locator("#contrast-position")).toHaveText("State 2 of 4");
+        await expect(page.locator("#contrast-inspect-state")).toHaveCount(0);
         await page.locator("#contrast-next-state").click();
         await expect(page.locator("#contrast-incoming-call")).toContainText("RollbackCommand");
         await expect(page.locator("#contrast-state-alternative")).toContainText("did not reach");
@@ -187,7 +189,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await compare(page, {
       scenario: "Immediate", property: "ReadsOwnWrite", mode: "behavior", alternative: "SessionOnly",
     });
-    await expect(page.locator("#contrast-blocked")).toContainText("Call 4 (answerAuthor)");
+    await expect(page.locator("#contrast-blocked")).toContainText("Call 4 · answerAuthor()");
     await expect(page.locator("#contrast-alternative-verdict")).toContainText("SessionOnly · holds");
     await page.locator("#contrast-replay-baseline").click();
     await expect(page.locator("#contrast-replay-result")).toHaveText("Immediate · original trace replayed");
@@ -225,6 +227,7 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await page.locator("#run-contrast").click();
     const result = page.locator("#compared-variables");
     await expect(result).toContainText("Compared 3 of 4 scheduled states");
+    await expect(result).toContainText("No later values were compared.");
     await expect(result.locator("li").first()).toContainText("bad Different at 1 of 3 compared states. Equal again at state 2.");
     await expect(result.locator("li").last()).toContainText("phase Equal at every compared state.");
     await expect(result).toContainText("State 1 · Baseline false · Alternative true");
@@ -299,7 +302,7 @@ model Gate {
   check Safe in Closed
 }`);
     await compare(page, { scenario: "Open", property: "Safe", mode: "behavior", alternative: "Closed" });
-    await expect(page.locator("#contrast-blocked")).toContainText("Call 1 (change)");
+    await expect(page.locator("#contrast-blocked")).toContainText("Call 1 · change()");
     await page.locator("#contrast-next-state").click();
     await expect(page.locator("#contrast-state-alternative")).toHaveText("The alternative did not reach this state.");
     await expect(page.locator("#contrast-state-detail")).toContainText("Baseline values");
