@@ -53,3 +53,11 @@ test("workbench assets stay pinned after the current release changes", async () 
     activeRevision = revision;
   }
 });
+
+test("Markdown discovery and articles preserve the preview or selected release", async () => {
+  for (const file of ["/llms.txt", "/docs/models/rollback/index.md"]) {
+    const preview = "/releases/" + "b".repeat(40) + file;
+    assert.equal((await handler({request:{uri:file}})).uri, "/releases/" + revision + file);
+    assert.equal((await handler({request:{uri:preview}})).uri, preview);
+  }
+});

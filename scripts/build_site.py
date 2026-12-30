@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from catalog_schema import Catalog
+from site_markdown import generate
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -180,6 +181,7 @@ def build() -> None:
         shutil.copytree(ROOT / "licenses/documentation", output / "notices/documentation")
         (output / "index.html").write_text(landing(catalog, revision))
         shutil.copyfile(ROOT / "site/landing.css", output / "site.css")
+        generate(output)
         files = {
             str(path.relative_to(output)): hashlib.sha256(path.read_bytes()).hexdigest()
             for path in sorted(output.rglob("*"))

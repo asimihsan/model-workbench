@@ -19,6 +19,8 @@ from typing import TypedDict
 
 BUCKET = "modelworkbench-site-519160639284"
 MIME_TYPES = {
+    ".md": "text/markdown; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
     ".css": "text/css",
     ".html": "text/html",
     ".js": "text/javascript",
@@ -124,7 +126,61 @@ def verify_artifact(root: Path, revision: str) -> dict[str, bytes]:
     expected = {path: checksum.hex() for path, checksum in files.items() if path != "build.json"}
     if manifest["revision"] != revision or manifest["files"] != expected:
         raise ValueError("Artifact does not match its revision and file manifest")
+    browser = json.loads((root / "workbench/build.json").read_text())
+    assets = {
+        name.removeprefix("workbench/"): checksum
+        for name, checksum in expected.items()
+        if name.startswith("workbench/") and name != "workbench/build.json"
+    }
+    if browser["revision"] != revision or browser["artifacts_sha256"] != assets:
+        raise ValueError("Workbench assets differ from the site revision or manifest")
+    expected_pages = {
+        path.removesuffix(".html") + ".md"
+        for path in files
+        if (
+            path in {"index.html", "workbench/index.html"}
+            or (path.startswith("docs/") and path.endswith("/index.html"))
+        )
+        and path not in {"docs/search/index.html", "docs/genindex/index.html"}
+    } | {"semantics.md"}
+    if not {"llms.txt", "docs/index.md", "workbench/index.md", "index.md"} <= files.keys():
+        raise ValueError("Missing site Markdown")
+    index = (root / "llms.txt").read_text()
+    entries = re.findall(r"^- \[.+?\]\(([^)]+)\)$", index, re.MULTILINE)
+    if (
+        not index.startswith("# Model Workbench\n")
+        or len(entries) != len(expected_pages)
+        or set(entries) != expected_pages
+        or not expected_pages <= files.keys()
+    ):
+        raise ValueError("Incomplete or duplicate llms.txt inventory")
     return files
+
+
+def verify_markdown(host: str, revision: str, files: dict[str, bytes]) -> None:
+    def probe(name: str) -> None:
+        url = f"https://{host}/releases/{revision}/{name}"
+        with urllib.request.urlopen(url, timeout=20) as response:
+            mime = "text/plain" if name == "llms.txt" else "text/markdown"
+            if (
+                response.status != 200
+                or response.headers.get_content_type() != mime
+                or hashlib.sha256(response.read()).digest() != files[name]
+            ):
+                raise RuntimeError(f"Markdown response does not match the release at {url}")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        list(
+            pool.map(
+                probe,
+                (
+                    name
+                    for name in files
+                    if name in {"llms.txt", "semantics.md", "index.md"}
+                    or name.endswith("/index.md")
+                ),
+            )
+        )
 
 
 def publish(root: Path, revision: str, configuration: PublisherConfiguration) -> bool:
@@ -148,6 +204,7 @@ def publish(root: Path, revision: str, configuration: PublisherConfiguration) ->
         list(pool.map(lambda pair: upload(environment, root, revision, *pair), files.items()))
 
     host = configuration["distribution_domain"]
+    verify_markdown(host, revision, files)
     for relative in ("", "docs/", "workbench/"):
         url = f"https://{host}/releases/{revision}/{relative}"
         with urllib.request.urlopen(url, timeout=20) as response:

@@ -1,3 +1,4 @@
+import { checkMarkdown } from "./site-markdown.mjs";
 // Acceptance for the assembled static site and its real production WASM engine.
 // This owns an ephemeral localhost server: no existing server, mocks or uploads.
 import { investigateBackup } from "./site-backup-exercise.mjs";
@@ -482,6 +483,7 @@ async function journey(browser,browserName,mount,viewport){
   }finally{await context.close();}
 }
 try{
+  await checkMarkdown(dist, origin);
   for(const [name,engine] of [["chromium",chromium],["webkit",webkit]]){
     const browser=await engine.launch();
     try{for(const viewport of [{width:1440,height:1000},{width:390,height:844}])for(const mount of ["/","/nested/site/"])await journey(browser,name,mount,viewport);}

@@ -40,6 +40,7 @@ def stage_assets(stage: Path) -> None:
     dirty = bool(
         subprocess.check_output(["git", "status", "--porcelain"], cwd=root, text=True).strip()
     )
+    shutil.copyfile(root / "crates/web/guide.md", stage / "index.md")
     artifacts = {
         str(p.relative_to(stage)): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in sorted(stage.rglob("*"))
