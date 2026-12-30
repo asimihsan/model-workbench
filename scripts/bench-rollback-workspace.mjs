@@ -69,7 +69,9 @@ if (overlayReceipt) {
   const outsideDocs = files => Object.fromEntries(Object.entries(files).filter(([name]) => !name.startsWith("docs/")));
   assert.deepEqual(outsideDocs(candidate.files), outsideDocs(base.files), "The overlay changed files outside docs.");
   const modules = ["rollback.js", "rollback-workspace.js", "rollback-declarations.js"];
-  if (candidate.files["docs/_static/rollback-coverage.js"]) modules.push("rollback-coverage.js");
+  for (const optional of ["rollback-coverage.js", "article.js", "lesson-results.js"]) {
+    if (candidate.files["docs/_static/" + optional]) modules.push(optional);
+  }
   for (const name of modules) {
     assert.equal(candidate.files["docs/_static/" + name], overlay.rebuilt_modules[name]);
     assert.match(overlay.rebuilt_modules[name], /^[a-f0-9]{64}$/);

@@ -1,0 +1,82 @@
+// Read only the static companion associated with this article. Never serialize the DOM.
+export async function readArticle(link) {
+  const url = new URL(link.href);
+  if (url.origin !== location.origin || url.href !== new URL("index.md", location.href).href) {
+    throw Error("Unexpected Markdown URL");
+  }
+  const response = await fetch(url, {redirect:"error", credentials:"omit"});
+  if (!response.ok || response.headers.get("content-type")?.split(";")[0] !== "text/markdown") {
+    throw Error("Markdown unavailable");
+  }
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength > 1024 * 1024) throw Error("Oversized article");
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  if (hex !== link.dataset.sha256) throw Error("Markdown differs from this page");
+  return new TextDecoder("utf-8", {fatal:true}).decode(bytes);
+}
+
+const bar = document.querySelector(".page-copy");
+if (bar) {
+  const button = bar.querySelector("button");
+  const status = bar.querySelector('[role="status"]');
+  const link = document.querySelector('link[rel="alternate"][type="text/markdown"]');
+  const fallback = document.createElement("textarea");
+  fallback.hidden = true;
+  fallback.readOnly = true;
+  fallback.setAttribute("aria-label", "Markdown for manual copying");
+  bar.append(fallback);
+  let text, summary = "", generation = 0;
+  const results = document.createElement("details");
+  const label = document.createElement("summary");
+  label.textContent = "Preview guided results";
+  const preview = document.createElement("pre");
+  const include = document.createElement("button");
+  include.type = "button";
+  include.textContent = "Copy with guided results";
+  results.append(label, preview, include);
+  results.hidden = true;
+  bar.append(results);
+
+  function clear() {
+    generation++;
+    status.textContent = "";
+    fallback.hidden = true;
+    fallback.value = "";
+  }
+  document.addEventListener("guided-summary", event => {
+    clear();
+    summary = event.detail;
+    preview.textContent = summary;
+    results.hidden = !summary;
+    results.open = false;
+  });
+  async function copy(extra) {
+    clear();
+    const current = generation;
+    const payload = text + extra;
+    try {
+      await navigator.clipboard.writeText(payload);
+      if (current === generation) status.textContent = extra ? "Copied with guided results." : "Markdown copied.";
+    } catch {
+      if (current !== generation) return;
+      fallback.value = payload;
+      fallback.hidden = false;
+      fallback.focus();
+      fallback.select();
+      status.textContent = "Clipboard unavailable. Copy the selected text.";
+    }
+  }
+  button.hidden = false;
+  button.disabled = include.disabled = true;
+  readArticle(link).then(body => {
+    text = body;
+    button.onclick = () => copy("");
+    include.onclick = () => copy(summary);
+    button.disabled = include.disabled = false;
+  }).catch(() => {
+    status.textContent = "Could not verify this copy. Reload or open View Markdown.";
+  });
+}
+
+if (document.querySelector("#rollback-lesson")) await import("./rollback.js");

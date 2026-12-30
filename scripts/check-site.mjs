@@ -47,6 +47,19 @@ async function rollbackLesson(page) {
     await noOverflow(page);
     return JSON.parse(await page.locator("#lesson-evidence").textContent()).report;
   };
+  const copy = page.getByRole("button",{name:"Copy to Markdown",exact:true});
+  const preview = page.locator(".page-copy details");
+  const manual = page.getByRole("textbox",{name:"Markdown for manual copying"});
+  await page.evaluate(() => {
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
+      writeText:async text => { window.copied = text; }
+    }});
+  });
+  const markdown = await fs.readFile(path.join(dist,"docs/models/rollback/index.md"),"utf8");
+  await expect(copy).toBeEnabled();
+  await copy.press("Enter");
+  await expect(page.locator(".page-copy [role=status]")).toHaveText("Markdown copied.");
+  assert.equal(await page.evaluate(() => window.copied),markdown);
   const model = "examples/rollback/rollback.model";
   const original = await fs.readFile(path.join(root, model), "utf8");
   assert.equal(await fs.readFile(path.join(dist, model), "utf8"), original);
@@ -59,7 +72,9 @@ async function rollbackLesson(page) {
   assert.equal(cutoff.ok ? cutoff.report.outcome : cutoff.error.kind, "cutoff");
   await expect(run).toHaveText("Run the check");
   await expect(page.locator("#lesson-download")).toBeHidden();
+  await expect(preview).toContainText("unresolved");
   await small.uncheck();
+  await expect(preview).toBeHidden();
   await expect(page.locator("#lesson-evidence")).toBeEmpty();
   const first = await result("Run the check", "4. deliver(Upgrade)");
   await expect(output).toContainText("Operator requested V1. Device runs V2.");
@@ -84,7 +99,20 @@ async function rollbackLesson(page) {
   await result("Check completion again", "unreachable");
   await result("Restore delivery and check", "found");
   await expect(run).toBeHidden();
+  await preview.locator("summary").click();
+  await preview.getByRole("button").click();
+  await expect(page.locator(".page-copy [role=status]")).toHaveText("Copied with guided results.");
+  const observed = await page.evaluate(() => window.copied);
+  assert(observed.startsWith(markdown));
+  const extra = observed.slice(markdown.length);
+  assert.equal(extra.match(/^### /gm).length,8);
+  assert(extra.includes("blocked at call 3") && extra.includes("Quiescent was never true"));
   await page.locator("#lesson-source").fill("model Broken {");
+  await expect(preview).toBeHidden();
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => {throw Error("Denied");}; });
+  await copy.click();
+  await expect(manual).toHaveValue(markdown);
+  await expect(manual).toBeFocused();
   await expect(output).toContainText("Source changed");
   await expect(page.locator("#lesson-evidence")).toBeEmpty();
   await page.locator("#lesson-reset").click();

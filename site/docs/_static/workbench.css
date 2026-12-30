@@ -52,3 +52,26 @@ table { font-size: .94rem; }
 }
 
 #workspace-form #workspace-command { margin-bottom: .5rem; }
+
+.page-copy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  align-items: center;
+  margin: .75rem 0 1.25rem;
+  font-size: .92rem;
+}
+.page-copy button {
+  color: var(--color-brand-primary);
+  background: var(--color-background-primary);
+  border: 1px solid currentColor;
+  border-radius: .35rem;
+  font: inherit;
+  padding: .4rem .7rem;
+  cursor: pointer;
+}
+.page-copy button:disabled { cursor: wait; }
+.page-copy textarea, .page-copy details { width: 100%; min-width: 0; }
+.page-copy textarea { height: 12rem; }
+.page-copy summary { cursor: pointer; }
+.page-copy pre { white-space: pre-wrap; overflow-wrap: anywhere; }

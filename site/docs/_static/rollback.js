@@ -1,3 +1,4 @@
+import { guidedResults } from "./lesson-results.js";
 import { coverageSummary, verifyLessonReplay } from "./rollback-coverage.js";
 import { attachDeclarationPicker } from "./rollback-declarations.js";
 import { modelFile, readWorkspaceModel, requireWorkspaceSource, savedWorkspaceTrace, workspaceCommand, workspaceFiles, workspaceSourceDigest } from "./rollback-workspace.js";
@@ -44,6 +45,7 @@ if (exercise) {
     ["Check completion again", "Can the queue still empty after both commands are published?"],
     ["Restore delivery and check", "Restore the guard and look for a completed delivery again."],
   ];
+  const results = guidedResults(steps, limit);
   const workspaceForm = byId("workspace-form");
   const workspaceRun = byId("workspace-run");
   const workspaceCancel = byId("workspace-cancel");
@@ -81,6 +83,7 @@ if (exercise) {
     if (!keepWorkspace) stop();
     trace = baseline = undefined;
     download.hidden = true;
+    results.reset();
     step = 0;
     output.textContent = message;
     raw.textContent = "";
@@ -315,6 +318,7 @@ if (exercise) {
   let currentRequest;
   function execute(request, workspace = false) {
     fallback.hidden = true;
+    if (!workspace) results.hide();
     currentRequest = request.operation === "describe"
       ? {request, output: declarations.status, show: declarations.show}
       : workspace
@@ -349,8 +353,16 @@ if (exercise) {
           if (message.type === "error") return fail(message.message);
           if (message.type !== "result" || current.handling) return;
           current.handling = true;
+          const before = step;
           await current.show(JSON.parse(message.response), current.request, stillActive);
           if (!stillActive()) return;
+          if (current.show === show && !importedSource &&
+              current.request.source === ([5, 6].includes(before) ? original.replace(guard, blocked) : original)) {
+            const complete = step === before + 1;
+            if (complete || output.textContent.startsWith(unresolved)) {
+              results.record(before, output.textContent, current.request.work_limit ?? current.request.options.work_limit, complete);
+            }
+          }
           clearTimeout(timer);
           pending = currentRequest = undefined;
           run.disabled = false;
