@@ -53,7 +53,7 @@ fn requested(solver: Option<SolverMode>, options: &CheckOptions) -> RequestedOpt
     }
 }
 
-fn check(result: &Result<SolverCheckReport, Diagnostic>) -> Check<'_> {
+pub(crate) fn check(result: &Result<SolverCheckReport, Diagnostic>) -> Check<'_> {
     match result {
         Ok(result) => Check::Checked {
             result: Box::new(result.into()),

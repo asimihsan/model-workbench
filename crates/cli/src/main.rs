@@ -17,6 +17,7 @@ mod refinement;
 mod render;
 mod replay_shortening;
 mod result_json;
+mod review;
 mod scenario_compare;
 mod sensitivity;
 mod skill;
@@ -74,6 +75,7 @@ fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
         Command::Quality(request) => quality::run(&mut out, request),
         Command::InspectProperty(request) => inspection::run(&mut out, request),
         Command::CheckRecording(request) => recording::run(&mut out, request),
+        Command::Review(request) => review::run(&mut out, request),
         Command::Compare(request) => scenario_compare::run(&mut out, request),
         Command::CompareRuns { before, after } => compare_runs::run(&mut out, &before, &after),
         Command::Check(request) => check::run(&mut out, request),

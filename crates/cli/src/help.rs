@@ -60,6 +60,16 @@ const TOPICS: &[Topic] = &[
         notes: &[],
     },
     Topic {
+        name: "review",
+        forms: &[
+            "model-workbench review inventory MODEL [--work-limit N]",
+            "model-workbench review verify MODEL INVENTORY REVIEW [--work-limit N]",
+        ],
+        notes: &[
+            "Reproduce declared checks, strict replays and the review's explicit evidence references.",
+        ],
+    },
+    Topic {
         name: "check-recording",
         forms: &[
             "model-workbench check-recording MODEL --scenario S (--mapping FILE | --operation-mapping FILE) --recording FILE [--work-limit N] [--json]",

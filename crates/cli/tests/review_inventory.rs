@@ -1,0 +1,205 @@
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+
+use model_workbench_protocol::{
+    check::v2::{Check, Verdict},
+    review::{Fairness, Inventory, Replay},
+};
+use sha2::{Digest, Sha256};
+
+const MODEL: &str = include_str!("../../../examples/delivery-policy/order_delivery.model");
+
+fn run(root: &Path, arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .current_dir(root)
+        .args(arguments)
+        .output()
+        .unwrap()
+}
+
+fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn fixture() -> tempfile::TempDir {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("source.model"), MODEL).unwrap();
+    directory
+}
+
+fn write_review(root: &Path, bytes: &[u8], markers: &str) {
+    fs::write(root.join("inventory.json"), bytes).unwrap();
+    fs::write(
+        root.join("review.md"),
+        format!(
+            "<!-- workbench-inventory: {} -->\n{markers}\n",
+            digest(bytes),
+        ),
+    )
+    .unwrap();
+}
+
+const COVERED: &str = "The baseline and its scheduling alternative can both fail.\n\
+<!-- workbench-cite: 1 -->\n\
+<!-- workbench-cite: 2 -->\n\
+<!-- workbench-omit: 3 The proposed full change is discussed in a separate review. -->";
+
+#[test]
+fn order_delivery_inventory_binds_all_declared_results_and_replays() {
+    let directory = fixture();
+    let root = directory.path();
+    let result = run(root, &["review", "inventory", "source.model"]);
+    assert!(result.status.success(), "{result:?}");
+    let schema = schemars::generate::SchemaSettings::draft2020_12()
+        .into_generator()
+        .into_root_schema_for::<Inventory<'static>>();
+    let wire: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let schema = serde_json::to_value(schema).unwrap();
+    assert!(jsonschema::validator_for(&schema).unwrap().is_valid(&wire));
+    let inventory: Inventory<'_> = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(inventory.header.source_sha256, digest(MODEL.as_bytes()));
+    assert_eq!(
+        inventory.header.executable_sha256,
+        digest(&fs::read(env!("CARGO_BIN_EXE_model-workbench")).unwrap())
+    );
+    let expected = [
+        ("BestEffort", Verdict::Violation, 1),
+        ("ScheduledRetry", Verdict::Violation, 2),
+        ("NeverForget", Verdict::Holds, 2),
+    ];
+    assert_eq!(inventory.entries.len(), expected.len());
+    for (index, (entry, (scenario, verdict, obligations))) in
+        inventory.entries.iter().zip(expected).enumerate()
+    {
+        assert_eq!(entry.id, index + 1);
+        assert_eq!(entry.query.scenario, scenario);
+        let Check::Checked { result } = &entry.check else {
+            panic!()
+        };
+        assert_eq!(result.verdict, verdict);
+        let Fairness::Inspected { report } = &entry.assumptions else {
+            panic!()
+        };
+        assert_eq!(report.obligations.len(), obligations);
+        if index < 2 {
+            let Replay::Verified { sha256, trace, .. } = &entry.replay else {
+                panic!()
+            };
+            assert_eq!(sha256, digest(trace.as_bytes()).as_str());
+            fs::write(root.join("saved.trace"), trace.as_bytes()).unwrap();
+            assert!(
+                run(root, &["replay", "source.model", "saved.trace"])
+                    .status
+                    .success()
+            );
+        } else {
+            assert!(matches!(entry.replay, Replay::NotApplicable {}));
+        }
+    }
+    write_review(root, &result.stdout, COVERED);
+    let verified = run(
+        root,
+        &[
+            "review",
+            "verify",
+            "source.model",
+            "inventory.json",
+            "review.md",
+        ],
+    );
+    assert!(verified.status.success(), "{verified:?}");
+    assert!(
+        String::from_utf8(verified.stdout)
+            .unwrap()
+            .contains("3 declared checks (2 cited)")
+    );
+}
+
+#[test]
+fn changed_evidence_and_hidden_or_missing_markers_cannot_verify() {
+    let directory = fixture();
+    let root = directory.path();
+    let inventory = run(root, &["review", "inventory", "source.model"]);
+    assert!(inventory.status.success());
+    let verify = || {
+        run(
+            root,
+            &[
+                "review",
+                "verify",
+                "source.model",
+                "inventory.json",
+                "review.md",
+            ],
+        )
+    };
+    for markers in [
+        "<!-- workbench-cite: 1 -->\n<!-- workbench-cite: 2 -->",
+        "<!-- workbench-cite: 1 -->\n<!-- workbench-cite: 2 -->\n```md\n<!-- workbench-cite: 3 -->\n```",
+        "<!-- workbench-cite: 1 -->\n<!-- workbench-cite: 2 -->\n<!-- workbench-omit: 3 -->",
+        "<!-- workbench-cite: 1 -->\n<!-- workbench-cite: 2 -->\n<!-- example begins\n<!-- workbench-cite: 3 -->",
+        "<!-- workbench-cite: 1 -->\n<!-- workbench-cite: 2 -->\n<pre>\n\n<!-- workbench-cite: 3 -->\n</pre>",
+        "<!-- workbench-cite: 1 -->\n<!-- workbench-cite: 2 -->\n```md\n```\u{00a0}\n<!-- workbench-cite: 3 -->\n```",
+        "<!-- workbench-cite: 1 -->\n<!-- workbench-cite: 2 -->\n<!-- workbench-omit: 3 -->visible<!-- -->",
+        "<!-- workbench-cite: 1 -->\n<!-- workbench-cite: 2 -->\n<!DOCTYPE html\n\n<!-- workbench-cite: 3 -->",
+        "<!-- workbench-cite: 1 -->\n<!-- workbench-cite: 2 -->\n<!doctype html\n\n<!-- workbench-cite: 3 -->",
+        "<!-- workbench-cite: 1 -->\n<!-- workbench-cite: 2 -->\n<div>\n\u{00a0}\n<!-- workbench-cite: 3 -->",
+    ] {
+        write_review(root, &inventory.stdout, markers);
+        assert_eq!(verify().status.code(), Some(2));
+    }
+    let mut substituted: serde_json::Value = serde_json::from_slice(&inventory.stdout).unwrap();
+    substituted["entries"][0]["replay"] = substituted["entries"][1]["replay"].clone();
+    write_review(root, &serde_json::to_vec(&substituted).unwrap(), COVERED);
+    let rejected = verify();
+    assert_eq!(rejected.status.code(), Some(2));
+    assert!(
+        String::from_utf8(rejected.stderr)
+            .unwrap()
+            .contains("independently reproduced")
+    );
+    write_review(root, &inventory.stdout, COVERED);
+    fs::write(
+        root.join("source.model"),
+        format!("{MODEL}\n// Changed source"),
+    )
+    .unwrap();
+    assert_eq!(verify().status.code(), Some(2));
+}
+
+#[test]
+fn a_review_of_incomplete_checks_retains_the_cutoff() {
+    let directory = fixture();
+    let root = directory.path();
+    let result = run(
+        root,
+        &["review", "inventory", "source.model", "--work-limit", "0"],
+    );
+    assert_eq!(result.status.code(), Some(3), "{result:?}");
+    let inventory: Inventory<'_> = serde_json::from_slice(&result.stdout).unwrap();
+    assert!(inventory.entries.iter().all(|entry| match &entry.check {
+        Check::Checked { result } => result.verdict == Verdict::Cutoff,
+        Check::Error { diagnostic } =>
+            diagnostic.kind == model_workbench_protocol::check::v2::DiagnosticKind::Cutoff,
+    }));
+    write_review(root, &result.stdout, COVERED);
+    let reproduced = run(
+        root,
+        &[
+            "review",
+            "verify",
+            "source.model",
+            "inventory.json",
+            "review.md",
+            "--work-limit",
+            "0",
+        ],
+    );
+    assert_eq!(reproduced.status.code(), Some(3), "{reproduced:?}");
+}

@@ -17,6 +17,7 @@ pub mod reduced_safety;
 pub mod reduced_safety_batch;
 pub mod reduction_plan;
 pub mod refinement;
+pub mod review;
 pub mod rule_subsets;
 pub mod sensitivity;
 pub mod skill;

@@ -92,3 +92,50 @@ a resource limit, retain the cutoff as an unresolved result.
 The [delivery policy tutorial](delivery-policy-tutorial.md) supplies a
 second comparison. Two policies exclude the same saved execution.
 One holds on its own check and the other fails in a different way.
+
+## Account for the declared checks
+
+Generate a machine-readable inventory with the same executable you
+will use to verify it.
+
+```sh
+"$cli" review inventory "$model" > "$evidence/inventory.json"
+sha256sum "$evidence/inventory.json"
+```
+
+The inventory lists the three declared checks in source order. Each
+entry records the scenario, property, verdict, and evidence. Workbench
+strictly replays any saved finite or temporal witness and records the
+grounded fairness rules it can inspect for that configuration. The
+exact source and executable digests travel with the inventory.
+
+Add the following top-level comments to your review. Replace `DIGEST`
+with the inventory's SHA-256. Place each citation next to the paragraph
+that discusses the corresponding check. Give a reason for any omission.
+
+```markdown
+<!-- workbench-inventory: DIGEST -->
+<!-- workbench-cite: 1 -->
+<!-- workbench-cite: 2 -->
+<!-- workbench-omit: 3 The transition change is discussed in a separate review. -->
+```
+
+```sh
+"$cli" review verify "$model" "$evidence/inventory.json" review.md
+```
+
+Verification reruns the declared checks, fairness inspections, and
+strict replays. It compares the resulting inventory and checks that
+each entry has one citation or explicit omission. A reviewer still
+needs to compare the prose with the evidence. The inventory concerns
+individual declared checks. The saved-branch contrast above addresses
+what happens to a particular execution under another policy.
+
+Keep the inventory bytes as generated, including whitespace. Use
+the same `--work-limit` on both commands if you override the default.
+The allowance applies independently to each check, replay, and
+fairness inspection. A temporal result without a selected instance
+leaves fairness inspection unresolved if constants remain unbound.
+Exit status 3 indicates incomplete evidence, even when the review
+lists every entry. Exit status 0 confirms reproduction and marker
+coverage. Inspect the recorded verdicts before making a design claim.

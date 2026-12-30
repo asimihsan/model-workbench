@@ -75,6 +75,7 @@ output writer as they arrive. Use Workbench to verify the model evidence.
 | `enumerate` | `enumeration/v1` | `status` and ordered `configurations` |
 | `enumerate --solver owned` | `owned-enumeration/v1` | `completion.status`, ordered `configurations`, `work`, and `next_cursor` |
 | `refine --json` | `refinement/v1` | Initial-state, named-transition and safety transfer failures with concrete prefixes |
+| `review inventory` | `review-inventory/v1` | Source-ordered declared checks, verified traces and scoped fairness evidence |
 | `check-recording --json` | `recording-check/v1` | `result.status` and its matching path, mismatch or unresolved step |
 | `check-recording --operation-mapping … --json` | `operation-recording-check/v1` | Matching model path with external command boundaries, mismatch or unresolved step |
 | `replay-proof --json` | `structural-proof-replay/v1` | `status`, checked phase, work and any diagnostic |
