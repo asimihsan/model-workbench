@@ -93,7 +93,7 @@ export async function investigateInvitations(page, expect, origin, mount) {
   const url = origin + mount + "docs/invitation-tutorial/";
   await expect(page).toHaveURL(url);
   const lab = article.locator("#invitation-lab");
-  const start = lab.getByRole("button",{name:"Compare invitation rules"});
+  const start = lab.getByRole("button",{name:"Run all eight checks"});
   const detail = lab.locator("#invitation-detail");
   await start.evaluate(button=>{button.click(); document.querySelector("#invitation-stop").click();});
   await expect(start).toBeFocused();
@@ -102,6 +102,15 @@ export async function investigateInvitations(page, expect, origin, mount) {
   await expect(lab.getByRole("status")).toContainText("Four traces replayed",{timeout:35000});
   await expect(detail).toBeFocused();
   await expect(detail.locator("li")).toHaveCount(8);
+  const share = lab.getByRole("button", {name:"Preview results for sharing"});
+  await share.click();
+  await expect(page.locator(".page-copy summary")).toBeFocused();
+  await expect(page.getByRole("button",{name:"Copy with guided results"})).toBeInViewport({ratio:1});
+  for (let n = 1; n <= 8; n++) {
+    const row = detail.locator("li").nth(n - 1);
+    await expect(row).toContainText("Check " + n + " of 8");
+    await expect(page.locator(".page-copy pre")).toContainText(await row.innerText());
+  }
   for (const finding of ["AccountMatch · SomeInvitationWasPending · holds",
     "presentOld() · old Revoked → Accepted · new Pending → Pending",
     "presentOld() · old Revoked → Accepted · new Unissued → Unissued",
@@ -154,6 +163,7 @@ export async function investigateInvitations(page, expect, origin, mount) {
       assert.equal(await page.evaluate(()=>window.receipt.count),field === "both_witnesses" ? 2 : 1);
       await expect(detail).toBeHidden();
       await expect(preview).toBeHidden();
+      await expect(share).toBeHidden();
       await expect(preview.locator("pre")).toHaveText("");
     } finally {
       await page.evaluate(()=>{Worker.prototype.postMessage = window.receipt.post;});

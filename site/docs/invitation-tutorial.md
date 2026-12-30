@@ -15,7 +15,7 @@ work. Run all eight checks here to compare the rules.
 ```{raw} html
 <section id="invitation-lab" aria-label="Invitation checks" hidden>
   <div class="fence-controls">
-    <button id="invitation-run" type="button">Compare invitation rules</button>
+    <button id="invitation-run" type="button">Run all eight checks</button>
     <button id="invitation-stop" type="button" hidden>Cancel</button>
   </div>
   <p role="status"></p>

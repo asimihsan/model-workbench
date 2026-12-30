@@ -88,6 +88,7 @@ run.onclick = async () => {
     const lines = await compare(AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]));
     if (active !== controller) return;
     const copy = [];
+    let copyIndex = 1;
     for (const [title,indices] of [
       ["Which invitation was pending?",[3,1,4]],
       ["Can the replacement still work?",[2,7,0,5,6]]
@@ -98,9 +99,9 @@ run.onclick = async () => {
       copy.push("### "+title+"\n");
       for (const index of indices) {
         const item = document.createElement("li");
-        item.textContent = lines[index];
+        item.textContent = "Check " + (copyIndex++) + " of 8 · " + lines[index];
         list.append(item);
-        copy.push("- "+lines[index]);
+        copy.push("- "+item.textContent);
       }
       detail.append(heading,list);
       copy.push("");

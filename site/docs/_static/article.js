@@ -17,6 +17,7 @@ export async function readArticle(link) {
 }
 
 const bar = document.querySelector(".page-copy");
+const lesson = document.querySelector("#rollback-lesson, #fence-lab, #bundle-lab, #fare-lab, #invitation-lab, #inbox-lab");
 if (bar) {
   const button = bar.querySelector("button");
   const status = bar.querySelector('[role="status"]');
@@ -27,7 +28,7 @@ if (bar) {
   fallback.setAttribute("aria-label", "Markdown for manual copying");
   bar.append(fallback);
   let text, summary = "", generation = 0, failure = "";
-  if (document.querySelector("#rollback-lesson, #fence-lab, #bundle-lab, #fare-lab, #invitation-lab, #inbox-lab")) {
+  if (lesson) {
     const note = document.createElement("small");
     note.textContent = "Copy the published page. Guided results are optional. Edits, workspace runs and raw traces stay out of the copy.";
     bar.append(note);
@@ -39,9 +40,21 @@ if (bar) {
   const include = document.createElement("button");
   include.type = "button";
   include.textContent = "Copy with guided results";
-  results.append(label, preview, include);
+  results.append(label, include, preview);
   results.hidden = true;
   bar.append(results);
+
+  const share = document.createElement("button");
+  share.type = "button";
+  share.hidden = true;
+  share.textContent = "Preview results for sharing";
+  share.onclick = () => {
+    if (!summary) return;
+    results.open = true;
+    label.focus({preventScroll:true});
+    label.scrollIntoView({block:"center"});
+  };
+  lesson?.append(share);
 
   function clear() {
     generation++;
@@ -53,7 +66,7 @@ if (bar) {
     clear();
     summary = event.detail;
     preview.textContent = summary;
-    results.hidden = !summary;
+    share.hidden = results.hidden = !summary;
     results.open = false;
   });
   async function copy(extra) {
@@ -84,7 +97,6 @@ if (bar) {
   });
 }
 
-const lesson = document.querySelector("#rollback-lesson, #fence-lab, #bundle-lab, #fare-lab, #invitation-lab, #inbox-lab");
 if (lesson) {
   try {
     if (lesson.id === "rollback-lesson") await import("./rollback.js");
