@@ -368,3 +368,40 @@ fn wire_influence_preserves_the_exact_completion_boundary() {
     }
     assert_eq!(inspect_wire(SOURCE, "Missing", 100_000)["ok"], false);
 }
+
+#[test]
+fn inspection_rejects_substitution_and_malformed_evidence() {
+    use serde_json::json;
+    let mut session = model_workbench::wire::Session::default();
+    let request = json!({"operation":"inspect_property","source":SOURCE,"scenario":"S","property":"Stable","work_limit":"5000000"});
+    let response: serde_json::Value =
+        serde_json::from_str(&session.execute_json(&request.to_string())).unwrap();
+    let report = &response["report"];
+    let accepts = |value: &serde_json::Value| {
+        session.matches_inspection(SOURCE, "S", "Stable", 5_000_000, &value.to_string())
+    };
+    assert!(accepts(report));
+    for limit in [0, 9_999] {
+        assert!(!accepts(&inspect_wire(SOURCE, "Stable", limit)["report"]));
+    }
+    for (path, replacement) in [
+        ("/observations/scenario", json!("Other")),
+        ("/observations/property", json!("Other")),
+        ("/observations/source_sha256", json!("stale")),
+        ("/observations/query_kind", json!("temporal")),
+        ("/observations/sections/0/role", json!("response")),
+        ("/observations/sections", json!([])),
+        (
+            "/observations/sections/0/observation",
+            json!({"status":"known"}),
+        ),
+        ("/observations/expression_work", json!("100001")),
+        ("/analysis_work", json!("65537")),
+        ("/analysis_work_limit", json!("1")),
+        ("/influence/actions", json!([{"kind":"missing"}])),
+    ] {
+        let mut altered = report.clone();
+        *altered.pointer_mut(path).unwrap() = replacement;
+        assert!(!accepts(&altered), "{path}");
+    }
+}

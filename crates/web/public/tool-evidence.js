@@ -7,24 +7,6 @@ const selectionMatches = (selection, expected) =>
   record(selection?.scope) && typeof selection.model === "string" &&
   selection.scenario === expected.scenario && selection.property === expected.property;
 
-// Inspection has two independently capped phases sharing the user's allowance.
-// A property can have known reads even if upstream analysis is unsupported.
-export function inspectionStatus(request,report,sourceHash) {
-  const {observations:o,influence:i,analysis_work,analysis_work_limit} = report;
-  if (report.schema !== "model-workbench/property-influence/v1" ||
-      o.schema !== "model-workbench/property-observations/v1" ||
-      o.source_sha256 !== sourceHash || o.scenario !== request.scenario || o.property !== request.property ||
-      !paid(o.expression_work_limit,request.work_limit) || !paid(o.expression_work,o.expression_work_limit) ||
-      !paid(analysis_work_limit,BigInt(request.work_limit)-BigInt(o.expression_work)) ||
-      !paid(analysis_work,analysis_work_limit) || !Array.isArray(o.sections)) throw Error();
-  if (i.status === "unknown" && typeof i.diagnostic === "string") {
-    return i.diagnostic === "cutoff" ? "cutoff" : "unknown";
-  }
-  if (i.status !== "known" || !Array.isArray(i.upstream_state) || !Array.isArray(i.actions)) throw Error();
-  return o.types.status === "known" && o.sections.every(s=>s.observation.status === "known")
-    ? "inspected" : "unknown";
-}
-
 function tracePayload(trace) {
   // Serde accepts positional finite envelopes and payloads as well as records.
   const envelope = JSON.parse(trace);

@@ -31,6 +31,18 @@ impl WorkbenchSession {
 
 #[wasm_bindgen]
 impl WorkbenchSession {
+    pub fn matches_inspection(
+        &self,
+        source: &str,
+        scenario: &str,
+        property: &str,
+        limit: u64,
+        report: &str,
+    ) -> bool {
+        self.0
+            .matches_inspection(source, scenario, property, limit, report)
+    }
+
     /// Check v2 consistency before passing an engine result to a browser agent.
     pub fn matches_verified_evidence(
         &mut self,

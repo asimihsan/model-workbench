@@ -30,19 +30,16 @@ pub(crate) fn read(response: &Value, inputs: &Inputs) -> Result<Inspection, Stri
             .into());
     }
     let report = Report::deserialize(&response["report"]).map_err(|_| invalid)?;
-    let o = report.observations;
     let limit = inputs.work_limit.parse::<u64>().map_err(|_| invalid)?;
-    if o.source_sha256 != sha256(inputs.source.as_bytes())
-        || o.scenario != inputs.scenario
-        || o.property != inputs.property
-        || o.expression_work_limit.0 > limit
-        || o.expression_work.0 > o.expression_work_limit.0
-        || report.analysis_work_limit.0 > limit - o.expression_work.0
-        || report.analysis_work.0 > report.analysis_work_limit.0
-        || o.sections.is_empty()
-    {
+    if !report.matches_request(
+        &sha256(inputs.source.as_bytes()),
+        &inputs.scenario,
+        &inputs.property,
+        limit,
+    ) {
         return Err(invalid.into());
     }
+    let o = report.observations;
     let mut lines = Vec::new();
     let mut complete = true;
     for section in o.sections {

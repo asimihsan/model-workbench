@@ -20,6 +20,26 @@ impl Session {
         }
     }
 
+    /// Validate the typed inspection before exposing it outside this Worker.
+    pub fn matches_inspection(
+        &self,
+        source: &str,
+        scenario: &str,
+        property: &str,
+        limit: u64,
+        report: &str,
+    ) -> bool {
+        let Some((cached, document)) = &self.prepared else {
+            return false;
+        };
+        cached == source
+            && report.len() <= super::WIRE_BYTE_LIMIT
+            && serde_json::from_str::<model_workbench_protocol::property_influence::Report>(report)
+                .is_ok_and(|r| {
+                    r.matches_request(document.source_sha256(), scenario, property, limit)
+                })
+    }
+
     pub(super) fn document(&mut self, source: &str) -> Result<&Document, Diagnostic> {
         if !self
             .prepared

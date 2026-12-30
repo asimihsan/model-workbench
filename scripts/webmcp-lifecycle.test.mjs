@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { continuationMatches, inspectionStatus } from "../crates/web/public/tool-evidence.js";
+import { continuationMatches } from "../crates/web/public/tool-evidence.js";
 import { install } from "../crates/web/public/webmcp.js";
 
 test("registration and page lifetime own every agent worker", async () => {
@@ -119,28 +119,5 @@ test("continuation evidence stays bound to the exact branch and budget", () => {
     assert(matches({completeness:"complete",choices:[idle]}));
     assert(!matches({choices:[...listed.choices.slice(1),idle]}));
     assert(!matches({completeness:"complete",choices:[idle,idle]}));
-  }
-});
-
-test("static dependencies bind the selection and share one work budget", () => {
-  const request = {scenario:"Base",property:"Safe",work_limit:"10"};
-  const result = {
-    schema:"model-workbench/property-influence/v1", analysis_work:"6", analysis_work_limit:"6",
-    observations:{schema:"model-workbench/property-observations/v1",source_sha256:"source",
-      scenario:"Base",property:"Safe",expression_work:"4",expression_work_limit:"10",
-      sections:[{observation:{status:"known"}}],types:{status:"known"}},
-    influence:{status:"known",upstream_state:["ready"],actions:[]}
-  };
-  const classify = report=>inspectionStatus(request,report,"source");
-  assert.equal(classify(result),"inspected");
-  for (const change of [{scenario:"Other"},{property:"Other"},{source_sha256:"stale"},
-      {expression_work:"04"},{expression_work:"5"},{expression_work_limit:"11"}]) {
-    assert.throws(()=>classify({...result,observations:{...result.observations,...change}}));
-  }
-  for (const change of [{analysis_work:"7"},{analysis_work_limit:"7"},{influence:{status:"ok"}}]) {
-    assert.throws(()=>classify({...result,...change}));
-  }
-  for (const [diagnostic,status] of [["cutoff","cutoff"],["unsupported","unknown"]]) {
-    assert.equal(classify({...result,influence:{status:"unknown",diagnostic}}),status);
   }
 });
