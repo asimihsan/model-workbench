@@ -23,13 +23,13 @@ struct Property<'a> {
     passing: usize,
     unresolved: usize,
     missing: usize,
-    actions: BTreeMap<Rc<str>, Activity>,
+    actions: BTreeMap<Rc<str>, Activity<'a>>,
 }
 
 #[derive(Default)]
-struct Activity {
-    seen_passing: bool,
-    seen_failing: bool,
+struct Activity<'a> {
+    first_passing_observation: Option<&'a str>,
+    first_failing_observation: Option<&'a str>,
     complete_passing_scans: usize,
 }
 
@@ -59,7 +59,7 @@ impl PassingActions<'_> {
                 writeln!(out)?;
             }
             for (name, activity) in &property.actions {
-                let finding = if activity.seen_passing {
+                let finding = if activity.first_passing_observation.is_some() {
                     "observed_passing"
                 } else if property.passing == 0
                     || property.unresolved != 0
@@ -67,12 +67,19 @@ impl PassingActions<'_> {
                     || activity.complete_passing_scans != property.passing
                 {
                     "unknown"
-                } else if activity.seen_failing {
+                } else if activity.first_failing_observation.is_some() {
                     "only_failing"
                 } else {
                     "absent_from_passing"
                 };
-                writeln!(out, "  action {name} coverage={finding}")?;
+                write!(out, "  action {name} coverage={finding}")?;
+                if let Some(scenario) = activity.first_passing_observation {
+                    write!(out, " observed_passing_in={scenario}")?;
+                }
+                if let Some(scenario) = activity.first_failing_observation {
+                    write!(out, " observed_failing_in={scenario}")?;
+                }
+                writeln!(out)?;
             }
         }
         Ok(())
@@ -129,10 +136,16 @@ impl<'a> PassingActions<'a> {
             };
             let action = property.actions.entry(name).or_default();
             if outcome == Some(Outcome::Holds) {
-                action.seen_passing |= row.named != 0;
                 action.complete_passing_scans += usize::from(activity.exhaustive);
-            } else if outcome == Some(Outcome::Violation) {
-                action.seen_failing |= row.named != 0;
+                if row.named != 0 {
+                    action
+                        .first_passing_observation
+                        .get_or_insert(&query.scenario);
+                }
+            } else if outcome == Some(Outcome::Violation) && row.named != 0 {
+                action
+                    .first_failing_observation
+                    .get_or_insert(&query.scenario);
             }
         }
     }
@@ -209,16 +222,25 @@ mod tests {
             let any_passing = observations.iter().any(|(outcome, _, _, _)| *outcome == Some(Outcome::Holds));
             let all_resolved = observations.iter().all(|(outcome, _, _, _)| matches!(outcome, Some(Outcome::Holds | Outcome::Violation)));
             let all_passes_cover = observations.iter().all(|(outcome, _, exhaustive, listed)| *outcome != Some(Outcome::Holds) || (*exhaustive && *listed));
-            let observed = |expected| observations.iter().any(|(outcome, seen, _, listed)| *outcome == Some(expected) && *seen && *listed);
-            let expected = if observed(Outcome::Holds) {
+            let observed_in = |expected| observations.iter()
+                .position(|(outcome, seen, _, listed)| *outcome == Some(expected) && *seen && *listed)
+                .map(|index| queries[index].scenario.as_str());
+            let passing_example = observed_in(Outcome::Holds);
+            let failing_example = observed_in(Outcome::Violation);
+            let expected = if passing_example.is_some() {
                 "observed_passing"
             } else if unchecked_scenarios == 0 && all_resolved && any_passing && all_passes_cover {
-                if observed(Outcome::Violation) { "only_failing" } else { "absent_from_passing" }
+                if failing_example.is_some() { "only_failing" } else { "absent_from_passing" }
             } else {
                 "unknown"
             };
-            let finding = text.lines().find_map(|line| line.strip_prefix("  action deliver coverage="));
-            prop_assert_eq!(finding, observations.iter().any(|(_, _, _, listed)| *listed).then_some(expected));
+            let expected = [
+                Some(expected.to_owned()),
+                passing_example.map(|scenario| format!("observed_passing_in={scenario}")),
+                failing_example.map(|scenario| format!("observed_failing_in={scenario}")),
+            ].into_iter().flatten().collect::<Vec<_>>().join(" ");
+            let finding = property_report.lines().find_map(|line| line.strip_prefix("  action deliver coverage="));
+            prop_assert_eq!(finding, observations.iter().any(|(_, _, _, listed)| *listed).then_some(expected.as_str()));
         }
     }
 }

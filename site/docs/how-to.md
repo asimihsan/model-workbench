@@ -445,8 +445,8 @@ model-workbench check examples/outcome-inventory/garden.model --all --quality
 ```
 
 The shed-only scenario holds. In the cross-scenario summary,
-`hailFalls` has `coverage=only_failing`. Read the per-scenario row for
-`HailWithShed`. It reports `while_pending=observed` for hail, and the
+`hailFalls` has `coverage=only_failing observed_failing_in=HailWithShed`.
+Read that scenario's row. It reports `while_pending=observed` for hail, and the
 guarantee fails when the gardener fetches the tools and hail prevents
 watering.
 

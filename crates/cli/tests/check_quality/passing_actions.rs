@@ -49,15 +49,16 @@ fn batch_quality_identifies_actions_missing_from_passing_scenarios() {
         "{complete}"
     );
     assert!(
-        complete.contains("action hailFalls coverage=only_failing"),
+        complete.contains("action hailFalls coverage=only_failing observed_failing_in=NoShed"),
         "{complete}"
     );
     assert!(
-        complete.contains("action idle coverage=only_failing"),
+        complete.contains("action idle coverage=only_failing observed_failing_in=NoShed"),
         "{complete}"
     );
     assert!(
-        complete.contains("action fetchTools coverage=observed_passing"),
+        complete
+            .contains("action fetchTools coverage=observed_passing observed_passing_in=WithShed"),
         "{complete}"
     );
     assert!(
@@ -89,7 +90,7 @@ fn batch_quality_identifies_actions_missing_from_passing_scenarios() {
         "{partial}"
     );
     assert!(
-        partial.contains("action hailFalls coverage=unknown"),
+        partial.contains("action hailFalls coverage=unknown observed_failing_in=NoShed"),
         "{partial}"
     );
     assert!(!partial.contains("coverage=only_failing"), "{partial}");
@@ -133,7 +134,8 @@ fn batch_quality_identifies_actions_missing_from_passing_scenarios() {
         "{selected_property}"
     );
     assert!(
-        selected_property.contains("action hailFalls coverage=only_failing"),
+        selected_property
+            .contains("action hailFalls coverage=only_failing observed_failing_in=NoShed"),
         "{selected_property}"
     );
     assert!(
@@ -146,11 +148,12 @@ fn batch_quality_identifies_actions_missing_from_passing_scenarios() {
         "{partial}"
     );
     assert!(
-        partial.contains("action hailFalls coverage=unknown"),
+        partial.contains("action hailFalls coverage=unknown observed_failing_in=NoShed"),
         "{partial}"
     );
     assert!(
-        partial.contains("action fetchTools coverage=observed_passing"),
+        partial
+            .contains("action fetchTools coverage=observed_passing observed_passing_in=WithShed"),
         "{partial}"
     );
     assert!(!partial.contains("coverage=only_failing"), "{partial}");

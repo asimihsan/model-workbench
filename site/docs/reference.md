@@ -200,6 +200,13 @@ Violating checks can stop at the first counterexample. The summary
 cannot infer action absence in those scenarios. A named action may
 count as observed even when it preserves the model state.
 
+When the summary has an example, `observed_passing_in` or
+`observed_failing_in` names the first scenario of that kind among the
+selected checks in declaration order. The checker observed the action
+during exploration. The action may be absent from the saved
+counterexample. A failing example can accompany `coverage=unknown`
+when another scenario's incomplete check prevents a conclusion.
+
 ### Action activity during a pending response
 
 For supported temporal checks, `--quality` also reports named actions
