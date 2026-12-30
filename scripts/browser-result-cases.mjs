@@ -99,8 +99,26 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(page.locator("#save-trace")).toBeEnabled();
     await page.locator("#replay").click();
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
+    await page.locator("#scenario").selectOption("Strong");
+    await run(page, "holds");
+    await page.locator("#replay").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
+    await expect(page.locator("#scenario")).toHaveValue("Strong");
+    await expect(page.locator(".query-kind")).toHaveText("NoStarvation in Weak");
+    await expect(page.locator("#transport-status")).toHaveText("Replay validated for the recorded selection.");
+
     await page.locator("#work-limit").fill("1000000");
     await expect(page.locator("#stale-result")).toBeVisible();
+
+    await page.locator("#replay").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
+    await expect(page.locator("#stale-result")).toHaveCount(0);
+    const editor = page.locator(".cm-content");
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.insertText("\n// Source changed after replay");
+    await expect(page.locator("#stale-result")).toBeVisible();
+    await expect(page.locator("#evidence-interpretation")).toContainText("earlier inputs");
   });
 
   test("verified solver cancellation clears pending evidence and replaces the worker", async ({page}) => {

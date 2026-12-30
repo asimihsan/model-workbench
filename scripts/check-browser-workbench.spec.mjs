@@ -570,7 +570,7 @@ test("guide evidence interpretation, mobile layout and edited sources", async ({
   await run(page,"violation");
   await page.locator("#replay").click();
   await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
-  await expect(page.locator("#evidence-interpretation")).toContainText("does not exhaust every execution");
+  await expect(page.locator("#evidence-interpretation")).toContainText("Use a separate check to explore other executions.");
   await page.setViewportSize({width:390,height:844});
   await page.getByText("1. What is represented as state?",{exact:true}).click();
   await page.locator(".model-guide").screenshot({path:test.info().outputPath("mobile-guide.png")});

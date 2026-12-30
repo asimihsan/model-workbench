@@ -165,6 +165,8 @@ pub(super) fn receive(text: &str) {
                     } else {
                         "Work limit reached. The check is incomplete.".into()
                     }
+                } else if response["ok"] == true && operation == "replay" {
+                    "Replay validated for the recorded selection.".into()
                 } else if response["ok"] == true {
                     "Complete. Results apply to the current inputs.".into()
                 } else {

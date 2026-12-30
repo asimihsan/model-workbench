@@ -55,8 +55,10 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
                 <p>"This browser cannot interpret the result as verification evidence."</p>
             </div> }.into_any();
         };
-        let interpretation = if replay {
-            "Replay validates the saved configuration, initial state and named steps against this source, including the recorded witness obligation. It does not exhaust every execution, establish unbounded correctness, or validate a deployed system.".to_owned()
+        let interpretation = if replay && stale {
+            "This replay was validated for earlier inputs. Replay it again before using the displayed evidence.".to_owned()
+        } else if replay {
+            "Replay validates the recorded selection, saved configuration, initial state and named steps against the model source used for replay. It checks the recorded witness obligation within that finite scope. Use a separate check to explore other executions.".to_owned()
         } else if stale {
             "This result belongs to earlier inputs. The guide now describes your current selection; run it again before drawing a conclusion from the displayed evidence.".to_owned()
         } else if let (Some(guide), Some(outcome)) = (selected_guide(&current), outcome) {
@@ -76,8 +78,13 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
         let show_generation=!replay && (report["verification"].is_null() || report["engine"].is_string());
         let scope=report["selection"]["scope"].as_object().cloned().unwrap_or_default();
         let bindings=report["instance"]["bindings"].clone();
+        let property = report["selection"]["property"].as_str().unwrap_or("");
+        let query = match (replay, report["selection"]["scenario"].as_str()) {
+            (true, Some(scenario)) => format!("{property} in {scenario}"),
+            _ => property.to_owned(),
+        };
         view! { <div class="result-body">
-            <div class="panel-heading"><h2>"Result"</h2><span class="query-kind">{report["selection"]["property"].as_str().unwrap_or("").to_owned()}</span></div>
+            <div class="panel-heading"><h2>"Result"</h2><span class="query-kind">{query}</span></div>
             {stale.then(||view!{<p class="stale" id="stale-result">"Earlier inputs — run again before using this evidence."</p>})}
             <p id="verdict" class=format!("verdict {verdict}") data-outcome=verdict>{readable}</p>
             <p id="evidence-interpretation" class="evidence-interpretation">{interpretation}</p>

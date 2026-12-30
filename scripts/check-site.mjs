@@ -448,7 +448,7 @@ async function journey(browser,browserName,mount,viewport){
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await page.locator("#replay").click();
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
-    await expect(page.locator("#evidence-interpretation")).toContainText("does not exhaust every execution");
+    await expect(page.locator("#evidence-interpretation")).toContainText("Use a separate check to explore other executions.");
     await page.locator("#example").selectOption("print-shop");
     await expect(page.locator("#scenario")).toHaveValue("RoutineInspection");
     await expect(page.locator("#property")).toHaveValue("Recovered");
