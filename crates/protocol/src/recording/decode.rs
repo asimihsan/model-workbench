@@ -6,7 +6,7 @@ use serde_json::Value as Json;
 use super::{
     EXPECTED_OBSERVATION_LIMIT, ExternalRecording, OBSERVATION_MAPPING_BYTE_LIMIT,
     ObservationMapping, RECORDING_BYTE_LIMIT, RECORDING_CHECK_BYTE_LIMIT, RECORDING_STEP_LIMIT,
-    RecordingCheck, RecordingOutcome, RecordingStop,
+    RecordingCheck, RecordingCompletion, RecordingOutcome, RecordingStop,
 };
 use crate::strict_json::{Strict, binding_shapes, value_shapes};
 
@@ -56,11 +56,16 @@ pub fn decode_recording_check(bytes: &[u8]) -> Result<RecordingCheck, DecodeErro
         return Err(DecodeError::WorkCounts);
     }
     let bounded = match &report.result {
-        RecordingOutcome::Matched { steps, path } => *steps == path.steps.len(),
+        RecordingOutcome::Matched { steps, path } => {
+            report.completion == RecordingCompletion::Complete && *steps == path.steps.len()
+        }
         RecordingOutcome::Unresolved {
             step,
             reason: RecordingStop::Interrupted,
-        } => (1..=RECORDING_STEP_LIMIT + 1).contains(step),
+        } => {
+            report.completion == RecordingCompletion::Interrupted
+                && (1..=RECORDING_STEP_LIMIT + 1).contains(step)
+        }
         RecordingOutcome::Mismatch { step, .. } | RecordingOutcome::Unresolved { step, .. } => {
             *step <= RECORDING_STEP_LIMIT
         }

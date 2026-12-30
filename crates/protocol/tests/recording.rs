@@ -162,6 +162,30 @@ fn rejects_unknown_versions_and_invalid_work_counts() {
 }
 
 #[test]
+fn recording_completeness_constrains_the_reported_outcome() {
+    let accepted = |value: &Value| decode_recording_check(value.to_string().as_bytes()).is_ok();
+    for (completion, complete) in [("interrupted", false), ("complete", true)] {
+        let mut value = report();
+        value["completion"] = json!(completion);
+        assert_eq!(accepted(&value), complete, "matched / {completion}");
+
+        value["result"] = json!({"status":"unresolved", "step":1, "reason":"interrupted"});
+        assert_eq!(accepted(&value), !complete, "interruption / {completion}");
+
+        for reason in ["budget", "missing_observation"] {
+            value["result"] = json!({"status":"unresolved", "step":0, "reason":reason});
+            assert!(accepted(&value), "{reason} / {completion}");
+        }
+        value["result"] = json!({
+            "status":"mismatch", "step":0,
+            "observed":{"command":null,"arguments":[],"reply":null,"fields":[]},
+            "expected_examples":[]
+        });
+        assert!(accepted(&value), "mismatch / {completion}");
+    }
+}
+
+#[test]
 fn report_positions_fit_the_maximum_recording() {
     let mut value = report();
     value["result"]["steps"] = json!(RECORDING_STEP_LIMIT);
@@ -177,6 +201,11 @@ fn report_positions_fit_the_maximum_recording() {
         ("interrupted", RECORDING_STEP_LIMIT + 2, false),
         ("interrupted", 0, false),
     ] {
+        value["completion"] = json!(if reason == "interrupted" {
+            "interrupted"
+        } else {
+            "complete"
+        });
         value["result"] = json!({"status":"unresolved","step":step,"reason":reason});
         assert_eq!(
             decode_recording_check(value.to_string().as_bytes()).is_ok(),
