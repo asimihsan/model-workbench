@@ -9,8 +9,24 @@ lets a legitimate recipient join. You only need a browser.
 
 ## Check what the service promises
 
-Download the {download}`invitation model <invitation_reissue.model>`.
-In the {workbench}`browser workbench`, choose **Open model** and load it.
+Predict which rule will stop a revoked link and still let a replacement
+work. Run all eight checks here to compare the rules.
+
+```{raw} html
+<section id="invitation-lab" aria-label="Invitation checks" hidden>
+  <div class="fence-controls">
+    <button id="invitation-run" type="button">Compare invitation rules</button>
+    <button id="invitation-stop" type="button" hidden>Cancel</button>
+  </div>
+  <p role="status"></p>
+  <div id="invitation-detail" tabindex="-1" hidden></div>
+</section>
+```
+
+To step through the same model, open the
+{workbench}`browser workbench <invitation-reissue>`.
+You can also download the {download}`invitation model <invitation_reissue.model>`
+for offline use.
 
 1. Select `AccountMatch` and `SomeInvitationWasPending`. Choose **Run check**.
    The claim asks whether *some* invitation was pending immediately

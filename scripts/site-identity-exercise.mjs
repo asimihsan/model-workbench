@@ -92,6 +92,33 @@ export async function investigateInvitations(page, expect, origin, mount) {
   await article.getByRole("link", {name: "Can a revoked invitation work again?"}).click();
   const url = origin + mount + "docs/invitation-tutorial/";
   await expect(page).toHaveURL(url);
+  const lab = article.locator("#invitation-lab");
+  const start = lab.getByRole("button",{name:"Compare invitation rules"});
+  const detail = lab.locator("#invitation-detail");
+  await start.evaluate(button=>{button.click(); document.querySelector("#invitation-stop").click();});
+  await expect(start).toBeFocused();
+  await expect(lab.getByRole("status")).toHaveText("Cancelled.");
+  await start.press("Enter");
+  await expect(lab.getByRole("status")).toContainText("Four traces replayed",{timeout:35000});
+  await expect(detail).toBeFocused();
+  await expect(detail.locator("li")).toHaveCount(8);
+  for (const finding of ["AccountMatch · SomeInvitationWasPending · holds",
+    "presentOld() · old Revoked → Accepted · new Pending → Pending",
+    "presentOld() · old Revoked → Accepted · new Unissued → Unissued",
+    "AccountBlock · FreshApprovalAfterRevocation · unreachable",
+    "Exact · FreshApprovalAfterRevocation · found · State 3 → 4 · presentNew() · old Revoked → Revoked · new Pending → Accepted"])
+    await expect(detail).toContainText(finding);
+  assert(await lab.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  const preview = page.locator(".page-copy details");
+  await expect(preview.locator("pre")).toContainText("presentOld()");
+  const path = "**/workbench/examples/invitation-reissue.model";
+  await page.route(path,route=>route.fulfill({body:"model Changed {}"}));
+  await start.click();
+  await expect(lab.getByRole("status")).toContainText("Unresolved");
+  await expect(detail).toBeHidden();
+  await expect(preview).toBeHidden();
+  await expect(preview.locator("pre")).toHaveText("");
+  await page.unroute(path);
   const pending = page.waitForEvent("download");
   await article.getByRole("link", {name: "invitation model"}).click();
   const download = await pending;
@@ -99,7 +126,8 @@ export async function investigateInvitations(page, expect, origin, mount) {
   assert.deepEqual(buffer, await fs.readFile(new URL("../examples/authorization-scale/invitation_reissue.model", import.meta.url)));
   await article.getByRole("link", {name: "browser workbench"}).click();
   await expect(page.locator("#run")).toBeEnabled();
-  await page.locator("#source-file").setInputFiles({name: download.suggestedFilename(), buffer, mimeType: "text/plain"});
+  await expect(page.locator("#example")).toHaveValue("invitation-reissue");
+  await expect(page.locator("#property")).toHaveValue("OnlyPresentedPending");
   await expect(page.locator(".cm-content")).toContainText("model InvitationReissue");
   const scenario = page.locator("#scenario");
   await scenario.selectOption("AccountMatch");

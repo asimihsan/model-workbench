@@ -73,6 +73,18 @@ pub(super) fn load_catalog() {
                         });
                     }
                 }
+                if requested == "invitation-reissue" {
+                    catalog.examples.push(crate::state::Example {
+                        id: requested.clone(),
+                        title: "Invitation reissue".into(),
+                        source: "examples/invitation-reissue.model".into(),
+                        scenario: "AccountMatch".into(),
+                        property: "OnlyPresentedPending".into(),
+                        description: "Can a replacement invitation make a revoked link work again?"
+                            .into(),
+                        guide: None,
+                    });
+                }
                 let initial = catalog
                     .examples
                     .iter()
