@@ -69,7 +69,50 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await expect(page.locator("#verdict, #query-expectation, #contrast-result")).toHaveCount(0);
   });
 
+  async function alterComparison(page, change) {
+    await page.context().route("**/pkg/engine-worker.js", async route => {
+      const worker = await route.fetch();
+      const script = await worker.text();
+      const execute = "const response = session.execute(request.request);";
+      expect(script).toContain(execute);
+      await route.fulfill({response:worker,body:script.replace(execute,`
+        const input = JSON.parse(request.request);
+        let response = session.execute(request.request);
+        if (input.operation === "contrast") {
+          const packet = JSON.parse(response);
+          ${change}
+          response = JSON.stringify(packet);
+        }
+      `)});
+    });
+  }
+
+  test("failed contrast details cannot display a selected state", async ({page}) => {
+    await alterComparison(page,`
+      if (Object.hasOwn(input, "state")) {
+        if (!packet.ok || !packet.report.selected_state) throw Error("Missing control state");
+        packet.ok = false;
+      }
+    `);
+    await ready(page);
+    await example(page, "fair-lock");
+    await compare(page, {
+      scenario: "Weak", property: "NoStarvation", mode: "fairness", alternative: "Strong",
+    });
+    await page.locator("#contrast-inspect-state").click();
+    await expect(page.locator("#transport-status")).toContainText("comparison did not match");
+    await expect(page.locator("#contrast-state-detail")).toHaveCount(0);
+  });
+
   test("pinned fairness comparison cannot substitute the opposite delivery policy", async ({page}) => {
+    await alterComparison(page,`
+      if (request.substitute) {
+        const opposite = JSON.parse(session.execute(JSON.stringify({...input, instance:request.substitute})));
+        if (packet.report.alternative.result.outcome !== "holds" ||
+            opposite.report.alternative.result.outcome !== "violation") throw Error("Bad control");
+        packet.report.alternative.result = opposite.report.alternative.result;
+      }
+    `);
     await page.addInitScript(() => {
       const send = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function(packet,...args) {
@@ -77,7 +120,8 @@ export function registerContrastCases({ test, expect, ready, example, openSource
           const envelope = JSON.parse(packet);
           const request = JSON.parse(envelope.request);
           if (request.operation === "contrast") {
-            request.instance = window.swapPin;
+            if (window.resultOnly) envelope.substitute = window.swapPin;
+            else request.instance = window.swapPin;
             packet = JSON.stringify({...envelope,request:JSON.stringify(request)});
           }
         }
@@ -115,10 +159,18 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await compare(page,{scenario:"Free",property:"Progress",mode:"fairness",alternative:"Weak"});
     await expect(page.locator("#contrast-alternative-verdict")).toContainText("Weak · holds");
     const {readFile} = await import("node:fs/promises");
-    await page.evaluate(text => {window.swapPin = text;},await readFile(off,"utf8"));
-    await page.locator("#run-contrast").click();
-    await expect(page.locator("#transport-status")).toContainText("comparison did not match",{timeout:3000});
-    await expect(page.locator("#contrast-alternative-verdict, #contrast-result")).toHaveCount(0);
+    const pin = await readFile(off,"utf8");
+    for (const resultOnly of [false, true]) {
+      if (resultOnly) {
+        await page.evaluate(() => {window.swapPin = null;});
+        await page.locator("#run-contrast").click();
+        await expect(page.locator("#contrast-alternative-verdict")).toContainText("Weak · holds");
+      }
+      await page.evaluate(values => Object.assign(window, values), {swapPin:pin, resultOnly});
+      await page.locator("#run-contrast").click();
+      await expect(page.locator("#transport-status")).toContainText("comparison did not match",{timeout:3000});
+      await expect(page.locator("#contrast-alternative-verdict, #contrast-result")).toHaveCount(0);
+    }
   });
 
   async function compare(page, { scenario, property, mode, alternative }) {

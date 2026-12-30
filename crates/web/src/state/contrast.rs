@@ -1,59 +1,10 @@
 use super::{AppState, Value, json};
 
 #[cfg(any(test, target_arch = "wasm32"))]
-impl super::Inputs {
-    fn matches_comparison_pin(&self, report: &Value) -> bool {
-        let Some(pin) = &self.pin else {
-            return report.get("instance") == Some(&Value::Null);
-        };
-        let Some(payload) = crate::verified_report::configuration_payload(
-            &pin.text,
-            report["source_sha256"].as_str().unwrap_or_default(),
-        ) else {
-            return false;
-        };
-        let instance = json!(payload.instance);
-        if self.contrast_mode != "fairness" || report["instance"] != instance {
-            return false;
-        }
-        for side in [&report["baseline"], &report["alternative"]] {
-            if side["assumptions"].is_null() {
-                if report["status"] == "complete" {
-                    return false;
-                }
-            } else if side["assumptions"]["instance"] != instance {
-                return false;
-            }
-            if !side["result"].is_null() {
-                let selection = &side["result"]["selection"];
-                if selection["scope"] != instance["scope"] || selection["model"] != payload.model {
-                    return false;
-                }
-            }
-            if let Some(trace) = side["replay"]["trace"].as_str() {
-                let Ok(model_workbench_protocol::strict_json::Strict(envelope)) =
-                    serde_json::from_str(trace)
-                else {
-                    return false;
-                };
-                let body = if envelope.is_array() {
-                    &envelope[2]
-                } else {
-                    &envelope["payload"]
-                };
-                let bindings = if body.is_array() {
-                    &body[4]
-                } else {
-                    &body["bindings"]
-                };
-                if bindings != &instance["bindings"] {
-                    return false;
-                }
-            }
-        }
-        true
-    }
+mod evidence;
 
+#[cfg(any(test, target_arch = "wasm32"))]
+impl super::Inputs {
     pub fn accepts_observations(&self, report: &Value, step: Option<usize>) -> bool {
         use model_workbench_protocol::contrast::v1::Assessment;
         // An empty selection relaxes the observation requirement only.
@@ -164,25 +115,6 @@ impl AppState {
             );
         }
         Ok(choices)
-    }
-
-    #[cfg(any(test, target_arch = "wasm32"))]
-    pub fn matches_baseline(&self, report: &Value, detail: bool) -> bool {
-        let baseline = &report["baseline"];
-        if !detail {
-            return baseline["origin"] == "search";
-        }
-        let Some(trace) = self.contrast_trace("baseline") else {
-            return false;
-        };
-        baseline["origin"] == "supplied"
-            && baseline["search_status"] == "not_applicable"
-            && baseline.get("result") == Some(&Value::Null)
-            && match baseline.get("replay") {
-                Some(Value::Null) => matches!(report["status"].as_str(), Some("cutoff" | "error")),
-                Some(replay) => replay["status"] == "verified" && replay["trace"] == trace,
-                None => false,
-            }
     }
 
     pub fn contrast_detail_request(&self, index: u32) -> Result<Value, String> {
@@ -343,6 +275,42 @@ mod tests {
     }
 
     #[test]
+    fn a_completed_comparison_requires_consistent_search_and_replay_outcomes() {
+        let app = AppState::default();
+        let side = json!({"scenario":"Free","origin":"search","search_status":"complete",
+            "result":{"selection":{"scenario":"Free","property":"Progress"},"outcome":"violation"},
+            "replay":{"status":"verified"}});
+        let mut report = json!({"status":"complete","property":"Progress","baseline":side,"alternative":side,
+            "assessment":{"disposition":"survives"}});
+        assert!(app.matches_comparison(&report, false));
+        for field in ["baseline", "alternative"] {
+            for (pointer, value) in [
+                ("/result/outcome", json!("holds")),
+                ("/replay", Value::Null),
+                ("/result/selection/property", json!("Other")),
+                ("/result/selection/scenario", json!("Other")),
+                ("/origin", json!("supplied")),
+                ("/search_status", json!("cutoff")),
+            ] {
+                let mut changed = report.clone();
+                *changed[field].pointer_mut(pointer).unwrap() = value;
+                assert!(
+                    !app.matches_comparison(&changed, false),
+                    "{field} {pointer}"
+                );
+            }
+        }
+        report["alternative"]["result"]["outcome"] = json!("holds");
+        report["alternative"]["replay"] = Value::Null;
+        assert!(!app.matches_comparison(&report, false));
+        report["assessment"]["disposition"] = json!("excluded_by_fairness");
+        assert!(app.matches_comparison(&report, false));
+        report["status"] = json!("cutoff");
+        report["baseline"]["replay"] = Value::Null;
+        assert!(app.matches_comparison(&report, false));
+    }
+
+    #[test]
     fn detail_and_replay_use_only_current_original_artifacts() {
         let mut app = AppState::default();
         app.inputs.source = "model Source {}".into();
@@ -362,20 +330,23 @@ mod tests {
             text: "unrelated loaded trace".to_owned().into(),
             source_at_load: app.inputs.source.clone(),
         });
-        let mut reply = json!({"status":"complete","baseline":{"origin":"supplied",
+        let mut reply = json!({"status":"complete","property":"Safe",
+            "alternative":{"origin":"search","scenario":"Changed","search_status":"complete",
+                "result":{"selection":{"scenario":"Changed","property":"Safe"},"outcome":"holds"},"replay":null},
+            "baseline":{"origin":"supplied",
             "search_status":"not_applicable","result":null,
             "replay":{"status":"verified","trace":"baseline original bytes"}}});
-        assert!(app.matches_baseline(&reply, true));
-        assert!(!app.matches_baseline(&reply, false));
+        assert!(app.matches_comparison(&reply, true));
+        assert!(!app.matches_comparison(&reply, false));
         reply["baseline"]["origin"] = json!("search");
-        assert!(!app.matches_baseline(&reply, true));
+        assert!(!app.matches_comparison(&reply, true));
         reply["baseline"]["origin"] = json!("supplied");
         reply["baseline"]["replay"]["trace"] = json!("alternative original bytes");
-        assert!(!app.matches_baseline(&reply, true));
+        assert!(!app.matches_comparison(&reply, true));
         reply["baseline"]["replay"] = Value::Null;
-        assert!(!app.matches_baseline(&reply, true));
+        assert!(!app.matches_comparison(&reply, true));
         reply["status"] = json!("cutoff");
-        assert!(app.matches_baseline(&reply, true));
+        assert!(app.matches_comparison(&reply, true));
         let detail = app.contrast_detail_request(2).unwrap();
         assert_eq!(detail["baseline_trace"], "baseline original bytes");
         assert_eq!(detail["state"], 2);

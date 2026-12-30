@@ -140,12 +140,19 @@ pub(super) fn receive(text: &str) {
                 "error": {"kind": "unsupported_response", "message": message}
             });
         }
-        if matches!(operation.as_str(), "contrast" | "contrast_detail") && response["ok"] == true {
+        if matches!(operation.as_str(), "contrast" | "contrast_detail") {
+            let successful = response["ok"] == true && response.get("error").is_none();
+            let diagnostic = response["ok"] == false
+                && response.get("report").is_none()
+                && response["error"]["kind"].is_string()
+                && response["error"]["message"].is_string();
             let step = (operation == "contrast_detail").then_some(current.selected_step);
-            if !pending
-                .inputs
-                .accepts_observations(&response["report"], step)
-                || !current.matches_baseline(&response["report"], step.is_some())
+            if !diagnostic
+                && (!successful
+                    || !pending
+                        .inputs
+                        .accepts_observations(&response["report"], step)
+                    || !current.matches_comparison(&response["report"], step.is_some()))
             {
                 runtime.fail("The comparison did not match the selected variables, states, configuration or trace.");
                 return;
