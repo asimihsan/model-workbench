@@ -109,6 +109,12 @@ pub(crate) fn read(
             "The explored scope has no admissible configuration.",
         ),
         Evidence::StructuralSat(sat) if trace.is_none() => {
+            if inputs.generation != "auto"
+                || inputs.execution != "auto"
+                || !inputs.canonical_keys.trim().is_empty()
+            {
+                return None;
+            }
             let Budget::Verified { used, .. } = sat.work.budget else {
                 return None;
             };
@@ -293,6 +299,26 @@ mod tests {
             payload,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn owned_evidence_requires_compatible_search_options() {
+        let mut inputs = inputs();
+        let report = response(&inputs);
+        for generation in ["auto", "generic", "structured", "projected"] {
+            for execution in ["auto", "enumerate"] {
+                for keys in ["", "  ", "routing"] {
+                    inputs.generation = generation.into();
+                    inputs.execution = execution.into();
+                    inputs.canonical_keys = keys.into();
+                    assert_eq!(
+                        read(&report, &inputs, Some(Expectation::Holds)).is_some(),
+                        generation == "auto" && execution == "auto" && keys.trim().is_empty(),
+                        "{generation}, {execution}, {keys:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -1,5 +1,5 @@
 export function registerPolicyCases({test,expect,ready,run}) {
-    const model = `model Release {
+  const model = `model Release {
       const approved: Bool
       const notify: Bool
       predicate Impossible = approved and not approved
@@ -28,8 +28,12 @@ export function registerPolicyCases({test,expect,ready,run}) {
     }
   });
 
-  for (const solver of ["auto","exhaustive","standard"]) {
-    test("generic check rejects projected evidence under "+solver, async ({page}) => {
+  const controls = ["auto","exhaustive","standard"].map(solver => ({solver,substitute:"projected"}));
+  controls.push({solver:"auto",substitute:"auto"});
+  for (const {solver,substitute} of controls) {
+    const owned = substitute === "auto";
+    test("generic check rejects "+(owned ? "owned" : "projected")+" evidence under "+solver, async ({page}) => {
+      test.skip(owned && process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "0", "Requires the structural solver");
       await page.context().route("**/pkg/engine-worker.js",async route => {
         const worker = await route.fetch();
         const script = await worker.text();
@@ -41,22 +45,26 @@ export function registerPolicyCases({test,expect,ready,run}) {
           if (input.options?.generation === "generic") {
             const original = JSON.parse(response).report;
             if ((original.result?.verdict ?? original.outcome) !== "cutoff") throw Error("Expected generic cutoff");
-            input.options.generation = "projected";
+            input.options.generation = ${JSON.stringify(substitute)};
             response = session.execute(JSON.stringify(input));
             const substitute = JSON.parse(response).report;
-            if ((substitute.result?.verdict ?? substitute.outcome) !== "instance_not_found") throw Error("Expected complete projection");
+            if ((substitute.result?.verdict ?? substitute.outcome) !== "instance_not_found") throw Error("Expected complete search");
+            if (${owned} && substitute.result.solver.selected !== "owned") throw Error("Expected owned solver");
           }
         `)});
       });
       await ready(page);
+      // Enough independent constants to trigger automatic structural SAT.
+      const source = owned ? model.replace("const notify: Bool",
+        Array.from({length:12},(_,i) => "const notify"+i+": Bool").join(" ")) : model;
       await page.locator("#source-file").setInputFiles({
-        name:"release.model", mimeType:"text/plain", buffer:Buffer.from(model),
+        name:"release.model", mimeType:"text/plain", buffer:Buffer.from(source),
       });
       await expect(page.locator("#property")).toHaveValue("Impossible");
       await page.locator(".advanced summary").click();
       await page.locator("#solver").selectOption(solver);
       await page.locator("#generation").selectOption("generic");
-      await page.locator("#work-limit").fill("20");
+      await page.locator("#work-limit").fill(owned ? "500" : "20");
       await page.locator("#run").click();
       await expect(page.locator("#engine-error")).toContainText("cannot interpret",{timeout:3000});
       await expect(page.locator("#verdict")).toHaveCount(0);
