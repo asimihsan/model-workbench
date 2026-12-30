@@ -152,9 +152,22 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         .iter()
         .map(|path| comparisons::Capture::load(path))
         .collect::<Result<Vec<_>, _>>()?;
-    if let Some(saved) = &saved {
+    let covered = if let Some(saved) = &saved {
         preflight_inventory(saved, &header, &plan, &captures, &comparisons)?;
-    }
+        prose
+            .as_deref()
+            .map(|prose| {
+                let text = std::str::from_utf8(prose).expect("prose was validated");
+                markers::coverage(
+                    text,
+                    &hex(Sha256::digest(saved)),
+                    count + captures.len() + comparisons.len(),
+                )
+            })
+            .transpose()?
+    } else {
+        None
+    };
     let recordings = captures
         .iter()
         .enumerate()
@@ -180,13 +193,8 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
             comparisons::write_draft(out, &comparisons)?;
         }
         Action::Verify { .. } => {
-            let prose = prose.as_deref().expect("verify loaded the prose");
-            let text = std::str::from_utf8(prose).expect("prose was validated");
-            let covered = markers::coverage(
-                text,
-                &hex(Sha256::digest(&bytes)),
-                count + recordings.len() + comparisons.len(),
-            )?;
+            // The saved bytes whose citations were checked equal the reproduced inventory.
+            let covered = covered.expect("verify checked review coverage");
             if !comparisons.is_empty() {
                 let comparisons_count = comparisons.len();
                 let suffix = if comparisons_count == 1 { "" } else { "s" };

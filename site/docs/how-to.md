@@ -578,10 +578,11 @@ model-workbench review verify "$model" "$evidence/inventory.json" "$evidence/rev
   --temporal-comparison "$comparison"
 ```
 
-Verification reproduces the declared checks, their replay evidence
-and the attached comparison, then checks the citations. Verify a
-modified copy against the same inventory to see how a source change
-invalidates its evidence.
+Verification first checks the inventory identity and that the review
+accounts for every entry. It then reproduces the declared checks,
+replay evidence, and attached comparison. Verify a modified copy
+against the same inventory to see how a source change invalidates
+its evidence.
 
 ```sh
 cp "$model" "$evidence/changed.model"

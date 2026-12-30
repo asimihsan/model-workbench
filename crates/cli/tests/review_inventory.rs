@@ -156,7 +156,21 @@ fn changed_evidence_and_hidden_or_missing_markers_cannot_verify() {
     }
     let mut substituted: serde_json::Value = serde_json::from_slice(&inventory.stdout).unwrap();
     substituted["entries"][0]["replay"] = substituted["entries"][1]["replay"].clone();
-    write_review(root, &serde_json::to_vec(&substituted).unwrap(), COVERED);
+    let substituted = serde_json::to_vec(&substituted).unwrap();
+    write_review(
+        root,
+        &substituted,
+        "<!-- workbench-cite: 1 -->\n<!-- workbench-cite: 2 -->",
+    );
+    let incomplete = verify();
+    assert_eq!(incomplete.status.code(), Some(2));
+    assert!(incomplete.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&incomplete.stderr).contains("review does not account for check 3"),
+        "{incomplete:?}"
+    );
+
+    write_review(root, &substituted, COVERED);
     let rejected = verify();
     assert_eq!(rejected.status.code(), Some(2));
     assert!(
