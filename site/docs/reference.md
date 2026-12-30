@@ -1252,6 +1252,7 @@ the result against the model and the actual observations, run
 `check-recording` with the original model, mapping and recording.
 
 
+(operation-mappings)=
 ### Match a command that spans several model actions
 
 Use `--operation-mapping operations.json` in place of `--mapping`
@@ -1276,8 +1277,14 @@ rules apply to the completed state. An intermediate state can match
 the recorded effect count while the marker remains unwritten.
 
 Workbench retains compatible paths up to the verification limits.
-Each operation allows up to 64 internal steps. A pending path that
-reaches the bound leaves the command unresolved. The report uses
+Each operation allows up to 64 internal steps. Across the entire
+capture, Workbench also limits a compatible path to 256 modeled steps,
+including entries and internal steps. A capture may reach this
+ceiling before it reaches the 256-command input limit. For example,
+128 commands with two modeled steps each fit exactly. A further
+command remains unresolved even with work units available.
+
+The report uses
 `model-workbench/operation-recording-check/v1`. A successful result's
 `command_ends` lists cumulative modeled step counts after each
 external command. These boundaries identify the intervening modeled

@@ -157,6 +157,8 @@ finishes when `pending` becomes `Idle`. The independent read in
 writes at the acknowledgement boundary. Workbench uses that last
 observation to check the completed delivery. If you generate the case
 with `--internal-steps 0`, Workbench reports a budget cutoff at command 2.
+For longer recordings, the [operation limits](reference.md#operation-mappings)
+also include a total of 256 modeled steps across all commands.
 
 The interrupted recording ends after the sender checkpoint. The SQLite
 readings show what happened during the attempted delivery. The recording
