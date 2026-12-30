@@ -222,6 +222,9 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
     let crate::strict_json::Strict(json) =
         serde_json::from_str(request).map_err(|e| bad(format!("invalid request JSON: {e}")))?;
     if !json.is_object()
+        || json
+            .get("filters")
+            .is_some_and(|filters| !filters.is_object())
         || json.get("options").is_some_and(|options| {
             !options.is_object()
                 || options

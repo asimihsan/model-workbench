@@ -256,3 +256,18 @@ proptest::proptest! {
         }
     }
 }
+
+#[test]
+fn describe_requires_named_filter_fields() {
+    for filters in [r#"[["fifo"],[]]"#, "[[],[]]", "null"] {
+        let request = serde_json::json!({
+            "operation":"describe",
+            "source":include_str!("../../../examples/rollback/rollback.model"),
+            "filters":serde_json::from_str::<serde_json::Value>(filters).unwrap()
+        });
+        let reply = model_workbench::wire::execute_json(&request.to_string());
+        let value: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(value["ok"], false, "{filters}: {reply}");
+        assert!(value.get("report").is_none());
+    }
+}
