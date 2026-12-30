@@ -6,6 +6,10 @@ impl AppState {
     }
 
     pub fn comparison_choices(&self) -> Result<Vec<String>, &'static str> {
+        self.choices_for_mode(&self.inputs.contrast_mode)
+    }
+
+    pub fn choices_for_mode(&self, mode: &str) -> Result<Vec<String>, &'static str> {
         let choose = "Select a scenario and property from the current model.";
         let description = self.description.as_ref().ok_or(choose)?;
         let baseline = description
@@ -33,7 +37,7 @@ impl AppState {
                 "Only this scenario declares the selected check. Declare the same check in a second scenario to compare them.",
             );
         }
-        if self.inputs.contrast_mode == "fairness" && baseline.kind != "temporal" {
+        if mode == "fairness" && baseline.kind != "temporal" {
             return Err(
                 "Fairness needs a temporal property. Switch to Behavior to compare this invariant.",
             );

@@ -19,6 +19,7 @@ pub(crate) fn ContrastControls(state: RwSignal<AppState>) -> impl IntoView {
             <div class="option-grid">
                 <label>"Comparison mode"
                     <select id="contrast-mode"
+                        disabled=move || state.with(|s| s.choices_for_mode("behavior").is_err())
                         prop:value=move || state.get().inputs.contrast_mode
                         on:change=move |event| {
                             let mode = event_target_value(&event);

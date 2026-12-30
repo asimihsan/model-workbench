@@ -10,12 +10,15 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await ready(page, "/?example=backup-upload");
     await page.locator("#run").click();
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "holds");
+    await page.locator("#run-coverage").click();
+    await expect(page.locator("#pending-results")).toContainText("Exploration complete");
     const shortcut = page.getByRole("navigation",{name:"Investigation"}).getByRole("link",{name:"Compare",exact:true});
     await shortcut.focus();
     await page.keyboard.press("Enter");
     const panel = page.locator("#compare-panel");
     await expect(panel).toContainText("separate models", {timeout:3000});
     await expect(panel.locator("#contrast-alternative")).toBeDisabled();
+    await expect(panel.locator("#contrast-mode")).toBeDisabled();
     const opened = page.waitForEvent("popup");
     await panel.getByRole("link",{name:"Open the reconnect design in a new tab"}).click();
     const other = await opened;
@@ -23,6 +26,8 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await other.getByRole("link",{name:"Compare",exact:true}).click();
     await expect(other.locator("#compare-panel a")).toHaveAttribute("href","?example=backup-upload");
     await other.close();
+    await expect(page.locator("#stale-result")).toHaveCount(0);
+    await expect(page.locator("#pending-results")).toContainText("Exploration complete");
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
     await openSource(page, source("rollback"));
     await expect(panel.getByRole("link")).toHaveCount(0);
