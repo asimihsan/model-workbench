@@ -6,14 +6,19 @@ including sending different replies to different recipients. The original
 thresholds in this example require four matching proposals to endorse
 a value and four matching endorsements to decide it.
 
-What happens if you lower either threshold to three so a replica can move
-ahead sooner?
+You want replicas to decide sooner. Predict what will happen if you
+lower the endorsement threshold, the decision threshold, or both.
+Can the same change behave differently in the next round?
 
 ## Establish a decision and vary the fault count
 
 Build the [CLI from a local checkout](getting-started.md) and run the
 Fish commands from the repository root. Each block uses a fresh
 evidence directory.
+
+Before running the checks, write two sets of four identities from A through
+F with the smallest possible overlap. Which identities would have to
+equivocate for those sets to support conflicting choices in the same phase?
 
 ```{workbench-tutorial} ben-or-faults
 ```
@@ -24,15 +29,24 @@ correct replica can decide. Agreement holds in the same bounded model.
 Allowing E and F to equivocate gives two correct replicas enough
 conflicting endorsements to disagree.
 
-Each recipient chooses a view with five distinct senders. To understand
-the threshold, compare two sets of four supporters among six replicas.
-They share at least two identities. With one faulty replica, at least
-one shared identity is correct and sends a consistent message in that
-phase. With two faulty replicas, those shared identities can both
-equivocate. The trace demonstrates that the choices needed for
-disagreement are actually reachable in the model.
+Each recipient chooses a view with five distinct senders. A sender can
+contribute at most one vote to that view.
+
+```{raw} html
+<details><summary>Check your two groups</summary>
+<p>For example, ABEF and CDEF share E and F. In Default, E is correct
+and sends a consistent message in that phase. In TwoFaults, E and F
+can both equivocate. The counterexample shows that conflicting
+decisions are reachable with two faults in this model.</p>
+</details>
+```
 
 ## Change one guard at a time
+
+Write down which of your three proposals you would ship for this one-round
+design. Compare the two repairs against the same failing execution.
+For each repair, write down the first blocked call and the result of
+checking the repaired design on its own.
 
 ```{workbench-tutorial} ben-or-thresholds
 ```
@@ -57,10 +71,16 @@ decisions.
 
 ## Open the second round
 
-In the [model guide](models/ben-or.md), select **Open in the workbench**.
-Run `Agreement` in `RelaxedDecision` to see the disagreement, then replay it. Select
-`Finality` to see what happens when a replica responds after deciding.
-Repeat with `RelaxedEndorsement`.
+Open the two-round example from the [model guide](models/ben-or.md).
+Keep `RelaxedDecision` selected.
+
+1. Run `Agreement` and choose **Replay trace**. Enter `26` in **State** and
+   press Tab. Open **Full state**, then record the decisions for A and B
+   before switching properties.
+2. Run `Finality` and replay it. Inspect **State** `26` and `27`.
+   Which replica changes its decision in the last call?
+3. Try the same checks in `RelaxedEndorsement`. Does fixing just one
+   guard preserve the result you found in the one-round exercise?
 
 ```{workbench-tutorial} ben-or-two-rounds
 ```
@@ -86,13 +106,26 @@ can see enough endorsements to adopt either estimate. A permitted
 combination of choices makes one the second-round decision.
 
 Agreement asks whether replicas disagree in a state. Finality asks
-whether one replica changes a decision across a transition. Both can hold
-while replicas decide against a unanimous honest input. Check that
-separately with `UnanimousValidity` in the one-round `AllInputs` scenario.
-The original
-thresholds satisfy both properties on these schedules. Neither original
-schedule asks an already-decided replica to respond again. The
-`RepeatedDecision` control exercises that behavior with unanimous inputs.
+whether one replica changes a decision across a transition. The original
+thresholds satisfy both properties on these schedules.
+To see whether the schedules exercise the promise made by finality,
+run `FirstRoundDecision` in `OriginalDecisionSchedule` and
+`OriginalEndorsementSchedule`. Check whether either schedule can bring
+a replica into round two with a decision already made.
+
+Now try `RepeatedDecision`. Run `MatchingRepeat` and replay its witness.
+Then check `Finality` for the same scenario. What evidence does this
+add to the earlier successful finality checks?
+
+```{raw} html
+<details><summary>Compare the finality evidence</summary>
+<p>Neither of the original pressure schedules permits a first-round
+decision. The unanimous schedule produces a first-round decision and
+allows a replica to repeat it in round two. The reachability witness
+exercises that repeated response. The separate finality check holds
+for the whole unanimous schedule in the model.</p>
+</details>
+```
 
 ## Read the scope of the result
 
@@ -100,9 +133,12 @@ The one-round model explores alternatives in its finite receive-view
 abstraction. The two-round model executes fixed recipient views and
 response order, with branching for adoption and coin choices. The
 independent oracle in `examples/ben-or/scheduled_oracle.py` verifies
-those views and the grounded steps. The example covers agreement and finality in these
-scopes. Coin outcomes are choices, so the model makes no claim about
-probabilistic termination.
+those views and the grounded steps. Coin outcomes are choices, so the
+model makes no claim about probabilistic termination.
+
+Agreement and finality can hold even if replicas decide against a
+unanimous honest input. The native one-round `--full` command below
+checks `UnanimousValidity` in `AllInputs` separately.
 
 Use the five-million-unit browser budget for the scheduled cases. The
 fixed one-round cases use a separate 25-million-unit budget in the

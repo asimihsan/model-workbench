@@ -83,6 +83,10 @@ test("Ben-Or distinguishes two-round agreement from finality", async ({page}) =>
     await page.locator("#property").selectOption("Agreement");
     await run(page, "holds");
     await expect(page.locator("#evidence-interpretation")).toContainText("chosen two-round schedule");
+    await page.locator("#property").selectOption("Finality");
+    await run(page, "holds");
+    await page.locator("#property").selectOption("FirstRoundDecision");
+    await run(page, "unreachable");
   }
   for (const scenario of ["RelaxedDecision", "RelaxedEndorsement"]) {
     await page.locator("#scenario").selectOption(scenario);
@@ -96,8 +100,26 @@ test("Ben-Or distinguishes two-round agreement from finality", async ({page}) =>
       expect(trace.payload.witness.steps).toHaveLength(property === "Agreement" ? 26 : 27);
       await page.locator("#replay").click();
       await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
+      for (const [index, decision] of [["26", "A: Zero, B: One"], ["27", "A: One, B: One"]]) {
+        if (index === "27" && property === "Agreement") break;
+        await page.locator("#step-index").fill(index);
+        await page.locator("#step-index").press("Tab");
+        await expect(page.locator("#selected-step")).toContainText(index + ". ");
+        const state = page.locator(".witness details").filter({hasText: "Full state"});
+        const values = state.locator("dl");
+        if (!(await values.isVisible())) await state.locator("summary").click();
+        const decisions = values.getByText("decision", {exact: true}).locator("xpath=following-sibling::dd[1]");
+        await expect(decisions).toContainText(decision);
+      }
     }
   }
+  await page.locator("#scenario").selectOption("RepeatedDecision");
+  await page.locator("#property").selectOption("MatchingRepeat");
+  await run(page, "found");
+  await page.locator("#replay").click();
+  await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
+  await page.locator("#property").selectOption("Finality");
+  await run(page, "holds");
 });
 
 test("print shop distinguishes bookmark safety from progress", async ({page}) => {
