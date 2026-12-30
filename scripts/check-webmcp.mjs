@@ -95,13 +95,24 @@ try {
       blockedCoverage,
       await invoke("invariant_coverage",{...blockedArgs,work_limit:String(BigInt(blockedCoverage.report.work)-1n)}),
       await invoke("invariant_coverage",{...args,scenario:"reorderable"}),
-      await invoke("invariant_coverage",{...args,property:"Quiescent"})
+      await invoke("invariant_coverage",{...args,property:"Quiescent"}),
+      await invoke("invariant_coverage",{
+        ...args, scenario:"S", property:"Safe",
+        source:`model Branches {
+          enum Marker { Tag }
+          enum Container { Wrapped(Bool) }
+          init { true }
+          invariant Safe = Wrapped((match Tag { Tag => true })) == Wrapped(true)
+          scenario S {}
+          check Safe in S
+        }`
+      })
     ];
   },{source,changed,fair});
   const [description,fifo,broken,zero,missing,large,oversized,allocation,
     fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
     padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload,
-    exercised,blocked,unfinished,violated,unsupported] = answers;
+    exercised,blocked,unfinished,violated,nonInvariant,folded] = answers;
   for (const [answer,states,seen] of [[exercised,"6",true],[blocked,"3",false]]) {
     assert.equal(answer.status,"checked");
     assert.equal(answer.report.verdict,"holds");
@@ -115,7 +126,11 @@ try {
   assert.equal(unfinished.report.actions.rows.find(row=>row.action==="deliver").finding,"unknown");
   assert.equal(violated.report.verdict,"violation");
   assert.equal(violated.report.actions.exhaustive,false);
-  assert.equal(unsupported.status,"diagnostic");
+  assert.equal(nonInvariant.status,"diagnostic");
+  assert.equal(folded.status,"checked");
+  assert.equal(folded.report.verdict,"holds");
+  assert.equal(folded.report.branches.status,"unsupported");
+  assert.equal(folded.report.actions.exhaustive,true);
   assert.equal(drawing.status,"replayed_diagram");
   assert.equal(drawing.report.steps,4);
   assert.equal(drawing.report.work,replayed.report.work);

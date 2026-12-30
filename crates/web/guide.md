@@ -61,6 +61,10 @@ agent.
 - `model_workbench_invariant_coverage` takes `source`, `scenario`,
   `property` and `work_limit`. For a state invariant, read
   `report.verdict` separately from `report.branches` and `report.actions`.
+  For an implication, `entered[0]` records whether the condition was
+  false and `entered[1]` whether it was true. If the engine simplifies
+  a branch before execution, branch coverage can be `unsupported`
+  even when the invariant holds and action coverage is complete.
   In Rollback, try `fifo` with delivery disabled. The invariant holds
   even though the implication never sees its true condition. Only
   exhaustive coverage establishes absence. A cutoff leaves gaps unknown.
