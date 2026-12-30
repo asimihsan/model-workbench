@@ -73,6 +73,29 @@ test("catalog and exact local source populate choices without waiting for typing
   expect(await page.evaluate(() => window.choiceRefresh.held())).toBe(0);
 });
 
+test("opening a model rejects invalid UTF-8 and preserves a valid file's leading BOM", async ({ page }) => {
+  await page.addInitScript(holdEditDebounce, true);
+  await page.goto("?example=order-delivery");
+  await expect(page.locator("#run")).toBeEnabled();
+  const before = await page.evaluate(() => window.choiceRefresh.sources());
+  const source = "model Uploaded {\r\n predicate Valid = true\r\n scenario Imported {}\r\n find instance Valid in Imported\r\n}\r\n";
+  const picker = page.locator("#source-file");
+  await picker.setInputFiles({
+    name: "bad.model", mimeType: "text/plain",
+    buffer: Buffer.concat([Buffer.from(source + "// "), Buffer.from([255])]),
+  });
+  await expect(page.locator("#transport-status")).toHaveText("File error: Model file is not valid UTF-8.");
+  await expect(page.locator(".cm-content")).toContainText("model OrderDelivery");
+  await expect(page.locator("#run")).toBeEnabled();
+  expect(await page.evaluate(() => window.choiceRefresh.sources())).toEqual(before);
+
+  const withBom = "\ufeff" + source;
+  await picker.setInputFiles({
+    name: "bom.model", mimeType: "text/plain", buffer: Buffer.from(withBom),
+  });
+  await expect.poll(() => page.evaluate(() => window.choiceRefresh.sources())).toEqual([...before, withBom]);
+});
+
 test("typing requests one description for the final source after the debounce", async ({ page }) => {
   await page.addInitScript(holdEditDebounce, false);
   await page.goto("?example=order-delivery");

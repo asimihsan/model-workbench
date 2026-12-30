@@ -121,14 +121,21 @@ pub fn open_file(file: Option<web_sys::File>, kind: FileKind) {
         return;
     }
     spawn_local(async move {
-        let result = JsFuture::from(file.text()).await;
+        let result = if matches!(kind, FileKind::Source) {
+            read_model_file(&file).await
+        } else {
+            JsFuture::from(file.text())
+                .await
+                .map(|value| value.as_string().unwrap_or_default())
+                .map_err(js_error)
+        };
         if !current_revision(revision) {
             return;
         }
         let text = match result {
-            Ok(value) => value.as_string().unwrap_or_default(),
-            Err(error) => {
-                reject_file(&js_error(error));
+            Ok(text) => text,
+            Err(message) => {
+                reject_file(&message);
                 return;
             }
         };
@@ -163,6 +170,14 @@ pub fn open_file(file: Option<web_sys::File>, kind: FileKind) {
             });
         });
     });
+}
+
+async fn read_model_file(file: &web_sys::File) -> Result<String, String> {
+    let value = JsFuture::from(file.array_buffer())
+        .await
+        .map_err(js_error)?;
+    let bytes = js_sys::Uint8Array::new(&value).to_vec();
+    String::from_utf8(bytes).map_err(|_| "Model file is not valid UTF-8.".into())
 }
 
 fn load_source(revision: u64, source: String, install: impl FnOnce(&mut AppState, String)) {
