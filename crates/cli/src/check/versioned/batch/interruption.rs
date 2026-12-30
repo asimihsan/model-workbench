@@ -144,6 +144,7 @@ fn batch_completion_requires_delivering_totals() {
                 json,
                 verdict_words: false,
                 quality: false,
+                jobs: std::num::NonZeroUsize::MIN,
                 options: CheckOptions::default(),
                 trace_dir: None,
                 filters: BatchFilters::default(),
@@ -187,5 +188,45 @@ fn batch_completion_requires_delivering_totals() {
             .unwrap_err();
             assert!(error.message.contains("summary not delivered"), "{error:?}");
         }
+    }
+}
+
+#[test]
+fn interrupted_quality_output_does_not_publish_later_workers_traces() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir.path().join("quality-interruption.model");
+    std::fs::write(
+        &model,
+        "model Interrupt { var ready: Bool init { not ready }
+         invariant Safe = ready scenario S {} scenario T {} scenario U {}
+         check Safe in S check Safe in T check Safe in U }",
+    )
+    .unwrap();
+    for jobs in [1, 2, 8] {
+        let traces = dir.path().join(jobs.to_string());
+        let error = crate::check::run_batch(
+            DisconnectOnFlush,
+            crate::check::BatchRequest {
+                model: model.clone(),
+                options: CheckOptions::default(),
+                trace_dir: Some(traces.clone()),
+                filters: BatchFilters::default(),
+                json: false,
+                verdict_words: false,
+                quality: true,
+                jobs: NonZeroUsize::new(jobs).unwrap(),
+            },
+        )
+        .unwrap_err();
+        assert!(
+            error.message.contains("reader closed on flush"),
+            "{error:?}"
+        );
+        let mut traces = std::fs::read_dir(traces).unwrap();
+        assert_eq!(
+            traces.next().unwrap().unwrap().file_name(),
+            "S-Safe.trace.json"
+        );
+        assert!(traces.next().is_none());
     }
 }

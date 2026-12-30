@@ -83,6 +83,10 @@ fn single_check_reports_quality_without_changing_its_verdict_or_trace() {
         ),
         (&["--ad-hoc"], "--quality cannot be combined with --ad-hoc"),
         (
+            &["--declared-or-ad-hoc"],
+            "--quality cannot be combined with --declared-or-ad-hoc",
+        ),
+        (
             &["--solver", "auto"],
             "--quality requires exhaustive text output",
         ),

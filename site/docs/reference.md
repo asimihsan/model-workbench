@@ -887,11 +887,13 @@ ordinary work budget and trace format. Other queries run independently.
 
 Use `check MODEL --all --jobs 4 --json` to run independent checks
 concurrently. The experimental option accepts one to eight workers
-and supports automatic text and v2 JSON output. Query results and
-trace publication stay in declared order, and each query keeps its
-own work allowance. Parallel workers use separate search memory, so
-total memory can grow with worker count. One job uses the ordinary
-sequential path.
+and supports automatic text, exhaustive quality text, and v2 JSON.
+With `--quality`, each worker checks its query independently. The
+CLI rejects combining quality with `--share-safety`. Query results,
+quality observations, and trace publication stay in declaration order.
+Each query keeps its own work allowance. Workers use separate search
+memory, so total memory can grow with worker count. One job uses the
+ordinary sequential path.
 
 With `--share-safety`, a worker takes up to eight consecutive safety
 queries in the same scenario. If shared checking is unavailable, that

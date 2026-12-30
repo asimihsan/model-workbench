@@ -30,6 +30,7 @@ const TOPICS: &[Topic] = &[
         notes: &[
             "Use --json for the latest output schema. Use --json-v1 or --json-v2 to pin a version.",
             "--all checks selected queries in declaration order and judges them against their expect clauses.",
+            "Batch quality checks accept --jobs and report observations and traces in declaration order.",
             "--declared-or-ad-hoc keeps an exact declared query, or synthesizes one without an expectation.",
             "Batch text accepts --verdict-words. Declared text and v2 checks use automatic solver selection by default.",
             "--execution auto|enumerate controls finite-check execution.",

@@ -2,13 +2,14 @@
 
 use std::{
     io::{self, Write},
+    num::NonZeroUsize,
     path::PathBuf,
 };
 
 use model_workbench as workbench;
 use model_workbench_protocol::check::v2::BatchFilters;
 
-use super::{quality, selection, trace_output};
+use super::{ordered, quality, selection, trace_output};
 
 use crate::{
     args,
@@ -24,7 +25,13 @@ pub(crate) struct BatchRequest {
     pub(crate) json: bool,
     pub(crate) verdict_words: bool,
     pub(crate) quality: bool,
+    pub(crate) jobs: NonZeroUsize,
 }
+
+type Checked = (
+    Result<workbench::CheckReport, workbench::Diagnostic>,
+    Option<quality::Observation>,
+);
 
 pub(crate) fn run_batch(
     mut out: impl Write,
@@ -38,6 +45,7 @@ pub(crate) fn run_batch(
         json,
         verdict_words,
         quality,
+        jobs,
     } = request;
     let model = model.as_path();
     let options = &options;
@@ -110,17 +118,21 @@ pub(crate) fn run_batch(
     } else {
         quality::PassingActions::default()
     };
-    for &index in &queries.indices {
-        let query = &description.queries[index];
-        let label = render::query(query);
-        let (checked, observation) = if quality {
+    let query_at = |position: usize| &description.queries[queries.indices[position]];
+    let check = |position| {
+        let query = query_at(position);
+        if quality {
             quality::check(&document, query, options)
         } else {
             (
                 workbench::check_with_options(&document, &query.scenario, &query.property, options),
                 None,
             )
-        };
+        }
+    };
+    let mut emit = |position, (checked, observation): Checked| {
+        let query = query_at(position);
+        let label = render::query(query);
         #[cfg(feature = "branch-coverage")]
         if let Some(observation) = &observation {
             passing_actions.observe(
@@ -198,6 +210,18 @@ pub(crate) fn run_batch(
         if let Some(observation) = observation {
             observation.render(&mut out, &label).map_err(output_error)?;
         }
+        if quality {
+            out.flush().map_err(output_error)?;
+        }
+        Ok::<_, workbench::Diagnostic>(())
+    };
+    let count = queries.indices.len();
+    if jobs.get() == 1 || count < 2 {
+        for position in 0..count {
+            emit(position, check(position))?;
+        }
+    } else {
+        ordered::visit(count, jobs, || check, emit).map_err(ordered::diagnostic)?;
     }
     #[cfg(feature = "branch-coverage")]
     passing_actions.render(&mut out).map_err(output_error)?;

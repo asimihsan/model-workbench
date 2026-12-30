@@ -380,7 +380,8 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
     if quality && !all {
         let incompatible = [
             (progress, "--progress"),
-            (ad_hoc || declared_or_ad_hoc, "ad hoc queries"),
+            (ad_hoc, "--ad-hoc"),
+            (declared_or_ad_hoc, "--declared-or-ad-hoc"),
             (instance.is_some(), "--instance"),
         ];
         if let Some((_, flag)) = incompatible.into_iter().find(|(active, _)| *active) {
@@ -400,12 +401,13 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
     if jobs.is_some()
         && (!all
             || json
-            || quality
             || verdict_words
-            || (!json_v2 && matches!(solver, Some(SolverMode::Exhaustive | SolverMode::Owned))))
+            || (!quality
+                && !json_v2
+                && matches!(solver, Some(SolverMode::Exhaustive | SolverMode::Owned))))
     {
         return Err(input(
-            "--jobs requires --all with automatic text or v2 JSON",
+            "--jobs requires --all with automatic text, quality text, or v2 JSON",
         ));
     }
     let incompatible = [
@@ -500,7 +502,10 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
         && !incompatible.iter().any(|(present, _)| *present);
     let automatic_text = command == "check"
         && !json
-        && (default_verified || solver == Some(SolverMode::Auto) || share_safety || jobs.is_some());
+        && (default_verified
+            || solver == Some(SolverMode::Auto)
+            || share_safety
+            || (jobs.is_some() && !quality));
     if json_v2 || automatic_text {
         return versioned::select(
             versioned::Selection {
@@ -638,6 +643,7 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
             json,
             verdict_words,
             quality,
+            jobs: jobs.unwrap_or(NonZeroUsize::MIN),
         }));
     }
     if trace_dir.is_some() {

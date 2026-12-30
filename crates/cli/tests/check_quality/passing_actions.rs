@@ -73,6 +73,13 @@ fn batch_quality_identifies_actions_missing_from_passing_scenarios() {
     assert!(!cutoff.contains("coverage=absent_from_passing"), "{cutoff}");
 
     let partial = invoke(&["--work-limit", "200"], 3);
+    for jobs in ["2", "4", "8"] {
+        assert_eq!(
+            invoke(&["--work-limit", "200", "--jobs", jobs], 3),
+            partial,
+            "mixed cutoff and completed result with {jobs} workers",
+        );
+    }
     assert!(
         partial.contains("BedIsWatered in WithShed verdict=cutoff"),
         "{partial}"
