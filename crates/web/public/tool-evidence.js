@@ -33,7 +33,7 @@ function completeDiagram(text, steps, lasso) {
   if (typeof text !== "string" || text.length > 48 * 1024 ||
       new TextEncoder().encode(text).length > 48 * 1024 ||
       !/^---\ntitle: "[^\n]*"\n---\nsequenceDiagram\n/.test(text) ||
-      !/\n    Note over p\d+(?:,p\d+)?: replayed [^\n]+\n$/.test(text)) return false;
+      !/\n    Note over p\d+(?:,p\d+)?: replayed(?: |<br\/>)[^\n]+\n$/.test(text)) return false;
   let count = 0, loop = false, closed = false;
   for (const line of text.split("\n")) {
     if (line.startsWith("    loop ")) {

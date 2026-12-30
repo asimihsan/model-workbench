@@ -21,3 +21,15 @@ test("diagram transport preserves complete steps, closing note and loop groundin
     assert.equal(accepts({lasso:{...lasso,grounding}}),false);
   }
 });
+
+test("the closing note can wrap immediately after replayed", () => {
+  for (const length of [41,42]) {
+    const property = "Q".repeat(length);
+    const selection = {model:"Queue",scenario:"Idle",property,scope:{}};
+    const trace = JSON.stringify({payload:{...selection,source_sha256:"s",witness:{steps:[]}}});
+    const separator = length === 41 ? " " : "<br/>";
+    const report = {kind:"replay_diagram_v1",source_sha256:"s",trace_sha256:"t",selection,
+      work:"3",steps:0,lasso:null,mermaid:`---\ntitle: "Queue: ${property} in Idle"\n---\nsequenceDiagram\n    participant p0 as Queue\n    Note over p0: replayed${separator}${property}\n`};
+    assert(diagramMatches(report,trace,"s","t","3"), String(length));
+  }
+});
