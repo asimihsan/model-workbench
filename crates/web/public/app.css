@@ -21,7 +21,7 @@ select { padding-block: 0; }
 .guide-sections ul {padding-left:1.3rem;}
 .guide-sections li+li {margin-top:.6rem;}
 .guide-sections a {overflow-wrap:anywhere;}
-.evidence-interpretation {font-size:.93rem;line-height:1.6;border-left:3px solid #4875bf;padding-left:.85rem;}
+.evidence-interpretation {overflow-wrap:anywhere;font-size:.93rem;line-height:1.6;border-left:3px solid #4875bf;padding-left:.85rem;}
 @media(max-width:700px) {.guide-sections{grid-template-columns:1fr;}.model-guide{padding:1rem;}.selected-question{padding:.5rem .75rem;}}
 
 .contrast-controls {

@@ -21,6 +21,23 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(page).toHaveTitle("Your model — Model Workbench");
   });
 
+  test("long unresolved names stay readable on phones", async ({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await ready(page,"/?example=backup-upload");
+    const name = "BackupFinishes".repeat(12);
+    const model = readFileSync(new URL("../site/docs/backup-upload.model",import.meta.url),"utf8");
+    await page.locator("#source-file").setInputFiles({
+      name:"long.model", mimeType:"text/plain", buffer:Buffer.from(model.replaceAll("BackupFinishes",name)),
+    });
+    await expect(page.locator("#property")).toHaveValue(name);
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("1");
+    await run(page,"cutoff");
+    const message = page.locator("#evidence-interpretation");
+    await expect(message).toContainText(name + " remains unresolved");
+    expect(await message.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  });
+
   test("an unfinished search names the unresolved question and separates the method", async ({page})=>{
     await ready(page,"/?example=backup-upload");
     await page.locator(".advanced summary").click();
