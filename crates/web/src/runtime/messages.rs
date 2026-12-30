@@ -279,13 +279,13 @@ pub(super) fn receive(text: &str) {
                 match serde_json::from_value(response["report"]["description"].clone()) {
                     Ok(value) => value,
                     Err(_) => {
-                        runtime.fail("Invalid model description.");
+                        runtime.transport_failure("Invalid model description.", true);
                         return;
                     }
                 };
             let Ok(variables) = serde_json::from_value(response["report"]["variables"].clone())
             else {
-                runtime.fail("Invalid state variable list.");
+                runtime.transport_failure("Invalid state variable list.", true);
                 return;
             };
             description.variables = variables;

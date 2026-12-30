@@ -475,7 +475,6 @@ impl Runtime {
         if self.pending.is_some() {
             self.stop_worker();
         }
-        self.start_worker()?;
         self.next_id = self
             .next_id
             .checked_add(1)
@@ -502,8 +501,13 @@ impl Runtime {
             replay_trace_sha256,
             recording_receiver: None,
         });
+        // Startup can fail synchronously. Keep the request identity available
+        // to the transport error handler even when no Worker was created.
+        self.start_worker()?;
         self.state.update(|state| {
-            state.retry_choices = false;
+            if operation == "describe" {
+                state.retry_choices = false;
+            }
             state.busy = true;
             prepare(state);
         });
@@ -538,11 +542,13 @@ impl Runtime {
     }
 
     fn fail(&mut self, message: &str) {
-        let retry_choices = self.reading_choices();
+        self.transport_failure(message, self.reading_choices());
+    }
+    fn transport_failure(&mut self, message: &str, retry_choices: bool) {
         self.stop_worker();
         self.state.update(|state| {
             state.busy = false;
-            state.retry_choices = retry_choices;
+            state.retry_choices |= retry_choices;
             state.status = format!("Transport error: {message}");
         });
     }
