@@ -72,5 +72,16 @@ check of `Flexible` also reports a violation. Another execution can
 still distinguish the policies. Repeatedly receiving and trying an
 unusable key is fair in `TryFirst`. In `Flexible`, deferral is enabled
 throughout the loop, so weak fairness excludes that same execution.
-The regression test supplies this second loop and checks it with
-ordinary replay and contrast.
+Search for that second loop with explicit path bounds.
+
+```sh
+traces=$(mktemp -d)
+model-workbench contrast examples/outcome-inventory/service_desk_closure.model \
+  --mode distinguish-temporal --property NextCustomerServed --baseline TryFirst \
+  --alternative Flexible --prefix-limit 1 --loop-limit 2 --trace-dir "$traces"
+model-workbench replay examples/outcome-inventory/service_desk_closure.model \
+  "$traces/01-baseline.trace.json" --explain-fairness
+```
+
+The saved baseline is the retry loop. The independently checked
+alternative trace still shows closure.

@@ -3,6 +3,7 @@ mod batch;
 mod behavior_text;
 mod diagram;
 mod distinguish;
+mod distinguish_temporal;
 mod json;
 mod publication;
 mod request;
@@ -37,6 +38,7 @@ pub(crate) struct Request {
     trace_dir: Option<PathBuf>,
     mode: ContrastMode,
     distinguish: Option<model_workbench::DistinguishingOptions>,
+    distinguish_temporal: Option<model_workbench::TemporalDistinguishingOptions>,
     observables: Vec<String>,
     json: bool,
     ad_hoc: bool,
@@ -54,6 +56,9 @@ impl Request {
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
     if let Some(limits) = request.distinguish {
         return distinguish::run(out, &request, limits);
+    }
+    if let Some(limits) = request.distinguish_temporal {
+        return distinguish_temporal::run(out, &request, limits);
     }
     if !request.additional_alternatives.is_empty() {
         return batch::run(out, &request);

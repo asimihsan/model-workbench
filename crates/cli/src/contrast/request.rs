@@ -1,6 +1,8 @@
 use std::ffi::OsString;
 
-use model_workbench::{ContrastMode, Diagnostic, DistinguishingOptions};
+use model_workbench::{
+    ContrastMode, Diagnostic, DistinguishingOptions, TemporalDistinguishingOptions,
+};
 
 use super::Request;
 use crate::args;
@@ -11,6 +13,8 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     let mut alternatives = Vec::new();
     let mut mode = None;
     let mut distinguish = false;
+    let mut distinguish_temporal = false;
+    let (mut prefix_limit, mut loop_limit) = (None, None);
     let (mut pair_limit, mut value_limit) = (None, None);
     let mut instance = None;
     let mut baseline_trace = None;
@@ -48,6 +52,12 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             }
             Some("--value-limit") if value_limit.is_none() => {
                 value_limit = Some(retention_allowance(&mut args, "--value-limit")?);
+            }
+            Some("--prefix-limit") if prefix_limit.is_none() => {
+                prefix_limit = Some(retention_allowance(&mut args, "--prefix-limit")?);
+            }
+            Some("--loop-limit") if loop_limit.is_none() => {
+                loop_limit = Some(retention_allowance(&mut args, "--loop-limit")?);
             }
             Some("--instance") if instance.is_none() => {
                 instance = Some(args::required(&mut args, "--instance")?.into());
@@ -91,9 +101,13 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                         distinguish = true;
                         ContrastMode::Behavior
                     }
+                    "distinguish-temporal" => {
+                        distinguish_temporal = true;
+                        ContrastMode::Behavior
+                    }
                     _ => {
                         return Err(args::input(
-                            "contrast --mode requires fairness, behavior or distinguish",
+                            "contrast --mode requires fairness, behavior, distinguish or distinguish-temporal",
                         ));
                     }
                 });
@@ -106,12 +120,20 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         }
     }
     let mode = mode.unwrap_or(ContrastMode::Fairness);
-    if !distinguish && (pair_limit.is_some() || value_limit.is_some()) {
+    if !distinguish && pair_limit.is_some() {
+        return Err(args::input("pair allowances require --mode distinguish"));
+    }
+    if !distinguish && !distinguish_temporal && value_limit.is_some() {
         return Err(args::input(
-            "--pair-limit and --value-limit require --mode distinguish",
+            "value allowances require --mode distinguish or distinguish-temporal",
         ));
     }
-    if distinguish
+    if !distinguish_temporal && (prefix_limit.is_some() || loop_limit.is_some()) {
+        return Err(args::input(
+            "--prefix-limit and --loop-limit require --mode distinguish-temporal",
+        ));
+    }
+    if (distinguish || distinguish_temporal)
         && (alternatives.len() != 1
             || ad_hoc
             || instance.is_some()
@@ -120,7 +142,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             || !observables.is_empty())
     {
         return Err(args::input(
-            "--mode distinguish requires one alternative and supports only --work-limit, --pair-limit, --value-limit, --json and --trace-dir with the named selections",
+            "distinguishing search requires one alternative and accepts only search limits, --json and --trace-dir with the named selections",
         ));
     }
     if ad_hoc && mode != ContrastMode::Behavior {
@@ -186,6 +208,15 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             value_limit: value_limit.unwrap_or(defaults.value_limit),
         }
     });
+    let distinguish_temporal = distinguish_temporal.then(|| {
+        let defaults = TemporalDistinguishingOptions::default();
+        TemporalDistinguishingOptions {
+            work_limit: work_limit.unwrap_or(defaults.work_limit),
+            prefix_steps: prefix_limit.unwrap_or(defaults.prefix_steps),
+            loop_steps: loop_limit.unwrap_or(defaults.loop_steps),
+            path_values: value_limit.unwrap_or(defaults.path_values),
+        }
+    });
     Ok(Request {
         model,
         property: property.ok_or_else(|| args::input("missing --property"))?,
@@ -198,6 +229,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         trace_dir,
         mode,
         distinguish,
+        distinguish_temporal,
         observables,
         json,
         ad_hoc,

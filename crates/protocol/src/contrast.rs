@@ -1,6 +1,7 @@
 //! Portable types for contrast stage outcomes.
 
 pub mod distinguish;
+pub mod distinguish_temporal;
 
 pub mod v1 {
     mod assessment;

@@ -122,6 +122,52 @@ charge. A failed replay with unknown cost reserves the remaining work.
 The `shared_failures` count covers examined edges that fail simultaneously,
 not every possible history.
 
+### Distinguishing temporal executions
+
+Use `contrast --mode distinguish-temporal` to search for a fair loop
+that violates a response property under the baseline policy and is
+excluded under the alternative. Both scenarios must have fixed
+compatible bindings, guarded updates and one unquantified response.
+The baseline must have a unique initial state.
+
+```sh
+traces=$(mktemp -d)
+model-workbench contrast examples/outcome-inventory/service_desk_closure.model \
+  --mode distinguish-temporal --property NextCustomerServed \
+  --baseline TryFirst --alternative Flexible --prefix-limit 1 --loop-limit 2 \
+  --trace-dir "$traces"
+```
+
+Both policies admit permanent closure. The search finds a different
+failure: repeated attempts with an unusable key. In `Flexible`, deferral
+is continuously enabled and never occurs in that loop, so weak fairness
+excludes the execution. The independent check of `Flexible` still
+reports its closure failure.
+
+Prefix and loop limits default to four steps each. The prefix can
+be empty and the loop must contain at least one step. The two limits
+can total at most 64 steps. `--value-limit` bounds the logical values
+retained on a candidate path, including action arguments. It defaults
+to 16,384. Search, replay and the independent alternative check share
+`--work-limit`.
+
+With `--json`, read `model-workbench/distinguishing-lasso/v1`. A
+`distinguished` result contains the witness and a separate contrast
+report with its checked replay, alternative assessment, and independent
+verdict. A `bounds_reached` result means that the configured search
+finished without a verified distinction. Open alternative loops can
+remain unresolved. A `cutoff` identifies an unfinished phase. The
+command exits 3 on cutoff, including a cutoff of the independent check
+after a distinction was verified. Exit 2 reports a diagnostic, and
+exit 0 reports completed analysis.
+
+Use the original model and the saved baseline trace together with
+`model-workbench replay`. The protocol decoder checks report
+consistency. Rust consumers can use `matches_replayed_baseline` with
+the replayed selection, witness, lasso and source and trace digests to verify that
+the report describes the saved execution. Generate the JSON Schema with
+`mise run schemas:generate -- lasso.json distinguishing-lasso-v1`.
+
 (model-quality-reports)=
 ## Model quality reports
 

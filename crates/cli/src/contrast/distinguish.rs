@@ -48,15 +48,7 @@ pub(super) fn run(
             },
             Ok(r) => match &r.finding {
                 ScheduleFinding::Exhausted => Finding::Exhausted {},
-                ScheduleFinding::Cutoff(p) => Finding::Cutoff {
-                    phase: match p {
-                        SchedulePhase::Initialization => Phase::Initialization,
-                        SchedulePhase::Expansion => Phase::Expansion,
-                        SchedulePhase::Retention => Phase::Retention,
-                        SchedulePhase::Evidence => Phase::Evidence,
-                        SchedulePhase::Verification => Phase::Verification,
-                    },
-                },
+                ScheduleFinding::Cutoff(p) => Finding::Cutoff { phase: phase(*p) },
                 ScheduleFinding::Distinguished(v) => Finding::Distinguished {
                     witness: Cow::Borrowed(
                         &v.baseline
@@ -128,5 +120,15 @@ pub(super) fn run(
             ContrastStatus::Cutoff(_) => Ok(3),
             ContrastStatus::Error(error) => Err(error),
         },
+    }
+}
+
+pub(super) fn phase(phase: SchedulePhase) -> Phase {
+    match phase {
+        SchedulePhase::Initialization => Phase::Initialization,
+        SchedulePhase::Expansion => Phase::Expansion,
+        SchedulePhase::Retention => Phase::Retention,
+        SchedulePhase::Evidence => Phase::Evidence,
+        SchedulePhase::Verification => Phase::Verification,
     }
 }

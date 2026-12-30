@@ -44,9 +44,11 @@ const TOPICS: &[Topic] = &[
         name: "contrast",
         forms: &[
             "model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior|distinguish] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--pair-limit N] [--value-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]",
+            "model-workbench contrast MODEL --mode distinguish-temporal --property P --baseline A --alternative B [--prefix-limit N] [--loop-limit N] [--work-limit N] [--value-limit N] [--json] [--trace-dir DIR]",
         ],
         notes: &[
             "Distinguish mode takes a single alternative. It gives the shortest verified distinguishing schedule within the supported fragment.",
+            "Distinguish-temporal mode searches bounded prefixes and loops for a verified distinction on a response property.",
             "Single-alternative behavior contrast also accepts --diagram-style, --lane and --caption.",
         ],
     },

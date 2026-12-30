@@ -325,3 +325,12 @@ fn write_skill_manifest_schema() {
         false,
     );
 }
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_distinguishing_lasso_schema() {
+    export(
+        reference_schema::<contrast::distinguish_temporal::Report<'static>>(),
+        false,
+    );
+}
