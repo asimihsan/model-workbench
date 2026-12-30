@@ -79,6 +79,9 @@ pub struct Binding {
 pub type State = Vec<Binding>;
 pub type Scope = BTreeMap<String, Vec<String>>;
 
+/// Reserved action label for an implicit or explicitly recorded stutter.
+pub const STUTTER_ACTION: &str = "@stutter";
+
 /// A complete constant assignment in a resolved scope.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]

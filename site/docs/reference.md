@@ -1224,6 +1224,9 @@ reaches the bound leaves the command unresolved. The report uses
 `command_ends` lists cumulative modeled step counts after each
 external command. These boundaries identify the intervening modeled
 actions without requiring the implementation recorder to observe them.
+
+An entry can use `@stutter` to observe an unchanged model state.
+Internal steps must be named model actions.
 An interrupted capture with a fully matched prefix reports the next
 external command as unresolved. If a pending operation reaches its
 bound first, the report identifies that operation's external command.

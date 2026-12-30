@@ -27,7 +27,7 @@ mod values;
 mod work_units;
 
 pub use values::{
-    Atom, Binding, GroundedAction, Instance, Lasso, Scope, SelectionInfo, State, Step, Value,
-    Witness, state_field,
+    Atom, Binding, GroundedAction, Instance, Lasso, STUTTER_ACTION, Scope, SelectionInfo, State,
+    Step, Value, Witness, state_field,
 };
 pub use work_units::WorkUnits;

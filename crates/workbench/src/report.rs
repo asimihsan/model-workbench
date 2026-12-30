@@ -6,7 +6,8 @@ mod check_v2;
 
 pub use check_v2::{CheckResultV2, CheckStatistics};
 pub use model_workbench_protocol::{
-    Atom, Binding, Instance, Lasso, Scope, SelectionInfo, State, Step, Value, Witness, WorkUnits,
+    Atom, Binding, Instance, Lasso, STUTTER_ACTION, Scope, SelectionInfo, State, Step, Value,
+    Witness, WorkUnits,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,9 +31,6 @@ pub struct Stats {
     pub states: u64,
     pub named_edges: u64,
 }
-
-/// Reserved action label for an implicit stutter in a temporal trace.
-pub const STUTTER_ACTION: &str = "@stutter";
 
 #[derive(Debug)]
 pub struct CheckReport {

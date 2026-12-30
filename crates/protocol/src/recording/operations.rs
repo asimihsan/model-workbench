@@ -9,7 +9,7 @@ use super::{
 };
 use crate::configuration::valid_digest;
 use crate::strict_json::binding_shapes;
-use crate::{Binding, Instance, Witness, WorkUnits};
+use crate::{Binding, Instance, STUTTER_ACTION, Witness, WorkUnits};
 use std::collections::BTreeSet;
 
 pub const INTERNAL_STEP_LIMIT: usize = 64;
@@ -92,6 +92,16 @@ impl OperationMapping {
         {
             return Err(DecodeError::Inventory);
         }
+        if mapping
+            .operations
+            .iter()
+            .flat_map(|operation| &operation.internal)
+            .any(|action| action.action == STUTTER_ACTION)
+        {
+            return Err(DecodeError::Data(serde::de::Error::custom(
+                "an internal action must be named",
+            )));
+        }
         Ok(mapping)
     }
 }
@@ -168,7 +178,14 @@ impl OperationRecordingCheck {
                 let mut previous = 0;
                 report.completion == RecordingCompletion::Complete
                     && command_ends.iter().all(|&end| {
-                        let valid = end > previous && end - previous <= INTERNAL_STEP_LIMIT + 1;
+                        let valid = path
+                            .steps
+                            .get(previous..end)
+                            .and_then(|segment| segment.split_first())
+                            .is_some_and(|(_, internal)| {
+                                internal.len() <= INTERNAL_STEP_LIMIT
+                                    && internal.iter().all(|step| step.action != STUTTER_ACTION)
+                            });
                         previous = end;
                         valid
                     })
