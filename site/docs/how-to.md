@@ -461,8 +461,10 @@ model-workbench check late-hail.model --scenario HailWithShed \
 ```
 
 Now the guarantee holds and the action still has `status=changing`.
-Its pending-response row says `while_pending=absent` because watering
-must already be complete. Try the same command with `--work-limit 0`.
+Its pending-response row says `while_pending=absent` and
+`outside_pending_only=true`. In this model, the guard means
+watering must already be complete. Try the same command with
+`--work-limit 0`.
 The cutoff leaves the pending-action question unresolved.
 
 Next, consider the service desk. A clerk can proceed after either

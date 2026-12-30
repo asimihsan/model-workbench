@@ -218,8 +218,14 @@ satisfied together create no pending interval.
 
 An observed action establishes a possible finite history. It gives
 no scheduling guarantee. A complete observation can establish an
-absence within the selected scope. Cutoffs and early termination
-leave unobserved actions unknown. When a cutoff interrupts a temporal
+absence within the selected scope. `outside_pending_only=true`
+means the action ran somewhere in the completed exploration and never
+started on a reachable history with the response still owed. This can include an
+action that first creates the obligation or one that occurs after it is
+discharged.
+
+Cutoffs and early termination leave unobserved actions unknown.
+When a cutoff interrupts a temporal
 search, `temporal_cutoff_phase` names the active phase if available.
 `graph_complete=true` means the active instance's reachable graph
 finished construction. Response coverage can still be incomplete.

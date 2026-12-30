@@ -33,9 +33,14 @@ pub(super) fn render(
             } else {
                 "unknown"
             };
+            let scope = if activity.exhaustive && count.named == 0 && action.named != 0 {
+                " outside_pending_only=true"
+            } else {
+                ""
+            };
             writeln!(
                 out,
-                "  action {} while_pending={finding} named={} discharging={}",
+                "  action {} while_pending={finding} named={} discharging={}{scope}",
                 action.action, count.named, count.discharging
             )?;
         }

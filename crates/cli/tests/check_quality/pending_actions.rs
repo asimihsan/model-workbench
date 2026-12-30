@@ -32,6 +32,7 @@ fn an_action_after_the_response_does_not_exercise_the_pending_obligation() {
         original.contains("action hailFalls while_pending=observed"),
         "{original}"
     );
+    assert!(!original.contains("outside_pending_only="), "{original}");
 
     let late = GARDEN
         .replace(
@@ -51,17 +52,57 @@ fn an_action_after_the_response_does_not_exercise_the_pending_obligation() {
         "{qualified}"
     );
     assert!(
-        qualified.contains("action hailFalls while_pending=absent named=0 discharging=0"),
+        qualified.contains(
+            "action hailFalls while_pending=absent named=0 discharging=0 outside_pending_only=true"
+        ),
         "{qualified}"
     );
     assert!(
-        qualified.contains("action water while_pending=observed named=1 discharging=1"),
+        qualified
+            .lines()
+            .any(|line| line.trim() == "action water while_pending=observed named=1 discharging=1"),
         "{qualified}"
     );
 
     let incomplete = review(&path, "0", 3);
     assert!(incomplete.contains("cutoff"), "{incomplete}");
     assert!(!incomplete.contains("while_pending=absent"), "{incomplete}");
+    assert!(
+        !incomplete.contains("outside_pending_only="),
+        "{incomplete}"
+    );
+}
+
+#[test]
+fn outside_pending_can_be_the_action_that_establishes_the_obligation() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("garden.model");
+    fs::write(
+        &path,
+        r#"model Duty {
+  var requested: Bool
+  var resolved: Bool
+  init { not requested and not resolved }
+  action request() when not requested { requested := true }
+  action finish() when requested and not resolved { resolved := true }
+  action unused() when false { resolved := true }
+  temporal BedIsWatered = always(requested implies eventually(resolved))
+  scenario HailWithShed { assume Finish: weak_fair(finish()) }
+  check BedIsWatered in HailWithShed expect holds
+}"#,
+    )
+    .unwrap();
+    let measured = review(&path, "100000", 0);
+    for expected in [
+        "action request while_pending=absent named=0 discharging=0 outside_pending_only=true",
+        "action finish while_pending=observed named=1 discharging=1",
+        "action unused while_pending=absent named=0 discharging=0",
+    ] {
+        assert!(
+            measured.lines().any(|line| line.trim() == expected),
+            "{measured}"
+        );
+    }
 }
 
 #[test]
@@ -85,6 +126,14 @@ fn pending_action_quality_identifies_the_interrupted_temporal_phase() {
             "{quality}"
         );
         assert!(!quality.contains("while_pending=absent"), "{quality}");
+        assert!(!quality.contains("outside_pending_only="), "{quality}");
+        if graph_complete {
+            assert!(
+                quality.contains("action hailFalls status=changing named=3 changing=3")
+                    && quality.contains("action hailFalls while_pending=unknown"),
+                "{quality}"
+            );
+        }
     }
     let before_graph = review(&path, "0", 3);
     assert!(
