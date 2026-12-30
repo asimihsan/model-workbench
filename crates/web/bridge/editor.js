@@ -122,7 +122,7 @@ globalThis.WorkbenchEditor = {
     const anchor = utf8ToEditorUtf16(source, start);
     const head = utf8ToEditorUtf16(source, end);
     entry.view.dispatch({ selection: { anchor, head },
-      effects: EditorView.scrollIntoView(EditorSelection.range(anchor, head), { y: "center" }),
+      effects: EditorView.scrollIntoView(EditorSelection.range(anchor, head)),
     });
     entry.view.focus();
     // CodeMirror reveals the range within its scroller. Also reveal the

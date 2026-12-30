@@ -192,6 +192,28 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await expect(page.locator("#contrast-result")).toHaveCount(0);
   });
 
+  test("short source keeps the guard and its return button together", async ({page}) => {
+    await page.setViewportSize({width:360,height:640});
+    await ready(page);
+    await openSource(page,`model M {
+      var x: Bool
+      init { not x }
+      action go() when not x { x := true }
+      invariant Safe = not x
+      scenario S {}
+      check Safe in S
+    }`);
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await page.locator("#step-index").fill("1");
+    await page.locator("#step-index").press("Tab");
+    await page.getByRole("button",{name:"Show guard for go",exact:true}).click();
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+    await expect(page.getByRole("button",{name:"Back to step 1",exact:true})).toBeInViewport({ratio:1,timeout:2000});
+    expect(await page.evaluate(()=>window.getSelection().getRangeAt(0).getBoundingClientRect().top >=
+      document.querySelector(".investigation-links").getBoundingClientRect().bottom)).toBe(true);
+  });
+
   test("trace links return from Compare to the original witness after side replay", async ({page}) => {
     await countMessages(page);
     await page.setViewportSize({width:390,height:844});
