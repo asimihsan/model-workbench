@@ -312,3 +312,24 @@ fn transition_sensitivity_matches_every_two_state_named_graph() {
         }
     }
 }
+
+#[test]
+fn a_missing_property_cannot_be_reported_as_unchanged() {
+    let document = prepare(SOURCE).unwrap();
+    let mut report = check_rule_sensitivity(
+        &document,
+        "TwoCarriers",
+        &["NeverShowOlder", "FinalNoticeIsLatest"],
+        &["rejectStale"],
+        RuleSensitivityOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        report.rule_removals().unwrap()[0].outcome,
+        model_workbench_protocol::sensitivity::RemovalOutcome::Changed
+    );
+    for row in &mut report.rows {
+        assert_eq!(row.cells.pop().unwrap().property, "NeverShowOlder");
+    }
+    assert!(report.rule_removals().is_none());
+}

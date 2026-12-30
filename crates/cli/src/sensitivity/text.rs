@@ -2,6 +2,7 @@ use super::{
     Diagnostic, Evidence, FaultActivation, Report, Trigger, explain, output_error, subsets,
 };
 use model_workbench_protocol::event_subsets::{EventGroup, EventSummary, MatchedOutcome};
+use model_workbench_protocol::sensitivity::{MeasureChange, RemovalOutcome};
 use std::io::{self, Write};
 
 pub(super) fn write(
@@ -125,6 +126,7 @@ pub(super) fn write(
         }
     }
     explain::write(out, report, trace_dir).map_err(output_error)?;
+    write_removals(out, report).map_err(output_error)?;
     subsets::write(out, report, trace_dir).map_err(output_error)?;
     write_events(out, report, trace_dir).map_err(output_error)?;
     if let (Some(events), Some(comparisons)) = (report.events, report.event_comparisons) {
@@ -174,6 +176,48 @@ pub(super) fn write(
         report.charged_work.0, report.work_limit.0
     )
     .map_err(output_error)
+}
+
+fn write_removals(out: &mut impl Write, report: &Report<'_>) -> io::Result<()> {
+    let Some(removals) = report.rule_removals else {
+        return Ok(());
+    };
+    writeln!(
+        out,
+        "Rule removals compared with their baselines (work limit {}, per-cell limit {})",
+        report.work_limit.0, report.cell_work_limit.0,
+    )?;
+    for removal in removals {
+        let finding = match (removal.outcome, removal.complete) {
+            (RemovalOutcome::Unchanged, _) => "Selected verdicts and observations unchanged",
+            (RemovalOutcome::Unresolved, _) => "Unresolved",
+            (RemovalOutcome::Changed, true) => "Changed",
+            (RemovalOutcome::Changed, false) => "Changed, with unresolved comparisons",
+        };
+        writeln!(out, "  Remove {}: {finding}", removal.removed.join(", "))?;
+        for environment in &removal.scenarios {
+            let row = &report.rows[environment.removal_row];
+            for (cell, measures) in row.cells.iter().zip(&environment.measures) {
+                for (name, change) in [
+                    ("verdict", measures.verdict),
+                    ("trigger observation", measures.trigger),
+                    ("fault activation", measures.fault_activation),
+                ] {
+                    let status = match change {
+                        MeasureChange::Changed => "changed",
+                        MeasureChange::Unresolved => "unresolved",
+                        MeasureChange::Unchanged | MeasureChange::NotApplicable => continue,
+                    };
+                    writeln!(
+                        out,
+                        "    {} in {}: {name} {status}",
+                        cell.property, row.identity.scenario
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn event_label(names: &[String]) -> String {

@@ -302,9 +302,25 @@ allowance must cover twice the per-cell limit. Reports, witnesses,
 and charged work follow the same order for every worker count.
 
 
-For rule removals, `--json` and `--json-v1` emit
-`model-workbench/rule-sensitivity/v1`. Each row
-identifies the original and derived sources and the selected overrides.
+For rule removals, `--json` emits `model-workbench/rule-sensitivity/v4`.
+The `rule_removals` summary compares each single or paired removal with
+its own baseline. It reports changes to selected verdicts, trigger
+observations and fault activation. An unchanged finding requires
+completed evidence for every applicable comparison. A changed result
+can coexist with unresolved comparisons. The summary's `complete`
+field records whether all comparisons finished.
+
+An unchanged finding applies to the listed scenarios, properties and
+work limits. It can coexist with different executions or a change to
+another property. For example, removing stale-notice rejection may
+leave the final displayed notice correct while allowing an older
+notice to appear between two deliveries.
+
+Generate the summary schema with
+`mise run schemas:generate -- OUTPUT.json rule-removals-v4`.
+Use `--json-v1` for `model-workbench/rule-sensitivity/v1`, which retains
+the previous rows without the baseline summary. Each row identifies
+the original and derived sources and the selected overrides.
 With `--trace-dir DIR`, Workbench creates the directory if needed and
 checks that it can write there before searching. It saves verified
 witnesses alongside their exact derived model. Use that model for

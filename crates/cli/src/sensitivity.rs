@@ -12,6 +12,7 @@ use model_workbench_protocol::event_subsets::{
     EventComparison, EventParameterSummary, EventSummary,
 };
 use model_workbench_protocol::rule_subsets::SubsetSummary;
+use model_workbench_protocol::sensitivity::RuleRemovalComparison;
 use serde::Serialize;
 
 mod explain;
@@ -39,7 +40,10 @@ enum Experiment {
         legacy: bool,
         sweep: Option<Sweep>,
     },
-    Rules(String),
+    Rules {
+        names: String,
+        legacy: bool,
+    },
     Subsets(String),
     Sweep(Sweep),
 }
@@ -176,7 +180,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
     } else {
         match (rules, parameter) {
             (Some(rules), None) if subsets => Experiment::Subsets(rules),
-            (Some(rules), None) if values.is_empty() => Experiment::Rules(rules),
+            (Some(names), None) if values.is_empty() => Experiment::Rules { names, legacy },
             (None, Some(constant)) if !pairs && !legacy && !values.is_empty() => {
                 Experiment::Sweep(Sweep { constant, values })
             }
@@ -232,6 +236,8 @@ struct Report<'a> {
     event_comparisons: Option<&'a [EventComparison]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     event_parameter: Option<&'a EventParameterSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rule_removals: Option<&'a [RuleRemovalComparison]>,
 }
 
 #[derive(Serialize)]
@@ -358,6 +364,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     let mut events = None;
     let mut event_comparisons = None;
     let mut event_parameter = None;
+    let mut rule_removals = None;
     let (checked, schema, summary) = match &request.experiment {
         Experiment::Effects => (
             compare_effect_suppressions(&document, &scenarios, &properties, execution)?,
@@ -419,20 +426,27 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 Some(result.summary),
             )
         }
-        Experiment::Rules(rules) => {
-            let rules: Vec<_> = rules.split(',').map(str::trim).collect();
-            (
-                compare_rule_sensitivity_with_jobs(
-                    &document,
-                    &scenarios,
-                    &properties,
-                    &activations,
-                    &rules,
-                    execution,
-                )?,
-                "model-workbench/rule-sensitivity/v1",
-                None,
-            )
+        Experiment::Rules { names, legacy } => {
+            let rules: Vec<_> = names.split(',').map(str::trim).collect();
+            let checked = compare_rule_sensitivity_with_jobs(
+                &document,
+                &scenarios,
+                &properties,
+                &activations,
+                &rules,
+                execution,
+            )?;
+            let schema = if *legacy {
+                "model-workbench/rule-sensitivity/v1"
+            } else {
+                rule_removals = Some(
+                    checked
+                        .rule_removals()
+                        .ok_or_else(|| args::input("inconsistent rule removal comparison"))?,
+                );
+                "model-workbench/rule-sensitivity/v4"
+            };
+            (checked, schema, None)
         }
         Experiment::Sweep(Sweep { constant, values }) => {
             let values: Vec<_> = values.iter().map(String::as_str).collect();
@@ -461,6 +475,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         events: events.as_ref(),
         event_comparisons: event_comparisons.as_deref(),
         event_parameter: event_parameter.as_ref(),
+        rule_removals: rule_removals.as_deref(),
     };
     let mut tally = crate::exit::Tally::default();
     for (row_index, row) in checked.rows.iter().enumerate() {

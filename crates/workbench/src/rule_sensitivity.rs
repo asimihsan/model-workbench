@@ -4,6 +4,7 @@ mod effects;
 mod events;
 pub use effects::{ConditionalEffects, compare_effect_suppressions, conditional_effects};
 mod matrix;
+mod measures;
 mod subsets;
 mod sweep;
 mod workers;

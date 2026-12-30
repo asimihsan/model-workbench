@@ -301,6 +301,15 @@ fn write_effect_suppression_schema() {
 
 #[test]
 #[ignore = "schema export via Mise"]
+fn write_rule_removals_schema() {
+    export(
+        model_workbench_protocol::sensitivity::rule_removals_schema(),
+        false,
+    );
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
 fn write_distinguishing_schedule_schema() {
     export(
         reference_schema::<contrast::distinguish::Report<'static>>(),

@@ -162,7 +162,7 @@ def sensitivity_arguments(model: Path, evidence: Path) -> list[str]:
         "25000000",
         "--trace-dir",
         str(evidence),
-        "--json",
+        "--json-v1",
     ]
 
 
