@@ -256,7 +256,10 @@ fn charged(report: &RuleSensitivityReport) -> u64 {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(20))]
+    #![proptest_config(ProptestConfig {
+        failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"))),
+        ..ProptestConfig::with_cases(20)
+    })]
 
     #[test]
     fn sweep_budgets_cover_all_search_and_reserved_replay_work(
