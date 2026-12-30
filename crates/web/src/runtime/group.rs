@@ -136,13 +136,21 @@ impl Run {
             true if response.get("error").is_none() => {
                 let snapshot = runtime.state.get_untracked();
                 let inputs = self.inputs(&snapshot);
-                let report = crate::verified_report::read(&response["report"], &inputs)?;
+                let report = crate::verified_report::read(
+                    &response["report"],
+                    &inputs,
+                    self.queries[self.rows.len()].expectation,
+                )?;
                 runtime.context.settings_at_check(
                     &inputs,
                     snapshot.description.as_ref()?,
                     &report,
                 )?;
-                Some(crate::results::CheckOutcome::read(&report)?.label().into())
+                let verdict = crate::results::CheckOutcome::read(&report)?.label();
+                Some(match report["expectation_note"].as_str() {
+                    Some(note) => format!("{verdict} · {note}"),
+                    None => verdict.into(),
+                })
             }
             _ => None,
         }

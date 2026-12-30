@@ -155,9 +155,17 @@ pub(super) fn receive(text: &str) {
         if operation == "check" && response["ok"] != false {
             if response["ok"] == true {
                 if current.inputs.solver.is_some() {
-                    if let Some(report) =
-                        crate::verified_report::read(&response["report"], &current.inputs)
-                    {
+                    if let Some(report) = current.description.as_ref().and_then(|description| {
+                        let query = description.queries.iter().find(|q| {
+                            q.scenario == current.inputs.scenario
+                                && q.property == current.inputs.property
+                        })?;
+                        crate::verified_report::read(
+                            &response["report"],
+                            &current.inputs,
+                            query.expectation,
+                        )
+                    }) {
                         check_outcome = crate::results::CheckOutcome::read(&report);
                         response["report"] = report;
                     }

@@ -40,11 +40,13 @@ mod tests {
             model: "Lock".into(),
             queries: vec![
                 Query {
+                    expectation: None,
                     scenario: "Weak".into(),
                     property: "Progress".into(),
                     kind: "temporal".into(),
                 },
                 Query {
+                    expectation: None,
                     scenario: "Weak".into(),
                     property: "Safe".into(),
                     kind: "invariant".into(),

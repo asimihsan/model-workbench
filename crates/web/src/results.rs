@@ -122,6 +122,9 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
                 <p id="checked-settings">"Source settings at check time · "{current.checked_settings.to_string()}</p>
             })}
             <p id="verdict" class=format!("verdict {verdict}") data-outcome=verdict>{readable}</p>
+            {report["expectation_note"].as_str().filter(|_|!stale && !replay && report["verification"].is_object()).map(|note|view!{
+                <p id="query-expectation">{note.to_owned()}</p>
+            })}
             {(!stale && !report["witness"].is_null()).then(||view! {
                 <button on:click=move |_|runtime::editor::focus("witness-heading")>"View witness"</button>
             })}

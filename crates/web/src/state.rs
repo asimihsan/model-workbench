@@ -38,6 +38,7 @@ pub struct Example {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Query {
+    pub expectation: Option<model_workbench_protocol::check::v2::Expectation>,
     pub scenario: String,
     pub property: String,
     pub kind: String,
@@ -443,16 +444,19 @@ mod tests {
             model: "Lock".into(),
             queries: vec![
                 Query {
+                    expectation: None,
                     scenario: "Weak".into(),
                     property: "BothWaiting".into(),
                     kind: "reachable".into(),
                 },
                 Query {
+                    expectation: None,
                     scenario: "Weak".into(),
                     property: "Safe".into(),
                     kind: "invariant".into(),
                 },
                 Query {
+                    expectation: None,
                     scenario: "Strong".into(),
                     property: "Safe".into(),
                     kind: "invariant".into(),

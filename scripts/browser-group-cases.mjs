@@ -1,4 +1,4 @@
-export function registerGroupCases({test, expect, ready, example, advance}) {
+export function registerGroupCases({test, expect, ready, example, advance, source, openSource, run}) {
   async function open(page) {
     await ready(page);
     await example(page, "rollback");
@@ -130,5 +130,38 @@ export function registerGroupCases({test, expect, ready, example, advance}) {
     await panel.getByText("All declared checks").click();
     await expect(page.locator("#transport-status")).toContainText("Refresh choices");
     await expect(panel.locator("li")).toHaveCount(0);
+  });
+  test("declared expectations distinguish a broken control from a regression", async ({page}) => {
+    await ready(page);
+    await openSource(page, source("rollback")
+      .replace("find reachable Quiescent in fifo", "find reachable Quiescent in fifo expect found")
+      .replace("check ConvergedWhenQuiescent in fifo", "check ConvergedWhenQuiescent in fifo expect violation")
+      .replace("check ConvergedWhenQuiescent in reorderable", "check ConvergedWhenQuiescent in reorderable expect violation"));
+    const panel = page.locator("#group-checks");
+    await panel.locator("summary").click();
+    await panel.getByText("All declared checks").click();
+    const rows = panel.locator("li");
+    await expect(rows).toContainText([
+      "Reachable state found · Expected found · met",
+      "reorderable · Quiescent — Reachable state found",
+      "Holds in this finite scope · Expected violation · unmet",
+      "Violation found · Expected violation · met",
+    ]);
+    await expect(rows.nth(1)).not.toContainText("Expected");
+    await rows.last().getByRole("button").click();
+    const note = page.locator("#query-expectation");
+    await expect(note).toHaveText("Expected violation · met");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await page.locator("#replay").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+    await expect(note).toHaveCount(0);
+    await page.locator("#scenario").selectOption("fifo");
+    await run(page,"holds");
+    await expect(note).toHaveText("Expected violation · unmet");
+    await advance(page);
+    await page.locator("#work-limit").fill("0");
+    await expect(note).toHaveCount(0);
+    await run(page,"cutoff");
+    await expect(note).toHaveText("Expected violation · unresolved");
   });
 }

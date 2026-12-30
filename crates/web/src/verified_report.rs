@@ -1,8 +1,8 @@
 //! Validate a portable Worker result before projecting it into the results view.
 
 use model_workbench_protocol::check::v2::{
-    Basis, Budget, CheckResultV2, Evidence, SolverEngine, SolverSelectionReason, Stop,
-    StructuralProofPhase,
+    Basis, Budget, CheckResultV2, Evidence, Expectation, Judgement, SolverEngine,
+    SolverSelectionReason, Stop, StructuralProofPhase,
 };
 use model_workbench_protocol::{
     Instance,
@@ -13,12 +13,37 @@ use serde_json::{Value, json};
 
 use crate::{artifact_digest::sha256, state::Inputs};
 
-pub(crate) fn read(report: &Value, inputs: &Inputs) -> Option<Value> {
+fn expectation_note(expected: Expectation, judgement: Option<Judgement>) -> String {
+    let word = match expected {
+        Expectation::Holds => "holds",
+        Expectation::Violation => "violation",
+        Expectation::Found | Expectation::InstanceFound => "found",
+        Expectation::Unreachable => "unreachable",
+        Expectation::InstanceNotFound => "not_found",
+    };
+    let status = match judgement {
+        Some(Judgement::Met) => "met",
+        Some(Judgement::Unmet) => "unmet",
+        Some(Judgement::Unresolved) => "unresolved",
+        None => "not assessed",
+    };
+    format!("Expected {word} · {status}")
+}
+
+pub(crate) fn read(
+    report: &Value,
+    inputs: &Inputs,
+    declared: Option<Expectation>,
+) -> Option<Value> {
     if report["kind"] != "verified_check" {
         return None;
     }
     let result = CheckResultV2::decode(&serde_json::to_vec(&report["result"]).ok()?).ok()?;
-    if result.source_sha256 != sha256(inputs.source.as_bytes())
+    // A pin restricts the investigation to one assignment. Expectations
+    // apply to the original query across its declared scope.
+    let expected = declared.filter(|_| inputs.pin.is_none());
+    if result.expectation != expected
+        || result.source_sha256 != sha256(inputs.source.as_bytes())
         || result.selection.scenario != inputs.scenario
         || result.selection.property != inputs.property
         || result.solver.requested != Some(inputs.solver?)
@@ -140,6 +165,7 @@ pub(crate) fn read(report: &Value, inputs: &Inputs) -> Option<Value> {
         "kind": "check",
         "selection": result.selection,
         "outcome": result.verdict,
+        "expectation_note": expected.map(|e|expectation_note(e,result.judgement)),
         "engine": engine,
         "coverage": coverage,
         "stats": stats,
@@ -257,8 +283,9 @@ mod tests {
     #[test]
     fn checked_proof_shows_work_without_synthetic_enumerator_counts() {
         let inputs = inputs();
-        let rendered = read(&response(&inputs), &inputs).unwrap();
+        let rendered = read(&response(&inputs), &inputs, Some(Expectation::Holds)).unwrap();
         assert_eq!(rendered["outcome"], "holds");
+        assert_eq!(rendered["expectation_note"], "Expected holds · met");
         assert_eq!(rendered["stats"]["work"], "4");
         assert!(rendered["stats"].get("states").is_none());
         assert_eq!(
@@ -289,8 +316,26 @@ mod tests {
         ] {
             let mut report = response(&inputs);
             *report.pointer_mut(path).unwrap() = value;
-            assert!(read(&report, &inputs).is_none(), "{path}");
+            assert!(
+                read(&report, &inputs, Some(Expectation::Holds)).is_none(),
+                "{path}"
+            );
         }
+    }
+
+    #[test]
+    fn self_consistent_but_substituted_expectation_is_rejected() {
+        let inputs = inputs();
+        let mut report = response(&inputs);
+        report["result"]["expectation"] = json!("violation");
+        report["result"]["judgement"] = json!("unmet");
+        assert!(read(&report, &inputs, Some(Expectation::Holds)).is_none());
+        assert!(read(&report, &inputs, None).is_none());
+        let accepted = read(&report, &inputs, Some(Expectation::Violation)).unwrap();
+        assert_eq!(accepted["outcome"], "holds");
+        assert_eq!(accepted["expectation_note"], "Expected violation · unmet");
+        report["result"]["judgement"] = json!("met");
+        assert!(read(&report, &inputs, Some(Expectation::Violation)).is_none());
     }
 
     #[test]
@@ -301,7 +346,7 @@ mod tests {
         let fixed = json!({"name": "flag", "value": {"kind": "bool", "value": true}});
         different["result"]["instance"]["bindings"] = json!([fixed.clone()]);
         report["instance_artifact"] = json!(artifact(&different));
-        assert!(read(&report, &inputs).is_none());
+        assert!(read(&report, &inputs, Some(Expectation::Holds)).is_none());
 
         inputs.pin = Some(crate::state::Artifact {
             text: artifact(&different).into(),
@@ -321,12 +366,12 @@ mod tests {
                 "candidates_started": "1", "admissible_instances": "1", "states": "0", "named_edges": "0"},
             "witness": null, "lasso": null
         });
-        assert!(read(&report, &inputs).is_none());
+        assert!(read(&report, &inputs, Some(Expectation::Holds)).is_none());
         report["pin_sha256"] = json!(sha256(inputs.pin.as_ref().unwrap().text.as_bytes()));
-        assert!(read(&report, &inputs).is_some());
+        assert!(read(&report, &inputs, Some(Expectation::Holds)).is_some());
         report["result"]["selection"]["bindings"] = json!([fixed]);
-        assert!(read(&report, &inputs).is_some());
+        assert!(read(&report, &inputs, Some(Expectation::Holds)).is_some());
         report["result"]["selection"]["bindings"][0]["value"]["value"] = json!(false);
-        assert!(read(&report, &inputs).is_none());
+        assert!(read(&report, &inputs, Some(Expectation::Holds)).is_none());
     }
 }

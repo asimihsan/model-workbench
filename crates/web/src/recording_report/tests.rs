@@ -141,6 +141,7 @@ fn recording_pin_requires_a_current_source_and_declared_check() {
         variables: Vec::new(),
         model: "X".into(),
         queries: vec![Query {
+            expectation: None,
             scenario: "S".into(),
             property: "Safe".into(),
             kind: "invariant".into(),

@@ -22,6 +22,15 @@ and canonical keys and leave generation and execution on Automatic.
 Under **Verification engine**, choose **Automatic selection** if you were
 using **Legacy exhaustive report**. Cancelling discards the entire group. A cutoff leaves that row unresolved.
 
+When a query declares an expectation, read the verdict first. For example,
+add `expect violation` to the end of `check ConvergedWhenQuiescent in
+reorderable` in Rollback and run the check. **Expected violation · met**
+means the check found the defect you predicted. The device still runs the
+wrong release. Add the same expectation to the FIFO check to see **unmet**
+beside a holding guarantee. A cutoff leaves the expectation **unresolved**.
+These labels apply to the declared query. A pinned configuration, a replay
+and a legacy report do not receive a new expectation assessment.
+
 For a passing state invariant, **Check coverage** runs a separate
 labeled search to show which conditions were exercised. A cutoff leaves the question unresolved.
 

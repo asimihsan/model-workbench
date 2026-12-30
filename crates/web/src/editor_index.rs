@@ -293,6 +293,7 @@ check Safe in B
             variables: vec![],
             queries: ["A", "B"]
                 .map(|s| crate::state::Query {
+                    expectation: None,
                     property: "Safe".into(),
                     kind: "invariant".into(),
                     scenario: s.into(),

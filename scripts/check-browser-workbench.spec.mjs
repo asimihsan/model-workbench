@@ -54,7 +54,7 @@ async function startHeavy(page) {
 registerContrastCases({test, expect, ready, example, openSource, source});
 registerContinuationCases({test, expect, ready, example, openSource, source, run});
 registerResultCases({test, expect, ready, example, run});
-registerGroupCases({test, expect, ready, example, advance});
+registerGroupCases({test, expect, ready, example, advance, source, openSource, run});
 registerWorkerBatchCases({test, expect, ready});
 
 test("all catalog defaults execute the real browser engine", async ({page}) => {
