@@ -162,11 +162,20 @@ The interrupted recording ends after the sender checkpoint. The SQLite
 readings show what happened during the attempted delivery. The recording
 check only assesses the captured prefix.
 
-Open the generated `inbox.model`, `recording.json` and `check.json`
-in the browser workbench to inspect the completed capture. Advance to
-command 2. The observation shows one delivery and one acknowledgement.
-The saved model path shows both `apply` and `recordMarker` at that
-position. Use the native command to recheck the recording.
+Recheck the completed recording and show the modeled actions grouped
+by external command.
+
+```sh
+case_dir="$evidence/complete"
+"$cli" check-recording "$case_dir/inbox.model" --scenario Split \
+  --operation-mapping "$case_dir/mapping.json" --recording "$case_dir/recording.json" \
+  --explain-path
+```
+
+Command 1 shows `submit`. Command 2 shows `apply` followed by
+`recordMarker`, both for the same request. To see the state after each
+modeled action, open the generated `inbox.model`, `recording.json`
+and `check.json` in the browser workbench and advance to command 2.
 
 If your model declares a response property in the recorded scenario,
 **Observe response** replays the saved model path before checking the

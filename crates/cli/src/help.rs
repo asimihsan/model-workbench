@@ -80,9 +80,11 @@ const TOPICS: &[Topic] = &[
     Topic {
         name: "check-recording",
         forms: &[
-            "model-workbench check-recording MODEL --scenario S (--mapping FILE | --operation-mapping FILE) --recording FILE [--work-limit N] [--json]",
+            "model-workbench check-recording MODEL --scenario S (--mapping FILE | --operation-mapping FILE) --recording FILE [--work-limit N] [--json | --explain-path]",
         ],
-        notes: &[],
+        notes: &[
+            "--explain-path requires --operation-mapping and lists grounded model steps for each matched command.",
+        ],
     },
     Topic {
         name: "sensitivity",

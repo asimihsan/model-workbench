@@ -1278,6 +1278,13 @@ reaches the bound leaves the command unresolved. The report uses
 external command. These boundaries identify the intervening modeled
 actions without requiring the implementation recorder to observe them.
 
+Add `--explain-path` to an operation-mapping check for a text listing
+of the matched commands and their grounded model actions. Command
+and model step numbers both start at one. The listing shows one
+verified explanation of a complete capture. Mismatches and
+unresolved captures keep their ordinary diagnostics. Use `--json`
+when a program needs the complete path and destination states.
+
 An entry can use `@stutter` to observe an unchanged model state.
 Internal steps must be named model actions.
 An interrupted capture with a fully matched prefix reports the next

@@ -69,6 +69,34 @@ fn recording_command_can_complete_across_split_writes() {
         ["submit", "apply", "recordMarker"]
     );
 
+    let summary = execute(&mapping, RecordingCompletion::Complete, &[]);
+    assert!(summary.status.success(), "{summary:?}");
+    assert!(!String::from_utf8_lossy(&summary.stdout).contains("Command 1"));
+    let explained = execute(&mapping, RecordingCompletion::Complete, &["--explain-path"]);
+    assert!(explained.status.success(), "{explained:?}");
+    let text = String::from_utf8(explained.stdout).unwrap();
+    assert!(
+        text.contains("Command 1\n    1. submit(r=Second)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Command 2\n    2. apply(r=Second)\n    3. recordMarker(r=Second)"),
+        "{text}"
+    );
+    let invalid = execute(
+        &mapping,
+        RecordingCompletion::Complete,
+        &["--explain-path", "--json"],
+    );
+    assert_eq!(invalid.status.code(), Some(2), "{invalid:?}");
+    let partial_text = execute(
+        &mapping,
+        RecordingCompletion::Interrupted,
+        &["--explain-path"],
+    );
+    assert_eq!(partial_text.status.code(), Some(3), "{partial_text:?}");
+    assert!(!String::from_utf8_lossy(&partial_text.stdout).contains("Command 1"));
+
     let interrupted = execute(&mapping, RecordingCompletion::Interrupted, &["--json"]);
     assert_eq!(interrupted.status.code(), Some(3), "{interrupted:?}");
     let report = OperationRecordingCheck::decode(&interrupted.stdout).unwrap();

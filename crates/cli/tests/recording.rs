@@ -180,6 +180,14 @@ fn recording_checks_an_alternate_order_and_an_exact_shared_budget() {
         0,
     );
     assert_eq!(result["work"].as_str().unwrap(), exact.to_string());
+
+    let wrong_mapping = run(dir.path(), "Safe", &["--explain-path"]);
+    assert_eq!(wrong_mapping.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&wrong_mapping.stderr)
+            .contains("--explain-path requires --operation-mapping and text output"),
+        "{wrong_mapping:?}"
+    );
 }
 
 #[test]

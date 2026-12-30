@@ -2,11 +2,11 @@ use std::{ffi::OsString, io::Write, path::PathBuf};
 
 use model_workbench::{
     ComparedObservation, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind, ObservationCandidate,
-    RecordingOutcome, RecordingStop, check_operation_recording, check_recording,
+    RecordingOutcome, RecordingStop, Witness, check_operation_recording, check_recording,
     operations::OperationRecordingOutcome,
 };
 
-use crate::{args, files, output_error};
+use crate::{args, files, output_error, render};
 
 pub(crate) struct Request {
     model: PathBuf,
@@ -16,12 +16,14 @@ pub(crate) struct Request {
     scenario: String,
     work_limit: u64,
     json: bool,
+    explain_path: bool,
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
     let model = args::required(&mut args, "MODEL")?.into();
     let (mut mapping, mut recording, mut scenario, mut work_limit) = (None, None, None, None);
     let mut json = false;
+    let mut explain_path = false;
     let mut operation_mapping = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
@@ -46,12 +48,18 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                 );
             }
             Some("--json") if !json => json = true,
+            Some("--explain-path") if !explain_path => explain_path = true,
             _ => {
                 return Err(args::input(format!(
                     "unknown or repeated recording option {flag:?}"
                 )));
             }
         }
+    }
+    if explain_path && (!operation_mapping || json) {
+        return Err(args::input(
+            "--explain-path requires --operation-mapping and text output",
+        ));
     }
     Ok(Request {
         model,
@@ -61,6 +69,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         scenario: scenario.ok_or_else(|| args::input("missing --scenario"))?,
         work_limit: work_limit.unwrap_or(DEFAULT_WORK_LIMIT),
         json,
+        explain_path,
     })
 }
 
@@ -98,7 +107,13 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 View::Unresolved(*step, *reason)
             }
         };
-        return write_report(out, request.json, &report, &report.scenario, result);
+        let status = write_report(out, request.json, &report, &report.scenario, result)?;
+        if request.explain_path
+            && let OperationRecordingOutcome::Matched { command_ends, path } = &report.result
+        {
+            write_operation_path(out, path, command_ends)?;
+        }
+        return Ok(status);
     }
     let report = check_recording(
         &document,
@@ -120,6 +135,29 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         RecordingOutcome::Unresolved { step, reason } => View::Unresolved(*step, *reason),
     };
     write_report(out, request.json, &report, &report.scenario, result)
+}
+
+fn write_operation_path(
+    out: &mut impl Write,
+    path: &Witness,
+    command_ends: &[usize],
+) -> Result<(), Diagnostic> {
+    let mut start = 0;
+    for (command, &end) in command_ends.iter().enumerate() {
+        writeln!(out, "  Command {}", command + 1).map_err(output_error)?;
+        for (offset, step) in path.steps[start..end].iter().enumerate() {
+            let arguments = render::bindings(step.arguments.iter());
+            writeln!(
+                out,
+                "    {}. {}({arguments})",
+                start + offset + 1,
+                step.action
+            )
+            .map_err(output_error)?;
+        }
+        start = end;
+    }
+    Ok(())
 }
 
 enum View<'a> {

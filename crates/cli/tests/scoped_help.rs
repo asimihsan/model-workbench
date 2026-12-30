@@ -7,6 +7,7 @@ fn each_public_command_explains_itself_without_opening_inputs() {
     for (command, option) in [
         ("check", "--solver"),
         ("check-recording", "--recording"),
+        ("check-recording", "--explain-path"),
         ("review", "review verify"),
         ("compare", "--scenario"),
         ("compare-runs", "BEFORE AFTER"),
