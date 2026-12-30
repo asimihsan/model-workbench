@@ -226,6 +226,10 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await expect(page.locator("#trace-links")).toContainText("Show assignment to stored");
     expect(await page.evaluate(()=>window.sent.length)).toBe(sends);
+    await page.locator("#step-index").fill("6");
+    await page.locator("#step-index").press("Tab");
+    await expect(step).toHaveText("6. deliver(c=Alice)");
+    await expect(full.locator("dl")).toBeHidden();
     await page.locator("#run-contrast").click();
     await expect(back).toBeEnabled();
     await page.locator(".advanced summary").click();
@@ -234,6 +238,16 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await page.locator("#work-limit").fill("5000000");
     await expect(back).toHaveCount(0);
     await page.locator("#run").click();
+    await expect(step).toHaveText("Initial state");
+    await expect(full.locator("dl")).toBeVisible();
+    await full.evaluate(panel=>new Promise(resolve=>{
+      panel.addEventListener("toggle",()=>resolve(),{once:true});
+      panel.querySelector("summary").click();
+    }));
+    await expect(full.locator("dl")).toBeHidden();
+    await page.locator("#run").click();
+    await expect(step).toHaveText("Initial state");
+    await expect(full.locator("dl")).toBeVisible();
     await page.locator("#step-index").fill("5");
     await page.locator("#step-index").press("Tab");
     await expect(step).toHaveText("5. restart()");
