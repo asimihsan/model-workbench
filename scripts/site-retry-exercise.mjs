@@ -10,6 +10,8 @@ export async function compareWorkers(page, expect) {
   await expect(answer.locator("p").first()).toBeHidden();
   const original = await fs.readFile(new URL("../examples/retry-backlog/retry_backlog.model", import.meta.url), "utf8");
   const models = [];
+  const exerciseSource = original.replace(/ expect (?:found|holds|violation)(?=\r?$)/gm, "");
+  assert.notEqual(original, exerciseSource);
   for (const id of ["A", "B"]) {
     const pending = page.waitForEvent("download");
     await exercise.getByRole("link", {name: "Worker " + id, exact: true}).click();
@@ -18,11 +20,15 @@ export async function compareWorkers(page, expect) {
     assert.equal(name, "worker-" + id.toLowerCase() + ".model");
     const buffer = await fs.readFile(await file.path());
     const text = buffer.toString("utf8");
+    assert(!/\bexpect\b/.test(text), "Worker " + id + " reveals reference expectations");
+    const label = "// Worker " + id + "\n";
+    assert(text.startsWith(label));
+    const body = text.slice(label.length);
     if (id === "A") {
-      assert.equal(text, original);
+      assert.equal(body, exerciseSource);
     } else {
-      assert.notEqual(text, original);
-      assert.equal(text.replace("completed := completed", "completed := completed or head(queue) == Fresh"), original);
+      assert.notEqual(body, exerciseSource);
+      assert.equal(body.replace("completed := completed", "completed := completed or head(queue) == Fresh"), exerciseSource);
     }
     models.push({name, buffer, mimeType: "text/plain"});
   }
@@ -35,6 +41,7 @@ export async function compareWorkers(page, expect) {
     // The two files have the same model name but distinct byte lengths.
     await expect(page.locator(".source-size")).toHaveText(new RegExp("^" + model.buffer.length + " / "));
     await expect(page.locator("#run")).toBeEnabled();
+    await expect(page.locator(".cm-content")).toContainText(index === 0 ? "Worker A" : "Worker B");
     await expect(page.locator(".cm-content")).toContainText("model RetryBacklog");
     await page.locator("#scenario").selectOption("ReservedCapacity");
     for (const [property, expected] of [

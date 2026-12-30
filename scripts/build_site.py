@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -83,13 +84,19 @@ def render_docs(destination: Path) -> None:
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("__pycache__"),
         )
-        # Sphinx packages the exact pair as local downloads, including the faulty update.
+        # Only the regression model should predict the results. Keep all queries.
         retry = (ROOT / "examples/retry-backlog/retry_backlog.model").read_bytes()
+        retry = re.sub(
+            rb"(?m)^(  (?:check|find) .+?) expect (?:holds|violation|found)(?=\r?$)",
+            rb"\1",
+            retry,
+        )
         update = b"completed := completed or head(queue) == Fresh"
         if retry.count(update) != 1:
             raise ValueError("Retry Backlog needs one completion update for the exercise")
-        (source / "worker-a.model").write_bytes(retry)
-        (source / "worker-b.model").write_bytes(retry.replace(update, b"completed := completed"))
+        (source / "worker-a.model").write_bytes(b"// Worker A\n" + retry)
+        changed = retry.replace(update, b"completed := completed")
+        (source / "worker-b.model").write_bytes(b"// Worker B\n" + changed)
         shutil.copyfile(ROOT / "examples/delivery-policy/delivery.model", source / "delivery.model")
         shutil.copyfile(
             ROOT / "examples/authorization-scale/invitation_reissue.model",

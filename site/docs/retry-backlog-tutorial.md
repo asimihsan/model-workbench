@@ -22,8 +22,9 @@ reason to deploy either one?
 1. Download {download}`Worker A <worker-a.model>` and
    {download}`Worker B <worker-b.model>`.
 2. In the {workbench}`browser workbench`, choose **Open model**.
-   Load one file, select `ReservedCapacity`, and run
-   `CompletionRequiresAdmission`. Repeat for the other file.
+   Load one file. Check the worker name on the first line of the
+   editor, select `ReservedCapacity`, and run `CompletionRequiresAdmission`.
+   Repeat for the other file.
 3. Find a check that distinguishes the workers. Explain what its result
    establishes for each worker. If you see a cutoff, leave the question
    open.
