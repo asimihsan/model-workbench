@@ -22,3 +22,8 @@ lto = false
 codegen-units = 16
 debug = "full"
 strip = "none"
+
+# Repeated source-level property tests spend much of their time parsing.
+# Keep test assertions and overflow checks enabled.
+[profile.test.package.earley-parsing-core]
+opt-level = 2
