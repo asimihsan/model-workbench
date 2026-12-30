@@ -447,9 +447,12 @@ Download {download}`the backup model <backup-upload.model>`. In the
 {workbench}`browser workbench`, choose **Open model** and select the
 downloaded file. If a configuration from another model is still pinned,
 choose **Clear pin** in **Configuration**. Select `Standard` and
-`BackupFinishes`, then choose **Run check**. The check
-holds. Before reading the guard on `connectionDrops()`, predict whether
-you can reach a disconnected state before the upload finishes.
+`BackupFinishes`, then choose **Run check**. The check holds.
+
+In the result, choose **Check whether a fault can happen before
+completion** to open this guide beside your model. Before reading the
+guard on `connectionDrops()`, predict whether you can reach a
+disconnected state before the upload finishes.
 
 In **Model source**, place the cursor just before the model's final
 `}` and insert these lines above it. They ask whether each state is
@@ -483,10 +486,14 @@ and the connection stays down. Weak fairness of `upload()` cannot make
 it run while its guard is false. Choose **Replay trace** before making
 another edit.
 
-Download {download}`the reconnect model <backup-reconnect.model>` and
-open it in the workbench. This version permits one drop and assumes
-weak fairness for reconnection and upload. Run `BackupFinishes` and
-then `RecoveredAndUploaded`. The guarantee holds. In the reachability
+Download {download}`the reconnect model <backup-reconnect.model>`.
+Return to the tab where you replayed the violation and choose
+**Open model** to load the download. Both files call the model
+`BackupUpload`. Wait until **Property** offers `RecoveredAndUploaded`
+to confirm the repair is loaded.
+
+This version permits one drop and assumes weak fairness for reconnection
+and upload. Run `BackupFinishes` and then `RecoveredAndUploaded`. The guarantee holds. In the reachability
 witness, enter `3` in **State** and press Tab to see the last action.
 The witness shows `connectionDrops()`, `reconnect()`, then `upload()`.
 The witness confirms that this model exercises recovery. The progress

@@ -13,21 +13,17 @@ export async function investigateBackup(page, expect, origin, mount) {
     name: "Check whether a fault can happen before completion", exact: true,
   });
 
-  async function openModel(label, name) {
-    await page.goto(lesson);
-    const exercise = page.locator("#check-an-early-drop-in-the-browser");
-    const pending = page.waitForEvent("download");
-    await exercise.getByRole("link", {name: label, exact: true}).click();
+  function exercise(tab) {
+    return tab.locator("#check-an-early-drop-in-the-browser");
+  }
+
+  async function downloadModel(tab, label, name) {
+    const pending = tab.waitForEvent("download");
+    await exercise(tab).getByRole("link", {name: label, exact: true}).click();
     const file = await pending;
     const source = await fs.readFile(await file.path());
     assert.deepEqual(source, await fs.readFile(new URL("../site/docs/" + name, import.meta.url)));
-    const probes = await exercise.locator("pre").textContent();
-    await exercise.getByRole("link", {name: "browser workbench", exact: true}).click();
-    await expect(page).toHaveURL(origin + mount + "workbench/");
-    await page.locator("#source-file").setInputFiles({name, buffer: source, mimeType: "text/plain"});
-    await expect(editor).toContainText("model BackupUpload");
-    await expect(run).toBeEnabled();
-    return {source: source.toString("utf8"), probes};
+    return {name, buffer: source, mimeType: "text/plain"};
   }
 
   async function edit(text) {
@@ -53,17 +49,24 @@ export async function investigateBackup(page, expect, origin, mount) {
     await expect(page.locator("#selected-step")).toContainText(index + ". " + action + "()");
   }
 
-  const starter = await openModel("the backup model", "backup-upload.model");
+  await page.goto(lesson);
+  const starter = await downloadModel(page, "the backup model", "backup-upload.model");
+  const probes = await exercise(page).locator("pre").textContent();
+  await exercise(page).getByRole("link", {name: "browser workbench", exact: true}).click();
+  await expect(page).toHaveURL(origin + mount + "workbench/");
+  const sourceFile = page.locator("#source-file");
+  await sourceFile.setInputFiles(starter);
+  await expect(editor).toContainText("model BackupUpload");
+  await expect(run).toBeEnabled();
   await check("BackupFinishes", "holds");
   const nextTab = page.waitForEvent("popup");
   await exerciseLink.click();
   const guide = await nextTab;
   await expect(guide).toHaveURL(lesson);
   await expect(guide.getByRole("heading", {name: "Check an early drop in the browser", exact: true})).toBeVisible();
-  await guide.close();
   await expect(editor).toContainText("model BackupUpload");
 
-  const withProbes = starter.source.replace(/}\s*$/, starter.probes.trimEnd() + "\n}\n");
+  const withProbes = starter.buffer.toString("utf8").replace(/}\s*$/, probes.trimEnd() + "\n}\n");
   await edit(withProbes);
   await expect(exerciseLink).toHaveCount(0);
   await check("EarlyDrop", "unreachable");
@@ -90,7 +93,13 @@ export async function investigateBackup(page, expect, origin, mount) {
   await page.getByRole("button", {name: "Replay trace", exact: true}).click();
   await expect(verdict).toHaveAttribute("data-outcome", "valid_replay");
 
-  await openModel("the reconnect model", "backup-reconnect.model");
+  const repairQuery = property.locator('option[value="RecoveredAndUploaded"]');
+  await expect(repairQuery).toHaveCount(0);
+  const repair = await downloadModel(guide, "the reconnect model", "backup-reconnect.model");
+  await guide.close();
+  await sourceFile.setInputFiles(repair);
+  await expect(page).toHaveURL(origin + mount + "workbench/");
+  await expect(repairQuery).toHaveCount(1);
   await check("BackupFinishes", "holds");
   await check("RecoveredAndUploaded", "found");
   await step(1, "connectionDrops");
