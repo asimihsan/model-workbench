@@ -61,6 +61,15 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
             "Replay validates the recorded selection, saved configuration, initial state and named steps against the model source used for replay. It checks the recorded witness obligation within that finite scope. Use a separate check to explore other executions.".to_owned()
         } else if stale {
             "This result belongs to earlier inputs. The guide now describes your current selection; run it again before drawing a conclusion from the displayed evidence.".to_owned()
+        } else if report["verification"]["selected"] == "owned" {
+            match outcome {
+                Some(CheckOutcome::Holds) => "No legal configuration in this scope violates the invariant.",
+                Some(CheckOutcome::InstanceNotFound) => "No legal configuration in this scope satisfies the requested predicate.",
+                Some(CheckOutcome::Violation) => "The displayed configuration violates the invariant. Inspect its bindings to see why.",
+                Some(CheckOutcome::InstanceFound) => "The displayed configuration satisfies the predicate. Other configurations may give different answers.",
+                Some(CheckOutcome::Cutoff) => "The solver did not finish verification. The question remains open.",
+                _ => "Read the solver evidence before drawing a conclusion about this design.",
+            }.to_owned()
         } else if let (Some(guide), Some(outcome)) = (selected_guide(&current), outcome) {
             match outcome {
                 CheckOutcome::Cutoff => guide.outcomes.cutoff,

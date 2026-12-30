@@ -141,7 +141,7 @@ pub(crate) fn read(report: &Value, inputs: &Inputs) -> Option<Value> {
         "lasso": lasso,
         "instance_artifact": instance_artifact,
         "trace": trace,
-        "verification": {"solver": solver_label, "reason": reason, "evidence": assurance}
+        "verification": {"selected": result.solver.selected, "solver": solver_label, "reason": reason, "evidence": assurance}
     }))
 }
 

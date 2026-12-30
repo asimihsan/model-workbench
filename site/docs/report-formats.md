@@ -248,9 +248,10 @@ the native CLI. Read `result.solver.selected` and `result.evidence` to
 see what the checker established. The response includes saved
 configuration and replay artifacts when the check produces them.
 
-The default browser build includes the owned solver. In **Advanced
-search options**, choose **Automatic selection** under **Verification
-engine**. Try the [publishing permissions model](structural-evidence.md).
+The browser starts with **Automatic selection**. To choose a solver,
+open **Advanced search options** and change **Verification engine**.
+**Require exhaustive** keeps the verified report. **Legacy exhaustive
+report** uses the older reporting path. Try the [publishing permissions model](structural-evidence.md).
 A supported large structural check can use the owned solver. Small
 search spaces, behavioral checks and temporal checks still use exhaustive
 checking. Read the selected engine and reason alongside the verdict.

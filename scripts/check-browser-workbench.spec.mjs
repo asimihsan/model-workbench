@@ -309,7 +309,8 @@ test("startup generate/save/pin/safety/liveness/unsafe/replay uses one configura
   await scenario.selectOption("Unfair");
   await property.selectOption("EventuallyStarted");
   await run(page,"violation");
-  await expect(page.locator(".coverage")).toContainText("Generation: pinned");
+  await expect(page.locator("#selected-solver")).toContainText("Pinned configuration");
+  await expect(page.getByText("Generation: pinned · Coverage: labeled",{exact:true})).toBeVisible();
   await expect(page.locator("#lasso")).toContainText("loop starts");
   await page.locator("#replay").click();
   await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");

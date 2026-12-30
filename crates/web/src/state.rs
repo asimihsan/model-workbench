@@ -77,7 +77,7 @@ impl Default for Inputs {
             contrast_mode: "behavior".into(),
             alternative: String::new(),
             work_limit: "5000000".into(),
-            solver: None,
+            solver: Some(SolverMode::Auto),
             generation: "auto".into(),
             execution: "auto".into(),
             canonical_keys: String::new(),
@@ -469,6 +469,39 @@ mod tests {
                 assert!(state.evidence(field).is_none());
             }
         }
+    }
+
+    #[test]
+    fn automatic_checks_preserve_options_and_pins_without_changing_replay() {
+        let mut inputs = Inputs {
+            scenario: "S".into(),
+            property: "P".into(),
+            ..Inputs::default()
+        };
+        let request = inputs.request("check", None).unwrap();
+        assert_eq!(request["operation"], "check_verified");
+        assert_eq!(request["solver"], "auto");
+        assert_eq!(
+            inputs.request("describe", None).unwrap()["operation"],
+            "describe"
+        );
+        inputs.pin = Some(Artifact {
+            text: Arc::new("{}".into()),
+            source_at_load: inputs.source.clone(),
+        });
+        inputs.generation = "generic".into();
+        let pinned = inputs.request("check", None).unwrap();
+        assert_eq!(pinned["solver"], "auto");
+        assert_eq!(pinned["instance"], "{}");
+        assert_eq!(pinned["options"]["generation"], "generic");
+        let replay = inputs.request("replay", Some("trace")).unwrap();
+        assert_eq!(replay["operation"], "replay");
+        assert!(replay.get("solver").is_none());
+        inputs.solver = None;
+        assert_eq!(
+            inputs.request("check", None).unwrap()["operation"],
+            "check_pinned"
+        );
     }
 
     #[test]

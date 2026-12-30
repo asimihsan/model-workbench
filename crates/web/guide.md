@@ -5,9 +5,13 @@ The checker runs locally. Use the [Rollback walkthrough](../docs/models/rollback
 to reproduce a failure without installing tools.
 
 Choose a model, scenario and property, then select **Run check**.
-Inspect the result and replay a failure against the same source.
-For a passing invariant, **Check coverage** shows which conditions were
-exercised. A cutoff leaves the question unresolved.
+Automatic selection chooses an engine for the query. Inspect the
+selection reason. Replay an execution witness against the same source.
+For a structural failure, inspect the counterexample configuration. To
+compare a structural result with ordinary enumeration, choose **Require
+exhaustive** in **Advanced search options** and run again.
+For a passing state invariant, **Check coverage** runs a separate
+labeled search to show which conditions were exercised. A cutoff leaves the question unresolved.
 
 A saved configuration restricts the next query to that design. Clear the
 pin before searching for alternatives. A replay explains one execution.

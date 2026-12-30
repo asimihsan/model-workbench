@@ -99,8 +99,9 @@ pub(crate) fn App() -> impl IntoView {
                 <label>"Verification engine"<select id="solver" prop:value=move || match state.get().inputs.solver {
                     None => "standard", Some(SolverMode::Auto) => "auto", Some(SolverMode::Exhaustive) => "exhaustive", Some(SolverMode::Owned) => "owned",
                 } on:change=move |ev| field("solver",event_target_value(&ev))>
-                    <option value="standard">"Standard"</option><option value="auto">"Automatic selection"</option>
+                    <option value="auto">"Automatic selection"</option>
                     <option value="exhaustive">"Require exhaustive"</option><option value="owned">"Require owned solver"</option>
+                    <option value="standard">"Legacy exhaustive report"</option>
                 </select></label>
                 <label>"Structural generation"<select id="generation" prop:value=move || state.get().inputs.generation on:change=move |ev| field("generation",event_target_value(&ev))><option value="auto">"Automatic"</option><option value="generic">"Generic"</option><option value="structured">"Require structured"</option></select></label>
                 <label>"Execution"<select id="execution" prop:value=move || state.get().inputs.execution on:change=move |ev| field("execution",event_target_value(&ev))><option value="auto">"Automatic"</option><option value="enumerate">"Enumerate"</option></select></label>

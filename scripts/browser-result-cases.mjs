@@ -75,6 +75,8 @@ export function registerResultCases({test, expect, ready, example, run}) {
     });
     await ready(page);
     await example(page, "rollback");
+    await page.locator(".advanced summary").click();
+    await page.locator("#solver").selectOption("standard");
     for (const message of ["cannot interpret", "cannot interpret", "cannot interpret", "Injected diagnostic"]) {
       await page.locator("#run").click();
       await expect(page.locator("#run")).toBeEnabled();
@@ -103,7 +105,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
       await expect(page.locator("#run")).toBeEnabled();
     await page.locator(".advanced summary").click();
 
-    await page.locator("#solver").selectOption("auto");
+    await expect(page.locator("#solver")).toHaveValue("auto");
     await page.locator("#work-limit").fill("0");
     await run(page, "cutoff");
     await expect(page.locator("#selected-solver")).toContainText(
@@ -126,6 +128,22 @@ export function registerResultCases({test, expect, ready, example, run}) {
       await expect(page.locator("#engine-error")).toContainText("does not include the owned solver");
       await expect(page.locator("#verdict")).toHaveCount(0);
     }
+  });
+
+  test("verified solver explains a structural absence without claiming exhaustive traversal", async ({page}) => {
+    test.skip(process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "0", "Requires the structural solver");
+    await ready(page, "/?example=flexible-paxos");
+    await page.locator("#scenario").selectOption("Safe");
+    await page.locator("#property").selectOption("NoDesign");
+    await run(page, "instance_not_found");
+    await expect(page.locator("#selected-solver")).toContainText("Owned structural solver");
+    await expect(page.locator("#evidence-interpretation")).toContainText("No legal configuration");
+    await expect(page.locator("#solver-evidence")).toContainText("Contradiction proof checked");
+    await expect(page.locator("#stat-states")).toHaveCount(0);
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("0");
+    await run(page, "cutoff");
+    await expect(page.locator("#evidence-interpretation")).toContainText("question remains open");
   });
 
   test("verified solver keeps temporal replay available and invalidates it on edit", async ({page}) => {
@@ -217,7 +235,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await ready(page);
     await example(page, "fair-lock");
     await page.locator(".advanced summary").click();
-    await page.locator("#solver").selectOption("auto");
+    await expect(page.locator("#solver")).toHaveValue("auto");
     await page.locator("#run").click();
     await expect(page.locator("#cancel")).toBeEnabled();
     await page.locator("#cancel").click();
