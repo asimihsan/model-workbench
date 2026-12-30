@@ -297,26 +297,27 @@ impl StandardEvidence {
             return false;
         }
         let verdict = self.result.as_ref().map(|result| result.verdict);
-        if probe.kind == ProbeKind::Fault
-            && probe.status != ProbeStatus::Complete
-            && matches!(verdict, Some(Verdict::Found | Verdict::Unreachable))
-        {
-            return false;
+        if let Some(result) = &self.result {
+            let valid = match probe.kind {
+                ProbeKind::Fault => matches!(
+                    (probe.status, result.verdict, result.has_witness),
+                    (ProbeStatus::Complete, Verdict::Found, true)
+                        | (ProbeStatus::Complete, Verdict::Unreachable, false)
+                        | (ProbeStatus::Cutoff, Verdict::Cutoff, false)
+                ),
+                ProbeKind::Trigger => true,
+                ProbeKind::Actions | ProbeKind::Witness | ProbeKind::Branch => false,
+            };
+            if !valid {
+                return false;
+            }
         }
         match self.finding {
-            QualityFinding::FaultReachable | QualityFinding::FaultUnreachable => {
-                return probe.kind == ProbeKind::Fault
-                    && self.result.as_ref().is_some_and(|result| {
-                        matches!(
-                            (self.finding, result.verdict, result.has_witness),
-                            (QualityFinding::FaultReachable, Verdict::Found, true)
-                                | (
-                                    QualityFinding::FaultUnreachable,
-                                    Verdict::Unreachable,
-                                    false
-                                )
-                        )
-                    });
+            QualityFinding::FaultReachable => {
+                return probe.kind == ProbeKind::Fault && verdict == Some(Verdict::Found);
+            }
+            QualityFinding::FaultUnreachable => {
+                return probe.kind == ProbeKind::Fault && verdict == Some(Verdict::Unreachable);
             }
             QualityFinding::WitnessRequirementsMet | QualityFinding::WitnessEventsMissing => {
                 return self.verified_witness.as_ref().is_some_and(|witness| {

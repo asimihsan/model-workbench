@@ -69,6 +69,13 @@ fn a_complete_action_scan_requires_exhaustion() {
         }),
     );
     assert!(read(&data).is_ok());
+    let mut with_result = data.clone();
+    with_result["probes"][0]["evidence"]["result"] =
+        json!({"verdict":"holds","states":"1","named_edges":"1","has_witness":false});
+    assert!(
+        read(&with_result).is_err(),
+        "action scan carried a check result"
+    );
     data["probes"][0]["evidence"]["action_activity"]["exhaustive"] = json!(false);
     assert!(read(&data).is_err());
     data["status"] = json!("cutoff");
@@ -221,6 +228,33 @@ fn incomplete_witness_probe_keeps_events_observed_before_the_limit() {
     report["probes"][0]["diagnostic"] =
         json!({"kind":"cutoff","message":"Work limit reached","span":null});
     assert!(read(&report).is_ok());
+    report["probes"][0]["evidence"]["result"] =
+        json!({"verdict":"found","states":"1","named_edges":"0","has_witness":true});
+    assert!(
+        read(&report).is_err(),
+        "witness probe carried a reachability result"
+    );
+}
+
+#[test]
+fn a_fault_cutoff_carries_only_incomplete_reachability_evidence() {
+    let mut report = complete_standard_report(
+        "fault",
+        json!({"result":{"verdict":"cutoff","states":"1","named_edges":"0","has_witness":false}}),
+    );
+    report["status"] = json!("cutoff");
+    report["probes"][0]["status"] = json!("cutoff");
+    report["probes"][0]["diagnostic"] =
+        json!({"kind":"cutoff","message":"Work limit reached","span":null});
+    assert!(read(&report).is_ok());
+    report["probes"][0]["evidence"]["result"]["has_witness"] = json!(true);
+    assert!(read(&report).is_err(), "cutoff claimed a fault witness");
+    report["probes"][0]["evidence"]["result"]["has_witness"] = json!(false);
+    report["probes"][0]["evidence"]["result"]["verdict"] = json!("holds");
+    assert!(
+        read(&report).is_err(),
+        "fault probe carried an invariant result"
+    );
 }
 
 #[test]
