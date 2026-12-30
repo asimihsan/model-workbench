@@ -109,7 +109,10 @@ async function summarize(request, response, sourceHash, session, local = false) 
     return {status, report};
   }
   if (request.operation === "replay_diagram") {
-    if (!diagramMatches(report, request.trace, sourceHash, await digest(request.trace), request.work_limit)) throw Error();
+    const serialized = JSON.stringify(report);
+    if (encoder.encode(serialized).length > 65536) return {status:"output_limit"};
+    if (!diagramMatches(report, request.trace, sourceHash, await digest(request.trace), request.work_limit, request.detail) ||
+        !session.matches_diagram(request.source,serialized)) throw Error();
     return {status:"replayed_diagram",report};
   }
   if (request.operation === "replay") {

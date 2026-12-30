@@ -145,6 +145,8 @@ enum Request {
         work_limit: Option<String>,
     },
     ReplayDiagram {
+        #[serde(default)]
+        detail: crate::DiagramDetail,
         source: String,
         trace: String,
         work_limit: Option<String>,
@@ -198,23 +200,19 @@ pub fn execute_json(request: &str) -> String {
 impl Session {
     /// Execute a request, reusing at most one successfully prepared source document.
     pub fn execute_json(&mut self, request: &str) -> String {
-        #[cfg(feature = "branch-observation-study")]
-        {
-            self.coverage_digest = None;
-        }
+        self.presentation_digest = None;
         let result = execute(request, self)
             .map(|report| json!({"ok": true, "report": report}))
             .unwrap_or_else(error);
         let mut output = Capped::<WIRE_BYTE_LIMIT>(Vec::new());
         match serde_json::to_writer(&mut output, &result) {
             Ok(()) => {
-                #[cfg(feature = "branch-observation-study")]
                 if matches!(
                     result["report"]["kind"].as_str(),
-                    Some("invariant_coverage_v1" | "pending_coverage_v1")
+                    Some("invariant_coverage_v1" | "pending_coverage_v1" | "replay_diagram_v1")
                 ) {
                     use sha2::{Digest, Sha256};
-                    self.coverage_digest = Some(Sha256::digest(&output.0).into());
+                    self.presentation_digest = Some(Sha256::digest(&output.0).into());
                 }
                 String::from_utf8(output.0).expect("JSON is UTF-8")
             }
@@ -531,10 +529,17 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             work_limit,
         } => replay::execute(session, &source, &trace, work_limit, replay::View::Steps),
         Request::ReplayDiagram {
+            detail,
             source,
             trace,
             work_limit,
-        } => replay::execute(session, &source, &trace, work_limit, replay::View::Diagram),
+        } => replay::execute(
+            session,
+            &source,
+            &trace,
+            work_limit,
+            replay::View::Diagram(detail),
+        ),
     }
 }
 // The order can affect the first witness and the exact cutoff. Preserve

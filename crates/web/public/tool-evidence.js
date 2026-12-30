@@ -63,14 +63,16 @@ function completeDiagram(text, steps, lasso) {
   return count === steps.length && closed === !!lasso;
 }
 
-export function diagramMatches(report, trace, sourceHash, traceHash, limit) {
+export function diagramMatches(report, trace, sourceHash, traceHash, limit, detail = "explained") {
   if (report.kind !== "replay_diagram_v1" || report.source_sha256 !== sourceHash ||
       !replayIdentity(report,trace,sourceHash,traceHash,limit)) return false;
   const payload = tracePayload(trace);
   const steps = payload.witness?.steps;
   return Array.isArray(steps) && report.steps === steps.length && report.steps <= 128 &&
     sameJson(report.lasso, payload.lasso ?? null) &&
-    completeDiagram(report.mermaid,steps,report.lasso);
+    completeDiagram(report.mermaid,steps,report.lasso) &&
+    ["explained","full"].includes(detail) &&
+    /^    Note over p\d+(?:,p\d+)?: initial(?:<br\/>|$)/m.test(report.mermaid) === (detail === "full");
 }
 
 export function replayMatches(report, trace, sourceHash, traceHash, limit) {

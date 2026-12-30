@@ -30,7 +30,7 @@ impl Session {
 
 pub(super) enum View {
     Steps,
-    Diagram,
+    Diagram(crate::DiagramDetail),
 }
 
 pub(super) fn execute(
@@ -57,9 +57,9 @@ pub(super) fn execute(
             "trace_sha256": trace_sha256, "witness": report.witness,
             "lasso": report.lasso, "work": report.work.to_string()
         })),
-        View::Diagram => {
+        View::Diagram(detail) => {
             let steps = report.witness.steps.len();
-            if steps > 128 || display_floor(&report).is_err() {
+            if steps > 128 || display_floor(&report, detail).is_err() {
                 return Err(too_large());
             }
             let diagram = crate::witness_mermaid(
@@ -70,7 +70,10 @@ pub(super) fn execute(
                     witness: &report.witness,
                     lasso: report.lasso.as_ref(),
                 },
-                &MermaidOptions::default(),
+                &MermaidOptions {
+                    detail,
+                    ..Default::default()
+                },
             );
             if diagram.text.len() > MAX_BYTES {
                 return Err(too_large());
@@ -95,7 +98,7 @@ fn too_large() -> Diagnostic {
     )
 }
 
-// Count only text the default replay view always emits. Layout may collapse
+// Count only text the selected replay view always emits. Layout may collapse
 // whitespace and add escapes, so the final UTF-8 length is still authoritative.
 // Stream large maps and sequences into a counter before allocating labels.
 struct Remaining(usize);
@@ -109,7 +112,7 @@ impl Write for Remaining {
     }
 }
 
-fn display_floor(report: &crate::ReplayReport) -> fmt::Result {
+fn display_floor(report: &crate::ReplayReport, detail: crate::DiagramDetail) -> fmt::Result {
     let mut remaining = Remaining(MAX_BYTES);
     let selection = &report.selection;
     write!(
@@ -117,8 +120,19 @@ fn display_floor(report: &crate::ReplayReport) -> fmt::Result {
         "{}{}{}",
         selection.model, selection.scenario, selection.property
     )?;
-    for binding in &report.instance.bindings {
-        if !selection.bindings.contains(binding) {
+    let full = detail == crate::DiagramDetail::Full;
+    if full {
+        for binding in selection.bindings.iter().chain(&report.witness.initial) {
+            write!(remaining, "{}{}", binding.name, binding.value)?;
+        }
+    }
+    if report.instance.bindings != selection.bindings {
+        for binding in report
+            .instance
+            .bindings
+            .iter()
+            .filter(|b| full || !selection.bindings.contains(b))
+        {
             write!(remaining, "{}{}", binding.name, binding.value)?;
         }
     }

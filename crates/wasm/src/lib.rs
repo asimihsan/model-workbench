@@ -35,6 +35,10 @@ impl WorkbenchSession {
         self.0.matches_action_locations(source, inventory)
     }
 
+    pub fn matches_diagram(&self, source: &str, report: &str) -> bool {
+        self.0.matches_diagram(source, report)
+    }
+
     pub fn matches_coverage(&self, source: &str, report: &str) -> bool {
         self.0.matches_coverage(source, report)
     }

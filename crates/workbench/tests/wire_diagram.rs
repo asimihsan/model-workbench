@@ -57,8 +57,33 @@ fn drawings_require_a_complete_source_bound_replay() {
         assert_eq!(lasso.is_some(), looping);
         assert_eq!(mermaid.contains("loop "), looping);
         assert!(mermaid.contains("replayed"));
+        let mut session = model_workbench::wire::Session::default();
+        let mut full = request.clone();
+        full["detail"] = json!("full");
+        let response: Value =
+            serde_json::from_str(&session.execute_json(&full.to_string())).unwrap();
+        let expanded = &response["report"];
+        assert!(session.matches_diagram(source, &expanded.to_string()));
+        assert!(!session.matches_diagram(source, &report.to_string()));
+        assert!(
+            !session.matches_diagram(source, &expanded.to_string().replace("initial", "altered"))
+        );
+        let text = expanded["mermaid"].as_str().unwrap();
+        assert!(text.contains("initial<br/>"));
+        if !looping {
+            assert!(text.contains("order=Reorderable"));
+        }
+        assert!(!mermaid.contains("initial<br/>"));
+        for key in ["selection", "steps", "trace_sha256", "lasso", "work"] {
+            assert_eq!(expanded[key], report[key]);
+        }
+        full["detail"] = json!("explained");
+        assert_eq!(call(&full), drawn);
+        full["detail"] = json!("unknown");
+        assert_eq!(call(&full)["ok"], false);
         let mut short = request.clone();
         short["work_limit"] = json!((work.0 - 1).to_string());
+        short["detail"] = json!("full");
         let failure = call(&short);
         assert_eq!(failure["error"]["kind"], "cutoff");
         assert!(failure.get("report").is_none());
@@ -130,7 +155,7 @@ fn long_replays_never_return_a_partial_drawing() {
 
 #[test]
 fn a_single_step_can_reach_the_exact_diagram_byte_limit() {
-    fn draw(extra: usize) -> Value {
+    fn draw(extra: usize, detail: &str) -> Value {
         let source = format!(
             "model Delivery {{
             var delivered: Bool
@@ -148,18 +173,21 @@ fn a_single_step_can_reach_the_exact_diagram_byte_limit() {
         );
         assert_eq!(checked["ok"], true, "{checked}");
         call(
-            &json!({"operation":"replay_diagram", "source":source, "trace":checked["report"]["trace"]}),
+            &json!({"operation":"replay_diagram","detail":detail, "source":source, "trace":checked["report"]["trace"]}),
         )
     }
     let limit = 48 * 1024;
-    let pad = limit - draw(0)["report"]["mermaid"].as_str().unwrap().len();
-    assert_eq!(
-        draw(pad)["report"]["mermaid"].as_str().unwrap().len(),
-        limit
-    );
-    for extra in [pad + 1, limit + 1] {
-        let error = draw(extra);
-        assert_eq!(error["error"]["kind"], "cutoff");
-        assert!(error.get("report").is_none());
+    for detail in ["explained", "full"] {
+        let draw = |extra| draw(extra, detail);
+        let pad = limit - draw(0)["report"]["mermaid"].as_str().unwrap().len();
+        assert_eq!(
+            draw(pad)["report"]["mermaid"].as_str().unwrap().len(),
+            limit
+        );
+        for extra in [pad + 1, limit + 1] {
+            let error = draw(extra);
+            assert_eq!(error["error"]["kind"], "cutoff");
+            assert!(error.get("report").is_none());
+        }
     }
 }

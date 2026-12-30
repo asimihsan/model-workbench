@@ -19,7 +19,7 @@ function save(text) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-export function draw(host, source, trace, work_limit, render = true) {
+export function draw(host, source, trace, work_limit, render = true, detail = "explained") {
   active.get(host)?.();
   let worker, timer, frame, port;
   const status = host.querySelector("[role=status]");
@@ -104,8 +104,13 @@ export function draw(host, source, trace, work_limit, render = true) {
       frame.addEventListener("load", () => {
         if (current()) frame.contentWindow.postMessage(mermaid, "*", [channel.port2]);
       }, {once:true});
-      controls.append(button("Save Mermaid", () => save(mermaid)), frame, alternate);
+      const toggle = button(detail === "full" ? "Show changes only" : "Show initial state and bindings", () => {
+        if (!current()) return;
+        draw(host, source, trace, work_limit, true, detail === "full" ? "explained" : "full");
+        controls.querySelector("button")?.focus();
+      });
+      controls.append(toggle, button("Save Mermaid", () => save(mermaid)), frame, alternate);
     };
-    worker.postMessage({operation:render ? "replay_diagram" : "local_replay", source, trace, work_limit});
+    worker.postMessage({operation:render ? "replay_diagram" : "local_replay", source, trace, work_limit, ...(render ? {detail} : {})});
   } catch { unavailable(); }
 }

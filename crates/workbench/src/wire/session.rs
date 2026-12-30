@@ -9,8 +9,7 @@ use crate::{Diagnostic, Document};
 #[derive(Default)]
 pub struct Session {
     pub(super) storage: crate::StorageMode,
-    #[cfg(feature = "branch-observation-study")]
-    pub(super) coverage_digest: Option<[u8; 32]>,
+    pub(super) presentation_digest: Option<[u8; 32]>,
     prepared: Option<(String, Document)>,
 }
 
@@ -44,6 +43,19 @@ impl Session {
     /// contract. This checks consistency, not the truth of observations.
     #[cfg(feature = "branch-observation-study")]
     pub fn matches_coverage(&self, source: &str, report: &str) -> bool {
+        self.matches_presentation(
+            source,
+            report,
+            &["invariant_coverage_v1", "pending_coverage_v1"],
+        )
+    }
+
+    /// Match every label and state note from the latest replay diagram.
+    pub fn matches_diagram(&self, source: &str, report: &str) -> bool {
+        self.matches_presentation(source, report, &["replay_diagram_v1"])
+    }
+
+    fn matches_presentation(&self, source: &str, report: &str, kinds: &[&str]) -> bool {
         let Some((cached, document)) = &self.prepared else {
             return false;
         };
@@ -53,14 +65,16 @@ impl Session {
         let Ok(crate::strict_json::Strict(actual)) = serde_json::from_str(report) else {
             return false;
         };
-        if actual["source_sha256"] != document.source_sha256() {
+        if actual["source_sha256"] != document.source_sha256()
+            || !actual["kind"].as_str().is_some_and(|k| kinds.contains(&k))
+        {
             return false;
         }
         // Require the complete result from the last call, including ordered
         // action names, exact site spans and observations. A different report
         // may be internally consistent and still omit a disabled safeguard.
         use sha2::{Digest, Sha256};
-        let Some(expected) = self.coverage_digest else {
+        let Some(expected) = self.presentation_digest else {
             return false;
         };
         let envelope = serde_json::json!({"ok":true,"report":actual});

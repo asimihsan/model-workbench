@@ -135,6 +135,9 @@ try {
     const repaired = await invoke("contrast",pair);
     const trace = repaired.report.baseline.replay.trace;
     const replay = {source,trace,work_limit:args.work_limit};
+    const expanded = await invoke("replay_diagram",{...replay,detail:"full"});
+    if (!expanded.report.mermaid.includes("order=Reorderable") ||
+        !expanded.report.mermaid.includes("initial<br/>published=")) throw Error("Missing starting assumptions");
     const envelope = JSON.parse(trace);
     const positional = JSON.stringify([envelope.version,envelope.sha256,Object.values(envelope.payload)]);
     const fairPair = {...pair,source:fair,mode:"fairness",baseline:"Weak",alternative:"Strong",property:"NoStarvation"};

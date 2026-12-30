@@ -121,6 +121,10 @@ label, then **Fit width** to see both participants. Follow the four
 messages in order. Which release arrived last? Compare the state after
 each delivery in the witness.
 
+Choose **Show initial state and bindings**. Find `order=Reorderable`
+and the empty queue. Which command leaves the queue first? Choose
+**Show changes only** to return to the shorter drawing.
+
 **Save Mermaid** exports the drawing as text. Choose **Save trace**
 to replay the execution independently. The local renderer draws up to 128 steps within
 a 48 KiB diagram and a 64 KiB report. The witness remains available
@@ -240,6 +244,8 @@ agent.
   replay** beside the witness. The viewer keeps the states in a local
   worker and displays a compact receipt.
 - `model_workbench_replay_diagram` takes the same inputs as replay.
+  Set `detail` to `full` for the starting state and scenario bindings.
+  Omit it or use `explained` for the shorter diagram.
   Read `report.mermaid` as sequence diagram text after `replayed_diagram`.
   A diagram can include up to 128 steps and 48 KiB of text. Keep the
   original trace to reproduce the execution.

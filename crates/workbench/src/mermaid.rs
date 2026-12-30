@@ -56,7 +56,8 @@ impl WitnessEnding {
 }
 
 /// How much state a diagram shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DiagramDetail {
     /// Per step, the changes to the variables the style names (every change when it
     /// names none), and no bindings or initial-state dump.
