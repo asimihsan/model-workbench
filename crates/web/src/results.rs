@@ -224,7 +224,7 @@ pub(crate) fn action_label(step: &Value) -> String {
 #[component]
 fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
     let host = NodeRef::<leptos::html::Div>::new();
-    let draw = move |_| {
+    let replay = move |render| {
         let Some(host) = host.get() else { return };
         state.with_untracked(|app| {
             if app.stale() || app.busy {
@@ -237,6 +237,7 @@ fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
                     &app.inputs.source,
                     &trace,
                     &app.inputs.work_limit,
+                    render,
                 )
                 .is_ok()
             }) {
@@ -245,7 +246,10 @@ fn Diagram(state: RwSignal<AppState>) -> impl IntoView {
         });
     };
     view! {
-        <button id="draw-replay" disabled=move || state.with(|s| s.busy) on:click=draw>"Draw execution diagram"</button>
+        <div class="button-row">
+            <button id="replay-witness" disabled=move || state.with(|s| s.busy) on:click=move |_| replay(false)>"Replay this execution"</button>
+            <button id="draw-replay" disabled=move || state.with(|s| s.busy) on:click=move |_| replay(true)>"Draw execution diagram"</button>
+        </div>
         <div class="replay-diagram" node_ref=host></div>
     }
 }

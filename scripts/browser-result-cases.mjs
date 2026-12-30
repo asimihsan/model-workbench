@@ -21,9 +21,29 @@ export function registerResultCases({test, expect, ready, example, run}) {
     });
     await ready(page, "/?example=rollback");
     await run(page,"violation");
+    await page.locator("#replay-witness").click();
+    await expect(page.locator(".replay-diagram")).toContainText("No matching trace");
     await page.locator("#draw-replay").click();
     await expect(page.locator(".replay-diagram")).toContainText("No matching trace");
     await expect(page.locator(".replay-diagram iframe")).toHaveCount(0);
+  });
+
+  test("replay beside a mobile witness preserves the selected step and verdict", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page, "/?example=rollback");
+    await run(page, "violation");
+    await page.locator("#step-index").fill("2");
+    await page.locator("#step-index").press("Tab");
+    const replay = page.getByRole("button",{name:"Replay this execution"});
+    await replay.focus();
+    await replay.press("Enter");
+    await expect(page.locator(".replay-diagram")).toContainText("Replay verified · 4 steps · 682 work units");
+    await expect(page.locator("#step-index")).toHaveValue("2");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await expect(page.locator(".replay-diagram iframe")).toHaveCount(0);
+    await page.locator("#scenario").selectOption("fifo");
+    await expect(replay).toHaveCount(0);
+    await expect(page.getByText("Replay verified",{exact:false})).toHaveCount(0);
   });
 
   test("replay diagram module failure leaves checking available", async ({page}) => {

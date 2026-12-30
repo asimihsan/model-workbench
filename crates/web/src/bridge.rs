@@ -9,6 +9,7 @@ extern "C" {
         source: &str,
         trace: &str,
         work: &str,
+        render: bool,
     ) -> Result<(), JsValue>;
     #[wasm_bindgen(catch, js_namespace = WorkbenchEditor, js_name = initialExample)]
     pub fn initial_example() -> Result<String, JsValue>;

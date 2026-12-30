@@ -29,7 +29,7 @@
             const diagram = await import("./diagram.js");
             if (host.isConnected) diagram.draw(host, ...args);
           } catch {
-            host.textContent = "The diagram could not load. Inspect the witness below.";
+            host.textContent = "Replay controls could not load. Use Replay trace under Configuration and traces.";
           }
         }
       };

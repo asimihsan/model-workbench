@@ -13,6 +13,11 @@ exhaustive** in **Advanced search options** and run again.
 For a passing state invariant, **Check coverage** runs a separate
 labeled search to show which conditions were exercised. A cutoff leaves the question unresolved.
 
+To verify a witness without losing your place, choose **Replay this
+execution** beside it. The checker validates the steps against the model.
+The original verdict stays visible. Use **Configuration and traces** to
+replay a saved file instead.
+
 To draw a failure, choose **Rollback**, `reorderable` and
 `ConvergedWhenQuiescent`. Run the check, choose **View result**, then
 **Draw execution diagram**. Choose **Actual size** to read a small

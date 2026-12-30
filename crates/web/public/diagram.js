@@ -19,7 +19,7 @@ function save(text) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-export function draw(host, source, trace, work_limit) {
+export function draw(host, source, trace, work_limit, render = true) {
   active.get(host)?.();
   let worker, timer, frame, port;
   const status = document.createElement("p");
@@ -36,7 +36,7 @@ export function draw(host, source, trace, work_limit) {
   };
   active.set(host, close);
   watch.observe(document.body, {childList:true,subtree:true});
-  const cancel = button("Cancel diagram", close);
+  const cancel = button(render ? "Cancel diagram" : "Cancel replay", close);
   host.replaceChildren(status, cancel);
   const current = () => host.isConnected && active.get(host) === close;
   const fail = message => {
@@ -45,15 +45,27 @@ export function draw(host, source, trace, work_limit) {
     status.textContent = message;
     host.append(status);
   };
-  const unavailable = () => fail("Diagram unavailable. Inspect the witness below or try again.");
-  timer = setTimeout(() => fail("Diagram timed out. The check result is unchanged."), 30000);
+  const label = render ? "Diagram" : "Replay";
+  const unavailable = () => fail(label + " unavailable. Inspect the witness below or try again.");
+  timer = setTimeout(() => fail(label + " timed out. The check result is unchanged."), 30000);
   try {
     worker = new Worker(new URL("./tool-worker.js", import.meta.url), {type:"module"});
     worker.onerror = worker.onmessageerror = unavailable;
     worker.onmessage = ({data}) => {
       worker.terminate();
       if (!current()) return;
-      if (data?.status === "diagnostic") return fail("Diagram unavailable. " + data.message);
+      if (data?.status === "diagnostic") return fail(label + " unavailable. " + data.message);
+      if (!render) {
+        if (data?.status === "output_limit") return fail("Replay report exceeds 64 KiB. Use Replay trace under Configuration and traces.");
+        if (data?.status !== "valid_replay") return unavailable();
+        const count = data.report.witness.steps.length;
+        clearTimeout(timer);
+        watch.disconnect();
+        active.delete(host);
+        cancel.remove();
+        status.textContent = `Replay verified · ${count} ${count === 1 ? "step" : "steps"} · ${data.report.work} work units. This confirms one execution.`;
+        return;
+      }
       if (data?.status === "output_limit") return fail("Diagram report exceeds 64 KiB. Export with replay --mermaid.");
       if (data?.status !== "replayed_diagram" || typeof data.report?.mermaid !== "string") return unavailable();
       const {mermaid, steps, work} = data.report;
@@ -92,6 +104,6 @@ export function draw(host, source, trace, work_limit) {
       }, {once:true});
       host.append(button("Save Mermaid", () => save(mermaid)), frame, alternate);
     };
-    worker.postMessage({operation:"replay_diagram", source, trace, work_limit});
+    worker.postMessage({operation:render ? "replay_diagram" : "replay", source, trace, work_limit});
   } catch { unavailable(); }
 }
