@@ -54,3 +54,10 @@ impl WorkbenchSession {
             .matches_verified_evidence(source, report, pin.as_deref())
     }
 }
+
+#[wasm_bindgen]
+impl WorkbenchSession {
+    pub fn matches_observations(&self, names: &str, assessment: &str, calls: Option<u32>) -> bool {
+        self.0.matches_observations(names, assessment, calls)
+    }
+}

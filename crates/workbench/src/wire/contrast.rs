@@ -194,3 +194,18 @@ pub fn behavior_status(assessment: &BehaviorAssessment) -> (&'static str, Option
 pub fn contrast_assessment(report: &ContrastReport) -> Value {
     serde_json::to_value(contrast_evidence(report)).expect("serialize the contrast assessment")
 }
+
+impl super::Session {
+    /// Validate the tool's compact observation evidence before presenting it.
+    pub fn matches_observations(&self, names: &str, assessment: &str, calls: Option<u32>) -> bool {
+        use model_workbench_protocol::contrast::v1::Assessment;
+        if names.len() > super::WIRE_BYTE_LIMIT || assessment.len() > super::WIRE_BYTE_LIMIT {
+            return false;
+        }
+        let Ok(names) = serde_json::from_str::<Vec<String>>(names) else {
+            return false;
+        };
+        serde_json::from_str::<Assessment<'_>>(assessment)
+            .is_ok_and(|result| result.matches_observations(&names, calls.map(|n| n as usize)))
+    }
+}

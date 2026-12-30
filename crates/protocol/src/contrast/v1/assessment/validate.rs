@@ -37,22 +37,7 @@ pub(crate) fn coherent(
             let ReplayState::Verified { calls, lasso, .. } = &baseline.replay.state else {
                 return false;
             };
-            if !matches!(
-                detail.status,
-                StageStatus::Complete | StageStatus::Cutoff | StageStatus::Error
-            ) || (detail.status == StageStatus::Complete) != detail.disposition.is_some()
-                || detail.path.completed_steps > *calls
-                || (detail.path.status == PathStatus::Completed
-                    && detail.path.completed_steps != *calls)
-                || (detail.path.status == PathStatus::InitialRejected
-                    && detail.path.completed_steps != 0)
-                || (detail.path.status == PathStatus::Blocked) != detail.path.blocked_step.is_some()
-                || detail.path.blocked_step.as_ref().is_some_and(|blocked| {
-                    blocked.source_state != detail.path.completed_steps
-                        || blocked.source_state.checked_add(1) != Some(blocked.call)
-                        || blocked.call > *calls
-                })
-            {
+            if !path_fits(detail, *calls) {
                 return false;
             }
             match (&detail.property, &detail.loop_evidence) {
@@ -61,10 +46,8 @@ pub(crate) fn coherent(
                     if lasso.as_ref().is_some_and(|lasso| {
                         property.grounding.as_ref() == lasso.grounding.as_slice()
                             && property.trigger == lasso.trigger as usize
-                            && loop_.trigger == property.trigger
                             && loop_.start == lasso.loop_start as usize
-                            && loop_.start.checked_add(loop_.positions) == Some(*calls)
-                    }) && temporal_observations_fit(detail, property, loop_) => {}
+                    }) => {}
                 _ => return false,
             }
             if let Some(fairness) = &detail.fairness
@@ -102,6 +85,35 @@ pub(crate) fn coherent(
                 }
                 Mode::Behavior => check_behavior(detail, observables, *calls),
             }
+        }
+        _ => false,
+    }
+}
+
+fn path_fits(detail: &DetailedAssessment<'_>, calls: usize) -> bool {
+    let path = &detail.path;
+    if !matches!(
+        detail.status,
+        StageStatus::Complete | StageStatus::Cutoff | StageStatus::Error
+    ) || (detail.status == StageStatus::Complete) != detail.disposition.is_some()
+        || path.completed_steps > calls
+        || (path.status == PathStatus::Completed && path.completed_steps != calls)
+        || (path.status == PathStatus::InitialRejected && path.completed_steps != 0)
+        || (path.status == PathStatus::Blocked) != path.blocked_step.is_some()
+        || path.blocked_step.as_ref().is_some_and(|blocked| {
+            blocked.source_state != path.completed_steps
+                || blocked.source_state.checked_add(1) != Some(blocked.call)
+                || blocked.call > calls
+        })
+    {
+        return false;
+    }
+    match (&detail.property, &detail.loop_evidence) {
+        (PropertyEvidence::Invariant(_), None) => true,
+        (PropertyEvidence::Temporal(property), Some(loop_)) => {
+            loop_.trigger == property.trigger
+                && loop_.start.checked_add(loop_.positions) == Some(calls)
+                && temporal_observations_fit(detail, property, loop_)
         }
         _ => false,
     }
@@ -308,4 +320,32 @@ fn sample_prefix(sample: &[usize], first: Option<usize>, start: usize, sampled: 
             .is_some_and(|offset| offset < sampled)
     });
     sample.first().copied() == first_in_prefix && sample.windows(2).all(|pair| pair[0] < pair[1])
+}
+
+impl Assessment<'_> {
+    /// Check the behavior comparison's aligned prefix against a caller's
+    /// selection. This does not establish that the underlying path is legal.
+    pub fn matches_observations(&self, names: &[String], calls: Option<usize>) -> bool {
+        if names.is_empty()
+            || names.len() > 16
+            || names.iter().collect::<BTreeSet<_>>().len() != names.len()
+        {
+            return false;
+        }
+        match self {
+            Self::Summary(summary) => matches!(
+                (summary.status, summary.disposition),
+                (
+                    StageStatus::NotApplicable,
+                    Some(Disposition::NoBaselineViolation)
+                ) | (
+                    StageStatus::Unstarted | StageStatus::Cutoff | StageStatus::Error,
+                    None
+                )
+            ),
+            Self::Detailed(detail) => calls.is_some_and(|calls| {
+                path_fits(detail, calls) && check_behavior(detail, names, calls)
+            }),
+        }
+    }
 }

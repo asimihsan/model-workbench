@@ -175,3 +175,40 @@ fn discovered_variables_and_aligned_observations_preserve_their_respective_order
         "baseline":"Weak","alternative":"Strong","property":"NoStarvation","observables":["phase"]});
     assert_eq!(request(&mut session, &fairness)["ok"], false);
 }
+
+#[test]
+fn portable_observation_reader_accepts_every_cutoff_and_rejects_swapped_rows() {
+    let mut session = Session::default();
+    let mut input = json!({"operation":"contrast","mode":"behavior","source":PREFIX,
+        "baseline":"A","alternative":"B","property":"Safe","observables":["bad","phase"]});
+    let names = input["observables"].to_string();
+    let full = request(&mut session, &input);
+    let work = full["report"]["work"]
+        .as_str()
+        .unwrap()
+        .parse::<usize>()
+        .unwrap();
+    assert!((1..=1000).contains(&work));
+    for budget in 0..=work + 1 {
+        input["work_limit"] = json!(budget.to_string());
+        let result = request(&mut session, &input);
+        let report = &result["report"];
+        let calls = report["baseline"]["replay"]["calls"]
+            .as_u64()
+            .map(|n| u32::try_from(n).unwrap());
+        let mut assessment = report["assessment"].clone();
+        assert!(
+            session.matches_observations(&names, &assessment.to_string(), calls),
+            "{budget}: {result}"
+        );
+        if assessment["path"]["status"] == "blocked" {
+            let mut changed = assessment.clone();
+            changed["path"]["blocked_step"]["source_state"] = json!(0);
+            assert!(!session.matches_observations(&names, &changed.to_string(), calls));
+        }
+        if let Some(rows) = assessment["observations"]["variables"].as_array_mut() {
+            rows.swap(0, 1);
+            assert!(!session.matches_observations(&names, &assessment.to_string(), calls));
+        }
+    }
+}
