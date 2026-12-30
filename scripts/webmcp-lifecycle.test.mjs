@@ -26,13 +26,14 @@ test("registration and page lifetime own every agent worker", async () => {
   let restored;
   const tools = [];
   await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
-  const [describe,check,contrast,replay] = tools;
-  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay"].map(n=>"model_workbench_"+n));
+  const [describe,check,contrast,replay,diagram] = tools;
+  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram"].map(n=>"model_workbench_"+n));
   const pair = {...request,mode:"behavior",baseline:"A",alternative:"B",property:"Safe",work_limit:"5000000"};
   for (const invalid of [{mode:"unknown"},{alternative:""},{baseline:" "},{property:0},{work_limit:"5000001"},{state:1}]) {
     assert.equal((await contrast.execute({...pair,...invalid})).status,"invalid_input");
   }
   for (const trace of ["",{}, "🚀".repeat(262145)]) {
+    assert.equal((await diagram.execute({...request,trace,work_limit:"0"})).status,"invalid_input");
     assert.equal((await replay.execute({...request,trace,work_limit:"0"})).status,"invalid_input");
   }
   for (const args of [{}, {...request,path:"secret"}, {source:"\ud800"}, {source:"🚀".repeat(65537)}]) {
@@ -54,8 +55,8 @@ test("registration and page lifetime own every agent worker", async () => {
   assert.equal((await describe.execute(request)).status,"unavailable");
   window.dispatchEvent(Object.assign(new Event("pageshow"), {persisted:true}));
   await restored;
-  assert.equal(tools.length,8);
-  const valid = tools[4].execute(request);
+  assert.equal(tools.length,10);
+  const valid = tools[5].execute(request);
   workers[2].onmessage({data:{status:"declared"}});
   assert.equal((await valid).status,"declared");
   assert(workers.every(worker=>worker.stopped));

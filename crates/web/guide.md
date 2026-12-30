@@ -43,6 +43,10 @@ agent.
 - `model_workbench_replay` takes `source`, `trace` (up to 1 MiB of UTF-8)
   and `work_limit`. Pass the original trace string unchanged. A
   `valid_replay` verifies that execution against the source.
+- `model_workbench_replay_diagram` takes the same inputs as replay.
+  Read `report.mermaid` as sequence diagram text after `replayed_diagram`.
+  A diagram can include up to 128 steps and 48 KiB of text. Keep the
+  original trace to reproduce the execution.
 
 Try the [Rollback model](../examples/rollback/rollback.model). Supply
 its text as `source` and compare `reorderable` against `fifo` in

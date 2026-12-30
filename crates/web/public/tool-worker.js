@@ -1,6 +1,6 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { contrastMatches, replayMatches } from "./tool-evidence.js";
+import { contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
@@ -23,6 +23,10 @@ async function summarize(request, response, sourceHash) {
     if (typeof model !== "string" || !Array.isArray(queries) || !queries.every(q =>
       typeof q.scenario === "string" && typeof q.property === "string" && typeof q.kind === "string")) throw Error();
     return {status:"declared",model,queries};
+  }
+  if (request.operation === "replay_diagram") {
+    if (!diagramMatches(report, request.trace, sourceHash, await digest(request.trace), request.work_limit)) throw Error();
+    return {status:"replayed_diagram",report};
   }
   if (request.operation === "replay") {
     if (!replayMatches(report, request.trace, sourceHash, await digest(request.trace), request.work_limit)) throw Error();

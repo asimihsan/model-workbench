@@ -27,7 +27,7 @@ example that distinguishes FIFO delivery from membership in a queue.
 | --- | --- |
 | CLI | `check MODEL --scenario S --property P`, `check MODEL --all [--trace-dir DIR]`, `replay MODEL TRACE`; a single `check` and `replay` take `--mermaid PATH` with `--diagram-style`, `--lane`, `--caption` and `--diagram-detail` |
 | Rust | `prepare`, `describe`, `check_with_options`, `check_instance_with_options`, configuration/trace encoding, `replay`, `witness_mermaid`, `decode_diagram_style` |
-| JSON/WASM | `describe`, `resolve_bundle`, `check`, `check_pinned`, `check_verified`, `replay`, `contrast`, `continuation` |
+| JSON/WASM | `describe`, `resolve_bundle`, `check`, `check_pinned`, `check_verified`, `replay`, `replay_diagram`, `contrast`, `continuation` |
 | JSON/WASM with model sessions | `recording_response`, `recording_continuation` |
 | JSON/WASM with branch observation | `invariant_coverage` |
 | Experimental shared safety build | `study_safety_batch` |

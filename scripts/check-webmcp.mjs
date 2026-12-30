@@ -4,7 +4,7 @@ import {createHash} from "node:crypto";
 import {createRequire} from "node:module";
 import {resolve} from "node:path";
 import {readFile} from "node:fs/promises";
-import {contrastMatches,replayMatches} from "../crates/web/public/tool-evidence.js";
+import {contrastMatches,diagramMatches,replayMatches} from "../crates/web/public/tool-evidence.js";
 import {serveSite} from "./site-server.mjs";
 
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
@@ -25,7 +25,7 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(4);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(5);
   const answers = await page.evaluate(async ({source,changed,fair}) => {
     const api = document.modelContext;
     const tools = await api.getTools();
@@ -36,7 +36,7 @@ try {
       const tool = tools.find(t => t.name === "model_workbench_"+name);
       const result = await api.executeTool(tool,args);
       const answer = typeof result === "string" ? JSON.parse(result) : result;
-      if (name === "contrast" || name === "replay") {
+      if (name === "contrast" || name === "replay" || name === "replay_diagram") {
         const direct = JSON.parse(session.execute(JSON.stringify({...args,operation:name})));
         if (direct.ok ? JSON.stringify(direct.report) !== JSON.stringify(answer.report)
                       : answer.status !== "diagnostic" || answer.kind !== direct.error.kind) {
@@ -80,6 +80,11 @@ try {
       await invoke("contrast",{...pair,mode:"fairness"}),
       await invoke("contrast",{...fairPair,mode:"behavior"}),
       await invoke("replay",{...replay,trace:" "+trace+" "}),
+      await invoke("replay_diagram",replay),
+      await invoke("replay_diagram",{...replay,source:fair,trace:fairness.report.baseline.replay.trace}),
+      await invoke("replay_diagram",{...replay,trace:positional}),
+      await invoke("replay_diagram",{...replay,source:source+" "}),
+      await invoke("replay_diagram",{...replay,work_limit:"0"}),
       await invoke("replay",{...replay,trace:positional}),
       await invoke("replay",{...replay,source:fair,trace:fairness.report.baseline.replay.trace}),
       await invoke("replay",{...replay,trace:JSON.stringify(Object.values(envelope))}),
@@ -88,7 +93,19 @@ try {
   },{source,changed,fair});
   const [description,fifo,broken,zero,missing,large,oversized,allocation,
     fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
-    padded,legacy,lasso,legacyEnvelope,legacyPayload] = answers;
+    padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload] = answers;
+  assert.equal(drawing.status,"replayed_diagram");
+  assert.equal(drawing.report.steps,4);
+  assert.equal(drawing.report.work,replayed.report.work);
+  assert.equal(loop.report.steps,7);
+  assert.match(loop.report.mermaid,/loop /);
+  assert.equal(oldDrawing.report.mermaid,drawing.report.mermaid);
+  assert.equal(edited.kind,"invalid_replay");
+  assert.equal(short.kind,"cutoff");
+  for (const change of [{steps:3},{source_sha256:""},{mermaid:""},{work:"5000001"},{lasso:{}}]) {
+    assert.equal(diagramMatches({...drawing.report,...change},fixed.report.baseline.replay.trace,
+      fixed.source_sha256,replayed.report.trace_sha256,"5000000"),false);
+  }
   assert.equal(partial.status,"cutoff");
   assert.equal(partial.report.assessment.path.status,"blocked");
   assert.equal(partial.report.alternative.result.outcome,"cutoff");
