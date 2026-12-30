@@ -167,6 +167,14 @@ elif [[ $# -eq 1 && $1 == --held-out-membership ]]; then
       --reference projected-classes-membership --candidate projected-classes-indexed-empty-cache \
       --scope "$scope" --repeat 30 --require-completion
   done
+elif [[ $# -eq 1 && $1 == --representative-indexed-cache ]]; then
+  mkdir -- "$evidence"
+  for sample in medium:30 large:12 stress:3; do
+    scope=${sample%:*}
+    compare "$evidence/$scope" --reference projected-classes-membership \
+      --candidate projected-classes-indexed-empty-cache --scope "$scope" \
+      --repeat "${sample#*:}" --rss-mib 768 --require-completion
+  done
 elif [[ $# -eq 1 && $1 == --ordered-classes ]]; then
   mkdir -p -- "$evidence"
   compare "$evidence/small" --reference projected --candidate projected-classes --scope small --repeat 2 --require-completion

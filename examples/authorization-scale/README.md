@@ -793,6 +793,21 @@ replayed failure. Both arms must stop during replay when the budget
 falls one unit short. These initial pairs support an exploratory
 performance comparison.
 
+To measure how the cache behaves as the same investigation grows, run
+the longer profile.
+
+```sh
+evidence=$(mktemp -d)
+mise run bench:behavioral-projection -- \
+  "$(git rev-parse HEAD)" "$evidence/campaign" --representative-indexed-cache
+```
+
+This profile runs 30 pairs on Medium, 12 on Large, and three on
+Stress. Each pair uses the scope's existing deadline and work limit,
+with a 768 MiB cutoff on sampled child RSS. Read the sampled peak memory and
+retention counters alongside the time saved. Stress has enough
+trials to check repeated completion and observe retention pressure.
+
 For cache comparisons, Lab reports the requested cache strategy and
 whether the engine prepared it. A ready cache reports the number of
 actions eligible for reuse. A zero-key cap disables retention. A
