@@ -14,8 +14,8 @@ use steps::ContrastSteps;
 #[component]
 pub(crate) fn ContrastControls(state: RwSignal<AppState>) -> impl IntoView {
     view! {
-        <details class="contrast-controls">
-            <summary>"Compare two scenarios"</summary>
+        <details id="compare-panel" class="contrast-controls">
+            <summary id="compare-heading">"Compare two scenarios"</summary>
             <div class="option-grid">
                 <label>"Comparison mode"
                     <select id="contrast-mode"

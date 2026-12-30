@@ -78,5 +78,28 @@ select { padding-block: 0; }
 #live-coverage strong{color:var(--warn);display:block;margin-bottom:.6rem}
 #live-coverage li{margin-block:.5rem}
 
-.investigation-links{display:flex;gap:.6rem 1.2rem;flex-wrap:wrap;margin-block:.5rem}
-#branch-coverage-heading,#check-evidence,#artifact-heading{scroll-margin-top:1rem}
+.investigation-links {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:center;
+  gap:.15rem .35rem;
+  margin-block:.65rem;
+  padding:.35rem;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--surface);
+}
+.investigation-links a {
+  padding:.45rem .65rem;
+  font-size:.9rem;
+  font-weight:600;
+  border-radius:5px;
+}
+.investigation-links a:is(:hover,:focus-visible) {background:var(--blue-soft)}
+@media (min-height:40rem) and (min-width:22rem) {
+  .investigation-links {position:sticky;top:0;z-index:5}
+  html {scroll-padding-top:7rem}
+}
+@media (min-height:40rem) and (min-width:58rem) {
+  html {scroll-padding-top:4rem}
+}

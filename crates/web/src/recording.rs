@@ -113,7 +113,7 @@ pub(crate) fn RecordingPanel(state: RwSignal<AppState>) -> impl IntoView {
     view! {
         <section class="artifacts" aria-labelledby="recording-heading">
             <div class="artifact-intro">
-                <h2 id="recording-heading">"Implementation recording"</h2>
+                <h2 id="recording-heading" tabindex="-1">"Implementation recording"</h2>
                 <p>"Inspect a normalized recording and the matching check report saved by the CLI."</p>
             </div>
             <div class="button-row">

@@ -207,8 +207,11 @@ Read the
 interpret a missing arm or an incomplete search.
 
 Choose **Open in the workbench** under the example below. Select `fifo`
-and `ConvergedWhenQuiescent`. Choose **Check coverage**, then
-**Show condition in source**. Edit the delivery guard and check coverage
+and `ConvergedWhenQuiescent`. Choose **Run check**. When the invariant
+holds, choose **Coverage** below the query controls. Choose **Check
+coverage**, then
+**Show condition in source**. Use **View result** to revisit the verdict
+without clearing coverage. Edit the delivery guard and check coverage
 again. Use **Open quality report** only to inspect a saved CLI result.
 
 ```{workbench-examples} rollback

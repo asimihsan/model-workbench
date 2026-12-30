@@ -1,6 +1,40 @@
 import { readFileSync } from "node:fs";
 
 export function registerResultCases({test, expect, ready, example, run}) {
+  for (const width of [390, 1280]) {
+    test(`investigation navigation keeps the current evidence at ${width}px`, async ({page}) => {
+      await page.setViewportSize({width, height: 844});
+      await ready(page, "/?example=rollback");
+      await page.locator("#scenario").selectOption("fifo");
+      await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+      await run(page, "holds");
+      const nav = page.getByRole("navigation", {name:"Investigation"});
+      const result = await page.locator("#check-evidence").innerText();
+      for (const [name, target] of [
+        ["Coverage", "branch-coverage-heading"], ["Source", "source-heading"],
+        ["Compare", "compare-heading"], ["Configuration and traces", "artifact-heading"],
+        ["Recording", "recording-heading"], ["View result", "check-evidence"], ["Query", "query-bar"],
+      ]) {
+        const link = nav.getByRole("link", {name, exact:true});
+        await link.focus();
+        await page.keyboard.press("Enter");
+        const destination = page.locator("#" + target);
+        await expect(destination).toBeFocused();
+        await expect(destination).toBeInViewport();
+        if (name === "Compare") await expect(page.locator("#contrast-mode")).toBeVisible();
+        if (name === "Coverage") {
+          await page.locator("#run-coverage").click();
+          await expect(page.locator("#live-coverage")).toContainText("Condition true · Observed");
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
+      await expect(page.locator("#scenario")).toHaveValue("fifo");
+      await expect(page.locator("#property")).toHaveValue("ConvergedWhenQuiescent");
+      expect(await page.locator("#check-evidence").innerText()).toEqual(result);
+      await expect(page.locator("#live-coverage")).toContainText("Condition true · Observed");
+    });
+  }
+
   test("live coverage distinguishes a disabled safeguard from a cutoff without files", async ({page}) => {
     await ready(page, "/?example=rollback");
     await page.locator("#scenario").selectOption("fifo");

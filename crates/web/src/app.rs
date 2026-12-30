@@ -53,7 +53,7 @@ pub(crate) fn App() -> impl IntoView {
         </header>
         <main class="workbench">
             <div class="page-intro"><div><h1>"Explore a finite model"</h1><p>{move || {let s=state.get();s.catalog.iter().find(|e|e.id==s.example_id).map(|e|e.description.clone()).unwrap_or_else(||"Write a model, choose a question, and inspect the evidence.".into())}}</p></div><span class="local-note">"Runs locally in your browser"</span></div>
-            <section class="query-bar" aria-label="Choose a model query">
+            <section id="query-bar" tabindex="-1" class="query-bar" aria-label="Choose a model query">
                 <div class="model-selection">
                     <label>"Example"<select id="example" prop:value=move || state.get().example_id on:change=move |ev| runtime::load_example(&event_target_value(&ev))>
                         <option value="">"Your model"</option>
@@ -92,6 +92,21 @@ pub(crate) fn App() -> impl IntoView {
                     })}
                 </div>
             </section>
+            <nav class="investigation-links" aria-label="Investigation">
+                <a href="#query-bar">"Query"</a>
+                <a href="#source-heading">"Source"</a>
+                <a href="#check-evidence">{move || state.with(|s| {
+                    if s.response.is_some() && !s.stale() {"View result"} else {"Results"}
+                })}</a>
+                <a href="#branch-coverage-heading">"Coverage"</a>
+                <a href="#compare-heading" on:click=move |_| {
+                    if let Some(panel) = document().get_element_by_id("compare-panel") {
+                        let _ = panel.set_attribute("open", "");
+                    }
+                }>"Compare"</a>
+                <a href="#artifact-heading">"Configuration and traces"</a>
+                <a href="#recording-heading">"Recording"</a>
+            </nav>
             <ContrastControls state=state />
             <ModelGuide state=state />
             <details class="advanced"><summary>"Advanced search options"</summary><div class="option-grid">
@@ -108,24 +123,17 @@ pub(crate) fn App() -> impl IntoView {
                 <label>"Canonical keys"<input id="canonical-keys" type="text" placeholder="name,version" prop:value=move || state.get().inputs.canonical_keys on:input=move |ev| field("canonical",event_target_value(&ev)) /></label>
             </div><p>"Representative coverage is available only for certified structural queries. A cutoff always means incomplete exploration."</p></details>
             <div class="status-strip" role="status" aria-live="polite"><span class="status-dot" class:running=move || state.get().busy></span><span id="transport-status">{move || state.get().status}</span></div>
-            <nav class="investigation-links" aria-label="Investigation">
-                <a href="#check-evidence">{move || state.with(|s| {
-                    if s.response.is_some() && !s.stale() {"View result"} else {"Results"}
-                })}</a>
-                <a href="#branch-coverage-heading">"Coverage"</a>
-                <a href="#artifact-heading">"Configuration and traces"</a>
-            </nav>
             <CoveragePanel state=state />
             <div class="workspace-grid">
                 <section class="source-panel" aria-labelledby="source-heading">
-                    <div class="panel-heading"><div><h2 id="source-heading">"Model source"</h2><span class="source-size" class:over-limit=move || {state.get().inputs.source.len()>SOURCE_LIMIT}>{move || format!("{} / {} bytes",state.get().inputs.source.len(),SOURCE_LIMIT)}</span></div>
+                    <div class="panel-heading"><div><h2 id="source-heading" tabindex="-1">"Model source"</h2><span class="source-size" class:over-limit=move || {state.get().inputs.source.len()>SOURCE_LIMIT}>{move || format!("{} / {} bytes",state.get().inputs.source.len(),SOURCE_LIMIT)}</span></div>
                     <div class="editor-actions"><button on:click=move |_| runtime::refresh_choices()>"Refresh choices"</button><button on:click=move |_| runtime::download("source")>"Save source"</button></div></div>
                     <div class="source-editor" id="source-editor" node_ref=editor></div>
                     <div class="source-footer"><span>"⌘/Ctrl + Enter to run · explicit checks, no automatic search"</span></div>
                 </section>
                 <section id="check-evidence" tabindex="-1" class="evidence-panel" aria-label="Check results and evidence"><Results state=state /></section>
             </div>
-            <section class="artifacts" aria-labelledby="artifact-heading"><div class="artifact-intro"><h2 id="artifact-heading">"Keep a configuration or replay a trace"</h2><p>"Files stay local. Imported artifacts are validated by the engine when you use them."</p></div>
+            <section class="artifacts" aria-labelledby="artifact-heading"><div class="artifact-intro"><h2 id="artifact-heading" tabindex="-1">"Keep a configuration or replay a trace"</h2><p>"Files stay local. Imported artifacts are validated by the engine when you use them."</p></div>
                 <div class="artifact-columns"><div><h3>"Configuration"</h3><p id="pin-status">{move || {let s=state.get();if s.inputs.pin.is_none(){"No configuration pinned. A check may generate one."}else if !s.inputs.pin_compatible(){"Pinned configuration belongs to an earlier source. Clear it or reopen a compatible file."}else{"Configuration pinned. The next check uses this exact assignment."}}}</p>
                     <div class="button-row"><label class="file-button">"Open configuration"<input id="instance-file" type="file" accept=".json,application/json" on:change=move |ev| {let input=event_target::<web_sys::HtmlInputElement>(&ev);runtime::open_file(input.files().and_then(|files|files.get(0)),FileKind::Configuration);input.set_value("");} /></label><button id="use-configuration" disabled=move || !state.get().has_evidence("instance_artifact") on:click=move |_| runtime::use_configuration()>"Use configuration"</button><button id="clear-pin" disabled=move || state.get().inputs.pin.is_none() on:click=move |_| runtime::clear_pin()>"Clear pin"</button><button id="save-configuration" disabled=move || !state.get().has_evidence("instance_artifact") on:click=move |_| runtime::download("configuration")>"Save configuration"</button></div>
                 </div><div><h3>"Trace"</h3><p id="trace-status">{move || {let s=state.get();if let Some(trace)=s.inputs.trace{if trace.source_at_load!=s.inputs.source{"Loaded trace belongs to an earlier source. Open a compatible trace."}else{"A local trace is loaded for replay."}}else{"Run a check that returns a witness, or open a saved trace."}}}</p>
