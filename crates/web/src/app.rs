@@ -141,7 +141,7 @@ pub(crate) fn App() -> impl IntoView {
                     <runtime::editor::Actions state=state />
                     <div class="source-footer"><span>"Alt + Enter for source action · ⌘/Ctrl + Enter for toolbar check"</span></div>
                 </section>
-                <section id="check-evidence" tabindex="-1" class="evidence-panel" aria-label="Check results and evidence"><Results state=state /></section>
+                <section id="check-evidence" tabindex="-1" class="evidence-panel" aria-label="Check results and evidence"><crate::results::ReturnWitness state=state /><Results state=state /></section>
             </div>
             <section class="artifacts" aria-labelledby="artifact-heading"><div class="artifact-intro"><h2 id="artifact-heading" tabindex="-1">"Keep a configuration or replay a trace"</h2><p>"Files stay local. Imported artifacts are validated by the engine when you use them."</p></div>
                 <div class="artifact-columns"><div><h3>"Configuration"</h3><p id="pin-status">{move || {let s=state.get();if s.inputs.pin.is_none(){"No configuration pinned. A check may generate one."}else if !s.inputs.pin_compatible(){"Pinned configuration belongs to an earlier source. Clear it or reopen a compatible file."}else{"Configuration pinned. The next check uses this exact assignment."}}}</p>

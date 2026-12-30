@@ -12,6 +12,7 @@ mod contrast;
 pub(crate) use contrast::grounded_call;
 pub(crate) mod loop_positions;
 mod progress;
+mod witness;
 use continuation::ContinuationState;
 
 pub const SOURCE_LIMIT: usize = include!("../../../source-limit.bytes");
@@ -226,6 +227,7 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub live_coverage: Option<Arc<model_workbench_protocol::quality::live::Report>>,
     pub response: Option<Arc<Value>>,
+    pub(crate) original: Option<witness::OriginalWitness>,
     // Editable source literals at check time, separate from the live draft.
     pub checked_settings: Arc<str>,
     pub(crate) pending_observables: Vec<String>,
@@ -259,6 +261,7 @@ impl Default for AppState {
             #[cfg(target_arch = "wasm32")]
             live_coverage: None,
             response: None,
+            original: None,
             checked_settings: Arc::default(),
             pending_observables: Vec::new(),
             response_revision: None,
@@ -274,6 +277,7 @@ impl Default for AppState {
 
 impl AppState {
     pub fn invalidate(&mut self) {
+        self.original = None;
         #[cfg(target_arch = "wasm32")]
         {
             self.live_coverage = None;

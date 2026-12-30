@@ -28,6 +28,21 @@ pub(crate) fn Bindings(values: Value) -> impl IntoView {
 }
 
 #[component]
+pub(crate) fn ReturnWitness(state: RwSignal<AppState>) -> impl IntoView {
+    let restore = move |_| {
+        if state.try_update(AppState::restore_witness) == Some(true) {
+            request_animation_frame(move || runtime::editor::focus("selected-step"));
+        }
+    };
+    view! {
+        {move || state.with(|s| s.return_step()).map(|step| view! {
+            <button id="return-witness" disabled=move || state.with(|s| s.busy)
+                on:click=restore>{format!("Back to original witness · step {step}")}</button>
+        })}
+    }
+}
+
+#[component]
 pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
     view! { {move || {
         let current=state.get();

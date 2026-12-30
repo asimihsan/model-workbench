@@ -67,7 +67,7 @@ pub(crate) fn focus_variable(name: &str) {
     });
 }
 
-fn focus(id: &str) {
+pub(crate) fn focus(id: &str) {
     if let Some(e) = document().get_element_by_id(id)
         && let Some(el) = e.dyn_ref::<web_sys::HtmlElement>()
     {

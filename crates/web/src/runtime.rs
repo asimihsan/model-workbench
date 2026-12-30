@@ -341,8 +341,7 @@ impl Runtime {
             self.context.reset(Vec::new());
         }
         self.state.update(|state| {
-            state.invalidate();
-            change(state);
+            state.edit_inputs(source_changed, change);
             if source_changed {
                 state.description = None;
                 state.inputs.observables.clear();
@@ -429,6 +428,7 @@ impl Runtime {
                 return;
             }
             if operation != "describe" && detail.is_none() && replay_side.is_none() {
+                state.replacing_result(operation);
                 state.response = None;
                 state.response_revision = None;
                 state.contrast_detail = None;
