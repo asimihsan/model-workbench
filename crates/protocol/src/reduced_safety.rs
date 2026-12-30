@@ -162,7 +162,12 @@ impl Report<'static> {
             return false;
         }
         (self.source_sha256.is_some() || matches!(self.check, Check::Error { .. }))
-            && self.consistent_bindings()
+            && consistent_bindings(
+                &self.check,
+                self.request.binding_strategy,
+                &self.request.classes,
+                self.binding_execution.as_ref(),
+            )
             && consistent_analysis_limit(
                 &self.check,
                 self.request.work_limit,
@@ -176,41 +181,46 @@ impl Report<'static> {
                 valid_classes(&self.request.classes),
             )
     }
+}
 
-    fn consistent_bindings(&self) -> bool {
-        let Some(strategy) = self.request.binding_strategy else {
-            return self.binding_execution.is_none();
-        };
-        if self.request.classes.is_empty() {
-            return false;
-        }
-        let result = match &self.check {
-            Check::Checked { result } => result,
-            Check::Error { .. } => return self.binding_execution.is_none(),
-        };
-        let planning_cutoff = matches!(
-            result.verdict,
-            Verdict::Cutoff {
-                reason: Cutoff::Planning | Cutoff::DependencyAnalysis,
-            }
-        );
-        let Some(execution) = &self.binding_execution else {
-            return planning_cutoff;
-        };
-        let planned = &execution.planned_actions;
-        let started = &execution.started_groups;
-        !planning_cutoff
-            && execution.prefix_rejections.0 <= execution.candidates.0
-            && execution.candidates.0 <= result.work.used.0
-            && (strategy == BindingStrategy::Membership || planned.membership.0 == 0)
-            && [
-                (started.enumerate, planned.enumerate),
-                (started.prefix, planned.prefix),
-                (started.membership, planned.membership),
-            ]
-            .into_iter()
-            .all(|(groups, actions)| groups.0 <= result.representatives.0.saturating_mul(actions.0))
+pub(crate) fn consistent_bindings(
+    check: &Check<'_>,
+    strategy: Option<BindingStrategy>,
+    classes: &[AtomClass<'_>],
+    execution: Option<&BindingExecution>,
+) -> bool {
+    let Some(strategy) = strategy else {
+        return execution.is_none();
+    };
+    if classes.is_empty() {
+        return false;
     }
+    let result = match check {
+        Check::Checked { result } => result,
+        Check::Error { .. } => return execution.is_none(),
+    };
+    let planning_cutoff = matches!(
+        result.verdict,
+        Verdict::Cutoff {
+            reason: Cutoff::Planning | Cutoff::DependencyAnalysis,
+        }
+    );
+    let Some(execution) = execution else {
+        return planning_cutoff;
+    };
+    let planned = &execution.planned_actions;
+    let started = &execution.started_groups;
+    !planning_cutoff
+        && execution.prefix_rejections.0 <= execution.candidates.0
+        && execution.candidates.0 <= result.work.used.0
+        && (strategy == BindingStrategy::Membership || planned.membership.0 == 0)
+        && [
+            (started.enumerate, planned.enumerate),
+            (started.prefix, planned.prefix),
+            (started.membership, planned.membership),
+        ]
+        .into_iter()
+        .all(|(groups, actions)| groups.0 <= result.representatives.0.saturating_mul(actions.0))
 }
 
 pub(crate) fn consistent_analysis_limit(

@@ -986,7 +986,7 @@ for runnable examples.
 
 ### Select a binding strategy for ordered symmetry
 
-For a single reduced check with `--symmetry-class`, use
+For a reduced check with `--symmetry-class`, use
 `--binding-strategy prefix` or `--binding-strategy membership`.
 Prefix pruning evaluates supported guards as arguments become bound.
 Membership indexing can also obtain candidates directly from supported
@@ -999,6 +999,11 @@ groups by strategy, plus candidate and prefix-rejection counts. A
 membership request can have zero planned membership actions. The
 binding strategy changes traversal work. The checker still certifies
 the quotient and replays any concrete counterexample.
+
+With `--all`, each row has its own certification, work allowance,
+and binding counts. Batch workers return these rows in declaration
+order. Ordered symmetry classes and `--share-safety` remain
+incompatible.
 
 ### Reduce a batch of safety checks
 

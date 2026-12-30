@@ -451,9 +451,9 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
         if analysis_work_limit.is_some() && !reduce_safety {
             return Err(input("--analysis-work-limit requires --reduce-safety"));
         }
-        if binding_strategy.is_some() && (!reduce_safety || classes.is_empty() || all) {
+        if binding_strategy.is_some() && (!reduce_safety || classes.is_empty()) {
             return Err(input(
-                "--binding-strategy requires a single --reduce-safety check with --symmetry-class",
+                "--binding-strategy requires --reduce-safety with --symmetry-class",
             ));
         }
         if reduce_safety {
@@ -494,6 +494,7 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
                         classes,
                         work_limit,
                         analysis_work_limit,
+                        binding_strategy,
                         share_safety,
                         jobs: jobs.unwrap_or(NonZeroUsize::MIN),
                         trace_dir,

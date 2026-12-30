@@ -394,8 +394,14 @@ source and scenario. Add `--json` to a reduced check to emit
 decimal strings and records the cutoff reason when the search is
 inconclusive. Trace publication has its own status and digest. For
 example, a trace path collision keeps the verification result and
-causes exit status 2. Use the ordinary check for batch checking,
-other query kinds and the existing pinned JSON versions.
+causes exit status 2.
+
+For a reduced batch, add `--all` and select
+the invariants you want to check with repeated `--scenario` and
+`--property` filters. With explicit symmetry classes, you can also
+select `--binding-strategy membership` and inspect each row's binding
+counts. Use ordinary checking for other query kinds and its pinned JSON
+versions.
 
 Generate the reduced-check reference schema with Mise.
 

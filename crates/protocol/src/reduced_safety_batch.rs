@@ -17,7 +17,8 @@ use crate::{
     },
     configuration::valid_digest,
     reduced_safety::{
-        AtomClass, Check, Verdict, consistent_analysis_limit, consistent_check, valid_classes,
+        AtomClass, BindingExecution, BindingStrategy, Check, Verdict, consistent_analysis_limit,
+        consistent_bindings, consistent_check, valid_classes,
     },
 };
 
@@ -39,6 +40,8 @@ pub struct Request<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analysis_work_limit: Option<WorkUnits>,
     pub classes: Vec<AtomClass<'a>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding_strategy: Option<BindingStrategy>,
     pub share_safety: bool,
     pub save_traces: bool,
     pub selection: Option<BatchSelection<'a>>,
@@ -60,6 +63,8 @@ pub struct Header<'a> {
 pub struct Row<'a> {
     pub query: QueryDescription<'a>,
     pub check: Check<'a>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding_execution: Option<BindingExecution>,
     pub trace: Option<ArtifactPublication<'a>>,
 }
 
@@ -126,6 +131,7 @@ impl Envelope<'static> {
         let options = &header.request;
         if source.is_some_and(|digest| !valid_digest(digest))
             || (options.share_safety && !options.classes.is_empty())
+            || (options.binding_strategy.is_some() && options.classes.is_empty())
         {
             return false;
         }
@@ -165,6 +171,12 @@ impl Envelope<'static> {
                 || row.query.property.is_empty()
                 || !checked.insert((&*row.query.scenario, &*row.query.property))
                 || options.save_traces != row.trace.is_some()
+                || !consistent_bindings(
+                    &row.check,
+                    options.binding_strategy,
+                    &options.classes,
+                    row.binding_execution.as_ref(),
+                )
                 || !consistent_analysis_limit(
                     &row.check,
                     options.work_limit,

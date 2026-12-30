@@ -138,11 +138,7 @@ fn search(
                 work_limit: limit,
                 include_trace: request.trace.is_some(),
                 analysis_work_limit: request.analysis_work_limit,
-                bindings: match request.binding_strategy {
-                    None => BindingStrategy::Enumerate,
-                    Some(wire::BindingStrategy::Prefix) => BindingStrategy::Prefix,
-                    Some(wire::BindingStrategy::Membership) => BindingStrategy::Membership,
-                },
+                bindings: core_binding_strategy(request.binding_strategy),
             },
         )
     })
@@ -352,5 +348,13 @@ pub(crate) fn binding_strategy(value: &str) -> Result<wire::BindingStrategy, Dia
         "prefix" => Ok(wire::BindingStrategy::Prefix),
         "membership" => Ok(wire::BindingStrategy::Membership),
         _ => Err(input("--binding-strategy requires prefix or membership")),
+    }
+}
+
+fn core_binding_strategy(strategy: Option<wire::BindingStrategy>) -> BindingStrategy {
+    match strategy {
+        None => BindingStrategy::Enumerate,
+        Some(wire::BindingStrategy::Prefix) => BindingStrategy::Prefix,
+        Some(wire::BindingStrategy::Membership) => BindingStrategy::Membership,
     }
 }

@@ -136,3 +136,41 @@ fn a_late_invalid_class_can_survive_planning_cutoff_but_cannot_support_a_verdict
     value["rows"][0]["check"]["result"]["verdict"]["reason"] = json!("traversal");
     assert!(Envelope::decode(&serde_json::to_vec(&value).unwrap()).is_err());
 }
+
+#[test]
+fn indexed_batch_evidence_is_bound_to_each_row_and_its_work() {
+    let mut valid = fixture();
+    valid["request"]["classes"] = json!([{"sort":"Peer","members":["A","B"]}]);
+    valid["request"]["binding_strategy"] = json!("membership");
+    valid["rows"][0]["binding_execution"] = json!({
+        "planned_actions":{"enumerate":"0","prefix":"1","membership":"1"},
+        "started_groups":{"enumerate":"0","prefix":"6","membership":"6"},
+        "candidates":"20","prefix_rejections":"4"
+    });
+    let decode = |value: &Value| Envelope::decode(&serde_json::to_vec(value).unwrap());
+    let envelope = decode(&valid).unwrap();
+    let mut writer = BatchWriter::begin(Vec::new(), &envelope.header).unwrap();
+    writer.write_row(&envelope.rows[0]).unwrap();
+    let streamed = writer.finish(&envelope.totals).unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&streamed).unwrap(), valid);
+
+    for (field, bad) in [
+        ("/request/classes", json!([])),
+        ("/request/share_safety", json!(true)),
+        ("/request/binding_strategy", json!("prefix")),
+        ("/rows/0/binding_execution/candidates", json!("42")),
+        (
+            "/rows/0/binding_execution/started_groups/membership",
+            json!("7"),
+        ),
+    ] {
+        let mut wrong = valid.clone();
+        *wrong.pointer_mut(field).unwrap() = bad;
+        assert!(decode(&wrong).is_err(), "{field}");
+    }
+    valid["rows"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("binding_execution");
+    assert!(decode(&valid).is_err());
+}

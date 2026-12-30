@@ -4,14 +4,14 @@ use std::{io::Write, num::NonZeroUsize, ops::Range, path::PathBuf};
 
 use model_workbench::{
     BatchCheckOptions, BatchCheckPlan, CheckOptions, DEFAULT_WORK_LIMIT, Diagnostic,
-    DiagnosticKind, Document, QueryDescription, ReducedSafetyCheck, WorkUnits,
-    check_reduced_safety_with_analysis_limit,
+    DiagnosticKind, Document, QueryDescription, ReducedCheckOptions, ReducedSafetyCheck, WorkUnits,
+    check_reduced_safety_with_options,
 };
 use model_workbench_protocol::{
     check::v2::{
         ArtifactPublication, BatchFilters, QueryDescription as WireQuery, Totals, WorkLimitScope,
     },
-    reduced_safety::{AtomClass, Check},
+    reduced_safety::{AtomClass, BindingStrategy, Check},
     reduced_safety_batch as wire,
 };
 
@@ -22,7 +22,8 @@ use crate::{
 };
 
 use super::{
-    Checked, DisplayQuery, checked_result, text, trace_output, versioned, with_class_refs,
+    Checked, DisplayQuery, checked_result, core_binding_strategy, text, trace_output, versioned,
+    with_class_refs,
 };
 
 pub(crate) struct Request {
@@ -32,6 +33,7 @@ pub(crate) struct Request {
     pub(crate) classes: Vec<(String, Vec<String>)>,
     pub(crate) work_limit: Option<u64>,
     pub(crate) analysis_work_limit: Option<u64>,
+    pub(crate) binding_strategy: Option<BindingStrategy>,
     pub(crate) share_safety: bool,
     pub(crate) jobs: NonZeroUsize,
     pub(crate) trace_dir: Option<PathBuf>,
@@ -76,6 +78,7 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
             work_limit_scope: WorkLimitScope::PerQuery,
             work_limit: WorkUnits(limit),
             analysis_work_limit: request.analysis_work_limit.map(WorkUnits),
+            binding_strategy: request.binding_strategy,
             classes: request
                 .classes
                 .iter()
@@ -114,11 +117,12 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                 document,
                 plan,
                 groups,
-                Limits {
-                    work: limit,
-                    analysis: request.analysis_work_limit,
+                ReducedCheckOptions {
+                    work_limit: limit,
+                    analysis_work_limit: request.analysis_work_limit,
+                    include_trace: trace_dir.is_some(),
+                    bindings: core_binding_strategy(request.binding_strategy),
                 },
-                trace_dir.is_some(),
                 request.jobs,
                 |query, checked| {
                     let receipt = trace_dir.map(|directory| {
@@ -150,6 +154,10 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                                 diagnostic: versioned::diagnostic(error),
                             },
                         },
+                        binding_execution: checked
+                            .as_ref()
+                            .ok()
+                            .and_then(|check| check.binding_execution),
                         trace: receipt.as_ref().map(versioned::artifact::publication),
                     };
                     fatal |= checked
@@ -171,7 +179,7 @@ pub(crate) fn run(out: impl Write, request: Request) -> Result<u8, Diagnostic> {
                                         property: &query.property,
                                         limit,
                                         symmetry: !groups.is_empty(),
-                                        binding_strategy: None,
+                                        binding_strategy: request.binding_strategy,
                                     },
                                     checked,
                                 )
@@ -244,32 +252,23 @@ fn render_trace(
 
 type SearchResult = Result<ReducedSafetyCheck, Diagnostic>;
 
-#[derive(Clone, Copy)]
-struct Limits {
-    work: u64,
-    analysis: Option<u64>,
-}
-
 fn visit(
     document: &Document,
     plan: &BatchCheckPlan,
     groups: &[(&str, &[&str])],
-    limits: Limits,
-    include_trace: bool,
+    options: ReducedCheckOptions,
     jobs: NonZeroUsize,
     mut emit: impl FnMut(&QueryDescription, Result<Checked, Diagnostic>) -> Result<(), Diagnostic>,
 ) -> Result<(), Diagnostic> {
     let count = plan.selection().indices.len();
     let query_at = |position| plan.query(position).expect("selected reduced batch query");
     let check = |query: &QueryDescription| {
-        check_reduced_safety_with_analysis_limit(
+        check_reduced_safety_with_options(
             document,
             &query.scenario,
             &query.property,
             groups,
-            limits.work,
-            include_trace,
-            limits.analysis,
+            options,
         )
     };
     let results = |positions: Range<usize>| {
@@ -280,8 +279,7 @@ fn visit(
             let result = pending
                 .next()
                 .or_else(|| {
-                    pending =
-                        shared(document, plan, position..end, limits, include_trace)?.into_iter();
+                    pending = shared(document, plan, position..end, options)?.into_iter();
                     pending.next()
                 })
                 .unwrap_or_else(|| check(query));
@@ -331,8 +329,7 @@ fn shared(
     document: &Document,
     plan: &BatchCheckPlan,
     positions: Range<usize>,
-    limits: Limits,
-    include_trace: bool,
+    options: ReducedCheckOptions,
 ) -> Option<Vec<SearchResult>> {
     use model_workbench::QueryKind;
 
@@ -357,9 +354,9 @@ fn shared(
         document,
         &query.scenario,
         &members,
-        limits.work,
-        include_trace,
-        limits.analysis,
+        options.work_limit,
+        options.include_trace,
+        options.analysis_work_limit,
     )
     .map(|batch| batch.rows)
 }
@@ -369,8 +366,7 @@ fn shared(
     _: &Document,
     _: &BatchCheckPlan,
     _: Range<usize>,
-    _: Limits,
-    _: bool,
+    _: ReducedCheckOptions,
 ) -> Option<Vec<SearchResult>> {
     None
 }
@@ -405,15 +401,14 @@ mod tests {
             },
         )
         .unwrap();
-        let limits = Limits {
-            work: 10_000,
-            analysis: None,
+        let options = ReducedCheckOptions {
+            work_limit: 10_000,
+            analysis_work_limit: None,
+            include_trace: false,
+            bindings: core_binding_strategy(None),
         };
         assert_eq!(plan.proposed_group_len(0), 3);
-        assert_eq!(
-            shared(&document, &plan, 0..2, limits, false).unwrap().len(),
-            2
-        );
-        assert!(shared(&document, &plan, 0..1, limits, false).is_none());
+        assert_eq!(shared(&document, &plan, 0..2, options).unwrap().len(), 2);
+        assert!(shared(&document, &plan, 0..1, options).is_none());
     }
 }
