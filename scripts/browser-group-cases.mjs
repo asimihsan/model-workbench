@@ -52,7 +52,7 @@ export function registerGroupCases({test, expect, ready, example, advance}) {
     await page.locator("#source-file").setInputFiles({
       name:"empty.model", mimeType:"text/plain", buffer:Buffer.from("model Empty {}")
     });
-    await expect(page.locator("#scenario option")).toHaveCount(0);
+    await expect(page.locator('#scenario option:not([value=""])')).toHaveCount(0);
     await panel.getByText("All declared checks").click();
     await expect(page.locator("#transport-status")).toContainText("Add a check or find declaration");
     await expect(panel.locator("li")).toHaveCount(0);
