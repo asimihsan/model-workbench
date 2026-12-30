@@ -332,6 +332,20 @@ export function registerWitnessCases({test, expect, ready, run}) {
       const download = await saved;
       expect(download.suggestedFilename()).toBe("execution.mmd");
       expect(readFileSync(await download.path(),"utf8")).toBe(text);
+      await page.evaluate(() => Object.defineProperty(navigator,"clipboard", {value:{
+        async writeText(text) {
+          if (window.copied) throw Error("Permission denied");
+          window.copied = text;
+        }
+      }}));
+      const copy = panel.getByRole("button",{name:"Copy as Markdown"});
+      await copy.press("Enter");
+      await expect(panel).toContainText("Diagram copied as Markdown.");
+      const markdown = await page.evaluate(() => window.copied);
+      expect(markdown).toContain("```mermaid\n"+text+"```");
+      expect(markdown).toContain("This does not establish safety.");
+      expect(markdown).toMatch(/Model SHA-256 `[a-f0-9]{64}`/);
+      expect(markdown).toMatch(/Trace SHA-256 `[a-f0-9]{64}`/);
       expect(text).not.toContain("initial<br/>");
       await panel.getByRole("button",{name:"Show initial state and bindings"}).press("Enter");
       await expect(panel).toContainText(`Replayed ${steps} steps`);
@@ -339,6 +353,13 @@ export function registerWitnessCases({test, expect, ready, run}) {
       await panel.locator("summary").click();
       const expanded = await panel.locator("pre").innerText();
       expect(expanded).toContain("initial<br/>");
+      await copy.press("Enter");
+      await expect(panel).toContainText("Clipboard unavailable");
+      const fallback = page.waitForEvent("download");
+      await panel.getByRole("button",{name:"Save Markdown"}).press("Enter");
+      const file = await fallback;
+      expect(file.suggestedFilename()).toBe("execution.md");
+      expect(readFileSync(await file.path(),"utf8")).toBe(markdown.replace(text,expanded));
       if (model === "rollback") expect(expanded).toContain("order=Reorderable");
       expect(expanded.includes("loop repeats forever")).toBe(model==="fair-lock");
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

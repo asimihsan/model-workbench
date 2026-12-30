@@ -125,6 +125,11 @@ Choose **Show initial state and bindings**. Find `order=Reorderable`
 and the empty queue. Which command leaves the queue first? Choose
 **Show changes only** to return to the shorter drawing.
 
+Choose **Copy as Markdown** to paste this view into a design review.
+It includes the diagram and the model and trace digests. Review the
+values before sharing. If the browser blocks copying, choose **Save
+Markdown**.
+
 **Save Mermaid** exports the drawing as text. Choose **Save trace**
 to replay the execution independently. The local renderer draws up to 128 steps within
 a 48 KiB diagram and a 64 KiB report. The witness remains available

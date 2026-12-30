@@ -9,14 +9,56 @@ function button(label, action) {
   return control;
 }
 
-function save(text) {
+function save(text, filename = "execution.mmd") {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([text], {type:"text/plain;charset=utf-8"}));
-  link.download = "execution.mmd";
+  link.download = filename;
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+// Keep the execution and the model identifiable without copying the model
+// or embedding the trace. Only the renderer output enters the code block.
+function markdownControls(report, current) {
+  const {steps, work, source_sha256, trace_sha256, mermaid} = report;
+  const fence = "`".repeat(Math.max(3, ...Array.from(mermaid.matchAll(/`+/g), m => m[0].length + 1)));
+  const markdown = [
+    "### Replayed execution",
+    "",
+    `Strict replay verified one execution (${steps} ${steps === 1 ? "step" : "steps"}, ${work} work units). This does not establish safety.`,
+    "",
+    fence + "mermaid",
+    mermaid + fence,
+    "",
+    "- Model SHA-256 `" + source_sha256 + "`",
+    "- Trace SHA-256 `" + trace_sha256 + "`",
+    "",
+    "Keep the exact model and trace to reproduce this replay.",
+    "",
+  ].join("\n");
+  const feedback = document.createElement("span");
+  feedback.setAttribute("role", "status");
+  const copy = button("Copy as Markdown", async () => {
+    if (!current() || copy.getAttribute("aria-disabled") === "true") return;
+    copy.setAttribute("aria-disabled", "true");
+    feedback.textContent = "Copying diagram…";
+    try {
+      await navigator.clipboard.writeText(markdown);
+      if (current()) feedback.textContent = "Diagram copied as Markdown.";
+    } catch {
+      if (current()) {
+        feedback.textContent = "Clipboard unavailable. Save the Markdown instead.";
+        download.hidden = false;
+      }
+    } finally {
+      copy.removeAttribute("aria-disabled");
+    }
+  });
+  const download = button("Save Markdown", () => save(markdown, "execution.md"));
+  download.hidden = true;
+  return [copy, download, feedback];
 }
 
 export function draw(host, source, trace, work_limit, render = true, detail = "explained") {
@@ -109,7 +151,8 @@ export function draw(host, source, trace, work_limit, render = true, detail = "e
         draw(host, source, trace, work_limit, true, detail === "full" ? "explained" : "full");
         controls.querySelector("button")?.focus();
       });
-      controls.append(toggle, button("Save Mermaid", () => save(mermaid)), frame, alternate);
+      controls.append(toggle, button("Save Mermaid", () => save(mermaid)),
+        ...markdownControls(data.report, current), frame, alternate);
     };
     worker.postMessage({operation:render ? "replay_diagram" : "local_replay", source, trace, work_limit, ...(render ? {detail} : {})});
   } catch { unavailable(); }
