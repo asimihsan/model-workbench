@@ -23,7 +23,9 @@ export function registerGroupCases({test, expect, ready, example, advance}) {
     await expect(rows).toContainText([expected[1],expected[3]]);
     await panel.getByText("This property across scenarios").click();
     await expect(rows).toContainText(expected.slice(2));
-    await rows.last().getByRole("button").click();
+    await rows.last().getByRole("button").press("Enter");
+    await expect(page.locator("#check-evidence")).toBeFocused();
+    await expect(page.locator("#check-evidence")).toBeInViewport();
     await expect(rows).toHaveCount(0);
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await page.locator("#replay").click();
@@ -32,6 +34,10 @@ export function registerGroupCases({test, expect, ready, example, advance}) {
   test("group of checks reports incomplete searches and clears stale results", async ({page}) => {
     const panel = await open(page);
     await advance(page);
+    await page.locator("#solver").selectOption("standard");
+    await panel.getByText("All declared checks").click();
+    await expect(page.locator("#transport-status")).toContainText("Verification engine",{timeout:2000});
+    await page.locator("#solver").selectOption("auto");
     await page.locator("#work-limit").fill("0");
     await panel.getByText("All declared checks").click();
     await expect(panel.locator("li")).toHaveCount(4);
@@ -49,7 +55,7 @@ export function registerGroupCases({test, expect, ready, example, advance}) {
         Worker.prototype.postMessage = function(packet,...rest) {
           if (typeof packet === "string") {
             const envelope = JSON.parse(packet);
-            if (envelope.request?.includes('"check_verified"') && ++count === 2) {
+            if (envelope.request?.includes('"check_verified"') && JSON.parse(envelope.request).property === "Quiescent" && ++count === 2) {
               if (interrupt === "cancel") return;
               const request = JSON.parse(envelope.request);
               request.scenario = "fifo";
@@ -61,6 +67,10 @@ export function registerGroupCases({test, expect, ready, example, advance}) {
         };
       }, interrupt);
       const panel = await open(page);
+      await page.locator("#run").click();
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+      await page.locator(".step-navigation button").last().click();
+      await expect(page.locator("#step-index")).toHaveValue("1");
       await panel.getByText("All declared checks").click();
       const status = page.locator("#transport-status");
       if (interrupt === "cancel") {
@@ -71,8 +81,44 @@ export function registerGroupCases({test, expect, ready, example, advance}) {
         await expect(status).toContainText("Invalid group response");
       }
       await expect(panel.locator("li")).toHaveCount(0);
+      await expect(page.locator("#stale-result")).toHaveCount(0,{timeout:2000});
+      await expect(page.locator("#step-index")).toHaveValue("1");
+      await page.locator("#replay").click();
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
       await panel.getByText("All declared checks").click();
       await expect(panel.locator("li")).toHaveCount(4);
     });
   }
+  test("group of checks refuses a declaration list missing the only violation", async ({page}) => {
+    await page.addInitScript(() => {
+      const Original = window.Worker;
+      window.Worker = class extends Original {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener("message", event => {
+            if (!window.dropLast || typeof event.data !== "string") return;
+            const envelope = JSON.parse(event.data);
+            if (!envelope.response) return;
+            const response = JSON.parse(envelope.response);
+            if (response.report?.kind !== "description") return;
+            response.report.description.queries.pop();
+            window.dropLast = false;
+            event.stopImmediatePropagation();
+            envelope.response = JSON.stringify(response);
+            this.dispatchEvent(new MessageEvent("message",{data:JSON.stringify(envelope)}));
+          });
+        }
+      };
+    });
+    const panel = await open(page);
+    await panel.getByText("All declared checks").click();
+    await expect(panel.locator("li")).toHaveCount(4);
+    await page.evaluate(() => {window.dropLast = true;});
+    await page.getByRole("button",{name:"Refresh choices",exact:true}).click();
+    await expect.poll(() => page.evaluate(() => window.dropLast)).toBe(false);
+    await expect(panel.locator("li")).toHaveCount(0,{timeout:2000});
+    await panel.getByText("All declared checks").click();
+    await expect(page.locator("#transport-status")).toContainText("Refresh choices");
+    await expect(panel.locator("li")).toHaveCount(0);
+  });
 }

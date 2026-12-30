@@ -19,7 +19,8 @@ violation to see and replay the execution. This replaces the list.
 Groups use the open source and run up to 32 checks in declaration order,
 each with its own work limit of up to 5,000,000. Clear any pinned configuration
 and canonical keys and leave generation and execution on Automatic.
-Cancelling discards the entire group. A cutoff leaves that row unresolved.
+Under **Verification engine**, choose **Automatic selection** if you were
+using **Legacy exhaustive report**. Cancelling discards the entire group. A cutoff leaves that row unresolved.
 
 For a passing state invariant, **Check coverage** runs a separate
 labeled search to show which conditions were exercised. A cutoff leaves the question unresolved.

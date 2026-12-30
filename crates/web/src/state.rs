@@ -207,6 +207,13 @@ impl Inputs {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Debug)]
+pub(crate) struct GroupRow {
+    pub query: Query,
+    pub label: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct AppState {
     pub inputs: Inputs,
@@ -227,7 +234,7 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub pending_coverage: Option<Arc<model_workbench_protocol::quality::live::PendingReport>>,
     #[cfg(target_arch = "wasm32")]
-    pub(crate) group: Option<Arc<Vec<crate::runtime::group::Row>>>,
+    pub(crate) group: Option<Arc<Vec<GroupRow>>>,
     #[cfg(target_arch = "wasm32")]
     pub live_coverage: Option<Arc<model_workbench_protocol::quality::live::Report>>,
     pub response: Option<Arc<Value>>,

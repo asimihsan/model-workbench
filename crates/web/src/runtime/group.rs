@@ -1,13 +1,7 @@
 //! Run one verified request at a time. Publish only a complete set of summaries.
 use super::*;
-use crate::state::Query;
+use crate::state::{GroupRow as Row, Query};
 use std::sync::Arc;
-
-#[derive(Clone, Debug)]
-pub(crate) struct Row {
-    query: Query,
-    label: String,
-}
 
 pub(super) struct Run {
     queries: Vec<Query>,
@@ -42,10 +36,17 @@ fn start(scope: Scope) {
             .cloned()
             .collect();
         runtime.state.update(|s| s.group = None);
-        let problem = if !(1..=32).contains(&queries.len()) {
+        let problem = if !runtime.context.has_query_inventory() {
+            Some(
+                "Could not confirm all declared checks against the source. Choose Refresh choices.",
+            )
+        } else if inputs.solver.is_none() {
+            Some(
+                "Under Verification engine, choose Automatic selection instead of Legacy exhaustive report.",
+            )
+        } else if !(1..=32).contains(&queries.len()) {
             Some("Choose a group with 1 to 32 declared checks.")
         } else if inputs.pin.is_some()
-            || inputs.solver.is_none()
             || !inputs.canonical_keys.trim().is_empty()
             || inputs.execution != "auto"
             || inputs.generation != "auto"
@@ -184,6 +185,7 @@ pub(crate) fn GroupChecks(state: RwSignal<AppState>) -> impl IntoView {
                             s.inputs.property=query.property.clone();
                         },false);
                         run_operation("check");
+                        editor::focus("check-evidence");
                     }>"Rerun to inspect"</button></li>}
                 }).collect_view()}</ol>
             })}

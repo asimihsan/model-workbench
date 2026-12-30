@@ -330,6 +330,9 @@ pub(super) fn receive(text: &str) {
             runtime.state.update(|state| {
                 let before = state.inputs.clone();
                 let retained = state.restore_comparison(&description.variables, indexed);
+                if !indexed {
+                    state.group = None;
+                }
                 state.accept_description(description);
                 if state.inputs != before {
                     state.invalidate();

@@ -139,3 +139,4 @@ select { padding-block: 0; }
 #checked-settings { overflow-wrap: anywhere; }
 #trace-links {flex-wrap:wrap}
 #trace-links button {max-width:100%;white-space:normal;height:auto;overflow-wrap:anywhere}
+#group-checks { overflow-wrap: anywhere; }

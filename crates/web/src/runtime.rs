@@ -245,6 +245,7 @@ pub fn cancel() {
                 || matches!(
                     pending.operation.as_str(),
                     "inspect_property"
+                        | "group"
                         | "contrast"
                         | "contrast_detail"
                         | "replay_baseline"

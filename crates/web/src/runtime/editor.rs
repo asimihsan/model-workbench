@@ -92,6 +92,13 @@ impl Context {
         Ok(())
     }
 
+    pub(super) fn has_query_inventory(self) -> bool {
+        self.rows.with_untracked(|rows| {
+            rows.iter()
+                .any(|row| matches!(row.action, Action::Query(..)))
+        })
+    }
+
     pub(crate) fn has_variable(self, name: &str) -> bool {
         self.rows.with(|rows| {
             rows.iter()
