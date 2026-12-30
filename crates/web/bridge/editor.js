@@ -38,39 +38,37 @@ globalThis.WorkbenchEditor = {
         onCursor(from, to);
       }
     };
+    entry.extensions = [
+      basicSetup, modelLanguage, lintGutter(), EditorView.lineWrapping,
+      Prec.highest(keymap.of([
+        { key: "Mod-Enter", run: () => { onRun(); return true; } },
+        { key: "Alt-Enter", run: () => {
+          document.querySelector("#source-actions button:first-child")?.click();
+          return true;
+        } },
+      ])),
+      EditorView.contentAttributes.of({ "aria-label": "Model source", "spellcheck": "false" }),
+      EditorView.updateListener.of((update) => {
+        if (update.selectionSet && !update.docChanged && !entry.suppress) {
+          reportSelection(update.state);
+        }
+        if (update.docChanged && !entry.suppress) {
+          const text = update.state.doc.toString();
+          // User edits create a new LF source. Programmatic imports retain
+          // exact raw bytes until the user changes the document.
+          entry.rawSource = text;
+          queueMicrotask(() => {
+            if (entry.rawSource === text && entry.view.state.doc === update.state.doc) {
+              onChange(text);
+              reportSelection(entry.view.state);
+            }
+          });
+        }
+      }),
+    ];
     entry.view = new EditorView({
       parent: host,
-      state: EditorState.create({
-        doc: initial,
-        extensions: [
-          basicSetup, modelLanguage, lintGutter(), EditorView.lineWrapping,
-          Prec.highest(keymap.of([
-            { key: "Mod-Enter", run: () => { onRun(); return true; } },
-            { key: "Alt-Enter", run: () => {
-              document.querySelector("#source-actions button:first-child")?.click();
-              return true;
-            } },
-          ])),
-          EditorView.contentAttributes.of({ "aria-label": "Model source", "spellcheck": "false" }),
-          EditorView.updateListener.of((update) => {
-            if (update.selectionSet && !update.docChanged && !entry.suppress) {
-              reportSelection(update.state);
-            }
-            if (update.docChanged && !entry.suppress) {
-              const text = update.state.doc.toString();
-              // User edits create a new LF source. Programmatic imports retain
-              // exact raw bytes until the user changes the document.
-              entry.rawSource = text;
-              queueMicrotask(() => {
-                if (entry.rawSource === text && entry.view.state.doc.toString() === text) {
-                  onChange(text);
-                  reportSelection(entry.view.state);
-                }
-              });
-            }
-          }),
-        ],
-      }),
+      state: EditorState.create({ doc: initial, extensions: entry.extensions }),
     });
     editors.set(handle, entry);
     return handle;
@@ -80,7 +78,8 @@ globalThis.WorkbenchEditor = {
     if (!entry) return;
     entry.rawSource = text;
     entry.suppress = true;
-    try { entry.view.dispatch({ changes: { from: 0, to: entry.view.state.doc.length, insert: text } }); }
+    // A model load starts an independent history, even for identical text.
+    try { entry.view.setState(EditorState.create({ doc: text, extensions: entry.extensions })); }
     finally { entry.suppress = false; }
     this.clearDiagnostics(handle);
   },

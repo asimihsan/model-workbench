@@ -534,3 +534,39 @@ test("recording controls leave a pending source refresh intact", async ({page})=
   await expect(page.locator("#run")).toBeEnabled();
   expect(await page.evaluate(()=>window.choiceRefresh.operations().at(-1))).toBe("describe");
 });
+
+test("undo stays in the current model after opening another source", async ({ page }) => {
+  await page.addInitScript(holdEditDebounce, true);
+  await page.goto("?example=rollback");
+  await expect(page.locator("#run")).toBeEnabled();
+  const editor = page.locator(".cm-content");
+  await editor.focus();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.insertText("// previous draft\n");
+  await expect(editor).toContainText("previous draft");
+  const next = "model Next { predicate Valid = true scenario Imported {} find instance Valid in Imported }";
+  await page.locator("#source-file").setInputFiles({
+    name:"next.model", mimeType:"text/plain", buffer:Buffer.from(next),
+  });
+  await expect(page.locator("#scenario")).toHaveValue("Imported");
+  await editor.focus();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.insertText("// local edit\n");
+  await expect(editor).toContainText("local edit");
+  await page.keyboard.press("Control+z");
+  expect(await editor.innerText()).toBe(next);
+  await page.keyboard.press("Control+z");
+  expect(await editor.innerText()).toBe(next);
+  await page.keyboard.press("Control+Shift+z");
+  await expect(editor).toContainText("local edit");
+
+  // Opening a different file with identical text is still a new document.
+  const same = "// local edit\n" + next;
+  await page.locator("#source-file").setInputFiles({
+    name:"copy.model", mimeType:"text/plain", buffer:Buffer.from(same),
+  });
+  await expect.poll(()=>page.evaluate(()=>window.choiceRefresh.sources().at(-1))).toBe(same);
+  await editor.focus();
+  await page.keyboard.press("Control+z");
+  await expect(editor).toContainText("local edit");
+});

@@ -277,6 +277,12 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await expect(actions.getByRole("button",{name:"Back to comparison"})).toBeVisible();
     await page.keyboard.press("Alt+Enter");
     await expect(result).toBeFocused();
+    // CodeMirror only renders a window of the document on narrow screens.
+    const line = source("rollback").split("\n").findIndex(text=>text.includes("invariant ConvergedWhenQuiescent"))+1;
+    await page.locator(".cm-content").focus();
+    await page.keyboard.press("ControlOrMeta+Alt+g");
+    await page.locator(".cm-goto-line input").fill(`${line}:4`);
+    await page.keyboard.press("Enter");
     await page.locator(".cm-line").filter({hasText:"invariant ConvergedWhenQuiescent"}).click({position:{x:36,y:8}});
     await actions.getByRole("button",{name:"Check coverage of ConvergedWhenQuiescent in reorderable"}).click();
     await expect(page.locator("#branch-coverage-heading")).toBeFocused();
