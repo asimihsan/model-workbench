@@ -112,13 +112,27 @@ export async function investigateInvitations(page, expect, origin, mount) {
   const preview = page.locator(".page-copy details");
   await expect(preview.locator("pre")).toContainText("presentOld()");
   // Keep the genuine witness but swap its receipt after it leaves the worker.
-  for (const field of ["trace_sha256","work","work_limit","policy","check_work"]) {
+  for (const field of ["trace_sha256","work","work_limit","policy","check_work","both_witnesses"]) {
     await page.evaluate(field=>{
       const post = Worker.prototype.postMessage;
       window.receipt = {post,count:0};
       Worker.prototype.postMessage = function(input,...args) {
         const check = field === "policy" || field === "check_work";
-        if (input?.operation === (check ? "check_all" : "replay")) {
+        if (field === "both_witnesses" && ["check_all","replay"].includes(input?.operation)) {
+          const receive = this.onmessage;
+          this.onmessage = event=>{
+            if (input.operation === "check_all") {
+              const rows = event.data.rows;
+              window.receipt.other = rows[6].report.result.evidence.witness;
+              rows[1].report.result.evidence.witness = window.receipt.other;
+              window.receipt.count++;
+            } else if (window.receipt.count === 1) {
+              event.data.report.witness = window.receipt.other;
+              window.receipt.count++;
+            }
+            receive.call(this,event);
+          };
+        } else if (input?.operation === (check ? "check_all" : "replay")) {
           const receive = this.onmessage;
           this.onmessage = event=>{
             if (check) {
@@ -137,7 +151,7 @@ export async function investigateInvitations(page, expect, origin, mount) {
     try {
       await start.click();
       await expect(lab.getByRole("status")).toContainText("Unresolved");
-      assert.equal(await page.evaluate(()=>window.receipt.count),1);
+      assert.equal(await page.evaluate(()=>window.receipt.count),field === "both_witnesses" ? 2 : 1);
       await expect(detail).toBeHidden();
       await expect(preview).toBeHidden();
       await expect(preview.locator("pre")).toHaveText("");

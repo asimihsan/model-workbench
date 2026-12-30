@@ -1,4 +1,4 @@
-import { replayMatches } from "../../workbench/tool-evidence.js";
+import { lessonWitnessMatches, replayMatches } from "../../workbench/tool-evidence.js";
 import { executeTool } from "../../workbench/webmcp.js";
 import { workspaceSourceDigest as digest } from "./rollback-workspace.js";
 
@@ -59,7 +59,7 @@ async function compare(signal) {
       if (replay.status !== "valid_replay" || replay.source_sha256 !== identity ||
           replay.work_limit !== work_limit || !matches(replay.report.selection,scenario,property) ||
           !replayMatches(replay.report,trace,identity,await digest(trace),work_limit) ||
-          JSON.stringify(replay.report.witness) !== JSON.stringify(result.evidence.witness)) throw Error();
+          !lessonWitnessMatches(trace,result,replay.report)) throw Error();
       const steps = replay.report.witness.steps;
       const last = steps.at(-1);
       const tokens = state => ["oldToken","newToken"].map(name=>

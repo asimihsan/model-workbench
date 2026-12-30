@@ -78,6 +78,15 @@ export function replayMatches(report, trace, sourceHash, traceHash, limit) {
     Array.isArray(report.witness?.initial) && Array.isArray(report.witness.steps);
 }
 
+// First-party exercises use the engine's named trace format. Ordinary
+// replay also accepts positional artifacts, which need Rust normalization.
+export function lessonWitnessMatches(trace, check, replay) {
+  const payload = JSON.parse(trace).payload;
+  return record(payload?.witness) && sameJson(payload.witness,check.evidence.witness) &&
+    sameJson(payload.witness,replay.witness) && sameJson(payload.bindings,check.selection.bindings) &&
+    sameJson(payload.bindings,replay.selection.bindings);
+}
+
 function replayMatchesSide(replay, report, scenario) {
   if (!record(replay) || replay.status !== "verified" || !paid(replay.work,report.work) ||
       !Number.isSafeInteger(replay.calls) || replay.calls < 0) return false;
