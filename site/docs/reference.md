@@ -970,6 +970,7 @@ cargo run --locked -p model-workbench-protocol \
 ```
 
 
+(certified-safety-reduction)=
 ## Certified safety reduction
 
 Use `check MODEL --scenario S --property P --reduce-safety` in a standard

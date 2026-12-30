@@ -1,5 +1,6 @@
 # Task guides
 
+- [Inspect a safety reduction before spending the search budget](#inspect-a-safety-reduction-before-spending-the-search-budget)
 - [Check and replay a finite failure](#find-a-finite-failure)
 - [Explain why another fairness policy excludes a loop](#explain-what-rules-out-a-counterexample)
 - [Follow the same calls under another policy](#follow-a-failing-schedule-under-another-policy)
@@ -31,6 +32,61 @@ batch uses `check --all --solver auto`. Add `--json` for a machine-readable repo
 ## Compare execution strategies
 
 `--execution auto` can construct a unique successor or a certified set of initial states directly. `--execution enumerate` retains the original valuation enumerator. This choice is independent of structural generation and representative coverage. Replay always validates the original predicates.
+
+## Inspect a safety reduction before spending the search budget
+
+You need to check an authorization policy in a model with several users
+and roles. First ask Workbench whether it can group interchangeable
+identities and omit state that cannot affect the selected guarantee.
+From a checkout, generate the public Medium authorization model and
+inspect its repaired policy using the native CLI.
+
+```sh
+sample_dir=$(mktemp -d)
+python3 examples/authorization-scale/generate.py medium > "$sample_dir/authorization-medium.model"
+model-workbench inspect-property "$sample_dir/authorization-medium.model" \
+  --scenario Repaired --property AuthorizationSafe --explain-search \
+  --symmetry-class User=U2,U3 --symmetry-class Role=Viewer,Role2,Role3 \
+  --work-limit 500000000
+```
+
+The report lists `invitations` and `grants` as required. It omits
+`delegated` and `reviewed` from the search keys for this particular
+invariant. It certifies both requested classes. The inspection visits
+no reachable states. To see how a planning cutoff looks, repeat the
+inspection with `--analysis-work-limit 0`. Exit code 3 and the dependency
+analysis message leave eligibility unresolved.
+
+Use the flags from the ready report to run the actual check.
+
+```sh
+model-workbench check "$sample_dir/authorization-medium.model" \
+  --scenario Repaired --property AuthorizationSafe --reduce-safety \
+  --symmetry-class User=U2,U3 --symmetry-class Role=Viewer,Role2,Role3 \
+  --work-limit 500000000
+```
+
+The check reports `holds` after exploring 4,145 representatives and
+generating 18,695 named edges. These counts describe the reduced search.
+The conclusion applies to the selected scenario, invariant, and finite
+scope. If a reduced check finds a violation, save it with `--trace` and
+[replay it against the original model](#find-a-finite-failure).
+
+For an example where ordinary checking is appropriate, inspect Fair
+Lock. The report gives exit code 2 and names the relational transition
+`acquire` as the reason this reduction declines.
+
+```sh
+model-workbench inspect-property examples/fair-lock/fair_lock.model \
+  --scenario Weak --property MutualExclusion --explain-search
+model-workbench check examples/fair-lock/fair_lock.model \
+  --scenario Weak --property MutualExclusion
+```
+
+The second command checks the original model and reports `holds` after
+visiting eight labeled states. See the
+[reduction reference](reference.md#certified-safety-reduction)
+for the planning limits and JSON contract.
 
 ## Find a finite failure
 

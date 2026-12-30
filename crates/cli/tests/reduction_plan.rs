@@ -253,6 +253,18 @@ fn a_relational_action_decline_names_the_first_blocking_action() {
         serde_json::json!({"status":"cutoff","phase":"planning"})
     );
 
+    let ordinary = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("check")
+        .arg(&model)
+        .args(["--scenario", "Weak", "--property", "MutualExclusion"])
+        .output()
+        .unwrap();
+    assert!(ordinary.status.success(), "{ordinary:?}");
+    let ordinary = String::from_utf8(ordinary.stdout).unwrap();
+    assert!(ordinary.contains("coverage=labeled"), "{ordinary}");
+    assert!(ordinary.contains("verdict=holds"), "{ordinary}");
+    assert!(ordinary.contains("states=8 named_edges=14"), "{ordinary}");
+
     let source = MODEL.replace(
         "  invariant Reflexive",
         "  action relation() where { peer' == peer and scratch' == scratch }\n  invariant Reflexive",
