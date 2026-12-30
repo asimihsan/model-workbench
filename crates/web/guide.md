@@ -237,9 +237,9 @@ a time. Other calls return `busy`. A worker times out after 30 seconds.
 
 ### Follow a write back to the model
 
-In Fencing, check `NoStaleWrites` in `VolatileFence`. Choose state 2.
+In Fencing, check `NoStaleWrites` in `VolatileFence`. Choose state 5.
 **Show assignment to stored** takes you to the update in `restart()`.
-It clears the resource’s fence. Choose **Back to step 2**. At state 3,
+It clears the resource’s fence. Choose **Back to step 5**. At state 6,
 follow **Show assignment to stale** to see how the resource accepted
 Alice’s older token. The witness tells you which values changed. The
 source shows the rule that computed each update.

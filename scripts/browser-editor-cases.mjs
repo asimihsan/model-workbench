@@ -153,7 +153,19 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await expect(page.locator("#engine-error")).toContainText("cannot interpret");
   });
 
+  async function countMessages(page) {
+    await page.addInitScript(() => {
+      window.sent = [];
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (...args) {
+        window.sent.push(JSON.stringify(args[0]));
+        return post.apply(this,args);
+      };
+    });
+  }
+
   test("trace links return to the exact Fencing assignment without a new search", async ({page}) => {
+    await countMessages(page);
     await page.setViewportSize({width:390,height:844});
     await ready(page,"/?example=fencing");
     await page.locator("#scenario").selectOption("VolatileFence");
@@ -165,13 +177,18 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     const heading = page.locator("#selected-step");
     const state = page.locator("#step-index");
     const original = await page.locator("#stat-work").textContent();
-    for (const [index, action, variable] of [[2,"restart()", "stored"],[3,"deliver(c=Alice)", "stale"]]) {
+    const sends = await page.evaluate(()=>window.sent.length);
+    for (const [index, action, variable] of [[5,"restart()", "stored"],[6,"deliver(c=Alice)", "stale"]]) {
       await state.fill(String(index));
       await state.press("Tab");
       await expect(heading).toHaveText(index+". "+action);
       expect(await links.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
       await links.getByRole("button",{name:"Show assignment to "+variable, exact:true}).click();
       await expect(page.locator(".cm-content")).toBeFocused();
+      const write = variable === "stored"
+        ? "stored := if policy == VolatileFence then Zero else stored"
+        : "stale := stale or (accepts(c) and older(token(c), acknowledged))";
+      await expect.poll(()=>page.evaluate(()=>window.getSelection().toString())).toBe(write);
       await expect(page.locator("#source-actions")).toContainText("Back to step "+index);
       await page.keyboard.press("Alt+Enter");
       await expect(heading).toBeFocused();
@@ -179,7 +196,9 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
       await expect(page.locator("#stat-work")).toHaveText(original);
     }
     await links.getByRole("button",{name:"Show guard for deliver"}).click();
+    expect(await page.evaluate(()=>window.sent.length)).toBe(sends);
     await page.keyboard.insertText("true");
+    await expect(page.locator(".cm-content")).toContainText("action deliver(c: Client) when true {");
     await expect(page.locator("#stale-result")).toBeVisible();
     await expect(links).toHaveCount(0);
     await expect(page.locator("#source-actions button")).toHaveCount(0);
@@ -297,14 +316,7 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
   });
 
   test("source actions run the exact Rollback query without searching on cursor movement", async ({page}) => {
-    await page.addInitScript(() => {
-      window.sent = [];
-      const post = Worker.prototype.postMessage;
-      Worker.prototype.postMessage = function (...args) {
-        window.sent.push(JSON.stringify(args[0]));
-        return post.apply(this,args);
-      };
-    });
+    await countMessages(page);
     await ready(page);
     await openSource(page,("// 📬 é\n"+source("rollback")).replaceAll("\n","\r\n"));
     await expect(page.locator("#scenario")).toHaveValue("fifo");

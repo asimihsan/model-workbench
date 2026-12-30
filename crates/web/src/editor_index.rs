@@ -199,6 +199,56 @@ mod tests {
     use super::*;
     use model_workbench_protocol::editor::{Declaration, Schema};
     #[test]
+    fn action_links_require_nonoverlapping_ranges_inside_one_declaration() {
+        use model_workbench_protocol::editor::Assignment;
+        let source = "var x: Bool\naction flip() when x { x := false }\n// extra";
+        let description = Description {
+            model: "M".into(),
+            variables: vec!["x".into()],
+            queries: vec![],
+        };
+        let guard = Span { start: 31, end: 32 };
+        let write = Assignment {
+            variable: Span { start: 35, end: 36 },
+            expression: Span { start: 40, end: 45 },
+        };
+        let accepted = |schema, guard, assignments| {
+            let declarations = vec![
+                Declaration {
+                    span: Span { start: 0, end: 11 },
+                    name: Span { start: 4, end: 5 },
+                    target: Target::Variable {},
+                },
+                Declaration {
+                    span: Span { start: 12, end: 47 },
+                    name: Span { start: 19, end: 23 },
+                    target: Target::Action { guard, assignments },
+                },
+            ];
+            let locations = Locations {
+                schema,
+                source_sha256: sha256(source.as_bytes()),
+                declarations_sha256: sha256(&serde_json::to_vec(&declarations).unwrap()),
+                declarations,
+            };
+            index(source, &description, locations).is_some()
+        };
+        assert!(accepted(Schema::V2, Some(guard), vec![write]));
+        assert!(!accepted(Schema::V1, Some(guard), vec![write]));
+        assert!(!accepted(Schema::V2, None, vec![write]));
+        assert!(!accepted(Schema::V2, Some(guard), vec![write, write]));
+        for end in 33..=source.len() as u32 {
+            let mut changed = write;
+            changed.expression.end = end;
+            assert_eq!(
+                accepted(Schema::V2, Some(guard), vec![changed]),
+                (41..=47).contains(&end)
+            );
+        }
+        assert!(!accepted(Schema::V2, Some(write.variable), vec![write]));
+    }
+
+    #[test]
     fn exact_utf8_ranges_map_to_normalized_selection_only() {
         let source = "// 📫\r\nvar x: Bool\r\n";
         let description = Description {

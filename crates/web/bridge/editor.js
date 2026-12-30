@@ -52,7 +52,7 @@ globalThis.WorkbenchEditor = {
         { key: "Alt-Enter", run: () => {
           const preview = document.getElementById("binding-choice");
           if (preview) preview.focus();
-          else document.querySelector("#source-actions button:first-child")?.click();
+          else document.querySelector("#source-actions button")?.click();
           return true;
         } },
       ])),
