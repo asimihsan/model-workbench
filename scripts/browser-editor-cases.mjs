@@ -61,6 +61,51 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await expect(editor).toContainText("bind mode = "+displayed);
   });
 
+  test("comparison choices survive a policy edit and Undo but evidence needs a fresh run", async ({page}) => {
+    await ready(page,"/?example=rollback");
+    await page.locator("#scenario").selectOption("reorderable");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    await page.locator("#compare-heading").click();
+    await page.locator("#contrast-alternative").selectOption("fifo");
+    const choices = page.locator("#compare-variables");
+    for (const name of ["running","intent"]) {
+      await choices.getByRole("button",{name,exact:true}).click();
+    }
+    const compare = async () => {
+      await page.locator("#run-contrast").click();
+      await expect(page.locator("#contrast-blocked")).toContainText("Call 3 · deliver(RollbackCommand)");
+      const rows = page.locator("#compared-variables li");
+      await expect(rows.first()).toContainText("running");
+      await expect(rows.last()).toContainText("intent");
+    };
+    const selected = choices.locator('[aria-pressed=true]');
+    const setting = value => page.locator("#scenario-settings").getByRole("button",{name:"order = "+value});
+    await compare();
+    await setting("Reorderable").click();
+    await page.locator("#apply-binding").click();
+    await expect(setting("Fifo")).toBeVisible();
+    await expect(page.locator("#stale-result")).toBeVisible();
+    await expect(selected).toHaveCount(2, {timeout:2000});
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
+    const editor = page.locator(".cm-content");
+    await editor.focus();
+    await page.keyboard.press("Control+z");
+    await expect(setting("Reorderable")).toBeVisible();
+    await expect(page.locator("#stale-result")).toBeVisible();
+    await expect(selected).toHaveCount(2);
+    await compare();
+    await editor.focus();
+    await page.keyboard.press("Control+Shift+z");
+    await expect(setting("Fifo")).toBeVisible();
+    await expect(selected).toHaveCount(2);
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" ");
+    await expect(page.locator("#stale-result")).toBeVisible();
+    await expect(choices).toBeVisible();
+    await expect(selected).toHaveCount(0);
+  });
+
   test("binding preview changes only the chosen assumption and undo restores the failure", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page);

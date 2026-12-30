@@ -38,6 +38,34 @@ impl super::Inputs {
 }
 
 impl AppState {
+    // Only the isolated literal replacement and its inverse leave every
+    // declaration and type intact. Keep preferences out of Worker requests
+    // until a fresh, source-bound declaration index confirms the names.
+    pub fn remember_comparison(&mut self, binding_only: bool) {
+        if !binding_only {
+            self.pending_observables.clear();
+        } else if !self.inputs.observables.is_empty() {
+            self.pending_observables = std::mem::take(&mut self.inputs.observables);
+        }
+    }
+
+    pub fn restore_comparison(&mut self, variables: &[String], indexed: bool) -> bool {
+        let pending = std::mem::take(&mut self.pending_observables);
+        if pending.is_empty() {
+            return true;
+        }
+        if !indexed
+            || self.inputs.contrast_mode != "behavior"
+            || pending
+                .iter()
+                .any(|name| variables.iter().filter(|v| *v == name).count() != 1)
+        {
+            return false;
+        }
+        self.inputs.observables = pending;
+        true
+    }
+
     pub fn contrast_alternatives(&self) -> Vec<String> {
         self.comparison_choices().unwrap_or_default()
     }
@@ -132,6 +160,34 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binding_refresh_restores_only_unambiguous_choices_in_selection_order() {
+        for (indexed, names, expected) in [
+            (true, vec!["intent", "running"], true),
+            (false, vec!["intent", "running"], false),
+            (true, vec!["intent"], false),
+            (true, vec!["intent", "running", "running"], false),
+        ] {
+            let mut app = AppState::default();
+            let choices = vec![String::from("running"), String::from("intent")];
+            app.inputs.observables = choices.clone();
+            app.remember_comparison(true);
+            // Immediate Undo can arrive before the first describe response.
+            app.remember_comparison(true);
+            assert!(app.inputs.observables.is_empty());
+            let vars = names.into_iter().map(String::from).collect::<Vec<_>>();
+            assert_eq!(app.restore_comparison(&vars, indexed), expected);
+            assert_eq!(
+                app.inputs.observables,
+                if expected { choices.clone() } else { vec![] }
+            );
+            app.remember_comparison(true);
+            app.remember_comparison(false);
+            assert!(app.restore_comparison(&choices, true));
+            assert!(app.inputs.observables.is_empty());
+        }
+    }
 
     #[test]
     fn observation_requests_remain_bound_even_before_the_first_state() {

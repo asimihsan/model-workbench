@@ -280,15 +280,21 @@ pub(super) fn receive(text: &str) {
                     crate::editor_index::index(&current.inputs.source, &description, locations)
                 })
                 .unwrap_or_default();
+            let indexed = !rows.is_empty();
             runtime.context.reset(rows);
             runtime.state.update(|state| {
                 let before = state.inputs.clone();
+                let retained = state.restore_comparison(&description.variables, indexed);
                 state.accept_description(description);
                 if state.inputs != before {
                     state.invalidate();
                 }
                 state.busy = false;
-                state.status = "Ready. Select a declared query and run a check.".into();
+                state.status = if retained {
+                    "Ready. Select a declared query and run a check."
+                } else {
+                    "Comparison choices cleared because the updated declarations could not be confirmed."
+                }.into();
             });
         } else {
             if response["ok"] == false

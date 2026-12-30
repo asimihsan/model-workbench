@@ -230,7 +230,13 @@ fn load_source(revision: u64, source: String, install: impl FnOnce(&mut AppState
         if runtime.state.get_untracked().revision != revision {
             return;
         }
-        runtime.apply_input(|state| install(state, source.clone()), true);
+        runtime.apply_input(
+            |state| {
+                state.remember_comparison(false);
+                install(state, source.clone());
+            },
+            true,
+        );
         if let Some(editor) = runtime.editor
             && let Err(error) = bridge::set_text(editor, &source)
         {

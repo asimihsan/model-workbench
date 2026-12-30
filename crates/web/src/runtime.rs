@@ -70,7 +70,7 @@ struct Runtime {
     editor: Option<u32>,
     context: editor::Context,
     _cursor: Option<Closure<dyn FnMut(u32, u32)>>,
-    _edit: Option<Closure<dyn FnMut(String)>>,
+    _edit: Option<Closure<dyn FnMut(String, bool)>>,
     _run: Option<Closure<dyn FnMut()>>,
 }
 
@@ -123,7 +123,7 @@ pub fn mount_editor(host: &web_sys::Element) {
         let cursor = Closure::wrap(
             Box::new(move |from, to| context.select(from, to)) as Box<dyn FnMut(u32, u32)>
         );
-        let edit = Closure::wrap(Box::new(edit_source) as Box<dyn FnMut(String)>);
+        let edit = Closure::wrap(Box::new(edit_source) as Box<dyn FnMut(String, bool)>);
         let run = Closure::wrap(Box::new(|| run_operation("check")) as Box<dyn FnMut()>);
         let source = runtime.state.get_untracked().inputs.source;
         runtime.editor = bridge::mount(
@@ -145,9 +145,10 @@ pub fn mount_editor(host: &web_sys::Element) {
         runtime._run = Some(run);
     });
 }
-pub fn edit_source(source: String) {
+fn edit_source(source: String, binding_only: bool) {
     change_input(
         move |state| {
+            state.remember_comparison(binding_only);
             state.inputs.source = source;
             state.example_id.clear();
         },

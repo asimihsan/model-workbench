@@ -1,13 +1,17 @@
 // Adapted to a narrow global bridge from SheepText's CodeMirror host pattern.
 // The source model is plain text; language colouring has no semantic authority.
-import { isolateHistory } from "@codemirror/commands";
+import { invertedEffects, isolateHistory } from "@codemirror/commands";
 import { basicSetup } from "codemirror";
-import { EditorState, Prec, Transaction } from "@codemirror/state";
+import { EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { StreamLanguage } from "@codemirror/language";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { editorText, utf8ToEditorUtf16 } from "./offsets.js";
 
+// Carry only a UI preference hint through this isolated edit and its history.
+// A file load, ordinary typing or a skipped notification breaks the chain.
+const bindingEdit = StateEffect.define();
+const marked = tr => tr.effects.some(effect => effect.is(bindingEdit));
 const editors = new Map();
 const uniformCRLF = text => text.includes("\r\n") && !/[\r\n]/.test(text.replaceAll("\r\n",""));
 let nextHandle = 1;
@@ -28,7 +32,7 @@ globalThis.WorkbenchEditor = {
   initialExample() { return new URL(globalThis.location.href).searchParams.get("example") || "startup"; },
   mount(host, initial, onChange, onRun, onCursor) {
     const handle = nextHandle++;
-    const entry = { suppress: false, view: null, rawSource: initial, crlf: uniformCRLF(initial) };
+    const entry = { suppress: false, view: null, rawSource: initial, reported: initial, crlf: uniformCRLF(initial) };
     const reportSelection = (state) => {
       const { selection, doc } = state;
       const { from, to } = selection.main;
@@ -41,6 +45,7 @@ globalThis.WorkbenchEditor = {
       }
     };
     entry.extensions = [
+      invertedEffects.of(tr => marked(tr) ? [bindingEdit.of(true)] : []),
       basicSetup, modelLanguage, lintGutter(), EditorView.lineWrapping,
       Prec.highest(keymap.of([
         { key: "Mod-Enter", run: () => { onRun(); return true; } },
@@ -60,10 +65,13 @@ globalThis.WorkbenchEditor = {
           const normalized = update.state.doc.toString();
           // Preserve a uniform CRLF convention across typing, undo and redo.
           const text = entry.crlf ? normalized.replaceAll("\n", "\r\n") : normalized;
+          const bindingOnly = entry.reported === entry.rawSource &&
+            update.transactions.length === 1 && marked(update.transactions[0]);
           entry.rawSource = text;
           queueMicrotask(() => {
             if (entry.rawSource === text && entry.view.state.doc === update.state.doc) {
-              onChange(text);
+              entry.reported = text;
+              onChange(text, bindingOnly);
               reportSelection(entry.view.state);
             }
           });
@@ -81,6 +89,7 @@ globalThis.WorkbenchEditor = {
     const entry = editors.get(handle);
     if (!entry) return;
     entry.rawSource = text;
+    entry.reported = text;
     entry.crlf = uniformCRLF(text);
     entry.suppress = true;
     // A model load starts an independent history, even for identical text.
@@ -125,6 +134,7 @@ globalThis.WorkbenchEditor = {
     entry.view.dispatch({
       changes: { from: start, to: start + old.length, insert: replacement },
       selection: { anchor: start, head: start + replacement.length },
+      effects: bindingEdit.of(true),
       annotations: isolateHistory.of("full"), scrollIntoView: true,
     });
     entry.view.focus();
