@@ -176,10 +176,11 @@ pub use report::{
     TriggerCoverage, Value, Witness, WorkUnits,
 };
 pub use rule_sensitivity::{
-    ConditionalEffects, DerivedRuleSetting, EventSubsetReport, EventSwitch, FaultActivation,
-    MAX_SENSITIVITY_JOBS, RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence,
-    RuleSensitivityExecution, RuleSensitivityOptions, RuleSensitivityReport, RuleSensitivityRow,
-    RuleSettingIdentity, RuleSubsetReport, check_rule_sensitivity, compare_effect_suppressions,
+    ConditionalEffects, DerivedRuleSetting, EventParameterSweep, EventSubsetReport, EventSwitch,
+    FaultActivation, MAX_SENSITIVITY_JOBS, RuleInteraction, RuleSensitivityCell,
+    RuleSensitivityEvidence, RuleSensitivityExecution, RuleSensitivityOptions,
+    RuleSensitivityReport, RuleSensitivityRow, RuleSettingIdentity, RuleSubsetReport,
+    check_rule_sensitivity, compare_effect_suppressions, compare_event_parameter,
     compare_event_subsets, compare_rule_sensitivity, compare_rule_sensitivity_with_activations,
     compare_rule_sensitivity_with_jobs, compare_rule_subsets, compare_rule_subsets_with_jobs,
     conditional_effects, derive_rule_setting, recreate_rule_setting, replay_rule_setting,

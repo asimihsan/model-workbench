@@ -1,7 +1,7 @@
 use super::{
     Diagnostic, Evidence, FaultActivation, Report, Trigger, explain, output_error, subsets,
 };
-use model_workbench_protocol::event_subsets::{EventSummary, MatchedOutcome};
+use model_workbench_protocol::event_subsets::{EventGroup, EventSummary, MatchedOutcome};
 use std::io::{self, Write};
 
 pub(super) fn write(
@@ -35,10 +35,29 @@ pub(super) fn write(
         write!(out, "\t{}", cell.property).map_err(output_error)?;
     }
     writeln!(out).map_err(output_error)?;
-    for row in &report.rows {
+    for (index, row) in report.rows.iter().enumerate() {
         let removed = &row.identity.removed;
         let label = if let Some(events) = report.events {
-            event_setting(events, row)
+            if let Some(sweep) = report.event_parameter {
+                let baseline = if sweep.baseline_rows.contains(&index) {
+                    " (baseline)"
+                } else {
+                    ""
+                };
+                let parameter = row
+                    .identity
+                    .parameter
+                    .as_ref()
+                    .expect("event sweep parameter");
+                let events = if row.identity.event_bindings.is_empty() {
+                    "as modeled".to_owned()
+                } else {
+                    event_setting(events, row)
+                };
+                format!("{}={}, {events}{baseline}", parameter.name, parameter.value)
+            } else {
+                event_setting(events, row)
+            }
         } else if let Some(suppression) = &row.identity.effect_suppression {
             format!("{}: {}", suppression.action, suppression.targets.join(", "))
         } else if let Some(parameter) = &row.identity.parameter {
@@ -115,9 +134,15 @@ pub(super) fn write(
                 .iter()
                 .filter(|assignment| assignment.outcome == MatchedOutcome::Unresolved)
                 .count();
+            let setting = comparison
+                .parameter
+                .as_ref()
+                .map_or_else(String::new, |parameter| {
+                    format!(" with {}={}", parameter.name, parameter.value)
+                });
             writeln!(
                 out,
-                "{} in {} and {} ({} matched settings, {unresolved} unresolved)",
+                "{} in {} and {}{setting} ({} matched settings, {unresolved} unresolved)",
                 comparison.property,
                 comparison.first,
                 comparison.second,
@@ -185,7 +210,27 @@ fn write_events(
         out,
         "Enabled events are permitted. Inspect the trace to see which occurred."
     )?;
-    for group in &events.groups {
+    write_event_groups(out, report, trace_dir, &events.groups)?;
+    if let Some(sweep) = report.event_parameter {
+        for setting in &sweep.settings {
+            writeln!(
+                out,
+                "{}={}",
+                setting.parameter.name, setting.parameter.value
+            )?;
+            write_event_groups(out, report, trace_dir, &setting.groups)?;
+        }
+    }
+    Ok(())
+}
+
+fn write_event_groups(
+    out: &mut impl Write,
+    report: &Report<'_>,
+    trace_dir: Option<&std::path::Path>,
+    groups: &[EventGroup],
+) -> io::Result<()> {
+    for group in groups {
         let status = if group.complete {
             "complete"
         } else {

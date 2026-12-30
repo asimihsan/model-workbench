@@ -1,14 +1,16 @@
 use std::{ffi::OsString, io::Write, num::NonZeroUsize, path::PathBuf};
 
 use model_workbench::{
-    Diagnostic, DiagnosticKind, EventSwitch, FaultActivation, Instance, MAX_SENSITIVITY_JOBS,
-    Outcome, QualityFinding, RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence,
-    RuleSensitivityExecution, RuleSensitivityOptions, RuleSettingIdentity, SelectionInfo,
-    WorkUnits, compare_effect_suppressions, compare_event_subsets,
-    compare_rule_sensitivity_with_jobs, compare_rule_subsets_with_jobs, recreate_rule_setting,
-    sweep_rule_parameter_with_jobs,
+    Diagnostic, DiagnosticKind, EventParameterSweep, EventSwitch, FaultActivation, Instance,
+    MAX_SENSITIVITY_JOBS, Outcome, QualityFinding, RuleInteraction, RuleSensitivityCell,
+    RuleSensitivityEvidence, RuleSensitivityExecution, RuleSensitivityOptions, RuleSettingIdentity,
+    SelectionInfo, WorkUnits, compare_effect_suppressions, compare_event_parameter,
+    compare_event_subsets, compare_rule_sensitivity_with_jobs, compare_rule_subsets_with_jobs,
+    recreate_rule_setting, sweep_rule_parameter_with_jobs,
 };
-use model_workbench_protocol::event_subsets::{EventComparison, EventSummary};
+use model_workbench_protocol::event_subsets::{
+    EventComparison, EventParameterSummary, EventSummary,
+};
 use model_workbench_protocol::rule_subsets::SubsetSummary;
 use serde::Serialize;
 
@@ -35,13 +37,16 @@ enum Experiment {
     Events {
         switches: Vec<EventSwitch>,
         legacy: bool,
+        sweep: Option<Sweep>,
     },
     Rules(String),
     Subsets(String),
-    Sweep {
-        constant: String,
-        values: Vec<String>,
-    },
+    Sweep(Sweep),
+}
+
+struct Sweep {
+    constant: String,
+    values: Vec<String>,
 }
 
 pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
@@ -135,11 +140,21 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
         }
         Experiment::Effects
     } else if let Some(events) = events {
-        if rules.is_some() || parameter.is_some() || pairs || subsets || !values.is_empty() {
+        if rules.is_some() || pairs || subsets {
             return Err(args::input(
-                "--events cannot use --rules, --pairs, --subsets, --sweep, or --value",
+                "--events cannot use --rules, --pairs, or --subsets",
             ));
         }
+        let sweep = match parameter {
+            Some(constant) if !legacy && !values.is_empty() => Some(Sweep { constant, values }),
+            Some(_) => {
+                return Err(args::input(
+                    "an event sweep requires one or more --value flags and the current JSON format",
+                ));
+            }
+            None if !values.is_empty() => return Err(args::input("--value requires --sweep")),
+            None => None,
+        };
         let switches = events
             .split(',')
             .map(|item| {
@@ -153,13 +168,17 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
                 })
             })
             .collect::<Result<_, Diagnostic>>()?;
-        Experiment::Events { switches, legacy }
+        Experiment::Events {
+            switches,
+            legacy,
+            sweep,
+        }
     } else {
         match (rules, parameter) {
             (Some(rules), None) if subsets => Experiment::Subsets(rules),
             (Some(rules), None) if values.is_empty() => Experiment::Rules(rules),
             (None, Some(constant)) if !pairs && !legacy && !values.is_empty() => {
-                Experiment::Sweep { constant, values }
+                Experiment::Sweep(Sweep { constant, values })
             }
             (_, Some(_)) => {
                 return Err(args::input(
@@ -211,6 +230,8 @@ struct Report<'a> {
     events: Option<&'a EventSummary>,
     #[serde(skip_serializing_if = "Option::is_none")]
     event_comparisons: Option<&'a [EventComparison]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    event_parameter: Option<&'a EventParameterSummary>,
 }
 
 #[derive(Serialize)]
@@ -336,22 +357,44 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     };
     let mut events = None;
     let mut event_comparisons = None;
+    let mut event_parameter = None;
     let (checked, schema, summary) = match &request.experiment {
         Experiment::Effects => (
             compare_effect_suppressions(&document, &scenarios, &properties, execution)?,
             "model-workbench/effect-sensitivity/v1",
             None,
         ),
-        Experiment::Events { switches, legacy } => {
-            let result = compare_event_subsets(
-                &document,
-                &scenarios,
-                &properties,
-                &activations,
-                switches,
-                execution,
-            )?;
+        Experiment::Events {
+            switches,
+            legacy,
+            sweep,
+        } => {
+            let result = if let Some(Sweep { constant, values }) = sweep {
+                let values: Vec<_> = values.iter().map(String::as_str).collect();
+                compare_event_parameter(
+                    &document,
+                    &scenarios,
+                    &properties,
+                    &activations,
+                    switches,
+                    EventParameterSweep {
+                        name: constant,
+                        values: &values,
+                    },
+                    execution,
+                )
+            } else {
+                compare_event_subsets(
+                    &document,
+                    &scenarios,
+                    &properties,
+                    &activations,
+                    switches,
+                    execution,
+                )
+            }?;
             events = Some(result.summary);
+            event_parameter = result.parameter;
             let schema = if *legacy {
                 "model-workbench/event-sensitivity/v1"
             } else {
@@ -391,7 +434,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
                 None,
             )
         }
-        Experiment::Sweep { constant, values } => {
+        Experiment::Sweep(Sweep { constant, values }) => {
             let values: Vec<_> = values.iter().map(String::as_str).collect();
             (
                 sweep_rule_parameter_with_jobs(
@@ -417,6 +460,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
         subsets: summary.as_ref(),
         events: events.as_ref(),
         event_comparisons: event_comparisons.as_deref(),
+        event_parameter: event_parameter.as_ref(),
     };
     let mut tally = crate::exit::Tally::default();
     for (row_index, row) in checked.rows.iter().enumerate() {

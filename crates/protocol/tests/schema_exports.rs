@@ -284,6 +284,14 @@ fn write_event_comparisons_schema() {
 
 #[test]
 #[ignore = "schema export via Mise"]
+fn write_event_parameter_schema() {
+    export(
+        model_workbench_protocol::event_subsets::parameter_schema(),
+        false,
+    );
+}
+#[test]
+#[ignore = "schema export via Mise"]
 fn write_effect_suppression_schema() {
     export(
         model_workbench_protocol::sensitivity::effect_suppression_schema(),

@@ -219,6 +219,146 @@ fn compares_identical_hail_settings_even_when_minimal_failures_change() {
 }
 
 #[test]
+fn enum_event_sweep_keeps_exclusive_values_and_unmodified_baselines() {
+    let source = include_str!("../../../examples/outcome-inventory/garden_cover.model");
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("garden.model");
+    std::fs::write(&path, source).unwrap();
+    let run = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .arg("sensitivity")
+            .arg(&path)
+            .args([
+                "--scenario",
+                "Shed",
+                "--scenario",
+                "NoShed",
+                "--property",
+                "BedIsWatered",
+                "--events",
+                "hailPossible",
+                "--sweep",
+                "cover",
+                "--value",
+                "Canopy",
+                "--value",
+                "Open",
+            ])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let output = run(&["--json", "--trace-dir", directory.path().to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let parameter = &report["event_parameter"];
+    let schema =
+        serde_json::to_value(model_workbench_protocol::event_subsets::parameter_schema()).unwrap();
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    validator.validate(parameter).unwrap();
+    assert_eq!(parameter["baseline_rows"], json!([5, 0]));
+    assert_eq!(parameter["settings"].as_array().unwrap().len(), 2);
+    assert_eq!(report["event_comparisons"].as_array().unwrap().len(), 2);
+    let rows = report["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 9);
+    for (index, row) in rows.iter().enumerate() {
+        let identity = &row["identity"];
+        let cover = identity["parameter"]["value"]["value"]["name"]
+            .as_str()
+            .unwrap();
+        assert_eq!(identity["parameter"]["value"]["value"]["sort"], "Cover");
+        if index == 0 {
+            assert_eq!(cover, "Indoor");
+            assert_eq!(identity["scenario"], "Shed");
+            assert_eq!(identity["derived_scenario"], "Shed");
+        } else {
+            assert_eq!(identity["version"], 5);
+            assert_eq!(cover, if index < 5 { "Canopy" } else { "Open" });
+            assert_eq!(identity["event_bindings"].as_array().unwrap().len(), 1);
+        }
+        let binds = row["effective"]["bindings"].as_array().unwrap();
+        let hail = binds.iter().find(|b| b["name"] == "hailPossible").unwrap()["value"]["value"]
+            .as_bool()
+            .unwrap();
+        let expected = if identity["scenario"] == "NoShed" || (cover == "Open" && hail) {
+            "violation"
+        } else {
+            "holds"
+        };
+        assert_eq!(row["cells"][0]["status"], expected, "{row}");
+        let matching_cover: Vec<_> = binds.iter().filter(|b| b["name"] == "cover").collect();
+        assert_eq!(matching_cover.len(), 1);
+        assert_eq!(matching_cover[0]["value"], identity["parameter"]["value"]);
+    }
+    for (index, comparison) in report["event_comparisons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
+        let cover = comparison["parameter"]["value"]["value"]["name"]
+            .as_str()
+            .unwrap();
+        assert_eq!(cover, if index == 0 { "Canopy" } else { "Open" });
+        for (mask, case) in comparison["assignments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            assert_eq!(
+                case["outcome"],
+                if index == 1 && mask == 1 {
+                    "both_violate"
+                } else {
+                    "first_only_violates"
+                }
+            );
+            let first = &rows[case["first_row"].as_u64().unwrap() as usize]["identity"];
+            let second = &rows[case["second_row"].as_u64().unwrap() as usize]["identity"];
+            assert_eq!(first["parameter"], second["parameter"]);
+            assert_eq!(first["event_bindings"], second["event_bindings"]);
+        }
+    }
+    let published = &rows[8]["cells"][0]["evidence"];
+    let trace = std::fs::read(
+        directory
+            .path()
+            .join(published["trace_file"].as_str().unwrap()),
+    )
+    .unwrap();
+    let document = model_workbench::prepare(source).unwrap();
+    let mut identity: model_workbench::RuleSettingIdentity =
+        serde_json::from_value(rows[8]["identity"].clone()).unwrap();
+    model_workbench::replay_rule_setting(&document, &identity, &trace, None).unwrap();
+    identity.parameter.as_mut().unwrap().value = model_workbench::Value::atom("Other", "Open");
+    assert!(model_workbench::recreate_rule_setting(&document, &identity).is_err());
+    assert_eq!(run(&["--json-v1"]).status.code(), Some(2));
+    assert_eq!(run(&["--value", "Unknown"]).status.code(), Some(2));
+    assert_eq!(run(&["--value", "Open"]).status.code(), Some(2));
+    let left = run(&["--json", "--cell-work-limit", "10000", "--jobs", "1"]);
+    let right = run(&["--json", "--cell-work-limit", "10000", "--jobs", "4"]);
+    assert_eq!(left.status.code(), Some(1));
+    assert_eq!(left.status, right.status);
+    assert_eq!(left.stdout, right.stdout);
+    let cutoff = run(&["--json", "--work-limit", "0"]);
+    assert_eq!(cutoff.status.code(), Some(3));
+    let cutoff: Value = serde_json::from_slice(&cutoff.stdout).unwrap();
+    assert_eq!(cutoff["event_parameter"]["baseline_rows"], json!([5, 0]));
+    assert!(
+        cutoff["event_comparisons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|comparison| comparison["assignments"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|assignment| assignment["outcome"] == "unresolved"))
+    );
+}
+
+#[test]
 fn final_replay_boundary_is_independent_of_worker_count() {
     for events in ["rain,wind", EVENTS] {
         let full: Value = serde_json::from_slice(&run(events, &["--json"]).stdout).unwrap();

@@ -469,7 +469,7 @@ triggers before relying on a holding result. Activation probes describe
 separate executions and do not count as guarantees.
 
 With `--json`, `model-workbench/event-sensitivity/v2` records the actual
-Boolean assignments in each row's `identity.event_bindings`. The
+Boolean assignments in each event matrix row's `identity.event_bindings`. The
 `events` summary lists switch polarities and groups results by scenario
 and property. Each minimum points to a zero-based row and cell. A group's
 `complete` flag covers that guarantee across all settings. Generate the
@@ -492,6 +492,32 @@ failing set changes even though adding the shed improves that setting.
 Generate the comparison-field schema with
 `mise run schemas:generate -- OUTPUT.json event-comparisons-v2`.
 Use `--json-v1` for the previous report without matched comparisons.
+
+### Vary an enum and Boolean events together
+
+Repeat `--value` to choose alternatives from one fieldless enum. The
+following comparison varies cover and hail while keeping access to
+the shed as the policy difference.
+
+```sh
+model-workbench sensitivity examples/outcome-inventory/garden_cover.model \
+  --scenario Shed --scenario NoShed --property BedIsWatered \
+  --events hailPossible --sweep cover --value Canopy --value Open
+```
+
+Each row has one cover value. Each cover gets its own Boolean matrix,
+minimal failure sets and matched comparisons. The report retains the
+original scenario settings even when their cover value was omitted
+from the sweep. Here the shed scenario retains its original `Indoor`
+setting. With `--json`, `event_parameter.baseline_rows` points to those
+original settings in scenario name order. Matrix rows use identity version
+5. A separate baseline row uses identity version 2 and records its original
+bindings in `effective.bindings`. The minima per enum value appear in
+`event_parameter.settings[].groups` instead of `events.groups`.
+Generate the parameter-field schema with
+`mise run schemas:generate -- OUTPUT.json event-parameter-v2`.
+The 512-cell cap includes all enum alternatives and baseline checks.
+Combined sweeps require the current JSON format.
 
 ### Compare hypothetical lost effects
 

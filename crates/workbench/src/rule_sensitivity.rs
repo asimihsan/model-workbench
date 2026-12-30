@@ -8,7 +8,10 @@ mod subsets;
 mod sweep;
 mod workers;
 
-pub use events::{EventSubsetReport, EventSwitch, compare_event_subsets};
+pub use events::{
+    EventParameterSweep, EventSubsetReport, EventSwitch, compare_event_parameter,
+    compare_event_subsets,
+};
 pub use matrix::{
     FaultActivation, RuleInteraction, RuleSensitivityCell, RuleSensitivityEvidence,
     RuleSensitivityOptions, RuleSensitivityReport, RuleSensitivityRow, check_rule_sensitivity,
@@ -74,7 +77,10 @@ fn invalid(message: impl Into<String>) -> Diagnostic {
 #[derive(Clone, Copy)]
 enum Changes<'a> {
     Rules(&'a [&'a str]),
-    Events(&'a [Binding]),
+    Events {
+        switches: &'a [Binding],
+        parameter: Option<&'a Binding>,
+    },
     Parameter {
         name: &'a str,
         value: Option<&'a Value>,
@@ -122,7 +128,8 @@ fn derive_setting(
             .iter()
             .find(|binding| binding.name == name)
             .cloned(),
-        Changes::Rules(_) | Changes::Events(_) => None,
+        Changes::Events { parameter, .. } => parameter.cloned(),
+        Changes::Rules(_) => None,
     };
     let (derived_scenario, source, derived) = if changed.is_empty() {
         let (source, prepared) = match baseline {
@@ -144,8 +151,11 @@ fn derive_setting(
                         writeln_with(output, newline, format_args!("    bind {rule} = false"));
                     }
                 }
-                Changes::Events(bindings) => {
-                    for binding in bindings {
+                Changes::Events {
+                    switches,
+                    parameter,
+                } => {
+                    for binding in switches.iter().chain(parameter) {
                         if changed.contains(&binding.name.as_str()) {
                             writeln_with(
                                 output,
@@ -187,7 +197,7 @@ fn derive_setting(
     };
 
     let event_bindings = match changes {
-        Changes::Events(values) => values.to_vec(),
+        Changes::Events { switches, .. } => switches.to_vec(),
         _ => vec![],
     };
     let effective = (parameter.is_some() || !event_bindings.is_empty()).then_some(Instance {
@@ -200,7 +210,12 @@ fn derive_setting(
             version: match changes {
                 Changes::Rules(_) => 1,
                 Changes::Parameter { .. } => 2,
-                Changes::Events(_) => 3,
+                Changes::Events {
+                    parameter: None, ..
+                } => 3,
+                Changes::Events {
+                    parameter: Some(_), ..
+                } => 5,
             },
             event_bindings,
             source_sha256: document.source_sha256().to_owned(),
@@ -210,7 +225,7 @@ fn derive_setting(
             properties: properties.into_iter().map(str::to_owned).collect(),
             removed: match changes {
                 Changes::Rules(rules) => rules.iter().map(|&rule| rule.to_owned()).collect(),
-                Changes::Parameter { .. } | Changes::Events(_) => Vec::new(),
+                Changes::Parameter { .. } | Changes::Events { .. } => Vec::new(),
             },
             parameter,
             effect_suppression: None,
@@ -341,9 +356,12 @@ fn apply_changes<'a>(
             }
             Ok(removed.to_vec())
         }
-        Changes::Events(values) => {
+        Changes::Events {
+            switches,
+            parameter,
+        } => {
             let mut changed = Vec::new();
-            for requested in values {
+            for requested in switches {
                 let binding = effective
                     .bindings
                     .iter_mut()
@@ -355,6 +373,28 @@ fn apply_changes<'a>(
                 ) {
                     return Err(invalid(format!(
                         "event switch {} must be Boolean",
+                        requested.name
+                    )));
+                }
+                if binding.value != requested.value {
+                    binding.value = requested.value.clone();
+                    changed.push(requested.name.as_str());
+                }
+            }
+            if let Some(requested) = parameter {
+                let binding = effective
+                    .bindings
+                    .iter_mut()
+                    .find(|b| b.name == requested.name)
+                    .ok_or_else(|| {
+                        invalid(format!("unknown event parameter {}", requested.name))
+                    })?;
+                if !matches!(
+                    (&binding.value, &requested.value),
+                    (Value::Atom(current), Value::Atom(next)) if current.sort == next.sort
+                ) {
+                    return Err(invalid(format!(
+                        "event parameter {} must use its declared fieldless enum",
                         requested.name
                     )));
                 }
@@ -429,7 +469,7 @@ pub fn recreate_rule_setting(
                 },
             )
         }
-        (3, None)
+        (3, None) | (5, Some(_))
             if identity.removed.is_empty()
                 && (1..=MAX_REMOVALS).contains(&identity.event_bindings.len())
                 && identity
@@ -437,11 +477,24 @@ pub fn recreate_rule_setting(
                     .windows(2)
                     .all(|pair| pair[0].name < pair[1].name) =>
         {
+            if let Some(parameter) = &identity.parameter {
+                let Value::Atom(atom) = &parameter.value else {
+                    return Err(mismatch());
+                };
+                let values = parameter_values(document, &parameter.name, &[atom.name.as_str()])
+                    .map_err(|_| mismatch())?;
+                if values.as_slice() != std::slice::from_ref(&parameter.value) {
+                    return Err(mismatch());
+                }
+            }
             derive_setting(
                 document,
                 &identity.scenario,
                 &properties,
-                Changes::Events(&identity.event_bindings),
+                Changes::Events {
+                    switches: &identity.event_bindings,
+                    parameter: identity.parameter.as_ref(),
+                },
             )
         }
         (4, None) => {

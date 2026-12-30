@@ -5,7 +5,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::rule_subsets::FailureLocation;
+use crate::{Binding, rule_subsets::FailureLocation};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(JsonSchema))]
@@ -56,7 +56,26 @@ pub struct EventComparison {
     pub property: String,
     /// Zero-based cell index in both referenced rows.
     pub cell: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameter: Option<Binding>,
     pub assignments: Vec<MatchedAssignment>,
+}
+
+/// One original setting per scenario and the complete Boolean lattice per value.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct EventParameterSummary {
+    pub baseline_rows: Vec<usize>,
+    pub settings: Vec<ParameterizedEvents>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct ParameterizedEvents {
+    pub parameter: Binding,
+    pub groups: Vec<EventGroup>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,4 +113,12 @@ pub fn comparisons_schema() -> schemars::Schema {
     schemars::generate::SchemaSettings::draft2020_12()
         .into_generator()
         .into_root_schema_for::<Vec<EventComparison>>()
+}
+
+/// Draft 2020-12 schema for the `event_parameter` field of a v2 report.
+#[cfg(feature = "report-schema")]
+pub fn parameter_schema() -> schemars::Schema {
+    schemars::generate::SchemaSettings::draft2020_12()
+        .into_generator()
+        .into_root_schema_for::<EventParameterSummary>()
 }

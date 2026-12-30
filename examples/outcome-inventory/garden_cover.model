@@ -1,0 +1,32 @@
+// An open bed can be blocked by hail. Either cover protects the bed.
+// A gardener without a shed still cannot obtain tools.
+model GardenCover {
+  enum Cover { Open, Canopy, Indoor }
+  const cover: Cover
+  const hasShed: Bool
+  const hailPossible: Bool
+  var tools: Bool
+  var hailed: Bool
+  var watered: Bool
+
+  init { not tools and not hailed and not watered }
+  action hailFalls() when hailPossible and cover == Open and not hailed { hailed := true }
+  action fetchTools() when hasShed and not tools { tools := true }
+  action water() when tools and not hailed and not watered { watered := true }
+  temporal BedIsWatered = always(not watered implies eventually(watered))
+
+  scenario Shed {
+    bind cover = Indoor
+    bind hasShed = true
+    bind hailPossible = false
+    assume Tools: weak_fair(fetchTools())
+    assume Water: weak_fair(water())
+  }
+  scenario NoShed extends Shed {
+    bind cover = Open
+    bind hasShed = false
+  }
+
+  check BedIsWatered in Shed expect holds
+  check BedIsWatered in NoShed expect violation
+}

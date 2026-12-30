@@ -1,6 +1,7 @@
 use model_workbench::{
-    DiagnosticKind, EventSwitch, RuleSensitivityEvidence, RuleSensitivityOptions,
-    compare_event_subsets, prepare, recreate_rule_setting, replay_rule_setting,
+    DiagnosticKind, EventParameterSweep, EventSwitch, RuleSensitivityEvidence,
+    RuleSensitivityOptions, compare_event_parameter, compare_event_subsets, prepare,
+    recreate_rule_setting, replay_rule_setting,
 };
 use model_workbench_protocol::event_subsets::MatchedOutcome;
 
@@ -146,6 +147,52 @@ model Paths {
         .unwrap_err();
         assert_eq!(error.kind, DiagnosticKind::Unsupported, "{error:?}");
     }
+}
+
+#[test]
+fn enum_event_sweep_checks_grounded_fairness_before_funding_the_matrix() {
+    let model = r"
+model Paths {
+    enum Lane { A, B }
+    const route: Lane
+    const allowed: Bool
+    var ready: Bool
+    init { not ready }
+    action deliver(lane: Lane) when allowed and not ready and lane == route { ready := true }
+    temporal Progress = always(not ready implies eventually(ready))
+    scenario S { bind route = A bind allowed = true assume weak_fair(deliver(route)) }
+    check Progress in S
+}";
+    let run = |source: &str| {
+        compare_event_parameter(
+            &prepare(source).unwrap(),
+            &["S"],
+            &["Progress"],
+            &[],
+            &[event("allowed", true)],
+            EventParameterSweep {
+                name: "route",
+                values: &["B"],
+            },
+            RuleSensitivityOptions {
+                total_work_limit: 0,
+                ..Default::default()
+            }
+            .into(),
+        )
+    };
+    assert_eq!(run(model).unwrap_err().kind, DiagnosticKind::Unsupported);
+    let fixed_argument = model.replace("deliver(route)", "deliver(A)");
+    let report = run(&fixed_argument).unwrap();
+    assert_eq!(report.checked.rows.len(), 3);
+    assert_eq!(report.parameter.unwrap().baseline_rows, [0]);
+    assert!(
+        report
+            .checked
+            .rows
+            .iter()
+            .all(|row| row.cells[0].check.is_none())
+    );
 }
 
 #[test]
