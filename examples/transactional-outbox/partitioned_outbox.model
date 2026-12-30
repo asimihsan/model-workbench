@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MPL-2.0
+model PartitionedOutbox {
+  enum Stage { New, Queued, Sent, Acknowledged }
+  enum Count { Zero, Once, Twice }
+
+  var first: Stage
+  var firstEffects: Count
+  var firstMarker: Bool
+  var second: Stage
+  var secondEffects: Count
+  var secondMarker: Bool
+
+  init {
+    first == New and firstEffects == Zero and not firstMarker
+    and second == New and secondEffects == Zero and not secondMarker
+  }
+
+  action placeFirst() when first == New {
+    first := Queued
+  }
+
+  action deliverFirst() when first == Queued or first == Sent {
+    first := Sent
+    firstEffects := if firstMarker then firstEffects else if firstEffects == Zero then Once else Twice
+    firstMarker := true
+  }
+
+  action acknowledgeFirst() when first == Sent {
+    first := Acknowledged
+  }
+
+  action placeSecond() when second == New {
+    second := Queued
+  }
+
+  action deliverSecond() when second == Queued or second == Sent {
+    second := Sent
+    secondEffects := if secondMarker then secondEffects else if secondEffects == Zero then Once else Twice
+    secondMarker := true
+  }
+
+  action acknowledgeSecond() when second == Sent {
+    second := Acknowledged
+  }
+
+  invariant AtMostOnceForFirst = firstEffects != Twice
+  scenario Deployment {}
+  check AtMostOnceForFirst in Deployment expect holds
+}

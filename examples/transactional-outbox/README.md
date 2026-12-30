@@ -125,3 +125,48 @@ changes. The Atomic model can then reach 196,608 combinations.
 The test requires the ordinary checker to reach traversal and hit
 its limit, then requires induction and verification together to stay
 within that same work allowance.
+
+## Check whether orders really are independent
+
+A consumer uses an order-specific marker to recognize a redelivered
+notice. A notice stays eligible for redelivery until acknowledgement.
+On first delivery the consumer applies its effect and records the marker
+in one atomic step. The
+[two-order model](partitioned_outbox.model) asks whether the **first**
+order's effect can happen twice.
+
+```sh
+model=examples/transactional-outbox/partitioned_outbox.model
+model-workbench check "$model" --scenario Deployment --property AtMostOnceForFirst
+model-workbench check "$model" --scenario Deployment --property AtMostOnceForFirst \
+  --reduce-safety --work-limit 5000000
+```
+
+Each order has four reachable states. Ordinary checking visits their
+16 combinations. The reduced search retains four representatives because
+the second order's operations leave the first order's state alone.
+
+Now consider an acknowledgement that uses the wrong row key. Copy the
+model to a new file named `wrong-key.model`. Add
+`firstMarker := false` to `acknowledgeSecond()`, after
+`second := Acknowledged`, and change the declared expectation to
+`expect violation`.
+
+```sh
+evidence=$(mktemp -d)
+model-workbench check wrong-key.model --scenario Deployment \
+  --property AtMostOnceForFirst --reduce-safety --work-limit 5000000 \
+  --trace "$evidence/wrong-key.json"
+model-workbench replay wrong-key.model "$evidence/wrong-key.json"
+```
+
+Place and deliver both orders. Acknowledge the second before the first
+acknowledgement arrives. Redelivering the first order now applies a
+second effect. The replay shows the first marker changing on the second
+order's acknowledgement. That dependency brings the second order into
+the reduced safety investigation. Keep the full-model check available
+when you want to compare the labeled search.
+
+The scope isolates marker identity and delivery retry. It assumes the
+effect and marker are recorded atomically. Use the crash and relay
+examples above to investigate persistence and progress.
