@@ -21,7 +21,8 @@ pub use search::{
     ReplayGuard, Report, Response, ResponseCoverage, ResponseOperationCost, State, StaticReport,
     StaticTemplate, StaticVerdict, StaticVisit, Stats, Step, Successors, Template, TemporalChoices,
     TemporalContinuation, TemporalCoverage, TemporalCutoffPhase, TemporalGraphSession,
-    TemporalQuery, TemporalReport, TemporalStep, TemporalVerdict, Verdict, Witness,
+    TemporalQualityReport, TemporalQuery, TemporalReport, TemporalStep, TemporalVerdict, Verdict,
+    Witness,
 };
 #[cfg(feature = "behavioral-reduction-study")]
 pub use search::{

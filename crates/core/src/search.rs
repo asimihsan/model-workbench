@@ -92,8 +92,9 @@ pub use temporal::{
     PendingActionCount, PendingActionCoverage, PinnedResponse, ReplayDisablingEdges,
     ReplayFairness, ReplayFairnessPosition, ReplayFairnessRule, ReplayGuard, Response,
     ResponseCoverage, ResponseOperationCost, TemporalCall, TemporalChoices, TemporalContinuation,
-    TemporalCoverage, TemporalCutoffPhase, TemporalGraphSession, TemporalQuery, TemporalReport,
-    TemporalScheduleObservations, TemporalScheduleReport, TemporalStep, TemporalVerdict,
+    TemporalCoverage, TemporalCutoffPhase, TemporalGraphSession, TemporalQualityReport,
+    TemporalQuery, TemporalReport, TemporalScheduleObservations, TemporalScheduleReport,
+    TemporalStep, TemporalVerdict,
 };
 pub use temporal::{
     RefinementAction, RefinementArgument, RefinementError, RefinementFailures, RefinementMapping,

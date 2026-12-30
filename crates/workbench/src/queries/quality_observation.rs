@@ -35,6 +35,15 @@ pub fn check_with_quality_coverage(
     query: &QueryDescription,
     options: &CheckOptions,
 ) -> QualityCheck {
+    check_with_quality_progress(document, query, options).0
+}
+
+/// Collect the quality observations and active temporal cutoff phase in one check.
+pub fn check_with_quality_progress(
+    document: &Document,
+    query: &QueryDescription,
+    options: &CheckOptions,
+) -> (QualityCheck, Option<crate::TemporalCutoffPhase>) {
     let root = document.tree.root();
     let scenario = &query.scenario;
     let property = &query.property;
@@ -46,6 +55,7 @@ pub fn check_with_quality_coverage(
     let mut work = 0;
     let mut absences = Vec::new();
     let mut pending_actions = None;
+    let mut cutoff_phase = None;
     let mut observe_branches = query.kind == QueryKind::Invariant;
     let selected = if observe_branches {
         match elaborate_invariant_branches(root, scenario, property, options.storage, &mut sites) {
@@ -87,6 +97,7 @@ pub fn check_with_quality_coverage(
                 temporal: TemporalQualityObservation {
                     atom_trigger_absences: &mut absences,
                     pending_actions: &mut pending_actions,
+                    cutoff_phase: &mut cutoff_phase,
                 },
             }),
         );
@@ -131,7 +142,7 @@ pub fn check_with_quality_coverage(
                 .collect()
         },
     );
-    QualityCheck {
+    let quality = QualityCheck {
         check: ObservedCheck {
             result,
             trigger_coverage: triggers,
@@ -141,5 +152,6 @@ pub fn check_with_quality_coverage(
         actions,
         pending_actions,
         atom_trigger_absences,
-    }
+    };
+    (quality, cutoff_phase)
 }

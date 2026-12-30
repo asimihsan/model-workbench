@@ -214,9 +214,13 @@ satisfied together create no pending interval.
 An observed action establishes a possible finite history. It gives
 no scheduling guarantee. A complete observation can establish an
 absence within the selected scope. Cutoffs and early termination
-leave unobserved actions unknown. Tables exceeding 4,096 pairs of
-response clauses and actions are unavailable. The quality
-observations use the original search and work allowance.
+leave unobserved actions unknown. When a cutoff interrupts a temporal
+search, `temporal_cutoff_phase` names the active phase if available.
+`graph_complete=true` means the active instance's reachable graph
+finished construction. Response coverage can still be incomplete.
+Tables exceeding 4,096 pairs of response clauses and actions are
+unavailable. Quality observations use the original search and work
+allowance.
 
 The [quality guide](how-to.md#check-model-quality) runs a trigger probe
 on Print Shop and shows the manifest for a fault probe.

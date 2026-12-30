@@ -22,6 +22,8 @@ pub(super) struct Observation {
     #[cfg(feature = "branch-coverage")]
     pending_actions: Option<workbench::PendingActionCoverage>,
     #[cfg(feature = "branch-coverage")]
+    temporal_cutoff: Option<workbench::TemporalCutoffPhase>,
+    #[cfg(feature = "branch-coverage")]
     atom_trigger_absences: Vec<workbench::AtomTriggerExample>,
     #[cfg(not(feature = "branch-coverage"))]
     branches_unavailable: bool,
@@ -36,7 +38,8 @@ pub(super) fn check(
 ) -> (Result<CheckReport, Diagnostic>, Option<Observation>) {
     #[cfg(feature = "branch-coverage")]
     {
-        let observed = workbench::check_with_quality_coverage(document, query, options);
+        let (observed, temporal_cutoff) =
+            workbench::check_with_quality_progress(document, query, options);
         let finding = observed.check.trigger_finding();
         let triggers = (query.kind == QueryKind::Temporal)
             .then_some((finding, observed.check.trigger_coverage));
@@ -47,6 +50,7 @@ pub(super) fn check(
                 branches: observed.branches,
                 actions: observed.actions,
                 pending_actions: observed.pending_actions,
+                temporal_cutoff,
                 atom_trigger_absences: observed.atom_trigger_absences,
             }),
         )
@@ -91,6 +95,14 @@ impl Observation {
         }
         #[cfg(feature = "branch-coverage")]
         {
+            if let Some(phase) = self.temporal_cutoff {
+                writeln!(
+                    out,
+                    "quality    {label} temporal_cutoff_phase={} graph_complete={}",
+                    crate::render::temporal_phase(phase),
+                    phase.graph_complete(),
+                )?;
+            }
             for example in &self.atom_trigger_absences {
                 writeln!(
                     out,

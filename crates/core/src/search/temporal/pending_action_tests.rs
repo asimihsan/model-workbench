@@ -144,13 +144,15 @@ proptest! {
         prop_assert!(coverage.exhaustive);
         prop_assert_eq!(pending.0.unwrap(), vec![expected]);
         for cap in [0, high_budget, report.stats.work - 1, report.stats.work] {
-            let ordinary = model.run_temporal(&query, &Meter::new(Some(cap)));
-            let (observed, _, _, _) = model.run_temporal_with_quality_coverage(
+            let (ordinary, phase) =
+                model.run_temporal_with_progress(&query, None, &Meter::new(Some(cap)));
+            let observed = model.run_temporal_with_quality_progress(
                 &query, None, &Meter::new(Some(cap)),
             );
-            prop_assert_eq!(observed.verdict, ordinary.verdict);
-            prop_assert_eq!(observed.stats, ordinary.stats);
-            prop_assert_eq!(observed.instances, ordinary.instances);
+            prop_assert_eq!(observed.report.verdict, ordinary.verdict);
+            prop_assert_eq!(observed.report.stats, ordinary.stats);
+            prop_assert_eq!(observed.report.instances, ordinary.instances);
+            prop_assert_eq!(observed.cutoff_phase, phase);
         }
     }
 }

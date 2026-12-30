@@ -18,7 +18,9 @@ pub use branch_observation::{
 };
 pub(crate) use policy::{axis_limit, configure};
 #[cfg(feature = "branch-observation-study")]
-pub use quality_observation::{AtomTriggerExample, QualityCheck, check_with_quality_coverage};
+pub use quality_observation::{
+    AtomTriggerExample, QualityCheck, check_with_quality_coverage, check_with_quality_progress,
+};
 #[cfg(feature = "shared-safety-study")]
 pub(crate) use shared_instances::shared_declared_safety;
 #[cfg(test)]
@@ -429,6 +431,7 @@ struct TemporalObservation<'a> {
 struct TemporalQualityObservation<'a> {
     atom_trigger_absences: &'a mut Vec<core::AtomTriggerAbsence>,
     pending_actions: &'a mut Option<core::PendingActionCoverage>,
+    cutoff_phase: &'a mut Option<core::TemporalCutoffPhase>,
 }
 
 fn run_selected(
@@ -571,11 +574,12 @@ fn run_selected(
                             .session(model, &selected.constants)
                             .check(query, pinned, meter),
                         (None, Some(quality)) => {
-                            let (checked, scans, examples, actions) =
-                                model.run_temporal_with_quality_coverage(query, pinned, meter);
-                            *quality.pending_actions = Some(actions);
-                            *quality.atom_trigger_absences = examples;
-                            (checked, scans)
+                            let observed =
+                                model.run_temporal_with_quality_progress(query, pinned, meter);
+                            *quality.pending_actions = Some(observed.pending_actions);
+                            *quality.atom_trigger_absences = observed.atom_trigger_absences;
+                            *quality.cutoff_phase = observed.cutoff_phase;
+                            (observed.report, observed.coverage)
                         }
                         (None, None) => model.run_temporal_with_coverage(query, pinned, meter),
                     };

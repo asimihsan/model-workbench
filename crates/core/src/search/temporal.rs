@@ -22,7 +22,7 @@ pub use bounded::{BoundedLassoError, BoundedLassoLimits, MAX_BOUNDED_LASSO_STEPS
 pub use continuation::{TemporalChoices, TemporalContinuation};
 pub use coverage::{
     AtomTriggerAbsence, PendingActionCount, PendingActionCoverage, ResponseCoverage,
-    TemporalCoverage,
+    TemporalCoverage, TemporalQualityReport,
 };
 pub use observe_prefix::PinnedResponse;
 pub use refinement::{
@@ -227,14 +227,15 @@ impl TemporalGraphSession {
         pinned: Option<&[Value]>,
         meter: &Meter,
     ) -> (TemporalReport, TemporalCoverage) {
-        self.model.temporal_with_coverage(
+        let (report, coverage, _) = self.model.temporal_with_coverage(
             query,
             pinned,
             meter,
             Some(&mut self.cache),
             |_, _| {},
             |_, _, _| {},
-        )
+        );
+        (report, coverage)
     }
 }
 

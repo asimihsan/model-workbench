@@ -1,8 +1,8 @@
 //! Coverage observations from completed or partially completed temporal searches.
 
 use super::{
-    CheckedTemplate, GraphCache, Meter, TemporalObservation, TemporalQuery, TemporalReport,
-    TemporalVerdict, Value,
+    CheckedTemplate, GraphCache, Meter, TemporalCutoffPhase, TemporalObservation, TemporalQuery,
+    TemporalReport, TemporalVerdict, Value,
 };
 
 /// An atom binding whose completed response scan found no trigger.
@@ -50,6 +50,16 @@ pub struct TemporalCoverage {
     pub exhaustive: bool,
 }
 
+/// Quality observations and the interrupted phase from one temporal check.
+#[derive(Debug)]
+pub struct TemporalQualityReport {
+    pub report: TemporalReport,
+    pub coverage: TemporalCoverage,
+    pub atom_trigger_absences: Vec<AtomTriggerAbsence>,
+    pub pending_actions: PendingActionCoverage,
+    pub cutoff_phase: Option<TemporalCutoffPhase>,
+}
+
 impl CheckedTemplate {
     /// Run the exact check and count completed trigger scans without charging
     /// extra work or continuing past a verdict.
@@ -59,7 +69,9 @@ impl CheckedTemplate {
         pinned: Option<&[Value]>,
         meter: &Meter,
     ) -> (TemporalReport, TemporalCoverage) {
-        self.temporal_with_coverage(query, pinned, meter, None, |_, _| {}, |_, _, _| {})
+        let (report, coverage, _) =
+            self.temporal_with_coverage(query, pinned, meter, None, |_, _| {}, |_, _, _| {});
+        (report, coverage)
     }
 
     /// Retain up to 16 absent atom bindings from an exhaustive check of one
@@ -70,7 +82,9 @@ impl CheckedTemplate {
         pinned: Option<&[Value]>,
         meter: &Meter,
     ) -> (TemporalReport, TemporalCoverage, Vec<AtomTriggerAbsence>) {
-        self.temporal_with_examples(query, pinned, meter, |_, _, _| {})
+        let (report, coverage, examples, _) =
+            self.temporal_with_examples(query, pinned, meter, |_, _, _| {});
+        (report, coverage, examples)
     }
 
     pub fn run_temporal_with_quality_coverage(
@@ -84,6 +98,22 @@ impl CheckedTemplate {
         Vec<AtomTriggerAbsence>,
         PendingActionCoverage,
     ) {
+        let observed = self.run_temporal_with_quality_progress(query, pinned, meter);
+        (
+            observed.report,
+            observed.coverage,
+            observed.atom_trigger_absences,
+            observed.pending_actions,
+        )
+    }
+
+    /// Collect finite coverage and a cutoff phase from the same search.
+    pub fn run_temporal_with_quality_progress(
+        &self,
+        query: &TemporalQuery,
+        pinned: Option<&[Value]>,
+        meter: &Meter,
+    ) -> TemporalQualityReport {
         const MAX_ROWS: usize = 4096;
         let mut pending = query
             .responses
@@ -93,7 +123,7 @@ impl CheckedTemplate {
             .map(|_| {
                 vec![vec![PendingActionCount::default(); self.actions.len()]; query.responses.len()]
             });
-        let (report, scans, absences) =
+        let (report, coverage, atom_trigger_absences, cutoff_phase) =
             self.temporal_with_examples(query, pinned, meter, |clause, action, discharges| {
                 if let Some(rows) = &mut pending {
                     let count = &mut rows[clause][action];
@@ -101,7 +131,13 @@ impl CheckedTemplate {
                     count.discharging = count.discharging.saturating_add(u64::from(discharges));
                 }
             });
-        (report, scans, absences, PendingActionCoverage(pending))
+        TemporalQualityReport {
+            report,
+            coverage,
+            atom_trigger_absences,
+            pending_actions: PendingActionCoverage(pending),
+            cutoff_phase,
+        }
     }
 
     fn temporal_with_examples(
@@ -110,10 +146,15 @@ impl CheckedTemplate {
         pinned: Option<&[Value]>,
         meter: &Meter,
         observe_pending: impl FnMut(usize, usize, bool),
-    ) -> (TemporalReport, TemporalCoverage, Vec<AtomTriggerAbsence>) {
+    ) -> (
+        TemporalReport,
+        TemporalCoverage,
+        Vec<AtomTriggerAbsence>,
+        Option<TemporalCutoffPhase>,
+    ) {
         const MAX_EXAMPLES: usize = 16;
         let mut examples = Vec::new();
-        let (report, scans) = self.temporal_with_coverage(
+        let (report, scans, phase) = self.temporal_with_coverage(
             query,
             pinned,
             meter,
@@ -137,7 +178,7 @@ impl CheckedTemplate {
         {
             examples.clear();
         }
-        (report, scans, examples)
+        (report, scans, examples, phase)
     }
 
     pub(super) fn temporal_with_coverage(
@@ -148,9 +189,17 @@ impl CheckedTemplate {
         cache: Option<&mut GraphCache>,
         mut observe_absence: impl FnMut(usize, &[Value]),
         mut observe_pending: impl FnMut(usize, usize, bool),
-    ) -> (TemporalReport, TemporalCoverage) {
+    ) -> (
+        TemporalReport,
+        TemporalCoverage,
+        Option<TemporalCutoffPhase>,
+    ) {
+        let mut phase = None;
         let mut responses = vec![ResponseCoverage::default(); query.responses.len()];
         let report = self.run_temporal_with(query, pinned, meter, cache, |observation| {
+            if let TemporalObservation::Phase(active) = observation {
+                phase = active;
+            }
             if let TemporalObservation::PendingAction {
                 clause,
                 action,
@@ -179,12 +228,16 @@ impl CheckedTemplate {
             }
         });
         let exhaustive = report.verdict == TemporalVerdict::Holds;
+        if report.verdict != TemporalVerdict::Cutoff {
+            phase = None;
+        }
         (
             report,
             TemporalCoverage {
                 responses,
                 exhaustive,
             },
+            phase,
         )
     }
 }

@@ -141,7 +141,8 @@ pub use queries::shared_safety::{FixedSafetyBatch, FixedSafetyCheck, study_fixed
 pub use queries::{
     AtomTriggerExample, BranchKind, DiscoveredBranch, InvariantBranchCoverage,
     InvariantBranchReport, ObservedInvariantBranches, QualityCheck, check_with_branch_coverage,
-    check_with_quality_coverage, observe_invariant_branch_attempt, observe_invariant_branches,
+    check_with_quality_coverage, check_with_quality_progress, observe_invariant_branch_attempt,
+    observe_invariant_branches,
 };
 pub use queries::{
     CutoffProgress, ObservedCutoffCheck, ObservedProgressCheck, check_with_cutoff_progress,

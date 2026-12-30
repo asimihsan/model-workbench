@@ -63,3 +63,38 @@ fn an_action_after_the_response_does_not_exercise_the_pending_obligation() {
     assert!(incomplete.contains("cutoff"), "{incomplete}");
     assert!(!incomplete.contains("while_pending=absent"), "{incomplete}");
 }
+
+#[test]
+fn pending_action_quality_identifies_the_interrupted_temporal_phase() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("garden.model");
+    fs::write(&path, GARDEN).unwrap();
+    for (budget, phase, graph_complete) in [
+        ("80", "graph-construction", false),
+        ("340", "response-scan", true),
+    ] {
+        let quality = review(&path, budget, 3);
+        assert!(
+            quality.contains(&format!("verdict=cutoff work={budget}")),
+            "{quality}"
+        );
+        assert!(
+            quality.contains(&format!(
+                "temporal_cutoff_phase={phase} graph_complete={graph_complete}"
+            )),
+            "{quality}"
+        );
+        assert!(!quality.contains("while_pending=absent"), "{quality}");
+    }
+    let before_graph = review(&path, "0", 3);
+    assert!(
+        !before_graph.contains("temporal_cutoff_phase="),
+        "{before_graph}"
+    );
+    let complete = review(&path, "100000", 0);
+    assert!(!complete.contains("temporal_cutoff_phase="), "{complete}");
+    assert!(
+        complete.contains("action hailFalls while_pending=observed"),
+        "{complete}"
+    );
+}
