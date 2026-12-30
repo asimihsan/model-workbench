@@ -20,6 +20,7 @@ pub(crate) fn shared_declared_safety(
     document: &Document,
     queries: &[&QueryDescription],
     options: &CheckOptions,
+    stats: &mut crate::SharingStats,
 ) -> Option<Vec<Result<SolverEvidence, Diagnostic>>> {
     let (first, rest) = queries.split_first()?;
     let scenario = &first.scenario;
@@ -102,7 +103,12 @@ pub(crate) fn shared_declared_safety(
                 }
             })
             .collect();
-        let results = model.run_shared_instances(&requests)?;
+        let (results, traversal) = model.measure_shared_instances(&requests)?;
+        stats.generated_edges += u128::from(traversal.named_edges);
+        stats.query_edges += results
+            .iter()
+            .map(|row| u128::from(row.stats.named_edges))
+            .sum::<u128>();
         for (mut prepared, result) in prepared.into_iter().zip(results) {
             let work = result.stats.work;
             let row = match apply_behavior_result(&prepared.selection, &mut prepared.report, result)

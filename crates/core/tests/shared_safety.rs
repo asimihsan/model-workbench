@@ -280,7 +280,10 @@ fn ordinary_admission_and_initialized_prefix_counts_match_at_every_cutoff() {
                             setup_work: setup.work(),
                         })
                         .collect();
-                    let shared = model.run_shared_instances(&requests).unwrap();
+                    let (shared, physical) = model.measure_shared_instances(&requests).unwrap();
+                    // The last query can pay through exhaustion. With facts and
+                    // a seed, set generates one change and one self-loop.
+                    assert_eq!(physical.named_edges, if cycle || !initial { 0 } else { 2 });
                     for ((query, limit), checked) in queries.iter().zip(budgets).zip(shared) {
                         let ordinary_meter = Meter::new(Some(limit));
                         model.set_generation(generation, &ordinary_meter).unwrap();

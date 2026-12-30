@@ -97,7 +97,7 @@ model Orders {
 #[test]
 fn shared_plan_bounds_groups_and_stops_at_other_query_kinds() {
     let mut source = String::from(
-        "model Groups { var bit: Bool init { not bit } predicate Ready = not bit scenario S {}",
+        "model Groups { var bit: Bool init { not bit } action tick() when true { bit := bit } predicate Ready = not bit scenario S {}",
     );
     for index in 0..10 {
         source.push_str(&format!(" invariant Safe{index} = bit or not bit"));
@@ -140,7 +140,20 @@ fn shared_plan_bounds_groups_and_stops_at_other_query_kinds() {
         ))
         .unwrap()
     };
-    let actual = plan.sequential(&document).unwrap().collect::<Vec<_>>();
+    let mut sequential = plan.sequential(&document).unwrap();
+    assert_eq!(sequential.sharing_stats(), Default::default());
+    let actual = sequential.by_ref().collect::<Vec<_>>();
+    // One self-loop per physical walk, charged once per safety property.
+    // The final reachability query must contribute nothing.
+    assert_eq!(
+        sequential.sharing_stats(),
+        model_workbench::SharingStats {
+            groups: 2,
+            queries: 10,
+            generated_edges: 2,
+            query_edges: 10,
+        }
+    );
     assert_eq!(actual.len(), 11);
     for (index, ((query, report), (group_query, group_report))) in actual
         .into_iter()
@@ -158,4 +171,48 @@ fn shared_plan_bounds_groups_and_stops_at_other_query_kinds() {
         assert_eq!(report.verdict(), SolverVerdict::Query(expected));
         assert_eq!(semantic(&report), semantic(&group_report.unwrap()));
     }
+}
+
+#[cfg(feature = "shared-safety-study")]
+#[test]
+fn early_retirement_counts_only_the_prefix_but_the_whole_group_is_evaluated_at_once() {
+    let document = prepare(
+        r"
+model Prefix {
+    var bit: Bool
+    init { not bit }
+    action set() when true { bit := true }
+    invariant Early = not bit
+    invariant Full = bit or not bit
+    scenario S {}
+    check Early in S expect violation
+    check Full in S expect holds
+}",
+    )
+    .unwrap();
+    let plan = BatchCheckPlan::prepare(
+        &document,
+        BatchFilters::default(),
+        BatchCheckOptions {
+            share_safety: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut rows = plan.sequential(&document).unwrap();
+    let stats = model_workbench::SharingStats {
+        groups: 1,
+        queries: 2,
+        generated_edges: 2,
+        query_edges: 3,
+    };
+    for outcome in [Outcome::Violation, Outcome::Holds] {
+        assert_eq!(
+            rows.next().unwrap().1.unwrap().verdict(),
+            SolverVerdict::Query(outcome)
+        );
+        assert_eq!(rows.sharing_stats(), stats);
+    }
+    assert!(rows.next().is_none());
+    assert_eq!(rows.sharing_stats(), stats);
 }

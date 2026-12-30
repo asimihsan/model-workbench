@@ -233,6 +233,23 @@ pub fn try_shared_verified_safety(
     options: &CheckOptions,
     requested: Option<SolverMode>,
 ) -> Option<Vec<Result<SolverCheckReport, Diagnostic>>> {
+    measure_shared_verified_safety(
+        document,
+        queries,
+        options,
+        requested,
+        &mut Default::default(),
+    )
+}
+
+#[cfg(feature = "shared-safety-study")]
+pub(crate) fn measure_shared_verified_safety(
+    document: &Document,
+    queries: &[&crate::QueryDescription],
+    options: &CheckOptions,
+    requested: Option<SolverMode>,
+    stats: &mut crate::SharingStats,
+) -> Option<Vec<Result<SolverCheckReport, Diagnostic>>> {
     if requested == Some(SolverMode::Owned) {
         return None;
     }
@@ -252,7 +269,7 @@ pub fn try_shared_verified_safety(
             SolverSelectionReason::SolverUnavailable
         }
     };
-    let rows = crate::queries::shared_declared_safety(document, queries, options)?;
+    let rows = crate::queries::shared_declared_safety(document, queries, options, stats)?;
     Some(
         rows.into_iter()
             .map(|row| {

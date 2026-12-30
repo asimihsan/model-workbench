@@ -16,6 +16,16 @@ impl CheckedTemplate {
         &self,
         requests: &[SharedInstanceRequest<'_>],
     ) -> Option<Vec<InstanceReport>> {
+        self.measure_shared_instances(requests)
+            .map(|(rows, _)| rows)
+    }
+
+    /// Return physical generation counts alongside the logical per-query reports.
+    /// Preflight rejection or cutoff can leave the traversal with no edges.
+    pub fn measure_shared_instances(
+        &self,
+        requests: &[SharedInstanceRequest<'_>],
+    ) -> Option<(Vec<InstanceReport>, SharedTraversal)> {
         if requests
             .iter()
             .any(|request| !request.query.is_invariant() || request.setup_work > request.limit)
@@ -67,8 +77,8 @@ impl CheckedTemplate {
             accounting.push(instances);
             batch.slots.push(slot);
         }
-        bound.run_shared_walk(&mut batch);
-        Some(
+        let traversal = bound.run_shared_walk(&mut batch);
+        Some((
             batch
                 .slots
                 .into_iter()
@@ -89,6 +99,7 @@ impl CheckedTemplate {
                     }
                 })
                 .collect(),
-        )
+            traversal,
+        ))
     }
 }

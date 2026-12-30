@@ -44,6 +44,8 @@ pub use action_order::{
     ActionOrderEvidence, ActionOrderReport, ActionOrderSpec, ActionOrderVerdict, GroundedAction,
     check_action_order, replay_action_order,
 };
+#[cfg(feature = "shared-safety-study")]
+pub use batch_plan::SharingStats;
 pub use batch_plan::{
     BatchCheckOptions, BatchCheckPlan, BatchQuerySelection, SequentialBatch, select_batch_queries,
 };

@@ -220,7 +220,7 @@ impl BatchCheckPlan {
             #[cfg(feature = "shared-safety-study")]
             pending: Vec::new().into_iter(),
             #[cfg(feature = "shared-safety-study")]
-            shared_groups: usize::default(),
+            sharing: SharingStats::default(),
         }
     }
 }
@@ -236,7 +236,7 @@ pub struct SequentialBatch<'a> {
     #[cfg(feature = "shared-safety-study")]
     pending: std::vec::IntoIter<Checked>,
     #[cfg(feature = "shared-safety-study")]
-    shared_groups: usize,
+    sharing: SharingStats,
 }
 
 impl<'a> Iterator for SequentialBatch<'a> {
@@ -259,11 +259,31 @@ impl<'a> Iterator for SequentialBatch<'a> {
     }
 }
 
+/// Experimental counters for accepted ordinary safety groups only.
+/// A group can be accepted yet generate no transitions at all.
+#[cfg(feature = "shared-safety-study")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SharingStats {
+    /// Groups handled by the shared checker, including early diagnostics.
+    pub groups: usize,
+    /// Selected queries in those groups, excluding independent fallback rows.
+    pub queries: usize,
+    /// Physical named edges generated once by the shared walks.
+    pub generated_edges: u128,
+    /// Sum of named edge counts charged to individual queries in those walks.
+    pub query_edges: u128,
+}
+
 #[cfg(feature = "shared-safety-study")]
 impl SequentialBatch<'_> {
-    /// Number of candidate groups executed through shared traversal so far.
+    /// Entire groups count as soon as evaluated, even before all rows are emitted.
+    pub fn sharing_stats(&self) -> SharingStats {
+        self.sharing
+    }
+
+    /// Number of candidate groups accepted by the shared checker so far.
     pub fn shared_groups(&self) -> usize {
-        self.shared_groups
+        self.sharing.groups
     }
 
     fn shared(&mut self) -> Option<Checked> {
@@ -282,14 +302,16 @@ impl SequentialBatch<'_> {
             .collect();
         // A declined group falls back for this row only. The next row can
         // propose a different group for the remaining suffix.
-        self.pending = crate::try_shared_verified_safety(
+        self.pending = crate::solver_check::measure_shared_verified_safety(
             self.document,
             &group,
             &self.plan.options.check,
             self.plan.options.solver,
+            &mut self.sharing,
         )?
         .into_iter();
-        self.shared_groups += 1;
+        self.sharing.groups += 1;
+        self.sharing.queries += count;
         self.pending.next()
     }
 }
