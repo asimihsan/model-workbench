@@ -44,6 +44,9 @@ pub(crate) fn ReturnWitness(state: RwSignal<AppState>) -> impl IntoView {
 
 #[component]
 pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
+    // The comparison may temporarily replace Witness. Keep one disclosure
+    // preference without retaining a second execution or its model.
+    let disclosure = StoredValue::new(None::<Disclosure>);
     view! { {move || {
         let current=state.get();
         let Some(response)=current.response.clone() else {
@@ -135,7 +138,7 @@ pub(crate) fn Results(state: RwSignal<AppState>) -> impl IntoView {
             <details class="scope"><summary>"Finite scope"</summary><dl>{scope.into_iter().map(|(name,atoms)|view!{<dt>{name}</dt><dd>{atoms.as_array().map(|a|a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default()}</dd>}).collect_view()}</dl></details>
             {bindings.is_array().then(||view!{<details class="configuration-inspector" open><summary>"Configuration values"</summary><Bindings values=bindings /></details>})}
             {(!stale && !report["witness"].is_null()).then(|| view! { <Diagram state=state /> })}
-            <Witness report=report state=state />
+            <Witness report=report state=state disclosure=disclosure />
         </div> }.into_any()
     }} }
 }
@@ -148,8 +151,18 @@ fn statistic(value: &Value) -> String {
         .to_owned()
 }
 
+struct Disclosure {
+    response: std::sync::Weak<Value>,
+    step: usize,
+    open: bool,
+}
+
 #[component]
-fn Witness(report: Report, state: RwSignal<AppState>) -> impl IntoView {
+fn Witness(
+    report: Report,
+    state: RwSignal<AppState>,
+    disclosure: StoredValue<Option<Disclosure>>,
+) -> impl IntoView {
     let witness = &report["witness"];
     let empty = Vec::new();
     let steps = witness["steps"].as_array().unwrap_or(&empty);
@@ -206,8 +219,27 @@ fn Witness(report: Report, state: RwSignal<AppState>) -> impl IntoView {
         format!("{}. {}", selected, action_label(&steps[selected - 1]))
     };
     let positions = crate::state::loop_positions::LoopPositions::read(&report["lasso"], count);
-    let expand =
-        selected == 0 || positions.is_some_and(|p| selected == p.start || selected == p.trigger);
+    let response = Arc::downgrade(&report.0);
+    let expand = disclosure.with_value(|saved| {
+        saved
+            .as_ref()
+            .filter(|entry| entry.step == selected && entry.response.ptr_eq(&response))
+            .map(|entry| entry.open)
+            .unwrap_or_else(|| {
+                selected == 0
+                    || positions.is_some_and(|p| selected == p.start || selected == p.trigger)
+            })
+    });
+    let remember = move |event| {
+        let panel = event_target::<web_sys::Element>(&event);
+        if panel.is_connected() {
+            disclosure.set_value(Some(Disclosure {
+                response: response.clone(),
+                step: selected,
+                open: panel.has_attribute("open"),
+            }));
+        }
+    };
     let start = selected.saturating_sub(2);
     let end = (selected + 3).min(count + 1);
     view! { <section class="witness" aria-label="Execution witness"><h3>"Witness"</h3>
@@ -239,7 +271,7 @@ fn Witness(report: Report, state: RwSignal<AppState>) -> impl IntoView {
         } else {
             view!{<p class="muted">"Changed values · before → after"</p><dl class="bindings" id="witness-changes">{changes}</dl>}.into_any()
         })}
-        <details open=expand><summary>"Full state"</summary><Bindings values=current /></details>
+        <details open=expand on:toggle=remember><summary>"Full state"</summary><Bindings values=current /></details>
         <Continuations state=state />
     </section> }.into_any()
 }

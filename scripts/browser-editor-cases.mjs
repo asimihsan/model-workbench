@@ -208,6 +208,9 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await page.locator("#step-index").press("Tab");
     const step = page.locator("#selected-step");
     await expect(step).toHaveText("5. restart()");
+    const full = page.locator(".witness details").filter({hasText:"Full state"}).first();
+    await full.locator("summary").first().click();
+    await expect(full.locator("dl")).toBeVisible();
     await page.locator("#run-contrast").click();
     await page.locator("#contrast-replay-baseline").click();
     await expect(page.locator("#contrast-replay-result")).toContainText("original trace replayed");
@@ -217,6 +220,8 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await back.click();
     await expect(step).toBeFocused();
     await expect(step).toHaveText("5. restart()");
+    await expect(full.locator("dl")).toBeVisible({timeout:2000});
+    await expect(full).toContainText("acknowledged");
     await expect(page.locator("#stat-work")).toHaveText(original);
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await expect(page.locator("#trace-links")).toContainText("Show assignment to stored");
@@ -228,6 +233,11 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await expect(back).toHaveCount(0);
     await page.locator("#work-limit").fill("5000000");
     await expect(back).toHaveCount(0);
+    await page.locator("#run").click();
+    await page.locator("#step-index").fill("5");
+    await page.locator("#step-index").press("Tab");
+    await expect(step).toHaveText("5. restart()");
+    await expect(full.locator("dl")).toBeHidden();
   });
 
   test("trace links return to the exact Fencing assignment without a new search", async ({page}) => {
