@@ -311,15 +311,20 @@ pub fn focus_live_site(index: usize) {
         let Branches::Observed { sites, .. } = &report.branches else {
             return;
         };
-        if let Some(site) = sites.get(index)
-            && let Err(error) = bridge::focus_span(
+        if let Some(site) = sites.get(index) {
+            match bridge::focus_span(
                 editor,
                 &state.inputs.source,
                 site.start as f64,
                 site.end as f64,
-            )
-        {
-            runtime.fail(&format!("Could not focus condition: {}", js_error(error)));
+            ) {
+                Ok(()) => runtime
+                    .context
+                    .remember_site(&report, index, &state.inputs.source, site),
+                Err(error) => {
+                    runtime.fail(&format!("Could not focus condition: {}", js_error(error)))
+                }
+            }
         }
     });
 }

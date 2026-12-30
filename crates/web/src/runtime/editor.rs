@@ -4,7 +4,9 @@ mod trace;
 use super::*;
 use crate::editor_index::{Action, Row, at};
 pub(crate) use binding::Settings;
-use std::sync::Arc;
+use model_workbench_protocol::quality::live::Report as LiveCoverage;
+use std::sync::{Arc, Weak};
+type CoverageLink = (Weak<LiveCoverage>, usize);
 pub(crate) use trace::trace_links;
 
 #[derive(Clone, Copy)]
@@ -12,6 +14,7 @@ pub(crate) struct Context {
     rows: RwSignal<Arc<Vec<Row>>>,
     cursor: RwSignal<(u32, u32)>,
     selected: RwSignal<Option<Action>>,
+    coverage: RwSignal<Option<CoverageLink>>,
 }
 
 impl Context {
@@ -20,6 +23,7 @@ impl Context {
             rows: RwSignal::new(Arc::default()),
             cursor: RwSignal::new((0, 0)),
             selected: RwSignal::new(None),
+            coverage: RwSignal::new(None),
         }
     }
 
@@ -30,10 +34,31 @@ impl Context {
     }
 
     pub(super) fn select(self, from: u32, to: u32) {
+        if self.cursor.get_untracked() != (from, to)
+            && self.coverage.with_untracked(Option::is_some)
+        {
+            self.coverage.set(None);
+        }
         self.cursor.set((from, to));
         let action = self.rows.with_untracked(|rows| at(rows, from, to));
         if self.selected.get_untracked() != action {
             self.selected.set(action);
+        }
+    }
+
+    pub(super) fn remember_site(
+        self,
+        report: &Arc<LiveCoverage>,
+        index: usize,
+        source: &str,
+        site: &model_workbench_protocol::quality::live::Site,
+    ) {
+        use crate::editor_index::width;
+        if let (Some(start), Some(end)) = (source.get(..site.start), source.get(..site.end))
+            && site.start < site.end
+            && self.cursor.get_untracked() == (width(start), width(end))
+        {
+            self.coverage.set(Some((Arc::downgrade(report), index)));
         }
     }
 
@@ -176,6 +201,17 @@ pub(crate) fn Actions(state: RwSignal<AppState>) -> impl IntoView {
     view! {
         <div id="source-actions">
         {move || {
+            if let Some((origin,index)) = context.coverage.get()
+                && state.with(|s| s.live_coverage.as_ref().is_some_and(|r| origin.ptr_eq(&Arc::downgrade(r))))
+            {
+                return view! {
+                    <button on:click=move |_| {
+                        if state.with_untracked(|s| s.live_coverage.as_ref().is_some_and(|r| origin.ptr_eq(&Arc::downgrade(r)))) {
+                            focus(&format!("coverage-observation-{index}"));
+                        }
+                    }>"Back to coverage"</button>
+                }.into_any();
+            }
             let Some(action)=context.selected.get() else {
                 return view!{<span>"Select a check, invariant, variable, binding or action in source."</span>}.into_any();
             };

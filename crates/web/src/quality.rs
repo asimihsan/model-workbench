@@ -135,7 +135,7 @@ fn live_results(
                     let observation = if *seen {"Observed"} else if *exhaustive {"Never observed"} else {"Unknown"};
                     format!("{label} · {observation}")
                 }).collect::<Vec<_>>().join(" / ");
-                view! {<li><code>{preview}</code><p>{arms}</p>
+                view! {<li id=format!("coverage-observation-{index}") tabindex="-1"><code>{preview}</code><p>{arms}</p>
                     {warning.then(|| view! {<strong>"This implication was never exercised. Its condition was never observed true."</strong>})}
                     <button on:click=move |_| runtime::focus_live_site(index)>"Show condition in source"</button>
                 </li>}

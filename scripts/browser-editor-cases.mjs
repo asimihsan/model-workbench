@@ -459,6 +459,7 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
   });
 
   test("source actions connect a variable to Compare and invariant to coverage", async ({page}) => {
+    await countMessages(page);
     await page.setViewportSize({width:390,height:844});
     await ready(page,"/?example=rollback");
     await page.locator("#scenario").selectOption("reorderable");
@@ -488,6 +489,12 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await expect(page.locator("#live-coverage")).toBeVisible();
     await expect(page.locator("#transport-status")).toContainText("Coverage stopped at a violation.");
     await expect(page.locator("#run-coverage")).toBeEnabled();
+    const before = await page.evaluate(()=>window.sent.length);
+    const observation = page.locator("#live-coverage li").filter({hasText:"Show condition in source"}).first();
+    await observation.getByRole("button",{name:"Show condition in source"}).click();
+    await actions.getByRole("button",{name:"Back to coverage"}).click();
+    await expect(observation).toBeFocused();
+    expect(await page.evaluate(()=>window.sent.length)).toBe(before);
     expect(await actions.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   });
 }

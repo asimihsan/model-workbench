@@ -46,7 +46,7 @@ pub(crate) struct Row {
     pub editor: Range<u32>,
 }
 
-fn width(text: &str) -> u32 {
+pub(crate) fn width(text: &str) -> u32 {
     // A CRLF occupies one CodeMirror line break. A lone CR is also one.
     (text.encode_utf16().count() - text.matches("\r\n").count()) as u32
 }
