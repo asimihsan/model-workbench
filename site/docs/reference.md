@@ -1224,6 +1224,9 @@ reaches the bound leaves the command unresolved. The report uses
 `command_ends` lists cumulative modeled step counts after each
 external command. These boundaries identify the intervening modeled
 actions without requiring the implementation recorder to observe them.
+An interrupted capture with a fully matched prefix reports the next
+external command as unresolved. If a pending operation reaches its
+bound first, the report identifies that operation's external command.
 
 Use the `operation-mapping-v1` and `operation-recording-check-v1`
 arguments to `mise run schemas:generate` to export these contracts.

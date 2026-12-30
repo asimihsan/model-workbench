@@ -5,6 +5,7 @@ fn recording_command_can_complete_across_split_writes() {
     use model_workbench_protocol::recording::operations::{
         OperationRecordingCheck, OperationRecordingOutcome,
     };
+    use model_workbench_protocol::recording::{RecordingCompletion, RecordingStop};
 
     let dir = tempfile::tempdir().unwrap();
     let mut base = mapping();
@@ -19,12 +20,13 @@ fn recording_command_can_complete_across_split_writes() {
             "complete_when": [arg("pending", atom("Write", "Idle"))]
         }]
     });
-    let execute = |mapping: &Value, extra: &[&str]| {
+    let execute = |mapping: &Value, completion: RecordingCompletion, extra: &[&str]| {
         let bytes = serde_json::to_vec(mapping).unwrap();
         let mut recording = recording(&bytes);
         recording["scenario"] = json!("Split");
         recording["instance"]["bindings"] = json!([arg("policy", atom("Policy", "EffectFirst"))]);
         recording["steps"].as_array_mut().unwrap().truncate(2);
+        recording["completion"] = json!(completion);
         write_inputs(
             dir.path(),
             SOURCE,
@@ -47,7 +49,7 @@ fn recording_command_can_complete_across_split_writes() {
             .output()
             .unwrap()
     };
-    let output = execute(&mapping, &["--json"]);
+    let output = execute(&mapping, RecordingCompletion::Complete, &["--json"]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let generator: SchemaGenerator = SchemaSettings::draft2020_12().into_generator();
     let mapping_schema = serde_json::to_value(
@@ -80,15 +82,34 @@ fn recording_command_can_complete_across_split_writes() {
         ["submit", "apply", "recordMarker"]
     );
 
+    let interrupted = execute(&mapping, RecordingCompletion::Interrupted, &["--json"]);
+    assert_eq!(interrupted.status.code(), Some(3), "{interrupted:?}");
+    let report = OperationRecordingCheck::decode(&interrupted.stdout).unwrap();
+    assert_eq!(report.completion, RecordingCompletion::Interrupted);
+    assert!(matches!(
+        report.result,
+        OperationRecordingOutcome::Unresolved {
+            step: 3,
+            reason: RecordingStop::Interrupted,
+        }
+    ));
+
     mapping["operations"][0]["internal_steps"] = json!(0);
-    let cutoff = execute(&mapping, &["--json"]);
+    let cutoff = execute(&mapping, RecordingCompletion::Interrupted, &["--json"]);
     assert_eq!(cutoff.status.code(), Some(3), "{cutoff:?}");
     assert!(matches!(
         OperationRecordingCheck::decode(&cutoff.stdout)
             .unwrap()
             .result,
-        OperationRecordingOutcome::Unresolved { step: 2, .. }
+        OperationRecordingOutcome::Unresolved {
+            step: 2,
+            reason: RecordingStop::Budget,
+        }
     ));
-    let conflict = execute(&mapping, &["--mapping", "mapping.json"]);
+    let conflict = execute(
+        &mapping,
+        RecordingCompletion::Complete,
+        &["--mapping", "mapping.json"],
+    );
     assert_eq!(conflict.status.code(), Some(2), "{conflict:?}");
 }
