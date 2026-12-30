@@ -227,6 +227,8 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub pending_coverage: Option<Arc<model_workbench_protocol::quality::live::PendingReport>>,
     #[cfg(target_arch = "wasm32")]
+    pub(crate) group: Option<Arc<Vec<crate::runtime::group::Row>>>,
+    #[cfg(target_arch = "wasm32")]
     pub live_coverage: Option<Arc<model_workbench_protocol::quality::live::Report>>,
     pub response: Option<Arc<Value>>,
     pub(crate) original: Option<witness::OriginalWitness>,
@@ -263,6 +265,8 @@ impl Default for AppState {
             #[cfg(target_arch = "wasm32")]
             pending_coverage: None,
             #[cfg(target_arch = "wasm32")]
+            group: None,
+            #[cfg(target_arch = "wasm32")]
             live_coverage: None,
             response: None,
             original: None,
@@ -286,6 +290,7 @@ impl AppState {
         {
             self.retry_choices = false;
             self.live_coverage = None;
+            self.group = None;
             self.pending_coverage = None;
             self.pending_error = None;
             self.inspection = None;

@@ -201,6 +201,11 @@ pub(super) fn receive(text: &str) {
             None
         };
         runtime.watchdog.take();
+        if operation == "group" {
+            let run = runtime.pending.take().and_then(|p| p.group);
+            group::accept(runtime, run, response);
+            return;
+        }
         let recording_receiver = runtime
             .pending
             .take()

@@ -2,6 +2,7 @@
 mod continuation;
 pub(crate) mod editor;
 mod files;
+pub(crate) mod group;
 mod messages;
 mod recording_response;
 pub use continuation::{check_continuation, list_continuations, replay_continuation};
@@ -55,6 +56,7 @@ struct Pending {
     inputs: Inputs,
     operation: String,
     replay_trace_sha256: Option<String>,
+    group: Option<group::Run>,
     recording_receiver: Option<recording_response::Receiver>,
 }
 struct Runtime {
@@ -499,6 +501,7 @@ impl Runtime {
             inputs: snapshot.inputs,
             operation: operation.into(),
             replay_trace_sha256,
+            group: None,
             recording_receiver: None,
         });
         // Startup can fail synchronously. Keep the request identity available

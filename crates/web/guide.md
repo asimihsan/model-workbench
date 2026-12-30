@@ -10,6 +10,17 @@ selection reason. Replay an execution witness against the same source.
 For a structural failure, inspect the counterexample configuration. To
 compare a structural result with ordinary enumeration, choose **Require
 exhaustive** in **Advanced search options** and run again.
+
+Open **Run a group of checks** in Rollback. Choose **This property across
+scenarios** with `ConvergedWhenQuiescent` selected. The FIFO guarantee holds,
+but reordered delivery violates it. Choose **Rerun to inspect** on the
+violation to see and replay the execution. This replaces the list.
+**All declared checks** also checks whether each queue can drain.
+Groups use the open source and run up to 32 checks in declaration order,
+each with its own work limit of up to 5,000,000. Clear any pinned configuration
+and canonical keys and leave generation and execution on Automatic.
+Cancelling discards the entire group. A cutoff leaves that row unresolved.
+
 For a passing state invariant, **Check coverage** runs a separate
 labeled search to show which conditions were exercised. A cutoff leaves the question unresolved.
 
