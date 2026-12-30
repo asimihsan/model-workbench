@@ -445,11 +445,9 @@ Your laptop must finish uploading a backup. A connection drop can
 interrupt the upload. Does a passing progress check tell you whether
 the design handles that interruption?
 
-Download {download}`the backup model <backup-upload.model>`. In the
-{workbench}`browser workbench`, choose **Open model** and select the
-downloaded file. If a configuration from another model is still pinned,
-choose **Clear pin** in **Configuration**. Select `Standard` and
-`BackupFinishes`, then choose **Run check**. The check holds.
+{workbench}`Open the original backup design <backup-upload>`.
+Workbench selects `Standard` and `BackupFinishes`. Choose **Run check**.
+The check holds.
 
 In the result, choose **Check whether a fault can happen before
 completion** to open this guide beside your model. Before reading the
@@ -488,11 +486,10 @@ and the connection stays down. Weak fairness of `upload()` cannot make
 it run while its guard is false. Choose **Replay trace** before making
 another edit.
 
-Download {download}`the reconnect model <backup-reconnect.model>`.
-Return to the tab where you replayed the violation and choose
-**Open model** to load the download. Both files call the model
-`BackupUpload`. Wait until **Property** offers `RecoveredAndUploaded`
-to confirm the repair is loaded.
+In the guide tab, {workbench}`open the repair <backup-reconnect>`.
+Keep the failing execution open in the first tab for comparison.
+Both models have the same name. Only the repair offers
+`RecoveredAndUploaded` under **Property**.
 
 This version permits one drop and assumes weak fairness for reconnection
 and upload. Run `BackupFinishes` and then `RecoveredAndUploaded`. The guarantee holds. In the reachability
@@ -501,6 +498,9 @@ The witness shows `connectionDrops()`, `reconnect()`, then `upload()`.
 The witness confirms that this model exercises recovery. The progress
 result covers the declared scope, including its one-drop limit and
 scheduling assumptions.
+
+For offline use, download {download}`the backup model <backup-upload.model>`
+and {download}`the reconnect model <backup-reconnect.model>`.
 
 #### Compare passing scenarios and grouped faults with the CLI
 

@@ -57,6 +57,22 @@ pub(super) fn load_catalog() {
                         });
                     }
                 }
+                if matches!(requested.as_str(), "backup-upload" | "backup-reconnect") {
+                    for (id, title) in [
+                        ("backup-upload", "Backup · original"),
+                        ("backup-reconnect", "Backup · reconnect"),
+                    ] {
+                        catalog.examples.push(crate::state::Example {
+                            id: id.into(),
+                            title: title.into(),
+                            source: format!("examples/{id}.model"),
+                            scenario: "Standard".into(),
+                            property: "BackupFinishes".into(),
+                            description: "Can the connection drop before upload finishes? Compare the two backup policies.".into(),
+                            guide: None,
+                        });
+                    }
+                }
                 let initial = catalog
                     .examples
                     .iter()

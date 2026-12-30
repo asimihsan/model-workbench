@@ -28,6 +28,8 @@ def stage_assets(stage: Path) -> None:
     subprocess.run(
         [sys.executable, "-B", root / "scripts/retry_workers.py", stage / "examples"], check=True
     )
+    for model in ("backup-upload.model", "backup-reconnect.model"):
+        shutil.copyfile(root / "site/docs" / model, stage / "examples" / model)
     shutil.copyfile(root / "examples/catalog.json", stage / "examples/catalog.json")
     for entry in catalog["examples"]:
         source = Path(entry["source"])

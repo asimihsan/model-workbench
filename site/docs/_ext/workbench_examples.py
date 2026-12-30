@@ -254,7 +254,7 @@ def workbench_role(
         guided = identifier == "fencing#handoff-guide"
         if guided:
             identifier = "fencing"
-        if identifier not in known | {"worker-a", "worker-b"}:
+        if identifier not in known | {"worker-a", "worker-b", "backup-upload", "backup-reconnect"}:
             raise ValueError(f"Unknown Workbench example {identifier!r} in {env.docname}")
         target += "?example=" + identifier + ("#handoff-guide" if guided else "")
     return [nodes.reference(rawtext, text, refuri=root_url(env, target), **(options or {}))], []
