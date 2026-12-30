@@ -33,8 +33,11 @@ export async function investigateDelivery(page, expect, origin, mount) {
     }
     await expect(verdict).toHaveAttribute("data-outcome", "violation");
     const step = page.locator("#step-index");
-    await step.fill("1");
-    await step.press("Tab");
+    const loop = page.locator("#lasso");
+    await loop.getByRole("button", {name: "Go to loop start"}).click();
+    await expect(step).toHaveValue("2");
+    await loop.getByRole("button", {name: "Go to trigger"}).click();
+    await expect(step).toHaveValue("1");
     await page.getByRole("button", {name: "List alternatives"}).click();
     await expect(choices.locator("li")).toHaveCount(4);
     await expect(choices).toContainText("Wait in this state");

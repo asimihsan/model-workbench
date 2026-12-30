@@ -141,16 +141,36 @@ fn Witness(report: Report, state: RwSignal<AppState>) -> impl IntoView {
     } else {
         format!("{}. {}", selected, action_label(&steps[selected - 1]))
     };
-    let lasso = report["lasso"].clone();
+    let positions = crate::state::loop_positions::LoopPositions::read(&report["lasso"], count);
+    let expand =
+        selected == 0 || positions.is_some_and(|p| selected == p.start || selected == p.trigger);
     let start = selected.saturating_sub(2);
     let end = (selected + 3).min(count + 1);
     view! { <section class="witness" aria-label="Execution witness"><h3>"Witness"</h3>
-        {lasso.is_object().then(||view!{<p class="lasso" id="lasso">{format!("Repeating execution · trigger at state {} · loop starts at state {}",lasso["trigger"],lasso["loop_start"])}</p>})}
+        {positions.map(|positions| {
+            let trigger = positions.trigger;
+            let first = positions.start;
+            view! {
+                <div class="lasso" id="lasso">
+                    <p>{format!("Repeating execution · trigger at state {trigger} · loop starts at state {first}")}</p>
+                    <div class="step-navigation loop-jumps">
+                        {(first != trigger).then(|| view! {
+                            <button disabled=selected==trigger on:click=move |_| runtime::select_step(trigger)>
+                                "Go to trigger"
+                            </button>
+                        })}
+                        <button disabled=selected==first on:click=move |_| runtime::select_step(first)>
+                            "Go to loop start"
+                        </button>
+                    </div>
+                </div>
+            }
+        })}
         <div class="step-navigation"><button disabled=selected==0 on:click=move |_|runtime::select_step(selected.saturating_sub(1))>"Previous"</button><label>"State"<input id="step-index" type="number" min="0" max=count.to_string() prop:value=selected.to_string() on:change=move |event|{if let Ok(index)=event_target_value(&event).parse::<usize>(){runtime::select_step(index.min(count));}} /></label><span>{format!("of {count}")}</span><button disabled=selected==count on:click=move |_|runtime::select_step((selected+1).min(count))>"Next"</button></div>
         <ol class="step-list" start=start.to_string()>{(start..end).map(|index|{let label=if index==0{"Initial".into()}else{action_label(&steps[index-1])};view!{<li><button class:active=index==selected on:click=move |_|runtime::select_step(index)>{format!("{index}. {label}")}</button></li>}}).collect_view()}</ol>
         <h4 id="selected-step">{caption}</h4>
         {(selected>0).then(||view!{<p class="muted">"Changed values"</p><Bindings values=Value::Array(changed) />})}
-        <details open=selected==0><summary>"Full state"</summary><Bindings values=current /></details>
+        <details open=expand><summary>"Full state"</summary><Bindings values=current /></details>
         <Continuations state=state />
     </section> }.into_any()
 }

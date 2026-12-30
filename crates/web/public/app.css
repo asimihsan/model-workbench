@@ -50,3 +50,5 @@
 }
 .continuation-result { border-inline-start: 3px solid var(--line); padding-inline-start: 12px; }
 .continuation-assumption { color: var(--muted); }
+.lasso p { margin: 0 0 6px; }
+.lasso .loop-jumps { flex-wrap: wrap; }

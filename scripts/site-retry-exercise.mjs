@@ -55,6 +55,22 @@ export async function compareWorkers(page, expect) {
       if (property === "CompletionRequiresAdmission" || expected === "unreachable") {
         await expect(page.locator("#stat-states")).toHaveText("10");
       }
+      if (expected === "violation") {
+        const loop = page.locator("#lasso");
+        await expect(loop).toContainText("trigger at state 5 · loop starts at state 5");
+        await expect(loop.getByRole("button")).toHaveCount(1);
+        await loop.getByRole("button", {name: "Go to loop start"}).click();
+        await expect(page.locator("#step-index")).toHaveValue("5");
+        await expect(page.locator("#selected-step")).toContainText("5. serve()");
+        const state = page.locator(".witness details[open]").filter({hasText: "Full state"});
+        for (const [name, value] of [["queue", "[]"], ["admitted", "true"], ["completed", "false"]]) {
+          const field = state.getByText(name, {exact:true}).locator("xpath=following-sibling::dd[1]");
+          await expect(field).toBeVisible();
+          await expect(field).toHaveText(value);
+        }
+      } else {
+        await expect(page.locator("#lasso")).toHaveCount(0);
+      }
       if (expected === "violation" || expected === "found") {
         await page.locator("#replay").click();
         await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");

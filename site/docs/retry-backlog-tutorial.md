@@ -45,7 +45,11 @@ becomes true.</p>
 <p>Now run <code>FreshCompletes</code>. Under the scheduling assumptions
 in <code>ReservedCapacity</code>, Worker A guarantees completion once
 overload clears. Worker B has a failing loop. One loop shows a possible
-failure. The exhausted reachability check establishes that Worker B
+failure. In B's witness, choose <strong>Go to loop start</strong>.
+In <strong>Full state</strong> at state 5, the queue is empty.
+The request entered the queue, but <code>completed</code> is still
+false. Choose <strong>Next</strong> to see the wait repeat.</p>
+<p>The exhausted reachability check establishes that Worker B
 cannot finish in any execution in this model.</p></details>
 ```
 

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 mod continuation;
 mod contrast;
+pub(crate) mod loop_positions;
 use continuation::ContinuationState;
 
 pub const SOURCE_LIMIT: usize = include!("../../../source-limit.bytes");
