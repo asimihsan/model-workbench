@@ -94,6 +94,22 @@ pub(crate) fn run_batch(
         }
         return Err(error);
     }
+    #[cfg(feature = "branch-coverage")]
+    let mut passing_actions = if quality {
+        let scenarios = queries
+            .selection
+            .as_ref()
+            .map_or(&[][..], |selection| selection.filters.scenarios.as_slice());
+        quality::PassingActions::new(
+            queries
+                .indices
+                .iter()
+                .map(|&index| &description.queries[index]),
+            scenarios,
+        )
+    } else {
+        quality::PassingActions::default()
+    };
     for &index in &queries.indices {
         let query = &description.queries[index];
         let label = render::query(query);
@@ -105,6 +121,14 @@ pub(crate) fn run_batch(
                 None,
             )
         };
+        #[cfg(feature = "branch-coverage")]
+        if let Some(observation) = &observation {
+            passing_actions.observe(
+                query,
+                checked.as_ref().ok().map(|report| report.outcome),
+                observation.actions(),
+            );
+        }
         match checked {
             Ok(report) => {
                 let status = Status::of(&report);
@@ -175,6 +199,8 @@ pub(crate) fn run_batch(
             observation.render(&mut out, &label).map_err(output_error)?;
         }
     }
+    #[cfg(feature = "branch-coverage")]
+    passing_actions.render(&mut out).map_err(output_error)?;
     if let Some(batch) = batch {
         batch.finish(&mut out, Some(queries.indices.len()), &tally)?;
     } else if verdict_words {

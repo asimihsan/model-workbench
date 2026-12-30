@@ -1,0 +1,187 @@
+//! Summarize named actions across the selected checks without running another search.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::{self, Write},
+    rc::Rc,
+};
+
+use model_workbench::{ActionActivityReport, Outcome, QueryDescription, QueryKind};
+
+#[derive(Default)]
+pub(in crate::check) struct PassingActions<'a> {
+    properties: BTreeMap<&'a str, Property<'a>>,
+    actions: BTreeSet<Rc<str>>,
+}
+
+#[derive(Default)]
+struct Property<'a> {
+    scenarios: Vec<&'a str>,
+    passing: usize,
+    unresolved: usize,
+    missing: usize,
+    actions: BTreeMap<Rc<str>, Activity>,
+}
+
+#[derive(Default)]
+struct Activity {
+    seen_passing: bool,
+    seen_failing: bool,
+    complete_passing_scans: usize,
+}
+
+impl PassingActions<'_> {
+    pub(in crate::check) fn render(&self, out: &mut impl Write) -> io::Result<()> {
+        for (name, property) in &self.properties {
+            writeln!(
+                out,
+                "quality    {name} across selected scenarios passing={} unresolved={} undeclared={} scenarios={}",
+                property.passing,
+                property.unresolved + property.missing,
+                property.missing,
+                property.scenarios.join(","),
+            )?;
+            for (name, activity) in &property.actions {
+                let finding = if activity.seen_passing {
+                    "observed_passing"
+                } else if property.passing == 0
+                    || property.unresolved != 0
+                    || property.missing != 0
+                    || activity.complete_passing_scans != property.passing
+                {
+                    "unknown"
+                } else if activity.seen_failing {
+                    "only_failing"
+                } else {
+                    "absent_from_passing"
+                };
+                writeln!(out, "  action {name} coverage={finding}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<'a> PassingActions<'a> {
+    pub(in crate::check) fn new(
+        queries: impl Iterator<Item = &'a QueryDescription>,
+        requested_scenarios: &[String],
+    ) -> Self {
+        let mut summary = Self::default();
+        for query in queries {
+            if matches!(
+                query.kind,
+                QueryKind::Invariant | QueryKind::TransitionInvariant | QueryKind::Temporal
+            ) {
+                summary
+                    .properties
+                    .entry(&query.property)
+                    .or_default()
+                    .scenarios
+                    .push(&query.scenario);
+            }
+        }
+        summary.properties.retain(|_, property| {
+            property.missing = requested_scenarios
+                .len()
+                .saturating_sub(property.scenarios.len());
+            property.scenarios.len() + property.missing >= 2
+        });
+        summary
+    }
+
+    pub(in crate::check) fn observe(
+        &mut self,
+        query: &'a QueryDescription,
+        outcome: Option<Outcome>,
+        activity: Option<&ActionActivityReport>,
+    ) {
+        let Some(property) = self.properties.get_mut(query.property.as_str()) else {
+            return;
+        };
+        match outcome {
+            Some(Outcome::Holds) => property.passing += 1,
+            Some(Outcome::Violation) => {}
+            _ => property.unresolved += 1,
+        }
+        let Some(activity) = activity else { return };
+        for row in &activity.rows {
+            let name = if let Some(name) = self.actions.get(row.action.as_str()) {
+                Rc::clone(name)
+            } else {
+                let name: Rc<str> = Rc::from(row.action.as_str());
+                self.actions.insert(Rc::clone(&name));
+                name
+            };
+            let action = property.actions.entry(name).or_default();
+            if outcome == Some(Outcome::Holds) {
+                action.seen_passing |= row.named != 0;
+                action.complete_passing_scans += usize::from(activity.exhaustive);
+            } else if outcome == Some(Outcome::Violation) {
+                action.seen_failing |= row.named != 0;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use model_workbench::{ActionActivityFinding, ActionActivityRow};
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn classification_matches_quantified_reference(
+            inputs in prop::collection::vec((0u8..4, any::<bool>(), any::<bool>(), any::<bool>()), 2..=6),
+        ) {
+            let observations: Vec<_> = inputs
+                .into_iter()
+                .map(|(outcome, seen, exhaustive, listed)| {
+                    let outcome = [Some(Outcome::Holds), Some(Outcome::Violation), Some(Outcome::Cutoff), None][outcome as usize];
+                    (outcome, seen, exhaustive, listed)
+                })
+                .collect();
+            let queries: Vec<_> = (0..observations.len()).map(|index| QueryDescription {
+                scenario: format!("S{index}"),
+                property: "Safe".into(),
+                kind: QueryKind::Invariant,
+                expectation: None,
+            }).collect();
+            let mut actual = PassingActions::new(queries.iter(), &[]);
+            for (query, &(outcome, seen, exhaustive, listed)) in queries.iter().zip(&observations) {
+                let action = ActionActivityReport {
+                    exhaustive,
+                    initialized_instances: 1,
+                    rows: if listed {
+                        vec![ActionActivityRow {
+                            action: "deliver".into(),
+                            named: u64::from(seen),
+                            changing: u64::from(seen),
+                            finding: ActionActivityFinding::from_counts(exhaustive, u64::from(seen), u64::from(seen)),
+                        }]
+                    } else {
+                        Vec::new()
+                    },
+                };
+                actual.observe(query, outcome, Some(&action));
+            }
+            let mut text = Vec::new();
+            actual.render(&mut text).unwrap();
+            let text = String::from_utf8(text).unwrap();
+            let any_passing = observations.iter().any(|(outcome, _, _, _)| *outcome == Some(Outcome::Holds));
+            let all_resolved = observations.iter().all(|(outcome, _, _, _)| matches!(outcome, Some(Outcome::Holds | Outcome::Violation)));
+            let all_passes_cover = observations.iter().all(|(outcome, _, exhaustive, listed)| *outcome != Some(Outcome::Holds) || (*exhaustive && *listed));
+            let observed = |expected| observations.iter().any(|(outcome, seen, _, listed)| *outcome == Some(expected) && *seen && *listed);
+            let expected = if observed(Outcome::Holds) {
+                "observed_passing"
+            } else if all_resolved && any_passing && all_passes_cover {
+                if observed(Outcome::Violation) { "only_failing" } else { "absent_from_passing" }
+            } else {
+                "unknown"
+            };
+            let finding = text.lines().find_map(|line| line.strip_prefix("  action deliver coverage="));
+            prop_assert_eq!(finding, observations.iter().any(|(_, _, _, listed)| *listed).then_some(expected));
+        }
+    }
+}

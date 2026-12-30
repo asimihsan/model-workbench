@@ -468,3 +468,7 @@ fn startup_review_distinguishes_two_passing_repairs() {
         );
     }
 }
+
+#[cfg(feature = "branch-coverage")]
+#[path = "check_quality/passing_actions.rs"]
+mod passing_actions;

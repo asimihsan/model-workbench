@@ -1,3 +1,8 @@
+#[cfg(feature = "branch-coverage")]
+mod passing_actions;
+#[cfg(feature = "branch-coverage")]
+pub(super) use passing_actions::PassingActions;
+
 use std::io::{self, Write};
 
 use model_workbench::{
@@ -70,6 +75,11 @@ pub(super) fn check(
 }
 
 impl Observation {
+    #[cfg(feature = "branch-coverage")]
+    pub(super) fn actions(&self) -> Option<&workbench::ActionActivityReport> {
+        self.actions.as_ref()
+    }
+
     pub(super) fn render(&self, out: &mut impl Write, label: &str) -> io::Result<()> {
         if let Some((finding, coverage)) = &self.triggers {
             render_trigger(out, label, finding, coverage)?;

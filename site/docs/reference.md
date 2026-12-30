@@ -116,9 +116,7 @@ schedule has been verified. Inspect its own status and verdict. Use
 `--trace-dir DIR` to save verified traces. Exit 0 means complete analysis,
 2 means an error including publication failure and 3 means a cutoff.
 
-The CLI retains at most 100,000 safe pairs and one million logical value
-nodes across their states and incoming arguments. These limits do not
-bound process memory. The search and verification share `--work-limit`.
+The search and verification share `--work-limit`.
 Add `progress.search_work` and `progress.verification_charge` for the
 charge. A failed replay with unknown cost reserves the remaining work.
 The `shared_failures` count covers examined edges that fail simultaneously,
@@ -126,6 +124,23 @@ not every possible history.
 
 (model-quality-reports)=
 ## Model quality reports
+
+With `check --all --quality`, multiple selected scenarios for a
+behavioral guarantee share a summary of the named actions observed
+in their checks. It uses the original searches and their work
+allowances. An expected violation still counts as a failing scenario
+for this summary.
+
+| Finding | Meaning within the selected scenarios |
+| --- | --- |
+| `observed_passing` | An action ran in a scenario where the guarantee held. |
+| `only_failing` | An action ran in a violating scenario. All passing scenarios were checked exhaustively for that action, and none exercised it. |
+| `absent_from_passing` | No passing scenario exercised the action. The selected checks yielded no observed example in a violating scenario. |
+| `unknown` | There was no passing scenario, or a missing observation, diagnostic or cutoff prevents a conclusion about action absence. |
+
+Violating checks can stop at the first counterexample. The summary
+cannot infer action absence in those scenarios. A named action may
+count as observed even when it preserves the model state.
 
 The [quality guide](how-to.md#check-model-quality) runs a trigger probe
 on Print Shop and shows the manifest for a fault probe.
