@@ -12,14 +12,16 @@ const fields = {
   check: {source, scenario:name, property:name, work_limit},
   contrast: {source, mode, baseline:name, alternative:name, property:name, work_limit},
   replay: {source, trace, work_limit},
-  replay_diagram: {source, trace, work_limit}
+  replay_diagram: {source, trace, work_limit},
+  invariant_coverage: {source, scenario:name, property:name, work_limit}
 };
 const descriptions = {
   describe:"List declared scenario and property pairs for a supplied finite model. Does not check the design or validate all expressions.",
   check:"Check one supplied model and exact declared pair with ordinary exhaustive checking. A cutoff is inconclusive. Returns a summary without witness or trace.",
   contrast:"Compare two scenarios for one property. Inspect assessment for the baseline path and alternative.result for the independent verdict. Blocking one path does not establish safety. Includes replayable trace text when available.",
   replay:"Strictly replay a trace against its original model. A valid replay confirms this execution only. Returns the selection, witness and trace digest.",
-  replay_diagram:"Strictly replay a supplied trace and return Mermaid sequence diagram text. A diagram describes this execution only. Keep the original trace for replay."
+  replay_diagram:"Strictly replay a supplied trace and return Mermaid sequence diagram text. A diagram describes this execution only. Keep the original trace for replay.",
+  invariant_coverage:"Check a state invariant and measure branch and action activity in one labeled search. A passing implication can be unexercised. Only exhaustive observations establish absence. A cutoff leaves the check unresolved."
 };
 
 function request(operation, args) {

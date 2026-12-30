@@ -58,6 +58,12 @@ agent.
   Read `report.mermaid` as sequence diagram text after `replayed_diagram`.
   A diagram can include up to 128 steps and 48 KiB of text. Keep the
   original trace to reproduce the execution.
+- `model_workbench_invariant_coverage` takes `source`, `scenario`,
+  `property` and `work_limit`. For a state invariant, read
+  `report.verdict` separately from `report.branches` and `report.actions`.
+  In Rollback, try `fifo` with delivery disabled. The invariant holds
+  even though the implication never sees its true condition. Only
+  exhaustive coverage establishes absence. A cutoff leaves gaps unknown.
 
 Try the [Rollback model](../examples/rollback/rollback.model). Supply
 its text as `source` and compare `reorderable` against `fifo` in

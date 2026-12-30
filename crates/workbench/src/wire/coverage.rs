@@ -85,5 +85,8 @@ pub(super) fn inspect(
         branches,
         actions,
     };
+    if !report.consistent(document.tree.source()) {
+        return Err(bad("Inconsistent invariant coverage evidence"));
+    }
     serde_json::to_value(report).map_err(|e| bad(e.to_string()))
 }

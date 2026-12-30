@@ -25,7 +25,7 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(5);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(6);
   const answers = await page.evaluate(async ({source,changed,fair}) => {
     const api = document.modelContext;
     const tools = await api.getTools();
@@ -36,7 +36,7 @@ try {
       const tool = tools.find(t => t.name === "model_workbench_"+name);
       const result = await api.executeTool(tool,args);
       const answer = typeof result === "string" ? JSON.parse(result) : result;
-      if (name === "contrast" || name === "replay" || name === "replay_diagram") {
+      if (name === "contrast" || name === "replay" || name === "replay_diagram" || name === "invariant_coverage") {
         const direct = JSON.parse(session.execute(JSON.stringify({...args,operation:name})));
         if (direct.ok ? JSON.stringify(direct.report) !== JSON.stringify(answer.report)
                       : answer.status !== "diagnostic" || answer.kind !== direct.error.kind) {
@@ -52,6 +52,8 @@ try {
     const generated = "model Demo { predicate "+predicate+" = true " +
       Array.from({length:270},(_,i)=>"scenario S"+i+" {} find instance "+predicate+" in S"+i).join(" ")+" }";
     const pair = {source,mode:"behavior",baseline:"reorderable",alternative:"fifo",property:args.property,work_limit:args.work_limit};
+    const blockedArgs = {...args,source:source.replace("when queueCanTake(", "when false and queueCanTake(")};
+    const blockedCoverage = await invoke("invariant_coverage",blockedArgs);
     const repaired = await invoke("contrast",pair);
     const trace = repaired.report.baseline.replay.trace;
     const replay = {source,trace,work_limit:args.work_limit};
@@ -88,12 +90,32 @@ try {
       await invoke("replay",{...replay,trace:positional}),
       await invoke("replay",{...replay,source:fair,trace:fairness.report.baseline.replay.trace}),
       await invoke("replay",{...replay,trace:JSON.stringify(Object.values(envelope))}),
-      await invoke("replay",{...replay,trace:JSON.stringify({...envelope,payload:Object.values(envelope.payload)})})
+      await invoke("replay",{...replay,trace:JSON.stringify({...envelope,payload:Object.values(envelope.payload)})}),
+      await invoke("invariant_coverage",args),
+      blockedCoverage,
+      await invoke("invariant_coverage",{...blockedArgs,work_limit:String(BigInt(blockedCoverage.report.work)-1n)}),
+      await invoke("invariant_coverage",{...args,scenario:"reorderable"}),
+      await invoke("invariant_coverage",{...args,property:"Quiescent"})
     ];
   },{source,changed,fair});
   const [description,fifo,broken,zero,missing,large,oversized,allocation,
     fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
-    padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload] = answers;
+    padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload,
+    exercised,blocked,unfinished,violated,unsupported] = answers;
+  for (const [answer,states,seen] of [[exercised,"6",true],[blocked,"3",false]]) {
+    assert.equal(answer.status,"checked");
+    assert.equal(answer.report.verdict,"holds");
+    assert.equal(answer.report.states,states);
+    assert.equal(answer.report.branches.exhaustive,true);
+    assert.deepEqual(answer.report.branches.sites[0].entered,[true,seen]);
+    assert.equal(answer.report.actions.rows.find(row=>row.action==="deliver").finding,seen?"changing":"disabled");
+  }
+  assert.equal(unfinished.status,"cutoff");
+  assert.equal(unfinished.report.branches.exhaustive,false);
+  assert.equal(unfinished.report.actions.rows.find(row=>row.action==="deliver").finding,"unknown");
+  assert.equal(violated.report.verdict,"violation");
+  assert.equal(violated.report.actions.exhaustive,false);
+  assert.equal(unsupported.status,"diagnostic");
   assert.equal(drawing.status,"replayed_diagram");
   assert.equal(drawing.report.steps,4);
   assert.equal(drawing.report.work,replayed.report.work);

@@ -24,6 +24,15 @@ async function summarize(request, response, sourceHash) {
       typeof q.scenario === "string" && typeof q.property === "string" && typeof q.kind === "string")) throw Error();
     return {status:"declared",model,queries};
   }
+  if (request.operation === "invariant_coverage") {
+    // The engine validates the shared live coverage contract before serialization.
+    if (report.kind !== "invariant_coverage_v1" || report.source_sha256 !== sourceHash ||
+        report.scenario !== request.scenario || report.property !== request.property ||
+        report.work_limit !== request.work_limit || !["holds","violation","cutoff"].includes(report.verdict) ||
+        typeof report.work !== "string" || !/^(0|[1-9][0-9]*)$/.test(report.work) || BigInt(report.work) > BigInt(request.work_limit) ||
+        !report.branches || !Array.isArray(report.actions?.rows)) throw Error();
+    return {status:report.verdict === "cutoff" ? "cutoff" : "checked",report};
+  }
   if (request.operation === "replay_diagram") {
     if (!diagramMatches(report, request.trace, sourceHash, await digest(request.trace), request.work_limit)) throw Error();
     return {status:"replayed_diagram",report};
