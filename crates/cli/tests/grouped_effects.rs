@@ -1,6 +1,6 @@
 //! Independent policy controls for failures masked by individually redundant effects.
 
-use std::{fs, process::Command};
+use std::{fs, path::Path, process::Command};
 
 use model_workbench::Value;
 
@@ -199,11 +199,14 @@ fn printed_counterexample_paths_replay_the_documented_joint_loss() {
         .unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
+    let traces = Path::new("effect-traces");
+    let model = format!("Model {:?}", traces.join("007.model"));
+    let trace = format!("Trace {:?}", traces.join("007-000.trace.json"));
     for expected in [
         "TryFirst\ttryReplacement: serviceRecorded, receiptIssued\tViolation",
         "Flexible\ttryReplacement: serviceRecorded, receiptIssued\tHolds",
-        "Model \"effect-traces/007.model\"",
-        "Trace \"effect-traces/007-000.trace.json\"",
+        &model,
+        &trace,
     ] {
         assert!(text.contains(expected), "{text}");
     }
