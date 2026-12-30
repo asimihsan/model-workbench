@@ -3,5 +3,6 @@
 #MISE alias=["check:docs"]
 set -euo pipefail
 cd "${MISE_PROJECT_ROOT:?}"
+node --test scripts/rollback-workspace.test.mjs
 mise run site:build
 node scripts/check-site.mjs

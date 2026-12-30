@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { maxTraceBytes, savedWorkspaceTrace, workspaceCommand } from "../site/docs/_static/rollback-workspace.js";
+
+const source = "model Rollback {}";
+const defaults = {operation: "check", scenario: "reorderable", property: "ConvergedWhenQuiescent",
+  alternative: "fifo", work: "25"};
+const build = (options = {}, saved, model = source) => workspaceCommand({...defaults, ...options}, model, saved, 100);
+const trace = JSON.stringify({payload: {source_sha256: "a".repeat(64), scenario: defaults.scenario,
+  property: defaults.property}});
+const checked = {outcome: "violation", trace, witness: {steps: []},
+  selection: {scenario: defaults.scenario, property: defaults.property}};
+const saved = savedWorkspaceTrace(build().request, checked, "a".repeat(64));
+
+test("native and worker commands select the same investigation", () => {
+  const check = build({work: "0"});
+  assert.deepEqual(check.request, {operation: "check", source, scenario: defaults.scenario,
+    property: defaults.property, options: {work_limit: "0"}});
+  assert.deepEqual(check.args,
+    ["check", "rollback.model", "--scenario", "reorderable", "--property", defaults.property,
+      "--solver", "exhaustive", "--work-limit", "0", "--trace", "rollback.trace.json"]);
+  const later = build({property: "Quiescent"}, saved);
+  assert(!later.args.includes("--trace"));
+  assert.equal(later.request.property, "Quiescent");
+  const replay = build({operation: "replay"}, saved);
+  assert.deepEqual(replay.request, {operation: "replay", source, trace, work_limit: "25"});
+  assert.deepEqual(replay.args, ["replay", "rollback.model", "rollback.trace.json", "--work-limit", "25"]);
+  const contrast = build({operation: "contrast", scenario: "ignored", property: "ignored"}, saved);
+  assert.deepEqual(contrast.request, {operation: "contrast", source, mode: "behavior",
+    baseline: defaults.scenario, alternative: "fifo", property: defaults.property,
+    baseline_trace: trace, work_limit: "25"});
+  assert.deepEqual(contrast.args, ["contrast", "rollback.model", "--mode", "behavior",
+    "--baseline", "reorderable", "--alternative", "fifo", "--property", defaults.property,
+    "--baseline-trace", "rollback.trace.json", "--work-limit", "25"]);
+});
+
+test("invalid shell tokens, oversize models, and stale sources fail before execution", () => {
+  for (const value of ["", "-1", "00", "1e2", "101", "1; pwd", "9007199254740993", "9".repeat(17)]) {
+    assert.throws(() => build({work: value}), /work limit/);
+  }
+  for (const value of ["--ad-hoc", "property name", "property;echo", "x".repeat(129)]) {
+    assert.throws(() => build({property: value}), /identifier/);
+  }
+  assert.throws(() => build({}, undefined, "é".repeat(131073)), /256 KiB/);
+  assert.throws(() => build({operation: "enumerate"}), /supported command/);
+  assert.throws(() => build({operation: "contrast", alternative: "reorderable"}, saved), /different alternative/);
+  for (const operation of ["replay", "contrast"]) {
+    assert.throws(() => build({operation}), /save a trace/);
+    assert.throws(() => build({operation}, saved, source + "\n"), /current model/);
+  }
+});
+
+test("the workspace retains only a matching bounded counterexample or reachability trace", () => {
+  assert.equal(savedWorkspaceTrace(build().request, {...checked, outcome: "cutoff"}), undefined);
+  assert.equal(savedWorkspaceTrace(build().request, {...checked, trace: " ".repeat(maxTraceBytes + 1)}), undefined);
+  assert.throws(() => savedWorkspaceTrace(build({scenario: "fifo"}).request, checked), /belong/);
+  assert.throws(() => savedWorkspaceTrace(build().request, checked, "b".repeat(64)), /belong/);
+});

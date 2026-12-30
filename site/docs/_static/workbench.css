@@ -35,3 +35,20 @@ table { font-size: .94rem; }
 }
 #rollback-lesson #lesson-run { background: #165d55; color: white; }
 #rollback-lesson button:disabled { opacity: .6; cursor: wait; }
+
+#workspace-form label {
+  display: block;
+  margin-block: .6rem .15rem;
+}
+
+#workspace-form input, #workspace-form select {
+  box-sizing: border-box;
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  background: var(--color-background-secondary);
+  border: 1px solid var(--color-background-border);
+  padding: .35rem .5rem;
+}
+
+#workspace-form #workspace-command { margin-bottom: .5rem; }

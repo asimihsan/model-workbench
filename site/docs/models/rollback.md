@@ -29,6 +29,43 @@ result means the device actually received both commands.
   <button id="lesson-download" type="button" hidden>Download failure trace</button>
   <p><a href="#replay-the-failure">Replay your files in the full Workbench</a></p>
   <details><summary>Inspect the engine response</summary><pre id="lesson-evidence"></pre></details>
+  <details id="lesson-workspace">
+    <summary>Try your own commands</summary>
+    <p>Use the current model above. Save one trace, then replay it or
+      compare it with another scenario. Download the model and trace
+      before editing the source. The workspace retains up to 1 MiB
+      per trace.</p>
+    <form id="workspace-form">
+      <label for="workspace-operation">Command</label>
+      <select id="workspace-operation">
+        <option value="check">Check</option>
+        <option value="replay">Replay saved trace</option>
+        <option value="contrast">Compare with another scenario</option>
+      </select>
+      <div id="workspace-selection">
+        <label for="workspace-scenario">Scenario</label>
+        <input id="workspace-scenario" value="reorderable" maxlength="128" spellcheck="false">
+        <label for="workspace-property">Property</label>
+        <input id="workspace-property" value="ConvergedWhenQuiescent" maxlength="128" spellcheck="false">
+      </div>
+      <div id="workspace-comparison" hidden>
+        <label for="workspace-alternative">Alternative scenario</label>
+        <input id="workspace-alternative" value="fifo" maxlength="128" spellcheck="false">
+      </div>
+      <label for="workspace-work">Work limit</label>
+      <input id="workspace-work" inputmode="numeric" maxlength="16">
+      <p id="workspace-trace-status" role="status"></p>
+      <p id="workspace-input-status" role="status"></p>
+      <label for="workspace-command">Equivalent CLI command</label>
+      <textarea id="workspace-command" rows="3" readonly wrap="soft"></textarea>
+      <button id="workspace-run" type="submit">Run command</button>
+      <button id="workspace-cancel" type="button" hidden>Cancel command</button>
+      <button id="workspace-download" type="button" hidden>Download saved trace</button>
+      <button id="workspace-clear" type="button" hidden>Clear saved trace</button>
+    </form>
+    <pre id="workspace-result" role="status"></pre>
+    <details><summary>Inspect the command response</summary><pre id="workspace-evidence"></pre></details>
+  </details>
 </section>
 ```
 

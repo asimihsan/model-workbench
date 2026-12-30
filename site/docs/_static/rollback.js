@@ -1,3 +1,5 @@
+import { modelFile, savedWorkspaceTrace, traceFile, workspaceCommand, workspaceSourceDigest } from "./rollback-workspace.js";
+
 // Keep each exercise local to this document and its dedicated engine worker.
 const lesson = document.querySelector("#rollback-lesson");
 function readExercise() {
@@ -40,6 +42,17 @@ if (exercise) {
     ["Check completion again", "Can the queue still empty after both commands are published?"],
     ["Restore delivery and check", "Restore the guard and look for a completed delivery again."],
   ];
+  const workspaceForm = byId("workspace-form");
+  const workspaceRun = byId("workspace-run");
+  const workspaceCancel = byId("workspace-cancel");
+  const workspaceOutput = byId("workspace-result");
+  const workspaceRaw = byId("workspace-evidence");
+  const workspaceDownload = byId("workspace-download");
+  const workspaceClear = byId("workspace-clear");
+  const commandPreview = byId("workspace-command");
+  const settings = Object.fromEntries(["operation", "scenario", "property", "alternative", "work"]
+    .map(name => [name, byId("workspace-" + name)]));
+  let workspaceTrace;
   let worker, timer, trace, pending;
   let baseline;
   let step = 0;
@@ -50,11 +63,13 @@ if (exercise) {
     worker?.terminate();
     worker = pending = currentRequest = undefined;
     cancel.hidden = true;
+    workspaceCancel.hidden = true;
     run.disabled = false;
+    updateWorkspace();
   }
 
-  function restart(message) {
-    stop();
+  function restart(message, keepWorkspace = false) {
+    if (!keepWorkspace) stop();
     trace = baseline = undefined;
     download.hidden = true;
     step = 0;
@@ -175,22 +190,116 @@ if (exercise) {
     advance();
   }
 
+  function buildWorkspaceCommand() {
+    const fields = Object.fromEntries(Object.entries(settings).map(([key, input]) => [key, input.value]));
+    return workspaceCommand(fields, editor.value, workspaceTrace, exercise.work);
+  }
+
+  function updateWorkspace() {
+    byId("workspace-selection").hidden = settings.operation.value !== "check";
+    byId("workspace-comparison").hidden = settings.operation.value !== "contrast";
+    byId("workspace-trace-status").textContent = workspaceTrace
+      ? "Saved trace for " + workspaceTrace.selection.scenario + " · " + workspaceTrace.selection.property + "."
+      : "No saved trace.";
+    workspaceDownload.hidden = workspaceClear.hidden = !workspaceTrace;
+    workspaceClear.disabled = Boolean(pending);
+    const inputStatus = byId("workspace-input-status");
+    try {
+      commandPreview.value = ["model-workbench", ...buildWorkspaceCommand().args].join(" ");
+      inputStatus.textContent = "";
+      workspaceRun.disabled = Boolean(pending);
+    } catch (error) {
+      commandPreview.value = "";
+      inputStatus.textContent = error.message;
+      workspaceRun.disabled = true;
+    }
+  }
+
+  function clearWorkspace(message = "") {
+    workspaceTrace = undefined;
+    workspaceOutput.textContent = message;
+    workspaceRaw.textContent = "";
+    updateWorkspace();
+  }
+
+  async function showWorkspace(response, request, stillActive) {
+    workspaceRaw.textContent = JSON.stringify(response, null, 2);
+    if (!response.ok) {
+      workspaceOutput.textContent = response.error.kind === "cutoff" ? unresolved : response.error.message;
+      return;
+    }
+    const report = response.report;
+    if (report.kind !== request.operation) throw new Error("Unexpected response.");
+    if (request.operation === "check") {
+      if (report.selection?.scenario !== request.scenario || report.selection.property !== request.property
+          || !["holds", "violation", "found", "unreachable", "instance_found", "instance_not_found", "cutoff"]
+            .includes(report.outcome)) throw new Error("Unexpected check result.");
+      if (report.outcome === "cutoff") {
+        workspaceOutput.textContent = unresolved;
+        return;
+      }
+      const lines = [request.scenario + " · " + request.property + " · " + report.outcome];
+      if (report.witness) lines.push(...calls(report.witness));
+      if (["violation", "found"].includes(report.outcome)) {
+        const digest = request.source === original ? exercise.source_sha256
+          : await workspaceSourceDigest(request.source);
+        if (!stillActive()) return;
+        const candidate = savedWorkspaceTrace(request, report, digest);
+        if (!candidate) lines.push(report.trace
+          ? "The trace exceeds this workspace's 1 MiB limit."
+          : "The check returned no execution trace.");
+        else if (workspaceTrace) lines.push("Kept the saved trace. Clear it before saving a different execution.");
+        else {
+          workspaceTrace = candidate;
+          lines.push("Saved the execution.");
+        }
+      }
+      workspaceOutput.textContent = lines.join("\n");
+      updateWorkspace();
+    } else if (request.operation === "replay") {
+      if (JSON.stringify(report.witness) !== JSON.stringify(workspaceTrace.witness)
+          || JSON.stringify(report.selection) !== JSON.stringify(workspaceTrace.selection)) {
+        throw new Error("Replay differs from the saved execution.");
+      }
+      workspaceOutput.textContent = ["Replay verified.", ...calls(report.witness)].join("\n");
+    } else {
+      if (report.status !== "complete") {
+        workspaceOutput.textContent = report.status === "cutoff"
+          ? unresolved : "The comparison did not complete. Inspect the response below.";
+        return;
+      }
+      if (report.mode !== "behavior" || report.property !== request.property
+          || report.baseline?.scenario !== request.baseline || report.alternative?.scenario !== request.alternative
+          || report.baseline?.origin !== "supplied" || report.baseline?.replay?.status !== "verified"
+          || report.baseline.replay.trace !== request.baseline_trace) throw new Error("Unexpected comparison.");
+      workspaceOutput.textContent = [
+        "Saved execution · " + (report.assessment?.disposition ?? "unresolved"),
+        "Independent " + request.alternative + " check · " + (report.alternative.result?.outcome ?? "unresolved"),
+      ].join("\n");
+    }
+  }
+
   function fail(message) {
+    const target = currentRequest?.output ?? output;
     stop();
     fallback.hidden = false;
-    output.textContent = message;
+    target.textContent = message;
   }
 
   let currentRequest;
-  function execute(request) {
+  function execute(request, workspace = false) {
     fallback.hidden = true;
-    currentRequest = request;
+    currentRequest = workspace
+      ? {request, output: workspaceOutput, raw: workspaceRaw, show: showWorkspace}
+      : {request, output, raw, show};
     const id = String(++serial);
     pending = id;
     run.disabled = true;
-    cancel.hidden = false;
-    output.textContent = "Checking…";
-    raw.textContent = "";
+    workspaceRun.disabled = true;
+    workspaceClear.disabled = true;
+    (workspace ? workspaceCancel : cancel).hidden = false;
+    currentRequest.output.textContent = "Checking…";
+    currentRequest.raw.textContent = "";
     timer = setTimeout(() => fail("The worker timed out. Try again or use the CLI steps below."), 30000);
     if (!worker) {
       const instance = new Worker(new URL("../../workbench/pkg/engine-worker.js", import.meta.url),
@@ -199,22 +308,27 @@ if (exercise) {
       instance.onerror = () => {
         if (worker === instance) fail("The browser engine could not load. Try again or use the CLI steps below.");
       };
-      instance.onmessage = event => {
+      instance.onmessage = async event => {
         if (worker !== instance) return;
+        const current = currentRequest;
+        const stillActive = () => worker === instance && currentRequest === current;
         try {
           const message = JSON.parse(event.data);
           if (message.type === "error" && !message.id) return fail(message.message);
           if (!pending || message.id !== pending || message.revision !== pending) return;
           if (message.type === "error") return fail(message.message);
-          if (message.type !== "result") return;
+          if (message.type !== "result" || current.handling) return;
+          current.handling = true;
+          await current.show(JSON.parse(message.response), current.request, stillActive);
+          if (!stillActive()) return;
           clearTimeout(timer);
-          pending = undefined;
+          pending = currentRequest = undefined;
           run.disabled = false;
           cancel.hidden = true;
-          show(JSON.parse(message.response), currentRequest);
-          currentRequest = undefined;
+          workspaceCancel.hidden = true;
+          updateWorkspace();
         } catch {
-          fail("Could not interpret the engine response. Reset the lesson to retry.");
+          if (stillActive()) fail("Could not interpret the engine response. Reset the lesson to retry.");
         }
       };
     }
@@ -233,6 +347,7 @@ if (exercise) {
         editor.value = next;
         trace = baseline = undefined;
         download.hidden = true;
+        clearWorkspace("Source changed. The workspace trace was cleared.");
       }
       byId("lesson-code").open = true;
       const start = editor.value.indexOf(after);
@@ -258,17 +373,49 @@ if (exercise) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
-  byId("lesson-model").onclick = () => save(editor.value, "text/plain", exercise.model.split("/").at(-1));
+  byId("lesson-model").onclick = () => save(editor.value, "text/plain", modelFile);
   download.onclick = () => {
     if (trace) save(trace, "application/json", exercise.trace);
   };
-  small.onchange = () => restart("Work limit changed. Run the check again.");
-  editor.oninput = () => restart("Source changed. Run a new investigation.");
+  settings.work.value = limit;
+  workspaceForm.oninput = event => {
+    if (!Object.values(settings).includes(event.target)) return;
+    if (pending && currentRequest?.output === workspaceOutput) stop();
+    workspaceOutput.textContent = "";
+    workspaceRaw.textContent = "";
+    updateWorkspace();
+  };
+  workspaceForm.onsubmit = event => {
+    event.preventDefault();
+    if (pending) return;
+    try {
+      execute(buildWorkspaceCommand().request, true);
+    } catch {
+      fail("Could not start the command. Use the CLI steps below.");
+    }
+  };
+  workspaceCancel.onclick = () => {
+    workspaceRaw.textContent = "";
+    fail("Cancelled. Run the command again when ready.");
+  };
+  workspaceClear.onclick = () => clearWorkspace("Saved trace cleared.");
+  workspaceDownload.onclick = () => {
+    if (workspaceTrace) save(workspaceTrace.trace, "application/json", traceFile);
+  };
+  small.onchange = () => restart("Work limit changed. Run the check again.",
+    currentRequest?.output === workspaceOutput);
+  editor.oninput = () => {
+    restart("Source changed. Run a new investigation.");
+    clearWorkspace("Source changed. The workspace trace was cleared.");
+  };
   cancel.onclick = () => fail("Cancelled. Run this step again when ready.");
   reset.onclick = () => {
     small.checked = false;
     editor.value = original;
     restart("");
+    workspaceForm.reset();
+    settings.work.value = limit;
+    clearWorkspace();
   };
   editor.value = original;
   restart("");
