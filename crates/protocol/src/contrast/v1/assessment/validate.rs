@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 
 use super::{
     Assessment, DetailedAssessment, Disposition, FairnessEvidence, LoopEvidence, PathStatus,
-    PropertyEvidence, StageStatus, Strength, TemporalDisposition, behavior_disposition,
+    PropertyEvidence, StageStatus, Strength, TemporalDisposition, TemporalEvidence,
+    behavior_disposition,
 };
 use crate::contrast::v1::{Assumptions, Mode, ReplayState, Side, Stage};
 
@@ -56,7 +57,7 @@ pub(crate) fn coherent(
                             && loop_.trigger == property.trigger
                             && loop_.start == lasso.loop_start as usize
                             && loop_.start.checked_add(loop_.positions) == Some(*calls)
-                    }) => {}
+                    }) && temporal_observations_fit(detail, property, loop_) => {}
                 _ => return false,
             }
             if let Some(fairness) = &detail.fairness
@@ -97,6 +98,26 @@ pub(crate) fn coherent(
         }
         _ => false,
     }
+}
+
+fn temporal_observations_fit(
+    detail: &DetailedAssessment<'_>,
+    property: &TemporalEvidence<'_>,
+    loop_: &LoopEvidence<'_>,
+) -> bool {
+    let last = detail.path.completed_steps;
+    if property.trigger_truth.is_some()
+        && (detail.path.status == PathStatus::InitialRejected || property.trigger > last)
+    {
+        return false;
+    }
+    property.first_response.is_none_or(|state| {
+        property.trigger_truth.is_some()
+            && (property.trigger..=last).contains(&state)
+            // A closed loop ends at an already evaluated state. The
+            // first response cannot be observed on that repeat.
+            && (loop_.closed != Some(true) || state < last)
+    })
 }
 
 fn check_behavior(detail: &DetailedAssessment<'_>, observables: &[String], calls: usize) -> bool {

@@ -1,6 +1,6 @@
 use model_workbench_protocol::contrast::v1::Report;
 
-use super::{Command, Value, execute, fs};
+use super::{Command, Value, contrast, execute, fs};
 
 const SOURCE: &str = include_str!("../../../../examples/delivery-policy/delivery.model");
 
@@ -63,6 +63,17 @@ fn the_delivery_walkthrough_replays_the_original_and_different_failure() {
         truncated["assessment"]["path"]["completed_steps"] = serde_json::json!(0);
         assert!(Report::decode(&serde_json::to_vec(&truncated).unwrap()).is_err());
         assert_eq!(assessment["loop"]["closed"], true);
+        let completed = assessment["path"]["completed_steps"].as_u64().unwrap();
+        for impossible in [completed, completed + 1] {
+            let mut impossible_response = report.clone();
+            impossible_response["assessment"]["property"]["first_response"] =
+                serde_json::json!(impossible);
+            impossible_response["assessment"]["disposition"] = serde_json::json!("response_seen");
+            assert!(
+                Report::decode(&serde_json::to_vec(&impossible_response).unwrap()).is_err(),
+                "a closed loop cannot first see a response at state {impossible}"
+            );
+        }
         assert_eq!(assessment["fairness"]["rejected"][0]["action"], "deliver");
         assert_eq!(assessment["fairness"]["rejected"][0]["occurrence_count"], 0);
         assert_eq!(report["alternative"]["result"]["verdict"], verdict);
@@ -85,6 +96,33 @@ fn the_delivery_walkthrough_replays_the_original_and_different_failure() {
             assert!(!alternative.exists());
         }
     }
+}
+
+#[test]
+fn an_observed_response_can_exclude_a_schedule_with_a_closed_loop() {
+    let source = r"
+model Wake {
+  const responds: Bool
+  var ready: Bool
+  init { not ready }
+  action pulse() when true { ready := not ready }
+  temporal Served = always(not ready implies eventually(responds and ready))
+  scenario Baseline {
+    bind responds = false
+    assume Pulse: weak_fair(pulse())
+  }
+  scenario Repaired extends Baseline { bind responds = true }
+  check Served in Baseline expect violation
+  check Served in Repaired expect holds
+}
+";
+    let report = contrast(source, "Served", "Baseline", "Repaired", &[], 0);
+    let assessment = &report["assessment"];
+    assert_eq!(assessment["loop"]["closed"], true);
+    let response = assessment["property"]["first_response"].as_u64().unwrap();
+    let completed = assessment["path"]["completed_steps"].as_u64().unwrap();
+    assert!(response < completed);
+    assert_eq!(assessment["disposition"], "response_seen");
 }
 
 fn strict_replay(model: &std::path::Path, trace: &std::path::Path) {
