@@ -33,7 +33,7 @@ CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   --features behavioral-reduction-study,shared-safety-study --lib --bins -- -D warnings
 cargo test --locked -p model-workbench --features shared-safety-study --test batch_plan
 cargo test --locked -p model-workbench-cli --features shared-safety-study --test shared_safety_batch
-cargo test --locked -p model-workbench-cli --features shared-safety-study --test reduced_safety_batch
+cargo test --locked -p model-workbench-cli --features shared-safety-study --test reduced_safety_batch --test partitioned_outbox
 cargo test --locked -p model-workbench-cli --features shared-safety-study --bin model-workbench
 cargo test --locked -p model-workbench --features behavioral-reduction-study,shared-safety-study --test behavioral_reduction authorization_batches_share
 cargo test --locked --offline -p model-workbench \
