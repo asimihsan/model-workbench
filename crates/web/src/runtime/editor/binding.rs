@@ -125,16 +125,40 @@ fn label(binding: &Binding, scenario: &str) -> String {
 }
 
 impl Context {
-    pub(crate) fn settings_at_check(self, scenario: &str) -> Arc<str> {
+    pub(crate) fn settings_at_check(
+        self,
+        inputs: &Inputs,
+        description: &Description,
+        report: &serde_json::Value,
+    ) -> Option<Arc<str>> {
+        use model_workbench_protocol::{SelectionInfo, Value, state_field};
+        use serde::Deserialize;
+
+        let selection = SelectionInfo::deserialize(&report["selection"]).ok()?;
+        if selection.model != description.model
+            || selection.scenario != inputs.scenario
+            || selection.property != inputs.property
+        {
+            return None;
+        }
         self.rows.with_untracked(|rows| {
-            rows.iter()
-                .filter_map(|row| match &row.action {
-                    Action::Binding(b) if applies(b, scenario) => Some(label(b, scenario)),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-                .join(" · ")
-                .into()
+            let mut labels = Vec::new();
+            for row in rows.iter() {
+                let Action::Binding(b) = &row.action else {
+                    continue;
+                };
+                if !applies(b, &selection.scenario) {
+                    continue;
+                }
+                let value = state_field(&selection.bindings, &b.constant)?;
+                if !matches!(value, Value::Bool(_) | Value::Atom(_))
+                    || value.to_string() != b.current
+                {
+                    return None;
+                }
+                labels.push(label(b, &selection.scenario));
+            }
+            Some(labels.join(" · ").into())
         })
     }
 }

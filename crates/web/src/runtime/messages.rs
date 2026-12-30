@@ -125,6 +125,7 @@ pub(super) fn receive(text: &str) {
                 return;
             }
         }
+        let mut checked_settings = Default::default();
         let mut check_outcome = None;
         if operation == "check" && response["ok"] != false {
             if response["ok"] == true {
@@ -137,6 +138,20 @@ pub(super) fn receive(text: &str) {
                     }
                 } else {
                     check_outcome = crate::results::CheckOutcome::read(&response["report"]);
+                }
+            }
+            if check_outcome.is_some() {
+                let settings = current.description.as_ref().and_then(|description| {
+                    runtime.context.settings_at_check(
+                        &current.inputs,
+                        description,
+                        &response["report"],
+                    )
+                });
+                if let Some(snapshot) = settings {
+                    checked_settings = snapshot;
+                } else {
+                    check_outcome = None;
                 }
             }
             if check_outcome.is_none() {
@@ -331,16 +346,7 @@ pub(super) fn receive(text: &str) {
                 } else {
                     "The engine returned a diagnostic.".into()
                 };
-                let selection = &response["report"]["selection"];
-                state.checked_settings = if operation == "check"
-                    && response["ok"] == true
-                    && selection["scenario"] == current.inputs.scenario
-                    && selection["property"] == current.inputs.property
-                {
-                    runtime.context.settings_at_check(&current.inputs.scenario)
-                } else {
-                    Default::default()
-                };
+                state.checked_settings = checked_settings;
                 state.response = Some(response.into());
                 state.response_revision = Some(state.revision);
                 state.selected_step = 0;

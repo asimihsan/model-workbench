@@ -106,6 +106,42 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await expect(selected).toHaveCount(0);
   });
 
+  test("a previous exhaustive check cannot borrow a newer policy label", async ({page}) => {
+    await page.context().route("**/pkg/engine-worker.js", async route => {
+      const response = await route.fetch();
+      const original = await response.text();
+      const sender = "const send = (message) => self.postMessage(JSON.stringify(message));";
+      expect(original).toContain(sender);
+      await route.fulfill({response, body:original.replace(sender, `
+        let previous;
+        const send = message => {
+          if (message.type === "result" && JSON.parse(message.response).report?.kind === "check") {
+            if (previous) message.response = previous;
+            else previous = message.response;
+          }
+          self.postMessage(JSON.stringify(message));
+        };
+      `)});
+    });
+    await ready(page,"/?example=fencing");
+    await page.locator("#scenario").selectOption("VolatileFence");
+    await page.locator("#property").selectOption("NoStaleWrites");
+    await page.locator(".advanced summary").click();
+    await page.locator("#solver").selectOption("standard");
+    await page.locator("#run").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await expect(page.locator("#checked-settings")).toContainText("policy = VolatileFence");
+    await page.locator("#scenario-settings").getByRole("button",{name:"policy = VolatileFence"}).click();
+    await page.locator("#binding-choice").selectOption("Fenced");
+    await page.locator("#apply-binding").click();
+    await expect(page.locator("#scenario-settings")).toContainText("policy = Fenced");
+    await page.locator("#run").click();
+    await expect(page.locator("#run")).toBeEnabled();
+    await expect(page.locator("#verdict")).toHaveCount(0,{timeout:2000});
+    await expect(page.locator("#checked-settings")).toHaveCount(0);
+    await expect(page.locator("#engine-error")).toContainText("cannot interpret");
+  });
+
   test("binding preview changes only the chosen assumption and undo restores the failure", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page);
