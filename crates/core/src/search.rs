@@ -167,6 +167,8 @@ pub struct CheckedTemplate {
     widths: Vec<usize>,
     parameter_widths: Vec<Vec<usize>>,
     successor_writes: Vec<Option<Box<[usize]>>>,
+    #[cfg(feature = "behavioral-reduction-study")]
+    varying_layout: Option<(usize, u64)>,
     scope: BTreeMap<Arc<str>, usize>,
 }
 

@@ -935,9 +935,36 @@ in `total_work`. Elapsed check time includes both kinds of verification.
 Try `select` on the Medium commands above without supplying groups.
 The experiment scans for exchangeable identities. The checker must
 certify them before searching. If no groups remain, the experiment
-tries projection for more than four state variables and ordinary
-checking otherwise. This threshold needs further measurement. Choosing
-`labeled` skips discovery entirely. A cutoff or refusal ends the run.
+estimates how many fields can vary. With a unique initializer it counts
+only fields that actions may write. Otherwise it counts every field.
+Model preparation scans the write lists and uses temporary storage
+proportional to the number of fields. This cost appears in elapsed time
+outside the search work count.
+For guarded updates it tries projection above four such fields or at least 256 combinations
+of their values. With no groups and a relational action it checks ordinarily.
+A map can cross this threshold even in a short model.
+These are experimental thresholds. Guard conditions may prevent most
+combinations, and a violation may appear early. Choosing `labeled` skips
+discovery entirely. A cutoff or refusal ends the run.
+
+For example, can a waiting worker cancel its request and let a second
+worker acquire an occupied lease? Compare these checks under one budget.
+
+```sh
+MODEL=examples/lease-cancellation/lease_cancellation.model
+for route in labeled select; do
+  "$LAB" class-discovery "$route" "$MODEL" Safe Exclusive 20000
+  "$LAB" class-discovery "$route" "$MODEL" Broken Exclusive 20000
+done
+```
+
+Both labeled checks stop at the work limit. The selector projects away
+the cancellation history. It establishes mutual exclusion in Safe and
+finds a violation in Broken. The three fields can represent 432 combinations
+because three workers have three phases each, any subset may have canceled,
+and the lease can be available or occupied. This estimate guides the choice
+of search. The dependency check independently determines which fields
+the search may omit.
 
 Read `labeled_states` only for ordinary checks and `representatives` only
 for reduced checks. The three experimental modes emit

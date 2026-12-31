@@ -165,6 +165,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
                     report,
                 } => {
                     let reason = match reason {
+                        OrdinaryReason::RelationalAction => "relational_action",
                         OrdinaryReason::Labeled => "labeled",
                         OrdinaryReason::SmallLayout => "small_layout",
                         OrdinaryReason::NoClass => "no_class",

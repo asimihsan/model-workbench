@@ -114,6 +114,21 @@ impl Template {
             &self.init,
             &self.actions,
         );
+        #[cfg(feature = "behavioral-reduction-study")]
+        let varying_layout = self
+            .actions
+            .iter()
+            .all(|action| matches!(action.step, Step::Update { .. }))
+            .then(|| {
+                varying_layout(
+                    &widths,
+                    &successor_writes,
+                    matches!(
+                        execution.initial(),
+                        Some(super::execution::Candidates::Unique(_))
+                    ),
+                )
+            });
         Ok(CheckedTemplate {
             execution,
             #[cfg(all(
@@ -125,6 +140,8 @@ impl Template {
             variables: self.variables,
             init: self.init,
             actions: self.actions,
+            #[cfg(feature = "behavioral-reduction-study")]
+            varying_layout,
             widths,
             parameter_widths,
             successor_writes,
@@ -160,5 +177,74 @@ impl CheckedModel {
 
     pub fn successors(&self, source: &State, limit: Option<u64>) -> Result<Successors, Verdict> {
         self.bound().successors(source, limit)
+    }
+}
+
+#[cfg(feature = "behavioral-reduction-study")]
+impl CheckedTemplate {
+    /// Count potentially varying fields and multiply their domain sizes,
+    /// saturating at u64::MAX. A unique initializer permits ignoring fields
+    /// with no writers. Other initializers count all fields. Return None
+    /// for relational steps outside the guarded update fragment.
+    /// This hint cannot establish reachability or certify a reduction.
+    pub fn varying_layout(&self) -> Option<(usize, u64)> {
+        self.varying_layout
+    }
+}
+
+#[cfg(feature = "behavioral-reduction-study")]
+fn varying_layout(widths: &[usize], writes: &[Option<Box<[usize]>>], unique: bool) -> (usize, u64) {
+    // Reuse validated field ordinals. Relations were excluded, so None means a full write.
+    let mut seen = vec![!unique; widths.len()];
+    if unique {
+        for action in writes {
+            let Some(slots) = action else {
+                seen.fill(true);
+                break;
+            };
+            for &slot in slots {
+                seen[slot] = true;
+            }
+        }
+    }
+    widths
+        .iter()
+        .zip(seen)
+        .filter(|(_, written)| *written)
+        .fold((0, 1), |(count, product), (&width, _)| {
+            (count + 1, product.saturating_mul(width as u64))
+        })
+}
+
+#[cfg(all(test, feature = "behavioral-reduction-study"))]
+mod tests {
+    use super::varying_layout;
+    use proptest::prelude::*;
+
+    #[test]
+    fn varying_layout_handles_full_writes_overflow_and_empty_domains() {
+        assert_eq!(varying_layout(&[2; 64], &[None], true), (64, u64::MAX));
+        let mut widths = vec![2; 65];
+        widths.push(0);
+        assert_eq!(varying_layout(&widths, &[], false), (66, 0));
+        assert_eq!(varying_layout(&widths, &[], true), (0, 1));
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+        #[test]
+        fn varying_layout_counts_each_writable_slot_once(
+            widths in prop::collection::vec(0usize..=32, 8),
+            actions in prop::collection::vec(any::<u8>(),0..=12),
+            unique in any::<bool>(),
+        ) {
+            let writes=actions.iter().map(|&mask|Some(
+                (0..8).filter(|slot|mask & (1 << slot) != 0).collect::<Vec<_>>().into_boxed_slice()
+            )).collect::<Vec<_>>();
+            let union=if unique {actions.iter().fold(0u8,|a,b|a|b)}else{u8::MAX};
+            let product=widths.iter().enumerate().filter(|(i,_)|union&(1<<i)!=0)
+                .map(|(_,n)|*n as u64).product::<u64>();
+            prop_assert_eq!(varying_layout(&widths,&writes,unique),(union.count_ones() as usize,product));
+        }
     }
 }

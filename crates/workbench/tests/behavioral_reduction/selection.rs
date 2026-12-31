@@ -172,13 +172,13 @@ proptest::proptest! {
         let goal=if labeled {SafetyGoal::Labeled}else{SafetyGoal::Verdict};
         let trace=match study_safety_selection(&doc,scenario,"DurablePublication",1_000_000,goal).unwrap(){
             SafetySelection::Ordinary{report,..}=>{
-                assert!(labeled||width<=1);
+                assert!(labeled||!active||width<=1);
                 assert_eq!(report.stats,ordinary.stats);
                 assert_eq!(report.outcome,expected);
                 early.then(||encode_trace(&report).unwrap())
             }
             SafetySelection::Projection{check: result,discovery_work:0}=>{
-                assert!(!labeled&&width>=2);
+                assert!(!labeled&&active&&width>=2);
                 assert_eq!(result.outcome().unwrap(),expected);
                 result.trace.transpose().unwrap()
             }
@@ -397,4 +397,99 @@ fn increasing_the_allowance_cannot_displace_the_outbox_failure_with_unused_sorts
         assert_eq!(report.outcome, Outcome::Violation);
         assert_eq!(report.stats.work, 184);
     }
+}
+
+#[test]
+fn writable_collections_can_make_a_small_layout_worth_projecting() {
+    let tiny = super::authorization(false);
+    let lease = include_str!("../../../../examples/lease-cancellation/lease_cancellation.model");
+    for (source, scenario, property, limit, outcome) in [
+        (
+            tiny.as_str(),
+            "Repaired",
+            "AuthorizationSafe",
+            40_000,
+            Outcome::Holds,
+        ),
+        (lease, "Safe", "Exclusive", 15_000, Outcome::Holds),
+        (lease, "Broken", "Exclusive", 20_000, Outcome::Violation),
+    ] {
+        let doc = prepare(source).unwrap();
+        assert_eq!(
+            check(&doc, scenario, property, Some(limit))
+                .unwrap()
+                .outcome,
+            Outcome::Cutoff
+        );
+        let run = |limit| {
+            study_safety_selection(&doc, scenario, property, limit, SafetyGoal::Verdict).unwrap()
+        };
+        let SafetySelection::Projection {
+            check: result,
+            discovery_work,
+        } = run(limit)
+        else {
+            panic!("missed projection on {scenario}")
+        };
+        assert_eq!(result.outcome().unwrap(), outcome);
+        let cost = result.projection.stats.work;
+        assert!(cost <= limit);
+        for allowance in [cost - 1, cost] {
+            let SafetySelection::Projection {
+                check: actual,
+                discovery_work: prefix,
+            } = run(allowance)
+            else {
+                panic!("route changed")
+            };
+            let expected = model_workbench::check_reduced_safety(
+                &doc,
+                scenario,
+                property,
+                &[],
+                allowance - prefix,
+                true,
+            )
+            .unwrap();
+            assert_eq!(prefix, discovery_work);
+            assert_eq!(
+                actual.projection.stats.work,
+                expected.projection.stats.work + prefix
+            );
+            assert_eq!(
+                actual.outcome().unwrap(),
+                if allowance == cost {
+                    outcome
+                } else {
+                    Outcome::Cutoff
+                }
+            );
+            assert_eq!(actual.trace, expected.trace);
+            if let Some(trace) = actual.trace {
+                replay(&doc, &trace.unwrap(), Some(100_000)).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn unwritten_flags_preserve_the_ordinary_early_failure_budget() {
+    let doc = prepare(&outbox(3, false)).unwrap();
+    let expected = check(&doc, "Speculative", "DurablePublication", Some(100_000)).unwrap();
+    assert_eq!(expected.outcome, Outcome::Violation);
+    let SafetySelection::Ordinary { report, .. } = study_safety_selection(
+        &doc,
+        "Speculative",
+        "DurablePublication",
+        expected.stats.work,
+        SafetyGoal::Verdict,
+    )
+    .unwrap() else {
+        panic!("inactive flags displaced the early failure")
+    };
+    assert_eq!(report.stats, expected.stats);
+    assert_eq!(
+        encode_trace(&report).unwrap(),
+        encode_trace(&expected).unwrap()
+    );
 }

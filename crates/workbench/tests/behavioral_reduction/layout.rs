@@ -95,7 +95,7 @@ proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config::with_cases(24))]
     #[test]
     fn nested_unordered_fields_cannot_displace_a_one_step_violation(
-        depth in 1..=3usize, map in proptest::bool::ANY, flags in 0..=4usize,
+        depth in 1..=3usize, map in proptest::bool::ANY, flags in 0..=5usize,
         width in 2..=5usize,
     ) {
         let names=(0..width).map(|i|format!("User{i}")).collect::<Vec<_>>().join(", ");
@@ -103,6 +103,7 @@ proptest::proptest! {
         for _ in 0..depth {sort=format!("Seq<{sort}, 1>");}
         let fields=(0..flags).map(|i|format!("var flag{i}: Bool ")).collect::<String>();
         let init=(0..flags).map(|i|format!(" and not flag{i}")).collect::<String>();
+        let actions=(0..flags).map(|i|format!("action mark{i}() when not flag{i} {{ flag{i} := true }} ")).collect::<String>();
         let source=format!("model Pending {{
             enum User {{ {names} }}
             var pending: {sort}
@@ -110,6 +111,7 @@ proptest::proptest! {
             {fields}
             init {{ pending == [] and not sent {init} }}
             action send(u: User) when not sent {{ sent := true }}
+            {actions}
             invariant Safe = not sent
             scenario S {{}}
             check Safe in S
@@ -117,11 +119,11 @@ proptest::proptest! {
         let doc=prepare(&source).unwrap();
         let (trace,scan)=match study_safety_selection(&doc,"S","Safe",100_000,SafetyGoal::Verdict).unwrap(){
             SafetySelection::Projection{check,discovery_work}=>{
-                assert!(flags>2);
+                assert!(flags>3);
                 (check.trace.unwrap().unwrap(),discovery_work)
             }
             SafetySelection::Ordinary{report,discovery_work,..}=>{
-                assert!(flags<=2);
+                assert!(flags<=3);
                 (model_workbench::encode_trace(&report).unwrap(),discovery_work)
             }
             _=> panic!("unexpected symmetry attempt"),
@@ -137,5 +139,94 @@ proptest::proptest! {
         let verified=replay(&doc,&trace,Some(100_000)).unwrap();
         assert_eq!(verified.witness.steps.len(),1);
         assert_eq!(verified.witness.steps[0].action,"send");
+    }
+}
+
+#[test]
+fn unwritten_initial_choices_still_expand_the_layout() {
+    let source = "model Seeds {
+        var a: Bool var b: Bool var c: Bool var d: Bool var e: Bool
+        init { true }
+        invariant Safe = true
+        scenario S {}
+        check Safe in S
+    }";
+    for (initial, states) in [
+        ("true", 32),
+        (
+            "a in {true, false} and not b and not c and not d and not e",
+            2,
+        ),
+    ] {
+        let doc =
+            prepare(&source.replace("init { true }", &format!("init {{ {initial} }}"))).unwrap();
+        let ordinary = check(&doc, "S", "Safe", Some(100_000)).unwrap();
+        assert_eq!(ordinary.stats.states, states);
+        let SafetySelection::Projection { check, .. } =
+            study_safety_selection(&doc, "S", "Safe", 100_000, SafetyGoal::Verdict).unwrap()
+        else {
+            panic!("lost the projection of distinct initial configurations");
+        };
+        assert_eq!(check.outcome().unwrap(), Outcome::Holds);
+        assert_eq!(check.projection.stats.states, 1);
+    }
+}
+
+#[test]
+fn large_sequence_domain_cannot_authorize_projection_for_a_relation() {
+    let doc = prepare(
+        "model Queue {
+        var data: Seq<Bool, 8>
+        init { data == [] }
+        action hold() where { data' == data }
+        invariant Safe = true
+        scenario S {}
+        check Safe in S
+    }",
+    )
+    .unwrap();
+    let expected = check(&doc, "S", "Safe", Some(1_000_000)).unwrap();
+    assert_eq!(expected.outcome, Outcome::Holds);
+    assert_eq!(expected.stats.states, 1);
+    let SafetySelection::Ordinary {
+        report,
+        reason: model_workbench::OrdinaryReason::RelationalAction,
+        ..
+    } = study_safety_selection(&doc, "S", "Safe", 1_000_000, SafetyGoal::Verdict).unwrap()
+    else {
+        panic!("relational action sent to unsupported projection");
+    };
+    assert_eq!(report.stats, expected.stats);
+    assert_eq!(report.outcome, expected.outcome);
+}
+
+#[test]
+fn projection_threshold_counts_possible_values_even_for_a_full_update() {
+    // A Boolean sequence of length 0..7 has 255 values. Eight identities
+    // have 256 subsets. The unchanged update still writes the only field.
+    for (sort, empty, projects) in [("Seq<Bool, 7>", "[]", false), ("Set<User>", "{}", true)] {
+        let source = format!(
+            "model Choices {{
+            sig User
+            var data: {sort}
+            init {{ data == {empty} }}
+            action hold() when true {{ data := data }}
+            invariant Safe = true
+            scenario S {{ scope User = exactly 8 }}
+            check Safe in S
+        }}"
+        );
+        let doc = prepare(&source).unwrap();
+        match study_safety_selection(&doc, "S", "Safe", 100_000, SafetyGoal::Verdict).unwrap() {
+            SafetySelection::Projection { check, .. } => {
+                assert!(projects);
+                assert_eq!(check.outcome().unwrap(), Outcome::Holds);
+            }
+            SafetySelection::Ordinary { report, .. } => {
+                assert!(!projects);
+                assert_eq!(report.outcome, Outcome::Holds);
+            }
+            _ => panic!("unexpected class proposal"),
+        }
     }
 }

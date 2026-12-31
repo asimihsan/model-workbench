@@ -201,6 +201,7 @@ pub enum SafetyGoal {
 pub enum OrdinaryReason {
     Labeled,
     SmallLayout,
+    RelationalAction,
     NoClass,
 }
 
@@ -271,7 +272,10 @@ pub fn study_safety_selection<'a>(
             ClassDiscovery::NoCandidates { work } => work,
             other => return Ok(SafetySelection::Classes(other)),
         };
-        if selected.variables.len() > 4 {
+        // A single collection can encode many independent choices. Conversely
+        // an untouched flag need not expand a single-initial-state graph.
+        let layout = model.varying_layout();
+        if layout.is_some_and(|(fields, combinations)| fields > 4 || combinations >= 256) {
             // No traversal has started. The class-free checker owns a separate
             // meter, so pass only the unspent allowance and restore the prefix
             // even on planning, traversal and replay cutoffs.
@@ -284,7 +288,9 @@ pub fn study_safety_selection<'a>(
                 check: Box::new(checked),
             });
         }
-        if work == 0 {
+        if layout.is_none() {
+            OrdinaryReason::RelationalAction
+        } else if work == 0 {
             OrdinaryReason::SmallLayout
         } else {
             OrdinaryReason::NoClass
