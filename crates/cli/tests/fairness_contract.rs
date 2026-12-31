@@ -160,7 +160,44 @@ fn a_stopped_fairness_phase_cannot_resume_at_a_later_row() {
             .unwrap();
         assert_eq!(output.status.code(), Some(exit), "{output:?}");
         Report::decode(&output.stdout).unwrap();
-        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+        let native = serde_json::from_slice::<Value>(&output.stdout).unwrap();
+        for reuse in [false, true] {
+            let mut request = serde_json::json!({
+                "operation":"compare_fairness",
+                "source":include_str!("../../../examples/transactional-outbox/outbox.model"),
+                "scenarios":["WeakRelay","UnscheduledConsumer","ScheduledRelay"],
+                "property":"EventuallyFulfilled","work_limit":limit.to_string(),
+            });
+            if !reuse {
+                request["reuse_graph"] = false.into();
+            }
+            let mut session = model_workbench::wire::Session::default();
+            let raw = session.execute_json(&request.to_string());
+            use sha2::{Digest, Sha256};
+            assert_eq!(
+                session.presentation_sha256().unwrap(),
+                Sha256::digest(raw.as_bytes())
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+            );
+            let wire: Value = serde_json::from_str(&raw).unwrap();
+            assert_eq!(wire["ok"], true, "{wire}");
+            assert_eq!(wire["report"].get("pin_sha256"), Some(&Value::Null));
+            // The CLI build script can discover a Git revision in a checkout.
+            // The library only knows a revision explicitly provided at build time.
+            assert_eq!(
+                native["engine"]["revision"],
+                serde_json::json!(option_env!("MODEL_WORKBENCH_REVISION"))
+            );
+            let mut expected = native.clone();
+            if wire["report"]["comparison"]["engine"]["revision"].is_null() {
+                expected["engine"]["revision"] = Value::Null;
+            }
+            expected["request"]["reuse_graph"] = reuse.into();
+            assert_eq!(wire["report"]["comparison"], expected);
+        }
+        native
     };
     let full = run(100_000, 0);
     let units = |value: &Value| value.as_str().unwrap().parse::<u64>().unwrap();
@@ -209,4 +246,73 @@ fn a_stopped_fairness_phase_cannot_resume_at_a_later_row() {
         Report::decode(&serde_json::to_vec(&interrupted).unwrap()).is_err(),
         "check resumed after stop"
     );
+}
+
+#[test]
+fn ordered_fairness_preflight_checks_every_scenario_even_without_work() {
+    let mut request = serde_json::json!({
+        "operation":"compare_fairness",
+        "source":include_str!("../../../examples/transactional-outbox/outbox.model"),
+        "scenarios":["WeakRelay","WeakRelay"],
+        "property":"EventuallyFulfilled","work_limit":"0"
+    });
+    let mut session = model_workbench::wire::Session::default();
+    let read = |raw: String| serde_json::from_str::<Value>(&raw).unwrap();
+    let repeated = read(session.execute_json(&request.to_string()));
+    let rows = &repeated["report"]["comparison"]["rows"];
+    for i in 0..2 {
+        assert_eq!(rows[i]["ordinal"], i);
+        assert_eq!(rows[i]["status"], "unstarted");
+    }
+    for names in [
+        vec![],
+        vec!["WeakRelay", "SplitWrite"],
+        vec!["WeakRelay"; 65],
+    ] {
+        request["scenarios"] = serde_json::json!(names);
+        let reply = read(session.execute_json(&request.to_string()));
+        assert_eq!(reply["ok"], false);
+        assert!(reply.get("report").is_none());
+        assert!(session.presentation_sha256().is_none());
+    }
+    request["scenarios"] = serde_json::json!(["WeakRelay"]);
+    request["instance"] = Value::Null;
+    assert_eq!(
+        read(session.execute_json(&request.to_string()))["ok"],
+        false
+    );
+}
+
+#[test]
+fn ordered_fairness_binds_the_exact_pin_and_rejects_a_conflicting_one() {
+    use model_workbench::{check, encode_instance, prepare, wire::Session};
+    use sha2::{Digest, Sha256};
+    let source = include_str!("../../../examples/transactional-outbox/outbox.model");
+    let document = prepare(source).unwrap();
+    let artifact = |name| {
+        let checked = check(&document, name, "EventuallyFulfilled", None).unwrap();
+        String::from_utf8(encode_instance(&checked).unwrap()).unwrap()
+    };
+    let pin = artifact("WeakRelay");
+    let mut request = serde_json::json!({
+        "operation":"compare_fairness","source":source,
+        "scenarios":["WeakRelay","ScheduledRelay"],
+        "property":"EventuallyFulfilled","instance":pin,"work_limit":"100000"
+    });
+    let mut session = Session::default();
+    let read = |raw: String| serde_json::from_str::<Value>(&raw).unwrap();
+    let checked = read(session.execute_json(&request.to_string()));
+    let digest: String = Sha256::digest(pin.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(checked["report"]["pin_sha256"], digest, "{checked}");
+    let report = &checked["report"]["comparison"];
+    Report::decode(&serde_json::to_vec(report).unwrap()).unwrap();
+    assert_eq!(report["rows"][0]["result"]["verdict"], "violation");
+    assert_eq!(report["rows"][1]["result"]["verdict"], "holds");
+    request["instance"] = artifact("SplitWrite").into();
+    let rejected = read(session.execute_json(&request.to_string()));
+    assert_eq!(rejected["ok"], false);
+    assert!(session.presentation_sha256().is_none());
 }

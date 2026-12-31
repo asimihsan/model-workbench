@@ -2,10 +2,7 @@
 use model_workbench as engine;
 use model_workbench_protocol::{
     WorkUnits,
-    quality::v3::{
-        DiagnosticKind, Judgement, ReportDiagnostic, ResponseCoverage, Selection, SourceRange,
-        TriggerCoverage, Verdict,
-    },
+    quality::v3::{DiagnosticKind, Judgement, ReportDiagnostic, Selection, SourceRange, Verdict},
 };
 
 pub(super) fn selection(value: &engine::SelectionInfo) -> Selection {
@@ -60,28 +57,4 @@ pub(super) fn verdict(value: engine::Outcome) -> Verdict {
     }
 }
 
-pub(crate) fn trigger_coverage(coverage: &engine::TriggerCoverage) -> TriggerCoverage {
-    match coverage {
-        engine::TriggerCoverage::NotApplicable => TriggerCoverage::NotApplicable {},
-        engine::TriggerCoverage::NotStarted => TriggerCoverage::NotStarted {},
-        engine::TriggerCoverage::Observed {
-            admissible_instances,
-            initialized_instances,
-            scans,
-        } => TriggerCoverage::Observed {
-            exhaustive: scans.exhaustive,
-            admissible_instances: WorkUnits(*admissible_instances),
-            initialized_instances: WorkUnits(*initialized_instances),
-            responses: scans
-                .responses
-                .iter()
-                .map(|response| ResponseCoverage {
-                    no_trigger: WorkUnits(response.no_trigger),
-                    immediate: WorkUnits(response.immediate),
-                    pending: WorkUnits(response.pending),
-                    pending_seeds: WorkUnits(response.pending_seeds),
-                })
-                .collect(),
-        },
-    }
-}
+pub(crate) use model_workbench::wire::trigger_coverage;

@@ -5,6 +5,8 @@ use serde::Deserialize;
 use serde_json::{Value as Json, json};
 use std::io::{self, Write};
 
+mod comparison;
+pub use comparison::trigger_coverage;
 mod continuation;
 mod contrast;
 #[cfg(feature = "branch-observation-study")]
@@ -35,6 +37,15 @@ enum Request {
     ResolveBundle {
         entry: String,
         bundle: Json,
+    },
+    CompareFairness {
+        source: String,
+        scenarios: Vec<String>,
+        property: String,
+        instance: Option<String>,
+        work_limit: crate::WorkUnits,
+        #[serde(default = "reuse_by_default")]
+        reuse_graph: bool,
     },
     InspectFairness {
         source: String,
@@ -231,6 +242,7 @@ impl Session {
                     result["report"]["kind"].as_str(),
                     Some(
                         "fairness_assumptions_v1"
+                            | "fairness_comparison_v1"
                             | "invariant_coverage_v1"
                             | "pending_coverage_v1"
                             | "replay_diagram_v1"
@@ -255,6 +267,10 @@ impl Session {
         }
     }
 }
+fn reuse_by_default() -> bool {
+    true
+}
+
 fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
     if request.len() > WIRE_BYTE_LIMIT {
         return Err(Diagnostic::new(
@@ -285,8 +301,10 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             "continuation command and selected step must use JSON records",
         ));
     }
-    if json["operation"] == "inspect_fairness"
-        && json.get("instance").is_some_and(|v| !v.is_string())
+    if matches!(
+        json["operation"].as_str(),
+        Some("inspect_fairness" | "compare_fairness")
+    ) && json.get("instance").is_some_and(|v| !v.is_string())
     {
         return Err(bad(
             "a supplied fairness instance must be an artifact string",
@@ -313,6 +331,25 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             let model = crate::BundleManifest::from_json(bundle)?.resolve(&entry)?;
             Ok(json!({"kind": "resolved_bundle", "source": model.source()}))
         }
+        Request::CompareFairness {
+            source,
+            scenarios,
+            property,
+            instance,
+            work_limit,
+            reuse_graph,
+        } => comparison::execute(
+            session.document(&source)?,
+            &scenarios,
+            &property,
+            instance.as_deref(),
+            CheckOptions {
+                work_limit: Some(work_limit.0),
+                storage,
+                ..Default::default()
+            },
+            reuse_graph,
+        ),
         Request::InspectFairness {
             source,
             scenario,

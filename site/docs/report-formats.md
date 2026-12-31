@@ -184,6 +184,26 @@ no changing successor can also disable an action. A cutoff leaves the
 replay intact. Check `exhausted` and `unstarted` before interpreting
 missing details. Finite traces omit this report.
 
+The native and WASM JSON gateway accepts `compare_fairness` with
+`source`, a temporal `property`, an ordered array of 1 to 64 `scenarios`
+and a decimal string `work_limit`. Optionally supply an `instance`
+artifact string. Every scenario must have the same scope and configuration.
+Set `reuse_graph` to false to rebuild each graph. Reuse preserves the
+logical work charge.
+
+Validate `report.comparison` with `fairness-v1`. The outer `pin_sha256`
+identifies the exact artifact bytes or is null for an unpinned request.
+Use row ordinals because names can repeat. For example, compare
+`EventuallyFulfilled` in the Transactional Outbox scenarios `WeakRelay`,
+`UnscheduledConsumer` and `ScheduledRelay`. The first two violate the
+property. The last holds. The first listed hold need not use the weakest
+assumptions. Check trigger coverage to see whether a response was owed.
+
+Read `summary.comparison` and `summary.evidence` separately. Searches run
+first. Strict replay shares the remaining allowance across violations.
+A search can finish with too little work left to replay its witness.
+The gateway reports replay status without writing trace files.
+
 The `shorten_loop` operation takes `source`, the original `trace` string
 and a decimal `work_limit`. Validate the report with `loop-shortening-v1`.
 Its two digests identify the input bytes. Only `shortened` carries a new
