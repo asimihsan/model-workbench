@@ -1,9 +1,8 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { ordinaryTraceMatches, usesReceipt, fairnessInspectionMatches, generationMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
+import { ordinarySummary, usesReceipt, fairnessInspectionMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
-const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
 
 async function digest(text) {
   const hash = await crypto.subtle.digest("SHA-256",encoder.encode(text));
@@ -143,22 +142,7 @@ async function summarize(request, response, sourceHash, session, local = false) 
     }
     return {status:report.status,report};
   }
-  const {selection,outcome,stats,engine,coverage,execution} = report;
-  const {generation} = request.options;
-  const {canonical_keys} = report;
-  if (JSON.stringify(canonical_keys) !== JSON.stringify(request.options.symmetry?.keys)) throw Error();
-  if (!generationMatches(generation,report,!!canonical_keys) ||
-      execution.mode !== request.options.execution || typeof execution.direct_initialization !== "boolean" ||
-      !Number.isSafeInteger(execution.direct_actions) || execution.direct_actions < 0 ||
-      (execution.mode === "enumerate" && (execution.direct_initialization || execution.direct_actions))) throw Error();
-  if (request.operation !== "check" || report.kind !== "check" ||
-      typeof selection.model !== "string" || !selection.scope || typeof selection.scope !== "object" ||
-      Array.isArray(selection.scope) || request.scenario !== selection.scenario || request.property !== selection.property ||
-      !outcomes.has(outcome) || typeof stats.work !== "string" || !/^(0|[1-9][0-9]*)$/.test(stats.work) ||
-      BigInt(stats.work) > BigInt(request.options.work_limit)) throw Error();
-  return {status:outcome === "cutoff" ? "cutoff" : "checked",selection,outcome,stats,
-    work_limit:request.options.work_limit, expectation:report.expectation, generation, engine, coverage, execution,
-    ...(canonical_keys ? {canonical_keys} : {})};
+  return ordinarySummary(report,request);
 }
 
 async function resolveBundle({entry,bundle}, session) {
@@ -221,16 +205,13 @@ self.onmessage = async ({data}) => {
     const shortening = data.operation === "local_shorten";
     const request = local ? {...data,operation:"replay"} :
       shortening ? {...data,operation:"shorten_loop"} : data;
-    // This is an output choice, never an engine option or an extra search.
-    const includeTrace = request.operation === "check" && request.include_trace === true;
-    if (request.operation === "check") delete request.include_trace;
     let result;
     if (request.operation === "check_all") {
       result = await checkAll(request,sourceHash,session);
     } else {
       const raw = session.execute(JSON.stringify(request));
       const reply = JSON.parse(raw);
-      const receipt = usesReceipt(request.operation);
+      const receipt = usesReceipt(request.operation,request.include_trace);
       if (reply.ok && (request.include_fairness_groups || request.include_reduction_choices || request.operation === "inspect_fairness" ||
           request.operation === "contrast" || receipt) &&
           session.presentation_sha256() !== await digest(raw)) throw Error();
@@ -239,7 +220,10 @@ self.onmessage = async ({data}) => {
         // Structured clone transfers raw JSON as a string. Serializing the
         // packet again would count escaping that never crosses this boundary.
         // The receiver also bounds the actual tool result after verification.
-        if (shortening || encoder.encode(raw).length + packet.presentation_sha256.length <= 65536) {
+        // Leave fixed space for the ordinary wire envelope and its digest.
+        // The receiver enforces 64 KiB on the actual exported answer.
+        const packetLimit = request.operation === "check" ? 65536 + 128 : 65536;
+        if (shortening || encoder.encode(raw).length + packet.presentation_sha256.length <= packetLimit) {
           self.postMessage(packet);
         } else {
           self.postMessage({status:"output_limit"});
@@ -247,12 +231,6 @@ self.onmessage = async ({data}) => {
         return;
       }
       result = await summarize(request,reply,sourceHash,session,local);
-      if (includeTrace && reply.ok) {
-        const {trace} = reply.report;
-        if (typeof trace === "string" && encoder.encode(trace).length > 65536) return send({status:"output_limit"});
-        if (!await ordinaryTraceMatches(reply.report,sourceHash,digest)) throw Error();
-        result.trace = trace;
-      }
     }
     if (local && result.status === "valid_replay") {
       self.postMessage({status:"replay_receipt",steps:result.report.witness.steps.length,work:result.report.work});

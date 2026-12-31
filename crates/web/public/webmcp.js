@@ -251,7 +251,7 @@ function run(input, signal) {
       worker = new Worker(new URL("./tool-worker.js", import.meta.url), {type:"module"});
       worker.onerror = worker.onmessageerror = failed;
       worker.onmessage = event => {
-        if (!usesReceipt(input.operation)) return finish(event.data);
+        if (!usesReceipt(input.operation,input.include_trace)) return finish(event.data);
         receiptResult(event.data,input).then(finish,failed);
       };
       worker.postMessage(input);

@@ -83,20 +83,38 @@ export function replayMatches(report, trace, sourceHash, traceHash, limit) {
     report.witness.steps.length === tracePayload(trace).witness?.steps?.length;
 }
 
-// Only the named envelope emitted by this same engine is accepted here.
-// Keep the original bytes for replay. The digest covers the payload in Rust
-// field order, which may differ from the key order in the wire report.
+const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
+export function ordinarySummary(report,request) {
+  const {selection,outcome,stats,engine,coverage,execution} = report;
+  const {generation} = request.options;
+  const {canonical_keys} = report;
+  if (JSON.stringify(canonical_keys) !== JSON.stringify(request.options.symmetry?.keys)) throw Error();
+  if (!generationMatches(generation,report,!!canonical_keys) ||
+      execution.mode !== request.options.execution || typeof execution.direct_initialization !== "boolean" ||
+      !Number.isSafeInteger(execution.direct_actions) || execution.direct_actions < 0 ||
+      (execution.mode === "enumerate" && (execution.direct_initialization || execution.direct_actions))) throw Error();
+  if (request.operation !== "check" || report.kind !== (request.include_trace ? "check_trace_v1" : "check") ||
+      typeof selection.model !== "string" || !selection.scope || typeof selection.scope !== "object" ||
+      Array.isArray(selection.scope) || request.scenario !== selection.scenario || request.property !== selection.property ||
+      !outcomes.has(outcome) || typeof stats.work !== "string" || !/^(0|[1-9][0-9]*)$/.test(stats.work) ||
+      BigInt(stats.work) > BigInt(request.options.work_limit)) throw Error();
+  return {status:outcome === "cutoff" ? "cutoff" : "checked",selection,outcome,stats,
+    work_limit:request.options.work_limit, expectation:report.expectation, generation, engine, coverage, execution,
+    ...(canonical_keys ? {canonical_keys} : {})};
+}
+
 export async function ordinaryTraceMatches(report, sourceHash, digest) {
-  const {trace,witness,lasso,selection,instance,outcome} = report;
-  if (witness === null) return trace === null && lasso === null && outcome !== "found";
+  const {trace,selection,outcome} = report;
+  if (trace === null) return outcome !== "found" && !(outcome === "violation" && report.stats.states !== "0");
   if (typeof trace !== "string" || !["found","violation"].includes(outcome)) return false;
   const {version,payload,sha256} = JSON.parse(trace);
-  return version === (lasso === null ? 1 : 2) && payload.source_sha256 === sourceHash &&
-    payload.model === selection.model && payload.scenario === selection.scenario &&
-    payload.property === selection.property && Array.isArray(payload.bindings) &&
-    sameJson(payload.bindings,instance?.bindings) && sameJson(payload.witness,witness) &&
-    sameJson(payload.lasso ?? null,lasso) && JSON.stringify({version,sha256,payload}) === trace &&
-    await digest(JSON.stringify(payload)) === sha256;
+  return (version === 1 ? !Object.hasOwn(payload,"lasso") : version === 2 && record(payload.lasso)) &&
+    payload.source_sha256 === sourceHash && payload.model === selection.model &&
+    payload.scenario === selection.scenario && payload.property === selection.property &&
+    Array.isArray(payload.bindings) && Array.isArray(selection.bindings) &&
+    selection.bindings.every(b=>payload.bindings.some(actual=>sameJson(actual,b))) &&
+    Array.isArray(payload.witness?.initial) && Array.isArray(payload.witness.steps) &&
+    JSON.stringify({version,sha256,payload}) === trace && await digest(JSON.stringify(payload)) === sha256;
 }
 
 // First-party exercises use the engine's named trace format. Ordinary
@@ -472,7 +490,8 @@ export function shorteningResult(packet, request, local = false) {
 
 // The worker and its caller must agree on which successful replies carry
 // the original response bytes instead of a summarized tool result.
-export function usesReceipt(operation) {
+export function usesReceipt(operation,includeTrace) {
+  if (operation === "check") return includeTrace === true;
   return ["shorten_loop","compare_fairness","relax_fairness","inspect_reduction",
     "check_reduced_safety","check_recording"].includes(operation);
 }
@@ -491,10 +510,19 @@ export async function receiptResult(packet, request, local = false) {
     throw Error();
   }
   const {raw,presentation_sha256} = packet;
-  if (typeof raw !== "string" || raw.length > (local ? 67108864 : 65536) ||
+  if (typeof raw !== "string" || raw.length > (local ? 67108864 : request.operation === "check" ? 65536 + 64 : 65536) ||
       presentation_sha256 !== await digest(raw)) throw Error();
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
+  if (request.operation === "check" && request.include_trace === true) {
+    const source_sha256 = await digest(request.source);
+    if (ok !== true || encoder.encode(raw).length + 64 > 65536 + 128 ||
+        report.source_sha256 !== source_sha256 || report.work_limit !== request.options.work_limit ||
+        report.generation !== request.options.generation ||
+        !await ordinaryTraceMatches(report,source_sha256,digest)) throw Error();
+    const result = {...ordinarySummary(report,request),source_sha256,trace:report.trace};
+    return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
+  }
   if (request.operation === "check_recording") {
     const source_sha256 = await digest(request.source);
     const schema = request.mapping_kind === "operation"

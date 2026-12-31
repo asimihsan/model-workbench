@@ -122,6 +122,8 @@ enum Request {
         work_limit: crate::WorkUnits,
     },
     Check {
+        #[serde(default)]
+        include_trace: bool,
         source: String,
         scenario: String,
         property: String,
@@ -275,7 +277,8 @@ impl Session {
                 if matches!(
                     result["report"]["kind"].as_str(),
                     Some(
-                        "fairness_assumptions_v1"
+                        "check_trace_v1"
+                            | "fairness_assumptions_v1"
                             | "fairness_comparison_v1"
                             | "fairness_relaxation_v1"
                             | "invariant_coverage_v1"
@@ -574,6 +577,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             storage,
         ),
         Request::Check {
+            include_trace,
             source,
             scenario,
             property,
@@ -582,7 +586,21 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             let document = session.document(&source)?;
             let options = options.decode(storage)?;
             let report = crate::check_with_options(document, &scenario, &property, &options)?;
-            Ok(with_canonical_keys(checked(report)?, &options))
+            let identity = include_trace.then(|| report.source_sha256.clone());
+            let mut response = checked(report)?;
+            if let Some(identity) = identity {
+                // One copy of the witness crosses the worker boundary, inside
+                // the original trace. Bind the compact report before transport.
+                let fields = response.as_object_mut().expect("check report");
+                for key in ["instance", "instance_artifact", "witness", "lasso"] {
+                    fields.remove(key);
+                }
+                response["kind"] = json!("check_trace_v1");
+                response["source_sha256"] = json!(identity);
+                response["generation"] = json!(options.generation);
+                response["work_limit"] = json!(options.work_limit.map(|n| n.to_string()));
+            }
+            Ok(with_canonical_keys(response, &options))
         }
         #[cfg(feature = "shared-safety-study")]
         Request::StudySafetyBatch {

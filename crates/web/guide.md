@@ -497,7 +497,7 @@ does not establish whether the alternative reached that position.
 Each request has its own work allowance.
 
 The source limit is 256 KiB of UTF-8. Each selection name may use 64 KiB.
-The response limit is 64 KiB. The check summary omits traces. Contrast
+The response limit is 64 KiB. The default check summary omits traces. Contrast
 can return trace text and replay can return concrete witness states.
 Oversized responses return `output_limit` in place of the report.
 

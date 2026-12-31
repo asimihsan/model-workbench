@@ -404,8 +404,8 @@ test("ordinary trace export binds the original witness, selection and source", a
   const {createHash} = await import("node:crypto");
   const digest = text => createHash("sha256").update(text).digest("hex");
   const hash = digest("example");
-  const selection = {model:"Switch",scenario:"S",property:"Off"};
-  const instance = {bindings:[]};
+  const selection = {model:"Switch",scenario:"S",property:"Off",bindings:[{name:"policy",value:true}]};
+  const instance = {bindings:[...selection.bindings,{name:"free",value:false}]};
   const witness = {initial:[],steps:[{action:"flip"}]};
   const original = {source_sha256:hash,...selection,...instance,witness};
   const report = {selection,instance,witness,lasso:null,outcome:"violation"};
@@ -413,8 +413,10 @@ test("ordinary trace export binds the original witness, selection and source", a
     ordinaryTraceMatches({...report,trace:JSON.stringify({version:1,sha256,payload})},hash,digest);
   assert(await matches(original));
   assert(!await matches(original,"0".repeat(64)));
+  assert(!await ordinaryTraceMatches({...report,stats:{states:"8"},trace:null},hash,digest));
+  assert(await ordinaryTraceMatches({...report,stats:{states:"0"},trace:null},hash,digest));
   for (const changes of [{source_sha256:digest("another")},{scenario:"Other"},{property:"On"},
-    {model:"Other"},{bindings:[{}]},{witness:{initial:[],steps:[]}},{lasso:{loop_start:0}}]) {
+    {model:"Other"},{bindings:[{}]},{bindings:[{name:"policy",value:false}]},{lasso:null},{lasso:{loop_start:0}}]) {
     assert(!await matches({...original,...changes}));
   }
 });

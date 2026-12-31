@@ -35,6 +35,41 @@ export async function checkPolicy(page, source, packages, fair) {
     }
     if (Object.hasOwn(await invoke({...args,scenario:"reorderable"}),"trace") ||
         Object.hasOwn(await invoke({...args,include_trace:false}),"trace")) throw Error("Summary changed");
+    // A genuine trace from a different successful query must not be
+    // accepted under the original selection at the final Worker boundary.
+    const {receiptResult} = await import("./tool-evidence.js");
+    const digest = async text => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
+      new TextEncoder().encode(text))),b=>b.toString(16).padStart(2,"0")).join("");
+    const req={operation:"check",source,property:args.property,scenario:"reorderable",include_trace:true,
+      options:{work_limit:args.work_limit,generation:"auto",execution:"auto"}};
+    const raw=session.execute(JSON.stringify(req));
+    const presentation_sha256=session.presentation_sha256();
+    const original=await receiptResult({raw,presentation_sha256},req);
+    if (original.outcome!=="violation") throw Error("Missing ordinary receipt");
+    const other=JSON.parse(session.execute(JSON.stringify({...req,scenario:"fifo",property:"Quiescent"})));
+    for (const edit of [
+      r=>{r.trace=other.report.trace;},
+      r=>{r.trace=null;},
+      r=>{r.selection.bindings=other.report.selection.bindings;},
+      r=>{r.work_limit="1";}
+    ]) {
+      const copy=JSON.parse(raw);
+      edit(copy.report);
+      for (const hash of [presentation_sha256,await digest(JSON.stringify(copy))]) {
+        let refused=false;
+        try {await receiptResult({raw:JSON.stringify(copy),presentation_sha256:hash},req);}
+        catch {refused=true;}
+        if (!refused) throw Error("Accepted exchanged ordinary evidence");
+      }
+    }
+    const large = n => ({...args,scenario:"reorderable",include_trace:true,
+      source:source.replaceAll("pending","pending"+"x".repeat(n))});
+    const exact = await invoke(large(11974));
+    if (exact.outcome !== "violation" || new TextEncoder().encode(JSON.stringify(exact)).length !== 65536 ||
+        (await invoke(large(11975))).status !== "output_limit" ||
+        (await invoke({...large(11975),include_trace:false})).stats.work !== exact.stats.work) {
+      throw Error("Ordinary trace boundary");
+    }
     // A DAG admits structured search. Its independent Boolean gives projection
     // an unread axis. Rollback admits neither request.
     const dag = {source:"model G { sig V const edges: Rel<V,V> const unused: Bool fact Dag = acyclic(edges) predicate Pick = true scenario S {scope V = exactly 2} find instance Pick in S }",
