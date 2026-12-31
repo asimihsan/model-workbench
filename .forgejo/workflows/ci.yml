@@ -509,6 +509,11 @@ jobs:
         env:
           CARGO_NET_OFFLINE: "true"
         run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run web:solver-test
+      - name: Check portable fairness selection fixture
+        if: matrix.lane == 'checks'
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: env -u GITHUB_TOKEN -u FORGEJO_TOKEN -u GITEA_TOKEN mise run contracts:check-fairness-fixture -- target/web target/web-without-owned-solver
       - name: Compare structural solver builds in browser Workers
         if: >-
           matrix.lane == 'checks' &&

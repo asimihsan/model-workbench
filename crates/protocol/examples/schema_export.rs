@@ -10,6 +10,9 @@ use std::{
 use clap::{Parser, Subcommand};
 use model_workbench_protocol::schema_catalog::{ENTRIES, Entry};
 
+#[path = "schema_export/fairness_selection.rs"]
+mod fairness_selection;
+
 #[derive(Parser)]
 #[command(about = "Export Model Workbench protocol JSON Schema")]
 struct Cli {
@@ -32,6 +35,10 @@ enum Operation {
     Write { root: String, output: PathBuf },
     /// Generate every protocol root and an inventory in a fresh directory.
     Generate { output: PathBuf },
+    /// Export the host-only fairness selection fixture.
+    FairnessFixture { output: PathBuf },
+    /// Check one raw fairness fixture per line from stdin.
+    CheckFairnessFixture,
     /// Check the retained schemas and optionally a complete generated directory.
     Check {
         retained: PathBuf,
@@ -135,6 +142,12 @@ fn execute(operation: Operation) -> Result<(), Box<dyn Error>> {
                 publish(&output.join(filename(entry)), &entry.bytes()?)?;
             }
             publish(&output.join("manifest.json"), &manifest()?)?;
+        }
+        Operation::FairnessFixture { output } => {
+            publish(&output, &fairness_selection::bytes()?)?;
+        }
+        Operation::CheckFairnessFixture => {
+            fairness_selection::check_raw(io::stdin().lock(), io::stdout().lock())?;
         }
         Operation::Check {
             retained,
