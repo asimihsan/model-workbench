@@ -98,10 +98,11 @@ fn shortening_publishes_new_verified_trace_and_protects_the_original() {
         .output()
         .unwrap();
     assert_eq!(missing.status.code(), Some(2));
+    assert!(missing.stdout.is_empty());
     assert!(
         String::from_utf8(missing.stderr)
             .unwrap()
-            .contains("requires an output path")
+            .contains("missing value for --shorten-loop")
     );
     assert!(!directory.path().join("--explain-fairness").exists());
     assert_eq!(fs::read(&input).unwrap(), repeated);

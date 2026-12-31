@@ -309,7 +309,7 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command,
             }
             Some("--shorten-loop") if command == "replay" && shorten_loop.is_none() => {
                 let path = required(&mut args, "--shorten-loop")?;
-                if path.is_empty() || path.as_encoded_bytes().starts_with(b"--") {
+                if path.is_empty() {
                     return Err(input("--shorten-loop requires an output path"));
                 }
                 shorten_loop = Some(path.into());
