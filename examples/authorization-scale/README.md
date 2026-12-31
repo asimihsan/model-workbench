@@ -937,12 +937,16 @@ The experiment scans for exchangeable identities. The checker must
 certify them before searching. If no groups remain, the experiment
 estimates how many fields can vary. With a unique initializer it counts
 only fields that actions may write. Otherwise it counts every field.
+
 Model preparation scans the write lists and uses temporary storage
 proportional to the number of fields. This cost appears in elapsed time
 outside the search work count.
-For guarded updates it tries projection above four such fields or at least 256 combinations
-of their values. With no groups and a relational action it checks ordinarily.
-A map can cross this threshold even in a short model.
+
+For guarded updates the selector tries projection when more than four
+fields can vary or their domains admit at least 256 combinations.
+A map can cross this threshold even in a short model. With no groups
+and a relational action, the selector checks ordinarily.
+
 These are experimental thresholds. Guard conditions may prevent most
 combinations, and a violation may appear early. Choosing `labeled` skips
 discovery entirely. A cutoff or refusal ends the run.
@@ -965,6 +969,17 @@ because three workers have three phases each, any subset may have canceled,
 and the lease can be available or occupied. This estimate guides the choice
 of search. The dependency check independently determines which fields
 the search may omit.
+
+Now try an early failure. At 1,397 work units the selector stops before
+it can report a violation. The ordinary check finds one within that
+allowance and verifies the trace separately. Increase the limit to
+2,210 and the selector also finds the violation, including verification.
+
+```sh
+"$LAB" class-discovery labeled "$MODEL" Named LeadNeverCanceled 1397
+"$LAB" class-discovery select "$MODEL" Named LeadNeverCanceled 1397
+"$LAB" class-discovery select "$MODEL" Named LeadNeverCanceled 2210
+```
 
 Read `labeled_states` only for ordinary checks and `representatives` only
 for reduced checks. The three experimental modes emit
