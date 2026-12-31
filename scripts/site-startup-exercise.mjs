@@ -13,6 +13,7 @@ export async function authorStartup(page, expect) {
   ]);
   await expect(page).toHaveURL(url.href);
   await expect(page.locator("#run")).toBeEnabled();
+  await expect(page.locator("#example")).toHaveValue("startup-pair");
   await expect(page.locator("#scenario")).toHaveValue("Pair");
   await expect(page.locator("#property")).toHaveValue("Ready");
   const buffer = await fs.readFile(new URL("../site/docs/startup-pair.model", import.meta.url));
@@ -28,8 +29,10 @@ export async function authorStartup(page, expect) {
     await expect(page.locator("#run")).toBeEnabled();
   }
   async function check(property, outcome, firstAction) {
-    await page.locator("#scenario").selectOption("Pair");
-    await page.locator("#property").selectOption(property);
+    if (property) {
+      await page.locator("#scenario").selectOption("Pair");
+      await page.locator("#property").selectOption(property);
+    }
     await page.locator("#run").click();
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", outcome);
     if (firstAction) {
@@ -40,7 +43,7 @@ export async function authorStartup(page, expect) {
       await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
     }
   }
-  await check("Ready", "violation", "startApi");
+  await check(null, "violation", "startApi");
   const guard = "when not (Api in running)";
   const repaired = source.replace(guard, guard + " and Database in running");
   await edit(repaired);
@@ -54,6 +57,8 @@ export async function authorStartup(page, expect) {
   await check("Reverse", "violation", "startDatabase");
   // Verify the optional offline copy independently after the entire exercise.
   await page.goto(lesson);
+  await expect(article.getByRole("link", {name: "open a fresh copy", exact: true}))
+    .toHaveAttribute("href", "../../workbench/?example=startup-pair");
   const pending = page.waitForEvent("download");
   await article.getByRole("link", {name: "the two-service model", exact: true}).click();
   assert.deepEqual(await fs.readFile(await (await pending).path()), buffer);

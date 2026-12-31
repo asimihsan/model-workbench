@@ -72,8 +72,7 @@ the repaired API to start.</p>
 </details>
 ```
 
-If you get stuck, reopen the downloaded file to start over. A cutoff
-leaves the selected question open.
+To start over without losing your edits, {workbench}`open a fresh copy <startup-pair>` in another tab. A cutoff leaves the selected question open.
 
 ### Challenge two successful checks
 
