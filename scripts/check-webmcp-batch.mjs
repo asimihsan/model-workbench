@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 
-export async function checkBatch(page, source) {
+export async function checkBatch(page, source, {owned = true} = {}) {
   const answers = await page.evaluate(async source => {
     const api = document.modelContext;
     const tools = await api.getTools();
@@ -124,7 +124,9 @@ export async function checkBatch(page, source) {
     assert(!("rows" in invalid));
   }
   assert.equal(answers.mixed.status,"incomplete");
-  assert.deepEqual(answers.mixed.rows.map(r=>r.status),["diagnostic","checked","diagnostic","diagnostic"]);
+  assert.deepEqual(answers.mixed.rows.map(r=>r.status),
+    ["diagnostic",owned ? "checked" : "diagnostic","diagnostic","diagnostic"]);
+  if (!owned) assert.equal(answers.mixed.rows[1].kind,"unsupported");
   assert.equal(answers.empty.status,"no_queries");
   assert.equal(answers.maximum.rows?.length,32);
   assert.equal(answers.large.status,"batch_limit");

@@ -1,4 +1,20 @@
+import {checkBatch} from "./check-webmcp-batch.mjs";
+
 export function registerGroupCases({test, expect, ready, example, advance, source, openSource, run}) {
+  if (process.env.WORKBENCH_EXPECT_OWNED_SOLVER === "0") {
+    test("verified solver keeps shared behavioral tools available", async ({playwright,browserName,baseURL}) => {
+      test.skip(browserName !== "chromium", "Native WebMCP requires Chromium");
+      const browser = await playwright.chromium.launch({args:["--enable-features=WebMCP"]});
+      try {
+        const page = await browser.newPage({baseURL});
+        await ready(page);
+        await expect.poll(() => page.evaluate(async () =>
+          (await document.modelContext.getTools()).some(tool=>tool.name==="model_workbench_check_all")
+        )).toBe(true);
+        await checkBatch(page,source("rollback"),{owned:false});
+      } finally { await browser.close(); }
+    });
+  }
   async function open(page) {
     await ready(page);
     await example(page, "rollback");
