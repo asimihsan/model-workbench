@@ -142,6 +142,7 @@ class Examples(SphinxDirective):
                 "startup": ("Write a dependency rule", "tutorial"),
                 "two-phase-commit": ("Test a broken timeout", "two-phase-commit"),
                 "order-delivery": ("Compare the repairs", "order-delivery-review"),
+                "session-reads": ("Compare read policies after failover", "session-reads"),
                 "ben-or": ("Explore randomized agreement", "ben-or-tutorial"),
             }.get(example["id"])
             if lesson and self.env.docname.startswith("models/"):

@@ -506,6 +506,12 @@ async function journey(browser,browserName,mount,viewport){
     await page.getByRole("heading",{level:1}).scrollIntoViewIfNeeded();
     await shot("fencing-tutorial");
     await investigateFence(page, expect);
+    await page.goto(origin+mount+"docs/session-reads/");
+    await article.getByRole("link",{name:"Open Session reads after failover",exact:true}).click();
+    await expect(page).toHaveURL(origin+mount+"workbench/?example=session-reads");
+    await expect(page.locator("#scenario")).toHaveValue("Immediate");
+    await expect(page.locator("#property")).toHaveValue("ReadsOwnWrite");
+    await expect(page.locator(".guide-purpose")).toContainText("Which call stops working");
     // Exercise linked navigation through the catalog, including at the submount.
     await page.goto(origin+mount);
     await page.getByRole("link",{name:"Documentation",exact:true}).click();

@@ -153,7 +153,7 @@ const WITHOUT_EXPECTATIONS: [&str; 10] = [
 ];
 
 /// How many queries the other entries declare together.
-const JUDGED_QUERIES: usize = 142;
+const JUDGED_QUERIES: usize = 159;
 
 #[test]
 fn bundled_examples_reach_every_outcome_they_declare() {

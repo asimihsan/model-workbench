@@ -4,7 +4,6 @@ import { registerEditorCases } from "./browser-editor-cases.mjs";
 import { readFileSync } from "node:fs";
 
 const deliveryModel = new URL("../examples/delivery-policy/delivery.model", import.meta.url);
-const sessionReadsModel = new URL("../examples/session-reads/session_reads.model", import.meta.url);
 
 export function registerContrastCases({ test, expect, ready, example, openSource, source }) {
   registerComparisonSource({test,expect,ready,alterComparison});
@@ -438,8 +437,12 @@ export function registerContrastCases({ test, expect, ready, example, openSource
   });
 
   test("session reads separate a stale reply, unrelated access and progress", async ({ page }) => {
-    await ready(page);
-    await openSource(page, readFileSync(sessionReadsModel, "utf8"));
+    await ready(page, "/?example=session-reads");
+    await expect(page.locator("#example")).toHaveValue("session-reads");
+    await expect(page.locator("#scenario")).toHaveValue("Immediate");
+    await expect(page.locator("#property")).toHaveValue("ReadsOwnWrite");
+    await page.getByRole("button",{name:"Run check",exact:true}).click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await compare(page, {
       scenario: "Immediate", property: "ReadsOwnWrite", mode: "behavior", alternative: "SessionOnly",
     });

@@ -8,11 +8,10 @@ update has a different requirement.
 
 ## Compare the policies in the browser
 
-1. Download the {download}`session reads model <session_reads.model>`.
-   In the {workbench}`browser workbench`, choose **Open model** and select
-   the file.
-2. Select `Immediate` and `ReadsOwnWrite`. Expand **Compare two
-   scenarios**, choose **Behavior** and `SessionOnly`, then choose
+1. {workbench}`Open Session reads after failover <session-reads>`.
+   The model opens on `Immediate` and `ReadsOwnWrite`. Choose **Run check**.
+   Which action lets the author see the old notice?
+2. Expand **Compare two scenarios**, choose **Behavior** and `SessionOnly`, then choose
    **Compare scenarios**. Find the first blocked call and the separate
    `SessionOnly` verdict. Use **Replay baseline trace** to verify the
    stale read under `Immediate`.
@@ -24,6 +23,7 @@ update has a different requirement.
 
 ## Read the results and run the native checks
 
+For offline use, {download}`download the session reads model <session_reads.model>`.
 From a checkout, run all 17 declared checks with the native CLI.
 
 For the commands below, [use the CLI from your checkout](getting-started.md#session-cli).
@@ -50,13 +50,15 @@ weak fairness for copying the write.
 ## Follow the failing read through the repair
 
 Save and replay the stale read, then compare the same call sequence in
-the session-scoped policy. The first check exits 1 for the expected
-violation.
+the session-scoped policy. Both `ReadsOwnWrite` in `Immediate` and
+`AuthorGetsReply` in `CopyPossible` declare `expect violation`. Finding
+the violation exits 0 because the model predicted it. An exit of 1
+means the result disagrees with the expectation.
 
 ```sh
 evidence=$(mktemp -d)
 model-workbench check "$model" --scenario Immediate --property ReadsOwnWrite \
-  --trace "$evidence/stale-read.json" || test "$?" -eq 1
+  --trace "$evidence/stale-read.json"
 model-workbench replay "$model" "$evidence/stale-read.json"
 model-workbench contrast "$model" --mode behavior --property ReadsOwnWrite \
   --baseline Immediate --alternative SessionOnly \
@@ -74,8 +76,7 @@ Next compare the two scenarios where copying is possible.
 
 ```sh
 model-workbench check "$model" --scenario CopyPossible --property AuthorReadsNew
-model-workbench check "$model" --scenario CopyPossible --property AuthorGetsReply \
-  || test "$?" -eq 1
+model-workbench check "$model" --scenario CopyPossible --property AuthorGetsReply
 model-workbench check "$model" --scenario CopyScheduled --property AuthorGetsReply
 ```
 

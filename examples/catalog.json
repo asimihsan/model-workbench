@@ -192,6 +192,85 @@
       }
     },
     {
+      "id": "session-reads",
+      "expected_outcome": "violation",
+      "title": "Session reads after failover",
+      "source": "examples/session-reads/session_reads.model",
+      "scenario": "Immediate",
+      "property": "ReadsOwnWrite",
+      "description": "Can the author read an old notice after a successful update? Compare who must wait for the replica to catch up.",
+      "guide": {
+        "purpose": "Publish a maintenance notice, switch readers to a replica and follow the first stale reply. Compare Immediate with SessionOnly. Which call stops working, and who can still read the old version?",
+        "state": [
+          "posted records the acknowledged write. onReplica switches reads to the replica. copied records whether the new notice has arrived there.",
+          "The author and a visitor each start Idle. Each can request one read and move from Pending to Fresh or Stale."
+        ],
+        "actions": [
+          "publish acknowledges the write. failover redirects reads. When allowed, copyVersion transfers the update, even before failover.",
+          "requestAuthor and requestVisitor start reads. The two answer actions use the current replica version when they reply."
+        ],
+        "assumptions": [
+          "Every scenario requires answerAuthor to run if it stays enabled. A pending read can still wait forever if copying never enables the reply.",
+          "Only CopyScheduled requires a continuously enabled copyVersion to run. No fairness rule requires a visitor reply."
+        ],
+        "scenarios": [
+          {
+            "name": "Immediate",
+            "explanation": "Both readers can get the old notice. The replica never receives the update."
+          },
+          {
+            "name": "SessionOnly",
+            "explanation": "Only the author waits for the update. Copying is disabled."
+          },
+          {
+            "name": "Global",
+            "explanation": "Both readers wait for the update. Copying is disabled."
+          },
+          {
+            "name": "CopyPossible",
+            "explanation": "The author waits for the update. Copying is possible but can be delayed forever."
+          },
+          {
+            "name": "CopyScheduled",
+            "explanation": "Only the author waits for the update. Weak fairness requires the replica to copy it if copying stays enabled."
+          }
+        ],
+        "properties": [
+          {
+            "name": "ReadsOwnWrite",
+            "explanation": "Can any reply to the author contain the old notice? The invariant holds even if the author never receives a reply."
+          },
+          {
+            "name": "VisitorReadsOld",
+            "explanation": "Find one execution where the visitor receives the old notice."
+          },
+          {
+            "name": "AuthorReadsNew",
+            "explanation": "Find one execution where the author receives the updated notice."
+          },
+          {
+            "name": "AuthorGetsReply",
+            "explanation": "Every requested author read eventually gets a reply. Either version counts."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "For safety or progress, check which replies and schedules the scenario permits. For reachability, exhaustion means no execution reached the requested state.",
+          "found": "Follow the witness. A stale reply to the author breaks safety. A repeating wait can break progress. A reachability witness establishes just one possible outcome.",
+          "cutoff": "The remaining executions could change the answer. The question is unresolved."
+        },
+        "nonclaims": [
+          "The model covers one acknowledged write, one replica and one read per person. It gives no bound on waiting time."
+        ],
+        "references": [
+          {
+            "title": "Designing Data-Intensive Applications, second edition, chapter 6",
+            "url": "https://www.oreilly.com/library/view/designing-data-intensive-applications/9781098119058/ch06.html",
+            "context": "Background on replica lag and reading your own writes. The notice and its three read policies are a separate worked example."
+          }
+        ]
+      }
+    },
+    {
       "id": "fair-lock",
       "expected_outcome": "violation",
       "title": "Lock fairness",

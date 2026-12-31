@@ -6,6 +6,8 @@ use serde_json::Value;
 mod delivery_walkthrough;
 #[path = "behavior_contrast/observations.rs"]
 mod observations;
+#[path = "behavior_contrast/session_reads.rs"]
+mod session_reads;
 
 const ROLLBACK: &str = include_str!("../../../examples/rollback/rollback.model");
 const MUSEUM: &str = include_str!("../../../examples/museum-directory/museum_directory.model");
