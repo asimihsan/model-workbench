@@ -12,6 +12,7 @@ mod contrast;
 pub(crate) use contrast::grounded_call;
 pub(crate) mod loop_positions;
 mod progress;
+pub(crate) mod ranking;
 mod search_policy;
 mod witness;
 use continuation::ContinuationState;
@@ -242,6 +243,8 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub inspection: Option<Arc<Result<crate::inspection::Inspection, String>>>,
     #[cfg(target_arch = "wasm32")]
+    pub axes: Vec<ranking::Axis>,
+    #[cfg(target_arch = "wasm32")]
     pub comparison_lines: Option<Arc<Vec<crate::progress_comparison::Line>>>,
     #[cfg(target_arch = "wasm32")]
     pub assumptions: Option<Arc<Result<Vec<String>, String>>>,
@@ -285,6 +288,8 @@ impl Default for AppState {
             #[cfg(target_arch = "wasm32")]
             inspection: None,
             #[cfg(target_arch = "wasm32")]
+            axes: Vec::new(),
+            #[cfg(target_arch = "wasm32")]
             comparison_lines: None,
             #[cfg(target_arch = "wasm32")]
             assumptions: None,
@@ -323,6 +328,7 @@ impl AppState {
             self.pending_coverage = None;
             self.pending_error = None;
             self.inspection = None;
+            self.axes.clear();
             self.comparison_lines = None;
             self.assumptions = None;
         }

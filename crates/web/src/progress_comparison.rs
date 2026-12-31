@@ -2,7 +2,7 @@
 use crate::{artifact_digest::sha256, state::AppState};
 use model_workbench_protocol::{
     check::v1::{CheckResult, Verdict},
-    fairness::v1::{Completion, Mode, ReplayEvidence, Report, RowStatus},
+    fairness::v1::{Completion, Minimality, Mode, ReplayEvidence, Report, RowStatus},
     quality::v3::TriggerCoverage,
 };
 use serde_json::{Value, json};
@@ -39,7 +39,11 @@ pub fn request(state: &AppState) -> Result<Value, String> {
     let mut request = state.inputs.request("inspect_fairness", None)?;
     request.as_object_mut().unwrap().remove("scenario");
     request["operation"] = json!("compare_fairness");
-    request["scenarios"] = json!(names(state)?);
+    let group = names(state)?;
+    request["scenarios"] = json!(group);
+    if let Some(points) = crate::state::ranking::coordinates(&state.axes, &group)? {
+        request["coordinates"] = json!(points);
+    }
     Ok(request)
 }
 
@@ -82,8 +86,13 @@ pub fn read(response: &Value, state: &AppState, receipt: bool) -> Result<Vec<Lin
     }
     let report = Report::decode(outer["comparison"].to_string().as_bytes()).map_err(|_| invalid)?;
     let req = &report.header.request;
+    let group = names(state)?;
+    let points = crate::state::ranking::coordinates(&state.axes, &group)?;
     if report.header.source_sha256.as_deref() != Some(source.as_str())
-        || req.mode != Mode::Scenarios
+        || (req.mode == Mode::Settings) != points.is_some()
+        || req.scenarios.iter().enumerate().any(|(i, s)| {
+            s.coordinates.as_deref() != points.as_ref().and_then(|p| p.get(i)).map(Vec::as_slice)
+        })
         || req.property != inputs.property
         || req.work_limit.0.to_string() != inputs.work_limit
         || req.trace_requested
@@ -93,7 +102,7 @@ pub fn read(response: &Value, state: &AppState, receipt: bool) -> Result<Vec<Lin
             .scenarios
             .iter()
             .map(|s| s.identity.scenario.as_ref())
-            .ne(names(state)?)
+            .ne(group)
     {
         return Err(invalid.into());
     }
@@ -147,6 +156,30 @@ pub fn read(response: &Value, state: &AppState, receipt: bool) -> Result<Vec<Lin
                 }
             }
         };
+        if let Some(setting) = row.setting {
+            let label = match setting.minimality {
+                Minimality::MinimalAmongListed => "minimal among listed settings".to_owned(),
+                Minimality::Dominated => format!(
+                    "a lower setting also holds in {}",
+                    setting.predecessor.ok_or(invalid)?.scenario
+                ),
+                Minimality::UnresolvedPredecessor => format!(
+                    "minimality unknown because {} is unresolved",
+                    setting.predecessor.ok_or(invalid)?.scenario
+                ),
+                Minimality::Violates => "not sufficient".to_owned(),
+                Minimality::Unresolved => "sufficiency unknown".to_owned(),
+            };
+            let values = state
+                .axes
+                .iter()
+                .zip(setting.coordinates.iter())
+                .enumerate()
+                .map(|(i, (axis, value))| format!("{} = {value}", axis.name(i)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            outcome.push_str(&format!(" · {label} · {values}"));
+        }
         if let Some(TriggerCoverage::Observed {
             exhaustive,
             responses,
@@ -173,7 +206,9 @@ pub fn read(response: &Value, state: &AppState, receipt: bool) -> Result<Vec<Lin
     if waiting {
         lines.push(Line::note("Pending at least once means a response was owed in a reachable state. A guarantee can still hold if every admitted execution eventually supplies that response.".into()));
     }
-    if let Some(first) = summary.sufficient {
+    if points.is_some() {
+        lines.push(Line::note("Only the listed settings were compared. The order you supplied does not prove that one assumption implies another.".into()));
+    } else if let Some(first) = summary.sufficient {
         lines.push(Line::note(format!("{} is the first listed scenario observed to hold. This does not establish the weakest sufficient assumptions.",first.scenario)));
     }
     Ok(lines)

@@ -1302,6 +1302,17 @@ their graph. The first scenario that passes need not have the weakest
 assumptions. Checks and replay share one work limit. If a replay never
 started, the comparison has no verified replay for that row.
 
+To ask whether Strong is minimal among these two choices, select
+**Order settings to find minima**. Name the axis `Acquisition`. Enter
+`0` for Weak and `1` for Strong. Run **Check progress across scenarios**
+again. Weak fails, so Strong has no lower passing setting in your list.
+This says nothing about unlisted scheduling rules.
+
+Use **Add axis** when two safeguards can change independently. A setting
+ranked 0 for dispatch and 1 for delivery is incomparable with one ranked
+1 for dispatch and 0 for delivery. The editor leaves the order up to you.
+**Clear ordering** returns to the ordinary comparison.
+
 The CLI searches each scenario afresh by default.
 For scenarios that share a model binding, pass `--reuse-graph`
 with either `--scenario` or `--setting`.

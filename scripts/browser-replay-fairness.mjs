@@ -1,4 +1,53 @@
 export function registerFairnessCases({test, expect, ready, example, run}) {
+  test("ordered fairness compares explicit ranks without replacing the phone witness", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page);
+    await example(page,"fair-lock");
+    await run(page,"violation");
+    const order=page.locator("#progress-order");
+    const report=page.locator("#progress-comparison");
+    const compare=page.locator("#compare-progress");
+    await order.getByRole("button",{name:"Order settings to find minima"}).click();
+    await expect(compare).toBeDisabled();
+    const axis=order.getByRole("group",{name:"Axis 1"});
+    const weak=axis.getByLabel("Weak rank");
+    const strong=axis.getByLabel("Strong rank");
+    await expect(weak).toHaveValue("");
+    await axis.getByLabel("Axis name").pressSequentially("Acquisition");
+    await weak.fill("0");
+    await strong.fill("256");
+    await expect(compare).toBeDisabled();
+    await strong.fill("00");
+    await expect(order).toContainText("repeats an earlier setting");
+    await strong.fill("1");
+    await compare.click();
+    await expect(report).toContainText("Strong · holds in this scope · minimal among listed settings · Acquisition = 1");
+    await expect(report).toContainText("Weak · violation · replay verified · not sufficient");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await order.getByRole("button",{name:"Add axis"}).click();
+    await expect(report).toHaveCount(0);
+    await expect(compare).toBeDisabled();
+    const second=order.getByRole("group",{name:"Axis 2"});
+    await second.getByLabel("Weak rank").fill("1");
+    await second.getByLabel("Strong rank").fill("0");
+    await compare.click();
+    await expect(report).toContainText("Acquisition = 1, Axis 2 = 0");
+    expect(await order.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("0");
+    await expect(report).toHaveCount(0);
+    await expect(strong).toHaveValue("1");
+    await compare.click();
+    await expect(report).toContainText("not started · sufficiency unknown");
+    await expect(report).not.toContainText("minimal among listed settings");
+    await order.getByRole("button",{name:"Clear ordering"}).click();
+    await expect(report).toHaveCount(0);
+    await expect(compare).toBeEnabled();
+    await order.getByRole("button",{name:"Order settings to find minima"}).click();
+    await page.locator("#scenario").selectOption("Strong");
+    await expect(axis).toHaveCount(0);
+  });
+
   test("ordered fairness cannot cancel a running inspection or steal focus", async ({page}) => {
     await page.addInitScript(() => {
       const descriptor = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage");

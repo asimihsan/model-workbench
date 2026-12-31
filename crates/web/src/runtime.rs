@@ -373,7 +373,17 @@ impl Runtime {
             self.context.reset(Vec::new());
         }
         self.state.update(|state| {
+            // Keep a rank draft across budget edits, but never carry it to
+            // another declaration or configuration.
+            let ordering = (!source_changed && !state.axes.is_empty())
+                .then(|| (state.inputs.clone(), std::mem::take(&mut state.axes)));
             state.edit_inputs(source_changed, change);
+            if let Some((mut before, axes)) = ordering {
+                before.work_limit.clone_from(&state.inputs.work_limit);
+                if before == state.inputs {
+                    state.axes = axes;
+                }
+            }
             if source_changed {
                 state.description = None;
                 state.inputs.observables.clear();

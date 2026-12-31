@@ -1,5 +1,6 @@
 //! Explore the current invariant and inspect saved coverage separately.
 
+mod ranking;
 use leptos::prelude::*;
 
 use crate::{runtime, state::AppState};
@@ -27,7 +28,8 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
             })
         })
     };
-    let temporal = move || selected("temporal");
+    let is_temporal = Memo::new(move |_| selected("temporal"));
+    let temporal = move || is_temporal.get();
     let eligible = move || temporal() || selected("invariant");
     view! {
         <section class="artifacts" aria-labelledby="branch-coverage-heading">
@@ -59,7 +61,8 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                     Ok(names)=>format!("Compare {} in source order for {}. This shortcut matches scope and fixed bindings. It uses exhaustive defaults and the current pin, ignoring structural search settings. Checks and replay share the work limit.", names.join(", "), s.inputs.property),
                     Err(message)=>message.into(),
                 })}</p>
-                <button id="compare-progress" aria-describedby="progress-scope" disabled=move || state.with(|s|s.busy || !s.inputs.pin_compatible() || crate::progress_comparison::names(s).is_err())
+                <ranking::Ranking state=state />
+                <button id="compare-progress" aria-describedby="progress-scope" disabled=move || state.with(|s|s.busy || !s.inputs.pin_compatible() || crate::progress_comparison::names(s).is_err() || ranking::issue(s).is_some())
                     on:click=move |_|runtime::run_operation("compare_fairness")>"Check progress across scenarios"</button>
                 {move || state.with(|s|s.comparison_lines.as_deref().map(|lines|view!{
                     <ul id="progress-comparison" tabindex="-1" aria-labelledby="progress-heading">{lines.iter().map(|line|{
