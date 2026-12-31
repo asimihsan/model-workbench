@@ -464,6 +464,14 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await page.keyboard.press("Shift+ArrowRight");
     await expect(action).toHaveCount(0);
     expect(await page.evaluate(()=>window.sent.length)).toBe(before);
+    await page.setViewportSize({width:390,height:844});
+    await page.keyboard.press("ArrowLeft");
+    await expect(action).toHaveText("Run ConvergedWhenQuiescent in fifo");
+    await page.keyboard.press("Alt+Enter");
+    await expect(page.locator("#scenario")).toHaveValue("fifo");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
+    await expect(page.locator("#check-evidence")).toBeFocused({timeout:3000});
+    await expect(page.locator("#verdict")).toBeInViewport({ratio:1,timeout:3000});
   });
 
   test("source actions run the exact Rollback query without searching on cursor movement", async ({page}) => {

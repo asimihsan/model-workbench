@@ -206,9 +206,28 @@ Read the
 [branch probe reference](../reference.md#branch-coverage-probes) to
 interpret a missing arm or an incomplete search.
 
-Choose **Open in the workbench** under the example below. Select `fifo`
-and `ConvergedWhenQuiescent`. Choose **Run check**. When the invariant
-holds, choose **Coverage** below the query controls. Choose **Check
+## Run a check from the source
+
+Choose **Open in the workbench** under the example below. The original
+model opens with delivery enabled. Find these lines near the end of
+**Model source**.
+
+```text
+check ConvergedWhenQuiescent in fifo
+check ConvergedWhenQuiescent in reorderable
+```
+
+Place the cursor on the second line. Press **Alt+Enter** or choose
+**Run ConvergedWhenQuiescent in reorderable** below the editor.
+Expect a violation. Now run the first line the same way. Why does
+the verdict change even though the invariant stays the same?
+
+Each line selects its own delivery policy. With `fifo`, the upgrade
+must arrive before the rollback. Check that the result says **Holds**
+and the scenario is `fifo`. **Ctrl+Enter** (or **⌘+Enter** on Mac)
+runs the toolbar selection, which can differ from the line under the cursor.
+
+Choose **Coverage** below the query controls. Choose **Check
 coverage**, then
 **Show condition in source**. Look for `Quiescent` on the left of
 `implies`. Before moving the cursor, choose **Back to coverage** or
