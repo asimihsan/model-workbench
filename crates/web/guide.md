@@ -430,6 +430,16 @@ agent.
   allowance. A cutoff leaves eligibility open. To propose interchangeable
   identities, supply `classes` such as `[{"sort":"Peer","members":["A","B"]}]`.
   Use one group per sort and at most 16 adjacent swaps in total.
+- `model_workbench_check_reduced_safety` accepts the same inputs as
+  `model_workbench_inspect_reduction`. Run Rollback's
+  `ConvergedWhenQuiescent` in `fifo` and then in `reorderable`.
+  The first returns `holds`. The second returns `violation`. Pass the
+  exact text in `report.trace` to `model_workbench_replay` with the original
+  source and a fresh work allowance. A saved trace here travels inline.
+  If export failed, inspect `report.report.trace.diagnostic` instead.
+  Read `report.report.check.result` for representative counts and work.
+  Representatives can stand for multiple concrete states. A `cutoff`
+  leaves the question open, even during counterexample replay.
 - `model_workbench_inspect_property` takes `source`, `scenario`, `property`
   and `work_limit`. For Rollback, inspect `ConvergedWhenQuiescent` in
   `fifo`. The condition reads the pending queue through a helper.

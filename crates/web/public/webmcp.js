@@ -33,12 +33,17 @@ const optional = {
   describe:["include_action_locations","include_fairness_groups"],
   check_verified:["instance"],
   inspect_fairness:["instance"],
+  check_reduced_safety:["classes","analysis_work_limit"],
   inspect_reduction:["classes","analysis_work_limit"],
   relax_fairness:["instance","evidence_row"],
   compare_fairness:["instance","reuse_graph","coordinates"],
   contrast:["instance","baseline_trace","state","observables"]
 };
 const required = (operation,key) => !optional[operation]?.includes(key);
+const reduction = {source,scenario:name,property:name,work_limit,analysis_work_limit:work_limit,
+    classes:{type:"array",minItems:0,maxItems:16,items:{type:"object",additionalProperties:false,
+      required:["sort","members"],properties:{sort:name,members:{type:"array",items:name,
+        minItems:2,maxItems:17,uniqueItems:true}}}}};
 const fields = {
   describe: {source, include_fairness_groups:{type:"boolean",
     description:"Suggest fairness comparison candidates by matching fixed scope and binding expressions. Compare IDs only for the same property in one reply."},
@@ -66,10 +71,8 @@ const fields = {
   continuation_choices:{...branch,limit:{type:"integer",minimum:1,maximum:64}},
   continuation_check:{...branch,selected},
   inspect_fairness:{source, scenario:name, property:name, work_limit, instance},
-  inspect_reduction:{source,scenario:name,property:name,work_limit,analysis_work_limit:work_limit,
-    classes:{type:"array",minItems:0,maxItems:16,items:{type:"object",additionalProperties:false,
-      required:["sort","members"],properties:{sort:name,members:{type:"array",items:name,
-        minItems:2,maxItems:17,uniqueItems:true}}}}},
+  inspect_reduction:reduction,
+  check_reduced_safety:reduction,
   inspect_property:{source, scenario:name, property:name, work_limit},
   recording_response:recorded,
   recording_continuation:{...recorded,trigger:{type:"integer",minimum:0,maximum:256,
@@ -101,6 +104,7 @@ const descriptions = {
   check_recording:"Compare recorded commands, replies and observed fields with one supplied model and mapping. Matched explains this run only. Mismatch identifies the first incompatible prefix. Unresolved is inconclusive. Pass JSON.stringify(report) from a match to recording_response.",
   recording_response:"Replay one matched model path and observe a response property. Null responded_at means pending at the end of the observed prefix. A cutoff leaves gaps. This does not validate the recording mapping or prove eventual progress.",
   recording_continuation:"Explore fair futures of one modeled response trigger. Replay report.outcome.trace for fair_failure. This says nothing about unrecorded implementation behavior. A cutoff is inconclusive.",
+  check_reduced_safety:"Check an invariant by certified reduction. Returns holds, violation or cutoff. Counts are representatives and generated named edges. Replay report.trace unchanged when present. Optional classes and analysis cap follow inspect_reduction.",
   inspect_reduction:"Plan reduced safety checking without visiting states. Ready means eligible, never a verdict. Inspect report.decision for retained and omitted variables, a decline reason, or a cutoff phase. Optionally supply a dependency analysis cap within work_limit and one class per enum sort, at most 16 adjacent swaps total.",
   inspect_property:"Inspect possible typed reads and upstream action dependencies. For behavioral state and action checks inspect report.influence. Static dependencies do not prove reachability or causality. Unknown or cutoff leaves gaps.",
   resolve_bundle:"Resolve a model from an explicit source bundle. No paths or URLs are fetched. Pass report.source unchanged to check_verified and replay. Resolution alone establishes no verdict.",
@@ -174,7 +178,7 @@ function request(operation, args) {
     } else if (!validText(value,spec.maxLength)) return;
     input[key] = Array.isArray(value) ? [...value] : value;
   }
-  if (operation === "inspect_reduction") {
+  if (operation === "inspect_reduction" || operation === "check_reduced_safety") {
     const {source,operation:op,classes=[],...selection} = input;
     return {operation:op,source,request:{...selection,classes}};
   }
@@ -244,7 +248,7 @@ function run(input, signal) {
       worker = new Worker(new URL("./tool-worker.js", import.meta.url), {type:"module"});
       worker.onerror = worker.onmessageerror = failed;
       worker.onmessage = event => {
-        if (!["shorten_loop","compare_fairness","relax_fairness","inspect_reduction"].includes(input.operation)) return finish(event.data);
+        if (!["shorten_loop","compare_fairness","relax_fairness","inspect_reduction","check_reduced_safety"].includes(input.operation)) return finish(event.data);
         receiptResult(event.data,input).then(finish,failed);
       };
       worker.postMessage(input);

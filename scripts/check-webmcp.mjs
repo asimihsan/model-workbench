@@ -40,7 +40,7 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(21);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(22);
   await checkPolicy(page,source,await readFile(root+"/examples/pip/packages.model","utf8"));
   await checkBatch(page,source);
   await checkFairnessHints(page,fair);
@@ -67,7 +67,7 @@ try {
       if (!["describe","check"].includes(name)) {
         const {work_limit,...query} = args;
         let request = name === "check_verified" ? {operation:name,...query,options:{work_limit}} : {operation:name,...args};
-        if (name==="inspect_reduction") {
+        if (name==="inspect_reduction" || name==="check_reduced_safety") {
           const {source,classes=[],...selection} = args;
           request = {operation:name,source,request:{...selection,classes}};
         }
@@ -159,6 +159,18 @@ try {
     {
       const plan={source:"model Peers { enum Peer { A, B, C } var p: Peer var spare: Bool init { not spare } action pick(x: Peer) when true { p := x spare := not spare } invariant Same = p == p invariant NeverA = p != A scenario S {} check Same in S check NeverA in S }",
         scenario:"S",property:"Same",work_limit:"5000000",classes:[{sort:"Peer",members:["A","B"]}]};
+      for (const input of [args,plan]) {
+        if ((await invoke("check_reduced_safety",input)).status!=="holds") throw Error("Expected reduced safety");
+      }
+      const broken={...args,scenario:"reorderable"};
+      const failed=await invoke("check_reduced_safety",broken);
+      if (failed.status!=="violation" || (await invoke("replay",{source,trace:failed.report.trace,
+          work_limit:args.work_limit})).status!=="valid_replay") throw Error("Missing reduced failure");
+      const used=failed.report.report.check.result.work.used;
+      for (const input of [{...broken,work_limit:String(Number(used)-1)},{...plan,analysis_work_limit:"0"}]) {
+        const stopped=await invoke("check_reduced_safety",input);
+        if (stopped.status!=="cutoff" || stopped.report.trace!==null) throw Error("Wrong reduced cutoff");
+      }
       const ready=await invoke("inspect_reduction",plan);
       if (ready.status!=="ready" || ready.report.decision.required_state.join()!=="p" ||
           ready.report.decision.omitted_state.join()!=="spare") throw Error("Wrong dependency closure");

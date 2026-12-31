@@ -1,4 +1,4 @@
-import {reductionStatus} from "./tool-reduction.js";
+import {reductionStatus,reducedStatus} from "./tool-reduction.js";
 import {relaxationResult} from "./tool-relaxation.js";
 // Check identities and completeness at the transport boundary. The engine
 // alone establishes whether an execution satisfies the source semantics.
@@ -472,6 +472,14 @@ export async function receiptResult(packet, request, local = false) {
       presentation_sha256 !== await digest(raw)) throw Error();
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
+  if (request.operation === "check_reduced_safety") {
+    if (!sameJson(Object.keys(reply).sort(),["ok","report"]) || ok!==true ||
+        encoder.encode(raw).length+64>65536) throw Error();
+    const source_sha256 = await digest(request.source);
+    const status = await reducedStatus(report,request.request,source_sha256,digest,paid,sameJson);
+    const result = {status,report,source_sha256};
+    return encoder.encode(JSON.stringify(result)).length<=65536 ? result : {status:"output_limit"};
+  }
   if (request.operation === "inspect_reduction") {
     const {source_sha256} = report;
     if (!sameJson(Object.keys(reply).sort(),["ok","report"]) || ok!==true ||
