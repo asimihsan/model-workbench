@@ -9,8 +9,7 @@ use serde_json::{Value, json};
 
 pub fn names(state: &AppState) -> Result<Vec<&str>, &'static str> {
     let inputs = &state.inputs;
-    let missing =
-        "Choose a temporal property with at least two scenarios that differ only in fairness.";
+    let missing = "This shortcut needs two scenarios with the same scope and identical fixed bindings for this property. Use the fairness command for other groups or a pin that completes the bindings.";
     let d = state.description.as_ref().ok_or(missing)?;
     if d.queries.len() != d.fairness_groups.len() {
         return Err(missing);
@@ -136,7 +135,7 @@ pub fn read(response: &Value, state: &AppState, receipt: bool) -> Result<Vec<Str
         {
             for (i, r) in responses.iter().enumerate() {
                 outcome.push_str(&format!(
-                    " · response {}{}: {} immediate, {} pending, {} without a trigger",
+                    " · response {}{} bindings: {} immediate only, {} pending at least once, {} with no observed trigger",
                     i + 1,
                     if exhaustive { "" } else { " (partial scan)" },
                     r.immediate.0,

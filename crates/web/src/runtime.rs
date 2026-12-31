@@ -178,6 +178,15 @@ pub fn explain_loop() {
 pub fn run_operation(operation: &str) {
     start_operation(operation, false);
 }
+fn operation_request(state: &AppState, operation: &str) -> Result<serde_json::Value, String> {
+    if operation == "compare_fairness" {
+        return crate::progress_comparison::request(state);
+    }
+    state
+        .inputs
+        .request(operation, state.evidence("trace").as_deref())
+}
+
 fn start_operation(operation: &str, reveal_loop: bool) {
     with(|runtime| {
         runtime.debounce.take();
@@ -205,10 +214,7 @@ fn start_operation(operation: &str, reveal_loop: bool) {
             }
         }
         let state = runtime.state.get_untracked();
-        if let Err(message) = state
-            .inputs
-            .request(operation, state.evidence("trace").as_deref())
-        {
+        if let Err(message) = operation_request(&state, operation) {
             runtime.stop_worker();
             runtime.state.update(|state| {
                 state.busy = false;
@@ -437,7 +443,6 @@ impl Runtime {
         {
             return Err("Choose an alternative that declares this property.".into());
         }
-        let trace = snapshot.evidence("trace");
         let replay_side = match operation {
             "replay_baseline" => Some("baseline"),
             "replay_alternative" => Some("alternative"),
@@ -446,8 +451,7 @@ impl Runtime {
         let mut request = match (detail, replay_side) {
             (Some(index), _) => snapshot.contrast_detail_request(index)?,
             (_, Some(side)) => snapshot.contrast_replay_request(side)?,
-            _ if operation == "compare_fairness" => crate::progress_comparison::request(&snapshot)?,
-            _ => snapshot.inputs.request(operation, trace.as_deref())?,
+            _ => operation_request(&snapshot, operation)?,
         };
         if reveal_loop {
             request["guard_work_limit"] = serde_json::json!(GUARD_LIMIT.to_string());

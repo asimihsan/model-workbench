@@ -36,6 +36,10 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await expect(page.locator("#step-index")).toHaveValue("3");
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await page.locator(".advanced summary").click();
+    // Structural key syntax must not prevent a temporal comparison.
+    await page.locator("#canonical-keys").fill("a,");
+    await compare.click();
+    await expect(report).toContainText("Weak · violation · replay verified");
     await page.locator("#work-limit").fill("0");
     await expect(report).toHaveCount(0);
     await page.evaluate(() => { window.swapComparison = true; });

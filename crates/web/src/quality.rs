@@ -56,7 +56,7 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                 }))}
                 <h3>"Which scenarios guarantee progress?"</h3>
                 <p id="progress-scope">{move || state.with(|s|match crate::progress_comparison::names(s){
-                    Ok(names)=>format!("Compare {} in source order for {}. Only scenarios with matching behavior apart from fairness are included. Checks and replay share the current work limit.", names.join(", "), s.inputs.property),
+                    Ok(names)=>format!("Compare {} in source order for {}. This shortcut matches scope and fixed bindings. It uses exhaustive defaults and the current pin, ignoring structural search settings. Checks and replay share the work limit.", names.join(", "), s.inputs.property),
                     Err(message)=>message.into(),
                 })}</p>
                 <button aria-describedby="progress-scope" disabled=move || state.with(|s|s.busy || !s.inputs.pin_compatible() || crate::progress_comparison::names(s).is_err())
