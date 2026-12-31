@@ -2,7 +2,7 @@
 mod binding;
 mod trace;
 use super::*;
-use crate::editor_index::{Action, Row, at};
+use crate::editor_index::{Action, Row, cursor_action};
 use crate::quality_report::CoverageReport;
 pub(crate) use binding::Settings;
 use model_workbench_protocol::quality::live::Report as LiveCoverage;
@@ -66,7 +66,9 @@ impl Context {
             self.coverage.set(None);
         }
         self.cursor.set((from, to));
-        let action = self.rows.with_untracked(|rows| at(rows, from, to));
+        let action = self
+            .rows
+            .with_untracked(|rows| cursor_action(rows, from, to));
         if self.selected.get_untracked() != action {
             self.selected.set(action);
         }

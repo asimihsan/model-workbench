@@ -444,6 +444,28 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await expect(page.locator("#apply-binding")).toHaveCount(0);
   });
 
+  test("source actions at the end of a declaration line preserve the exact question",async ({page})=>{
+    await page.setViewportSize({width:1280,height:900});
+    await countMessages(page);
+    await ready(page,"/?example=rollback");
+    const before=await page.evaluate(()=>window.sent.length);
+    const action=page.locator("#source-actions button");
+    const variable=page.locator(".cm-line").filter({hasText:"var running:"});
+    await variable.click({position:{x:380,y:7}});
+    await expect(action).toHaveText("Add running to Compare",{timeout:3000});
+    await page.keyboard.press("Control+End");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("End");
+    await expect(action).toHaveText("Run ConvergedWhenQuiescent in reorderable");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("End");
+    await expect(action).toHaveText("Run ConvergedWhenQuiescent in fifo");
+    await page.keyboard.press("Shift+ArrowRight");
+    await expect(action).toHaveCount(0);
+    expect(await page.evaluate(()=>window.sent.length)).toBe(before);
+  });
+
   test("source actions run the exact Rollback query without searching on cursor movement", async ({page}) => {
     await countMessages(page);
     await ready(page);

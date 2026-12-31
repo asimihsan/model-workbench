@@ -44,6 +44,7 @@ pub(crate) struct Row {
     pub action: Action,
     pub name: Span,
     pub editor: Range<u32>,
+    ends_line: bool,
 }
 
 pub(crate) fn width(text: &str) -> u32 {
@@ -184,6 +185,7 @@ pub(crate) fn index(
             action,
             name: d.name,
             editor: start..position,
+            ends_line: matches!(source.as_bytes().get(byte), None | Some(b'\r' | b'\n')),
         });
     }
     (queries.next().is_none() && variables.next().is_none()).then_some(rows)
@@ -192,6 +194,24 @@ pub(crate) fn index(
 pub(crate) fn at(rows: &[Row], from: u32, to: u32) -> Option<Action> {
     let row = rows.get(rows.partition_point(|row| row.editor.end <= from))?;
     (row.editor.contains(&from) && from <= to && to <= row.editor.end).then(|| row.action.clone())
+}
+
+/// A click in the blank area after a line places the caret just past
+/// its last character. Keep exact spans for selections and all edits.
+pub(crate) fn cursor_action(rows: &[Row], from: u32, to: u32) -> Option<Action> {
+    at(rows, from, to).or_else(|| {
+        if from != to {
+            return None;
+        }
+        let row = rows.get(rows.partition_point(|r| r.editor.end < from))?;
+        (row.ends_line
+            && row.editor.end == from
+            && matches!(
+                row.action,
+                Action::Query(..) | Action::Variable(_) | Action::Invariant(_)
+            ))
+        .then(|| row.action.clone())
+    })
 }
 
 #[cfg(test)]
@@ -278,6 +298,31 @@ mod tests {
         assert_eq!(at(&rows, 6, 17), Some(Action::Variable("x".into())));
         assert_eq!(at(&rows, 10, 11), at(&rows, 10, 10));
         assert_eq!(at(&rows, 17, 17), None);
+        for suffix in [
+            "",
+            "\n",
+            "\r",
+            "\r\n",
+            " ",
+            " // spare",
+            "// spare",
+            "\n// spare",
+        ] {
+            let changed = format!("{}{}", &source[..20], suffix);
+            let mut inventory = locations.clone();
+            inventory.source_sha256 = sha256(changed.as_bytes());
+            let rows = index(&changed, &description, inventory).unwrap();
+            for offset in 6..=width(&changed) {
+                let expected = offset < 17
+                    || (offset == 17 && (suffix.is_empty() || suffix.starts_with(['\r', '\n'])));
+                assert_eq!(
+                    cursor_action(&rows, offset, offset).is_some(),
+                    expected,
+                    "suffix {suffix:?} at {offset}"
+                );
+            }
+            assert_eq!(cursor_action(&rows, 17, 18), None);
+        }
         assert_eq!(at(&rows, 10, 18), None);
         assert_eq!(rows[0].name.text(source), Some("x"));
         assert!(index(&source.replace('\r', ""), &description, locations.clone()).is_none());
