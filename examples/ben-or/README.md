@@ -230,8 +230,8 @@ boundary. Use repeated matched trials for performance comparisons.
 
 ## Check the decision schedule in TLA+
 
-At the checkout root, use the pinned Apalache installation and TLC
-1.8.0. Set `TLC_JAR` to the path of `tla2tools.jar`. Run on Linux
+At the checkout root, use the pinned Apalache installation and the
+[pinned TLC build](../two-phase-commit/tlc/README.md). Set `TLC_JAR` to the path of `tla2tools.jar`. Run on Linux
 with a new output directory.
 
 ```sh
@@ -377,7 +377,7 @@ one stage at a time, the old messages remain available to lagging replicas,
 and the first decision persists. A two-round execution takes at most 15
 named actions. A three-round execution takes at most 25.
 
-Run these controls with the pinned Java toolchain, TLC 1.8.0 and Apalache
+Run these controls with the pinned Java toolchain, the same TLC build and Apalache
 0.63.0.
 
 ```bash
