@@ -170,7 +170,9 @@ try {
         Object.hasOwn(fairReplay.report,"guards")) throw Error("Guard work changed replay");
     const originalLoop = JSON.parse(fairness.report.baseline.replay.trace);
     const loopSteps = originalLoop.payload.witness.steps;
-    const one = loopSteps.length;
+    const one = 4;
+    if (originalLoop.payload.lasso.loop_start !== 1 || loopSteps.length!==7 ||
+        JSON.stringify(loopSteps.slice(1,4))!==JSON.stringify(loopSteps.slice(4))) throw Error("Fair Lock fixture changed");
     loopSteps.push(...loopSteps.slice(originalLoop.payload.lasso.loop_start));
     originalLoop.sha256 = new Uint8Array(await crypto.subtle.digest("SHA-256",
       new TextEncoder().encode(JSON.stringify(originalLoop.payload)))).toHex();
@@ -179,6 +181,9 @@ try {
     if (shorter.status !== "shortened" || shorter.report.outcome.retained_steps!==one ||
         shorter.report.outcome.original_steps!==loopSteps.length) throw Error("Wrong shortened loop");
     const again = {...doubled,trace:shorter.report.outcome.trace};
+    const kept = JSON.parse(again.trace).payload;
+    if (JSON.stringify(kept.lasso)!==JSON.stringify(originalLoop.payload.lasso) ||
+        JSON.stringify(kept.witness.steps)!==JSON.stringify(loopSteps.slice(0,one))) throw Error("Changed retained prefix");
     if ((await invoke("replay",again)).status!=="valid_replay" ||
         (await invoke("shorten_loop",again)).status!=="unchanged" ||
         (await invoke("shorten_loop",{...doubled,work_limit:"0"})).status!=="cutoff" ||

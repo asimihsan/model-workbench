@@ -126,32 +126,8 @@ pub fn shorten_temporal_loop(
     )
 }
 
-/// The last longest proper suffix that equals a prefix yields the shortest
-/// period, provided it divides the full length. Equality includes grounded
-/// arguments and concrete destinations. The original loop has verified closure.
 fn repeated_period<T: Eq>(steps: &[T], meter: &Meter) -> Option<usize> {
-    let mut borders = vec![0; steps.len()];
-    for index in 1..steps.len() {
-        let mut border = borders[index - 1];
-        loop {
-            meter.charge().ok()?;
-            if steps[index] == steps[border] {
-                border += 1;
-                break;
-            }
-            if border == 0 {
-                break;
-            }
-            border = borders[border - 1];
-        }
-        borders[index] = border;
-    }
-    let width = steps.len() - borders.last().copied().unwrap_or(0);
-    Some(if width > 0 && steps.len().is_multiple_of(width) {
-        width
-    } else {
-        steps.len()
-    })
+    model_workbench_protocol::shortening::repeated_period(steps, || meter.charge().ok())
 }
 
 #[cfg(test)]

@@ -146,6 +146,13 @@ fn repeated_fair_work_replays_after_shortening_and_at_exact_budgets() {
             assert!(read(&bad).is_none(), "underpaid replay");
         }
         if report["outcome"]["status"] == "shortened" {
+            let mut unchanged = report.clone();
+            unchanged["outcome"] =
+                json!({"status":"unchanged","original_steps":report["outcome"]["original_steps"]});
+            assert!(
+                read(&unchanged).is_none(),
+                "repeated loop reported unchanged"
+            );
             for replacement in ["{}", std::str::from_utf8(trace).unwrap()] {
                 let mut substituted = report.clone();
                 substituted["outcome"]["trace"] = json!(replacement);

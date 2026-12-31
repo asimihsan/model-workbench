@@ -84,15 +84,20 @@ impl Report {
         let n = input.witness.steps.len();
         let start = input.lasso.loop_start as usize;
         let width = n - start;
-        let scan_cost = replay_cost(n)?.checked_add(u64::try_from(width - 1).ok()?)?;
+        let mut scan_cost = replay_cost(n)?;
+        let period = repeated_period(&input.witness.steps[start..], || {
+            scan_cost = scan_cost.checked_add(1)?;
+            Some(())
+        })?;
         match &report.outcome {
             Outcome::Cutoff {
                 phase: Phase::RepetitionScan,
             } if width > 1 && paid >= replay_cost(n)? => {}
             Outcome::Cutoff {
                 phase: Phase::RetainedReplay,
-            } if width > 1 && paid >= scan_cost => {}
-            Outcome::Unchanged { original_steps } if *original_steps == n && paid >= scan_cost => {}
+            } if period < width && paid >= scan_cost => {}
+            Outcome::Unchanged { original_steps }
+                if period == width && *original_steps == n && paid >= scan_cost => {}
             Outcome::Shortened {
                 original_steps,
                 retained_steps,
@@ -103,7 +108,7 @@ impl Report {
                     || input.lasso.loop_start != *loop_start
                     || start >= *retained_steps
                     || *retained_steps >= n
-                    || !width.is_multiple_of(retained_steps - start)
+                    || *retained_steps != start + period
                     || paid < scan_cost.checked_add(replay_cost(*retained_steps)?)?
                 {
                     return None;
@@ -116,9 +121,6 @@ impl Report {
                     || kept.lasso != input.lasso
                     || kept.witness.initial != input.witness.initial
                     || kept.witness.steps != input.witness.steps[..*retained_steps]
-                    || !input.witness.steps[start..]
-                        .chunks_exact(retained_steps - start)
-                        .all(|chunk| chunk == &kept.witness.steps[start..])
                 {
                     return None;
                 }
@@ -172,4 +174,39 @@ fn digest(text: &str) -> bool {
         && text
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// The last longest proper suffix that equals a prefix yields the shortest
+/// period, provided it divides the full length. Equality includes grounded
+/// arguments and concrete destinations. The original loop has verified closure.
+/// Charge once before each comparison. An empty sequence has no period.
+pub fn repeated_period<T: Eq>(
+    steps: &[T],
+    mut charge: impl FnMut() -> Option<()>,
+) -> Option<usize> {
+    if steps.is_empty() {
+        return None;
+    }
+    let mut borders = vec![0; steps.len()];
+    for index in 1..steps.len() {
+        let mut border = borders[index - 1];
+        loop {
+            charge()?;
+            if steps[index] == steps[border] {
+                border += 1;
+                break;
+            }
+            if border == 0 {
+                break;
+            }
+            border = borders[border - 1];
+        }
+        borders[index] = border;
+    }
+    let width = steps.len() - borders.last().copied().unwrap_or(0);
+    Some(if width > 0 && steps.len().is_multiple_of(width) {
+        width
+    } else {
+        steps.len()
+    })
 }
