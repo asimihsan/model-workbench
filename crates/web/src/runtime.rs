@@ -254,6 +254,7 @@ pub fn cancel() {
                 || matches!(
                     pending.operation.as_str(),
                     "inspect_property"
+                        | "compare_fairness"
                         | "inspect_fairness"
                         | "group"
                         | "contrast"
@@ -445,12 +446,18 @@ impl Runtime {
         let mut request = match (detail, replay_side) {
             (Some(index), _) => snapshot.contrast_detail_request(index)?,
             (_, Some(side)) => snapshot.contrast_replay_request(side)?,
+            _ if operation == "compare_fairness" => crate::progress_comparison::request(&snapshot)?,
             _ => snapshot.inputs.request(operation, trace.as_deref())?,
         };
         if reveal_loop {
             request["guard_work_limit"] = serde_json::json!(GUARD_LIMIT.to_string());
         }
         self.dispatch(operation, request, snapshot, |state| {
+            if operation == "compare_fairness" {
+                state.comparison_lines = None;
+                state.status = "Checking progress across scenarios…".into();
+                return;
+            }
             if operation == "inspect_fairness" {
                 state.assumptions = None;
                 state.status = "Inspecting fairness assumptions…".into();

@@ -242,6 +242,8 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub inspection: Option<Arc<Result<crate::inspection::Inspection, String>>>,
     #[cfg(target_arch = "wasm32")]
+    pub comparison_lines: Option<Arc<Vec<String>>>,
+    #[cfg(target_arch = "wasm32")]
     pub assumptions: Option<Arc<Result<Vec<String>, String>>>,
     #[cfg(target_arch = "wasm32")]
     pub pending_error: Option<String>,
@@ -283,6 +285,8 @@ impl Default for AppState {
             #[cfg(target_arch = "wasm32")]
             inspection: None,
             #[cfg(target_arch = "wasm32")]
+            comparison_lines: None,
+            #[cfg(target_arch = "wasm32")]
             assumptions: None,
             #[cfg(target_arch = "wasm32")]
             pending_error: None,
@@ -319,6 +323,7 @@ impl AppState {
             self.pending_coverage = None;
             self.pending_error = None;
             self.inspection = None;
+            self.comparison_lines = None;
             self.assumptions = None;
         }
         self.revision = self

@@ -1291,7 +1291,18 @@ even if the results differ. Invalid reports exit with code 2.
 
 ## Reuse a graph across fairness settings
 
-Fairness comparisons search each scenario afresh by default.
+In the browser, open **Fair Lock** and select `NoStarvation` in `Weak`.
+Under **Coverage**, choose **Check progress across scenarios**.
+Weak fairness allows starvation when the lock becomes available only
+intermittently. Strong fairness rules out that schedule. The comparison
+keeps your selected witness step so you can examine the failure again.
+
+The browser lists compatible scenarios in source order and can reuse
+their graph. The first scenario that passes need not have the weakest
+assumptions. Checks and replay share one work limit. If a replay never
+started, the comparison has no verified replay for that row.
+
+The CLI searches each scenario afresh by default.
 For scenarios that share a model binding, pass `--reuse-graph`
 with either `--scenario` or `--setting`.
 

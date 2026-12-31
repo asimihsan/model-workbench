@@ -1,4 +1,52 @@
 export function registerFairnessCases({test, expect, ready, example, run}) {
+  test("ordered fairness preserves the witness and rejects a genuine reply from another budget", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await page.addInitScript(() => {
+      const descriptor = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage");
+      Object.defineProperty(Worker.prototype, "onmessage", {
+        ...descriptor,
+        set(listener) {
+          if (!listener) return descriptor.set.call(this, listener);
+          descriptor.set.call(this, function(event) {
+            const message = JSON.parse(event.data);
+            if (message.type === "result" && JSON.parse(message.response).report?.kind === "fairness_comparison_v1") {
+              if (window.swapComparison) {
+                window.swapComparison = false;
+                for (const key of ["response","presentation_sha256"]) message[key] = window.previousComparison[key];
+                return listener.call(this, new MessageEvent("message",{data:JSON.stringify(message)}));
+              }
+              window.previousComparison = message;
+            }
+            listener.call(this, event);
+          });
+        }
+      });
+    });
+    await ready(page);
+    await example(page,"fair-lock");
+    await run(page,"violation");
+    const compare = page.getByRole("button",{name:"Check progress across scenarios",exact:true});
+    const report = page.locator("#progress-comparison");
+    await expect(page.locator("#progress-scope")).toContainText("Weak, Strong");
+    await page.locator("#step-index").fill("3");
+    await page.locator("#step-index").press("Tab");
+    await compare.click();
+    await expect(report).toContainText("Weak · violation · replay verified");
+    await expect(report).toContainText("Strong · holds");
+    await expect(page.locator("#step-index")).toHaveValue("3");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("0");
+    await expect(report).toHaveCount(0);
+    await page.evaluate(() => { window.swapComparison = true; });
+    await compare.click();
+    await expect(report).toContainText("did not match");
+    await compare.click();
+    await expect(report).toContainText("Checks incomplete");
+    await expect(report).toContainText("Strong · not started");
+    await expect(report).not.toContainText("holds");
+  });
+
   test("inspect fairness before search, preserve a witness and distinguish cutoff", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page);

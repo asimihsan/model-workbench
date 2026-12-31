@@ -23,6 +23,8 @@ mod contrast;
 #[cfg(target_arch = "wasm32")]
 mod handoff;
 #[cfg(target_arch = "wasm32")]
+mod progress_comparison;
+#[cfg(target_arch = "wasm32")]
 mod inspection;
 #[cfg(target_arch = "wasm32")]
 mod quality;

@@ -273,6 +273,20 @@ pub(super) fn receive(text: &str) {
             recording_response::accept(runtime, receiver, &operation, response);
             return;
         }
+        if operation == "compare_fairness" {
+            let result = crate::progress_comparison::read(
+                &response,
+                &current,
+                matches_presentation(&message),
+            );
+            runtime.state.update(|state| {
+                state.busy = false;
+                let lines = result.unwrap_or_else(|error| vec![error]);
+                state.status = lines[0].clone();
+                state.comparison_lines = Some(lines.into());
+            });
+            return;
+        }
         if operation == "inspect_fairness" {
             let result = crate::inspection::assumptions(
                 &response,

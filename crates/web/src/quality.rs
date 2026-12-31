@@ -54,6 +54,16 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                     };
                     view!{<ul id="assumption-report">{lines.into_iter().map(|line|view!{<li>{line}</li>}).collect_view()}</ul>}
                 }))}
+                <h3>"Which scenarios guarantee progress?"</h3>
+                <p id="progress-scope">{move || state.with(|s|match crate::progress_comparison::names(s){
+                    Ok(names)=>format!("Compare {} in source order for {}. Only scenarios with matching behavior apart from fairness are included. Checks and replay share the current work limit.", names.join(", "), s.inputs.property),
+                    Err(message)=>message.into(),
+                })}</p>
+                <button aria-describedby="progress-scope" disabled=move || state.with(|s|s.busy || !s.inputs.pin_compatible() || crate::progress_comparison::names(s).is_err())
+                    on:click=move |_|runtime::run_operation("compare_fairness")>"Check progress across scenarios"</button>
+                {move || state.with(|s|s.comparison_lines.as_deref().map(|lines|view!{
+                    <ul id="progress-comparison">{lines.iter().cloned().map(|line|view!{<li>{line}</li>}).collect_view()}</ul>
+                }))}
             })}
             <div class="artifact-intro">
                 <h3>"What can affect this property?"</h3>
