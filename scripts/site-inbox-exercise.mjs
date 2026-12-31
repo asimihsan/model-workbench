@@ -12,6 +12,10 @@ export async function inspectInbox(page, expect, origin, mount) {
   const check = article.getByRole("button",{name:"Check all three recordings"});
   const detail = article.locator("#inbox-detail");
   const lab = article.locator("#inbox-lab");
+  // Check the first screen before Playwright can scroll a control into view.
+  if (page.viewportSize()?.width === 390 && page.viewportSize()?.height === 844) {
+    await expect(check).toBeInViewport({ratio:1});
+  }
   await check.evaluate(button=>{button.click(); document.querySelector("#inbox-stop").click();});
   await expect(lab.getByRole("status")).toHaveText("Cancelled.");
   await expect(check).toBeFocused();
@@ -123,6 +127,13 @@ export async function inspectInbox(page, expect, origin, mount) {
   await expect(page.locator("#pin-status")).toContainText("The next check uses this exact assignment");
   await page.locator("#run").click();
   await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "violation");
+  const result = page.getByRole("link", {name:"View result",exact:true});
+  await expect(result).toBeInViewport({ratio:1});
+  await result.click();
+  await expect(page.locator("#verdict")).toBeInViewport();
+  await page.getByRole("button",{name:"View witness",exact:true}).click();
+  await page.getByRole("button",{name:"Verify by replay",exact:true}).click();
+  await expect(page.locator(".replay-diagram [role=status]")).toContainText("Replay verified · 5 steps");
   await page.locator("#replay").click();
   await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
 }

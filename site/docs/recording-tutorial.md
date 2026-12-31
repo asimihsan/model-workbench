@@ -1,20 +1,15 @@
 # Find a duplicate effect after a restart
 
-A client retries a charge after the receiver crashes. You see two
-charges for the same request. When did the receiver first depart from
-the design? Could you detect the mistake before the retry?
-[Check all three recordings](#investigate-a-saved-run-in-the-browser) here, then inspect the commands in Workbench.
+A client retries a charge after a crash and pays twice.
+Could you catch the mistake before the retry?
 
 ## Investigate a saved run in the browser
 
-Each charge here is a row in a SQLite database. A second row, the
-marker, tells the receiver to skip a request it has already processed.
-The `Safe` design commits the charge and marker together.
+The receiver writes a charge and a marker to SQLite. The marker
+prevents a second charge. What if the receiver crashes between writes?
 
-Predict what happens if a receiver stores the charge and crashes
-before it writes the marker. A and C show the same five commands under
-different designs. B shows the repaired receiver. Can a recording
-match its design even when the customer pays twice?
+Predict which recordings will match. A and C test the same commands
+against different designs. B tests the repaired receiver.
 
 ```{raw} html
 <section id="inbox-lab" aria-label="Compare recorded deliveries" hidden>
@@ -43,7 +38,9 @@ match its design even when the customer pays twice?
    separately. Advance to command 5 and compare the count for `First`
    with case B. If this recording matches, is that design safe?
 5. Choose **Use recorded configuration**. Confirm `Split` and
-   `AtMostOnce`, then choose **Run check**. Replay any violation.
+   `AtMostOnce`, then choose **Run check** and **View result**.
+   If you find a violation, choose **View witness** and **Verify by replay**.
+   Does the second charge happen before or after the restart?
    A cutoff leaves the design question open.
 
 ```{raw} html
