@@ -694,3 +694,6 @@ mod layout;
 
 #[path = "behavioral_reduction/small.rs"]
 mod small;
+
+#[path = "behavioral_reduction/queues.rs"]
+mod queues;

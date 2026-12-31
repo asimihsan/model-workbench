@@ -1047,3 +1047,38 @@ in unordered collections. Discovery rules out the ordered key before
 search. Both checks use projection with no proposed groups. The atomic
 policy holds. The split write permits a repeated effect. Look for a
 trace digest and replay work on that second result.
+
+### When do interchangeable queue entries help?
+
+A worker can append a request for any user, only the first user, or
+anyone except the first user. How much does the choice matter if
+the queue has the same capacity in all three designs?
+
+Run this bounded experiment from the repository root.
+
+```sh
+cargo test --locked -p model-workbench --features behavioral-reduction-study \
+  --test behavioral_reduction queues::queue_choices_and_first_failures -- --nocapture
+```
+
+Read each row as user count, capacity, policy, question, labeled work,
+total work for `discover` and total work for `select`. The word `none` means
+discovery proposed no group. Labeled work excludes replay. Reduced work
+includes it.
+
+* `empty` asks whether the queue stays empty. One append disproves it.
+* `space` asks whether there is always room. The shortest failure fills
+  the queue.
+* `safe` asks whether a full queue contains a request. This deliberately
+  simple invariant forces complete exploration.
+
+For three users and four places, unrestricted appends yield
+1 + 3 + 9 + 27 + 81 = 121 queues. Renaming users preserves which
+positions contain the same identity. Counting those partitions gives
+23 representatives. With a single fixed writer only five queues are
+reachable. Renaming the unused users saves no states.
+
+The test checks these counts independently, compares concrete failure
+traces and replays them. Compare `free empty` with `free safe` at the
+same scope. Discovering symmetry can delay a one-step failure even when
+it makes a complete search cheaper.
