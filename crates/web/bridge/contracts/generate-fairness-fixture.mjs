@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
-import {mkdir, readFile, writeFile} from "node:fs/promises";
-import {join} from "node:path";
+import {mkdir, readFile, rm, writeFile} from "node:fs/promises";
+import {join, resolve} from "node:path";
+import {fileURLToPath} from "node:url";
 import Ajv from "ajv/dist/2020.js";
 import standalone from "ajv/dist/standalone/index.js";
 import {compile} from "json-schema-to-typescript";
@@ -35,22 +37,38 @@ const declarations = await compile(root, "FairnessSelection", {
   $refOptions: {resolve: {external: false}},
 });
 const guard = [
-  'import type { FairnessSelection } from "./selection.js";',
-  "declare function validate(value: unknown): value is FairnessSelection;",
+  "declare const validate: {",
+  "  (value: unknown): boolean;",
+  "  readonly errors?: readonly { keyword: string; instancePath: string; params: Readonly<Record<string, unknown>> }[] | null;",
+  "};",
   "export default validate;",
   "",
 ].join("\n");
-const files = {"validate.mjs":checker, "selection.d.ts":declarations, "validate.d.mts":guard};
+const parser = await readFile(new URL("./parse-fairness-selection.mjs", import.meta.url), "utf8");
+const files = {
+  "validate.mjs":checker, "selection.d.ts":declarations, "validate.d.mts":guard, "parse.mjs":parser,
+};
 await mkdir(output);
-for (const [name, text] of Object.entries(files)) {
-  await writeFile(join(output, name), text, {flag:"wx"});
+try {
+  for (const [name, text] of Object.entries(files)) {
+    await writeFile(join(output, name), text, {flag:"wx"});
+  }
+  const tsc = fileURLToPath(new URL("../node_modules/typescript/bin/tsc", import.meta.url));
+  execFileSync(process.execPath, [tsc, "--strict", "--exactOptionalPropertyTypes",
+    "--noUncheckedIndexedAccess", "--noPropertyAccessFromIndexSignature", "--target", "ES2023",
+    "--module", "NodeNext", "--allowJs", "--checkJs", "--declaration", "--emitDeclarationOnly",
+    "--noEmitOnError", resolve(output, "parse.mjs")], {stdio:"inherit"});
+  files["parse.d.mts"] = await readFile(join(output, "parse.d.mts"), "utf8");
+  const lock = await readFile(new URL("../bun.lock", import.meta.url));
+  await writeFile(join(output,"manifest.json"), JSON.stringify({
+    fixture: "fairness_selection",
+    direction: "deserialize",
+    scalar_profile: "portable_uint8_decimal_u64",
+    schema_sha256: sha256(bytes),
+    generator_lock_sha256: sha256(lock),
+    artifacts_sha256: Object.fromEntries(Object.entries(files).map(([name,text])=>[name,sha256(text)])),
+  }, null, 2)+"\n", {flag:"wx"});
+} catch (error) {
+  await rm(output,{recursive:true,force:true});
+  throw error;
 }
-const lock = await readFile(new URL("../bun.lock", import.meta.url));
-await writeFile(join(output,"manifest.json"), JSON.stringify({
-  fixture: "fairness_selection",
-  direction: "deserialize",
-  scalar_profile: "portable_uint8_decimal_u64",
-  schema_sha256: sha256(bytes),
-  generator_lock_sha256: sha256(lock),
-  artifacts_sha256: Object.fromEntries(Object.entries(files).map(([name,text])=>[name,sha256(text)])),
-}, null, 2)+"\n", {flag:"wx"});

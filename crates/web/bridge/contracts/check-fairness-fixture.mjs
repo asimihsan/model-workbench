@@ -33,12 +33,39 @@ if (mode === "corpus") {
   assert.equal(mode,"check");
   const root=resolve(directory);
   const {default:validate}=await import(pathToFileURL(join(root,"validate.mjs")));
+  const {isFairnessSelection,parseFairnessSelection}=await import(pathToFileURL(join(root,"parse.mjs")));
   const native=readFileSync(decisionsPath,"utf8").trimEnd().split("\n");
   assert.equal(native.length,cases.length);
   assert.equal(readFileSync(corpusPath,"utf8"),cases.map(test=>test.text).join("\n")+"\n");
   for (const [index,{text,shape,raw}] of cases.entries()) {
-    assert.equal(validate(JSON.parse(text)),shape,`parsed contract: ${text}`);
+    const value = JSON.parse(text);
+    assert.equal(validate(value),shape,`parsed contract: ${text}`);
+    assert.equal(isFairnessSelection(value),shape,`selection guard: ${text}`);
+    assert.equal(parseFairnessSelection(value).ok,shape,`parsed selection: ${text}`);
     assert.equal(native[index],String(raw),`raw contract: ${text}`);
+  }
+  const selection = {work_limit:"0",evidence_row:0};
+  assert.equal(parseFairnessSelection(selection).value,selection);
+  const issues = [
+    [{work_limit:"0",evidence_row:64},"fairness.ordinal.range","/evidence_row"],
+    [{work_limit:"0",evidence_row:-1},"fairness.ordinal.range","/evidence_row"],
+    [{work_limit:"0",evidence_row:null},"fairness.ordinal.type","/evidence_row"],
+    [{work_limit:"00"},"fairness.work_limit.decimal","/work_limit"],
+    [{work_limit:0},"fairness.work_limit.type","/work_limit"],
+    [{},"fairness.work_limit.required","/work_limit"],
+    [{work_limit:"0","a/~":true},"fairness.selection.unknown_field","/a~1~0"],
+    [{work_limit:"0",["a".repeat(65)]:true},"fairness.selection.unknown_field",""],
+    [null,"fairness.selection.shape",""],
+    [Object.assign(Object.create({evidence_row:"bad"}),{work_limit:"0"}),"fairness.ordinal.type","/evidence_row"],
+    [{work_limit:"0",evidence_row:undefined},"fairness.ordinal.type","/evidence_row"],
+    [Object.create({work_limit:"0"}),"fairness.work_limit.type","/work_limit"],
+    [{get work_limit(){throw new Error("A JSON field cannot be an accessor");}},"fairness.work_limit.type","/work_limit"],
+  ];
+  for (const [value,rule,pointer] of issues) {
+    assert.equal(isFairnessSelection(value),false);
+    const result = parseFairnessSelection(value);
+    assert.equal(parseFairnessSelection(selection).ok,true);
+    assert.deepEqual(result,{ok:false,issues:[{stage:"shape",rule,pointer}]});
   }
   const request = JSON.stringify({
     operation:"relax_fairness",
@@ -60,10 +87,27 @@ if (mode === "corpus") {
   try {
     const types=join(temporary,"fixture-types.mts");
     writeFileSync(types,`
+import { isFairnessSelection, parseFairnessSelection } from ${JSON.stringify(join(root,"parse.mjs"))};
 import validate from ${JSON.stringify(join(root,"validate.mjs"))};
 import type { FairnessSelection } from ${JSON.stringify(join(root,"selection.js"))};
 declare const data: unknown;
 if (validate(data)) {
+    // @ts-expect-error The low-level validator alone does not narrow JavaScript object input.
+    void data.evidence_row;
+}
+const parsed = parseFairnessSelection(data);
+if (parsed.ok) {
+    const selection: FairnessSelection = parsed.value;
+    void selection;
+    // @ts-expect-error Shape success has no issues.
+    void parsed.issues;
+} else {
+    const stage: "shape" = parsed.issues[0].stage;
+    void stage;
+    // @ts-expect-error A failed parse has no value.
+    void parsed.value;
+}
+if (isFairnessSelection(data)) {
     const selection: FairnessSelection = data;
     const ordinal: number | undefined = selection.evidence_row;
     const workLimit: string = selection.work_limit;
