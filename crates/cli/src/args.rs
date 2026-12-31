@@ -99,7 +99,6 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
     let command = match command.as_deref().and_then(|command| command.to_str()) {
         Some("skill") => return crate::skill::parse(args).map(Command::Skill),
         Some("review") => return crate::review::parse(args).map(Command::Review),
-        Some("compare") => return crate::scenario_compare::parse(args).map(Command::Compare),
         Some("contrast") => return crate::contrast::parse(args).map(Command::Contrast),
         Some("enumerate") => return crate::enumeration::parse(args).map(Command::Enumerate),
         Some("replay-proof") => return crate::proof_replay::parse(args).map(Command::ReplayProof),

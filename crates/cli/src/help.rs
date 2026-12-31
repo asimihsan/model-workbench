@@ -133,13 +133,6 @@ const TOPICS: &[Topic] = &[
         notes: &[],
     },
     Topic {
-        name: "compare",
-        forms: &[
-            "model-workbench compare MODEL --property P --scenario S --scenario T [--trace-dir DIR] [--work-limit N]",
-        ],
-        notes: &[],
-    },
-    Topic {
         name: "fairness",
         forms: &[
             "model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N] [--json]",
@@ -189,6 +182,9 @@ pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result
     for topic in TOPICS {
         write_topic(out, *topic)?;
     }
+    use clap::CommandFactory;
+    let mut compare = crate::scenario_compare::Arguments::command();
+    writeln!(out, "{}", compare.render_usage())?;
     Ok(())
 }
 

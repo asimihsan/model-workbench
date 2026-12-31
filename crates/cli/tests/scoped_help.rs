@@ -28,8 +28,10 @@ fn each_public_command_explains_itself_without_opening_inputs() {
             assert!(output.status.success(), "{command}: {output:?}");
             assert!(output.stderr.is_empty(), "{command}: {output:?}");
             let text = String::from_utf8(output.stdout).unwrap();
-            let forms = text
+            let usage = text.split("Examples:").next().unwrap();
+            let forms = usage
                 .lines()
+                .map(|line| line.strip_prefix("Usage: ").unwrap_or(line))
                 .filter(|line| line.starts_with("model-workbench "));
             let forms: Vec<_> = forms.collect();
             assert!(!forms.is_empty(), "{command}: {text}");

@@ -1,10 +1,10 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ffi::OsString,
     io::Write,
     path::PathBuf,
 };
 
+use clap::Parser;
 use model_workbench::{
     CheckOptions, Diagnostic, ScenarioSelection, Value, check_scenario_selection, encode_trace,
 };
@@ -25,59 +25,74 @@ pub(crate) struct Request {
     options: CheckOptions,
 }
 
-pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request, Diagnostic> {
-    let model = args::required(&mut args, "MODEL")?.into();
-    let mut property = None;
-    let mut scenarios = Vec::new();
-    let mut trace_dir = None;
-    let mut work_limit = None;
-    while let Some(flag) = args.next() {
-        match flag.to_str() {
-            Some("--property") if property.is_none() => {
-                property = Some(args::text(&mut args, "--property")?);
-            }
-            Some("--scenario") => {
-                let scenario = args::text(&mut args, "--scenario")?;
-                if scenarios.len() == SCENARIO_LIMIT {
-                    return Err(args::input("too many scenarios for compare"));
-                }
-                if scenarios.contains(&scenario) {
-                    return Err(args::input(format!("duplicate scenario {scenario:?}")));
-                }
-                scenarios.push(scenario);
-            }
-            Some("--trace-dir") if trace_dir.is_none() => {
-                trace_dir = Some(args::required(&mut args, "--trace-dir")?.into());
-            }
-            Some("--work-limit") if work_limit.is_none() => {
-                work_limit = Some(
-                    args::text(&mut args, "--work-limit")?
-                        .parse()
-                        .map_err(|_| args::input("--work-limit requires an unsigned integer"))?,
-                );
-            }
-            _ => {
-                return Err(args::input(format!(
-                    "unknown or repeated compare option {flag:?}"
-                )));
+#[derive(Parser)]
+#[command(
+    name = "compare",
+    bin_name = "model-workbench compare",
+    about = "Check one property across distinct scenarios in the order supplied.",
+    after_long_help = concat!(
+        "Prints one result per scenario and describes changes from the baseline. ",
+        "An existing trace file is kept.\n\n",
+        "Exit status in precedence order: 2 for an error, 1 for a failed check, ",
+        "3 for a cutoff, and 0 when all checks pass.\n\n",
+        "Examples:\n  model-workbench compare examples/fair-lock/fair_lock.model ",
+        "--property MutualExclusion --scenario Weak --scenario Strong"
+    )
+)]
+pub(crate) struct Arguments {
+    /// Model file to check.
+    #[arg(value_name = "MODEL")]
+    model: PathBuf,
+    /// Property to check in every scenario.
+    #[arg(long, value_name = "NAME")]
+    property: String,
+    /// Scenario name. Repeat for 2 to 64 distinct scenarios. The first is the baseline.
+    #[arg(long = "scenario", required = true, value_name = "NAME")]
+    scenarios: Vec<String>,
+    /// Directory for any witnesses found by the comparison.
+    #[arg(long, value_name = "DIR")]
+    trace_dir: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "N",
+        help = format!("Maximum work per scenario. Defaults to {}.", model_workbench::DEFAULT_WORK_LIMIT)
+    )]
+    work_limit: Option<u64>,
+}
+
+impl TryFrom<Arguments> for Request {
+    type Error = Diagnostic;
+
+    fn try_from(arguments: Arguments) -> Result<Self, Diagnostic> {
+        let Arguments {
+            model,
+            property,
+            scenarios,
+            trace_dir,
+            work_limit,
+        } = arguments;
+        if !(2..=SCENARIO_LIMIT).contains(&scenarios.len()) {
+            return Err(args::input(format!(
+                "compare requires 2 to {SCENARIO_LIMIT} distinct --scenario values"
+            )));
+        }
+        let mut seen = BTreeSet::new();
+        for scenario in &scenarios {
+            if !seen.insert(scenario) {
+                return Err(args::input(format!("duplicate scenario {scenario:?}")));
             }
         }
+        Ok(Self {
+            model,
+            property,
+            scenarios,
+            trace_dir,
+            options: CheckOptions {
+                work_limit,
+                ..Default::default()
+            },
+        })
     }
-    if scenarios.len() < 2 {
-        return Err(args::input(
-            "compare requires at least two distinct --scenario values",
-        ));
-    }
-    Ok(Request {
-        model,
-        property: property.ok_or_else(|| args::input("missing --property"))?,
-        scenarios,
-        trace_dir,
-        options: CheckOptions {
-            work_limit,
-            ..Default::default()
-        },
-    })
 }
 
 pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnostic> {
@@ -234,5 +249,34 @@ fn binding(out: &mut impl Write, value: Option<Option<&Value>>) -> std::io::Resu
         Some(Some(value)) => write!(out, "{value}"),
         Some(None) => write!(out, "<unbound>"),
         None => write!(out, "<unavailable>"),
+    }
+}
+
+#[cfg(test)]
+mod argument_tests {
+    use super::{Arguments, Request};
+    use clap::{CommandFactory, Parser};
+
+    #[test]
+    fn compare_grammar_and_distinct_scenario_limits() {
+        Arguments::command().debug_assert();
+        for count in [1, 2, 64, 65] {
+            let mut argv = vec![
+                "compare".to_owned(),
+                "./--model".into(),
+                "--property=P".into(),
+            ];
+            argv.extend((0..count).map(|index| format!("--scenario=S{index}")));
+            let arguments = Arguments::try_parse_from(argv).unwrap();
+            let request = Request::try_from(arguments);
+            assert_eq!(request.is_ok(), (2..=64).contains(&count));
+            if let Ok(request) = request {
+                assert_eq!(
+                    request.scenarios.iter().map(String::as_str).next(),
+                    Some("S0")
+                );
+                assert_eq!(request.scenarios.len(), count);
+            }
+        }
     }
 }

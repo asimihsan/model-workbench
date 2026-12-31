@@ -27,22 +27,41 @@ use std::{
     process::ExitCode,
 };
 
+use clap::Parser;
 use model_workbench as workbench;
 
 use crate::args::Command;
 
 fn main() -> ExitCode {
-    match args::parse(std::env::args_os().skip(1)).and_then(run) {
-        Ok(code) => ExitCode::from(code),
-        Err(error) => {
-            let _ = writeln!(io::stderr().lock(), "{error}");
-            ExitCode::from(if error.kind == workbench::DiagnosticKind::Cutoff {
-                3
-            } else {
-                2
-            })
+    let mut arguments = std::env::args_os().skip(1).peekable();
+    let request = if let Some(command) = arguments.next_if(|command| command == "compare") {
+        match scenario_compare::Arguments::try_parse_from(std::iter::once(command).chain(arguments))
+        {
+            Ok(request) => request.try_into().map(Command::Compare),
+            Err(error) => {
+                let code = if error.use_stderr() { 2 } else { 0 };
+                return match error.print() {
+                    Ok(()) => ExitCode::from(code),
+                    Err(error) => exit_with_error(output_error(error)),
+                };
+            }
         }
+    } else {
+        args::parse(arguments)
+    };
+    match request.and_then(run) {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => exit_with_error(error),
     }
+}
+
+fn exit_with_error(error: workbench::Diagnostic) -> ExitCode {
+    let _ = writeln!(io::stderr().lock(), "{error}");
+    ExitCode::from(if error.kind == workbench::DiagnosticKind::Cutoff {
+        3
+    } else {
+        2
+    })
 }
 
 fn run(command: Command) -> Result<u8, workbench::Diagnostic> {
