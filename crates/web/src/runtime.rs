@@ -56,6 +56,7 @@ struct Pending {
     inputs: Inputs,
     operation: String,
     replay_trace_sha256: Option<String>,
+    explain_fairness: bool,
     group: Option<group::Run>,
     recording_receiver: Option<recording_response::Receiver>,
 }
@@ -502,6 +503,7 @@ impl Runtime {
             inputs: snapshot.inputs,
             operation: operation.into(),
             replay_trace_sha256,
+            explain_fairness: request["explain_fairness"] == true,
             group: None,
             recording_receiver: None,
         });

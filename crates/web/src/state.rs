@@ -401,6 +401,7 @@ pub struct WorkerResponse {
     pub id: Option<String>,
     pub revision: Option<String>,
     pub response: Option<String>,
+    pub presentation_sha256: Option<String>,
     pub message: Option<String>,
 }
 

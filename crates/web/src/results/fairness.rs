@@ -29,7 +29,7 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
         "This loop has no fairness obligations.".to_owned()
     } else {
         format!(
-            "Showing {} of {grounded_rules} grounded rules. Counts cover all {loop_positions} loop positions. Links cover the first {}.",
+            "Showing {} of {grounded_rules} grounded rules. Enabled means the action can change the state. Counts cover all {loop_positions} loop positions. Links cover the first {}.",
             rules.len(),
             loop_positions.min(128)
         )

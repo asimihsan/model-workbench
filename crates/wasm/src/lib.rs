@@ -31,6 +31,10 @@ impl WorkbenchSession {
 
 #[wasm_bindgen]
 impl WorkbenchSession {
+    pub fn presentation_sha256(&self) -> Option<String> {
+        self.0.presentation_sha256()
+    }
+
     pub fn matches_action_locations(&self, source: &str, inventory: &str) -> bool {
         self.0.matches_action_locations(source, inventory)
     }

@@ -14,12 +14,23 @@ fn validate_replay_receipt(
     response: &serde_json::Value,
     trace_sha256: &str,
     allowance: &str,
+    explain_fairness: bool,
+    message: &WorkerResponse,
 ) -> Result<(), &'static str> {
     let invalid = "The Worker returned invalid replay evidence.";
     if response["ok"] != true {
         return Err(invalid);
     }
     let report = &response["report"];
+    if explain_fairness {
+        let raw = message.response.as_deref().ok_or(invalid)?;
+        let digest = message.presentation_sha256.as_deref().ok_or(invalid)?;
+        if report.get("fairness").is_none()
+            || digest != crate::artifact_digest::sha256(raw.as_bytes())
+        {
+            return Err(invalid);
+        }
+    }
     let receipt = ReplayReceipt::deserialize(report).map_err(|_| invalid)?;
     let selection = &report["selection"];
     let witness = &report["witness"];
@@ -132,8 +143,13 @@ pub(super) fn receive(text: &str) {
         let operation = pending.operation.clone();
         if let Some(trace_sha256) = &pending.replay_trace_sha256
             && response["ok"] != false
-            && let Err(message) =
-                validate_replay_receipt(&response, trace_sha256, &pending.inputs.work_limit)
+            && let Err(message) = validate_replay_receipt(
+                &response,
+                trace_sha256,
+                &pending.inputs.work_limit,
+                pending.explain_fairness,
+                &message,
+            )
         {
             response = serde_json::json!({
                 "ok": false,

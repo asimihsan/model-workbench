@@ -21,6 +21,14 @@ impl Session {
         }
     }
 
+    /// Digest of the exact serialized response for the latest supported
+    /// presentation. This detects transport drift, not a malicious worker.
+    pub fn presentation_sha256(&self) -> Option<String> {
+        self.presentation_digest
+            .as_ref()
+            .map(|bytes| crate::lower_hex(bytes))
+    }
+
     /// Match an opt-in v2 navigation inventory against this exact prepared
     /// source, including the declaration order and all nested byte spans.
     pub fn matches_action_locations(&self, source: &str, inventory: &str) -> bool {
