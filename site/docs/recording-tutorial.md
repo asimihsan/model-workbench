@@ -5,11 +5,8 @@ Could you catch the mistake before the retry?
 
 ## Investigate a saved run in the browser
 
-The receiver writes a charge and a marker to SQLite. The marker
-prevents a second charge. What if the receiver crashes between writes?
-
-Predict which recordings will match. A and C test the same commands
-against different designs. B tests the repaired receiver.
+In SQLite, a marker tells the receiver to skip a retry.
+What happens if it crashes after the charge but before the marker?
 
 ```{raw} html
 <section id="inbox-lab" aria-label="Compare recorded deliveries" hidden>
@@ -19,6 +16,10 @@ against different designs. B tests the repaired receiver.
 <ol id="inbox-detail" tabindex="-1" hidden></ol>
 </section>
 ```
+
+A and C test the same commands against different designs.
+`Safe` requires the charge and marker to commit together.
+`Split` allows separate writes. B tests the repaired receiver.
 
 ### Inspect the commands one at a time
 
