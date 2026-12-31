@@ -77,19 +77,21 @@ try {
     const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
     const order = {source:delivery,scenario:"ScheduledRetry",property:"DeliveredAfterAcceptance",work_limit:"5000000"};
     const inspect = {source:fair,scenario:"Strong",property:"NoStarvation",work_limit:"5000000"};
-    const matrix={source:outbox,property:"EventuallyFulfilled",work_limit:"100000",
-      scenarios:["WeakRelay","UnscheduledConsumer","ScheduledRelay"]};
-    const compared=await invoke("compare_fairness",matrix);
-    const {rows,summary}=compared.report.comparison;
-    if (compared.status!=="compared" || summary.sufficient.ordinal!==2 ||
-        rows.map(r=>r.result.verdict).join()!=="violation,violation,holds") throw Error("Wrong ordered fairness results");
-    const partial=await invoke("compare_fairness",{...matrix,reuse_graph:false,work_limit:summary.check_work});
-    if(partial.status!=="incomplete" || partial.report.comparison.summary.comparison!=="complete" ||
-        partial.report.comparison.rows[0].evidence.status!=="unstarted") throw Error("Invented replay");
-    const repeated=await invoke("compare_fairness",{...matrix,scenarios:["WeakRelay","WeakRelay"]});
-    if(repeated.report.comparison.rows[1].ordinal!==1) throw Error("Collapsed repeated scenario");
-    if((await invoke("compare_fairness",{...matrix,scenarios:["WeakRelay","SplitWrite"]})).status!=="diagnostic")
-      throw Error("Mixed configurations");
+    {
+      const matrix={source:outbox,property:"EventuallyFulfilled",work_limit:"100000",
+        scenarios:["WeakRelay","UnscheduledConsumer","ScheduledRelay"]};
+      const compared=await invoke("compare_fairness",matrix);
+      const {rows,summary}=compared.report.comparison;
+      if (compared.status!=="compared" || summary.sufficient.ordinal!==2 ||
+          rows.map(r=>r.result.verdict).join()!=="violation,violation,holds") throw Error("Wrong ordered fairness results");
+      const partial=await invoke("compare_fairness",{...matrix,reuse_graph:false,work_limit:summary.check_work});
+      if(partial.status!=="incomplete" || partial.report.comparison.summary.comparison!=="complete" ||
+          partial.report.comparison.rows[0].evidence.status!=="unstarted") throw Error("Invented replay");
+      const repeated=await invoke("compare_fairness",{...matrix,scenarios:["WeakRelay","WeakRelay"]});
+      if(repeated.report.comparison.rows[1].ordinal!==1) throw Error("Collapsed repeated scenario");
+      if((await invoke("compare_fairness",{...matrix,scenarios:["WeakRelay","SplitWrite"]})).status!=="diagnostic")
+        throw Error("Mixed configurations");
+    }
     const assumptionReply = await invoke("inspect_fairness",inspect);
     const {groups,obligations,work} = assumptionReply.report.assumptions;
     if (assumptionReply.status !== "inspected" || groups.length !== 2 || obligations.length !== 4 ||
