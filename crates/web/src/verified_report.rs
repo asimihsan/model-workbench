@@ -4,11 +4,7 @@ use model_workbench_protocol::check::v2::{
     Basis, Budget, CheckResultV2, Evidence, Expectation, Judgement, SolverEngine,
     SolverSelectionReason, Stop, StructuralProofPhase,
 };
-use model_workbench_protocol::{
-    Instance,
-    configuration::{ConfigurationArtifact, INSTANCE_BYTE_LIMIT},
-    strict_json::{Strict, binding_shapes},
-};
+use model_workbench_protocol::{Instance, configuration::ConfigurationArtifact};
 use serde_json::{Value, json};
 
 use crate::{artifact_digest::sha256, state::Inputs};
@@ -206,22 +202,9 @@ pub(crate) fn configuration_payload(
     artifact: &str,
     source_sha256: &str,
 ) -> Option<model_workbench_protocol::configuration::ConfigurationPayload> {
-    if artifact.len() > INSTANCE_BYTE_LIMIT {
-        return None;
-    }
-    let Strict(value) = serde_json::from_str(artifact).ok()?;
-    if !value.is_object()
-        || !value["payload"].is_object()
-        || !value["payload"]["instance"].is_object()
-        || !binding_shapes(&value["payload"]["instance"]["bindings"])
-    {
-        return None;
-    }
-    let record: ConfigurationArtifact = serde_json::from_value(value).ok()?;
+    let record = ConfigurationArtifact::read(artifact.as_bytes())?;
     let payload = &record.payload;
-    if record.version != 1
-        || payload.source_sha256 != source_sha256
-        || payload.origin_scenario.is_empty()
+    if payload.source_sha256 != source_sha256
         || record.sha256 != sha256(&serde_json::to_vec(payload).ok()?)
     {
         return None;
@@ -299,6 +282,40 @@ mod tests {
             payload,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn saved_pins_require_ordered_collections_even_with_matching_digests() {
+        let mut report = response(&inputs());
+        let digest = report["result"]["source_sha256"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for (kind, accepted) in [("seq", true), ("set", false), ("map", false)] {
+            for numbers in [[2, 10], [10, 2], [2, 2]] {
+                let items = numbers.map(|n| {
+                    let key = json!({"kind":"nat","value":n});
+                    if kind == "map" {
+                        json!([key,{"kind":"bool","value":true}])
+                    } else {
+                        key
+                    }
+                });
+                report["result"]["instance"]["bindings"] =
+                    json!([{"name":"items","value":{"kind":kind,"value":items}}]);
+                let saved = artifact(&report);
+                let pretty =
+                    serde_json::to_string_pretty(&serde_json::from_str::<Value>(&saved).unwrap())
+                        .unwrap();
+                for bytes in [&saved, &pretty] {
+                    assert_eq!(
+                        configuration_payload(bytes, &digest).is_some(),
+                        accepted || numbers == [2, 10],
+                        "{kind} {numbers:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

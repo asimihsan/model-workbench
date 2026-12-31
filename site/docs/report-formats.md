@@ -151,6 +151,14 @@ assignments, inconsistent publication filenames, and invalid cursor
 metadata. Use the original model to check a saved configuration or
 resume the search.
 
+For a saved configuration, use
+`model_workbench_protocol::configuration::ConfigurationArtifact::read`.
+It accepts whitespace and object field reordering. Use `read_canonical`
+when you need the exact compact encoding produced by Workbench. Both
+readers check collection order and value limits. Verify the source and
+payload digests separately, then check the configuration against the
+target scenario before relying on it.
+
 For comparison reports, pass the saved JSON bytes to the corresponding
 reader in `model_workbench_protocol`. Export the schema for other languages
 with `mise run schemas:generate -- OUTPUT.json FORMAT`.

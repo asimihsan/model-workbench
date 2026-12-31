@@ -108,38 +108,65 @@ pub(crate) fn valid_digest(value: &str) -> bool {
 }
 
 impl ConfigurationArtifact {
-    /// Read the exact compact encoding emitted by ordinary checks. This rejects
-    /// duplicate keys, positional structs and unordered collections. The caller
-    /// still checks digests, source identity and scenario admission separately.
+    /// Read a saved configuration. Accept formatting and object field order
+    /// changes, but reject duplicate keys and positional records. The caller
+    /// must check the digest, source identity and model-specific admission.
+    pub fn read(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() > INSTANCE_BYTE_LIMIT {
+            return None;
+        }
+        let crate::strict_json::Strict(value) = serde_json::from_slice(bytes).ok()?;
+        let instance = &value["payload"]["instance"];
+        if !instance["scope"].is_object() || !binding_shapes(&instance["bindings"]) {
+            return None;
+        }
+        let artifact: Self = serde_json::from_value(value).ok()?;
+        artifact.valid_shape().then_some(artifact)
+    }
+
+    /// Require the exact compact representation emitted by ordinary checks.
+    /// As with [Self::read], digest and admission checks remain separate.
     pub fn read_canonical(bytes: &[u8]) -> Option<Self> {
         if bytes.len() > INSTANCE_BYTE_LIMIT {
             return None;
         }
         let artifact: Self = serde_json::from_slice(bytes).ok()?;
-        let instance = &artifact.payload.instance;
+        (artifact.valid_shape() && serde_json::to_vec(&artifact).ok()? == bytes).then_some(artifact)
+    }
+
+    fn valid_shape(&self) -> bool {
+        let instance = &self.payload.instance;
+        let mut scope = BTreeMap::new();
+        for (sort, atoms) in &instance.scope {
+            let mut seen = BTreeSet::new();
+            if sort.is_empty()
+                || atoms.iter().enumerate().any(|(index, a)| {
+                    a.is_empty()
+                        || !seen.insert(a.as_str())
+                        || a.starts_with('@') && a != &format!("@{sort}#{index}")
+                })
+            {
+                return false;
+            }
+            scope.insert(sort.as_str(), seen);
+        }
         let mut names = BTreeSet::new();
-        (artifact.version == 1
-            && valid_digest(&artifact.sha256)
-            && valid_digest(&artifact.payload.source_sha256)
-            && !artifact.payload.model.is_empty()
-            && !artifact.payload.origin_scenario.is_empty()
-            && instance.scope.iter().all(|(sort, atoms)| {
-                let mut seen = BTreeSet::new();
-                !sort.is_empty() && atoms.iter().all(|a| !a.is_empty() && seen.insert(a))
-            })
+        self.version == 1
+            && valid_digest(&self.sha256)
+            && valid_digest(&self.payload.source_sha256)
+            && !self.payload.model.is_empty()
+            && !self.payload.origin_scenario.is_empty()
             && instance.bindings.iter().all(|binding| {
                 !binding.name.is_empty()
                     && names.insert(&binding.name)
-                    && canonical_value(&binding.value, &instance.scope, 1, &mut 4096)
+                    && canonical_value(&binding.value, &scope, 1, &mut 4096)
             })
-            && serde_json::to_vec(&artifact).ok()? == bytes)
-            .then_some(artifact)
     }
 }
 
 fn canonical_value(
     value: &crate::Value,
-    scope: &crate::Scope,
+    scope: &BTreeMap<&str, BTreeSet<&str>>,
     depth: usize,
     remaining: &mut usize,
 ) -> bool {
@@ -153,8 +180,8 @@ fn canonical_value(
     match value {
         Value::Bool(_) | Value::Nat(_) => true,
         Value::Atom(a) => scope
-            .get(&a.sort)
-            .is_some_and(|names| names.contains(&a.name)),
+            .get(a.sort.as_str())
+            .is_some_and(|names| names.contains(a.name.as_str())),
         Value::Seq(items) | Value::Record(items) => items.iter().all(child),
         Value::Set(items) => items.is_sorted_by(|a, b| a < b) && items.iter().all(child),
         Value::Map(items) => {
