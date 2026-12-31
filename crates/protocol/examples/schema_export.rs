@@ -149,10 +149,7 @@ fn execute(operation: Operation) -> Result<(), Box<dyn Error>> {
             publish(&output, &fairness_selection::bytes()?)?;
         }
         Operation::StudyBatchFixture { output } => {
-            let schema = schemars::generate::SchemaSettings::draft2020_12()
-                .for_serialize()
-                .into_generator()
-                .into_root_schema_for::<model_workbench_protocol::check::v2::StudyBatchReport<'static>>();
+            let schema = model_workbench_protocol::check::v2::study_batch_schema();
             let mut bytes = serde_json::to_vec_pretty(&schema)?;
             bytes.push(b'\n');
             publish(&output, &bytes)?;

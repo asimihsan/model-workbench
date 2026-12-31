@@ -27,3 +27,15 @@ for copy in first second; do
     schemas "$temporary/$copy/manifest.json" "$temporary/study.json" "$temporary/projected-$copy"
 done
 diff -r -- "$temporary/projected-first" "$temporary/projected-second"
+PROPTEST_CASES=64 PROPTEST_RNG_SEED=20261231 cargo test --locked -p model-workbench-protocol \
+  --test check_envelope_v2 -- streaming_matches_a_materialized_envelope \
+  projection_controls_cover_check_branches_and_selected_filters --nocapture --test-threads=1 |
+  sed -n 's/^[^{}]*SCHEMA_CASE //p' > "$temporary/rust-fixtures.jsonl"
+node crates/web/bridge/contracts/check-projection.mjs extend "$temporary/rust-fixtures.jsonl" > "$temporary/corpus.jsonl"
+cargo run --quiet --locked -p model-workbench-cli --example schema_oracle \
+  < "$temporary/corpus.jsonl" > "$temporary/original.txt"
+node crates/web/bridge/contracts/check-projection.mjs check "$temporary/corpus.jsonl" \
+  "$temporary/projected-first" "$temporary/original.txt"
+cp crates/web/bridge/contracts/study-batch-types.mts "$temporary/projected-first/"
+node crates/web/bridge/node_modules/typescript/bin/tsc --strict --exactOptionalPropertyTypes \
+  --noUncheckedIndexedAccess --noEmit --module NodeNext "$temporary/projected-first/study-batch-types.mts"

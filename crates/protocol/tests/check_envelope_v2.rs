@@ -135,8 +135,7 @@ fn rejects_rows_with_wrong_query_work_allowance_or_totals() {
     assert!(Envelope::decode(&serde_json::to_vec(&input).unwrap()).is_err());
 }
 
-#[test]
-fn completed_pinned_report_preserves_fixed_source_bindings() {
+fn pinned_report() -> Value {
     let mut input = single();
     input["result"]["solver"]["reason"] = json!("pinned_configuration");
     input["result"]["evidence"]["generation"] = json!("pinned");
@@ -145,6 +144,12 @@ fn completed_pinned_report_preserves_fixed_source_bindings() {
     let fixed = json!({"name": "published", "value": {"kind": "bool", "value": true}});
     input["result"]["selection"]["bindings"] = json!([fixed.clone()]);
     input["request"]["pinned"] = json!({"instance": {"scope": {}, "bindings": [fixed]}});
+    input
+}
+
+#[test]
+fn completed_pinned_report_preserves_fixed_source_bindings() {
+    let mut input = pinned_report();
     Report::decode(&serde_json::to_vec(&input).unwrap()).unwrap();
 
     input["request"]["pinned"]["instance"]["bindings"][0]["value"]["value"] = json!(false);
@@ -174,6 +179,14 @@ fn streamed(envelope: &Envelope<'_>) -> Vec<u8> {
         stream.write_row(row).unwrap();
     }
     stream.finish(&envelope.totals).unwrap()
+}
+
+fn projection_case(root: &str, bytes: &[u8], expected: bool, generated: bool) {
+    let text = std::str::from_utf8(bytes).unwrap();
+    println!(
+        "SCHEMA_CASE {}",
+        json!({"root": root, "text": text, "expected": expected, "generated": generated})
+    );
 }
 
 fn generated_batch(outcomes: &[u8], save_traces: bool, suffix: &str) -> Value {
@@ -240,7 +253,8 @@ proptest! {
         let envelope = Envelope::decode(&serde_json::to_vec(&input).unwrap()).unwrap();
         let bytes = streamed(&envelope);
         prop_assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), input);
-        prop_assert_eq!(bytes, serde_json::to_vec(&envelope).unwrap());
+        prop_assert_eq!(&bytes, &serde_json::to_vec(&envelope).unwrap());
+        projection_case("check-all-v2", &bytes, true, true);
     }
 
     #[test]
@@ -276,6 +290,9 @@ proptest! {
         prop_assert!(Envelope::decode(&serde_json::to_vec(&input).unwrap()).is_err());
     }
 }
+
+#[path = "check_envelope_v2/projection.rs"]
+mod projection;
 
 #[test]
 fn streaming_keeps_empty_and_unstarted_reports_distinct() {
