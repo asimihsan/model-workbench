@@ -12,6 +12,7 @@ export function registerWitnessCases({test, expect, ready, run}) {
     await shorten.click();
     const panel=page.locator(".replay-diagram");
     await expect(panel).toContainText("Reduced 7 steps to 4");
+    await expect(panel).toContainText("A shorter path may exist");
     await expect(page.locator("#step-index")).toHaveValue("6");
     const capture=async (button,filename)=>{
       const download=page.waitForEvent("download");
@@ -31,6 +32,8 @@ export function registerWitnessCases({test, expect, ready, run}) {
     await expect(panel).toHaveCount(0);
     await page.locator("#replay").click();
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+    await expect(page.locator("#check-evidence")).toBeFocused({timeout:2000});
+    await expect(page.locator("#verdict")).toBeInViewport({ratio:1});
     await shorten.click();
     await expect(panel).toContainText("No exact loop repetition found");
     await expect(panel.getByRole("button",{name:"Save shorter trace"})).toHaveCount(0);

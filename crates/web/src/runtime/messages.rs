@@ -460,12 +460,22 @@ pub(super) fn receive(text: &str) {
                 state.response_revision = Some(state.revision);
                 state.selected_step = 0;
             });
-            if reveal_loop {
+            if operation == "replay" {
                 request_animation_frame(move || {
-                    // The initiating button disappears during replay. Respect
-                    // focus if the reader moved on while the Worker ran.
-                    if document().active_element() == document().body().map(Into::into) {
-                        editor::focus("fairness-title");
+                    // Replay disables or replaces the initiating button. Leave
+                    // the reader alone if they moved to another control.
+                    let doc = document();
+                    let active = doc.active_element();
+                    if active == doc.body().map(Into::into)
+                        || active.is_some_and(|element| element.id() == "replay")
+                    {
+                        editor::focus(
+                            if reveal_loop && doc.get_element_by_id("fairness-title").is_some() {
+                                "fairness-title"
+                            } else {
+                                "check-evidence"
+                            },
+                        );
                     }
                 });
             }

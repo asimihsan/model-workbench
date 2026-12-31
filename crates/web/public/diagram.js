@@ -127,7 +127,7 @@ export function draw(host, source, trace, work_limit, operation = "replay_diagra
         if (data.status !== "shortened" || typeof outcome.trace !== "string") return unavailable();
         clearTimeout(timer);
         status.textContent = "Replayed both traces. Reduced " + outcome.original_steps + " steps to " +
-          outcome.retained_steps + ". The original stays on screen. " + cost;
+          outcome.retained_steps + ". The original stays on screen. Only exact repetitions were removed. A shorter path may exist. " + cost;
         const download = button("Save shorter trace", () => {
           if (current()) save(outcome.trace,"shorter.trace.json");
         });
