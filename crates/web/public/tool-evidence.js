@@ -217,6 +217,25 @@ function contrastSelectionMatches(request, report, sourceHash) {
     typeof selected.incoming_call?.action === "string" && Array.isArray(selected.incoming_call.arguments);
 }
 
+function blockedCallMatches(report) {
+  const {status,disposition,path} = report.assessment;
+  const blocked = path?.blocked_step;
+  if (path?.status !== "blocked") return blocked == null && disposition !== "blocked";
+  const replay = report.baseline.replay;
+  const index = path.completed_steps;
+  const failure = report.assessment.property.first_false_state;
+  if (report.mode !== "behavior" || status !== "complete" ||
+      (failure != null && (!Number.isSafeInteger(failure) || failure < 0 || failure > index)) ||
+      disposition !== (failure == null ? "blocked" : "survives") ||
+      !Number.isSafeInteger(index) || index < 0 || index >= replay.calls ||
+      blocked.source_state !== index || blocked.call !== index+1 ||
+      typeof blocked.action !== "string" || !Array.isArray(blocked.arguments)) return false;
+  if (replay.trace_omitted) return true;
+  const step = tracePayload(replay.trace).witness.steps[index];
+  const [action,args] = Array.isArray(step) ? step : [step.action,step.arguments];
+  return action === blocked.action && traceValueMatches(args,blocked.arguments);
+}
+
 export function contrastMatches(request, report, sourceHash, session) {
   if (report.kind !== "contrast" || report.source_sha256 !== sourceHash ||
       report.mode !== request.mode || report.property !== request.property ||
@@ -225,7 +244,7 @@ export function contrastMatches(request, report, sourceHash, session) {
       !sideMatches(report.baseline,request.baseline,report,request.baseline_trace) ||
       !sideMatches(report.alternative,request.alternative,report)) return false;
   try {
-    if (!contrastSelectionMatches(request,report,sourceHash) ||
+    if (!blockedCallMatches(report) || !contrastSelectionMatches(request,report,sourceHash) ||
         !sameJson(request.observables,report.observables)) return false;
     if (request.observables !== undefined) {
       const calls = report.baseline.replay?.calls;

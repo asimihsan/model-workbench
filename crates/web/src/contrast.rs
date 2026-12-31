@@ -113,6 +113,12 @@ pub(crate) fn ContrastResults(
     let diagnostic = report["diagnostic"]["message"].as_str().map(str::to_owned);
     let property = report["property"].as_str().unwrap_or("").to_owned();
     let blocked_summary = blocked.is_object().then(|| {
+        if report["baseline"]["replay"]["trace_omitted"] == true {
+            return format!(
+                "Call {} is disabled. Its arguments cannot be checked without the inline trace.",
+                blocked["call"]
+            );
+        }
         format!(
             "Call {} · {} is disabled after state {}.",
             blocked["call"],

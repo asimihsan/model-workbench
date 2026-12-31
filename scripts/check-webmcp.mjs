@@ -258,6 +258,15 @@ try {
       if (accepts(input,report,result.source_sha256)) throw Error("Accepted altered comparison "+mutate);
     }
     for (const change of [
+      r=>r.assessment.path.blocked_step.arguments=[],
+      r=>r.assessment.path.blocked_step.action="publish",
+      r=>r.assessment.path.blocked_step.source_state=0,
+      r=>r.assessment.path.blocked_step.call=1,
+      r=>r.assessment.path.completed_steps=0,
+      r=>r.assessment.path.blocked_step=null,
+      r=>r.assessment.disposition="initial_rejected"
+    ]) reject(pair,repaired,change);
+    for (const change of [
       r=>r.selected_state.baseline=compared[2].report.selected_state.baseline,
       r=>r.selected_state.incoming_call=compared[2].report.selected_state.incoming_call,
       r=>r.selected_state.difference.state=2, r=>r.selected_state.difference=null,

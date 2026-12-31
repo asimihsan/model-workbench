@@ -124,6 +124,10 @@ async function summarize(request, response, sourceHash, session, local = false) 
   }
   if (request.operation === "contrast") {
     if (!contrastMatches(request, report, sourceHash, session)) throw Error();
+    // A compact tool response must not attest to a call we cannot bind.
+    if (report.assessment.path?.status === "blocked" && report.baseline.replay.trace_omitted) {
+      return {status:"output_limit"};
+    }
     return {status:report.status,report};
   }
   const {selection,outcome,stats,engine,coverage,execution} = report;

@@ -87,6 +87,63 @@ fn matches_search(side: &Value, property: &Value, complete: bool) -> bool {
     }
 }
 
+// The UI only requests generated traces or the exact same trace for details.
+// A blocked call can follow a violation already observed on the common prefix.
+fn matches_blocked_call(report: &Value) -> bool {
+    let assessment = &report["assessment"];
+    let path = &assessment["path"];
+    let blocked = &path["blocked_step"];
+    if path["status"] != "blocked" {
+        return blocked.is_null() && assessment["disposition"] != "blocked";
+    }
+    let replay = &report["baseline"]["replay"];
+    let Some(index) = path["completed_steps"].as_u64() else {
+        return false;
+    };
+    let failed = &assessment["property"]["first_false_state"];
+    let expected = if failed.is_null() {
+        "blocked"
+    } else if failed.as_u64().is_some_and(|state| state <= index) {
+        "survives"
+    } else {
+        return false;
+    };
+    if report["mode"] != "behavior"
+        || assessment["status"] != "complete"
+        || assessment["disposition"] != expected
+        || replay["status"] != "verified"
+        || !replay["calls"].as_u64().is_some_and(|calls| index < calls)
+        || blocked["source_state"] != index
+        || blocked["call"] != index + 1
+        || !blocked["action"].is_string()
+        || !blocked["arguments"].is_array()
+    {
+        return false;
+    }
+    if replay["trace_omitted"] == true {
+        return replay.get("trace") == Some(&Value::Null);
+    }
+    let Some(trace) = replay["trace"].as_str() else {
+        return false;
+    };
+    let Ok(model_workbench_protocol::strict_json::Strict(envelope)) = serde_json::from_str(trace)
+    else {
+        return false;
+    };
+    let payload = &envelope["payload"];
+    let Some(steps) = payload["witness"]["steps"].as_array() else {
+        return false;
+    };
+    replay["trace_omitted"] == false
+        && payload["source_sha256"] == report["source_sha256"]
+        && payload["scenario"] == report["baseline"]["scenario"]
+        && payload["property"] == report["property"]
+        && payload["lasso"] == replay["lasso"]
+        && replay["calls"] == steps.len()
+        && steps[index as usize]["action"] == blocked["action"]
+        && steps[index as usize]["arguments"] == blocked["arguments"]
+}
+
 impl AppState {
     pub fn matches_comparison(&self, report: &Value, detail: bool) -> bool {
         let complete = match report["status"].as_str() {
@@ -95,7 +152,8 @@ impl AppState {
             _ => return false,
         };
         let alternative = &report["alternative"];
-        if !matches_search(alternative, &report["property"], complete)
+        if !matches_blocked_call(report)
+            || !matches_search(alternative, &report["property"], complete)
             || (complete
                 && report["assessment"]["disposition"] == "survives"
                 && alternative["result"]["outcome"] == "holds")
@@ -117,5 +175,50 @@ impl AppState {
                 Some(replay) => replay["status"] == "verified" && replay["trace"] == trace,
                 None => false,
             }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_blocked_position_preserves_prior_failures_and_trace_omission() {
+        for index in 0..4 {
+            let steps = (0..4)
+                .map(|i| json!({"action":"send","arguments":[{"name":"id","value":i}]}))
+                .collect::<Vec<_>>();
+            let trace = json!({"payload":{"source_sha256":"hash","scenario":"free","property":"P","witness":{"steps":steps}}}).to_string();
+            let mut report = json!({"mode":"behavior","property":"P","source_sha256":"hash",
+            "baseline":{"scenario":"free","replay":{"status":"verified","calls":4,"trace_omitted":false,"trace":trace}},
+            "assessment":{"status":"complete","disposition":"blocked",
+                "property":{"first_false_state":null},
+                "path":{"status":"blocked","completed_steps":index,"blocked_step":{
+                    "call":index+1,"source_state":index,"action":"send","arguments":steps[index]["arguments"]
+                }}}});
+            assert!(matches_blocked_call(&report));
+            for key in ["scenario", "property", "source_sha256", "lasso"] {
+                let mut altered = report.clone();
+                let mut raw: Value = serde_json::from_str(&trace).unwrap();
+                raw["payload"][key] = json!("other");
+                altered["baseline"]["replay"]["trace"] = json!(raw.to_string());
+                assert!(!matches_blocked_call(&altered));
+            }
+            for (other, step) in steps.iter().enumerate() {
+                report["assessment"]["path"]["blocked_step"]["arguments"] =
+                    step["arguments"].clone();
+                assert_eq!(matches_blocked_call(&report), index == other);
+            }
+            report["assessment"]["path"]["blocked_step"]["arguments"] =
+                steps[index]["arguments"].clone();
+            report["assessment"]["property"]["first_false_state"] = json!(index);
+            assert!(!matches_blocked_call(&report));
+            report["assessment"]["disposition"] = json!("survives");
+            assert!(matches_blocked_call(&report));
+            report["baseline"]["replay"]["trace"] = Value::Null;
+            assert!(!matches_blocked_call(&report));
+            report["baseline"]["replay"]["trace_omitted"] = json!(true);
+            assert!(matches_blocked_call(&report));
+        }
     }
 }

@@ -87,6 +87,17 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     });
   }
 
+  test("comparison rejects substituted blocked arguments without a state selection", async ({page}) => {
+    await alterComparison(page, "packet.report.assessment.path.blocked_step.arguments = [];");
+    await ready(page);
+    await example(page,"rollback");
+    await page.getByText("Compare two scenarios",{exact:true}).click();
+    await page.locator("#contrast-alternative").selectOption("fifo");
+    await page.locator("#run-contrast").click();
+    await expect(page.locator("#transport-status")).toContainText("comparison did not match");
+    await expect(page.locator("#contrast-result")).toHaveCount(0);
+  });
+
   test("failed contrast details cannot display a selected state", async ({page}) => {
     await alterComparison(page,`
       if (Object.hasOwn(input, "state")) {
