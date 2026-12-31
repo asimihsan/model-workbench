@@ -28,7 +28,9 @@ export async function investigateDelivery(page, expect, origin, mount) {
   for (const scenario of ["BestEffort", "ScheduledRetry", "NeverForget"]) {
     if (scenario === "ScheduledRetry") {
       await page.goto(origin + mount + "docs/garden-tutorial/");
-      await expect(page.locator("article").getByRole("link",{name:"Compare scheduling rules",exact:true})).toHaveAttribute("href",/models\/order-delivery\/$/);
+      await page.locator("article").getByRole("link",{name:"Compare scheduling rules",exact:true}).click();
+      await expect(page).toHaveURL(lesson);
+      await page.goto(origin + mount + "docs/garden-tutorial/");
       await transfer.click();
       await expect(page.locator("#example")).toHaveValue("order-delivery");
       await expect(page.locator("#property")).toHaveValue("DeliveredAfterAcceptance");
@@ -49,6 +51,7 @@ export async function investigateDelivery(page, expect, origin, mount) {
         "Named edges "+count+" · While pending "+count+" · Resolved 1");
       await expect(report.locator("li").filter({hasText:"retry"})).toContainText(
         "Named edges 1 · While pending 1 · Resolved 1");
+      await page.getByRole("link",{name:"Query",exact:true}).click();
     }
     await page.locator("#run").click();
     if (scenario === "NeverForget") {

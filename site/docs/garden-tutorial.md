@@ -70,7 +70,7 @@ Only one delivers the parcel. Does that mean the other two lose it?
 The check stopped early, so treat these counts as observations. They
 are neither probabilities nor a complete list of possible histories.
 
-Choose **Run check**, then **View witness**, **Go to trigger** and
+Choose **Query**, **Run check**, then **View witness**, **Go to trigger** and
 **List alternatives**. Compare the `RetryQueued` and `Forgotten` outcomes
 of `attempt`. Which still gives the worker a chance to help?
 Choose `Forgotten` and **Replay continuation failure**.

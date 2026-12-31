@@ -36,7 +36,12 @@ about a retry.</p>
 
 ## Change the scheduling rule
 
-Select `ScheduledRetry` and run the check again. Return to state `1`,
+Select `ScheduledRetry`. Choose **Coverage**, then **Check coverage**.
+Find `attempt` under **Response coverage**. Three transitions start while
+delivery is due. One delivers the parcel. The search stopped early.
+Keep this row for comparison with the repair.
+
+Choose **Query**, then **Run check**. Return to state `1`,
 list the alternatives and choose `RetryQueued` again. Compare the answer
 for this branch with the verdict for the whole design. Can both be right?
 
