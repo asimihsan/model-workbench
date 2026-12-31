@@ -32,7 +32,7 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(18);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(19);
   await checkPolicy(page,source,await readFile(root+"/examples/pip/packages.model","utf8"));
   await checkBatch(page,source);
   await checkFairnessHints(page,fair);
@@ -44,7 +44,8 @@ try {
   await checkCoverage(page,source,backup);
   const delivery = await readFile(root+"/examples/delivery-policy/order_delivery.model","utf8");
   const garden = await readFile(new URL("../examples/outcome-inventory/garden.model",import.meta.url),"utf8");
-  const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,delivery,garden}) => {
+  const outbox = await readFile(new URL("../examples/transactional-outbox/outbox.model",import.meta.url),"utf8");
+  const answers = await page.evaluate(async ({source,changed,fair,publishing,backup,delivery,garden,outbox}) => {
     const api = document.modelContext;
     const tools = await api.getTools();
     const engine = await import("./pkg/engine.js");
@@ -76,6 +77,19 @@ try {
     const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
     const order = {source:delivery,scenario:"ScheduledRetry",property:"DeliveredAfterAcceptance",work_limit:"5000000"};
     const inspect = {source:fair,scenario:"Strong",property:"NoStarvation",work_limit:"5000000"};
+    const matrix={source:outbox,property:"EventuallyFulfilled",work_limit:"100000",
+      scenarios:["WeakRelay","UnscheduledConsumer","ScheduledRelay"]};
+    const compared=await invoke("compare_fairness",matrix);
+    const {rows,summary}=compared.report.comparison;
+    if (compared.status!=="compared" || summary.sufficient.ordinal!==2 ||
+        rows.map(r=>r.result.verdict).join()!=="violation,violation,holds") throw Error("Wrong ordered fairness results");
+    const partial=await invoke("compare_fairness",{...matrix,reuse_graph:false,work_limit:summary.check_work});
+    if(partial.status!=="incomplete" || partial.report.comparison.summary.comparison!=="complete" ||
+        partial.report.comparison.rows[0].evidence.status!=="unstarted") throw Error("Invented replay");
+    const repeated=await invoke("compare_fairness",{...matrix,scenarios:["WeakRelay","WeakRelay"]});
+    if(repeated.report.comparison.rows[1].ordinal!==1) throw Error("Collapsed repeated scenario");
+    if((await invoke("compare_fairness",{...matrix,scenarios:["WeakRelay","SplitWrite"]})).status!=="diagnostic")
+      throw Error("Mixed configurations");
     const assumptionReply = await invoke("inspect_fairness",inspect);
     const {groups,obligations,work} = assumptionReply.report.assumptions;
     if (assumptionReply.status !== "inspected" || groups.length !== 2 || obligations.length !== 4 ||
@@ -435,7 +449,7 @@ try {
       behavior,
       await invoke("replay",{...replay,trace:behavior.report.trace})
     ];
-  },{source,changed,fair,publishing,backup,delivery,garden});
+  },{source,changed,fair,publishing,backup,delivery,garden,outbox});
   const [description,fifo,broken,zero,missing,large,oversized,allocation,
     interrupted,fixed,replayed,stale,limited,reverse,different,fairness,shortReplay,partial,incompatible,failed,
     padded,drawing,loop,oldDrawing,edited,short,legacy,lasso,legacyEnvelope,legacyPayload,

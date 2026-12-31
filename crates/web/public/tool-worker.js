@@ -230,10 +230,11 @@ self.onmessage = async ({data}) => {
     } else {
       const raw = session.execute(JSON.stringify(request));
       const reply = JSON.parse(raw);
+      const receipt = request.operation === "shorten_loop" || request.operation === "compare_fairness";
       if (reply.ok && (request.include_fairness_groups || request.operation === "inspect_fairness" ||
-          request.operation === "contrast" || request.operation === "shorten_loop") &&
+          request.operation === "contrast" || receipt) &&
           session.presentation_sha256() !== await digest(raw)) throw Error();
-      if (reply.ok && request.operation === "shorten_loop") {
+      if (reply.ok && receipt) {
         const packet = {raw,presentation_sha256:session.presentation_sha256()};
         // Structured clone transfers raw JSON as a string. Serializing the
         // packet again would count escaping that never crosses this boundary.

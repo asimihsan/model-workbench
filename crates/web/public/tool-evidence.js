@@ -446,7 +446,11 @@ export function generationMatches(requested, {engine,coverage,outcome,stats}, ca
 
 // Verify the final Worker hop before exposing a replacement artifact.
 // The digest detects transport drift. The engine performs strict replay.
-export async function shorteningResult(packet, request, local = false) {
+export function shorteningResult(packet, request, local = false) {
+  return receiptResult(packet,{...request,operation:"shorten_loop"},local);
+}
+
+export async function receiptResult(packet, request, local = false) {
   const encoder = new TextEncoder();
   const digest = async text => Array.from(new Uint8Array(
     await crypto.subtle.digest("SHA-256",encoder.encode(text))),
@@ -462,6 +466,22 @@ export async function shorteningResult(packet, request, local = false) {
   if (typeof raw !== "string" || raw.length > (local ? 67108864 : 65536) ||
       presentation_sha256 !== await digest(raw)) throw Error();
   const {ok,report} = JSON.parse(raw);
+  if (request.operation === "compare_fairness") {
+    const {schema,source_sha256,request:input,rows,summary} = report.comparison;
+    const pin = request.instance === undefined ? null : await digest(request.instance);
+    if (ok !== true || report.kind !== "fairness_comparison_v1" ||
+        schema !== "model-workbench/fairness/v1" || source_sha256 !== await digest(request.source) ||
+        report.pin_sha256 !== pin || input.instance_requested !== (pin !== null) ||
+        input.mode !== "scenarios" || input.property !== request.property ||
+        input.reuse_graph !== (request.reuse_graph ?? true) || input.work_limit !== request.work_limit ||
+        rows.length !== request.scenarios.length || input.scenarios.length !== rows.length ||
+        !request.scenarios.every((name,i)=>input.scenarios[i].scenario === name &&
+          input.scenarios[i].ordinal === i && rows[i].scenario === name && rows[i].ordinal === i) ||
+        ![summary.comparison,summary.evidence].every(value=>["complete","partial"].includes(value))) throw Error();
+    const status = summary.comparison === "complete" && summary.evidence === "complete" ? "compared" : "incomplete";
+    const result = {status,report,source_sha256};
+    return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
+  }
   if (ok !== true || report.kind !== "loop_shortening_v1" ||
       report.trace_sha256 !== await digest(request.trace) ||
       report.source_sha256 !== await digest(request.source) ||

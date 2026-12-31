@@ -378,6 +378,13 @@ agent.
   `fair_failure`, pass `report.outcome.trace` to `model_workbench_replay`.
   The failure shows a possible future in the model. The recording alone
   cannot tell you whether the application will take that path.
+- `model_workbench_compare_fairness` takes `source`, `property`, 1 to 64
+  ordered `scenarios`, a shared `work_limit` and an optional `instance`.
+  Set `reuse_graph` to false to rebuild each graph. Read
+  `report.comparison.rows` by ordinal. A `compared` reply can include
+  violations. An `incomplete` reply can contain a complete comparison
+  with insufficient work to replay a violation. Check both statuses in
+  `report.comparison.summary`. The first listed hold need not be minimal.
 - `model_workbench_inspect_fairness` takes `source`, `scenario`, `property`
   and `work_limit`. Supply the exact `instance` artifact if constants are free.
   For Fair Lock, inspect `NoStarvation` in `Strong`. Look in

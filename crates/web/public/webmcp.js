@@ -1,4 +1,4 @@
-import {shorteningResult} from "./tool-evidence.js";
+import {receiptResult} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
 const bytes = new TextEncoder();
 const validText = (value, max) => typeof value === "string" && value.length <= max &&
@@ -33,6 +33,7 @@ const optional = {
   describe:["include_action_locations","include_fairness_groups"],
   check_verified:["instance"],
   inspect_fairness:["instance"],
+  compare_fairness:["instance","reuse_graph"],
   contrast:["instance","baseline_trace","state","observables"]
 };
 const required = (operation,key) => !optional[operation]?.includes(key);
@@ -72,12 +73,17 @@ const fields = {
     recording:{type:"string",minLength:1,maxLength:262144,description:"Exact normalized recording JSON text including its configuration and property."}},
   check_all:{source, solver, work_limit, scenarios:batchNames, properties:batchNames},
   shorten_loop:{source, trace, work_limit},
+  compare_fairness:{source,property:name,work_limit,instance,
+    scenarios:{type:"array",items:name,minItems:1,maxItems:64,
+      description:"Declared scenarios in probe order. Repeats are distinct rows."},
+    reuse_graph:{type:"boolean",description:"Reuse compatible complete graphs by default. Logical charges are unchanged."}},
   resolve_bundle:{
     entry:{type:"string",maxLength:64,pattern:"^[A-Za-z0-9_-]+$",description:"ID of the model to resolve."},
     bundle:{type:"string",minLength:1,maxLength:2097152,description:"Exact model-workbench/source-bundle/v1 JSON text, up to 2 MiB."}
   }
 };
 const descriptions = {
+  compare_fairness:"Compare one temporal property across ordered scenarios sharing a scope and configuration. The shared allowance pays for checks first, then replay. Inspect report.comparison.summary for separate comparison and evidence completion. Compared can include violations. The first listed hold does not establish minimality. Check trigger coverage.",
   inspect_fairness:"List the weak and strong fairness obligations of one declared temporal query. Include a pinned instance if constants are free. Groups show the declaring scenario, source byte span and obligation indices. Inspection checks no executions and gives no progress verdict.",
   check_all:"Run 1 to 32 declared checks in source order, optionally intersecting scenarios and properties lists. Every name must match. Review selection.missing_combinations for undeclared pairs. Use the same solver and a work_limit per query. At most 5000000 total requested work. Prefer auto. Inspect each row's status and report.result.verdict. Checked includes violations. Incomplete means a per-check diagnostic or cutoff occurred. Declaration errors return diagnostic without rows. Replay individual traces separately.",
   check_recording:"Compare recorded commands, replies and observed fields with one supplied model and mapping. Matched explains this run only. Mismatch identifies the first incompatible prefix. Unresolved is inconclusive. Pass JSON.stringify(report) from a match to recording_response.",
@@ -115,7 +121,7 @@ function request(operation, args) {
           Number(value) > 5000000) return;
     } else if (spec.type === "array") {
       if ((key === "observables" && args.mode !== "behavior") || !Array.isArray(value) || value.length < spec.minItems ||
-          value.length > spec.maxItems || new Set(value).size !== value.length ||
+          value.length > spec.maxItems || (spec.uniqueItems && new Set(value).size !== value.length) ||
           !Array.from(value).every(item=>validText(item,spec.items.maxLength))) return;
     } else if (spec.type === "boolean") {
       if (typeof value !== "boolean") return;
@@ -124,7 +130,7 @@ function request(operation, args) {
     } else if (spec.enum) {
       if (!spec.enum.includes(value)) return;
     } else if (!validText(value,spec.maxLength)) return;
-    input[key] = value;
+    input[key] = Array.isArray(value) ? [...value] : value;
   }
   if (operation === "describe") input.include_variables = true;
   if (operation === "resolve_bundle" && /[^A-Za-z0-9_-]/.test(input.entry)) return;
@@ -192,8 +198,8 @@ function run(input, signal) {
       worker = new Worker(new URL("./tool-worker.js", import.meta.url), {type:"module"});
       worker.onerror = worker.onmessageerror = failed;
       worker.onmessage = event => {
-        if (input.operation !== "shorten_loop") return finish(event.data);
-        shorteningResult(event.data,input).then(finish,failed);
+        if (!["shorten_loop","compare_fairness"].includes(input.operation)) return finish(event.data);
+        receiptResult(event.data,input).then(finish,failed);
       };
       worker.postMessage(input);
     } catch { failed(); }
