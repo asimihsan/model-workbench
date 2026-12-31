@@ -105,3 +105,41 @@ fn unsupported_selection_never_silently_falls_back() {
         assert!(reply.get("report").is_none());
     }
 }
+
+#[test]
+fn shared_output_overflow_is_distinct_from_exhausted_work() {
+    let names = (0..5).map(|i| format!("Miss{i}")).collect::<Vec<_>>();
+    let mut source = format!(
+        "model Counter {{ var x: Seq<Bool, 8> init {{ x == [] }} action {}() when length(x) < 8 {{ x := append(x, true) }}\n",
+        "a".repeat(120_000)
+    );
+    for name in &names {
+        source.push_str(&format!("invariant {name} = not (length(x) == 8)\n"));
+    }
+    source.push_str("scenario S {}\n");
+    for name in &names {
+        source.push_str(&format!("check {name} in S\n"));
+    }
+    source.push('}');
+    let mut session = Session::default();
+    let mut run = |limit: &str| {
+        let request = json!({"operation":"study_safety_batch","source":source,"solver":"auto",
+            "include_instances":true,"filters":{"scenarios":["S"],"properties":names},
+            "share_safety":true,"work_limit":limit});
+        serde_json::from_str::<Value>(&session.execute_json(&request.to_string())).unwrap()
+    };
+    let incomplete = run("0");
+    assert_eq!(incomplete["ok"], true);
+    let rows = incomplete["report"]["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    assert!(
+        rows.iter()
+            .all(|row| row["check"]["result"]["verdict"] == "cutoff")
+    );
+    let overflow = run("50000");
+    assert_eq!(overflow["ok"], false);
+    assert_eq!(overflow["error"]["kind"], "cutoff");
+    assert_eq!(overflow["error"]["limit"], "output_bytes");
+    assert!(overflow.get("report").is_none());
+    assert!(session.presentation_sha256().is_none());
+}

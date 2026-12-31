@@ -43,7 +43,10 @@ independently. Clear **Share exploration across compatible safety checks**
 to run each check separately. Set `include_instances` to true to request
 the saved configuration as `instance_artifact` on rows with an instance.
 The default omits the file. Its bytes count toward the 8 MiB row budget
-across the group.
+across the group. If the encoded rows exceed that budget, the wire returns
+`ok: false` with `error.kind: "cutoff"` and `error.limit: "output_bytes"`.
+No rows are returned. A search that exhausts its work allowance instead
+keeps the affected row with a `cutoff` verdict.
 
 `describe` returns source-ordered **scenario/property/kind associations**, not independent name lists, each with the outcome its `expect` clause declares, when it has one. It validates declarations without searching or claiming full expression type validation. A selected check performs semantic elaboration.
 

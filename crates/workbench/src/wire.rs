@@ -277,7 +277,7 @@ impl Session {
         self.presentation_digest = None;
         let result = execute(request, self)
             .map(|report| json!({"ok": true, "report": report}))
-            .unwrap_or_else(error);
+            .unwrap_or_else(WireFailure::response);
         let mut output = Capped::<WIRE_BYTE_LIMIT>(Vec::new());
         match serde_json::to_writer(&mut output, &result) {
             Ok(()) => {
@@ -317,10 +317,9 @@ impl Session {
                 }
                 String::from_utf8(output.0).expect("JSON is UTF-8")
             }
-            Err(_) => serde_json::to_string(&error(Diagnostic::new(
-                DiagnosticKind::Cutoff,
-                "wire response exceeds size limit",
-            )))
+            Err(_) => serde_json::to_string(
+                &WireFailure::OutputBytes("wire response exceeds size limit").response(),
+            )
             .expect("diagnostic JSON"),
         }
     }
@@ -339,7 +338,33 @@ fn supplied_coordinates<'de, D: serde::Deserializer<'de>>(
     Vec::<Vec<u8>>::deserialize(d).map(Some)
 }
 
-fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
+// Keep transport failures separate from query diagnostics. Callers can
+// distinguish a missing report from a report containing incomplete checks.
+enum WireFailure {
+    Diagnostic(Diagnostic),
+    OutputBytes(&'static str),
+}
+
+impl From<Diagnostic> for WireFailure {
+    fn from(value: Diagnostic) -> Self {
+        Self::Diagnostic(value)
+    }
+}
+
+impl WireFailure {
+    fn response(self) -> Json {
+        match self {
+            Self::Diagnostic(diagnostic) => error(diagnostic),
+            Self::OutputBytes(message) => {
+                let mut reply = error(Diagnostic::new(DiagnosticKind::Cutoff, message));
+                reply["error"]["limit"] = json!("output_bytes");
+                reply
+            }
+        }
+    }
+}
+
+fn decode_request(request: &str) -> Result<Request, Diagnostic> {
     if request.len() > WIRE_BYTE_LIMIT {
         return Err(Diagnostic::new(
             DiagnosticKind::Cutoff,
@@ -412,10 +437,12 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             "expected a reduction request with class records and decimal limits",
         ));
     }
-    let request: Request =
-        serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))?;
+    serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))
+}
+
+fn execute(request: &str, session: &mut Session) -> Result<Json, WireFailure> {
     let storage = session.storage;
-    match request {
+    match decode_request(request)? {
         Request::ResolveBundle { entry, bundle } => {
             let model = crate::BundleManifest::from_json(bundle)?.resolve(&entry)?;
             Ok(json!({"kind": "resolved_bundle", "source": model.source()}))
@@ -620,14 +647,14 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                 work_limit: limit(work_limit)?,
                 ..CheckOptions::default()
             };
-            study_batch::execute(
+            return study_batch::execute(
                 document,
                 options,
                 filters,
                 share_safety,
                 solver,
                 include_instances,
-            )
+            );
         }
         Request::CheckPinned {
             source,
@@ -808,6 +835,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             replay::View::Diagram(detail),
         ),
     }
+    .map_err(WireFailure::from)
 }
 // The order can affect the first witness and the exact cutoff. Preserve
 // the request even if the search never reaches canonical certification.

@@ -1,5 +1,6 @@
 //! Experimental portable entry point for the existing sequential batch planner.
 
+use super::WireFailure;
 use model_workbench_protocol::{
     WorkUnits,
     check::v2::{
@@ -32,7 +33,7 @@ pub(super) fn execute(
     share_safety: bool,
     requested: RequestedSolver,
     include_instances: bool,
-) -> Result<Json, Diagnostic> {
+) -> Result<Json, WireFailure> {
     let work_limit = options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
     let plan = BatchCheckPlan::prepare(
         document,
@@ -45,7 +46,8 @@ pub(super) fn execute(
                 RequestedSolver::Owned => {
                     return Err(super::bad(
                         "shared safety does not support explicit owned solving",
-                    ));
+                    )
+                    .into());
                 }
             }),
             share_safety,
@@ -56,7 +58,8 @@ pub(super) fn execute(
     if !(1..=STUDY_BATCH_MAX_ROWS).contains(&count) {
         return Err(super::bad(format!(
             "select 1 to {STUDY_BATCH_MAX_ROWS} declared checks for the safety batch study"
-        )));
+        ))
+        .into());
     }
     // Automatic grouping targets behavioral safety only.
     if requested == RequestedSolver::Auto
@@ -67,14 +70,14 @@ pub(super) fn execute(
             )
         })
     {
-        return Err(super::bad(
-            "automatic safety batches require only behavioral invariants",
-        ));
+        return Err(
+            super::bad("automatic safety batches require only behavioral invariants").into(),
+        );
     }
     if work_limit > MAX_WORK_PER_QUERY || work_limit * count as u64 > MAX_BATCH_WORK {
         return Err(super::bad(format!(
             "safety batch study supports up to {MAX_WORK_PER_QUERY} work per query and {MAX_BATCH_WORK} across queries"
-        )));
+        )).into());
     }
 
     let mut results = plan.sequential(document)?;
@@ -135,14 +138,15 @@ pub(super) fn execute(
             bytes: Vec::new(),
         };
         serde_json::to_writer(&mut bytes, &row).map_err(|error| {
-            Diagnostic::new(
-                if error.is_io() {
-                    DiagnosticKind::Cutoff
-                } else {
-                    DiagnosticKind::Evaluation
-                },
-                format!("encode safety batch row: {error}"),
-            )
+            if error.io_error_kind() == Some(io::ErrorKind::FileTooLarge) {
+                WireFailure::OutputBytes("safety batch rows exceed their byte limit")
+            } else {
+                Diagnostic::new(
+                    DiagnosticKind::Evaluation,
+                    format!("encode safety batch row: {error}"),
+                )
+                .into()
+            }
         })?;
         remaining -= bytes.bytes.len();
         rows.push(
@@ -167,6 +171,7 @@ pub(super) fn execute(
             DiagnosticKind::Evaluation,
             format!("encode safety batch: {error}"),
         )
+        .into()
     })
 }
 
@@ -189,9 +194,7 @@ struct BoundedRow {
 impl io::Write for BoundedRow {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         if bytes.len() > self.limit - self.bytes.len() {
-            return Err(io::Error::other(
-                "safety batch rows exceed their byte limit",
-            ));
+            return Err(io::ErrorKind::FileTooLarge.into());
         }
         self.bytes.write(bytes)
     }

@@ -184,7 +184,7 @@ async function checkBatch({operation,source,solver,work_limit,scenarios,properti
       // aggregate encoding failure establishes that the tool cannot fit
       // the rows. Preserve every individual search cutoff as evidence.
       if (reply.ok === false && reply.error.kind === "cutoff" &&
-          reply.error.message === "encode safety batch row: safety batch rows exceed their byte limit")
+          reply.error.limit === "output_bytes")
         return {failure:{status:"output_limit"}};
       if (!reply.ok) return {failure:await summarize(request,reply,sourceHash,session)};
       const report = reply.report;
