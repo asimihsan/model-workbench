@@ -67,6 +67,14 @@ export async function investigateGarden(page,expect,origin,mount) {
   const pageOnly = page.getByRole("textbox",{name:"Markdown for manual copying"});
   await expect(pageOnly).toBeFocused();
   await expect(pageOnly).not.toHaveValue(/Hail at any time · violation/);
+  await page.evaluate(()=>{
+    navigator.clipboard.writeText = () => new Promise((_,reject)=>{window.denyCopy=reject;});
+  });
+  await include.press("Enter");
+  await run.focus();
+  await page.evaluate(()=>window.denyCopy(Error("Delayed denial")));
+  await expect(manual).toBeVisible();
+  await expect(run).toBeFocused();
   await lab.locator("#garden-cutoff").press("Enter");
   await expect(status).toContainText("work limit",{timeout:35000});
   await expect(detail).toContainText("remains unresolved");

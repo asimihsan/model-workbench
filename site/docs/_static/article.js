@@ -73,6 +73,7 @@ if (bar) {
   async function copy(extra) {
     clear();
     const current = generation;
+    const originalFocus = document.activeElement;
     const payload = text + extra;
     const message = extra ? feedback : status;
     try {
@@ -83,9 +84,13 @@ if (bar) {
       message.after(fallback);
       fallback.value = payload;
       fallback.hidden = false;
-      fallback.focus();
-      fallback.select();
-      message.textContent = "Clipboard unavailable. Copy the selected text.";
+      if (document.activeElement === originalFocus) {
+        fallback.focus();
+        fallback.select();
+        message.textContent = "Clipboard unavailable. Copy the selected text.";
+      } else {
+        message.textContent = "Clipboard unavailable. Copy the text below.";
+      }
     }
   }
   button.hidden = false;

@@ -75,6 +75,7 @@ table { font-size: .94rem; }
 .page-copy textarea { height: 12rem; }
 .page-copy summary { cursor: pointer; }
 .guided-copy:has(details[hidden]) { display: none; }
+.guided-copy button { scroll-margin-block: .5rem; }
 .guided-copy summary { color: var(--color-brand-primary); font-weight: bold; }
 .guided-copy [aria-live] { display: block; }
 .page-copy pre { white-space: pre-wrap; overflow-wrap: anywhere; }
