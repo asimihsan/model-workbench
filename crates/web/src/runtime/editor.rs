@@ -41,6 +41,7 @@ pub(crate) struct Context {
     cursor: RwSignal<(u32, u32)>,
     selected: RwSignal<Option<Action>>,
     coverage: RwSignal<Option<CoverageLink>>,
+    comparison_origin: RwSignal<Weak<serde_json::Value>>,
 }
 
 impl Context {
@@ -50,6 +51,7 @@ impl Context {
             cursor: RwSignal::new((0, 0)),
             selected: RwSignal::new(None),
             coverage: RwSignal::new(None),
+            comparison_origin: RwSignal::new(Weak::new()),
         }
     }
 
@@ -64,6 +66,13 @@ impl Context {
             && self.coverage.with_untracked(Option::is_some)
         {
             self.coverage.set(None);
+        }
+        if self.cursor.get_untracked() != (from, to)
+            && self
+                .comparison_origin
+                .with_untracked(|origin| origin.strong_count() != 0)
+        {
+            self.comparison_origin.set(Weak::new());
         }
         self.cursor.set((from, to));
         let action = self

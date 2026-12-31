@@ -335,6 +335,15 @@ export function registerContrastCases({ test, expect, ready, example, openSource
         await page.locator("#contrast-next-state").click();
         await expect(page.locator("#contrast-incoming-call")).toContainText("RollbackCommand");
         await expect(page.locator("#contrast-state-alternative")).toContainText("did not reach");
+        await page.locator("#contrast-next-state").click();
+        await expect(page.locator("#contrast-position")).toHaveText("State 4 of 4");
+        await page.getByRole("button",{name:"Inspect assignment to running"}).click({timeout:3500});
+        await page.keyboard.press("Alt+Enter");
+        await expect(page.locator("#contrast-state-detail")).toBeFocused({timeout:3000});
+        await page.locator("#blocked-link button").click();
+        await page.keyboard.press("Alt+Enter");
+        await expect(page.locator("#contrast-blocked")).toBeFocused();
+        await expect(page.locator("#contrast-position")).toHaveText("State 4 of 4");
         await page.locator("#blocked-link button").click();
         await page.keyboard.insertText("true");
         await expect(page.locator("#stale-result")).toBeVisible();

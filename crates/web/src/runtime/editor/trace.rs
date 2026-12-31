@@ -145,6 +145,7 @@ pub(crate) fn blocked_link(state: RwSignal<AppState>) -> Option<impl IntoView + 
             <button on:click=move |_| with(|runtime| {
                 let app = runtime.state.get_untracked();
                 if current_block(&app, &response) && let Some(editor) = runtime.editor {
+                    runtime.context.comparison_origin.set(Weak::new());
                     let _ = bridge::focus_span(editor, &app.inputs.source, span.start.into(), span.end.into());
                 }
             })>{label}</button>
@@ -179,8 +180,10 @@ pub(crate) fn comparison_links(state: RwSignal<AppState>) -> Option<impl IntoVie
         view! { <button on:click=move |_| with(|runtime| {
             let app = runtime.state.get_untracked();
             if incoming(&app).is_some_and(|(_, current)| Arc::ptr_eq(current, &detail))
-                && let Some(editor) = runtime.editor {
-                let _ = bridge::focus_span(editor, &app.inputs.source, span.start.into(), span.end.into());
+                && let Some(editor) = runtime.editor
+                && bridge::focus_span(editor, &app.inputs.source, span.start.into(), span.end.into()).is_ok()
+            {
+                runtime.context.comparison_origin.set(Arc::downgrade(&detail));
             }
         })>{label}</button> }
     };
@@ -222,6 +225,11 @@ pub(super) fn occurrences(site: Arc<Transition>, state: RwSignal<AppState>) -> i
         if let Some((name, detail)) = incoming(&app)
             && name == site.name
         {
+            // Alt+Enter follows the first button. A blocked call and a later
+            // baseline assignment can belong to the same action declaration.
+            let from_detail = expect_context::<Context>()
+                .comparison_origin
+                .with(|origin| origin.ptr_eq(&Arc::downgrade(detail)));
             let detail = detail.clone();
             links.push(view! {
                 <button on:click=move |_| {
@@ -230,6 +238,9 @@ pub(super) fn occurrences(site: Arc<Transition>, state: RwSignal<AppState>) -> i
                     }
                 }>{format!("Back to comparison state {}",app.selected_step)}</button>
             }.into_any());
+            if from_detail {
+                links.reverse();
+            }
         }
         if links.is_empty() {
             links.push(view! {<span>"Select a comparison state reached by this action to follow it back."</span>}.into_any());
