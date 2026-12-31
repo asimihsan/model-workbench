@@ -891,8 +891,8 @@ change the identities stored in those endorsements. The ordered key cannot
 use that swap while it keeps the endorsements. Swapping ordinary roles still
 works. Both commands should report a violation with the same trace digest.
 
-Before trying a group, discovery checks whether the state can form an
-ordered key. A set or map anywhere in the state rules out that key,
+Before scanning expressions for exchangeable identities, discovery
+checks whether the state can form an ordered key. A set or map anywhere in the state rules out that key,
 even inside an empty sequence. This check consumes discovery work.
 When discovery proposes several groups, Workbench inspects them separately
 before searching. It drops a group if the planner cannot lift its swaps
@@ -947,6 +947,11 @@ fields can vary or their domains admit at least 256 combinations.
 A map can cross this threshold even in a short model. With no groups
 and a relational action, the selector checks ordinarily.
 
+If the dependency check retains every field, projection would still
+distinguish every state. The selector chooses ordinary search before
+visiting any states and reports `full_key`. In this case `discovery_work`
+includes the entire planning cost. An incomplete plan ends the check.
+
 These are experimental thresholds. Guard conditions may prevent most
 combinations, and a violation may appear early. Choosing `labeled` skips
 discovery entirely. A cutoff or refusal ends the run.
@@ -970,16 +975,22 @@ and the lease can be available or occupied. This estimate guides the choice
 of search. The dependency check independently determines which fields
 the search may omit.
 
-Now try an early failure. At 1,397 work units the selector stops before
-it can report a violation. The ordinary check finds one within that
-allowance and verifies the trace separately. Increase the limit to
-2,210 and the selector also finds the violation, including verification.
+Now ask whether the lead worker can ever cancel. This time the guarantee
+reads the cancellation history. Canceling requires waiting, and a worker
+can claim a lease while waiting. The dependency check retains all three
+fields, including lease availability.
 
 ```sh
 "$LAB" class-discovery labeled "$MODEL" Named LeadNeverCanceled 1397
-"$LAB" class-discovery select "$MODEL" Named LeadNeverCanceled 1397
-"$LAB" class-discovery select "$MODEL" Named LeadNeverCanceled 2210
+"$LAB" class-discovery select "$MODEL" Named LeadNeverCanceled 1297
+"$LAB" class-discovery select "$MODEL" Named LeadNeverCanceled 1298
 ```
+
+The selector stops one unit short on the second command. The third
+finds the same failure as the first. The lead worker requests a lease
+and then cancels. Compare the trace digests. The selector spends 495
+units on planning and 803 on ordinary checking. Both successful commands
+report 275 additional units for separate replay.
 
 Read `labeled_states` only for ordinary checks and `representatives` only
 for reduced checks. The three experimental modes emit

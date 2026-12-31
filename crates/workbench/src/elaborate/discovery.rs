@@ -37,6 +37,16 @@ impl<'a> Elaboration<'a> {
         {
             return Ok((selected, Some(Vec::new())));
         }
+        // An empty partition checks just the ordered layout. A single
+        // unordered field excludes this route even if projection drops it.
+        match model.ordered_orbit_plan(&[], meter) {
+            Err(model_workbench_core::Diagnostic::WorkLimit) => return Ok((selected, None)),
+            Err(model_workbench_core::Diagnostic::InvalidRead) => {
+                return Ok((selected, Some(Vec::new())));
+            }
+            // Preserve other diagnostics on the full certification path.
+            _ => {}
+        }
         let roots = d
             .facts
             .iter()

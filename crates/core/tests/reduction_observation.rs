@@ -403,3 +403,23 @@ mod observed {
         }
     }
 }
+
+#[test]
+fn unsupported_projection_preserves_the_selection_prefix() {
+    let model = template().check().unwrap();
+    let meter = Meter::new(Some(LIMIT));
+    meter.charge().unwrap();
+    for query in [
+        Query::Reachable(property()),
+        #[cfg(feature = "branch-observation-study")]
+        Query::Invariant(Expr::ObserveCondition(0, Box::new(property()))),
+    ] {
+        let report = model
+            .study_distinct_safety_projection(&query, &meter)
+            .unwrap();
+        assert_eq!(report.outcome, ProjectionOutcome::Unsupported);
+        assert_eq!(report.stats.work, 1);
+        assert_eq!(report.stats.work, meter.work());
+        assert_eq!(report.stats.states, 0);
+    }
+}

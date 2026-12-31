@@ -161,19 +161,56 @@ impl CheckedTemplate {
             prune_bindings,
             analysis_work_limit,
         );
-        let cache_kind = match &cache {
-            Some(ProjectionCache::Empty(_)) => Some(TransitionCacheKind::EmptyGroups),
-            Some(ProjectionCache::Delta(_)) => Some(TransitionCacheKind::Deltas),
-            None => None,
-        };
         let Some(prepared) = prepared else {
-            report.cache_execution = cache_kind.map(TransitionCacheExecution::not_planned);
+            report.cache_execution = cache
+                .as_ref()
+                .map(ProjectionCache::kind)
+                .map(TransitionCacheExecution::not_planned);
             return report;
         };
+        self.run_prepared_projection(query, &meter, report, prepared, retained_node_limit, cache)
+    }
+
+    /// Plan once and visit representatives only when the key omits a field.
+    /// None means a full key was certified and no traversal started. The caller
+    /// may then run ordinary checking against the same meter. Every other
+    /// result, including incomplete preparation, ends selection.
+    pub fn study_distinct_safety_projection(
+        &self,
+        query: &Query,
+        meter: &Meter,
+    ) -> Option<ProjectionReport> {
+        let (report, prepared, _) =
+            self.prepare_projection_with_analysis_limit(query, meter, false, ANALYSIS_WORK_LIMIT);
+        let Some(prepared) = prepared else {
+            return Some(report);
+        };
+        if prepared.slots.len() == self.variables.len() {
+            return None;
+        }
+        Some(self.run_prepared_projection(
+            query,
+            meter,
+            report,
+            prepared,
+            RETAINED_NODE_LIMIT,
+            None,
+        ))
+    }
+
+    fn run_prepared_projection(
+        &self,
+        query: &Query,
+        meter: &Meter,
+        mut report: ProjectionReport,
+        prepared: PreparedProjection<'_>,
+        retained_node_limit: usize,
+        cache: Option<ProjectionCache<'_>>,
+    ) -> ProjectionReport {
         let mut membership =
             Membership::new(prepared.slots, prepared.argument_nodes, retained_node_limit);
         let bound = self.bind_with_storage(&prepared.constants, prepared.storage);
-        let mut run = Run::new(&meter);
+        let mut run = Run::new(meter);
         run.prefix_plan = prepared.prefix.as_ref();
         run.transition_census = match &cache {
             Some(ProjectionCache::Empty(_)) => {
@@ -191,7 +228,7 @@ impl CheckedTemplate {
             )
             .unwrap_or_else(|verdict| verdict);
         let census = run.transition_census.take();
-        report.cache_execution = cache_kind.map(|kind| {
+        report.cache_execution = cache.as_ref().map(ProjectionCache::kind).map(|kind| {
             let mut execution = TransitionCacheExecution::prepared(kind, census.as_ref());
             execution.finish(census.as_ref());
             execution
@@ -205,7 +242,7 @@ impl CheckedTemplate {
             }
             None => {}
         }
-        if prune_bindings {
+        if prepared.prefix.is_some() {
             report.binding_counts = Some(run.prefix_counts);
         }
         report.stats.states = run.states.len();
@@ -217,7 +254,7 @@ impl CheckedTemplate {
                 ProjectionCutoff::Traversal
             });
         }
-        self.finish_projection(query, &prepared.constants, &meter, verdict, report)
+        self.finish_projection(query, &prepared.constants, meter, verdict, report)
     }
 
     /// Inspect the planning path used by a projected safety search.
@@ -259,7 +296,10 @@ impl CheckedTemplate {
     ) {
         let mut report = ProjectionReport {
             outcome: ProjectionOutcome::Unsupported,
-            stats: Stats::default(),
+            stats: Stats {
+                work: meter.work(),
+                ..Stats::default()
+            },
             analysis_work: 0,
             replay_work: 0,
             binding_counts: prune_bindings.then(PrefixCounts::default),
@@ -407,6 +447,15 @@ enum Preparation<'a> {
 enum ProjectionCache<'a> {
     Empty(&'a mut Option<EmptyGroupCacheStats>),
     Delta(&'a mut Option<DeltaGroupCacheStats>),
+}
+
+impl ProjectionCache<'_> {
+    fn kind(&self) -> TransitionCacheKind {
+        match self {
+            Self::Empty(_) => TransitionCacheKind::EmptyGroups,
+            Self::Delta(_) => TransitionCacheKind::Deltas,
+        }
+    }
 }
 
 pub(in crate::search) struct PreparedProjection<'a> {

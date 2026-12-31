@@ -230,3 +230,125 @@ fn projection_threshold_counts_possible_values_even_for_a_full_update() {
         }
     }
 }
+
+#[test]
+fn a_full_dependency_closure_preserves_the_early_lease_failure() {
+    let doc = prepare(include_str!(
+        "../../../../examples/lease-cancellation/lease_cancellation.model"
+    ))
+    .unwrap();
+    let run = |limit| {
+        study_safety_selection(
+            &doc,
+            "Named",
+            "LeadNeverCanceled",
+            limit,
+            SafetyGoal::Verdict,
+        )
+        .unwrap()
+    };
+    let SafetySelection::Ordinary {
+        report,
+        discovery_work,
+        ..
+    } = run(1397)
+    else {
+        panic!("projection dropped no fields")
+    };
+    assert_eq!(report.outcome, Outcome::Violation);
+    let total = report.stats.work;
+    assert_eq!(total, 803 + discovery_work);
+    let bytes = model_workbench::encode_trace(&report).unwrap();
+    let trace = replay(&doc, &bytes, Some(275)).unwrap();
+    assert_eq!(
+        trace
+            .witness
+            .steps
+            .iter()
+            .map(|step| step.action.as_str())
+            .collect::<Vec<_>>(),
+        ["request", "cancel"]
+    );
+    for limit in [discovery_work, total - 1, total, total + 1] {
+        let SafetySelection::Ordinary {
+            report: actual,
+            discovery_work: prefix,
+            ..
+        } = run(limit)
+        else {
+            panic!("route changed")
+        };
+        assert_eq!(prefix, discovery_work);
+        let expected = check(&doc, "Named", "LeadNeverCanceled", Some(limit - prefix)).unwrap();
+        assert_eq!(actual.stats.work, expected.stats.work + prefix);
+        assert_eq!(actual.outcome, expected.outcome);
+        assert_eq!(
+            actual.outcome,
+            if limit < total {
+                Outcome::Cutoff
+            } else {
+                Outcome::Violation
+            }
+        );
+        if limit < total {
+            assert!(actual.witness.is_none());
+        } else {
+            assert_eq!(model_workbench::encode_trace(&actual).unwrap(), bytes);
+        }
+    }
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(24))]
+    #[test]
+    fn chained_guards_switch_routes_only_when_a_field_can_be_dropped(
+        count in 5usize..=8, reverse in proptest::bool::ANY, blocked in proptest::bool::ANY,
+    ) {
+        let mut source = String::from("model Chain { ");
+        for i in 0..count {source.push_str(&format!("var ready{i}: Bool "));}
+        source.push_str("init { true");
+        for i in 0..count {source.push_str(&format!(" and not ready{i}"));}
+        source.push_str(" } ");
+        for j in 0..count {
+            let i=if reverse {count-1-j}else{j};
+            let guard=if i==0 {(!blocked).to_string()}else{format!("ready{}",i-1)};
+            source.push_str(&format!("action start{i}() when {guard} {{ ready{i} := true }} "));
+        }
+        for full in [false,true] {
+            let last=if full {count-1}else{count-2};
+            let doc=prepare(&format!("{source} invariant Safe = not ready{last} scenario S {{}} check Safe in S }}")).unwrap();
+            let run=|limit| study_safety_selection(&doc,"S","Safe",limit,SafetyGoal::Verdict).unwrap();
+            let (outcome,trace,cost)=match run(100_000){
+                SafetySelection::Ordinary{reason,report,discovery_work}=>{
+                    assert!(full);
+                    assert_eq!(reason,model_workbench::OrdinaryReason::FullKey);
+                    let expected=check(&doc,"S","Safe",Some(100_000)).unwrap();
+                    assert_eq!(report.stats.work,expected.stats.work+discovery_work);
+                    assert!(matches!(run(discovery_work-1),SafetySelection::Projection{check,..} if check.outcome().unwrap()==Outcome::Cutoff));
+                    (report.outcome,report.witness.as_ref().map(|_|model_workbench::encode_trace(&report).unwrap()),report.stats.work)
+                }
+                SafetySelection::Projection{check,..}=>{
+                    assert!(!full);
+                    (check.outcome().unwrap(),check.trace.transpose().unwrap(),check.projection.stats.work)
+                }
+                _=>panic!("unexpected symmetry"),
+            };
+            // Independent chain oracle. Only the first link can start without
+            // a predecessor, and each step can enable at most one more link.
+            assert_eq!(outcome,if blocked {Outcome::Holds}else{Outcome::Violation});
+            assert_eq!(trace.is_some(),!blocked);
+            if let Some(bytes)=trace {
+                let verified=replay(&doc,&bytes,Some(100_000)).unwrap();
+                assert_eq!(verified.witness.steps.len(),last+1);
+            }
+            for limit in [cost-1,cost] {
+                let actual=match run(limit) {
+                    SafetySelection::Ordinary{report,..}=>report.outcome,
+                    SafetySelection::Projection{check,..}=>check.outcome().unwrap(),
+                    _=>panic!("unexpected symmetry"),
+                };
+                assert_eq!(actual,if limit==cost {outcome}else{Outcome::Cutoff});
+            }
+        }
+    }
+}

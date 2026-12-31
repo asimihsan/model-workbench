@@ -165,6 +165,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
                     report,
                 } => {
                     let reason = match reason {
+                        OrdinaryReason::FullKey => "full_key",
                         OrdinaryReason::RelationalAction => "relational_action",
                         OrdinaryReason::Labeled => "labeled",
                         OrdinaryReason::SmallLayout => "small_layout",
@@ -305,6 +306,47 @@ mod tests {
         assert_eq!(projected["result"]["outcome"], "cutoff");
         assert_eq!(projected["result"]["cutoff"], "traversal");
         assert!(projected["result"].get("labeled_states").is_none());
+    }
+
+    #[test]
+    fn a_full_key_spends_planning_work_before_ordinary_search() {
+        if crate::heap::allocator() != "system" {
+            return;
+        }
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/lease-cancellation/lease_cancellation.model"
+        );
+        let observe = |mode: &str, limit: &str| -> Value {
+            let args = [mode, path, "Named", "LeadNeverCanceled", limit];
+            serde_json::from_str(&run(args.into_iter().map(str::to_owned)).unwrap()).unwrap()
+        };
+        let selected = observe("select", "1397");
+        let labeled = observe("labeled", "1397");
+        let result = &selected["result"];
+        assert_eq!(result["reason"], "full_key");
+        assert_eq!(result["outcome"], "violation");
+        assert_eq!(result["separate_replay_work"], "275");
+        assert_eq!(result["trace_sha256"], labeled["result"]["trace_sha256"]);
+        assert_eq!(selected["discovery_work"], "495");
+        assert_eq!(selected["total_work"], "1298");
+        let total = selected["total_work"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        assert_eq!(
+            total,
+            803 + selected["discovery_work"]
+                .as_str()
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+        );
+        let short = observe("select", &(total - 1).to_string());
+        assert_eq!(short["result"]["outcome"], "cutoff");
+        assert!(short["result"]["trace_sha256"].is_null());
+        assert_eq!(observe("select", &total.to_string())["result"], *result);
     }
 
     #[test]

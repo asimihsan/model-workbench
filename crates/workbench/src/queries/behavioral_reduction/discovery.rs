@@ -88,22 +88,6 @@ fn discover<'a>(
     let Some(mut proposed) = candidates else {
         return Ok(ClassDiscovery::DiscoveryCutoff { work });
     };
-    // With no axes, Core checks only the state layout. Sets and maps
-    // cannot form an ordered key, even when projection omits those slots.
-    // Discard unusable proposals before lifting or starting any search.
-    if !proposed.is_empty() {
-        match model.ordered_orbit_plan(&[], meter) {
-            Err(model_workbench_core::Diagnostic::WorkLimit) => {
-                return Ok(ClassDiscovery::DiscoveryCutoff { work: meter.work() });
-            }
-            Err(model_workbench_core::Diagnostic::InvalidRead) => {
-                return Ok(ClassDiscovery::NoCandidates { work: meter.work() });
-            }
-            // Leave other failures to the actual certificate and its diagnostics.
-            _ => {}
-        }
-    }
-    let work = meter.work();
     if proposed.len() > 1 {
         let mut kept = Vec::new();
         for (sort, members) in &proposed {
@@ -201,6 +185,7 @@ pub enum SafetyGoal {
 pub enum OrdinaryReason {
     Labeled,
     SmallLayout,
+    FullKey,
     RelationalAction,
     NoClass,
 }
@@ -276,19 +261,18 @@ pub fn study_safety_selection<'a>(
         // an untouched flag need not expand a single-initial-state graph.
         let layout = model.varying_layout();
         if layout.is_some_and(|(fields, combinations)| fields > 4 || combinations >= 256) {
-            // No traversal has started. The class-free checker owns a separate
-            // meter, so pass only the unspent allowance and restore the prefix
-            // even on planning, traversal and replay cutoffs.
-            let mut projection = model.study_fixed_safety_projection(query, work_limit - work);
-            projection.stats.work += work;
-            projection.analysis_work += work;
-            let checked = finish_check(document, scenario, property, &selected, projection, true)?;
-            return Ok(SafetySelection::Projection {
-                discovery_work: work,
-                check: Box::new(checked),
-            });
-        }
-        if layout.is_none() {
+            if let Some(mut projection) = model.study_distinct_safety_projection(query, &meter) {
+                // Total work already includes the class scan on the shared meter.
+                projection.analysis_work += work;
+                let checked =
+                    finish_check(document, scenario, property, &selected, projection, true)?;
+                return Ok(SafetySelection::Projection {
+                    discovery_work: work,
+                    check: Box::new(checked),
+                });
+            }
+            OrdinaryReason::FullKey
+        } else if layout.is_none() {
             OrdinaryReason::RelationalAction
         } else if work == 0 {
             OrdinaryReason::SmallLayout
