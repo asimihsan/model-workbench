@@ -420,6 +420,16 @@ agent.
   input. Its zero-based `obligation_indices` can repeat or be empty.
   A cutoff returns a diagnostic without a report. Inspection checks the
   configuration and grounds the rules. It explores no transitions.
+- `model_workbench_inspect_reduction` takes `source`, `scenario`, `property`
+  and `work_limit`. It plans the same search as `inspect-property --explain-search`.
+  Ask about `MutualExclusion` in Fair Lock's `Weak` scenario. The planner
+  declines because `acquire` uses a relational transition. Ordinary checking
+  remains available. A `ready` decision lists required and omitted state
+  variables. It establishes eligibility only. No states have been explored.
+  Set `analysis_work_limit` to cap dependency analysis within the overall
+  allowance. A cutoff leaves eligibility open. To propose interchangeable
+  identities, supply `classes` such as `[{"sort":"Peer","members":["A","B"]}]`.
+  Use one group per sort and at most 16 adjacent swaps in total.
 - `model_workbench_inspect_property` takes `source`, `scenario`, `property`
   and `work_limit`. For Rollback, inspect `ConvergedWhenQuiescent` in
   `fifo`. The condition reads the pending queue through a helper.

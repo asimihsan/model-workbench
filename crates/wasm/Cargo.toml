@@ -15,7 +15,7 @@ shared-safety-study = ["model-workbench/shared-safety-study"]
 safety-orbit-study = ["model-workbench/safety-orbit-study", "dep:serde_json"]
 
 [dependencies]
-model-workbench = { path = "../workbench", features = ["model-session-study", "branch-observation-study"] }
+model-workbench = { path = "../workbench", features = ["model-session-study", "branch-observation-study", "behavioral-reduction-study"] }
 serde_json = { version = "1", optional = true }
 wasm-bindgen = "=0.2.130"
 

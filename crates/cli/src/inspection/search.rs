@@ -1,8 +1,8 @@
 use std::io::{self, Write};
 
 use model_workbench::{
-    Diagnostic, DiagnosticKind, ProjectionCutoff, ReductionDecision, ReductionDecline, WorkUnits,
-    inspect_reduced_safety_with_analysis_limit,
+    Diagnostic, DiagnosticKind, WorkUnits, inspect_reduced_safety_with_analysis_limit,
+    wire::reduction_decision,
 };
 use model_workbench_protocol::{reduced_safety::AtomClass, reduction_plan as wire};
 
@@ -33,7 +33,7 @@ pub(super) fn run(
         })
     });
     let (work, decision) = match &result {
-        Ok(result) => (result.work, wire_decision(&result.decision)?),
+        Ok(result) => (result.work, reduction_decision(&result.decision)?),
         Err(error) => (
             0,
             wire::Decision::Error {
@@ -72,54 +72,6 @@ pub(super) fn run(
         wire::Decision::Error { diagnostic } if diagnostic.kind == DiagnosticKind::Cutoff => 3,
         _ => 2,
     })
-}
-
-fn wire_decision(decision: &ReductionDecision) -> Result<wire::Decision<'_>, Diagnostic> {
-    Ok(match decision {
-        ReductionDecision::Ready {
-            required_state,
-            omitted_state,
-        } => wire::Decision::Ready {
-            required_state: required_state.clone(),
-            omitted_state: omitted_state.clone(),
-        },
-        ReductionDecision::Declined { reason, detail } => wire::Decision::Declined {
-            reason: wire_decline(*reason),
-            detail: detail.as_ref().map(|error| error.message.as_str().into()),
-        },
-        ReductionDecision::Cutoff(ProjectionCutoff::Planning) => wire::Decision::Cutoff {
-            phase: wire::Phase::Planning,
-        },
-        ReductionDecision::Cutoff(ProjectionCutoff::DependencyAnalysis) => wire::Decision::Cutoff {
-            phase: wire::Phase::DependencyAnalysis,
-        },
-        ReductionDecision::Cutoff(_) => {
-            return Err(Diagnostic {
-                kind: DiagnosticKind::Evaluation,
-                message: "reduction inspection returned a traversal phase".into(),
-                span: None,
-            });
-        }
-        ReductionDecision::NoAdmissibleConfiguration => wire::Decision::NoAdmissibleConfiguration,
-        ReductionDecision::Error(error) => wire::Decision::Error {
-            diagnostic: versioned::diagnostic(error),
-        },
-    })
-}
-
-fn wire_decline(reason: ReductionDecline) -> wire::Decline {
-    match reason {
-        ReductionDecline::ObservationMode => wire::Decline::ObservationMode,
-        ReductionDecline::QueryKind => wire::Decline::QueryKind,
-        ReductionDecline::FixedConfiguration => wire::Decline::FixedConfiguration,
-        ReductionDecline::TransitionForm => wire::Decline::TransitionForm,
-        ReductionDecline::DependencyFootprint => wire::Decline::DependencyFootprint,
-        ReductionDecline::ArgumentLayout => wire::Decline::ArgumentLayout,
-        ReductionDecline::SymmetryClass => wire::Decline::SymmetryClass,
-        ReductionDecline::SymmetryLayout => wire::Decline::SymmetryLayout,
-        ReductionDecline::SymmetryLift => wire::Decline::SymmetryLift,
-        ReductionDecline::SymmetryCertificate => wire::Decline::SymmetryCertificate,
-    }
 }
 
 fn render(out: &mut impl Write, report: &wire::Report<'_>) -> io::Result<()> {

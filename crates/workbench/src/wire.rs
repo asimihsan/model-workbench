@@ -17,6 +17,10 @@ mod recording_check;
 #[cfg(feature = "model-session-study")]
 mod recording_response;
 pub use legacy::{legacy_result, temporal_phase};
+#[cfg(feature = "behavioral-reduction-study")]
+mod reduction;
+#[cfg(feature = "behavioral-reduction-study")]
+pub use reduction::reduction_decision;
 mod relaxation;
 mod replay;
 mod session;
@@ -65,6 +69,11 @@ enum Request {
         property: String,
         instance: Option<String>,
         work_limit: crate::WorkUnits,
+    },
+    #[cfg(feature = "behavioral-reduction-study")]
+    InspectReduction {
+        source: String,
+        request: model_workbench_protocol::reduction_plan::Request<'static>,
     },
     InspectProperty {
         source: String,
@@ -263,6 +272,7 @@ impl Session {
                     )
                 ) || (result["report"]["kind"] == "description"
                     && result["report"].get("fairness_groups").is_some())
+                    || result["report"]["schema"] == "model-workbench/reduction-plan/v1"
                     || result["report"]["kind"] == "contrast"
                     || (result["report"]["kind"] == "replay"
                         && result["report"].get("fairness").is_some())
@@ -346,6 +356,20 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
     if json["operation"] == "study_safety_batch" && !json["filters"].is_object() {
         return Err(bad("safety batch filters must be a JSON record"));
     }
+    #[cfg(feature = "behavioral-reduction-study")]
+    if json["operation"] == "inspect_reduction"
+        && (!json["request"].is_object()
+            || json["request"]["classes"]
+                .as_array()
+                .is_none_or(|items| items.iter().any(|item| !item.is_object()))
+            || json["request"]
+                .get("analysis_work_limit")
+                .is_some_and(|limit| !limit.is_string()))
+    {
+        return Err(bad(
+            "expected a reduction request with class records and decimal limits",
+        ));
+    }
     let request: Request =
         serde_json::from_value(json).map_err(|e| bad(format!("invalid request: {e}")))?;
     let storage = session.storage;
@@ -422,6 +446,10 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                     assumptions: contrast_assumptions(&inspection),
                 }
             ))
+        }
+        #[cfg(feature = "behavioral-reduction-study")]
+        Request::InspectReduction { source, request } => {
+            reduction::inspect(session.document(&source)?, request)
         }
         Request::InspectProperty {
             source,

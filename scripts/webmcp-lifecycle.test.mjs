@@ -28,7 +28,7 @@ test("registration and page lifetime own every agent worker", async () => {
   const tools = [];
   await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
   const [describe,check,contrast,replay,diagram,coverage,pendingCoverage,verified] = tools;
-  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_fairness","inspect_property","recording_response","recording_continuation","check_recording","check_all","shorten_loop","relax_fairness","compare_fairness","resolve_bundle"].map(n=>"model_workbench_"+n));
+  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_fairness","inspect_reduction","inspect_property","recording_response","recording_continuation","check_recording","check_all","shorten_loop","relax_fairness","compare_fairness","resolve_bundle"].map(n=>"model_workbench_"+n));
   assert.deepEqual(check.inputSchema.required,["source","scenario","property","work_limit"]);
   assert.deepEqual(check.inputSchema.properties.generation.enum,["auto","generic","structured","projected"]);
   assert.deepEqual(check.inputSchema.properties.execution.enum,["auto","enumerate"]);
@@ -39,6 +39,13 @@ test("registration and page lifetime own every agent worker", async () => {
   for (const canonical_keys of [null,"name",[],[" "],["name","name"],["name",1],
       Array.from({length:33},(_,i)=>"K"+i)]) {
     assert.equal((await check.execute({...request,scenario:"A",property:"B",work_limit:"5",canonical_keys})).status,"invalid_input");
+  }
+  const plan = tools.find(t=>t.name==="model_workbench_inspect_reduction");
+  const peers = {sort:"Peer",members:["A","B"]};
+  for (const classes of [null,[null],[peers,peers],[{...peers,extra:0}],[{...peers,members:["A","A"]}],
+      [{...peers,members:["A",null]}],[{...peers,members:["A"]}],
+      [peers,{sort:"Other",members:Array.from({length:17},(_,i)=>String(i))}]]) {
+    assert.equal((await plan.execute({...request,scenario:"A",property:"B",work_limit:"5",classes})).status,"invalid_input");
   }
   const count = tools.length;
   const comparison = tools.find(t=>t.name==="model_workbench_compare_fairness");
@@ -344,4 +351,27 @@ test("recomputed receipts cannot swap scheduling rows or return unusable text",a
     try {await read(changed);accepted.push(fault);} catch {}
   }
   assert.deepEqual(accepted,[]);
+});
+
+test("reduction planning binds the model, classes, budgets and partition without a verdict", async () => {
+  const digest = async text => new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))).toHex();
+  const request = {operation:"inspect_reduction", source:"fixture", request:{
+    scenario:"S",property:"Invariant",work_limit:"100",analysis_work_limit:"10",
+    classes:[{sort:"Peer",members:["A","B"]}]}};
+  const report = {schema:"model-workbench/reduction-plan/v1",source_sha256:await digest(request.source),
+    request:request.request,work:"18",decision:{status:"ready",required_state:["peer"],omitted_state:["scratch"]}};
+  const packet = async changes=>{
+    const raw = JSON.stringify({ok:true,report:{...report,...changes}});
+    return {raw,presentation_sha256:await digest(raw)};
+  };
+  const valid = await packet({});
+  assert.equal((await receiptResult(valid,request)).status,"ready");
+  for (const field of [{property:"Other"},{scenario:"Free"},{work_limit:"101"},
+      {analysis_work_limit:"9"},{classes:[]},{classes:[{sort:"Peer",members:["B","C"]}]}]) {
+    await assert.rejects(receiptResult(valid,{...request,request:{...request.request,...field}}));
+  }
+  for (const change of [{source_sha256:await digest("different")},{work:"0"},{work:"101"},
+      {decision:{...report.decision,omitted_state:["peer"]}},
+      {decision:{...report.decision,verdict:"holds"}},{decision:{status:"cutoff",phase:"traversal"}},
+      {decision:{status:"unknown"}}]) await assert.rejects(receiptResult(await packet(change),request));
 });

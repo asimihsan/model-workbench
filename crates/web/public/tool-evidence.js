@@ -471,6 +471,29 @@ export async function receiptResult(packet, request, local = false) {
       presentation_sha256 !== await digest(raw)) throw Error();
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
+  if (request.operation === "inspect_reduction") {
+    const {decision,source_sha256,work} = report;
+    if (ok!==true || Object.hasOwn(reply,"error") || encoder.encode(raw).length+64>65536 ||
+        report.schema!=="model-workbench/reduction-plan/v1" || source_sha256!==await digest(request.source) ||
+        !sameJson(request.request,report.request) || !paid(work,request.request.work_limit) ||
+        !record(decision) || Object.hasOwn(decision,"verdict")) throw Error();
+    const {status} = decision;
+    if (status==="ready") {
+      const {required_state,omitted_state} = decision;
+      if (work==="0" || request.request.analysis_work_limit==="0" ||
+          !Array.isArray(required_state) || !Array.isArray(omitted_state)) throw Error();
+      const names = [...required_state,...omitted_state];
+      if (new Set(names).size!==names.length || !names.every(n=>typeof n==="string" && n)) throw Error();
+    } else if (status==="declined") {
+      if (typeof decision.reason!=="string" || !decision.reason) throw Error();
+    } else if (status==="cutoff") {
+      if (!["planning","dependency_analysis"].includes(decision.phase)) throw Error();
+    } else if (status==="error") {
+      if (typeof decision.diagnostic?.message!=="string") throw Error();
+    } else if (status!=="no_admissible_configuration") throw Error();
+    const result = {status,report,source_sha256};
+    return encoder.encode(JSON.stringify(result)).length<=65536 ? result : {status:"output_limit"};
+  }
   if (request.operation === "relax_fairness") {
     if (Object.hasOwn(reply,"error")) throw Error();
     if (ok !== true || encoder.encode(raw).length + 64 > 65536) throw Error();

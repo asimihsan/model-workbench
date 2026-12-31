@@ -53,6 +53,18 @@ fn inspect(model: &Path, scenario: &str, property: &str, extra: &[&str]) -> (i32
         .validate(&report)
         .unwrap();
     Report::decode(&output.stdout).unwrap();
+    let request = serde_json::json!({
+        "operation":"inspect_reduction",
+        "source":fs::read_to_string(model).unwrap(),
+        "request":report["request"],
+    });
+    let mut session = model_workbench::wire::Session::default();
+    let reply = session.execute_json(&request.to_string());
+    let response: Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(response["report"], report, "{reply}");
+    assert!(session.presentation_sha256().is_some());
+    assert!(session.execute_json("{}").contains(r#""ok":false"#));
+    assert!(session.presentation_sha256().is_none());
     (output.status.code().unwrap(), report)
 }
 
@@ -331,4 +343,25 @@ fn ready_text_preserves_the_options_needed_to_run_the_inspected_search() {
         serde_json::json!([{"sort":"Peer","members":["B","C"]}])
     );
     assert_eq!(report["check"]["result"]["verdict"]["kind"], "holds");
+}
+
+#[test]
+fn gateway_refuses_positional_classes_and_null_caps() {
+    let request = serde_json::json!({
+        "operation":"inspect_reduction","source":MODEL,
+        "request":{"scenario":"Fixed","property":"Reflexive","work_limit":"50000","classes":[]}
+    });
+    for (field, invalid) in [
+        ("classes", serde_json::json!([["Peer", ["A", "B"]]])),
+        ("classes", Value::Null),
+        ("analysis_work_limit", Value::Null),
+        ("work_limit", serde_json::json!(10)),
+    ] {
+        let mut input = request.clone();
+        input["request"][field] = invalid;
+        let result = model_workbench::wire::execute_json(&input.to_string());
+        let value: Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(value["ok"], false, "{result}");
+        assert!(value.get("report").is_none());
+    }
 }

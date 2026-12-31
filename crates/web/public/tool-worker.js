@@ -230,7 +230,7 @@ self.onmessage = async ({data}) => {
     } else {
       const raw = session.execute(JSON.stringify(request));
       const reply = JSON.parse(raw);
-      const receipt = ["shorten_loop","compare_fairness","relax_fairness"].includes(request.operation);
+      const receipt = ["shorten_loop","compare_fairness","relax_fairness","inspect_reduction"].includes(request.operation);
       if (reply.ok && (request.include_fairness_groups || request.operation === "inspect_fairness" ||
           request.operation === "contrast" || receipt) &&
           session.presentation_sha256() !== await digest(raw)) throw Error();

@@ -40,7 +40,7 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(20);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(21);
   await checkPolicy(page,source,await readFile(root+"/examples/pip/packages.model","utf8"));
   await checkBatch(page,source);
   await checkFairnessHints(page,fair);
@@ -67,6 +67,10 @@ try {
       if (!["describe","check"].includes(name)) {
         const {work_limit,...query} = args;
         let request = name === "check_verified" ? {operation:name,...query,options:{work_limit}} : {operation:name,...args};
+        if (name==="inspect_reduction") {
+          const {source,classes=[],...selection} = args;
+          request = {operation:name,source,request:{...selection,classes}};
+        }
         if (name.startsWith("continuation_")) {
           const {selected,limit,...point} = args;
           const command = name === "continuation_choices"
@@ -152,6 +156,18 @@ try {
     if ((await invoke("inspect_fairness",{...inspect,work_limit:work})).status !== "inspected" ||
         (await invoke("inspect_fairness",{...inspect,work_limit:String(Number(work)-1)})).kind !== "cutoff" ||
         (await invoke("inspect_fairness",args)).kind !== "unsupported") throw Error("Unverified assumption scope");
+    {
+      const plan={source:"model Peers { enum Peer { A, B, C } var p: Peer var spare: Bool init { not spare } action pick(x: Peer) when true { p := x spare := not spare } invariant Same = p == p invariant NeverA = p != A scenario S {} check Same in S check NeverA in S }",
+        scenario:"S",property:"Same",work_limit:"5000000",classes:[{sort:"Peer",members:["A","B"]}]};
+      const ready=await invoke("inspect_reduction",plan);
+      if (ready.status!=="ready" || ready.report.decision.required_state.join()!=="p" ||
+          ready.report.decision.omitted_state.join()!=="spare") throw Error("Wrong dependency closure");
+      for (const [input,status] of [[{...plan,property:"NeverA"},"declined"],[order,"declined"],
+        [{...plan,work_limit:ready.report.work},"ready"],[{...plan,work_limit:String(Number(ready.report.work)-1)},"cutoff"],
+        [{...plan,analysis_work_limit:"0"},"cutoff"]]) {
+        if ((await invoke("inspect_reduction",input)).status!==status) throw Error("Wrong reduction decision");
+      }
+    }
     const dependencies = await invoke("inspect_property",args);
     const impact = dependencies.report.influence;
     if (dependencies.status !== "inspected" || !impact.upstream_state.includes("pending") ||
