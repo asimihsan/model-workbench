@@ -112,8 +112,61 @@ fn jump(state: RwSignal<AppState>, response: Arc<Value>, name: &str, step: usize
     });
 }
 
+fn blocked(app: &AppState) -> Option<(&str, u64)> {
+    if app.busy || app.response.as_ref()?["ok"] != true {
+        return None;
+    }
+    app.contrast_trace("baseline")?;
+    let call = &app.response.as_ref()?["report"]["assessment"]["path"]["blocked_step"];
+    Some((call["action"].as_str()?, call["call"].as_u64()?))
+}
+
+fn current_block(app: &AppState, response: &Arc<Value>) -> bool {
+    app.response
+        .as_ref()
+        .is_some_and(|r| Arc::ptr_eq(r, response))
+        && blocked(app).is_some()
+}
+
+pub(crate) fn blocked_link(state: RwSignal<AppState>) -> Option<impl IntoView + use<>> {
+    let app = state.get_untracked();
+    let (name, _) = blocked(&app)?;
+    let response = app.response.clone()?;
+    let rows = expect_context::<Context>().rows.get_untracked();
+    let (label, span) = rows.iter().find_map(|row| match &row.action {
+        Action::Transition(site) if site.name == name => Some(match site.guard {
+            Some(span) => (format!("Show guard for {name}"), span),
+            None => (format!("Show action {name}"), row.name),
+        }),
+        _ => None,
+    })?;
+    Some(view! {
+        <div class="step-navigation" id="blocked-link">
+            <button on:click=move |_| with(|runtime| {
+                let app = runtime.state.get_untracked();
+                if current_block(&app, &response) && let Some(editor) = runtime.editor {
+                    let _ = bridge::focus_span(editor, &app.inputs.source, span.start.into(), span.end.into());
+                }
+            })>{label}</button>
+        </div>
+    })
+}
+
 pub(super) fn occurrences(site: Arc<Transition>, state: RwSignal<AppState>) -> impl IntoView {
     let app = state.get();
+    if let Some((name, call)) = blocked(&app)
+        && name == site.name
+        && let Some(response) = app.response.clone()
+    {
+        return view! {
+            <button on:click=move |_| {
+                if state.with_untracked(|app| current_block(app, &response)) {
+                    focus("contrast-blocked");
+                }
+            }>{format!("Back to blocked call {call}")}</button>
+        }
+        .into_any();
+    }
     let Some(steps) = steps(&app) else {
         return view! {<span>"Run a check or replay to follow this action in a witness."</span>}
             .into_any();

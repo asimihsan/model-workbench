@@ -157,7 +157,8 @@ pub(crate) fn ContrastResults(
                 <h3 id="contrast-execution-heading">"Selected execution"</h3>
                 <p id="contrast-disposition">{disposition}</p>
                 {difference.map(|text| view! { <p>{text}</p> })}
-                {blocked_summary.map(|text| view! { <p id="contrast-blocked">{text}</p> })}
+                {blocked_summary.map(|text| view! { <p id="contrast-blocked" tabindex="-1">{text}</p>
+                    {runtime::editor::blocked_link(state)} })}
                 {loop_summary.map(|text| view! { <p id="contrast-loop">{text}</p> })}
                 {response_observed.map(|text| view! { <p>{text}</p> })}
                 {(!rejected.is_empty()).then(|| view! {

@@ -294,9 +294,20 @@ export function registerContrastCases({ test, expect, ready, example, openSource
         await expect(page.locator("#contrast-state-detail")).toContainText("State 2");
         await expect(page.locator("#contrast-position")).toHaveText("State 2 of 4");
         await expect(page.locator("#contrast-inspect-state")).toHaveCount(0);
+        await page.getByRole("button",{name:"Show guard for deliver"}).click();
+        await expect.poll(()=>page.evaluate(()=>window.getSelection().toString()))
+          .toBe("queueCanTake(pending, id, order == Fifo)");
+        await expect(page.locator("#source-actions")).toContainText("Back to blocked call 3");
+        await page.keyboard.press("Alt+Enter");
+        await expect(page.locator("#contrast-blocked")).toBeFocused();
+        await expect(page.locator("#contrast-position")).toHaveText("State 2 of 4");
         await page.locator("#contrast-next-state").click();
         await expect(page.locator("#contrast-incoming-call")).toContainText("RollbackCommand");
         await expect(page.locator("#contrast-state-alternative")).toContainText("did not reach");
+        await page.locator("#blocked-link button").click();
+        await page.keyboard.insertText("true");
+        await expect(page.locator("#stale-result")).toBeVisible();
+        await expect(page.locator("#blocked-link, #source-actions button")).toHaveCount(0);
       } else {
         await page.getByRole("button", { name: "First difference" }).click();
         await expect(page.locator("#contrast-state-detail")).toContainText("State 3");

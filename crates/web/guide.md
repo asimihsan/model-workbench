@@ -76,6 +76,12 @@ through state 2. The third call is blocked, so this comparison cannot tell
 you whether later values would agree. Choose **Show declaration** beside
 the variable, then **Back to comparison** to return to the same evidence.
 
+Choose **Before blocked call** to inspect the queue in state 2.
+**Show guard for deliver** selects the rule that decides which command
+can run. Under FIFO, the rollback cannot skip the upgrade ahead of it.
+Press **Alt+Enter** to return to the blocked call. The comparison stays
+at state 2. Editing the model clears these links until you compare again.
+
 On the invariant declaration, check coverage in the named toolbar scenario.
 This runs a separate investigation. Clear a configuration pin before using
 source actions. After editing, wait for the model to be ready again.
