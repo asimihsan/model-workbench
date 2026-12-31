@@ -37,6 +37,11 @@ export async function investigateDelivery(page, expect, origin, mount) {
     }
     await page.locator("#scenario").selectOption(scenario);
     await expect(branch).toHaveCount(0);
+    if (scenario === "NeverForget") {
+      await expect(page.locator("#pending-results")).toHaveCount(0);
+      await page.locator("#run").click();
+      await expect(verdict).toHaveAttribute("data-outcome", "holds");
+    }
     if (scenario !== "BestEffort") {
       await page.getByRole("link",{name:"Coverage",exact:true}).click();
       await expect(page.locator("#branch-coverage-heading")).toHaveText("Response coverage");
@@ -51,13 +56,10 @@ export async function investigateDelivery(page, expect, origin, mount) {
         "Named edges "+count+" · While pending "+count+" · Resolved 1");
       await expect(report.locator("li").filter({hasText:"retry"})).toContainText(
         "Named edges 1 · While pending 1 · Resolved 1");
+      if (scenario === "NeverForget") break;
       await page.getByRole("link",{name:"Query",exact:true}).click();
     }
     await page.locator("#run").click();
-    if (scenario === "NeverForget") {
-      await expect(verdict).toHaveAttribute("data-outcome", "holds");
-      break;
-    }
     await expect(verdict).toHaveAttribute("data-outcome", "violation");
     if (scenario === "ScheduledRetry") {
       await page.getByRole("button",{name:"View witness",exact:true}).click();

@@ -39,7 +39,8 @@ about a retry.</p>
 Select `ScheduledRetry`. Choose **Coverage**, then **Check coverage**.
 Find `attempt` under **Response coverage**. Three transitions start while
 delivery is due. One delivers the parcel. The search stopped early.
-Keep this row for comparison with the repair.
+Note the three attempts and one resolution before you switch scenarios.
+Changing scenarios clears the coverage report.
 
 Choose **Query**, then **Run check**. Return to state `1`,
 list the alternatives and choose `RetryQueued` again. Compare the answer
