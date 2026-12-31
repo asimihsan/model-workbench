@@ -39,6 +39,36 @@ export function registerWitnessCases({test, expect, ready, run}) {
     await expect(panel.getByRole("button",{name:"Save shorter trace"})).toHaveCount(0);
   });
 
+  test("loop shortening limits the final tool result without double escaping", async ({page}) => {
+    await ready(page,"/nested/workbench/?example=fair-lock");
+    const results=await page.evaluate(async()=>{
+      const {executeTool}=await import("./webmcp.js");
+      const source=await (await fetch("./examples/fair-lock/fair_lock.model")).text();
+      const work_limit="5000000";
+      const checked=await executeTool("check_verified",{source,scenario:"Weak",property:"NoStarvation",solver:"auto",work_limit});
+      const encoder=new TextEncoder();
+      const measure=async copies=>{
+        const trace=JSON.parse(checked.report.trace);
+        const steps=trace.payload.witness.steps;
+        const period=steps.slice(1,4);
+        steps.splice(1,0,...Array(copies).fill(period).flat());
+        trace.payload.lasso.loop_start+=copies*period.length;
+        const hash=await crypto.subtle.digest("SHA-256",encoder.encode(JSON.stringify(trace.payload)));
+        trace.sha256=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
+        const result=await executeTool("shorten_loop",{source,trace:JSON.stringify(trace),work_limit});
+        return {status:result.status,bytes:encoder.encode(JSON.stringify(result)).length,
+          steps:result.report?.outcome?.retained_steps};
+      };
+      return [await measure(30),await measure(41),await measure(42)];
+    });
+    expect(results[0]).toMatchObject({status:"shortened",steps:94});
+    expect(results[0].bytes).toBeLessThanOrEqual(65536);
+    expect(results[1]).toMatchObject({status:"shortened",steps:127});
+    expect(results[1].bytes).toBeGreaterThan(65000);
+    expect(results[1].bytes).toBeLessThanOrEqual(65536);
+    expect(results[2].status).toBe("output_limit");
+  });
+
   test("a substituted shorter trace cannot be downloaded or returned by the tool", async ({page}) => {
     await page.route("**/tool-worker.js",async route=>{
       const worker=await route.fetch();

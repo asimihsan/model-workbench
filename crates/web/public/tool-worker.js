@@ -235,8 +235,14 @@ self.onmessage = async ({data}) => {
           session.presentation_sha256() !== await digest(raw)) throw Error();
       if (reply.ok && request.operation === "shorten_loop") {
         const packet = {raw,presentation_sha256:session.presentation_sha256()};
-        if (shortening) self.postMessage(packet);
-        else send(packet);
+        // Structured clone transfers raw JSON as a string. Serializing the
+        // packet again would count escaping that never crosses this boundary.
+        // The receiver also bounds the actual tool result after verification.
+        if (shortening || encoder.encode(raw).length + packet.presentation_sha256.length <= 65536) {
+          self.postMessage(packet);
+        } else {
+          self.postMessage({status:"output_limit"});
+        }
         return;
       }
       result = await summarize(request,reply,sourceHash,session,local);
