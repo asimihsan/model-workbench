@@ -54,6 +54,26 @@ pub fn study_discovered_classes<'a>(
     let meter = Meter::new(Some(work_limit));
     let declarations = Elaboration::read(document.tree.root())?;
     let (selected, candidates) = declarations.select_with_candidates(scenario, property, &meter)?;
+    discover(
+        document,
+        scenario,
+        property,
+        &declarations,
+        &selected,
+        candidates,
+        &meter,
+    )
+}
+
+fn discover<'a>(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    declarations: &Elaboration<'a>,
+    selected: &crate::elaborate::Selection,
+    candidates: Option<Vec<(&'a str, Vec<&'a str>)>>,
+    meter: &Meter,
+) -> Result<ClassDiscovery<'a>, Diagnostic> {
     let SelectedQuery::Behavior {
         model,
         query: query @ Query::Invariant(_),
@@ -72,13 +92,13 @@ pub fn study_discovered_classes<'a>(
         let mut kept = Vec::new();
         for (sort, members) in &proposed {
             let inspection = with_class_partitions(
-                &declarations,
+                declarations,
                 model,
                 &[(*sort, members.as_slice())],
-                &meter,
+                meter,
                 |partitions, lifts| {
                     model
-                        .inspect_fixed_projected_ordered_classes(query, partitions, lifts, &meter)
+                        .inspect_fixed_projected_ordered_classes(query, partitions, lifts, meter)
                         .outcome
                 },
             );
@@ -123,24 +143,19 @@ pub fn study_discovered_classes<'a>(
         .iter()
         .map(|(sort, members)| (*sort, members.as_slice()))
         .collect::<Vec<_>>();
-    let planned = with_class_partitions(
-        &declarations,
-        model,
-        &groups,
-        &meter,
-        |partitions, lifts| {
+    let planned =
+        with_class_partitions(declarations, model, &groups, meter, |partitions, lifts| {
             model.check_fixed_projected_ordered_classes_with_bindings(
                 query,
                 partitions,
                 lifts,
-                &meter,
+                meter,
                 BindingStrategy::Membership,
                 None,
             )
-        },
-    );
+        });
     let projection = match planned {
-        Err(error) if error.kind == DiagnosticKind::Cutoff => payload_lifting_cutoff(&meter),
+        Err(error) if error.kind == DiagnosticKind::Cutoff => payload_lifting_cutoff(meter),
         Err(detail) if detail.kind == DiagnosticKind::Unsupported => {
             return Ok(ClassDiscovery::LiftingDeclined {
                 proposed,
@@ -151,10 +166,128 @@ pub fn study_discovered_classes<'a>(
         }
         result => result?,
     };
-    let check = finish_check(document, scenario, property, &selected, projection, true)?;
+    let check = finish_check(document, scenario, property, selected, projection, true)?;
     Ok(ClassDiscovery::Attempt {
         proposed,
         discovery_work: work,
         check: Box::new(check),
+    })
+}
+
+/// The caller decides whether representatives can answer the question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SafetyGoal {
+    Labeled,
+    Verdict,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrdinaryReason {
+    Labeled,
+    SmallBudget,
+    SmallLayout,
+    NoClass,
+}
+
+/// Experimental dispatch for one fixed invariant. Ordinary evidence retains
+/// its normal contract (verify exported traces separately). Discovery work
+/// precedes and is included in the ordinary report's total work.
+#[derive(Debug)]
+pub enum SafetySelection<'a> {
+    Ordinary {
+        reason: OrdinaryReason,
+        discovery_work: u64,
+        report: Box<crate::CheckReport>,
+    },
+    Projection {
+        /// Included in both analysis work and total work.
+        discovery_work: u64,
+        check: Box<ReducedSafetyCheck>,
+    },
+    Classes(ClassDiscovery<'a>),
+}
+
+/// Compare three routes without running a second traversal. The thresholds
+/// are pilot hypotheses. A refusal or cutoff never starts another engine.
+pub fn study_safety_selection<'a>(
+    document: &'a Document,
+    scenario: &str,
+    property: &str,
+    work_limit: u64,
+    goal: SafetyGoal,
+) -> Result<SafetySelection<'a>, Diagnostic> {
+    let declarations = Elaboration::read(document.tree.root())?;
+    let meter = Meter::new(Some(work_limit));
+    let direct = if goal == SafetyGoal::Labeled {
+        Some(OrdinaryReason::Labeled)
+    } else if work_limit <= 256 {
+        Some(OrdinaryReason::SmallBudget)
+    } else {
+        None
+    };
+    let (selected, candidates) = if direct.is_some() {
+        (
+            declarations.select(scenario, property, model_workbench_core::StorageMode::Auto)?,
+            None,
+        )
+    } else {
+        declarations.select_with_candidates(scenario, property, &meter)?
+    };
+    let SelectedQuery::Behavior {
+        model,
+        query: query @ Query::Invariant(_),
+    } = &selected.plan
+    else {
+        return Err(super::unsupported());
+    };
+    if selected.constants.iter().any(|(_, value)| value.is_none()) {
+        return Err(super::unsupported());
+    }
+    let reason = if let Some(reason) = direct {
+        reason
+    } else {
+        let work = match discover(
+            document,
+            scenario,
+            property,
+            &declarations,
+            &selected,
+            candidates,
+            &meter,
+        )? {
+            ClassDiscovery::NoCandidates { work } => work,
+            other => return Ok(SafetySelection::Classes(other)),
+        };
+        if selected.variables.len() > 4 {
+            // No traversal has started. The class-free checker owns a separate
+            // meter, so pass only the unspent allowance and restore the prefix
+            // even on planning, traversal and replay cutoffs.
+            let mut projection = model.study_fixed_safety_projection(query, work_limit - work);
+            projection.stats.work += work;
+            projection.analysis_work += work;
+            let checked = finish_check(document, scenario, property, &selected, projection, true)?;
+            return Ok(SafetySelection::Projection {
+                discovery_work: work,
+                check: Box::new(checked),
+            });
+        }
+        if work == 0 {
+            OrdinaryReason::SmallLayout
+        } else {
+            OrdinaryReason::NoClass
+        }
+    };
+    let discovery_work = meter.work();
+    let selection = crate::report::selection(&selected, scenario, property);
+    let options = crate::CheckOptions {
+        work_limit: Some(work_limit),
+        ..Default::default()
+    };
+    let report =
+        super::super::run_selected(document, selected, selection, None, &options, &meter, None)?;
+    Ok(SafetySelection::Ordinary {
+        reason,
+        discovery_work,
+        report: Box::new(report),
     })
 }

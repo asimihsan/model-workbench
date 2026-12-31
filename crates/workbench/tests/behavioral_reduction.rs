@@ -685,3 +685,6 @@ fn reduced_check_preserves_source_cutoff_with_or_without_classes() {
 
 #[path = "behavioral_reduction/discovery.rs"]
 mod discovery;
+
+#[path = "behavioral_reduction/selection.rs"]
+mod selection;

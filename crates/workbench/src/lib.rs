@@ -113,9 +113,9 @@ pub use quality::{
 };
 #[cfg(feature = "behavioral-reduction-study")]
 pub use queries::behavioral_reduction::{
-    ClassDiscovery, ReducedCheckOptions, ReducedSafetyCheck, ReducedSearchPlan, ReductionDecision,
-    ReductionDecline, SafetyDependencyAudit, audit_fixed_payload_transposition,
-    audit_fixed_safety_dependencies, check_reduced_safety,
+    ClassDiscovery, OrdinaryReason, ReducedCheckOptions, ReducedSafetyCheck, ReducedSearchPlan,
+    ReductionDecision, ReductionDecline, SafetyDependencyAudit, SafetyGoal, SafetySelection,
+    audit_fixed_payload_transposition, audit_fixed_safety_dependencies, check_reduced_safety,
     check_reduced_safety_with_analysis_limit, check_reduced_safety_with_options,
     inspect_reduced_safety, inspect_reduced_safety_with_analysis_limit, study_discovered_classes,
     study_fixed_certified_payload_safety, study_fixed_ordered_safety, study_fixed_payload_safety,
@@ -127,7 +127,7 @@ pub use queries::behavioral_reduction::{
     study_fixed_projected_payload_safety, study_fixed_safety_prefix,
     study_fixed_safety_projected_prefix, study_fixed_safety_projection,
     study_fixed_safety_projection_delta_cache, study_fixed_safety_projection_empty_cache,
-    study_fixed_transition_reuse,
+    study_fixed_transition_reuse, study_safety_selection,
 };
 #[cfg(all(
     feature = "behavioral-reduction-study",

@@ -32,7 +32,10 @@ pub use counterexample::{
     check_reduced_safety_with_analysis_limit, check_reduced_safety_with_options,
     study_fixed_projected_counterexample,
 };
-pub use discovery::{ClassDiscovery, study_discovered_classes};
+pub use discovery::{
+    ClassDiscovery, OrdinaryReason, SafetyGoal, SafetySelection, study_discovered_classes,
+    study_safety_selection,
+};
 pub use explain::{
     ReducedSearchPlan, ReductionDecision, ReductionDecline, inspect_reduced_safety,
     inspect_reduced_safety_with_analysis_limit,
