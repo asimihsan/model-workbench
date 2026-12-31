@@ -63,6 +63,7 @@ def stage_assets(stage: Path) -> None:
         "tool-worker.js",
         "tool-evidence.js",
         "tool-relaxation.js",
+        "tool-reduction.js",
         "diagram.js",
         "mermaid-frame.js",
     ):

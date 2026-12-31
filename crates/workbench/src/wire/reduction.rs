@@ -4,12 +4,19 @@ use crate::{
     WorkUnits, inspect_reduced_safety_with_analysis_limit,
 };
 use model_workbench_protocol::{check::v2::Engine, reduction_plan as wire};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 pub(super) fn inspect(
     document: &Document,
     request: wire::Request<'static>,
 ) -> Result<Value, Diagnostic> {
+    // Bound allocation of the planner's borrowed class tables even for
+    // non-invariants, where analysis would decline before checking classes.
+    if request.classes.len() > 16 || request.classes.iter().any(|group| group.members.len() > 17) {
+        return Err(super::bad(
+            "reduction inspection supports up to 16 classes of at most 17 members",
+        ));
+    }
     let members: Vec<Vec<_>> = request
         .classes
         .iter()
@@ -40,7 +47,19 @@ pub(super) fn inspect(
         decision: reduction_decision(&plan.decision)?,
         work: WorkUnits(plan.work),
     };
-    Ok(json!(report))
+    let mut bytes = super::Capped::<{ wire::REPORT_BYTE_LIMIT }>(Vec::new());
+    serde_json::to_writer(&mut bytes, &report).map_err(|_| {
+        Diagnostic::new(
+            DiagnosticKind::Cutoff,
+            "reduction plan exceeds its byte limit",
+        )
+    })?;
+    serde_json::from_slice(&bytes.0).map_err(|_| {
+        Diagnostic::new(
+            DiagnosticKind::Evaluation,
+            "invalid serialized reduction plan",
+        )
+    })
 }
 
 /// Translate a certified planning outcome without claiming a traversal verdict.

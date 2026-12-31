@@ -365,3 +365,32 @@ fn gateway_refuses_positional_classes_and_null_caps() {
         assert!(value.get("report").is_none());
     }
 }
+
+#[test]
+fn gateway_never_receipts_a_plan_too_large_for_the_protocol_reader() {
+    // A non-invariant declines before interpreting the class. Its echoed
+    // request can still fill the entire portable report.
+    let request = |size| {
+        serde_json::json!({
+            "operation":"inspect_reduction","source":MODEL,
+            "request":{"scenario":"Fixed","property":"Marked","work_limit":"0",
+                       "classes":[{"sort":"Peer","members":["A","x".repeat(size)]}]}
+        })
+        .to_string()
+    };
+    let mut session = model_workbench::wire::Session::default();
+    let baseline: Value = serde_json::from_str(&session.execute_json(&request(1))).unwrap();
+    assert_eq!(baseline["report"]["decision"]["status"], "declined");
+    let limit = 4 * 1024 * 1024;
+    let exact = limit - serde_json::to_vec(&baseline["report"]).unwrap().len() + 1;
+    let reply: Value = serde_json::from_str(&session.execute_json(&request(exact))).unwrap();
+    let encoded = serde_json::to_vec(&reply["report"]).unwrap();
+    assert_eq!(encoded.len(), limit);
+    Report::decode(&encoded).unwrap();
+    assert!(session.presentation_sha256().is_some());
+    let oversized: Value =
+        serde_json::from_str(&session.execute_json(&request(exact + 1))).unwrap();
+    assert_eq!(oversized["ok"], false);
+    assert_eq!(oversized["error"]["kind"], "cutoff");
+    assert!(session.presentation_sha256().is_none());
+}

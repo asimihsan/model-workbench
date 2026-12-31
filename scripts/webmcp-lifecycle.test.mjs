@@ -358,7 +358,7 @@ test("reduction planning binds the model, classes, budgets and partition without
   const request = {operation:"inspect_reduction", source:"fixture", request:{
     scenario:"S",property:"Invariant",work_limit:"100",analysis_work_limit:"10",
     classes:[{sort:"Peer",members:["A","B"]}]}};
-  const report = {schema:"model-workbench/reduction-plan/v1",source_sha256:await digest(request.source),
+  const report = {schema:"model-workbench/reduction-plan/v1",engine:{version:"0.1.0",revision:null},source_sha256:await digest(request.source),
     request:request.request,work:"18",decision:{status:"ready",required_state:["peer"],omitted_state:["scratch"]}};
   const packet = async changes=>{
     const raw = JSON.stringify({ok:true,report:{...report,...changes}});
@@ -373,5 +373,9 @@ test("reduction planning binds the model, classes, budgets and partition without
   for (const change of [{source_sha256:await digest("different")},{work:"0"},{work:"101"},
       {decision:{...report.decision,omitted_state:["peer"]}},
       {decision:{...report.decision,verdict:"holds"}},{decision:{status:"cutoff",phase:"traversal"}},
-      {decision:{status:"unknown"}}]) await assert.rejects(receiptResult(await packet(change),request));
+      {decision:{status:"unknown"}},{verdict:"holds"},{engine:undefined},
+      {decision:{...report.decision,phase:"traversal"}},
+      {decision:{status:"declined",reason:"unknown",detail:null}},
+      ...["10","100"].map(work=>({work,decision:{status:"cutoff",phase:"dependency_analysis"}}))
+  ]) await assert.rejects(receiptResult(await packet(change),request));
 });

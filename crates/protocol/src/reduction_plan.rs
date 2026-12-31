@@ -11,7 +11,8 @@ use crate::{
     reduced_safety::{AtomClass, valid_classes},
 };
 
-const REPORT_BYTE_LIMIT: usize = 4 * 1024 * 1024;
+/// Maximum encoded size of a portable reduction plan.
+pub const REPORT_BYTE_LIMIT: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
