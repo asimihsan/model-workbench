@@ -111,6 +111,7 @@ impl AppState {
             return false;
         };
         self.response = Some(w.response);
+        self.comparison_diagnostic = false;
         self.response_revision = Some(self.revision);
         self.selected_step = w.step;
         self.checked_settings = w.settings;

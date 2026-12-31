@@ -65,13 +65,19 @@ pub(crate) fn ContrastControls(state: RwSignal<AppState>) -> impl IntoView {
             {move || state.with(|s| {
                 let response = s.response.as_ref()?;
                 let report = &response["report"];
-                if s.stale() || s.busy || response["ok"] != true || report["kind"] != "contrast" {
+                if s.stale() || s.busy {
                     return None;
                 }
-                let label = match report["status"].as_str() {
-                    Some("complete") => "View comparison",
-                    Some("cutoff") => "View incomplete comparison",
-                    _ => "View comparison diagnostic",
+                let label = if response["ok"] == false && s.comparison_diagnostic {
+                    "View comparison diagnostic"
+                } else if response["ok"] == true && report["kind"] == "contrast" {
+                    match report["status"].as_str() {
+                        Some("complete") => "View comparison",
+                        Some("cutoff") => "View incomplete comparison",
+                        _ => "View comparison diagnostic",
+                    }
+                } else {
+                    return None;
                 };
                 Some(view! {
                     <button id="view-comparison" on:click=move |_| runtime::editor::focus("check-evidence")>

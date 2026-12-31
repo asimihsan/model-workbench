@@ -70,6 +70,28 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await expect(page.locator("#contrast-alternative-verdict")).toContainText("AnyTill · holds");
   });
 
+  test("a fairness comparison preflight diagnostic stays beside its own controls", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page);
+    await example(page,"shortest-queue");
+    await page.locator("#compare-heading").click();
+    await page.locator("#contrast-mode").selectOption("fairness");
+    await page.locator("#contrast-alternative").selectOption("AnyTill");
+    await page.locator("#run-contrast").click();
+    await expect(page.locator("#engine-error")).toContainText("changes the comparison scope or constants");
+    const link = page.locator("#view-comparison");
+    await expect(link).toHaveText("View comparison diagnostic",{timeout:3000});
+    await link.click();
+    await expect(page.locator("#engine-error")).toBeInViewport();
+    await page.locator(".advanced summary").click();
+    await page.locator("#solver").selectOption("owned");
+    await expect(link).toHaveCount(0);
+    await page.locator("#run").click();
+    await expect(page.locator("#engine-error")).not.toContainText("changes the comparison scope or constants");
+    await expect(page.locator("#engine-error")).toBeVisible();
+    await expect(link).toHaveCount(0);
+  });
+
   test("a lost fairness inventory in transit cannot make starvation look unconstrained", async ({page}) => {
     await page.context().route("**/pkg/engine-worker.js",async route=>{
       const worker=await route.fetch();

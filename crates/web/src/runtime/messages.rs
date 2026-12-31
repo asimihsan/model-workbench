@@ -429,6 +429,7 @@ pub(super) fn receive(text: &str) {
                     "The engine returned a diagnostic.".into()
                 };
                 state.checked_settings = checked_settings;
+                state.comparison_diagnostic = operation == "contrast" && response["ok"] == false;
                 state.response = Some(response.into());
                 state.response_revision = Some(state.revision);
                 state.selected_step = 0;

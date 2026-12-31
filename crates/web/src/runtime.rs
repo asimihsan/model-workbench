@@ -447,6 +447,7 @@ impl Runtime {
                 state.replacing_result(operation);
                 state.response = None;
                 state.response_revision = None;
+                state.comparison_diagnostic = false;
                 state.contrast_detail = None;
                 state.contrast_replay = None;
                 state.continuation = Default::default();
