@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {selectionCases as cases} from "./fairness-selection-cases.mjs";
 import {execFileSync} from "node:child_process";
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {join,resolve} from "node:path";
@@ -6,26 +7,6 @@ import {tmpdir} from "node:os";
 import {fileURLToPath,pathToFileURL} from "node:url";
 
 const [mode, corpusPath, directory, decisionsPath, ...engines] = process.argv.slice(2);
-const make = (fields, shape, raw = shape) => ({text:`{${fields}}`,shape,raw});
-const cases = [];
-for (let value = 0; value < 256; value++) {
-  cases.push(make(`"work_limit":"0","evidence_row":${value}`,value <= 63));
-}
-for (const token of ["-1","256","null","true",'"1"',"1.5"]) {
-  cases.push(make(`"work_limit":"0","evidence_row":${token}`,false));
-}
-for (const token of ["1.0","1e0","-0","1.00000000000000001",'1,"evidence_row":2']) {
-  cases.push(make(`"work_limit":"0","evidence_row":${token}`,true,false));
-}
-for (const value of ["0","1","4999999","5000000","5000001","9007199254740991",
-  "9007199254740993","18446744073709551615"]) {
-  cases.push(make(`"work_limit":${JSON.stringify(value)}`,true));
-}
-for (const value of ["00","+1","-1","1\n","18446744073709551616",0,null]) {
-  cases.push(make(`"work_limit":${JSON.stringify(value)}`,false));
-}
-cases.push(make('"work_limit":"0","extra":1',false),make('"evidence_row":1',false));
-for (const text of ['[1,"0"]','null','1']) cases.push({text,shape:false,raw:false});
 
 if (mode === "corpus") {
   writeFileSync(corpusPath, cases.map(test=>test.text).join("\n")+"\n", {flag:"wx"});

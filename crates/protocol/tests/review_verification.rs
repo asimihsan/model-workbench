@@ -17,6 +17,18 @@ fn accepts(report: &Value) -> bool {
     Verification::decode(&serde_json::to_vec(report).unwrap()).is_ok()
 }
 
+fn projection_case(report: &Value, verification_accepted: bool) {
+    println!(
+        "SCHEMA_CASE {}",
+        json!({
+            "root": "review-verification-v1",
+            "text": report.to_string(),
+            "expected": true,
+            "verification_accepted": verification_accepted
+        })
+    );
+}
+
 proptest! {
     #[test]
     fn receipt_items_follow_one_based_inventory_order(
@@ -33,8 +45,10 @@ proptest! {
         })).collect();
         let mut report = receipt(json!(items));
         prop_assert!(accepts(&report));
+        projection_case(&report, true);
         report["items"][kinds.len() - 1]["id"] = json!(kinds.len() + 1);
         prop_assert!(!accepts(&report));
+        projection_case(&report, false);
     }
 }
 

@@ -12,6 +12,18 @@ report_schema=schemas/fairness-relaxation-v1.json
 node crates/web/bridge/contracts/generate-fairness-fixture.mjs "$temporary/selection.json" "$report_schema" "$temporary/first"
 node crates/web/bridge/contracts/generate-fairness-fixture.mjs "$temporary/selection.json" "$report_schema" "$temporary/second"
 diff -r -- "$temporary/first" "$temporary/second"
+verify_generated() {
+  node crates/web/bridge/contracts/verify-fairness-artifacts.mjs \
+    "$temporary/$1" "$temporary/selection.json" "$report_schema"
+}
+verify_generated first
+printf '\n' >> "$temporary/second/report-validate.mjs"
+if verify_generated second > "$temporary/stale.log" 2>&1 ||
+  ! grep -Fq "stale generated contract input or artifact" "$temporary/stale.log"; then
+  cat "$temporary/stale.log" >&2
+  echo "Expected the stale validator check to fail on the altered report validator" >&2
+  exit 1
+fi
 node crates/web/bridge/contracts/check-fairness-fixture.mjs corpus "$temporary/corpus.jsonl"
 run_exporter check-fairness-fixture < "$temporary/corpus.jsonl" > "$temporary/native.txt"
 node crates/web/bridge/contracts/check-fairness-fixture.mjs check "$temporary/corpus.jsonl" "$temporary/first" "$temporary/native.txt" "$@"
@@ -23,4 +35,5 @@ if (($#)); then
   check_reports corpus "$@"
   run_exporter check-fairness-reports < "$temporary/reports.jsonl" > "$temporary/report-decisions.jsonl"
   check_reports check "$@"
+  node crates/web/bridge/contracts/check-fairness-browser.mjs "$temporary/first" "$temporary/reports.jsonl" "$@"
 fi

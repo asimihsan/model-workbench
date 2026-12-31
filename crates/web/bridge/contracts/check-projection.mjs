@@ -7,6 +7,8 @@ const [mode, input, projected, decisions] = process.argv.slice(2);
 const lines = file => readFileSync(file, "utf8").trimEnd().split("\n");
 const cases = lines(input).map(line => JSON.parse(line));
 assert.equal(cases.filter(entry => entry.generated).length, 64, "missing streaming property samples");
+assert.equal(cases.filter(entry => entry.verification_accepted === true).length, 64, "missing ordered receipts");
+assert.equal(cases.filter(entry => entry.verification_accepted === false).length, 64, "missing misordered receipts");
 const single = cases.find(entry => entry.root === "check-v2" && entry.expected);
 assert.ok(single, "missing Rust-produced single report");
 const {result, request, source_sha256} = JSON.parse(single.text);

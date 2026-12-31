@@ -1,4 +1,5 @@
 //! Independent Draft 2020-12 reader for the contract projection development task.
+use model_workbench_protocol::review::verification::Verification;
 use model_workbench_protocol::{check::v2::study_batch_schema, schema_catalog::ENTRIES};
 use serde::Deserialize;
 use std::{
@@ -11,6 +12,7 @@ use std::{
 struct Case<'a> {
     root: &'a str,
     text: String,
+    verification_accepted: Option<bool>,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -25,6 +27,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut validators = BTreeMap::new();
     for line in corpus.lines() {
         let case: Case<'_> = serde_json::from_str(line)?;
+        if let Some(expected) = case.verification_accepted
+            && (case.root != "review-verification-v1"
+                || Verification::decode(case.text.as_bytes()).is_ok() != expected)
+        {
+            return Err(format!("review verification disagreed for {}", case.text).into());
+        }
         let validator = match validators.entry(case.root) {
             std::collections::btree_map::Entry::Occupied(existing) => existing.into_mut(),
             std::collections::btree_map::Entry::Vacant(slot) => {
