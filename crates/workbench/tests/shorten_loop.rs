@@ -116,7 +116,15 @@ fn repeated_fair_work_replays_after_shortening_and_at_exact_budgets() {
         let response: Value = serde_json::from_str(&raw).unwrap();
         let report = &response["report"];
 
-        let read = |r: &Value| Report::read(r, &hash(SOURCE.as_bytes()), &hash(trace), limit);
+        let read = |r: &Value| {
+            Report::read(
+                r,
+                &hash(SOURCE.as_bytes()),
+                &hash(trace),
+                std::str::from_utf8(trace).unwrap(),
+                limit,
+            )
+        };
         assert!(read(report).is_some(), "{report}");
         for field in ["source_sha256", "trace_sha256", "work_limit"] {
             let mut bad = report.clone();
@@ -125,13 +133,31 @@ fn repeated_fair_work_replays_after_shortening_and_at_exact_budgets() {
                 assert!(read(&bad).is_none());
             }
         }
+        if limit == 0 {
+            for phase in ["retained_replay", "repetition_scan"] {
+                let mut bad = report.clone();
+                bad["outcome"]["phase"] = json!(phase);
+                assert!(read(&bad).is_none());
+            }
+        }
+        if report["outcome"]["status"] != "cutoff" {
+            let mut bad = report.clone();
+            bad["work"] = json!("1");
+            assert!(read(&bad).is_none(), "underpaid replay");
+        }
         if report["outcome"]["status"] == "shortened" {
+            for replacement in ["{}", std::str::from_utf8(trace).unwrap()] {
+                let mut substituted = report.clone();
+                substituted["outcome"]["trace"] = json!(replacement);
+                assert!(read(&substituted).is_none(), "substituted trace");
+            }
             let mut bad = report.clone();
             bad["outcome"]["retained_steps"] = report["outcome"]["original_steps"].clone();
             assert!(read(&bad).is_none());
         }
         report["outcome"].clone()
     };
+    assert_eq!(wire(&repeated, 0)["phase"], "original_replay");
     assert_eq!(wire(&single, exact)["status"], "unchanged");
     let output = wire(&repeated, exact);
     assert_eq!(output["status"], "shortened");
