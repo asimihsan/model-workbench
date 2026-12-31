@@ -454,6 +454,13 @@ export function shorteningResult(packet, request, local = false) {
   return receiptResult(packet,{...request,operation:"shorten_loop"},local);
 }
 
+// The worker and its caller must agree on which successful replies carry
+// the original response bytes instead of a summarized tool result.
+export function usesReceipt(operation) {
+  return ["shorten_loop","compare_fairness","relax_fairness","inspect_reduction",
+    "check_reduced_safety","check_recording"].includes(operation);
+}
+
 export async function receiptResult(packet, request, local = false) {
   const encoder = new TextEncoder();
   const digest = async text => Array.from(new Uint8Array(

@@ -1,6 +1,6 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { fairnessInspectionMatches, generationMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
+import { usesReceipt, fairnessInspectionMatches, generationMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
@@ -227,7 +227,7 @@ self.onmessage = async ({data}) => {
     } else {
       const raw = session.execute(JSON.stringify(request));
       const reply = JSON.parse(raw);
-      const receipt = ["shorten_loop","compare_fairness","relax_fairness","inspect_reduction","check_reduced_safety","check_recording"].includes(request.operation);
+      const receipt = usesReceipt(request.operation);
       if (reply.ok && (request.include_fairness_groups || request.include_reduction_choices || request.operation === "inspect_fairness" ||
           request.operation === "contrast" || receipt) &&
           session.presentation_sha256() !== await digest(raw)) throw Error();

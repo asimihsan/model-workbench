@@ -62,9 +62,16 @@ const CASES: [Sample; 4] = [
 // Compare the entire parsed report only after the ordinary recording and
 // request checks. An uploaded report never establishes a fresh result.
 fn compare(sample: Option<Sample>, report: &Value) -> Result<Origin, String> {
-    let Some((name, text)) = sample.and_then(|case| case.reference) else {
+    let Some(Sample {
+        recording,
+        reference: Some((name, text)),
+        ..
+    }) = sample
+    else {
         return Ok(Origin::Browser);
     };
+    RecordingInvestigation::read(INBOX, recording, text)
+        .map_err(|_| format!("Invalid saved report {name} for this recording."))?;
     let saved: Value =
         serde_json::from_str(text).map_err(|_| format!("Cannot read saved report {name}."))?;
     if saved["work_limit"] != report["work_limit"] {
