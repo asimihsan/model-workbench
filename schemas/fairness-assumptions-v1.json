@@ -36,6 +36,7 @@
       "required": [
         "kind",
         "source_sha256",
+        "pin_sha256",
         "scenario",
         "property",
         "work_limit",
@@ -74,6 +75,7 @@
       },
       "required": [
         "declaring_scenario",
+        "label",
         "strength",
         "span",
         "obligation_indices"

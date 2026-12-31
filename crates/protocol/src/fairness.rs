@@ -10,6 +10,15 @@ pub mod v1 {
 
     use crate::{WorkUnits, check::v2::DiagnosticReport};
 
+    /// The producer always emits nullable fields, including the pin digest.
+    #[cfg(feature = "report-schema")]
+    pub fn inspection_schema() -> schemars::Schema {
+        schemars::generate::SchemaSettings::draft2020_12()
+            .for_serialize()
+            .into_generator()
+            .into_root_schema_for::<Inspection<'static>>()
+    }
+
     /// One configuration's grounded directives. Inspection does not run a check.
     #[derive(Debug, Serialize, Deserialize)]
     #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
@@ -18,6 +27,8 @@ pub mod v1 {
         #[serde(rename = "fairness_assumptions_v1")]
         Assumptions {
             source_sha256: Cow<'a, str>,
+            // Missing identity is ambiguous. An unpinned inspection emits null.
+            #[serde(deserialize_with = "Deserialize::deserialize")]
             pin_sha256: Option<String>,
             scenario: Cow<'a, str>,
             property: Cow<'a, str>,

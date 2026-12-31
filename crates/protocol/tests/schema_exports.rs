@@ -179,7 +179,7 @@ fn published_schemas_match_the_checked_in_artifacts() {
         ),
         (
             "fairness-assumptions-v1",
-            reference_schema::<fairness::v1::Inspection>(),
+            fairness::v1::inspection_schema(),
             include_bytes!("../../../schemas/fairness-assumptions-v1.json"),
         ),
         (
@@ -452,7 +452,7 @@ fn write_review_verification_schema() {
 #[test]
 #[ignore = "schema export via Mise"]
 fn write_fairness_assumptions_schema() {
-    export(reference_schema::<fairness::v1::Inspection>(), false);
+    export(fairness::v1::inspection_schema(), false);
 }
 
 #[test]

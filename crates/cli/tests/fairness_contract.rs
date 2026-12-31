@@ -63,13 +63,26 @@ fn browser_fairness_outputs_validate_separately_and_reject_wrong_shapes() {
         assert_eq!(result["ok"], true, "{result}");
         result["report"].take()
     }
-    let inspected = report(json!({"operation":"inspect_fairness","work_limit":"5000000","source":SOURCE,
-        "scenario":"Weak","property":"NoStarvation"}));
+    let inspected = report(
+        json!({"operation":"inspect_fairness","work_limit":"5000000","source":SOURCE,
+        "scenario":"Weak","property":"NoStarvation"}),
+    );
     let checked = report(json!({"operation":"check_verified","source":SOURCE,
         "scenario":"Weak","property":"NoStarvation","solver":"auto"}));
     let replay = report(json!({"operation":"replay","source":SOURCE,
         "trace":checked["trace"],"explain_fairness":true}));
+    assert_eq!(inspected.get("pin_sha256"), Some(&Value::Null));
+    let read = |value: Value| serde_json::from_value::<v1::Inspection>(value);
+    assert!(read(inspected.clone()).is_ok());
+    let mut absent = inspected.clone();
+    absent.as_object_mut().unwrap().remove("pin_sha256");
+    assert!(read(absent).is_err());
     for (schema, actual, field) in [
+        (
+            include_str!("../../../schemas/fairness-assumptions-v1.json"),
+            &inspected,
+            "pin_sha256",
+        ),
         (
             include_str!("../../../schemas/fairness-assumptions-v1.json"),
             &inspected,
