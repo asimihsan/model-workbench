@@ -891,9 +891,13 @@ change the identities stored in those endorsements. The ordered key cannot
 use that swap while it keeps the endorsements. Swapping ordinary roles still
 works. Both commands should report a violation with the same trace digest.
 
-Before scanning expressions for exchangeable identities, discovery
-checks whether the state can form an ordered key. A set or map anywhere in the state rules out that key,
-even inside an empty sequence. This check consumes discovery work.
+While registering state fields, Workbench records whether every field
+uses a kind that an ordered key supports. If so, discovery skips a second
+walk over the field types. Otherwise, it charges discovery work to check
+the layout before scanning expressions. A set or map rules out an ordered
+key even inside an empty sequence. The full planner still checks key size,
+nesting depth and the proposed identity groups.
+
 When discovery proposes several groups, Workbench inspects them separately
 before searching. It drops a group if the planner cannot lift its swaps
 to the retained state. The checker certifies the remaining groups together

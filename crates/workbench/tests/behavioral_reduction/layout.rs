@@ -352,3 +352,72 @@ proptest::proptest! {
         }
     }
 }
+
+#[test]
+fn retry_backlog_preserves_the_preflight_free_boundary() {
+    let doc = prepare(include_str!(
+        "../../../../examples/retry-backlog/retry_backlog.model"
+    ))
+    .unwrap();
+    for (scenario, complete) in [("SharedCapacity", 1443), ("ReservedCapacity", 1453)] {
+        for limit in [complete, complete - 1] {
+            let SafetySelection::Ordinary {
+                report,
+                discovery_work,
+                ..
+            } = study_safety_selection(
+                &doc,
+                scenario,
+                "CompletionRequiresAdmission",
+                limit,
+                SafetyGoal::Verdict,
+            )
+            .unwrap()
+            else {
+                panic!("expected labeled search")
+            };
+            assert_eq!(
+                report.outcome,
+                if limit == complete {
+                    Outcome::Holds
+                } else {
+                    Outcome::Cutoff
+                }
+            );
+            assert!(discovery_work > 0);
+            assert_eq!(report.stats.work, limit);
+        }
+    }
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(24))]
+    #[test]
+    fn ordered_nesting_does_not_rewalk_the_layout(
+        depth in 1..=4usize, flags in 0..=5usize,
+    ) {
+        let fields=(0..flags).map(|i|format!("var flag{i}: Bool ")).collect::<String>();
+        let init=(0..flags).map(|i|format!(" and not flag{i}")).collect::<String>();
+        let scan=|count| {
+            let sort=(0..count).fold("User".to_owned(),|item,_|format!("Seq<{item}, 1>"));
+            let source=format!("model Queue {{
+                enum User {{ A, B }}
+                var pending: {sort}
+                {fields}
+                init {{ pending == [] {init} }}
+                action hold() when A != B {{ pending := pending }}
+                invariant Safe = true
+                scenario S {{}}
+                check Safe in S
+            }}");
+            let doc=prepare(&source).unwrap();
+            let ClassDiscovery::NoCandidates{work}=model_workbench::study_discovered_classes(
+                &doc,"S","Safe",100_000
+            ).unwrap() else {panic!("named identities must stay fixed")};
+            work
+        };
+        let work=scan(depth);
+        proptest::prop_assert!(work>0);
+        proptest::prop_assert_eq!(work,scan(depth+1));
+    }
+}

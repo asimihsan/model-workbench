@@ -48,6 +48,12 @@ struct Rename<'a> {
 }
 
 impl CheckedTemplate {
+    /// Registration saw only field kinds supported by ordered keys. This
+    /// cannot certify size, depth, a partition or any exchange of identities.
+    pub fn has_ordered_field_kinds(&self) -> bool {
+        self.ordered_field_kinds
+    }
+
     /// Prepare an orbit key experiment for scalar, record and sequence state.
     /// The partition is a proposed symmetry, independent of the model's actions.
     pub fn ordered_orbit_plan(
@@ -433,6 +439,44 @@ mod tests {
     }
 
     #[test]
+    fn registration_hint_neither_prunes_scope_checks_nor_certifies_a_key() {
+        use crate::{Action, Step};
+        let predicate = Expr::Literal(Sort::Bool, Value::Bool(true));
+        let model = Template {
+            constants: vec![],
+            variables: vec![atom_sort("User", 2)],
+            facts: vec![],
+            init: predicate.clone(),
+            actions: vec![Action {
+                name: "stay".into(),
+                parameters: vec![Sort::Set(Box::new(atom_sort("User", 2)))],
+                step: Step::Update {
+                    guard: predicate,
+                    writes: vec![],
+                },
+            }],
+        };
+        assert!(model.clone().check().unwrap().has_ordered_field_kinds());
+        let mut conflicting = model.clone();
+        let set = Sort::Set(Box::new(atom_sort("User", 3)));
+        conflicting.variables.push(Sort::Seq(Box::new(set), 0));
+        assert!(matches!(
+            conflicting.check(),
+            Err(Diagnostic::ConflictingScope)
+        ));
+
+        let mut deep = model;
+        deep.variables
+            .push((0..MAX_DEPTH).fold(Sort::Bool, |sort, _| Sort::Seq(Box::new(sort), 0)));
+        let checked = deep.check().unwrap();
+        assert!(checked.has_ordered_field_kinds());
+        assert!(matches!(
+            checked.ordered_orbit_plan(&[], &Meter::new(None)),
+            Err(Diagnostic::StateLimit)
+        ));
+    }
+
+    #[test]
     fn ordered_key_planning_rejects_wrong_partitions_and_unordered_state() {
         let template = template();
         let meter = Meter::new(None);
@@ -470,6 +514,7 @@ mod tests {
         }
         .check()
         .unwrap();
+        assert!(!set_model.has_ordered_field_kinds());
         assert!(matches!(
             set_model.ordered_orbit_plan(&[], &meter),
             Err(Diagnostic::InvalidRead),

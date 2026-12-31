@@ -39,13 +39,17 @@ impl<'a> Elaboration<'a> {
         }
         // An empty partition checks just the ordered layout. A single
         // unordered field excludes this route even if projection drops it.
-        match model.ordered_orbit_plan(&[], meter) {
-            Err(model_workbench_core::Diagnostic::WorkLimit) => return Ok((selected, None)),
-            Err(model_workbench_core::Diagnostic::InvalidRead) => {
-                return Ok((selected, Some(Vec::new())));
+        // Registration already rules out InvalidRead on ordered field kinds.
+        // Actual partition certification still checks size and depth in full.
+        if !model.has_ordered_field_kinds() {
+            match model.ordered_orbit_plan(&[], meter) {
+                Err(model_workbench_core::Diagnostic::WorkLimit) => return Ok((selected, None)),
+                Err(model_workbench_core::Diagnostic::InvalidRead) => {
+                    return Ok((selected, Some(Vec::new())));
+                }
+                // Preserve other diagnostics on the full certification path.
+                _ => {}
             }
-            // Preserve other diagnostics on the full certification path.
-            _ => {}
         }
         let roots = d
             .facts

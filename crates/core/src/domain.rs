@@ -48,6 +48,17 @@ impl Sort {
         &self,
         scope: &mut BTreeMap<Arc<str>, usize>,
     ) -> Result<(), crate::Diagnostic> {
+        self.register_with(scope, &mut |_| {})
+    }
+
+    /// Observe field shapes during mandatory scope registration, including
+    /// nested fields. Observers cannot prune the walk or hide scope errors.
+    pub(crate) fn register_with(
+        &self,
+        scope: &mut BTreeMap<Arc<str>, usize>,
+        visit: &mut impl FnMut(&Self),
+    ) -> Result<(), crate::Diagnostic> {
+        visit(self);
         match self {
             Self::Atom { name, size } => {
                 if let Some(previous) = scope.insert(Arc::clone(name), *size)
@@ -58,14 +69,14 @@ impl Sort {
             }
             Self::Record(fields) => {
                 for field in fields {
-                    field.register(scope)?;
+                    field.register_with(scope, visit)?;
                 }
             }
             Self::Map(key, value) => {
-                key.register(scope)?;
-                value.register(scope)?;
+                key.register_with(scope, visit)?;
+                value.register_with(scope, visit)?;
             }
-            Self::Set(item) | Self::Seq(item, _) => item.register(scope)?,
+            Self::Set(item) | Self::Seq(item, _) => item.register_with(scope, visit)?,
             Self::Bool | Self::Nat => {}
         }
         Ok(())

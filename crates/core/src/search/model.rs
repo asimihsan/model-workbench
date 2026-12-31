@@ -1,6 +1,6 @@
 use super::{
-    Action, Bound, CheckedModel, CheckedTemplate, Model, Query, Report, State, StaticTemplate,
-    Step, Successors, Template, Verdict,
+    Bound, CheckedModel, CheckedTemplate, Model, Query, Report, State, StaticTemplate, Step,
+    Successors, Template, Verdict,
 };
 use crate::budget::{Meter, StaticTypeBudget};
 use crate::domain::axis_widths;
@@ -68,11 +68,20 @@ impl Template {
             runtime: Default::default(),
             storage: None,
         };
-        for sort in self.variables.iter().chain(
-            self.actions
-                .iter()
-                .flat_map(|action: &Action| &action.parameters),
-        ) {
+        #[cfg(feature = "behavioral-reduction-study")]
+        let mut ordered_field_kinds = true;
+        for sort in &self.variables {
+            #[cfg(feature = "behavioral-reduction-study")]
+            sort.register_with(&mut context.scope, &mut |field| {
+                ordered_field_kinds &= matches!(
+                    field,
+                    Sort::Bool | Sort::Atom { .. } | Sort::Record(_) | Sort::Seq(..)
+                );
+            })?;
+            #[cfg(not(feature = "behavioral-reduction-study"))]
+            sort.register(&mut context.scope)?;
+        }
+        for sort in self.actions.iter().flat_map(|action| &action.parameters) {
             sort.register(&mut context.scope)?;
         }
         require(self.init.sort(&mut context)?, &Sort::Bool)?;
@@ -142,6 +151,8 @@ impl Template {
             actions: self.actions,
             #[cfg(feature = "behavioral-reduction-study")]
             varying_layout,
+            #[cfg(feature = "behavioral-reduction-study")]
+            ordered_field_kinds,
             widths,
             parameter_widths,
             successor_writes,
