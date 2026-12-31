@@ -11,6 +11,9 @@ export async function investigateRetry(page, expect, origin, mount) {
   const detail = lab.locator("#retry-result");
   const copy = page.locator("#retry-lab + .guided-copy");
   const status = lab.getByRole("status");
+  const answer = page.locator("#retry-explanation");
+  await expect(answer.locator("summary")).toBeVisible();
+  await expect(answer.locator("p").first()).toBeHidden();
   await expect(run).toBeVisible();
   await run.evaluate(button=>{
     button.click();
@@ -23,21 +26,33 @@ export async function investigateRetry(page, expect, origin, mount) {
   await expect(status).toHaveText("Five checks completed. Three steps replayed.");
   await expect(detail.locator("[tabindex]")).toBeFocused();
   await expect(detail).toContainText("Empty queue");
+  const checks = detail.locator("ul li");
+  await expect(checks.first()).toBeVisible();
+  await expect(checks).toHaveText([
+    "Requeue · NoEqualPair · holds",
+    "Requeue · OnePendingCopy · violation",
+    "KeepPosition · OnePendingCopy · holds",
+    "Requeue · FrontIsPending · holds",
+    "Requeue · AppendFits · holds",
+  ]);
   const next = lab.getByRole("button",{name:"Next step"});
   const back = lab.getByRole("button",{name:"Previous step"});
   for (const [index,id] of ["A","B","A"].entries()) {
     await next.press("Enter");
-    await expect(detail.locator("li")).toHaveCount(index+1);
-    await expect(detail.locator("li").last()).toHaveText("Request "+id);
+    await expect(detail.locator("ol li")).toHaveCount(index+1);
+    await expect(detail.locator("ol li").last()).toHaveText("Request "+id);
   }
   await expect(detail).toContainText("timeout(A)");
   await expect(detail).toContainText("Positions 1 and 3 both contain A");
-  await expect(detail.locator("li strong")).toHaveText(["Request A","Request A"]);
+  await expect(detail.locator("ol li strong")).toHaveText(["Request A","Request A"]);
   await expect(back).toBeFocused();
   await back.press("Enter");
-  await expect(detail.locator("li")).toHaveText(["Request A","Request B"]);
+  await expect(detail.locator("ol li")).toHaveText(["Request A","Request B"]);
   await expect(detail).toContainText("No duplicate yet");
   assert.ok(await lab.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await answer.locator("summary").click();
+  await expect(answer.locator("p").first()).toBeVisible();
+  await expect(answer).toContainText("removeFirst(pending, r)");
   await copy.locator("summary").click();
   const preview = copy.locator("pre");
   await expect(preview).toContainText("Requeue · NoEqualPair · holds");
@@ -56,6 +71,7 @@ export async function investigateRetry(page, expect, origin, mount) {
     await run.click();
     await expect(status).toContainText("Could not verify");
     await expect(detail).toBeHidden();
+    await expect(checks).toHaveCount(0);
     await expect(link).toBeFocused();
     await expect(copy).toBeHidden();
     await expect(preview).toHaveText("");

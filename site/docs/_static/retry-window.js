@@ -80,6 +80,7 @@ function reset() {
   active = undefined;
   detail.hidden = stop.hidden = true;
   status.textContent = "";
+  detail.querySelector("ul").replaceChildren();
   next.onclick = back.onclick = null;
   run.disabled = false;
   summary("");
@@ -88,7 +89,12 @@ function reset() {
 function show({checks,rows}) {
   let index = 0;
   const heading = detail.querySelector("p");
-  heading.textContent = "Requeue passes the pair check but breaks the one-copy rule. KeepPosition passes the one-copy check."
+  heading.textContent = "Requeue passes the pair check but breaks the one-copy rule. KeepPosition passes the one-copy check.";
+  detail.querySelector("ul").replaceChildren(...checks.map(line=>{
+    const item = document.createElement("li");
+    item.textContent = line;
+    return item;
+  }));
   function move(delta) {
     index += delta;
     const {action,queue} = rows[index];

@@ -173,8 +173,14 @@ duplicate. Run the checks here and step through the replay.
       <ol aria-label="Pending requests, front first"></ol>
       <p id="retry-finding"></p>
     </div>
+    <p><strong>All five checks</strong></p>
+    <ul aria-label="Check results"></ul>
   </div>
 </section>
+```
+
+```{raw} html
+<details id="retry-explanation"><summary>Explain the failure and the repair</summary>
 ```
 
 After submitting A and B, a timeout can leave `[A, B, A]`. The
@@ -190,6 +196,10 @@ The guard protects the call when `r` is absent. Evaluating the expression
 leaves the actual queue unchanged. Retrying in place preserves the
 guarantee in this model. It does not establish that a worker eventually
 finishes or that an external effect happens only once.
+
+```{raw} html
+</details>
+```
 
 For offline use, {download}`download the Retry Window model <retry_window.model>`
 and run `model-workbench check retry_window.model --all`.

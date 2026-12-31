@@ -39,6 +39,7 @@ export async function checkMarkdown(root, origin) {
       }
       if (file === "docs/built-in-functions/index.md") {
         assert(body.includes("[Run the retry exercise](./#retry-window)"));
+        assert(body.includes("invariant OnePendingCopy = all r in Request:"));
         assert(body.includes("model-workbench check retry_window.model --all"));
       }
       if (file === "docs/how-to/index.md") {
