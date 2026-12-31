@@ -284,3 +284,50 @@ test("a selected fairness pair binds both artifacts to its row and respects the 
   replay.trace_sha256=await digest(artifact.trace);
   assert.deepEqual(await receiptResult(await packet(),request),{status:"output_limit"});
 });
+
+test("recomputed receipts cannot swap scheduling rows or return unusable text",async()=>{
+  const digest=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))).toHex();
+  const request={operation:"relax_fairness",source:"baseline",scenario:"S",property:"P",work_limit:"5",evidence_row:1};
+  const sources=["baseline","warmup �","ledger"];
+  const rows=await Promise.all(sources.map(async(source,ordinal)=>({
+    ordinal,work:"1",edit:ordinal ? {operation:"drop",label:String(ordinal)} : {operation:"baseline"},
+    assessment:{status:"checked",source_sha256:await digest(source),
+      result:ordinal ? {verdict:"violation",replay:{status:"verified",verified_work:"1",
+        trace_sha256:await digest("trace "+ordinal)}} : {verdict:"holds"}}
+  })));
+  const relaxation={schema:"model-workbench/fairness-relaxation/v1",source_sha256:rows[0].assessment.source_sha256,
+    pin_sha256:null,scenario:"S",property:"P",work_limit:"5",inspection_limit:"5000000",inspection_work:"2",
+    rules:["1","2"].map(label=>({label,strength:"weak"})),remaining:"0",check_work:"3",verified_replay_work:"2",
+    combinations_tested:false,comparison:"complete",evidence:"complete",rows};
+  const original={ok:true,report:{kind:"fairness_relaxation_v1",relaxation,
+    selected_evidence:{ordinal:1,artifact:{status:"pair",source:sources[1],trace:"trace 1"}}}};
+  async function read(value){
+    const raw=JSON.stringify(value);
+    return receiptResult({raw,presentation_sha256:await digest(raw)},request);
+  }
+  assert.equal((await read(original)).status,"compared");
+  const accepted=[];
+  for(const fault of ["source","trace","both","surrogate","error","stale"]){
+    const changed=structuredClone(original);
+    const {selected_evidence:{artifact},relaxation:r}=changed.report;
+    const assessment=r.rows[1].assessment;
+    if(fault==="source" || fault==="both"){
+      assessment.source_sha256=r.rows[2].assessment.source_sha256;
+      artifact.source=sources[2];
+    }
+    if(fault==="trace" || fault==="both"){
+      assessment.result.replay=r.rows[2].assessment.result.replay;
+      artifact.trace="trace 2";
+    }
+    if(fault==="surrogate") artifact.source="warmup \ud800";
+    if(fault==="error") changed.error={message:"failed"};
+    if(fault==="stale"){
+      r.rows[2].assessment.status="failed";
+      r.comparison="partial";
+      r.verified_replay_work="1";
+      r.remaining="1";
+    }
+    try {await read(changed);accepted.push(fault);} catch {}
+  }
+  assert.deepEqual(accepted,[]);
+});

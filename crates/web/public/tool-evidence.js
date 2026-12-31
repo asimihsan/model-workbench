@@ -469,8 +469,10 @@ export async function receiptResult(packet, request, local = false) {
   const {raw,presentation_sha256} = packet;
   if (typeof raw !== "string" || raw.length > (local ? 67108864 : 65536) ||
       presentation_sha256 !== await digest(raw)) throw Error();
-  const {ok,report} = JSON.parse(raw);
+  const reply = JSON.parse(raw);
+  const {ok,report} = reply;
   if (request.operation === "relax_fairness") {
+    if (Object.hasOwn(reply,"error")) throw Error();
     if (ok !== true || encoder.encode(raw).length + 64 > 65536) throw Error();
     return relaxationResult(report, request, digest);
   }

@@ -9,7 +9,7 @@ function checkRows(receipt) {
   if (!Array.isArray(receipt.rules) || !Array.isArray(receipt.rows) ||
       receipt.rules.length >= 64 || receipt.rows.length > 64) throw Error();
   const edits = [["baseline",undefined]];
-  const labels = new Set();
+  const labels = new Set(), sources = new Set(), traces = new Set();
   for (const {label,strength} of receipt.rules) {
     if (typeof label !== "string" || !label || labels.has(label)) throw Error();
     labels.add(label);
@@ -23,6 +23,9 @@ function checkRows(receipt) {
   for (const [i,row] of receipt.rows.entries()) {
     const {ordinal,edit,assessment} = row;
     const work = units(row.work);
+    if (assessment.status !== "checked" &&
+        (Object.hasOwn(assessment,"result") || Object.hasOwn(assessment,"source_sha256") ||
+         Object.hasOwn(assessment,"trigger_coverage"))) throw Error();
     if (ordinal !== i || edit.operation !== edits[i][0] || edit.label !== edits[i][1] || work > amount) throw Error();
     if (comparison === "partial" || amount === 0n) {
       if (assessment.status !== "unstarted" || work !== 0n) throw Error();
@@ -37,6 +40,8 @@ function checkRows(receipt) {
     }
     if (assessment.status !== "checked" || !/^[0-9a-f]{64}$/.test(assessment.source_sha256) ||
         (i === 0) !== (assessment.source_sha256 === receipt.source_sha256)) throw Error();
+    if (sources.has(assessment.source_sha256)) throw Error();
+    sources.add(assessment.source_sha256);
     const {verdict,replay} = assessment.result;
     if ((verdict !== "cutoff" && !work) || (verdict !== "violation" && replay !== undefined)) throw Error();
     if (verdict === "cutoff") comparison = "partial";
@@ -44,6 +49,8 @@ function checkRows(receipt) {
       if (replay.status === "verified") {
         const cost = units(replay.verified_work);
         if (!cost || cost > amount || !/^[0-9a-f]{64}$/.test(replay.trace_sha256)) throw Error();
+        if (traces.has(replay.trace_sha256)) throw Error();
+        traces.add(replay.trace_sha256);
         amount -= cost;
         verified += cost;
       } else {
@@ -80,6 +87,7 @@ async function verifySelection(report, ordinal, digest) {
     const {source,trace} = artifact;
     if (artifact.status !== "pair" || Object.keys(artifact).length !== 3 ||
         typeof source !== "string" || !source || typeof trace !== "string" || !trace ||
+        /[\uD800-\uDFFF]/u.test(source) || /[\uD800-\uDFFF]/u.test(trace) ||
         await digest(source) !== assessment.source_sha256 ||
         await digest(trace) !== result.replay.trace_sha256) throw Error();
     return;
