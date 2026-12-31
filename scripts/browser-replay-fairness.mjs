@@ -121,6 +121,41 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await expect(page.locator("#replay-fairness")).toBeVisible();
   });
 
+  test("a delayed fairness explanation respects a reader who moved on", async ({page}) => {
+    await page.addInitScript(() => {
+      // Hold one real replay reply. Release it after the reader has moved
+      // focus, independently of machine speed or the worker's startup time.
+      const descriptor = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage");
+      Object.defineProperty(Worker.prototype, "onmessage", {
+        ...descriptor,
+        set(listener) {
+          if (!listener) return descriptor.set.call(this, listener);
+          descriptor.set.call(this, function(event) {
+            const message = JSON.parse(event.data);
+            if (message.type === "result" && JSON.parse(message.response).report?.fairness) {
+              window.releaseFairness = () => listener.call(this, event);
+            } else {
+              listener.call(this, event);
+            }
+          });
+        }
+      });
+    });
+    await ready(page);
+    await example(page,"fair-lock");
+    await run(page,"violation");
+    await page.locator("#explain-fairness").click();
+    await page.waitForFunction(() => window.releaseFairness !== undefined);
+    const selector = page.locator("#scenario");
+    await selector.focus();
+    await expect(selector).toBeFocused();
+    await page.evaluate(() => window.releaseFairness());
+    await expect(page.locator("#fairness-title")).toBeVisible();
+    await page.evaluate(() => new Promise(done =>
+      requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    await expect(selector).toBeFocused();
+  });
+
   test("a temporal replay with changed policy constants avoids an incompatible fairness shortcut", async ({page}) => {
     await ready(page);
     await example(page,"shortest-queue");
