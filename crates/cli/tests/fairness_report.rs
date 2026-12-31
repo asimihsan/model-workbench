@@ -472,14 +472,19 @@ fn fairness_json_distinguishes_early_cutoff_replay_and_trace_publication() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().join("traces");
     let args = [&args[..], &["--json", "--trace-dir", dir.to_str().unwrap()]].concat();
+    let receipt = |exit| {
+        let json = run(&args, exit);
+        model_workbench_protocol::fairness::v1::Report::decode(json.as_bytes()).unwrap();
+        from_str::<Value>(&json).unwrap()
+    };
     fs::write(&dir, "blocked").unwrap();
-    let result: Value = from_str(&run(&args, 2)).unwrap();
+    let result: Value = receipt(2);
     assert!(result["diagnostic"].is_object());
     assert_eq!(result["rows"][0]["result"]["verdict"], "violation");
     assert_eq!(result["rows"][0]["evidence"]["status"], "unstarted");
     assert_eq!(result["summary"]["check_work"], spent.to_string());
     fs::remove_file(&dir).unwrap();
-    let result: Value = from_str(&run(&args, 0)).unwrap();
+    let result: Value = receipt(0);
     let trace = &result["rows"][0]["evidence"]["trace"];
     assert_eq!(trace["name"], "01-Weak.trace.json");
     use sha2::{Digest, Sha256};
@@ -489,7 +494,7 @@ fn fairness_json_distinguishes_early_cutoff_replay_and_trace_publication() {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     assert_eq!(trace["sha256"], digest);
-    let result: Value = from_str(&run(&args, 2)).unwrap();
+    let result: Value = receipt(2);
     assert_eq!(result["rows"][0]["evidence"]["status"], "verified");
     assert_eq!(result["rows"][0]["evidence"]["trace"]["status"], "failed");
     assert_eq!(result["rows"][0]["result"]["verdict"], "violation");

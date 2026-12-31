@@ -219,7 +219,7 @@ impl Report<'static> {
                         })
                     )
                 });
-            if !summary.accounts_for(&report.rows, request.work_limit)
+            if !summary.accounts_for(&report)
                 || summary.sufficient.as_ref() != sufficient.map(|row| &row.identity)
                 || (summary.comparison == Completion::Complete) != complete
                 || (summary.evidence == Completion::Complete) != evidence_complete
@@ -234,46 +234,66 @@ impl Report<'static> {
 }
 
 impl Summary<'_> {
-    fn accounts_for(&self, rows: &[Row<'_>], limit: WorkUnits) -> bool {
-        // Failed replays have no verified charge. Never infer that the
-        // unreported remainder is available for another attempt.
-        let mut checks = self.check_work.0;
-        let mut replays = self.verified_replay_work.0;
-        if checks > limit.0 || replays > limit.0 - checks {
-            return false;
-        }
-        let mut checks_closed = false;
-        let mut replays_closed = false;
+    fn accounts_for(&self, report: &Report<'_>) -> bool {
+        let rows = &report.rows;
+        let request = &report.header.request;
+        let limit = request.work_limit;
+        let mut remaining = limit.0;
+        let mut stopped = false;
         for row in rows {
-            if checks_closed && row.status != RowStatus::Unstarted {
+            if (row.status == RowStatus::Unstarted) != (stopped || remaining == 0) {
                 return false;
             }
-            checks_closed = !matches!(row.verdict(), Some("holds" | "violation"));
+            stopped = !matches!(row.verdict(), Some("holds" | "violation"));
             if let Some(WorkUnits(work)) = row.work {
                 if let Some(stats) = row.result.as_ref().and_then(|r| r.get("stats"))
                     && WorkUnits::deserialize(&stats["work"]).ok() != row.work
                 {
                     return false;
                 }
-                let Some(left) = checks.checked_sub(work) else {
+                let Some(left) = remaining.checked_sub(work) else {
                     return false;
                 };
-                checks = left;
+                remaining = left;
             }
-            match &row.evidence {
-                None => {}
-                Some(ReplayEvidence::Unstarted { .. }) => replays_closed = true,
-                Some(_) if replays_closed => return false,
-                Some(ReplayEvidence::Diagnostic { .. }) => replays_closed = true,
-                Some(ReplayEvidence::Verified { verified_work, .. }) => {
-                    let Some(left) = replays.checked_sub(verified_work.0) else {
+        }
+        if limit.0 - remaining != self.check_work.0 {
+            return false;
+        }
+
+        // Only verified replays report a charge. A diagnostic closes the
+        // phase because its cost is unknown. A file write failure does not.
+        let replay_budget = remaining;
+        // The CLI creates the trace directory after checks but before
+        // replay. A setup diagnostic prevents every replay from starting.
+        let mut failed = report.header.diagnostic.is_some();
+        if failed && !request.trace_requested {
+            return false;
+        }
+        for evidence in rows.iter().filter_map(|row| row.evidence.as_ref()) {
+            let unstarted = matches!(evidence, ReplayEvidence::Unstarted { .. });
+            if unstarted != (failed || remaining == 0) {
+                return false;
+            }
+            match evidence {
+                ReplayEvidence::Unstarted { .. } => {}
+                ReplayEvidence::Diagnostic { .. } => failed = true,
+                ReplayEvidence::Verified {
+                    verified_work,
+                    trace,
+                } => {
+                    if matches!(trace, TracePublication::NotRequested {}) == request.trace_requested
+                    {
+                        return false;
+                    }
+                    let Some(left) = remaining.checked_sub(verified_work.0) else {
                         return false;
                     };
-                    replays = left;
+                    remaining = left;
                 }
             }
         }
-        checks == 0 && replays == 0
+        replay_budget - remaining == self.verified_replay_work.0
     }
 }
 
@@ -377,6 +397,7 @@ mod tests {
         assert_eq!(serde_json::to_value(parsed).unwrap(), settings);
 
         let mut partial = settings;
+        partial["request"]["work_limit"] = json!("0");
         partial["request"]["mode"] = json!("scenarios");
         partial["request"]["order"] = Value::Null;
         partial["request"]["universe"] = Value::Null;
@@ -444,6 +465,7 @@ mod tests {
         violation["rows"][0]["setting"]["minimality"] = json!("violates");
         violation["summary"]["sufficient"] = Value::Null;
         assert!(Report::decode(&serde_json::to_vec(&violation).unwrap()).is_err());
+        violation["request"]["work_limit"] = json!("10");
         violation["rows"][0]["evidence"] = json!({"status": "unstarted", "verified_work": null});
         assert!(Report::decode(&serde_json::to_vec(&violation).unwrap()).is_err());
         violation["summary"]["evidence"] = json!("partial");
@@ -496,6 +518,7 @@ mod tests {
         assert!(Report::decode(&serde_json::to_vec(&report).unwrap()).is_ok());
         report["rows"][1]["result"]["verdict"] = json!("violation");
         report["rows"][1]["setting"]["minimality"] = json!("violates");
+        report["request"]["work_limit"] = json!("20");
         report["rows"][1]["evidence"] = json!({"status": "unstarted", "verified_work": null});
         report["summary"]["evidence"] = json!("partial");
         assert!(Report::decode(&serde_json::to_vec(&report).unwrap()).is_err());

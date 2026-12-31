@@ -179,6 +179,19 @@ fn a_stopped_fairness_phase_cannot_resume_at_a_later_row() {
         assert_eq!(partial["summary"]["comparison"], "complete");
         assert_eq!(partial["summary"]["evidence"], "partial");
         assert_eq!(partial["rows"][0]["evidence"]["status"], "verified");
+        let second_status = if remaining == first {
+            "unstarted"
+        } else {
+            "diagnostic"
+        };
+        assert_eq!(partial["rows"][1]["evidence"]["status"], second_status);
+        let mut impossible = partial.clone();
+        let adjusted = if remaining == first { first + 1 } else { first };
+        impossible["request"]["work_limit"] = (checks + adjusted).to_string().into();
+        assert!(
+            Report::decode(&serde_json::to_vec(&impossible).unwrap()).is_err(),
+            "wrong start boundary for {second_status}"
+        );
         let (one, two) = partial["rows"].as_array_mut().unwrap().split_at_mut(1);
         std::mem::swap(&mut one[0]["evidence"], &mut two[0]["evidence"]);
         assert!(
