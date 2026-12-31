@@ -62,26 +62,8 @@ pub(crate) struct Diagram {
     pub(crate) detail: DiagramDetail,
 }
 
-pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Diagnostic> {
-    let mut args = args.peekable();
+pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Command, Diagnostic> {
     let command = args.next();
-    if matches!(
-        command.as_deref().and_then(|command| command.to_str()),
-        Some("-h" | "--help")
-    ) {
-        return Ok(Command::Help(None));
-    }
-    if let Some(topic) = command
-        .as_deref()
-        .and_then(|name| name.to_str())
-        .and_then(crate::help::topic)
-        && matches!(
-            args.peek().and_then(|flag| flag.to_str()),
-            Some("--help" | "-h")
-        )
-    {
-        return Ok(Command::Help(Some(topic)));
-    }
     if command.as_deref().and_then(|command| command.to_str()) == Some("--version") {
         if args.next().is_some() {
             return Err(input("--version accepts no arguments"));

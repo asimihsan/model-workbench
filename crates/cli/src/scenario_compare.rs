@@ -29,7 +29,7 @@ pub(crate) struct Request {
 #[command(
     name = "compare",
     bin_name = "model-workbench compare",
-    about = "Check one property across distinct scenarios in the order supplied.",
+    about = "Compare one property across ordered scenarios.",
     after_long_help = concat!(
         "Prints one result per scenario and describes changes from the baseline. ",
         "An existing trace file is kept.\n\n",

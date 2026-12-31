@@ -33,10 +33,9 @@ use model_workbench as workbench;
 use crate::args::Command;
 
 fn main() -> ExitCode {
-    let mut arguments = std::env::args_os().skip(1).peekable();
-    let request = if let Some(command) = arguments.next_if(|command| command == "compare") {
-        match scenario_compare::Arguments::try_parse_from(std::iter::once(command).chain(arguments))
-        {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    let request = if arguments.first().is_some_and(|name| name == "compare") {
+        match scenario_compare::Arguments::try_parse_from(arguments) {
             Ok(request) => request.try_into().map(Command::Compare),
             Err(error) => {
                 let code = if error.use_stderr() { 2 } else { 0 };
@@ -46,8 +45,10 @@ fn main() -> ExitCode {
                 };
             }
         }
+    } else if let Some(help) = help::select(&arguments) {
+        Ok(help)
     } else {
-        args::parse(arguments)
+        args::parse(arguments.into_iter())
     };
     match request.and_then(run) {
         Ok(code) => ExitCode::from(code),

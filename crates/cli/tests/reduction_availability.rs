@@ -21,10 +21,17 @@ fn help_advertises_reduction_only_when_built_in() {
         "--binding-strategy",
         "--empty-cache-limits",
     ] {
-        assert_eq!(usage.contains(flag), expected, "global help: {flag}");
+        assert!(!usage.contains(flag), "global help repeats {flag}");
         assert_eq!(scoped.contains(flag), expected, "check help: {flag}");
     }
-    assert_eq!(usage.contains("--explain-search"), expected);
+    assert!(!usage.contains("--explain-search"));
+    let inspection = Command::new(cli)
+        .args(["inspect-property", "--help"])
+        .output()
+        .unwrap();
+    assert!(inspection.status.success());
+    let inspection = String::from_utf8(inspection.stdout).unwrap();
+    assert_eq!(inspection.contains("--explain-search"), expected);
 
     #[cfg(not(feature = "behavioral-reduction-study"))]
     {

@@ -50,3 +50,121 @@ fn each_public_command_explains_itself_without_opening_inputs() {
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
 }
+
+#[test]
+fn nested_and_model_help_resolve_before_file_access() {
+    for flag in ["-h", "--help"] {
+        for (args, usage) in [
+            (
+                ["check", "absent.model", flag],
+                "model-workbench check MODEL",
+            ),
+            (
+                ["review", "verify", flag],
+                "model-workbench review verify MODEL",
+            ),
+            (["skill", "write", flag], "model-workbench skill write DIR"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let output = Command::new(CLI)
+                .current_dir(dir.path())
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{args:?}: {output:?}");
+            assert!(output.stderr.is_empty(), "{args:?}: {output:?}");
+            let help = String::from_utf8(output.stdout).unwrap();
+            assert!(help.contains(usage), "{help}");
+            if args[0] == "review" {
+                assert!(!help.contains("model-workbench review draft MODEL"));
+            }
+            if args[0] == "skill" {
+                assert!(!help.contains("model-workbench skill show"));
+            }
+            assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+        }
+        for args in [
+            ["check", "--trace", flag],
+            ["review", "unknown", flag],
+            ["review", "verify MODEL", flag],
+            ["skill", "write DIR", flag],
+            ["unknown", "absent.model", flag],
+        ] {
+            let output = Command::new(CLI).args(args).output().unwrap();
+            assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+            assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+        }
+    }
+}
+
+#[test]
+fn sharing_visibility_matches_the_build() {
+    let output = Command::new(CLI)
+        .args(["check", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let scoped = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        scoped.contains("--share-safety"),
+        cfg!(feature = "shared-safety-study")
+    );
+    assert_eq!(
+        scoped.contains("|owned"),
+        cfg!(feature = "owned-structural-solver")
+    );
+    if !cfg!(feature = "shared-safety-study") {
+        let output = Command::new(CLI)
+            .args(["check", "absent.model", "--all", "--share-safety"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("shared-safety-study"));
+    }
+}
+
+#[test]
+fn root_help_fits_an_eighty_column_terminal() {
+    let output = Command::new(CLI)
+        .env("COLUMNS", "80")
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let root = String::from_utf8(output.stdout).unwrap();
+    let commands = root
+        .split("Commands:\n")
+        .nth(1)
+        .unwrap()
+        .split("\n\n")
+        .next()
+        .unwrap();
+    let names: std::collections::BTreeSet<_> = commands
+        .lines()
+        .map(|line| line.split_whitespace().next().unwrap())
+        .collect();
+    assert_eq!(names.len(), 17, "{root}");
+    assert_eq!(names.len(), commands.lines().count(), "{root}");
+    assert!(root.lines().all(|line| line.len() <= 80), "{root}");
+}
+
+#[test]
+fn help_explains_proof_availability_and_skill_actions() {
+    for args in [&["--help"][..], &["replay-proof", "--help"]] {
+        let output = Command::new(CLI).args(args).output().unwrap();
+        assert!(output.status.success());
+        let help = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            help.contains("Unavailable without the owned-structural-solver feature"),
+            !cfg!(feature = "owned-structural-solver")
+        );
+    }
+    let output = Command::new(CLI)
+        .args(["skill", "show", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(help.contains("model-workbench skill show"));
+    assert!(!help.contains("--force"));
+}

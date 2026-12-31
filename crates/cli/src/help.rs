@@ -1,10 +1,16 @@
 //! Command usage shared by global and scoped help.
 
-use std::io::{self, Write};
+use std::{
+    ffi::OsStr,
+    io::{self, Write},
+};
+
+use clap::CommandFactory;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Topic {
     name: &'static str,
+    about: &'static str,
     forms: &'static [&'static str],
     notes: &'static [&'static str],
 }
@@ -12,6 +18,7 @@ pub(crate) struct Topic {
 const TOPICS: &[Topic] = &[
     Topic {
         name: "skill",
+        about: "Export the embedded modeling skill",
         forms: &[
             "model-workbench skill show",
             "model-workbench skill write DIR [--check | --force]",
@@ -23,19 +30,27 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "check",
+        about: "Check model properties and save witnesses",
         forms: &[
             "model-workbench check MODEL --scenario S --property P [--work-limit N] [--solver auto|exhaustive|owned] [--trace PATH [--replace-trace]] [--instance PATH] [--instance-out PATH] [--generation auto|generic|structured|projected] [--canonical-keys KEY,...] [--json | --json-v1 | --json-v2 | --quality] [--ad-hoc | --declared-or-ad-hoc] [--derived-model PATH]",
-            "model-workbench check MODEL --all [--scenario S ...] [--property P ...] [--share-safety] [--jobs N] [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]",
+            "model-workbench check MODEL --all [--scenario S ...] [--property P ...] [--jobs N] [--solver auto|exhaustive|owned] [--trace-dir DIR] [--work-limit N] [--json | --json-v1 | --json-v2 | --verdict-words | --quality]",
         ],
         notes: &[
             "Use --json for the latest output schema. Use --json-v1 or --json-v2 to pin a version.",
             "--all checks selected queries in declaration order and judges them against their expect clauses.",
+            "Filtered batches support text and --json. Pinned reports require an unfiltered batch.",
+            #[cfg(feature = "shared-safety-study")]
+            "--share-safety shares traversal across compatible batch queries. Check with --all and automatic or exhaustive solving. Exhaustive sharing requires --json.",
+            #[cfg(not(feature = "owned-structural-solver"))]
+            "This build does not include the owned solver.",
             "Batch quality checks accept --jobs and report observations and traces in declaration order.",
             "--declared-or-ad-hoc keeps an exact declared query, or synthesizes one without an expectation.",
             "Batch text accepts --verdict-words. Declared text and v2 checks use automatic solver selection by default.",
             "--execution auto|enumerate controls finite-check execution.",
             "Exhaustive single checks in text or v1 format accept --progress and diagram options.",
+            #[cfg(feature = "owned-structural-solver")]
             "A single owned check in text or v1 format accepts --proof-out PATH and --proof-work-limit N.",
+            #[cfg(feature = "owned-structural-solver")]
             "Single v2 checks with --solver auto or owned accept --proof-out PATH within --work-limit.",
             #[cfg(feature = "behavioral-reduction-study")]
             "--reduce-safety with --symmetry-class uses --binding-strategy membership by default (also prefix|enumerate).",
@@ -48,6 +63,7 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "contrast",
+        about: "Find differences between scenarios",
         forms: &[
             "model-workbench contrast MODEL --property P --baseline A --alternative B [--alternative C] [--mode fairness|behavior|distinguish] [--observe VARIABLE] [--ad-hoc [--derived-model PATH]] [--instance PATH] [--baseline-trace PATH] [--work-limit N] [--pair-limit N] [--value-limit N] [--json] [--trace-dir DIR] [--mermaid PATH]",
             "model-workbench contrast MODEL --mode distinguish-temporal --property P --baseline A --alternative B [--prefix-limit N] [--loop-limit N] [--work-limit N] [--value-limit N] [--json] [--trace-dir DIR]",
@@ -60,6 +76,7 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "enumerate",
+        about: "List admissible configurations",
         forms: &[
             "model-workbench enumerate MODEL --scenario S --property P [--limit N] [--after INSTANCE_OR_CURSOR] [--solver exhaustive|owned] [--out-dir DIR] [--work-limit N]",
         ],
@@ -67,6 +84,7 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "review",
+        about: "Collect and verify review evidence",
         forms: &[
             "model-workbench review inventory MODEL [--scenario S ...] [--property P ...] [ATTACHMENTS] [--work-limit N]",
             "model-workbench review draft MODEL INVENTORY [--scenario S ...] [--property P ...] [ATTACHMENTS] [--work-limit N]",
@@ -82,6 +100,7 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "check-recording",
+        about: "Check a recording against a model",
         forms: &[
             "model-workbench check-recording MODEL --scenario S (--mapping FILE | --operation-mapping FILE) --recording FILE [--work-limit N] [--json | --explain-path]",
         ],
@@ -91,6 +110,7 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "sensitivity",
+        about: "Measure effects of changing assumptions",
         forms: &[
             "model-workbench sensitivity MODEL --scenario S [--scenario T] (--rules RULE,... | --events NAME,... | --sweep NAME --value VALUE ...) --property P [--property Q] [--activation-invariant NAME] [--pairs | --subsets] [--jobs N] [--progress] [--work-limit N] [--cell-work-limit N] [--trace-dir DIR] [--json | --json-v1]",
             "model-workbench sensitivity MODEL --scenario S [--scenario T] --mutate-effects --property P [--property Q] [--jobs N] [--progress] [--work-limit N] [--cell-work-limit N] [--trace-dir DIR] [--json]",
@@ -100,6 +120,7 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "refine",
+        about: "Check a refinement mapping",
         forms: &[
             "model-workbench refine CONCRETE ABSTRACT MAPPING --scenario S --property P --abstract-scenario T --abstract-property Q [--work-limit N] [--evidence-dir DIR] [--json | --json-v1]",
         ],
@@ -107,21 +128,25 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "bundle",
+        about: "Resolve a model bundle entry",
         forms: &["model-workbench bundle MANIFEST ENTRY"],
         notes: &[],
     },
     Topic {
         name: "replay-refinement",
+        about: "Verify saved refinement evidence",
         forms: &["model-workbench replay-refinement CONCRETE ABSTRACT EVIDENCE [--work-limit N]"],
         notes: &[],
     },
     Topic {
         name: "quality",
+        about: "Assess model and query coverage",
         forms: &["model-workbench quality MODEL MANIFEST [--work-limit N]"],
         notes: &[],
     },
     Topic {
         name: "inspect-property",
+        about: "Explain a model property",
         forms: &[
             "model-workbench inspect-property MODEL --scenario S --property P [--work-limit N] [--influence] [--json]",
         ],
@@ -129,11 +154,13 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "compare-runs",
+        about: "Compare two saved reports",
         forms: &["model-workbench compare-runs BEFORE AFTER"],
         notes: &[],
     },
     Topic {
         name: "fairness",
+        about: "Evaluate scheduling assumptions",
         forms: &[
             "model-workbench fairness MODEL --property P --scenario S [--scenario T] [--instance PATH] [--trace-dir DIR] [--work-limit N] [--json]",
             "model-workbench fairness MODEL --property P --scenario S --relax",
@@ -146,6 +173,10 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "replay-proof",
+        #[cfg(feature = "owned-structural-solver")]
+        about: "Verify a structural proof",
+        #[cfg(not(feature = "owned-structural-solver"))]
+        about: "Unavailable without the owned-structural-solver feature",
         forms: &[
             "model-workbench replay-proof MODEL PROOF --scenario S --property P --phase target|facts [--work-limit N] [--json]",
         ],
@@ -153,6 +184,7 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "replay",
+        about: "Verify a saved execution",
         forms: &[
             "model-workbench replay MODEL TRACE [--work-limit N] [--explain-fairness] [--explain-guards WORK]",
             "model-workbench replay MODEL TRACE --shorten-loop NEW_TRACE [--work-limit N]",
@@ -166,31 +198,85 @@ const TOPICS: &[Topic] = &[
     },
 ];
 
-pub(crate) fn topic(name: &str) -> Option<Topic> {
+fn topic(name: &str) -> Option<Topic> {
     TOPICS.iter().copied().find(|topic| topic.name == name)
+}
+
+pub(crate) fn select(arguments: &[std::ffi::OsString]) -> Option<crate::args::Command> {
+    use crate::args::Command;
+    match arguments {
+        [flag] if is_help(flag) => Some(Command::Help(None)),
+        [name, flag] if is_help(flag) => Some(Command::Help(Some(topic(name.to_str()?)?))),
+        [name, first, flag] if is_help(flag) => {
+            let name = name.to_str()?;
+            let selected = match name {
+                "review" | "skill" => leaf(name, first.to_str()?)?,
+                "check" | "replay" | "contrast" | "enumerate" | "fairness" | "inspect-property"
+                | "sensitivity" | "check-recording" | "replay-proof"
+                    if !first.as_encoded_bytes().starts_with(b"-") =>
+                {
+                    topic(name)?
+                }
+                _ => return None,
+            };
+            Some(Command::Help(Some(selected)))
+        }
+        _ => None,
+    }
+}
+
+fn is_help(value: &OsStr) -> bool {
+    value == "--help" || value == "-h"
+}
+
+fn leaf(name: &str, action: &str) -> Option<Topic> {
+    let topic = topic(name)?;
+    let index = topic
+        .forms
+        .iter()
+        .position(|form| form.split_whitespace().nth(2) == Some(action))?;
+    let notes = match (name, action) {
+        ("skill", "show") => &topic.notes[..1],
+        _ => topic.notes,
+    };
+    Some(Topic {
+        forms: &topic.forms[index..=index],
+        notes,
+        ..topic
+    })
 }
 
 pub(crate) fn write(out: &mut impl Write, selected: Option<Topic>) -> io::Result<()> {
     if let Some(topic) = selected {
         return write_topic(out, topic);
     }
-    writeln!(out, "model-workbench --version")?;
+    writeln!(out, "Usage: model-workbench <COMMAND> [OPTIONS]")?;
+    writeln!(out, "       model-workbench --version")?;
+    writeln!(out, "\nCommands:")?;
+    let compare = crate::scenario_compare::Arguments::command();
+    for topic in TOPICS {
+        writeln!(out, "  {:<19} {}", topic.name, topic.about)?;
+    }
     writeln!(
         out,
-        "Use model-workbench COMMAND --help for scoped options."
+        "  {:<19} {}",
+        compare.get_name(),
+        compare.get_about().unwrap()
     )?;
-    for topic in TOPICS {
-        write_topic(out, *topic)?;
-    }
-    use clap::CommandFactory;
-    let mut compare = crate::scenario_compare::Arguments::command();
-    writeln!(out, "{}", compare.render_usage())?;
-    Ok(())
+    writeln!(
+        out,
+        "\nUse model-workbench COMMAND --help for scoped options."
+    )
 }
 
 fn write_topic(out: &mut impl Write, topic: Topic) -> io::Result<()> {
+    writeln!(out, "{}.", topic.about)?;
     for form in topic.forms {
-        writeln!(out, "{form}")?;
+        if cfg!(feature = "owned-structural-solver") {
+            writeln!(out, "{form}")?;
+        } else {
+            writeln!(out, "{}", form.replace("|owned", ""))?;
+        }
     }
     #[cfg(feature = "behavioral-reduction-study")]
     match topic.name {
