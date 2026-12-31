@@ -22,13 +22,14 @@ export function lessonResult(check, {scenario,property,work_limit}, identity) {
   return result;
 }
 
-export async function replayLesson(source, report, signal) {
+export async function replayLesson(source, report, signal, expectedWork) {
   const {result,trace} = report;
   const {work_limit,source_sha256} = result;
   const replay = await executeTool("replay",{source,trace,work_limit},signal);
   if (replay.status !== "valid_replay" || replay.source_sha256 !== source_sha256 ||
       replay.work_limit !== work_limit ||
       !replayMatches(replay.report,trace,source_sha256,await digest(trace),work_limit) ||
+      (expectedWork !== undefined && replay.report.work !== expectedWork) ||
       !lessonWitnessMatches(trace,result,replay.report)) throw Error();
   const {model,scenario,property} = replay.report.selection;
   if (model !== result.selection.model || scenario !== result.selection.scenario ||

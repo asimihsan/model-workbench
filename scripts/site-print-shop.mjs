@@ -34,4 +34,32 @@ export async function investigatePrintShop(page,expect,origin,mount) {
   await expect(detail).toHaveText("");
   await expect(preview).toBeHidden();
   await expect(preview.locator("pre")).toHaveText("");
+
+  // Corrupt only the reply delivered to the page after real worker replay.
+  await page.evaluate(()=>{
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("message",({data:{report}})=>{
+          if (window.changed || report?.kind !== "replay") return;
+          if (window.alter === "loop") report.lasso.loop_start = 0;
+          if (window.alter === "work") report.work = "0";
+          window.changed++;
+        });
+      }
+    };
+  });
+  const accepted = [];
+  for (const mutation of ["loop","work"]) {
+    await page.evaluate(name=>{window.alter=name;window.changed=0;},mutation);
+    await run.press("Enter");
+    await expect(run).toBeEnabled({timeout:35000});
+    assert.equal(await page.evaluate(()=>window.changed),1);
+    if (!(await status.innerText()).includes("Could not verify")) accepted.push(mutation);
+    else {
+      await expect(detail).toBeHidden();
+      await expect(preview.locator("pre")).toHaveText("");
+    }
+  }
+  assert.deepEqual(accepted,[],"Presented inconsistent Print Shop replays: "+accepted);
 }

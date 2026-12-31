@@ -44,8 +44,10 @@ async function investigate(signal) {
       const result = lessonResult(check,selection,hash);
       const receipt = assessment.result.replay;
       if (result.verdict !== "violation" || receipt.status !== "verified" ||
+          typeof receipt.verified_work !== "string" ||
+          result.evidence.lasso?.loop_start !== expected.length-1 ||
           await digest(check.report.trace) !== receipt.trace_sha256) throw Error();
-      const {steps} = await replayLesson(edited,check.report,signal);
+      const {steps} = await replayLesson(edited,check.report,signal,receipt.verified_work);
       const names = steps.map(step=>step.action);
       if (names.join(",") !== expected.join(",")) throw Error();
       line += "Replayed "+names.map(n=>n==="@stutter" ? "repeat this state forever" : n).join(" → ")+". ";

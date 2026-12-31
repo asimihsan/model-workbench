@@ -87,6 +87,8 @@ export function replayMatches(report, trace, sourceHash, traceHash, limit) {
 export function lessonWitnessMatches(trace, check, replay) {
   const payload = JSON.parse(trace).payload;
   return record(payload?.witness) && sameJson(payload.witness,check.evidence.witness) &&
+    sameJson(payload.lasso ?? null,check.evidence.lasso ?? null) &&
+    sameJson(payload.lasso ?? null,replay.lasso ?? null) &&
     sameJson(payload.witness,replay.witness) && Array.isArray(payload.bindings) &&
     sameJson(payload.bindings,check.instance?.bindings) &&
     sameJson(payload.bindings,replay.instance?.bindings) &&
