@@ -30,6 +30,8 @@ mod reduction;
 pub use reduction::reduction_decision;
 mod relaxation;
 mod replay;
+mod response;
+use response::WireFailure;
 mod session;
 mod shortening;
 #[cfg(feature = "shared-safety-study")]
@@ -274,54 +276,10 @@ pub fn execute_json(request: &str) -> String {
 impl Session {
     /// Execute a request, reusing at most one successfully prepared source document.
     pub fn execute_json(&mut self, request: &str) -> String {
-        self.presentation_digest = None;
         let result = execute(request, self)
             .map(|report| json!({"ok": true, "report": report}))
             .unwrap_or_else(WireFailure::response);
-        let mut output = Capped::<WIRE_BYTE_LIMIT>(Vec::new());
-        match serde_json::to_writer(&mut output, &result) {
-            Ok(()) => {
-                if matches!(
-                    result["report"]["kind"].as_str(),
-                    Some(
-                        "verified_check"
-                            | "study_safety_batch_v1"
-                            | "check_trace_v1"
-                            | "check_artifacts_v1"
-                            | "fairness_assumptions_v1"
-                            | "fairness_comparison_v1"
-                            | "fairness_relaxation_v1"
-                            | "invariant_coverage_v1"
-                            | "pending_coverage_v1"
-                            | "replay_diagram_v1"
-                            | "loop_shortening_v1"
-                            | "reduced_safety_v1"
-                    )
-                ) || (result["report"]["kind"] == "description"
-                    && (result["report"].get("fairness_groups").is_some()
-                        || result["report"].get("reduction_choices").is_some()))
-                    || matches!(
-                        result["report"]["schema"].as_str(),
-                        Some(
-                            "model-workbench/reduction-plan/v1"
-                                | "model-workbench/recording-check/v1"
-                                | "model-workbench/operation-recording-check/v1"
-                        )
-                    )
-                    || result["report"]["kind"] == "contrast"
-                    || (result["report"]["kind"] == "replay"
-                        && result["report"].get("fairness").is_some())
-                {
-                    use sha2::{Digest, Sha256};
-                    self.presentation_digest = Some(Sha256::digest(&output.0).into());
-                }
-                String::from_utf8(output.0).expect("JSON is UTF-8")
-            }
-            Err(_) => serde_json::to_string(
-                &WireFailure::OutputBytes("wire response exceeds size limit").response(),
-            )
-            .expect("diagnostic JSON"),
-        }
+        self.encode_response::<WIRE_BYTE_LIMIT>(&result)
     }
 }
 fn reuse_by_default() -> bool {
@@ -336,32 +294,6 @@ fn supplied_coordinates<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<Option<Vec<Vec<u8>>>, D::Error> {
     Vec::<Vec<u8>>::deserialize(d).map(Some)
-}
-
-// Keep transport failures separate from query diagnostics. Callers can
-// distinguish a missing report from a report containing incomplete checks.
-enum WireFailure {
-    Diagnostic(Diagnostic),
-    OutputBytes(&'static str),
-}
-
-impl From<Diagnostic> for WireFailure {
-    fn from(value: Diagnostic) -> Self {
-        Self::Diagnostic(value)
-    }
-}
-
-impl WireFailure {
-    fn response(self) -> Json {
-        match self {
-            Self::Diagnostic(diagnostic) => error(diagnostic),
-            Self::OutputBytes(message) => {
-                let mut reply = error(Diagnostic::new(DiagnosticKind::Cutoff, message));
-                reply["error"]["limit"] = json!("output_bytes");
-                reply
-            }
-        }
-    }
 }
 
 fn decode_request(request: &str) -> Result<Request, Diagnostic> {
