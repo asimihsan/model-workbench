@@ -497,7 +497,7 @@ pub(super) fn receive(text: &str) {
                 if !indexed {
                     state.group = None;
                 }
-                let choices=matches_presentation(&message).then(||Deserialize::deserialize(&response["report"]["reduction_choices"]).ok()).flatten().unwrap_or_default();
+                let choices=(indexed && matches_presentation(&message)).then(||Deserialize::deserialize(&response["report"]["reduction_choices"]).ok()).flatten().unwrap_or_default();
                 if *state.reduction_choices!=choices {
                     state.reduction_choices=std::sync::Arc::new(choices);
                     state.proposals.clear();

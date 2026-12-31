@@ -96,7 +96,7 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                   <h3 id="reduction-heading">"Which state can the search leave out?"</h3>
                   <p>"Plan to see which variables matter, or run the reduced check directly. Each uses the current work limit separately. Both preserve your current witness."</p>
                   <classes::Groups state=state/>
-                  <p role="status">{move ||state.with(classes::issue)}</p>
+                  <p id="group-issue" role="status">{move ||state.with(classes::issue)}</p>
                   <div class="button-row"><button id="plan-reduction" disabled=move || state.with(|s|s.busy || s.inputs.pin.is_some() || classes::issue(s).is_some())
                     on:click=move |_|runtime::run_operation("inspect_reduction")>"Plan reduced search"</button>
                   <button id="run-reduction" disabled=move ||state.with(|s|s.busy||s.inputs.pin.is_some()||classes::issue(s).is_some())

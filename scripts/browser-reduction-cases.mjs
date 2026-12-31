@@ -1,6 +1,65 @@
 import { readFileSync } from "node:fs";
 
 export function registerReductionCases({test, expect, ready, run}) {
+  test("reduced safety pages long groups without losing earlier choices",async ({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await ready(page,"/?example=rollback");
+    const sort="Reviewer".repeat(21);
+    const members=Array.from({length:34},(_,i)=>"Reviewer"+i).join(", ");
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText(`model Votes { enum ${sort} { ${members} } var v: ${sort} init { true } invariant Same = v == v scenario S {} check Same in S }`);
+    await expect(page.locator("#property")).toHaveValue("Same");
+    const groups=page.locator("#identity-groups");
+    await groups.locator("summary").click();
+    await expect(groups.getByRole("checkbox")).toHaveCount(32);
+    await groups.getByLabel("Reviewer0",{exact:true}).check();
+    await expect(page.locator("#run-reduction")).toBeDisabled();
+    await expect(page.locator("#group-issue")).toContainText(sort);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await groups.getByText("Next identities").click();
+    await expect(groups.getByRole("checkbox")).toHaveCount(2);
+    await groups.getByLabel("Reviewer33",{exact:true}).check();
+    await expect(page.locator("#run-reduction")).toBeEnabled();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await groups.getByText("Previous identities").click();
+    await expect(groups.getByLabel("Reviewer0",{exact:true})).toBeChecked();
+    await groups.getByText("Clear all groups").click();
+    await expect(groups.getByLabel("Reviewer0",{exact:true})).not.toBeChecked();
+  });
+
+  test("reduced safety rejects genuine replies for other groups and an older inventory",async ({page})=>{
+    await page.route("**/pkg/engine-worker.js",async route=>{
+      const response=await route.fetch();
+      const marker="const response = session.execute(request.request);";
+      const body=(await response.text()).replace(marker,`
+        const input=JSON.parse(request.request);
+        if(input.source?.startsWith("model Peers")){
+          if(input.operation==="describe" && ++reads>1) input.source=input.source.replace("A, B, C","A, X, Y");
+          if(input.operation==="inspect_reduction" || input.operation==="check_reduced_safety")
+            input.request.classes=[];
+        }
+        const response=session.execute(JSON.stringify(input));`);
+      expect(body).toContain("++reads");
+      await route.fulfill({response,body:"let reads=0;\n"+body});
+    });
+    await ready(page,"/?example=rollback");
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText("model Peers { enum Peer { A, B, C } var p: Peer init { true } invariant Same = p == p scenario S {} check Same in S }");
+    await expect(page.locator("#property")).toHaveValue("Same");
+    const groups=page.locator("#identity-groups");
+    await groups.locator("summary").click();
+    for(const name of ["B","C"]) await groups.getByLabel(name,{exact:true}).check();
+    for(const op of ["plan","run"]){
+      await page.locator("#"+op+"-reduction").click();
+      await expect(page.locator("#reduction-report")).toContainText(op==="plan"?"plan does not match":"check does not match");
+    }
+    await page.getByRole("button",{name:"Refresh choices",exact:true}).click();
+    await expect(groups).toHaveCount(0);
+    await expect(page.locator("#reduction-report")).toHaveCount(0);
+  });
+
   test("reduced safety distinguishes a proposed identity swap from a certified one",async ({page})=>{
     await page.setViewportSize({width:390,height:844});
     await ready(page,"/?example=rollback");

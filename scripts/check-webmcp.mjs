@@ -164,6 +164,18 @@ try {
       const choices=await invoke("describe",{source:plan.source,include_reduction_choices:true});
       if(JSON.stringify(choices.reduction_choices)!=='{"Peer":["A","B","C"]}' ||
           "reduction_choices" in await invoke("describe",{source:plan.source})) throw Error("Wrong reduction inventory");
+      const mixed=plan.source.replace("A, B, C","A, Pair(Bool), B, C");
+      const full=await invoke("describe",{source:mixed,include_action_locations:true,
+        include_reduction_choices:true,include_fairness_groups:true});
+      if(full.status!=="declared" || JSON.stringify(full.reduction_choices)!=='{"Peer":["A","B","C"]}' ||
+          !full.locations?.declarations?.length || JSON.stringify(full.fairness_groups)!=="[null,null]")
+        throw Error("Lost reduction choices in combined description");
+      const large=plan.source.replace("A, B, C","A, B, C, "+
+        Array.from({length:80},(_,i)=>"Peer"+i+"x".repeat(850)).join(", "));
+      const limited=await invoke("describe",{source:large,include_reduction_choices:true});
+      if(limited.status!=="output_limit" || "reduction_choices" in limited ||
+          (await invoke("describe",{source:large})).status!=="declared")
+        throw Error("Partial reduction inventory or compact retry failed");
       for (const input of [args,plan]) {
         if ((await invoke("check_reduced_safety",input)).status!=="holds") throw Error("Expected reduced safety");
       }
