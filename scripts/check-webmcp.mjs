@@ -1,3 +1,5 @@
+import {toolNames} from "../crates/web/public/webmcp.js";
+import {checkScenarios,checkScenarioDrift} from "./check-webmcp-scenarios.mjs";
 import {checkSummary} from "./check-webmcp-summary.mjs";
 import {checkColdReduction} from "./check-webmcp-reduction.mjs";
 // Exercise the browser registration surface against the actual packaged engine.
@@ -43,9 +45,11 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(22);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).map(t=>t.name).sort())).toEqual([...toolNames].sort());
   await checkPolicy(page,source,await readFile(root+"/examples/pip/packages.model","utf8"),fair);
   await checkBatch(page,source);
+  await checkScenarios(page,source);
+  await checkScenarioDrift(page,source);
   await checkFairnessHints(page,fair);
   await checkInspectionPin(page,fair);
   await checkFairnessTransport(page,fair);

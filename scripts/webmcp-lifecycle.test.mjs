@@ -29,7 +29,7 @@ test("registration and page lifetime own every agent worker", async () => {
   const tools = [];
   await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
   const [describe,check,contrast,replay,diagram,coverage,pendingCoverage,verified] = tools;
-  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_fairness","inspect_reduction","check_reduced_safety","inspect_property","recording_response","recording_continuation","check_recording","check_all","shorten_loop","relax_fairness","compare_fairness","resolve_bundle"].map(n=>"model_workbench_"+n));
+  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_fairness","inspect_reduction","check_reduced_safety","inspect_property","recording_response","recording_continuation","check_recording","compare_scenarios","check_all","shorten_loop","relax_fairness","compare_fairness","resolve_bundle"].map(n=>"model_workbench_"+n));
   assert.deepEqual(check.inputSchema.required,["source","scenario","property","work_limit"]);
   assert.deepEqual(check.inputSchema.properties.generation.enum,["auto","generic","structured","projected"]);
   assert.deepEqual(check.inputSchema.properties.execution.enum,["auto","enumerate"]);
@@ -58,6 +58,12 @@ test("registration and page lifetime own every agent worker", async () => {
       {scenarios:["X","Y"],coordinates:[[0],[0]]},{scenarios:["X","Y"],coordinates:[[0],[1,2]]},
       {scenarios:["X","X"],coordinates:[[0],[1]]},{instance:null},{reuse_graph:"true"},{work_limit:"5000001"}]) {
     assert.equal((await comparison.execute({...request,property:"P",scenarios:["X"],work_limit:"1",...bad})).status,"invalid_input");
+  }
+  const scenariosTool = tools.find(t=>t.name==="model_workbench_compare_scenarios");
+  assert.deepEqual(scenariosTool.inputSchema.required,["source","property","scenarios","solver","work_limit"]);
+  for (const scenarios of [[],["X"],["X","X"],["X",null],["X"," "],Array.from({length:33},(_,i)=>"F"+i)]) {
+    const args={...request,scenarios,property:"P",solver:"auto",work_limit:"1"};
+    assert.equal((await scenariosTool.execute(args)).status,"invalid_input");
   }
   const batch = tools.find(t=>t.name==="model_workbench_check_all");
   assert.deepEqual(batch.inputSchema.required,["source","solver","work_limit"]);

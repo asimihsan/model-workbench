@@ -337,6 +337,41 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(page.locator("#query-expectation")).toHaveCount(0,{timeout:1500});
   });
 
+  for (const grouped of [false,true]) {
+    test("altered verified count cannot supply a "+(grouped?"group":"single check"), async ({page})=>{
+      await page.route("**/pkg/engine-worker.js",async route=>{
+        const worker=await route.fetch();
+        const original="const response = session.execute(request.request);";
+        const body=await worker.text();
+        expect(body).toContain(original);
+        await route.fulfill({response:worker,body:body.replace(original,`
+          let response = session.execute(request.request);
+          const input=JSON.parse(request.request);
+          if(input.operation==="check_verified" && input.scenario==="fifo" && input.property==="ConvergedWhenQuiescent") {
+            const row=JSON.parse(response);
+            const stats=row.report.result.evidence.stats;
+            if(stats.states==="6") {
+              stats.states="5";
+              response=JSON.stringify(row);
+            }
+          }
+        `)});
+      });
+      await ready(page,"/?example=rollback");
+      if (grouped) {
+        const panel=page.locator("#group-checks");
+        await panel.locator("summary").click();
+        await panel.getByText("All declared checks").click();
+      } else {
+        await page.locator("#scenario").selectOption("fifo");
+        await expect(page.locator("#property")).toHaveValue("ConvergedWhenQuiescent");
+        await page.locator("#run").click();
+      }
+      await expect(page.locator("#transport-status")).toContainText("Verified check response changed",{timeout:3500});
+      await expect(page.locator("#group-checks li, #verdict")).toHaveCount(0);
+    });
+  }
+
   test("verified solver shows the selected engine and preserves its evidence", async ({page}) => {
     const owned = (process.env.WORKBENCH_EXPECT_OWNED_SOLVER ?? "1") === "1";
     const model = readFileSync(new URL("../examples/structural-proof/publishing.model", import.meta.url), "utf8");

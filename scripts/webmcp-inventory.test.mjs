@@ -31,7 +31,8 @@ const inventory = [
   ["", "RecordingResponse", "recording_response", ""],
   ["", "RecordingContinuation", "recording_continuation", ""],
   ["Bundle", "ResolveBundle", "resolve_bundle", "original file spans"],
-  ["Compare CompareRuns Sensitivity", "", "", "scenario comparison, saved reports and sensitivity"],
+  ["Compare", "", "compare_scenarios", "full unbound inventory and inputs for failed checks"],
+  ["CompareRuns Sensitivity", "", "", "saved reports and sensitivity"],
   ["Refine ReplayRefinement", "", "", "refinement and replay"],
   ["Enumerate Review", "", "", "enumeration and review exports"],
   ["Help Version Skill", "", "", "reference, provenance and developer integration"]

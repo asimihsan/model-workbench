@@ -1,3 +1,5 @@
+import {toolNames} from "../crates/web/public/webmcp.js";
+
 // Delay UI initialization until the independent checking Worker has answered.
 export async function checkColdReduction(browser,origin,source) {
   const page=await browser.newPage();
@@ -19,12 +21,12 @@ export async function checkColdReduction(browser,origin,source) {
       };
     });
     await page.goto(origin+"/nested/site/workbench/",{waitUntil:"commit"});
-    await page.evaluate(async source=>{
+    await page.evaluate(async ({source,expected})=>{
       const api=document.modelContext;
       let tool;
       for(let i=0;i<200;i++) {
         const tools=await api.getTools();
-        if(tools.length===22) {
+        if(tools.length===expected) {
           tool=tools.find(t=>t.name==="model_workbench_check_reduced_safety");
           if(tool) break;
         }
@@ -33,7 +35,7 @@ export async function checkColdReduction(browser,origin,source) {
       if (!tool) throw Error("Cold check missing");
       window.pendingReduction=api.executeTool(tool,{source,scenario:"fifo",
         property:"ConvergedWhenQuiescent",work_limit:"5000000"});
-    },source);
+    },{source,expected:toolNames.length});
     await page.waitForFunction(()=>window.receivedReduction,null,{timeout:10000});
     gate.resolve();
     const answer=await page.evaluate(()=>window.pendingReduction);

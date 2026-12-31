@@ -214,6 +214,13 @@ export function registerWitnessCases({test, expect, ready, run}) {
           if (!other.report.trace || other.report.trace === envelope.report.trace) throw Error("Missing alternative");
           envelope.report.trace = other.report.trace;
           response = JSON.stringify(envelope);
+          // Refresh the transport digest to exercise the independent
+          // diagram check even when the bytes agree at both endpoints.
+          const bytes = new TextEncoder().encode(response);
+          const hash = await crypto.subtle.digest("SHA-256", bytes);
+          const digest = Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,"0")).join("");
+          send({type:"result", id, revision, response, presentation_sha256:digest});
+          return;
         }
       `)});
     });

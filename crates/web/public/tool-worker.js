@@ -149,30 +149,62 @@ async function resolveBundle({entry,bundle}, session) {
 
 // Reuse one parsed document and the same evidence checks as individual calls.
 // Never return a successful prefix if the full answer would exceed the wire cap.
-async function checkAll({source,solver,work_limit,scenarios,properties}, sourceHash, session) {
-  const execute = request => summarize(request,
-    JSON.parse(session.execute(JSON.stringify(request))),sourceHash,session);
+async function checkBatch({operation,source,solver,work_limit,scenarios,properties,property}, sourceHash, session) {
+  const execute = async request => {
+    const raw = session.execute(JSON.stringify(request));
+    const reply = JSON.parse(raw);
+    if (request.operation === "check_verified" && reply.ok &&
+        session.presentation_sha256() !== await digest(raw)) throw Error();
+    return summarize(request,reply,sourceHash,session);
+  };
+  if (operation === "compare_scenarios") {
+    const queries = scenarios.map(scenario=>({scenario,property}));
+    return checkedRows(queries,source,solver,work_limit,execute,{baseline:scenarios[0]});
+  }
   const filters = scenarios || properties ? {scenarios:scenarios ?? [],properties:properties ?? []} : undefined;
   const declared = await execute({operation:"describe",source,include_variables:true,filters});
   if (declared.status !== "declared") return declared;
-  const count = declared.queries.length;
+  return checkedRows(declared.queries,source,solver,work_limit,execute,
+    filters ? {selection:declared.selection} : {});
+}
+
+// Compare fixed inputs only. A witness can pick a value for a free
+// constant, but that choice does not make it a scenario binding.
+function changes(first,current) {
+  if (!first || !current) return null;
+  const bindings = selection => new Map(selection.bindings.map(({name,value})=>[name,value]));
+  const scope = selection => new Map(Object.entries(selection.scope));
+  function changed(read) {
+    const a=read(first), b=read(current);
+    return Array.from(new Set([...a.keys(),...b.keys()])).sort().filter(name=>
+      JSON.stringify(a.get(name))!==JSON.stringify(b.get(name)));
+  }
+  return {scope:changed(scope),bindings:changed(bindings)};
+}
+
+async function checkedRows(queries,source,solver,work_limit,execute,metadata) {
+  const count = queries.length;
   if (!count) return {status:"no_queries"};
   if (count > 32 || count * Number(work_limit) > 5000000)
     return {status:"batch_limit",count};
   const rows = [];
   let remaining = 65536;
-  for (const query of declared.queries) {
+  for (const query of queries) {
     const {scenario,property} = query;
     const result = await execute({operation:"check_verified",source,scenario,property,
       solver,options:{work_limit}});
     if (result.status === "output_limit") return result;
     const row = {query,...result};
+    if (metadata.baseline !== undefined) {
+      const baseline = rows.length ? rows[0] : row;
+      row.changes = changes(baseline.report?.result.selection,row.report?.result.selection);
+    }
     remaining -= encoder.encode(JSON.stringify(row)).length;
     if (remaining < 0) return {status:"output_limit"};
     rows.push(row);
   }
   return {status:rows.every(row=>row.status === "checked") ? "checked" : "incomplete",
-    solver,work_limit,rows,...(filters ? {selection:declared.selection} : {})};
+    solver,work_limit,rows,...metadata};
 }
 
 function send(result) {
@@ -192,14 +224,14 @@ self.onmessage = async ({data}) => {
     const request = local ? {...data,operation:"replay"} :
       shortening ? {...data,operation:"shorten_loop"} : data;
     let result;
-    if (request.operation === "check_all") {
-      result = await checkAll(request,sourceHash,session);
+    if (request.operation === "check_all" || request.operation === "compare_scenarios") {
+      result = await checkBatch(request,sourceHash,session);
     } else {
       const raw = session.execute(JSON.stringify(request));
       const reply = JSON.parse(raw);
       const receipt = usesReceipt(request);
       if (reply.ok && (request.include_fairness_groups || request.include_reduction_choices || request.operation === "inspect_fairness" ||
-          request.operation === "contrast" || receipt) &&
+          request.operation === "contrast" || request.operation === "check_verified" || receipt) &&
           session.presentation_sha256() !== await digest(raw)) throw Error();
       if (reply.ok && receipt) {
         const packet = {raw,presentation_sha256:session.presentation_sha256()};

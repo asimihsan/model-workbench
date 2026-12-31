@@ -85,6 +85,7 @@ const fields = {
   check_recording:{source, scenario:name, work_limit, mapping_kind:mappingKind,
     mapping:{type:"string",minLength:1,maxLength:65536,description:"Exact observation or operation mapping JSON text. Preserve the original bytes."},
     recording:{type:"string",minLength:1,maxLength:262144,description:"Exact normalized recording JSON text including its configuration and property."}},
+  compare_scenarios:{source, property:name, scenarios:{...batchNames,minItems:2}, solver, work_limit},
   check_all:{source, solver, work_limit, scenarios:batchNames, properties:batchNames},
   shorten_loop:{source, trace, work_limit},
   relax_fairness:{source,scenario:name,property:name,work_limit,instance,
@@ -105,6 +106,7 @@ const descriptions = {
   relax_fairness:"Test each labeled scheduling assumption independently against the same baseline. Weaken strong rules and drop each rule. Inspection has a separate 5000000 work allowance. Checks and strict replay share work_limit. Compared may include violations. Inspect report.relaxation for replay status and trace digests. For evidence_row use report.selected_evidence.artifact. Replay a pair with its source and trace. Retry without evidence_row on output_limit. No combinations are tested.",
   compare_fairness:"Compare one temporal property across ordered scenarios sharing a scope and configuration. The shared allowance pays for checks first, then replay. Inspect report.comparison.summary for separate comparison and evidence completion. Compared can include violations. The first listed hold does not establish minimality. Check trigger coverage.",
   inspect_fairness:"List the weak and strong fairness obligations of one declared temporal query. Include a pinned instance if constants are free. Groups show the declaring scenario, source byte span and obligation indices. Inspection checks no executions and gives no progress verdict.",
+  compare_scenarios:"Check one property independently in 2 to 32 distinct scenarios in the supplied order. First is baseline. Each row has the check_verified result and changes listing scope and binding names relative to baseline, or null if unavailable. Compare report.result.selection for values. A missing binding is free. No causal claim. Checked includes violations. Cutoffs or diagnostics mean incomplete. At most 5000000 requested work across all rows. Use contrast to investigate a specific path.",
   check_all:"Run 1 to 32 declared checks in source order, optionally intersecting scenarios and properties lists. Every name must match. Review selection.missing_combinations for undeclared pairs. Use the same solver and a work_limit per query. At most 5000000 total requested work. Prefer auto. Inspect each row's status and report.result.verdict. Checked includes violations. Incomplete means a per-check diagnostic or cutoff occurred. Declaration errors return diagnostic without rows. Replay individual traces separately.",
   check_recording:"Compare recorded commands, replies and observed fields with one supplied model and mapping. Matched explains this run only. Mismatch identifies the first incompatible prefix. Unresolved is inconclusive. Pass JSON.stringify(report) from a match to recording_response.",
   recording_response:"Replay one matched model path and observe a response property. Null responded_at means pending at the end of the observed prefix. A cutoff leaves gaps. This does not validate the recording mapping or prove eventual progress.",
@@ -125,6 +127,8 @@ const descriptions = {
   pending_coverage:"For a single temporal response clause, count named edges and those taken while a response was due. Pending and discharging counts are per obligation. Only exhaustive reports establish absence. This does not establish fairness.",
   invariant_coverage:"Check a state invariant and measure branch and action activity in one labeled search. A passing implication can be unexercised. Only exhaustive observations establish absence. A cutoff leaves the check unresolved."
 };
+
+export const toolNames = Object.freeze(Object.keys(fields).map(name=>"model_workbench_"+name));
 
 function request(operation, args) {
   const entries = Object.entries(fields[operation]);

@@ -189,6 +189,13 @@ pub(super) fn receive(text: &str) {
                 return;
             }
         }
+        if (operation == "group" || (operation == "check" && current.inputs.solver.is_some()))
+            && response["ok"] == true
+            && !matches_presentation(&message)
+        {
+            runtime.fail("Verified check response changed in transit. Run the check again.");
+            return;
+        }
         let mut checked_settings = Default::default();
         let mut check_outcome = None;
         if operation == "check" && response["ok"] != false {

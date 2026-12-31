@@ -280,7 +280,8 @@ impl Session {
                 if matches!(
                     result["report"]["kind"].as_str(),
                     Some(
-                        "check_trace_v1"
+                        "verified_check"
+                            | "check_trace_v1"
                             | "check_artifacts_v1"
                             | "fairness_assumptions_v1"
                             | "fairness_comparison_v1"

@@ -313,6 +313,20 @@ agent.
   5,000,000 requested work units in total returns `batch_limit` before
   search. If the complete response exceeds 64 KiB, the tool returns
   `output_limit`. Use individual checks to retrieve larger batches.
+- `model_workbench_compare_scenarios` compares one `property` in 2 to 32
+  distinct `scenarios` in the order you supply. Pass `source`, `solver`
+  and a decimal `work_limit` per check. The batch limits above apply.
+  The browser accepts verified queries including reachability. The native
+  `compare` command accepts invariants and temporal checks in up to 64
+  scenarios. Changes cover only scope and fixed bindings.
+  For Rollback, use `["reorderable","fifo"]` and `ConvergedWhenQuiescent`.
+  The first row is the baseline. The second lists `order` in
+  `changes.bindings`. Inspect both `report.result.selection` objects
+  to see the values and scopes. A binding present in only one selection
+  is free in the other, even if a witness assigns it a value.
+  A diagnostic makes the affected comparison unavailable (`changes: null`).
+  A cutoff can still show input differences. Check each verdict independently.
+  Use contrast to ask what happened to a particular execution.
 - `model_workbench_contrast` takes `source`, `mode` (`behavior` or `fairness`),
   `baseline`, `alternative`, `property` and the same decimal `work_limit`.
   The allowance covers the whole comparison. Inspect `report.assessment`

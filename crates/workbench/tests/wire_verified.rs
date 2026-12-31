@@ -462,3 +462,31 @@ fn diagnostic_cutoffs_do_not_change_strict_replay() {
     input["explain_fairness"] = json!(false);
     assert_eq!(call(input)["ok"], false);
 }
+
+#[test]
+fn verified_presentations_bind_even_witnessless_selections_and_reset_on_error() {
+    use sha2::{Digest, Sha256};
+    let source = include_str!("../../../examples/rollback/rollback.model");
+    let mut session = model_workbench::wire::Session::default();
+    for (scenario, limit, expected) in [
+        ("fifo", "5000000", Verdict::Holds),
+        ("reorderable", "5000000", Verdict::Violation),
+        ("fifo", "0", Verdict::Cutoff),
+    ] {
+        let mut query = request(source, scenario, "ConvergedWhenQuiescent", "auto");
+        query["options"] = json!({"work_limit":limit});
+        let raw = session.execute_json(&query.to_string());
+        assert_eq!(
+            result(&serde_json::from_str(&raw).unwrap()).verdict,
+            expected
+        );
+        use std::fmt::Write;
+        let mut hash = String::new();
+        for byte in Sha256::digest(raw) {
+            write!(hash, "{byte:02x}").unwrap();
+        }
+        assert_eq!(session.presentation_sha256(), Some(hash));
+    }
+    session.execute_json("{}");
+    assert_eq!(session.presentation_sha256(), None);
+}
