@@ -199,3 +199,60 @@ pub(crate) fn assumptions(
     }
     Ok(lines)
 }
+
+/// Planning never supplies a behavioral verdict. Check this receipt against
+/// the current source and the exact class-free selection sent by the UI.
+pub(crate) fn reduction(
+    response: &Value,
+    inputs: &Inputs,
+    intact: bool,
+) -> Result<Vec<String>, String> {
+    use model_workbench_protocol::reduction_plan::{Decision, Phase, Report};
+    let invalid = "The reduction plan does not match this request.";
+    if response["ok"] != true {
+        return Err(response["error"]["message"]
+            .as_str()
+            .unwrap_or(invalid)
+            .into());
+    }
+    if !intact || inputs.pin.is_some() || response.get("error").is_some() {
+        return Err(invalid.into());
+    }
+    let report = Report::decode(&serde_json::to_vec(&response["report"]).map_err(|_| invalid)?)
+        .map_err(|_| invalid)?;
+    let request = &report.request;
+    if report.source_sha256.as_deref() != Some(sha256(inputs.source.as_bytes()).as_str())
+        || request.scenario != inputs.scenario
+        || request.property != inputs.property
+        || request.work_limit.0.to_string() != inputs.work_limit
+        || !request.classes.is_empty()
+        || request.analysis_work_limit.is_some()
+    {
+        return Err(invalid.into());
+    }
+    let mut lines=match report.decision {
+        Decision::Ready{required_state,omitted_state}=>vec![
+            "Reduced search can start. This plan gives no verdict.".into(),
+            format!("Keep in the state key: {}.",names(&required_state)),
+            format!("Leave out of the state key: {}.",names(&omitted_state)),
+            "To run this plan, use check --reduce-safety in the CLI with the same scenario and property.".into(),
+        ],
+        Decision::Declined{reason,detail}=>{
+            let mut lines=vec![format!("Reduced search unavailable · {}.",reason.description())];
+            if let Some(detail)=detail{lines.push(detail.into_owned());}
+            lines.push("Use Run check for ordinary exploration.".into());
+            lines
+        }
+        Decision::Cutoff{phase}=>{
+            let stage=match phase{Phase::Planning=>"planning", Phase::DependencyAnalysis=>"dependency analysis"};
+            vec![format!("Eligibility unresolved. The work limit stopped {stage}.")]
+        }
+        Decision::NoAdmissibleConfiguration=>vec!["No configuration satisfies the scenario facts.".into()],
+        Decision::Error{diagnostic}=>vec![format!("Could not plan this search. {}",diagnostic.message)],
+    };
+    lines.push(format!(
+        "Planning used {} of {} work units.",
+        report.work.0, request.work_limit.0
+    ));
+    Ok(lines)
+}

@@ -89,6 +89,18 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                     view!{<ul id="dependency-report">{lines.into_iter().map(|line|view!{<li>{line}</li>}).collect_view()}</ul>}
                 }))}
             </div>
+            {move || selected("invariant").then(||view!{
+                <div class="artifact-intro">
+                  <h3 id="reduction-heading">"Which state can the search leave out?"</h3>
+                  <p>"Plan a reduced safety check for this scenario with the current work limit. This inspects dependencies without grouping identities or visiting states. Run check and coverage keep their usual settings."</p>
+                  <button id="plan-reduction" disabled=move || state.with(|s|s.busy || s.inputs.pin.is_some())
+                    on:click=move |_|runtime::run_operation("inspect_reduction")>"Plan reduced search"</button>
+                  {move || state.with(|s|s.inputs.pin.is_some()).then(||view!{<p>"Clear the configuration pin to inspect this scenario."</p>})}
+                  {move || state.with(|s|s.reduction.as_deref().map(|lines|view!{
+                    <ul id="reduction-report" tabindex="-1" aria-labelledby="reduction-heading">{lines.iter().map(|line|view!{<li>{line.clone()}</li>}).collect_view()}</ul>
+                  }))}
+                </div>
+            })}
             <label class="file-button">
                 "Open quality report"
                 <input id="coverage-report-file" type="file" accept=".json,application/json"

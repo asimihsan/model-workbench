@@ -345,6 +345,29 @@ pub(super) fn receive(text: &str) {
             });
             return;
         }
+        if operation == "inspect_reduction" {
+            let lines = crate::inspection::reduction(
+                &response,
+                &current.inputs,
+                matches_presentation(&message),
+            )
+            .unwrap_or_else(|error| vec![error]);
+            runtime.state.update(|state| {
+                state.busy = false;
+                state.status = lines[0].clone();
+                state.reduction = Some(lines.into());
+            });
+            request_animation_frame(move || {
+                let doc = document();
+                let active = doc.active_element();
+                if active == doc.body().map(Into::into)
+                    || active.is_some_and(|e| e.id() == "plan-reduction")
+                {
+                    editor::focus("reduction-report");
+                }
+            });
+            return;
+        }
         if operation == "inspect_property" {
             let result = crate::inspection::read(&response, &current.inputs);
             runtime.state.update(|state| {

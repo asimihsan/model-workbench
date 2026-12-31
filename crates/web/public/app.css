@@ -80,7 +80,7 @@ select { padding-block: 0; }
   clip-path: inset(50%);
 }
 
-#relaxation-results,#progress-comparison,#progress-scope,#assumption-report,#dependency-report,#pending-results,#live-coverage{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
+#relaxation-results,#progress-comparison,#progress-scope,#assumption-report,#dependency-report,#reduction-report,#pending-results,#live-coverage{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
 #live-coverage strong{color:var(--warn);display:block;margin-bottom:.6rem}
 #live-coverage li{margin-block:.5rem}
 

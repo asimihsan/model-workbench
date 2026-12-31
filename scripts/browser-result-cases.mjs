@@ -118,6 +118,63 @@ export function registerResultCases({test, expect, ready, example, run}) {
     });
   }
 
+  test("reduction planning keeps the witness and distinguishes eligibility from a verdict", async ({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await ready(page,"/?example=rollback");
+    const editor=page.locator(".cm-content");
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText("model Delay { var seen: Bool var scratch: Bool init { not seen and not scratch } action deliver() when true { seen := true scratch := not scratch } invariant Missing = not seen scenario Local {} check Missing in Local }");
+    await expect(page.locator("#property")).toHaveValue("Missing");
+    await run(page,"violation");
+    const button=page.locator("#plan-reduction");
+    const result=page.locator("#reduction-report");
+    await button.press("Enter");
+    await expect(result).toBeFocused();
+    await expect(result).toContainText("This plan gives no verdict");
+    await expect(result).toContainText("Keep in the state key: seen.");
+    await expect(result).toContainText("Leave out of the state key: scratch.");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await expect(page.locator("#replay")).toBeEnabled();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("0");
+    await expect(result).toHaveCount(0);
+    await button.click();
+    await expect(result).toContainText("Eligibility unresolved");
+    await expect(result).not.toContainText("can start");
+  });
+
+  test("reduction planning explains Fair Lock and rejects a substituted plan", async ({page})=>{
+    await page.context().route("**/pkg/engine-worker.js",async route=>{
+      const response=await route.fetch();
+      const text=await response.text();
+      const marker="JSON.parse(response); // Transport";
+      expect(text).toContain(marker);
+      await route.fulfill({response,body:"let plans=0;\n"+text.replace(marker,`
+        if (JSON.parse(request.request).operation==="inspect_reduction" && ++plans===2) {
+          const altered=JSON.parse(response);
+          altered.report.decision={status:"ready",required_state:[],omitted_state:[]};
+          send({type:"result",id,revision,response:JSON.stringify(altered),presentation_sha256:session.presentation_sha256()});
+          return;
+        }
+        JSON.parse(response); // Transport`)});
+    });
+    await ready(page,"/?example=fair-lock");
+    await page.locator("#scenario").selectOption("Weak");
+    await page.locator("#property").selectOption("MutualExclusion");
+    const result=page.locator("#reduction-report");
+    await page.locator("#plan-reduction").click();
+    await expect(result).toContainText("Action acquire uses a relational transition");
+    await page.locator("#plan-reduction").click();
+    await expect(result).toContainText("does not match");
+    await expect(result).not.toContainText("can start");
+    await run(page,"holds");
+    await page.locator("#property").selectOption("NoStarvation");
+    await expect(result).toHaveCount(0);
+    await expect(page.locator("#plan-reduction")).toHaveCount(0);
+  });
+
   test("dependency reads wrap long state names on mobile", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page, "/?example=rollback");

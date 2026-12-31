@@ -37,6 +37,13 @@ batch uses `check --all --solver auto`. Add `--json` for a machine-readable repo
 
 ## Inspect a safety reduction before spending the search budget
 
+For a quick example, open {workbench}`Fair Lock <fair-lock>`, select
+`Weak` and `MutualExclusion`, then choose **Plan reduced search** under
+**Coverage**. The planner explains why the `acquire` action prevents
+reduction. **Run check** still works. The browser plans which state to
+retain for the selected scenario. Use the CLI below to try symmetry
+classes and run the reduced search.
+
 You need to check an authorization policy in a model with several users
 and roles. First ask Workbench whether it can group interchangeable
 identities and omit state that cannot affect the selected guarantee.

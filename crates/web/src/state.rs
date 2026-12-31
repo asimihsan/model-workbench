@@ -148,6 +148,18 @@ impl Inputs {
         if self.scenario.is_empty() || self.property.is_empty() {
             return Err("Choose a declared scenario and property first.".into());
         }
+        if operation == "inspect_reduction" {
+            if self.pin.is_some() {
+                return Err(
+                    "Clear the configuration pin before planning a scenario reduction.".into(),
+                );
+            }
+            return Ok(
+                json!({"operation":operation,"source":self.source,"request":{
+                    "scenario":self.scenario,"property":self.property,"work_limit":self.work_limit,"classes":[]
+                }}),
+            );
+        }
         if operation == "inspect_property" {
             return Ok(
                 json!({"operation":operation,"source":self.source,"scenario":self.scenario,
@@ -241,6 +253,8 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub coverage_status: String,
     #[cfg(target_arch = "wasm32")]
+    pub reduction: Option<Arc<Vec<String>>>,
+    #[cfg(target_arch = "wasm32")]
     pub inspection: Option<Arc<Result<crate::inspection::Inspection, String>>>,
     #[cfg(target_arch = "wasm32")]
     pub axes: Vec<ranking::Axis>,
@@ -288,6 +302,8 @@ impl Default for AppState {
             #[cfg(target_arch = "wasm32")]
             coverage_status: String::new(),
             #[cfg(target_arch = "wasm32")]
+            reduction: None,
+            #[cfg(target_arch = "wasm32")]
             inspection: None,
             #[cfg(target_arch = "wasm32")]
             axes: Vec::new(),
@@ -332,6 +348,7 @@ impl AppState {
             self.pending_coverage = None;
             self.pending_error = None;
             self.inspection = None;
+            self.reduction = None;
             self.axes.clear();
             self.comparison_lines = None;
             self.relaxations = None;

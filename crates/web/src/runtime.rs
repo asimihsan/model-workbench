@@ -285,6 +285,7 @@ pub fn cancel() {
                 || matches!(
                     pending.operation.as_str(),
                     "inspect_property"
+                        | "inspect_reduction"
                         | "compare_fairness"
                         | "relax_fairness"
                         | "inspect_fairness"
@@ -506,6 +507,11 @@ impl Runtime {
             if operation == "inspect_fairness" {
                 state.assumptions = None;
                 state.status = "Inspecting fairness assumptions…".into();
+                return;
+            }
+            if operation == "inspect_reduction" {
+                state.reduction = None;
+                state.status = "Planning a safety reduction…".into();
                 return;
             }
             if operation == "inspect_property" {
