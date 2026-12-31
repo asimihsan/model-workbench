@@ -12,6 +12,13 @@ pub fn execute(request: &str) -> String {
     model_workbench::wire::execute_json(request)
 }
 
+/// Check original JSON bytes for wire and domain consistency. Replay and source
+/// binding still need verification before the report can be used as evidence.
+#[wasm_bindgen]
+pub fn fairness_relaxation_issue(report: &[u8]) -> Option<String> {
+    model_workbench::wire::fairness_relaxation_issue(report).map(|issue| issue.rule_id().to_owned())
+}
+
 /// Worker-owned session. Terminating the Worker drops the complete cache.
 #[wasm_bindgen]
 #[derive(Default)]

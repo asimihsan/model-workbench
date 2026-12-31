@@ -9,8 +9,8 @@ import {compile} from "json-schema-to-typescript";
 import {projectSchema, strictCompiler} from "./project-schema.mjs";
 
 const sha256 = data => createHash("sha256").update(data).digest("hex");
-const [source, output] = process.argv.slice(2);
-assert.ok(source && output, "Usage: generate-fairness-fixture.mjs SCHEMA NEW_DIRECTORY");
+const [source, reportSource, output] = process.argv.slice(2);
+assert.ok(source && reportSource && output, "Usage: generate-fairness-fixture.mjs SCHEMA REPORT_SCHEMA NEW_DIRECTORY");
 const bytes = await readFile(source);
 const root = JSON.parse(bytes);
 assert.equal(root.title, "FairnessSelection");
@@ -18,7 +18,11 @@ const target = "wasm32";
 const rules = projectSchema(root, {target});
 const compiler = strictCompiler({code: {source: true, esm: true}});
 const checker = standalone(compiler, compiler.compile(rules));
-assert.ok(!checker.includes("require("), "fixture validator requires a runtime dependency");
+const reportBytes = await readFile(reportSource);
+const reportRules = projectSchema(JSON.parse(reportBytes), {target});
+const reportChecker = standalone(compiler, compiler.compile(reportRules));
+assert.ok(!checker.includes("require(") && !reportChecker.includes("require("),
+  "fixture validators require a runtime dependency");
 const declarations = await compile(rules, "FairnessSelection", {
   $refOptions: {resolve: {external: false}},
 });
@@ -32,7 +36,8 @@ const guard = [
 ].join("\n");
 const parser = await readFile(new URL("./parse-fairness-selection.mjs", import.meta.url), "utf8");
 const files = {
-  "validate.mjs":checker, "selection.d.ts":declarations, "validate.d.mts":guard, "parse.mjs":parser,
+  "validate.mjs": checker, "report-validate.mjs": reportChecker,
+  "selection.d.ts": declarations, "validate.d.mts": guard, "parse.mjs": parser,
 };
 await mkdir(output);
 try {
@@ -53,6 +58,7 @@ try {
     operation: "relax_fairness",
     scalar_profile: "portable_uint8_decimal_u64",
     schema_sha256: sha256(bytes),
+    report_schema_sha256: sha256(reportBytes),
     generator_lock_sha256: sha256(lock),
     artifacts_sha256: Object.fromEntries(Object.entries(files).map(([name,text])=>[name,sha256(text)])),
   }, null, 2)+"\n", {flag:"wx"});

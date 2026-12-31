@@ -158,8 +158,43 @@ fn consistent_scan(coverage: &TriggerCoverage, verdict: &Verdict, work: u64) -> 
         && (!matches!(verdict, Verdict::Violation { .. }) || scan.pending.0 > 0)
 }
 
+/// Which stage rejected a relaxation report. Successful consistency checks
+/// do not establish source identity or replay evidence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VerificationIssue {
+    Wire,
+    InspectionBudget,
+    Consistency,
+}
+
+impl VerificationIssue {
+    pub fn rule_id(self) -> &'static str {
+        match self {
+            Self::Wire => "fairness.report.wire",
+            Self::InspectionBudget => "fairness.inspection.budget",
+            Self::Consistency => "fairness.report.consistency",
+        }
+    }
+}
+
+const INVALID_SCOPE: &str = "invalid relaxation identity, scope or inspection";
+
+/// Classify a report supplied as original JSON bytes without accepting evidence.
+pub fn verification_issue(bytes: &[u8]) -> Option<VerificationIssue> {
+    let Ok(report) = Report::decode_wire(bytes) else {
+        return Some(VerificationIssue::Wire);
+    };
+    report.validate_domain().err().map(|(issue, _)| issue)
+}
+
 impl Report {
     pub fn decode(bytes: &[u8]) -> Result<Self, serde_json::Error> {
+        let report = Self::decode_wire(bytes)?;
+        report.validate().map_err(serde_json::Error::custom)?;
+        Ok(report)
+    }
+
+    fn decode_wire(bytes: &[u8]) -> Result<Self, serde_json::Error> {
         if bytes.len() > 64 * 1024 * 1024 {
             return Err(serde_json::Error::custom("oversize relaxation report"));
         }
@@ -172,22 +207,32 @@ impl Report {
                 "unexpected relaxation report shape",
             ));
         }
-        report.validate().map_err(serde_json::Error::custom)?;
         Ok(report)
     }
 
     /// Validate the inventory, ordered single edits, and interleaved work charges.
     pub fn validate(&self) -> Result<(), &'static str> {
+        self.validate_domain().map_err(|(_, message)| message)
+    }
+
+    fn validate_domain(&self) -> Result<(), (VerificationIssue, &'static str)> {
+        if self.inspection_work.0 > self.inspection_limit.0 {
+            return Err((VerificationIssue::InspectionBudget, INVALID_SCOPE));
+        }
+        self.validate_consistency()
+            .map_err(|message| (VerificationIssue::Consistency, message))
+    }
+
+    fn validate_consistency(&self) -> Result<(), &'static str> {
         if self.combinations_tested
             || !digest(&self.source_sha256)
             || self.pin_sha256.as_deref().is_some_and(|s| !digest(s))
-            || self.inspection_work.0 > self.inspection_limit.0
             || self.rows.len() > 64
             || self.rules.len() >= 64
             || self.scenario.is_empty()
             || self.property.is_empty()
         {
-            return Err("invalid relaxation identity, scope or inspection");
+            return Err(INVALID_SCOPE);
         }
         self.validate_edits()?;
         self.validate_identities()?;

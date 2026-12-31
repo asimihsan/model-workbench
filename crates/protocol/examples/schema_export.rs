@@ -10,6 +10,8 @@ use std::{
 use clap::{Parser, Subcommand};
 use model_workbench_protocol::schema_catalog::{ENTRIES, Entry};
 
+#[path = "schema_export/fairness_report.rs"]
+mod fairness_report;
 #[path = "schema_export/fairness_selection.rs"]
 mod fairness_selection;
 
@@ -41,6 +43,8 @@ enum Operation {
     StudyBatchFixture { output: PathBuf },
     /// Check one raw fairness fixture per line from stdin.
     CheckFairnessFixture,
+    /// Classify one raw relaxation report per line from stdin.
+    CheckFairnessReports,
     /// Check the retained schemas and optionally a complete generated directory.
     Check {
         retained: PathBuf,
@@ -156,6 +160,9 @@ fn execute(operation: Operation) -> Result<(), Box<dyn Error>> {
         }
         Operation::CheckFairnessFixture => {
             fairness_selection::check_raw(io::stdin().lock(), io::stdout().lock())?;
+        }
+        Operation::CheckFairnessReports => {
+            fairness_report::classify(io::stdin().lock(), io::stdout().lock())?;
         }
         Operation::Check {
             retained,

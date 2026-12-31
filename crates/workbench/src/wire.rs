@@ -42,6 +42,7 @@ pub use contrast::{
     assumptions, behavior_status, contrast_assessment, contrast_assumptions, contrast_evidence,
     incomplete_contrast_stage,
 };
+pub use model_workbench_protocol::fairness::relaxation::verification_issue as fairness_relaxation_issue;
 pub use session::Session;
 
 pub const WIRE_BYTE_LIMIT: usize = 64 * 1024 * 1024;

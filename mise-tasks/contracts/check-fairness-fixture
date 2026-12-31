@@ -8,9 +8,19 @@ run_exporter() {
   cargo run --locked --quiet -p model-workbench-protocol --features report-schema --example schema_export -- "$@"
 }
 run_exporter fairness-fixture "$temporary/selection.json"
-node crates/web/bridge/contracts/generate-fairness-fixture.mjs "$temporary/selection.json" "$temporary/first"
-node crates/web/bridge/contracts/generate-fairness-fixture.mjs "$temporary/selection.json" "$temporary/second"
+report_schema=schemas/fairness-relaxation-v1.json
+node crates/web/bridge/contracts/generate-fairness-fixture.mjs "$temporary/selection.json" "$report_schema" "$temporary/first"
+node crates/web/bridge/contracts/generate-fairness-fixture.mjs "$temporary/selection.json" "$report_schema" "$temporary/second"
 diff -r -- "$temporary/first" "$temporary/second"
 node crates/web/bridge/contracts/check-fairness-fixture.mjs corpus "$temporary/corpus.jsonl"
 run_exporter check-fairness-fixture < "$temporary/corpus.jsonl" > "$temporary/native.txt"
 node crates/web/bridge/contracts/check-fairness-fixture.mjs check "$temporary/corpus.jsonl" "$temporary/first" "$temporary/native.txt" "$@"
+if (($#)); then
+  check_reports() {
+    node crates/web/bridge/contracts/check-fairness-reports.mjs "$1" "$temporary/reports.jsonl" \
+      "$temporary/report-decisions.jsonl" "$temporary/first" "${@:2}"
+  }
+  check_reports corpus "$@"
+  run_exporter check-fairness-reports < "$temporary/reports.jsonl" > "$temporary/report-decisions.jsonl"
+  check_reports check "$@"
+fi
