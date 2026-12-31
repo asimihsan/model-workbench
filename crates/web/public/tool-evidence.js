@@ -83,6 +83,22 @@ export function replayMatches(report, trace, sourceHash, traceHash, limit) {
     report.witness.steps.length === tracePayload(trace).witness?.steps?.length;
 }
 
+// Only the named envelope emitted by this same engine is accepted here.
+// Keep the original bytes for replay. The digest covers the payload in Rust
+// field order, which may differ from the key order in the wire report.
+export async function ordinaryTraceMatches(report, sourceHash, digest) {
+  const {trace,witness,lasso,selection,instance,outcome} = report;
+  if (witness === null) return trace === null && lasso === null && outcome !== "found";
+  if (typeof trace !== "string" || !["found","violation"].includes(outcome)) return false;
+  const {version,payload,sha256} = JSON.parse(trace);
+  return version === (lasso === null ? 1 : 2) && payload.source_sha256 === sourceHash &&
+    payload.model === selection.model && payload.scenario === selection.scenario &&
+    payload.property === selection.property && Array.isArray(payload.bindings) &&
+    sameJson(payload.bindings,instance?.bindings) && sameJson(payload.witness,witness) &&
+    sameJson(payload.lasso ?? null,lasso) && JSON.stringify({version,sha256,payload}) === trace &&
+    await digest(JSON.stringify(payload)) === sha256;
+}
+
 // First-party exercises use the engine's named trace format. Ordinary
 // replay also accepts positional artifacts, which need Rust normalization.
 export function lessonWitnessMatches(trace, check, replay) {

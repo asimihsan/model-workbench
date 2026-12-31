@@ -1,6 +1,6 @@
 // Exercise the shipped registration and compare every policy to direct WASM.
-export async function checkPolicy(page, source, packages) {
-  await page.evaluate(async ({source,packages}) => {
+export async function checkPolicy(page, source, packages, fair) {
+  await page.evaluate(async ({source,packages,fair}) => {
     const api = document.modelContext;
     const tool = (await api.getTools()).find(tool => tool.name === "model_workbench_check");
     const engine = await import("./pkg/engine.js");
@@ -11,6 +11,30 @@ export async function checkPolicy(page, source, packages) {
       return typeof result === "string" ? JSON.parse(result) : result;
     }
     const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
+    // Keep the ordinary search policy while carrying its exact witness to replay.
+    const replay = (await api.getTools()).find(t => t.name === "model_workbench_replay");
+    for (const [query,expected] of [
+      [args,"holds"],
+      [{...args,work_limit:"0"},"cutoff"],
+      [{...args,scenario:"reorderable",execution:"enumerate"},"violation"],
+      [{...args,property:"Quiescent"},"found"],
+      [{...args,source:fair,scenario:"Weak",property:"NoStarvation"},"violation"]
+    ]) {
+      const {source,scenario,property,work_limit,execution="auto"} = query;
+      const answer = await invoke({...query,include_trace:true});
+      const raw = JSON.parse(session.execute(JSON.stringify({operation:"check",source,scenario,property,
+        options:{work_limit,execution}})));
+      if (answer.outcome !== expected || !raw.ok || answer.trace !== raw.report.trace ||
+          answer.stats.work !== raw.report.stats.work) throw Error("Ordinary trace or accounting changed");
+      if (expected === "violation" || expected === "found") {
+        const reply = await api.executeTool(replay,{source,trace:answer.trace,work_limit});
+        const result = typeof reply === "string" ? JSON.parse(reply) : reply;
+        if (result.status !== "valid_replay" || result.report.selection.property !== property ||
+            result.report.selection.scenario !== scenario) throw Error("Ordinary trace did not replay");
+      } else if (answer.trace !== null) throw Error("Unexpected execution");
+    }
+    if (Object.hasOwn(await invoke({...args,scenario:"reorderable"}),"trace") ||
+        Object.hasOwn(await invoke({...args,include_trace:false}),"trace")) throw Error("Summary changed");
     // A DAG admits structured search. Its independent Boolean gives projection
     // an unread axis. Rollback admits neither request.
     const dag = {source:"model G { sig V const edges: Rel<V,V> const unused: Bool fact Dag = acyclic(edges) predicate Pick = true scenario S {scope V = exactly 2} find instance Pick in S }",
@@ -116,7 +140,7 @@ export async function checkPolicy(page, source, packages) {
     const reference = await invoke({...args,execution:"enumerate"});
     if (reference.outcome !== "holds" || reference.execution.direct_actions !== 0 ||
         reference.execution.direct_initialization !== false) throw Error("Expected enumerative execution");
-  },{source,packages});
+  },{source,packages,fair});
 
   // Substitute a genuine opposite-order result inside the isolated tool.
   const path = "**/workbench/tool-worker.js";

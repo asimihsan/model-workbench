@@ -1,6 +1,6 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { usesReceipt, fairnessInspectionMatches, generationMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
+import { ordinaryTraceMatches, usesReceipt, fairnessInspectionMatches, generationMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
@@ -221,6 +221,9 @@ self.onmessage = async ({data}) => {
     const shortening = data.operation === "local_shorten";
     const request = local ? {...data,operation:"replay"} :
       shortening ? {...data,operation:"shorten_loop"} : data;
+    // This is an output choice, never an engine option or an extra search.
+    const includeTrace = request.operation === "check" && request.include_trace === true;
+    if (request.operation === "check") delete request.include_trace;
     let result;
     if (request.operation === "check_all") {
       result = await checkAll(request,sourceHash,session);
@@ -244,6 +247,12 @@ self.onmessage = async ({data}) => {
         return;
       }
       result = await summarize(request,reply,sourceHash,session,local);
+      if (includeTrace && reply.ok) {
+        const {trace} = reply.report;
+        if (typeof trace === "string" && encoder.encode(trace).length > 65536) return send({status:"output_limit"});
+        if (!await ordinaryTraceMatches(reply.report,sourceHash,digest)) throw Error();
+        result.trace = trace;
+      }
     }
     if (local && result.status === "valid_replay") {
       self.postMessage({status:"replay_receipt",steps:result.report.witness.steps.length,work:result.report.work});

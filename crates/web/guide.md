@@ -239,6 +239,14 @@ agent.
 - `model_workbench_check` takes `source`, `scenario`, `property` and a
   decimal string `work_limit` from `"0"` to `"5000000"`. It checks the
   selected pair by ordinary exhaustive checking in a separate worker.
+  To see why Rollback fails, choose `reorderable` and
+  `ConvergedWhenQuiescent` with `"include_trace": true`. Pass the returned
+  `trace` string unchanged with the original source and a new work limit
+  to `model_workbench_replay` or `model_workbench_replay_diagram`.
+  The check itself does not run replay. A successful request for a trace
+  returns `null` in that field when there is no execution witness.
+  Inspect the outcome separately. A cutoff is inconclusive.
+  Omit the flag for a summary or retry without it after `output_limit`.
   Two optional settings default to `auto`. Use `generation` to require
   `generic` or `structured` configuration generation. For a structural
   query, `projected` can use one representative for each unread constant.

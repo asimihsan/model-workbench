@@ -9,7 +9,7 @@ import {install} from "../crates/web/public/webmcp.js";
 const inventory = [
   // CLI variants, browser wire variants, tool, remaining scope
   ["", "Describe", "describe", ""],
-  ["Check", "Check", "check", "storage, witnesses and diagrams"],
+  ["Check", "Check", "check", "storage selection and structural configuration export"],
   ["Contrast", "Contrast", "contrast", ""],
   ["Replay", "Replay", "replay", ""],
   ["", "ShortenLoop", "shorten_loop", ""],

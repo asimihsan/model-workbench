@@ -32,7 +32,8 @@ test("registration and page lifetime own every agent worker", async () => {
   assert.deepEqual(check.inputSchema.required,["source","scenario","property","work_limit"]);
   assert.deepEqual(check.inputSchema.properties.generation.enum,["auto","generic","structured","projected"]);
   assert.deepEqual(check.inputSchema.properties.execution.enum,["auto","enumerate"]);
-  for (const options of [{generation:"enumerate"},{execution:"generic"},{execution:null},{generation:["auto"]}]) {
+  assert.equal(check.inputSchema.properties.include_trace?.type,"boolean");
+  for (const options of [{include_trace:"true"},{include_trace:null},{generation:"enumerate"},{execution:"generic"},{execution:null},{generation:["auto"]}]) {
     assert.equal((await check.execute({...request,scenario:"A",property:"B",work_limit:"5",...options})).status,"invalid_input");
   }
   assert.equal(check.inputSchema.properties.canonical_keys.uniqueItems,true);
@@ -396,4 +397,24 @@ test("recording evidence binds the work allowance and exact recording, model and
   }
   const changed=JSON.stringify({ok:true,report:{...report,work:"1",work_limit:"1"}});
   await assert.rejects(receiptResult({...packet,raw:changed},{...request,work_limit:"1"}));
+});
+
+test("ordinary trace export binds the original witness, selection and source", async () => {
+  const {ordinaryTraceMatches} = await import("../crates/web/public/tool-evidence.js");
+  const {createHash} = await import("node:crypto");
+  const digest = text => createHash("sha256").update(text).digest("hex");
+  const hash = digest("example");
+  const selection = {model:"Switch",scenario:"S",property:"Off"};
+  const instance = {bindings:[]};
+  const witness = {initial:[],steps:[{action:"flip"}]};
+  const original = {source_sha256:hash,...selection,...instance,witness};
+  const report = {selection,instance,witness,lasso:null,outcome:"violation"};
+  const matches = async (payload,sha256=digest(JSON.stringify(payload))) =>
+    ordinaryTraceMatches({...report,trace:JSON.stringify({version:1,sha256,payload})},hash,digest);
+  assert(await matches(original));
+  assert(!await matches(original,"0".repeat(64)));
+  for (const changes of [{source_sha256:digest("another")},{scenario:"Other"},{property:"On"},
+    {model:"Other"},{bindings:[{}]},{witness:{initial:[],steps:[]}},{lasso:{loop_start:0}}]) {
+    assert(!await matches({...original,...changes}));
+  }
 });
