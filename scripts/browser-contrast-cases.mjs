@@ -288,8 +288,11 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     await page.locator("#run-contrast").click();
     await expect(page.locator("#transport-status")).toContainText("comparison is incomplete");
     await expect(page.locator("#contrast-result")).toContainText("Cutoff");
+    await expect(page.locator("#view-comparison")).toHaveText("View incomplete comparison",{timeout:4000});
     await expect(page.locator("#contrast-baseline-verdict")).toContainText("check incomplete");
     await expect(page.locator("#contrast-alternative-verdict")).toContainText("check incomplete");
+    await page.locator("#work-limit").fill("1");
+    await expect(page.locator("#view-comparison")).toHaveCount(0);
   });
 
   for (const spec of [

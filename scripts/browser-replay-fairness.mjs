@@ -42,9 +42,16 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await expect(page.locator("#stale-result")).toHaveCount(0);
     await expect(page.locator("#step-index")).toHaveValue("3");
     await page.locator("#run-contrast").click();
+    const result = page.locator("#view-comparison");
+    await expect(result).toHaveText("View comparison",{timeout:4000});
+    await expect(result).toBeInViewport();
+    await result.click();
+    await expect(page.locator("#check-evidence")).toBeFocused();
+    await expect(page.locator("#return-witness")).toBeInViewport();
     await expect(page.locator("#contrast-fairness")).toContainText("Enabled at 4 positions. Satisfied by 0 pairs.");
     await expect(page.locator("#contrast-alternative-verdict")).toContainText("Strong · holds");
     await page.locator("#return-witness").click();
+    await expect(result).toHaveCount(0);
     await expect(page.locator("#step-index")).toHaveValue("3");
     await expect(page.locator("#replay-fairness")).toBeVisible();
   });

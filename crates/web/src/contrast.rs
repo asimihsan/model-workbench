@@ -62,6 +62,23 @@ pub(crate) fn ContrastControls(state: RwSignal<AppState>) -> impl IntoView {
                         || !app.contrast_alternatives().contains(&app.inputs.alternative)
                 } on:click=move |_| runtime::run_operation("contrast")>"Compare scenarios"</button>
             </div>
+            {move || state.with(|s| {
+                let response = s.response.as_ref()?;
+                let report = &response["report"];
+                if s.stale() || s.busy || response["ok"] != true || report["kind"] != "contrast" {
+                    return None;
+                }
+                let label = match report["status"].as_str() {
+                    Some("complete") => "View comparison",
+                    Some("cutoff") => "View incomplete comparison",
+                    _ => "View comparison diagnostic",
+                };
+                Some(view! {
+                    <button id="view-comparison" on:click=move |_| runtime::editor::focus("check-evidence")>
+                        {label}
+                    </button>
+                })
+            })}
             <observations::ChooseVariables state=state />
             <p aria-live="polite">{move || state.with(|s| match s.comparison_choices() {
                 Ok(_) => "The scenario selected above is the baseline. Both scenarios must declare the selected property.",

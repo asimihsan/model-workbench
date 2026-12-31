@@ -133,7 +133,8 @@ Strong fairness also covers repeated opportunities. A validated replay
 confirms the violation in `Weak`. It explains one execution.
 
 Choose **Compare fairness assumptions**, select `Strong`, then choose
-**Compare scenarios**. The comparison runs a fresh baseline check.
+**Compare scenarios**. Choose **View comparison** beside the controls.
+The comparison runs a fresh baseline check.
 Look for two answers. Which rule excludes the loop? Does the separate
 check of `Strong` rule out starvation throughout this finite scope?
 Use **Back to original witness** to return to the step you selected.
