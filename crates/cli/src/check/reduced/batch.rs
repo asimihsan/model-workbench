@@ -22,8 +22,8 @@ use crate::{
 };
 
 use super::{
-    Checked, DisplayQuery, checked_result, core_binding_strategy, core_empty_cache, text,
-    trace_output, versioned, with_class_refs,
+    Checked, DisplayQuery, core_binding_strategy, core_empty_cache, text, trace_output, versioned,
+    with_class_refs,
 };
 
 pub(crate) struct Request {
@@ -290,7 +290,7 @@ fn visit(
                     pending.next()
                 })
                 .unwrap_or_else(|| check(query));
-            (query, result.and_then(checked_result))
+            (query, result.and_then(Checked::try_from))
         })
     };
     if jobs.get() == 1
@@ -325,7 +325,7 @@ fn visit(
     ordered::visit(
         count,
         jobs,
-        || |position| check(query_at(position)).and_then(checked_result),
+        || |position| check(query_at(position)).and_then(Checked::try_from),
         |position, result| emit(query_at(position), result),
     )
     .map_err(ordered::diagnostic)

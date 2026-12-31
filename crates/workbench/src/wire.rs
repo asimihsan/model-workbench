@@ -18,6 +18,10 @@ mod recording_check;
 mod recording_response;
 pub use legacy::{legacy_result, temporal_phase};
 #[cfg(feature = "behavioral-reduction-study")]
+mod reduced_evidence;
+#[cfg(feature = "behavioral-reduction-study")]
+pub use reduced_evidence::ReducedEvidence;
+#[cfg(feature = "behavioral-reduction-study")]
 mod reduction;
 #[cfg(feature = "behavioral-reduction-study")]
 pub use reduction::reduction_decision;

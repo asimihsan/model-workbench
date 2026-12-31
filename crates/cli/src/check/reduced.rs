@@ -3,10 +3,9 @@
 use std::{io::Write, path::PathBuf};
 
 use model_workbench::{
-    BindingStrategy, BindingStrategyCounts, DEFAULT_WORK_LIMIT, Diagnostic, DiagnosticKind,
-    EmptyGroupCacheLimits, Outcome, ProjectionCutoff, ProjectionOutcome, ProjectionVerdict,
-    ReducedCheckOptions, ReducedSafetyCheck, TransitionCacheAvailability, WorkUnits,
-    check_reduced_safety_with_options,
+    BindingStrategy, DEFAULT_WORK_LIMIT, Diagnostic, EmptyGroupCacheLimits, ReducedCheckOptions,
+    ReducedSafetyCheck, WorkUnits, check_reduced_safety_with_options,
+    wire::ReducedEvidence as Checked,
 };
 use model_workbench_protocol::reduced_safety as wire;
 
@@ -35,7 +34,7 @@ pub(crate) fn run(out: &mut impl Write, request: Request) -> Result<u8, Diagnost
     let limit = request.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
     let checked = result_json::source(&request.model, Some(&mut source_sha256))
         .and_then(|doc| search(&doc, &request, limit))
-        .and_then(checked_result);
+        .and_then(Checked::try_from);
     let mut publication = request.trace.as_ref().map(|_| Ok(None));
     if let Ok(checked) = &checked
         && let Some(path) = request.trace.as_deref()
@@ -150,122 +149,6 @@ fn search(
             },
         )
     })
-}
-
-fn evidence(
-    report: &ReducedSafetyCheck,
-    outcome: Outcome,
-) -> Result<wire::ResultEvidence, Diagnostic> {
-    let search = &report.projection;
-    let verdict = match (&search.outcome, search.cutoff) {
-        (ProjectionOutcome::Checked(ProjectionVerdict::Holds), None) => wire::Verdict::Holds,
-        (ProjectionOutcome::Checked(ProjectionVerdict::Violation(witness)), None) => {
-            wire::Verdict::Violation {
-                replayed_steps: WorkUnits(witness.edges.len() as u64),
-            }
-        }
-        (ProjectionOutcome::Checked(ProjectionVerdict::Cutoff), Some(reason)) => {
-            wire::Verdict::Cutoff {
-                reason: match reason {
-                    ProjectionCutoff::Planning => wire::Cutoff::Planning,
-                    ProjectionCutoff::DependencyAnalysis => wire::Cutoff::DependencyAnalysis,
-                    ProjectionCutoff::Traversal => wire::Cutoff::Traversal,
-                    ProjectionCutoff::Retention => wire::Cutoff::Retention,
-                    ProjectionCutoff::Replay => wire::Cutoff::Replay,
-                },
-            }
-        }
-        _ => {
-            return Err(Diagnostic {
-                kind: DiagnosticKind::Evaluation,
-                message: "inconsistent reduced safety result".into(),
-                span: None,
-            });
-        }
-    };
-    Ok(wire::ResultEvidence {
-        verdict,
-        expectation: report.expectation.map(Into::into),
-        judgement: report
-            .expectation
-            .map(|expected| expected.judge(outcome).into()),
-        representatives: WorkUnits(search.stats.states as u64),
-        generated_named_edges: WorkUnits(search.stats.named_edges),
-        work: wire::Work {
-            used: WorkUnits(search.stats.work),
-            analysis: WorkUnits(search.analysis_work),
-            replay: WorkUnits(search.replay_work),
-        },
-    })
-}
-
-struct Checked {
-    evidence: wire::ResultEvidence,
-    outcome: Outcome,
-    judgement: Option<model_workbench::Judgement>,
-    trace: Option<Result<Vec<u8>, Diagnostic>>,
-    binding_execution: Option<wire::BindingExecution>,
-    empty_cache_execution: Option<wire::EmptyCacheExecution>,
-}
-
-fn checked_result(mut report: ReducedSafetyCheck) -> Result<Checked, Diagnostic> {
-    let outcome = report.outcome()?;
-    let binding_execution = report
-        .projection
-        .binding_execution
-        .zip(report.projection.binding_counts)
-        .map(|(execution, counts)| wire::BindingExecution {
-            planned_actions: binding_counts(execution.planned_actions),
-            started_groups: binding_counts(execution.started_groups),
-            candidates: WorkUnits(counts.candidates),
-            prefix_rejections: WorkUnits(counts.rejections),
-        });
-    Ok(Checked {
-        evidence: evidence(&report, outcome)?,
-        outcome,
-        judgement: report.expectation.map(|expected| expected.judge(outcome)),
-        trace: report.trace.take(),
-        binding_execution,
-        empty_cache_execution: empty_cache_execution(&report)?,
-    })
-}
-
-fn empty_cache_execution(
-    report: &ReducedSafetyCheck,
-) -> Result<Option<wire::EmptyCacheExecution>, Diagnostic> {
-    use wire::EmptyCacheExecution as Execution;
-    let Some(execution) = report.projection.cache_execution else {
-        return Ok(None);
-    };
-    Ok(Some(match execution.availability {
-        TransitionCacheAvailability::NotPlanned => Execution::NotPlanned,
-        TransitionCacheAvailability::AnalysisLimit => Execution::AnalysisLimit,
-        TransitionCacheAvailability::Ready {
-            eligible_actions, ..
-        } => {
-            let stats = report.empty_cache.as_ref().ok_or_else(|| Diagnostic {
-                kind: DiagnosticKind::Evaluation,
-                message: "missing empty-group cache statistics".into(),
-                span: None,
-            })?;
-            Execution::Ready {
-                eligible_actions: WorkUnits(eligible_actions as u64),
-                retention_limited_groups: WorkUnits(execution.retention_limited_groups),
-                hits: WorkUnits(stats.hits),
-                charged_work: WorkUnits(stats.charged_work),
-                retained_keys: WorkUnits(stats.retained_keys as u64),
-                retained_ordinals: WorkUnits(stats.retained_ordinals as u64),
-            }
-        }
-    }))
-}
-
-fn binding_counts(counts: BindingStrategyCounts) -> wire::BindingCounts {
-    wire::BindingCounts {
-        enumerate: WorkUnits(counts.enumerate),
-        prefix: WorkUnits(counts.prefix),
-        membership: WorkUnits(counts.membership),
-    }
 }
 
 struct DisplayQuery<'a> {
