@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 
 export async function investigateRetry(page, expect, origin, mount) {
@@ -53,14 +54,50 @@ export async function investigateRetry(page, expect, origin, mount) {
   await answer.locator("summary").click();
   await expect(answer.locator("p").first()).toBeVisible();
   await expect(answer).toContainText("removeFirst(pending, r)");
+  const samples = page.locator("#retry-window .highlight pre");
+  await expect(samples).toHaveCount(2);
+  for (const sample of await samples.all()) {
+    const width = await sample.evaluate(el=>[el.scrollWidth,el.clientWidth]);
+    assert.ok(width[1]>0 && width[0]<=width[1], "Queue invariant scrolls horizontally: "+width);
+  }
   await copy.locator("summary").click();
   const preview = copy.locator("pre");
   await expect(preview).toContainText("Requeue · NoEqualPair · holds");
   await expect(preview).toContainText("Requeue · OnePendingCopy · violation");
   await expect(preview).toContainText("KeepPosition · OnePendingCopy · holds");
   await expect(preview).toContainText("timeout(A) → [A, B, A]");
-  const url = new URL(await page.locator('a[download][href$="/retry_window.model"]').getAttribute("href"),page.url()).href;
+  const resultOnly = copy.getByRole("button",{name:"Copy results only",exact:true});
+  const results = await preview.textContent();
   const link = page.locator('a[download][href$="/retry_window.model"]');
+  const url = new URL(await link.getAttribute("href"),page.url()).href;
+  const model = await page.request.get(url);
+  assert.ok(model.ok());
+  const bytes = await model.body();
+  assert.ok(results.includes(createHash("sha256").update(bytes).digest("hex")));
+  // The wrapped snippets must remain the actual invariant declarations.
+  const declarations = bytes.toString("utf8").split("invariant ").slice(1,3);
+  const normalized = text=>text.trim().replace(/\s+/g," ").replace(/\( /g,"(");
+  assert.deepEqual((await samples.allTextContents()).map(normalized),
+    declarations.map(body=>normalized("invariant "+body)));
+  assert.ok(results.includes("four requests, three slots"));
+  assert.ok(results.length < 1024);
+  assert.ok(results.includes("\n\n### Replayed violation · Requeue · OnePendingCopy\n\n    0. Initial state → []"));
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
+    writeText:async text=>{ window.lastCopy = text; }
+  }}));
+  await resultOnly.press("Enter");
+  await expect(copy).toContainText("Results copied.");
+  assert.equal(await page.evaluate(()=>window.lastCopy),results);
+  await copy.getByRole("button",{name:"Copy with guided results",exact:true}).press("Enter");
+  const combined = await page.evaluate(()=>window.lastCopy);
+  await page.getByRole("button",{name:"Copy to Markdown",exact:true}).press("Enter");
+  const article = await page.evaluate(()=>window.lastCopy);
+  assert.ok(article.startsWith("# Built-in types and functions") && !article.includes("## Retry Window results"));
+  assert.equal(combined,article+results);
+  await page.evaluate(()=>{navigator.clipboard.writeText = async ()=>{throw Error("No clipboard")};});
+  await resultOnly.press("Enter");
+  const manual = copy.locator("textarea");
+  await expect(manual).toHaveValue(results);
   const change = async route=>{
     // A slow failure should not reclaim focus once the reader has moved on.
     await link.focus();
@@ -75,5 +112,6 @@ export async function investigateRetry(page, expect, origin, mount) {
     await expect(link).toBeFocused();
     await expect(copy).toBeHidden();
     await expect(preview).toHaveText("");
+    await expect(manual).toHaveValue("");
   } finally { await page.unroute(url,change); }
 }

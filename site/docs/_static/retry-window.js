@@ -120,7 +120,12 @@ function show({checks,rows}) {
   detail.hidden = false;
   status.textContent = "Five checks completed. Three steps replayed.";
   if (document.activeElement === stop) heading.focus();
-  summary(["","## Retry Window results", "", ...checks.map(line=>"- "+line),"",
+  summary(["","## Retry Window results", "",
+    "Model RetryWindow · four requests, three slots · work limit "+work_limit+" per check",
+    "","Source SHA-256 "+identity,"",
+    "Retrying in place preserves queue uniqueness in this scope. Completion and external effects are separate questions.",
+    "", ...checks.map(line=>"- "+line),"",
+    "### Replayed violation · Requeue · OnePendingCopy","",
     ...rows.map(({action,queue},i)=>"    "+i+". "+action+" → ["+queue.join(", ")+"]"),""].join("\n"));
 }
 

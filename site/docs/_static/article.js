@@ -40,11 +40,14 @@ if (bar) {
   const include = document.createElement("button");
   include.type = "button";
   include.textContent = "Copy with guided results";
+  const only = document.createElement("button");
+  only.type = "button";
+  only.textContent = "Copy results only";
   const feedback = document.createElement("span");
   feedback.setAttribute("aria-live","polite");
   const note = document.createElement("p");
-  note.textContent = "Copy the page and the results shown here. Edits, workspace runs and raw traces stay out of the copy.";
-  results.append(label, note, include, feedback, preview);
+  note.textContent = "Copy these results alone or include the page. Edits, workspace runs and raw traces stay out of the copy.";
+  results.append(label, note, include, only, feedback, preview);
   results.addEventListener("toggle", () => {
     if (results.open && !results.hidden) include.scrollIntoView({block:"nearest"});
   });
@@ -70,15 +73,13 @@ if (bar) {
     results.hidden = !summary;
     results.open = false;
   });
-  async function copy(extra) {
+  async function copy(payload, message, confirmation) {
     clear();
     const current = generation;
     const originalFocus = document.activeElement;
-    const payload = text + extra;
-    const message = extra ? feedback : status;
     try {
       await navigator.clipboard.writeText(payload);
-      if (current === generation) message.textContent = extra ? "Copied with guided results." : "Markdown copied.";
+      if (current === generation) message.textContent = confirmation;
     } catch {
       if (current !== generation) return;
       message.after(fallback);
@@ -94,12 +95,13 @@ if (bar) {
     }
   }
   button.hidden = false;
-  button.disabled = include.disabled = true;
+  button.disabled = include.disabled = only.disabled = true;
   readArticle(link).then(body => {
     text = body;
-    button.onclick = () => copy("");
-    include.onclick = () => copy(summary);
-    button.disabled = include.disabled = false;
+    button.onclick = () => copy(text,status,"Markdown copied.");
+    include.onclick = () => copy(text+summary,feedback,"Copied with guided results.");
+    only.onclick = () => copy(summary,feedback,"Results copied.");
+    button.disabled = include.disabled = only.disabled = false;
   }).catch(() => {
     feedback.textContent = status.textContent = failure = "Could not verify this copy. Reload or open View Markdown.";
   });

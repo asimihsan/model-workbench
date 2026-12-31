@@ -149,7 +149,9 @@ When a second request waits, a timer can put the oldest one at the back
 as well. With two slots, this invariant detects every duplicate.
 
 ```text
-invariant NoEqualPair = all r in Request: pending != [r, r]
+invariant NoEqualPair =
+  all r in Request:
+    pending != [r, r]
 ```
 
 The queue now has three slots. Predict whether the rule will catch a
@@ -188,8 +190,11 @@ two-entry pattern misses both copies of A. To test any queue length,
 remove the first copy in the expression and look for another.
 
 ```text
-invariant OnePendingCopy = all r in Request:
-  contains(pending, r) implies not contains(removeFirst(pending, r), r)
+invariant OnePendingCopy =
+  all r in Request:
+    contains(pending, r) implies
+      not contains(
+        removeFirst(pending, r), r)
 ```
 
 The guard protects the call when `r` is absent. Evaluating the expression

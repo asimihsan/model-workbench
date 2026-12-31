@@ -105,11 +105,14 @@ async function rollbackLesson(page) {
   await result("Restore delivery and check", "found");
   await expect(run).toBeHidden();
   await preview.locator("summary").click();
-  await preview.getByRole("button").click();
+  await preview.getByRole("button",{name:"Copy with guided results",exact:true}).click();
   await expect(preview.locator("[aria-live]")).toHaveText("Copied with guided results.");
   const observed = await page.evaluate(() => window.copied);
   assert(observed.startsWith(markdown));
   const extra = observed.slice(markdown.length);
+  await preview.getByRole("button",{name:"Copy results only",exact:true}).click();
+  await expect(preview.locator("[aria-live]")).toHaveText("Results copied.");
+  assert.equal(await page.evaluate(() => window.copied),extra);
   assert.equal(extra.match(/^### /gm).length,8);
   assert(extra.includes("blocked at call 3") && extra.includes("Quiescent was never true"));
   await page.locator("#lesson-source").fill("model Broken {");
