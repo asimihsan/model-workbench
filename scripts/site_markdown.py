@@ -33,6 +33,14 @@ def article_markdown(article: Tag) -> str:
             "html.parser",
         )
         lesson.replace_with(explanation)
+    retry = article.select_one("#retry-lab")
+    if retry:
+        retry.replace_with(
+            BeautifulSoup(
+                '<p><a href="#can-a-retry-hide-behind-another-request">Run the retry exercise</a> and inspect the queue after each step.</p>',
+                "html.parser",
+            )
+        )
     print_shop = article.select_one("#print-lab")
     if print_shop:
         print_shop.replace_with(

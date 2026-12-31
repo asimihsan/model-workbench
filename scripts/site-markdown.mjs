@@ -37,6 +37,10 @@ export async function checkMarkdown(root, origin) {
         assert(body.includes("[Run the interactive investigation](./#rollback-interactive)"));
         assert(body.includes("target/release/model-workbench replay"));
       }
+      if (file === "docs/built-in-functions/index.md") {
+        assert(body.includes("[Run the retry exercise](./#can-a-retry-hide-behind-another-request)"));
+        assert(body.includes("model-workbench check retry_window.model --all"));
+      }
       if (file === "docs/how-to/index.md") {
         assert(body.includes("[Run the shared release exercise](./#can-you-reuse-a-trace-after-adding-a-release)"));
       }

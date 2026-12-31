@@ -94,6 +94,10 @@ def render_docs(destination: Path) -> None:
             ignore=shutil.ignore_patterns("__pycache__"),
         )
         write_workers(source)
+        shutil.copyfile(
+            ROOT / "examples/ordered-request-queue/retry_window.model",
+            source / "retry_window.model",
+        )
         garden = (ROOT / "examples/outcome-inventory/garden.model").read_bytes()
         (source / "garden.model").write_bytes(garden)
         late = garden.replace(b"when hailPossible", b"when watered and hailPossible").replace(

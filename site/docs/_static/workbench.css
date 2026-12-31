@@ -81,7 +81,7 @@ table { font-size: .94rem; }
 .page-copy pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 #inbox-lab, #fence-lab, #bundle-lab { margin-block: 1rem; }
-#print-lab button, #garden-lab button, #invitation-lab button, #rust-lab button, #inbox-lab button, #fence-lab button, #bundle-lab button, #fare-lab button {
+#retry-lab button, #print-lab button, #garden-lab button, #invitation-lab button, #rust-lab button, #inbox-lab button, #fence-lab button, #bundle-lab button, #fare-lab button {
   font: inherit; color: inherit; background: transparent; border-radius: .4rem;
   border: 1px solid currentColor; padding: .5rem .75rem; text-align: left; cursor: pointer;
 }

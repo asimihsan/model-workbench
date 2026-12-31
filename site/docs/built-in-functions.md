@@ -141,6 +141,58 @@ The Boolean guard skips the call to `head` on an empty sequence. Use
 `queueHasRoom` before `append` and `queueCanTake` before `removeFirst`
 when an action models delivery from a bounded queue.
 
+### Can a retry hide behind another request?
+
+A worker keeps the oldest request in the queue until it finishes.
+When a second request waits, a timer can put the oldest one at the back
+as well. With two slots, this invariant detects every duplicate.
+
+```text
+invariant NoEqualPair = all r in Request: pending != [r, r]
+```
+
+The queue now has three slots. Predict whether the rule will catch a
+duplicate. Run the checks here and step through the replay.
+
+```{raw} html
+<section id="retry-lab" aria-label="Retry window" hidden>
+  <div class="fence-controls">
+    <button type="button" id="retry-run">Check both retry policies</button>
+    <button type="button" id="retry-stop" hidden>Cancel</button>
+  </div>
+  <p role="status"></p>
+  <div id="retry-result" hidden>
+    <p tabindex="-1"></p>
+    <div class="fence-controls">
+      <button type="button" id="retry-back">Previous step</button>
+      <button type="button" id="retry-next">Next step</button>
+    </div>
+    <div aria-live="polite" aria-atomic="true">
+      <p id="retry-step"></p>
+      <ol aria-label="Pending requests, front first"></ol>
+      <p id="retry-finding"></p>
+    </div>
+  </div>
+</section>
+```
+
+After submitting A and B, a timeout can leave `[A, B, A]`. The
+two-entry pattern misses both copies of A. To test any queue length,
+remove the first copy in the expression and look for another.
+
+```text
+invariant OnePendingCopy = all r in Request:
+  contains(pending, r) implies not contains(removeFirst(pending, r), r)
+```
+
+The guard protects the call when `r` is absent. Evaluating the expression
+leaves the actual queue unchanged. Retrying in place preserves the
+guarantee in this model. It does not establish that a worker eventually
+finishes or that an external effect happens only once.
+
+For offline use, {download}`download the Retry Window model <retry_window.model>`
+and run `model-workbench check retry_window.model --all`.
+
 ### Find an out-of-order delivery
 
 The first job is waiting when the second arrives. A set of pending

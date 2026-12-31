@@ -1,3 +1,4 @@
+import { investigateRetry } from "./site-retry-window.mjs";
 import { investigateTopUp } from "./site-top-up.mjs";
 import { investigateBundle, rejectSwappedBundleWitness } from "./site-bundle-exercise.mjs";
 import { checkMarkdown } from "./site-markdown.mjs";
@@ -498,6 +499,7 @@ async function journey(browser,browserName,mount,viewport){
     await investigatePrintShop(page, expect, origin, mount);
     await compareRustWorkers(page, expect, origin, mount);
     await inspectInbox(page, expect, origin, mount);
+    await investigateRetry(page, expect, origin, mount);
     await investigateInvitations(page, expect, origin, mount);
     await imagesLoaded(page,1);
     await expect(article).toContainText("illustrative");
