@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {diagramMatches,receiptResult,usesReceipt} from "../crates/web/public/tool-evidence.js";
 
 test("diagram transport preserves complete steps, closing note and loop grounding", () => {
-  const selection = {model:"Queue",scenario:"Idle",property:"Service",scope:{}};
+  const selection = {model:"Queue",scenario:"Idle",property:"Service",scope:{},bindings:[]};
   const lasso = {grounding:[{name:"c",value:{kind:"bool",value:true}}],trigger:0,loop_start:0};
   const trace = JSON.stringify({payload:{...selection,source_sha256:"s",lasso,
     witness:{steps:[{action:"@stutter"}]}}});
@@ -31,7 +31,7 @@ test("diagram transport preserves complete steps, closing note and loop groundin
 test("the closing note can wrap immediately after replayed", () => {
   for (const length of [41,42]) {
     const property = "Q".repeat(length);
-    const selection = {model:"Queue",scenario:"Idle",property,scope:{}};
+    const selection = {model:"Queue",scenario:"Idle",property,scope:{},bindings:[]};
     const trace = JSON.stringify({payload:{...selection,source_sha256:"s",witness:{steps:[]}}});
     const separator = length === 41 ? " " : "<br/>";
     const report = {kind:"replay_diagram_v1",source_sha256:"s",trace_sha256:"t",selection,
@@ -45,7 +45,7 @@ test("the last diagram hop binds both inputs and the displayed bytes", async () 
   const digest = text => createHash("sha256").update(text).digest("hex");
   const source = "model Queue {}";
   const source_sha256 = digest(source);
-  const selection = {model:"Queue",scenario:"Idle",property:"Service",scope:{}};
+  const selection = {model:"Queue",scenario:"Idle",property:"Service",scope:{},bindings:[]};
   const trace = JSON.stringify({payload:{...selection,source_sha256,witness:{steps:[]}}});
   const request = {operation:"replay_diagram",source,trace,work_limit:"3"};
   assert(usesReceipt(request));
@@ -63,6 +63,14 @@ test("the last diagram hop binds both inputs and the displayed bytes", async () 
     await assert.rejects(receiptResult(valid,{...request,...change}));
   for (const label of ["WrongClaim","Å","👋"])
     await assert.rejects(receiptResult({...valid,raw:valid.raw.replace("replayed Service","replayed "+label)},request));
+
+  // Structural errors must fail even when the bytes have a matching digest.
+  for (const change of [{mermaid:""},{steps:10},{lasso:undefined},{selection:undefined},
+      {selection:{...selection,bindings:null}},{selection:{...selection,scenario:42}},
+      {lasso:{trigger:0,loop_start:0,grounding:[]}}]) {
+    const raw = JSON.stringify({ok:true,report:{...report,...change}});
+    await assert.rejects(receiptResult({raw,presentation_sha256:digest(raw)},request));
+  }
 
   // Count UTF-8 bytes of the public response, including its outer metadata.
   selection.scope.Team = ["Å"];

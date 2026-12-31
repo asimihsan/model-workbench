@@ -36,7 +36,7 @@ function sameJson(left, right) {
 
 // A presentation completeness check for the default renderer. Semantic
 // verification still belongs to strict replay in the worker.
-function completeDiagram(text, steps, lasso) {
+function completeDiagram({mermaid:text, steps:expected, lasso}, steps) {
   if (typeof text !== "string" || text.length > 48 * 1024 ||
       new TextEncoder().encode(text).length > 48 * 1024 ||
       !/^---\ntitle: "[^\n]*"\n---\nsequenceDiagram\n/.test(text) ||
@@ -54,23 +54,31 @@ function completeDiagram(text, steps, lasso) {
     const message = /^    p\d+->>p\d+: (\d+)\. /.exec(line);
     const stutter = /^    Note over p\d+(?:,p\d+)?: (\d+)\. nothing happens$/.exec(line);
     if (message || stutter) {
-      const step = steps[count];
-      const action = Array.isArray(step) ? step[0] : step?.action;
-      if (closed || !step || (action === "@stutter") !== !!stutter ||
-          (message ?? stutter)[1] !== String(count + 1)) return false;
+      if (closed || (message ?? stutter)[1] !== String(count + 1)) return false;
+      if (steps) {
+        const step = steps[count];
+        const action = Array.isArray(step) ? step[0] : step?.action;
+        if (!step || (action === "@stutter") !== !!stutter) return false;
+      }
       count++;
     }
   }
-  return count === steps.length && closed === !!lasso;
+  return count === expected && closed === !!lasso;
 }
 
 // The receiver binds the exact output to both input hashes and the selected view.
 // Keep the potentially large witness and loop comparison in the worker.
 function diagramReceiptMatches(report, sourceHash, traceHash, limit, detail = "explained") {
+  const {selection,lasso} = report;
   return report.kind === "replay_diagram_v1" && report.source_sha256 === sourceHash &&
+    record(selection?.scope) && Array.isArray(selection.bindings) &&
+    [selection.model,selection.scenario,selection.property].every(s => typeof s === "string" && s.length) &&
+    (lasso === null || (Array.isArray(lasso?.grounding) && Number.isSafeInteger(lasso.trigger) &&
+      Number.isSafeInteger(lasso.loop_start) && lasso.trigger >= 0 &&
+      lasso.trigger <= lasso.loop_start && lasso.loop_start < report.steps)) &&
     report.trace_sha256 === traceHash && paid(report.work,limit) &&
     Number.isSafeInteger(report.steps) && report.steps >= 0 && report.steps <= 128 &&
-    typeof report.mermaid === "string" && new TextEncoder().encode(report.mermaid).length <= 48 * 1024 &&
+    typeof report.mermaid === "string" && report.mermaid.length <= 48 * 1024 &&
     ["explained","full"].includes(detail) &&
     /^    Note over p\d+(?:,p\d+)?: initial(?:<br\/>|$)/m.test(report.mermaid) === (detail === "full");
 }
@@ -82,7 +90,7 @@ export function diagramMatches(report, trace, sourceHash, traceHash, limit, deta
   return replayIdentity(report,payload,sourceHash,traceHash,limit) &&
     Array.isArray(steps) && report.steps === steps.length &&
     sameJson(report.lasso, payload.lasso ?? null) &&
-    completeDiagram(report.mermaid,steps,report.lasso);
+    completeDiagram(report,steps);
 }
 
 export function replayMatches(report, trace, sourceHash, traceHash, limit) {
@@ -575,7 +583,7 @@ export async function receiptResult(packet, request, local = false) {
     if (ok !== true || !sameJson(Object.keys(reply).sort(),["ok","report"]) ||
         encoder.encode(raw).length + 64 > 65536 ||
         !diagramReceiptMatches(report,source_sha256,await digest(request.trace),
-          request.work_limit,request.detail)) throw Error();
+          request.work_limit,request.detail) || !completeDiagram(report)) throw Error();
     const result = {status:"replayed_diagram",report,source_sha256};
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
   }
