@@ -62,6 +62,23 @@ export async function checkPolicy(page, source, packages, fair) {
         if (!refused) throw Error("Accepted exchanged ordinary evidence");
       }
     }
+    // Both witnesses replay against this query, but the second is from
+    // a different free choice. Only the original is evidence for this run.
+    const free={...req,scenario:"S",property:"Bad",source:`model Test {
+      const choice: Bool var x: Bool init { x == choice }
+      invariant Bad = x action advance() when x { x := false }
+      predicate Pick = choice scenario S {} check Bad in S find instance Pick in S }`};
+    const first=JSON.parse(session.execute(JSON.stringify(free)));
+    const pick=JSON.parse(session.execute(JSON.stringify({...free,include_trace:false,property:"Pick"})));
+    const pinned=JSON.parse(session.execute(JSON.stringify({operation:"check_pinned",source:free.source,
+      property:"Bad",scenario:"S",instance:pick.report.instance_artifact,options:free.options})));
+    if (first.report.stats.named_edges!=="0" || JSON.parse(pinned.report.trace).payload.witness.steps.length!==1)
+      throw Error("Missing free choice control");
+    first.report.trace=pinned.report.trace;
+    const swapped=JSON.stringify(first);
+    const accepted=await receiptResult({raw:swapped,presentation_sha256:await digest(swapped)},free)
+      .then(()=>true,()=>false);
+    if (accepted) throw Error("Accepted another configuration's trace");
     const large = n => ({...args,scenario:"reorderable",include_trace:true,
       source:source.replaceAll("pending","pending"+"x".repeat(n))});
     const exact = await invoke(large(11974));

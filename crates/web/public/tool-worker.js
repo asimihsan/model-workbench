@@ -222,7 +222,7 @@ self.onmessage = async ({data}) => {
         // The receiver also bounds the actual tool result after verification.
         // Leave fixed space for the ordinary wire envelope and its digest.
         // The receiver enforces 64 KiB on the actual exported answer.
-        const packetLimit = request.operation === "check" ? 65536 + 128 : 65536;
+        const packetLimit = request.operation === "check" ? 65536 + 256 : 65536;
         if (shortening || encoder.encode(raw).length + packet.presentation_sha256.length <= packetLimit) {
           self.postMessage(packet);
         } else {

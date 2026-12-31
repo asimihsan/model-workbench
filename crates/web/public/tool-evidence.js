@@ -510,15 +510,16 @@ export async function receiptResult(packet, request, local = false) {
     throw Error();
   }
   const {raw,presentation_sha256} = packet;
-  if (typeof raw !== "string" || raw.length > (local ? 67108864 : request.operation === "check" ? 65536 + 64 : 65536) ||
+  if (typeof raw !== "string" || raw.length > (local ? 67108864 : request.operation === "check" ? 65536 + 192 : 65536) ||
       presentation_sha256 !== await digest(raw)) throw Error();
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
   if (request.operation === "check" && request.include_trace === true) {
     const source_sha256 = await digest(request.source);
-    if (ok !== true || encoder.encode(raw).length + 64 > 65536 + 128 ||
+    if (ok !== true || encoder.encode(raw).length + 64 > 65536 + 256 ||
         report.source_sha256 !== source_sha256 || report.work_limit !== request.options.work_limit ||
         report.generation !== request.options.generation ||
+        report.trace_sha256 !== (report.trace === null ? null : await digest(report.trace)) ||
         !await ordinaryTraceMatches(report,source_sha256,digest)) throw Error();
     const result = {...ordinarySummary(report,request),source_sha256,trace:report.trace};
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};

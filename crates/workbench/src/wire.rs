@@ -595,6 +595,11 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                 for key in ["instance", "instance_artifact", "witness", "lasso"] {
                     fields.remove(key);
                 }
+                use sha2::{Digest, Sha256};
+                let trace_digest = response["trace"]
+                    .as_str()
+                    .map(|trace| crate::lower_hex(&Sha256::digest(trace.as_bytes())));
+                response["trace_sha256"] = json!(trace_digest);
                 response["kind"] = json!("check_trace_v1");
                 response["source_sha256"] = json!(identity);
                 response["generation"] = json!(options.generation);
