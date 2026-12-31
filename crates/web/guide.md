@@ -40,8 +40,8 @@ relation to see which package depends on which. In a generated catalog,
 
 Open **Run a group of checks** in Rollback. Choose **This property across
 scenarios** with `ConvergedWhenQuiescent` selected. The FIFO guarantee holds,
-but reordered delivery violates it. The first declared scenario is the
-baseline. Look for **order changed from Fifo to Reorderable** under the
+but reordered delivery violates it. The first listed check for this property supplies
+the baseline. Look for **order changed from Fifo to Reorderable** under the
 second verdict. Choose **Rerun to inspect** on the
 violation to see and replay the execution. This replaces the list.
 **All declared checks** also checks whether each queue can drain.

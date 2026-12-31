@@ -35,6 +35,27 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
     await page.locator("#replay").click();
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
   });
+  test("group of checks takes its baseline from check order even when scenario order differs", async ({page}) => {
+    await ready(page);
+    const check = "check ConvergedWhenQuiescent in ";
+    const original = source("rollback");
+    const reversed = original.replace(
+      `${check}fifo\n  ${check}reorderable`,
+      `${check}reorderable\n  ${check}fifo`,
+    );
+    expect(reversed).not.toBe(original);
+    await openSource(page, reversed);
+    await page.locator("#scenario").selectOption("fifo");
+    await page.locator("#property").selectOption("ConvergedWhenQuiescent");
+    const panel = page.locator("#group-checks");
+    await panel.locator("summary").click();
+    await panel.getByText("This property across scenarios").click();
+    await expect(panel.locator("li")).toContainText(["reorderable", "fifo"]);
+    await expect(panel.locator(".input-change")).toHaveText([
+      "Baseline for input changes",
+      "order changed from Reorderable to Fifo",
+    ]);
+  });
   test("group of checks distinguishes a scope change from a chosen witness", async ({page})=>{
     await ready(page);
     await openSource(page,source("rollback")
