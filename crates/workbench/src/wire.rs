@@ -212,8 +212,10 @@ impl Session {
                 if matches!(
                     result["report"]["kind"].as_str(),
                     Some("invariant_coverage_v1" | "pending_coverage_v1" | "replay_diagram_v1")
-                ) || (result["report"]["kind"] == "replay"
-                    && result["report"].get("fairness").is_some())
+                ) || (result["report"]["kind"] == "contrast"
+                    && result["report"]["mode"] == "fairness")
+                    || (result["report"]["kind"] == "replay"
+                        && result["report"].get("fairness").is_some())
                 {
                     use sha2::{Digest, Sha256};
                     self.presentation_digest = Some(Sha256::digest(&output.0).into());

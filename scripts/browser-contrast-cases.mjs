@@ -87,6 +87,18 @@ export function registerContrastCases({ test, expect, ready, example, openSource
     });
   }
 
+  test("fairness comparison rejects a satisfied rule substituted as the reason for exclusion", async ({page}) => {
+    await alterComparison(page,"packet.report.assessment.fairness.rejected[0].occurrence_count = 1;");
+    await ready(page);
+    await example(page,"fair-lock");
+    await page.locator("#compare-heading").click();
+    await page.locator("#contrast-mode").selectOption("fairness");
+    await page.locator("#contrast-alternative").selectOption("Strong");
+    await page.locator("#run-contrast").click();
+    await expect(page.locator("#transport-status")).toContainText("comparison did not match",{timeout:4000});
+    await expect(page.locator("#contrast-result")).toHaveCount(0);
+  });
+
   test("comparison rejects substituted blocked arguments without a state selection", async ({page}) => {
     await alterComparison(page, "packet.report.assessment.path.blocked_step.arguments = [];");
     await ready(page);

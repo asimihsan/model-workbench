@@ -10,6 +10,11 @@ struct ReplayReceipt<'a> {
     work: WorkUnits,
 }
 
+fn matches_presentation(message: &WorkerResponse) -> bool {
+    matches!((&message.response, &message.presentation_sha256),
+        (Some(raw), Some(digest)) if *digest == crate::artifact_digest::sha256(raw.as_bytes()))
+}
+
 fn validate_replay_receipt(
     response: &serde_json::Value,
     trace_sha256: &str,
@@ -22,14 +27,8 @@ fn validate_replay_receipt(
         return Err(invalid);
     }
     let report = &response["report"];
-    if explain_fairness {
-        let raw = message.response.as_deref().ok_or(invalid)?;
-        let digest = message.presentation_sha256.as_deref().ok_or(invalid)?;
-        if report.get("fairness").is_none()
-            || digest != crate::artifact_digest::sha256(raw.as_bytes())
-        {
-            return Err(invalid);
-        }
+    if explain_fairness && (report.get("fairness").is_none() || !matches_presentation(message)) {
+        return Err(invalid);
     }
     let receipt = ReplayReceipt::deserialize(report).map_err(|_| invalid)?;
     let selection = &report["selection"];
@@ -165,6 +164,8 @@ pub(super) fn receive(text: &str) {
             let step = (operation == "contrast_detail").then_some(current.selected_step);
             if !diagnostic
                 && (!successful
+                    || (pending.inputs.contrast_mode == "fairness"
+                        && !matches_presentation(&message))
                     || !pending
                         .inputs
                         .accepts_observations(&response["report"], step)

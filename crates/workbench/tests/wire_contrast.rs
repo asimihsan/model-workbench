@@ -15,7 +15,15 @@ fn fairness_contrast_retains_both_verdicts_and_rejects_stale_trace() {
         "operation": "contrast", "mode": "fairness", "source": FAIR_LOCK,
         "baseline": "Weak", "alternative": "Strong", "property": "NoStarvation",
     });
-    let response = request(&mut session, &input);
+    use sha2::{Digest, Sha256};
+    let bytes = session.execute_json(&input.to_string());
+    use std::fmt::Write as _;
+    let mut digest = String::with_capacity(64);
+    for byte in Sha256::digest(bytes.as_bytes()) {
+        write!(digest, "{byte:02x}").unwrap();
+    }
+    assert_eq!(session.presentation_sha256(), Some(digest));
+    let response: Value = serde_json::from_str(&bytes).unwrap();
     assert_eq!(response["ok"], true, "{response}");
     let report = &response["report"];
     assert_eq!(report["status"], "complete");
@@ -32,6 +40,7 @@ fn fairness_contrast_retains_both_verdicts_and_rejects_stale_trace() {
 
     input["source"] = json!(format!("{FAIR_LOCK}\n"));
     let stale = request(&mut session, &input);
+    assert_eq!(session.presentation_sha256(), None);
     assert_eq!(stale["ok"], false, "{stale}");
     assert_eq!(stale["error"]["kind"], "invalid_replay");
 }
