@@ -116,3 +116,22 @@ fn browser_fairness_outputs_validate_separately_and_reject_wrong_shapes() {
         assert!(!validator.is_valid(&altered));
     }
 }
+
+#[test]
+fn a_false_guard_has_an_explicit_nullable_location() {
+    use model_workbench_protocol::replay_guards::Guards;
+    use serde_json::json;
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../schemas/replay-guards-v1.json")).unwrap();
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let mut raw = json!({"kind":"replay_guards_v1","work_limit":"200","work":"30","exhausted":false,
+        "unstarted":0,"edges":[{"rule":1,"source":0,"evidence":{"status":"false_guard","span":null}}]});
+    assert!(validator.is_valid(&raw));
+    assert!(serde_json::from_value::<Guards>(raw.clone()).is_ok());
+    raw["edges"][0]["evidence"]
+        .as_object_mut()
+        .unwrap()
+        .remove("span");
+    assert!(!validator.is_valid(&raw));
+    assert!(serde_json::from_value::<Guards>(raw).is_err());
+}

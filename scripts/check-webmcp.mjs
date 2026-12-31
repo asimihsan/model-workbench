@@ -162,10 +162,10 @@ try {
     const fairReplay = await invoke("replay",{...replay,source:fair,trace:fairness.report.baseline.replay.trace,explain_fairness:true});
     const diagnose = guard_work_limit => invoke("replay",{...replay,source:fair,
       trace:fairness.report.baseline.replay.trace,explain_fairness:true,guard_work_limit});
-    const stopped = await diagnose("0");
+    const guardCutoff = await diagnose("0");
     const full = await diagnose("100000");
-    if (stopped.status !== "valid_replay" || !stopped.report.guards.exhausted ||
-        stopped.report.guards.edges[0].evidence.status !== "cutoff" ||
+    if (guardCutoff.status !== "valid_replay" || !guardCutoff.report.guards.exhausted ||
+        guardCutoff.report.guards.edges[0].evidence.status !== "cutoff" ||
         full.report.guards.exhausted || full.report.work !== fairReplay.report.work ||
         Object.hasOwn(fairReplay.report,"guards")) throw Error("Guard work changed replay");
     const rules = fairReplay.report.fairness.rules;

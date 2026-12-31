@@ -438,6 +438,11 @@ fn diagnostic_cutoffs_do_not_change_strict_replay() {
             .unwrap();
         assert_eq!(response, original);
         let parsed = Guards::read(&raw, &disabling, FAIR_LOCK, limit).unwrap();
+        if !parsed.exhausted {
+            let mut underpaid = raw.clone();
+            underpaid["work"] = json!(parsed.edges.len().to_string());
+            assert!(Guards::read(&underpaid, &disabling, FAIR_LOCK, limit).is_none());
+        }
         assert_eq!(parsed.exhausted, limit < needed);
         assert_eq!(parsed.work.0, needed.min(limit));
         assert!(Guards::read(&raw, &disabling, FAIR_LOCK, limit + 1).is_none());

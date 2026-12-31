@@ -194,7 +194,7 @@ fn published_schemas_match_the_checked_in_artifacts() {
         ),
         (
             "replay-guards-v1",
-            reference_schema::<model_workbench_protocol::replay_guards::Guards>(),
+            model_workbench_protocol::replay_guards::schema(),
             include_bytes!("../../../schemas/replay-guards-v1.json"),
         ),
         (
@@ -481,8 +481,5 @@ fn write_replay_disabling_schema() {
 #[test]
 #[ignore = "schema export via Mise"]
 fn write_replay_guards_schema() {
-    export(
-        reference_schema::<model_workbench_protocol::replay_guards::Guards>(),
-        false,
-    );
+    export(model_workbench_protocol::replay_guards::schema(), false);
 }

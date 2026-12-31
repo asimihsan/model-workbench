@@ -37,6 +37,7 @@ pub struct Edge {
 pub enum Evidence {
     /// Half-open UTF-8 byte interval in the original model, when available.
     FalseGuard {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
         span: Option<std::ops::Range<usize>>,
     },
     UnchangedUpdate,
@@ -88,11 +89,21 @@ impl Guards {
                 _ if last_at_limit => return None,
                 _ => {}
             }
-            minimum += 1;
+            // Every completed edge pays for dispatch and binding decode
+            // before any additional value- or action-specific work.
+            minimum += 2;
         }
         (result.unstarted == expected.count()
             && result.work.0 >= minimum
             && (!result.edges.is_empty() || result.work.0 == 0))
             .then_some(result)
     }
+}
+
+#[cfg(feature = "report-schema")]
+pub fn schema() -> schemars::Schema {
+    schemars::generate::SchemaSettings::draft2020_12()
+        .for_serialize()
+        .into_generator()
+        .into_root_schema_for::<Guards>()
 }
