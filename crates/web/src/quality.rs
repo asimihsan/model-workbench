@@ -233,12 +233,18 @@ fn progress_action(state: &AppState, name: &str) -> AnyView {
     }
     let name = name.to_owned();
     let label = format!("Select {name} in Query");
+    let busy = state.busy;
+    let advanced = !state.inputs.canonical_keys.trim().is_empty()
+        || state.inputs.solver == Some(model_workbench_protocol::check::v2::SolverMode::Owned)
+        || state.inputs.execution != "auto"
+        || state.inputs.generation != "auto";
     view! {<p>
-        <button on:click=move |_|{
+        <button disabled=busy on:click=move |_|{
             let selected=name.clone();
             runtime::change_input(move |state|state.select_scenario(selected),false);
-            request_animation_frame(||runtime::editor::focus("run"));
+            runtime::editor::focus("run");
         }>{label}</button>
+        {advanced.then_some(" The fresh check uses Advanced settings. Clear canonical keys and return solver, execution and generation to Automatic first.")}
         " Choose Run check, then View witness to inspect a fresh execution."
     </p>}
     .into_any()

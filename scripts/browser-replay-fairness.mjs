@@ -1,4 +1,39 @@
 export function registerFairnessCases({test, expect, ready, example, run}) {
+  test("ordered fairness cannot cancel a running inspection or steal focus", async ({page}) => {
+    await page.addInitScript(() => {
+      const descriptor = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage");
+      Object.defineProperty(Worker.prototype, "onmessage", {
+        ...descriptor,
+        set(listener) {
+          if (!listener) return descriptor.set.call(this, listener);
+          descriptor.set.call(this, function(event) {
+            const message = JSON.parse(event.data);
+            if (message.type === "result" && JSON.parse(message.response).report?.kind === "fairness_assumptions_v1") {
+              window.finishInspection = () => listener.call(this, event);
+            } else listener.call(this, event);
+          });
+        }
+      });
+    });
+    await ready(page);
+    await example(page,"fair-lock");
+    await page.locator("#compare-progress").click();
+    const select = page.getByRole("button",{name:"Select Weak in Query"});
+    await expect(select).toBeEnabled();
+    await page.getByRole("button",{name:"Inspect fairness assumptions"}).click();
+    await page.waitForFunction(() => window.finishInspection !== undefined);
+    await expect(select).toBeDisabled({timeout:2000});
+    await page.evaluate(() => window.finishInspection());
+    await expect(page.locator("#assumption-report")).toContainText("4 distinct obligations");
+    await expect(select).toBeEnabled();
+    await select.evaluate(button => {
+      button.click();
+      document.querySelector("#property").focus();
+    });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.locator("#property")).toBeFocused();
+  });
+
   test("ordered fairness routes a fresh phone investigation to the violating scenario", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page);
