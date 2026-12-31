@@ -3,7 +3,7 @@
 A client retries a charge after the receiver crashes. You see two
 charges for the same request. When did the receiver first depart from
 the design? Could you detect the mistake before the retry?
-[Check all three recordings](#inbox-lab) here, then inspect the commands in Workbench.
+[Check all three recordings](#investigate-a-saved-run-in-the-browser) here, then inspect the commands in Workbench.
 
 ## Investigate a saved run in the browser
 
