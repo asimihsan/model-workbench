@@ -222,7 +222,7 @@ test("a matching receipt from another coordinate order cannot answer the current
 test("single edits bind the baseline, scenario, property, pin and allowance",async()=>{
   const digest = async text => new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))).toHex();
   const request={operation:"relax_fairness",source:"fixture",scenario:"Original",property:"Progress",work_limit:"0"};
-  const relaxation={schema:"model-workbench/fairness-relaxation/v1",source_sha256:await digest(request.source),
+  const relaxation={instance:{bindings:[]},schema:"model-workbench/fairness-relaxation/v1",source_sha256:await digest(request.source),
     pin_sha256:null,scenario:"Original",property:"Progress",work_limit:"0",inspection_limit:"5000000",
     inspection_work:"2",rules:[],remaining:"0",check_work:"0",verified_replay_work:"0",combinations_tested:false,comparison:"partial",evidence:"complete",
     rows:[{ordinal:0,edit:{operation:"baseline"},work:"0",assessment:{status:"unstarted"}}]};
@@ -256,12 +256,12 @@ test("a selected fairness pair binds both artifacts to its row and respects the 
   const digest=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",encode(s))).toHex();
   const request={operation:"relax_fairness",source:"fixture",scenario:"S",property:"Progress",work_limit:"2",evidence_row:0};
   const artifact={status:"pair",source:request.source,trace:JSON.stringify({payload:{
-    scenario:"S",property:"Progress",source_sha256:await digest(request.source),note:"é\"\n"}})};
+    bindings:[],scenario:"S",property:"Progress",source_sha256:await digest(request.source),note:"é\"\n"}})};
   const replay={status:"verified",verified_work:"1",trace_sha256:await digest(artifact.trace)};
   const source_sha256=await digest(request.source);
   const row={ordinal:0,edit:{operation:"baseline"},work:"1",assessment:{status:"checked",source_sha256,
     result:{verdict:"violation",replay}}};
-  const relaxation={schema:"model-workbench/fairness-relaxation/v1",source_sha256,pin_sha256:null,
+  const relaxation={instance:{bindings:[]},schema:"model-workbench/fairness-relaxation/v1",source_sha256,pin_sha256:null,
     scenario:"S",property:"Progress",work_limit:"2",inspection_limit:"5000000",inspection_work:"2",rules:[],
     remaining:"0",check_work:"1",verified_replay_work:"1",combinations_tested:false,comparison:"complete",evidence:"complete",rows:[row]};
   const selected_evidence={ordinal:0,artifact};
@@ -291,14 +291,14 @@ test("recomputed receipts cannot swap scheduling rows or return unusable text",a
   const request={operation:"relax_fairness",source:"baseline",scenario:"S",property:"P",work_limit:"5",evidence_row:1};
   const sources=["baseline","warmup �","ledger"];
   const traces=await Promise.all(sources.map(async source=>JSON.stringify({payload:{
-    source_sha256:await digest(source),scenario:"S",property:"P"}})));
+    bindings:[],source_sha256:await digest(source),scenario:"S",property:"P"}})));
   const rows=await Promise.all(sources.map(async(source,ordinal)=>({
     ordinal,work:"1",edit:ordinal ? {operation:"drop",label:String(ordinal)} : {operation:"baseline"},
     assessment:{status:"checked",source_sha256:await digest(source),
       result:ordinal ? {verdict:"violation",replay:{status:"verified",verified_work:"1",
         trace_sha256:await digest(traces[ordinal])}} : {verdict:"holds"}}
   })));
-  const relaxation={schema:"model-workbench/fairness-relaxation/v1",source_sha256:rows[0].assessment.source_sha256,
+  const relaxation={instance:{bindings:[]},schema:"model-workbench/fairness-relaxation/v1",source_sha256:rows[0].assessment.source_sha256,
     pin_sha256:null,scenario:"S",property:"P",work_limit:"5",inspection_limit:"5000000",inspection_work:"2",
     rules:["1","2"].map(label=>({label,strength:"weak"})),remaining:"0",check_work:"3",verified_replay_work:"2",
     combinations_tested:false,comparison:"complete",evidence:"complete",rows};

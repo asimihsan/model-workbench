@@ -1,4 +1,5 @@
 // Exercise the browser registration surface against the actual packaged engine.
+import {checkSelectedPin} from "./check-webmcp-pair.mjs";
 import {checkCoverage} from "./check-webmcp-coverage.mjs";
 import {checkPolicy} from "./check-webmcp-policy.mjs";
 import {checkBatch} from "./check-webmcp-batch.mjs";
@@ -7,6 +8,7 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {createRequire} from "node:module";
 import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
 import {readFile} from "node:fs/promises";
 import {checkInspectionPin,checkBlockedCalls,checkFairnessHints,checkFairnessTransport} from "./check-webmcp-contrast.mjs";
 import {diagramMatches,replayMatches} from "../crates/web/public/tool-evidence.js";
@@ -16,6 +18,12 @@ import {serveSite} from "./site-server.mjs";
 const require = createRequire(new URL("../crates/web/bridge/package.json", import.meta.url));
 const {chromium, expect} = require("@playwright/test");
 const root = resolve(process.argv[2] ?? "target/site");
+const packaged=await import(pathToFileURL(root+"/workbench/pkg/engine.js"));
+packaged.initSync({module:await readFile(root+"/workbench/pkg/engine_bg.wasm")});
+const selectionSession=new packaged.WorkbenchSession();
+try {
+  await checkSelectedPin(selectionSession,(await import(pathToFileURL(root+"/workbench/tool-evidence.js"))).receiptResult);
+} finally { selectionSession.free(); }
 const source = await readFile(root+"/examples/rollback/rollback.model","utf8");
 const changed = await readFile(new URL("../crates/workbench/tests/fixtures/behavior-contrast-prefix.model",import.meta.url),"utf8");
 const publishing = await readFile(new URL("../examples/structural-proof/publishing.model",import.meta.url),"utf8");

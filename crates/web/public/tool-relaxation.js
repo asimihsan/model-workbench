@@ -66,7 +66,7 @@ function checkRows(receipt) {
   return comparison === "complete" && evidence === "complete" ? "compared" : "incomplete";
 }
 
-async function verifySelection(report, ordinal, digest) {
+async function verifySelection(report, ordinal, digest, sameJson) {
   if (ordinal === undefined) {
     if (Object.hasOwn(report,"selected_evidence")) throw Error();
     return;
@@ -93,13 +93,15 @@ async function verifySelection(report, ordinal, digest) {
     const {payload} = JSON.parse(trace);
     if (payload.source_sha256 !== assessment.source_sha256 ||
         payload.scenario !== report.relaxation.scenario ||
-        payload.property !== report.relaxation.property) throw Error();
+        payload.property !== report.relaxation.property ||
+        !Array.isArray(payload.bindings) ||
+        !sameJson(payload.bindings,report.relaxation.instance.bindings)) throw Error();
     return;
   }
   if (artifact.status !== expected || Object.keys(artifact).length !== 1) throw Error();
 }
 
-export async function relaxationResult(report, request, digest) {
+export async function relaxationResult(report, request, digest, sameJson) {
   const receipt = report.relaxation;
   const pin = request.instance === undefined ? null : await digest(request.instance);
   if (report.kind !== "fairness_relaxation_v1" ||
@@ -108,7 +110,12 @@ export async function relaxationResult(report, request, digest) {
       receipt.scenario !== request.scenario || receipt.property !== request.property ||
       receipt.work_limit !== request.work_limit || receipt.inspection_limit !== "5000000" ||
       units(receipt.inspection_work) > 5000000n || receipt.combinations_tested !== false) throw Error();
+  if (request.instance !== undefined) {
+    const supplied = JSON.parse(request.instance).payload;
+    if (supplied.source_sha256 !== receipt.source_sha256 ||
+        !sameJson(supplied.instance,receipt.instance)) throw Error();
+  }
   const result = {status:checkRows(receipt),report,source_sha256:receipt.source_sha256};
-  await verifySelection(report,request.evidence_row,digest);
+  await verifySelection(report,request.evidence_row,digest,sameJson);
   return new TextEncoder().encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
 }

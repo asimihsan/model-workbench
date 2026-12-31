@@ -474,7 +474,7 @@ export async function receiptResult(packet, request, local = false) {
   if (request.operation === "relax_fairness") {
     if (Object.hasOwn(reply,"error")) throw Error();
     if (ok !== true || encoder.encode(raw).length + 64 > 65536) throw Error();
-    return relaxationResult(report, request, digest);
+    return relaxationResult(report, request, digest, sameJson);
   }
   if (request.operation === "compare_fairness") {
     const {schema,source_sha256,request:input,rows,summary} = report.comparison;

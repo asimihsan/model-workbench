@@ -108,6 +108,7 @@ pub fn read(
             report.unlabeled_untested
         ));
     }
+    let bindings = serde_json::to_value(&report.instance.bindings).map_err(|_| invalid)?;
     let mut baseline_holds = false;
     for row in report.rows {
         let (name, unchanged) = match row.edit {
@@ -150,7 +151,7 @@ pub fn read(
                             name: name.clone(),
                             source: source.clone(),
                             trace: trace.clone(),
-                            steps: steps(trace, source_sha256, inputs).ok_or(invalid)?,
+                            steps: steps(trace, source_sha256, inputs, &bindings).ok_or(invalid)?,
                         });
                     }
                     _ => return Err(invalid.into()),
@@ -219,10 +220,11 @@ pub fn read(
 }
 
 // The digest binds these labels to the exact engine-generated trace.
-fn steps(trace: &str, source_sha256: &str, inputs: &Inputs) -> Option<String> {
+fn steps(trace: &str, source_sha256: &str, inputs: &Inputs, bindings: &Value) -> Option<String> {
     let raw: Value = serde_json::from_str(trace).ok()?;
     let payload = &raw["payload"];
-    if payload["source_sha256"] != source_sha256
+    if &payload["bindings"] != bindings
+        || payload["source_sha256"] != source_sha256
         || payload["scenario"] != inputs.scenario
         || payload["property"] != inputs.property
     {
