@@ -204,6 +204,7 @@ mod tests {
         let source = "var x: Bool\naction flip() when x { x := false }\n// extra";
         let description = Description {
             model: "M".into(),
+            fairness_groups: vec![],
             variables: vec!["x".into()],
             queries: vec![],
         };
@@ -257,6 +258,7 @@ mod tests {
         let source = "// 📫\r\nvar x: Bool\r\n";
         let description = Description {
             model: "M".into(),
+            fairness_groups: vec![],
             variables: vec!["x".into()],
             queries: vec![],
         };
@@ -290,6 +292,7 @@ check Safe in B
 // check Safe in B";
         let description = Description {
             model: "M".into(),
+            fairness_groups: vec![],
             variables: vec![],
             queries: ["A", "B"]
                 .map(|s| crate::state::Query {

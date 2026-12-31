@@ -37,6 +37,7 @@ mod tests {
         let mut state = AppState::default();
         state.accept_description(Description {
             variables: Vec::new(),
+            fairness_groups: vec![],
             model: "Lock".into(),
             queries: vec![
                 Query {

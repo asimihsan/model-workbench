@@ -221,3 +221,49 @@ fn portable_observation_reader_accepts_every_cutoff_and_rejects_swapped_rows() {
         }
     }
 }
+
+#[test]
+fn fairness_shortcuts_require_matching_scope_and_resolved_fixed_bindings() {
+    let mut session = Session::default();
+    for (source, expected) in [
+        (FAIR_LOCK.to_owned(), true),
+        (
+            FAIR_LOCK.replace(
+                "scenario Strong {\n    scope Client = {alice, bob}",
+                "scenario Strong {\n    scope Client = {alice, bob, cara}",
+            ),
+            false,
+        ),
+        (
+            include_str!("../../../examples/shortest-queue/shortest_queue.model").to_owned(),
+            false,
+        ),
+    ] {
+        let mut input = json!({"operation":"describe","source":source});
+        let legacy = request(&mut session, &input);
+        assert!(legacy["report"].get("fairness_groups").is_none());
+        input["include_fairness_groups"] = json!(true);
+        let described = request(&mut session, &input);
+        let report = &described["report"];
+        assert_eq!(report["description"], legacy["report"]["description"]);
+        let queries = report["description"]["queries"].as_array().unwrap();
+        let groups = report["fairness_groups"].as_array().unwrap();
+        assert_eq!(groups.len(), queries.len());
+        let mut temporal = queries
+            .iter()
+            .zip(groups)
+            .filter(|(q, _)| q["kind"] == "temporal");
+        let (first, group) = temporal.next().unwrap();
+        assert!(group.is_number());
+        let (second, other) = temporal
+            .find(|(q, _)| q["property"] == first["property"])
+            .unwrap();
+        assert_eq!(group == other, expected);
+        let contrast = request(
+            &mut session,
+            &json!({"operation":"contrast","mode":"fairness",
+            "source":source,"baseline":first["scenario"],"alternative":second["scenario"],"property":first["property"]}),
+        );
+        assert_eq!(contrast["ok"], expected, "{contrast}");
+    }
+}

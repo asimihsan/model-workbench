@@ -49,6 +49,20 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await expect(page.locator("#replay-fairness")).toBeVisible();
   });
 
+  test("a temporal replay with changed policy constants avoids an incompatible fairness shortcut", async ({page}) => {
+    await ready(page);
+    await example(page,"shortest-queue");
+    await run(page,"violation");
+    await page.locator("#explain-fairness").click();
+    await expect(page.locator("#replay-fairness")).toBeVisible();
+    await expect(page.locator("#compare-fairness")).toHaveCount(0,{timeout:2000});
+    await page.locator("#compare-heading").click();
+    await expect(page.locator("#contrast-mode")).toHaveValue("behavior");
+    await page.locator("#contrast-alternative").selectOption("AnyTill");
+    await page.locator("#run-contrast").click();
+    await expect(page.locator("#contrast-alternative-verdict")).toContainText("AnyTill · holds");
+  });
+
   test("a lost fairness inventory in transit cannot make starvation look unconstrained", async ({page}) => {
     await page.context().route("**/pkg/engine-worker.js",async route=>{
       const worker=await route.fetch();

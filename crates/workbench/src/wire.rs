@@ -44,6 +44,8 @@ enum Request {
         #[serde(default)]
         include_variables: bool,
         #[serde(default)]
+        include_fairness_groups: bool,
+        #[serde(default)]
         include_locations: bool,
         #[serde(default)]
         include_action_locations: bool,
@@ -298,19 +300,26 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
         Request::Describe {
             source,
             include_variables,
+            include_fairness_groups,
             include_locations,
             include_action_locations,
             filters,
         } => {
             let document = session.document(&source)?;
-            let (description, variables) = if include_variables {
-                let (description, variables) =
-                    crate::elaborate::describe_with_variables(document.tree.root())?;
-                (description, Some(variables))
+            let mut groups = include_fairness_groups.then(Vec::new);
+            let (description, variables) = if include_variables || include_fairness_groups {
+                let (description, variables) = crate::elaborate::describe_with_variables(
+                    document.tree.root(),
+                    groups.as_mut(),
+                )?;
+                (description, include_variables.then_some(variables))
             } else {
                 (crate::describe(document)?, None)
             };
             let mut report = json!({"kind":"description","description":description});
+            if let Some(groups) = groups {
+                report["fairness_groups"] = json!(groups);
+            }
             if let Some(variables) = variables {
                 report["variables"] = json!(variables);
             }

@@ -49,6 +49,8 @@ pub struct Query {
 pub struct Description {
     #[serde(default)]
     pub variables: Vec<String>,
+    #[serde(skip)]
+    pub fairness_groups: Vec<Option<usize>>,
     pub model: String,
     pub queries: Vec<Query>,
 }
@@ -111,7 +113,7 @@ impl Inputs {
         }
         if operation == "describe" {
             return Ok(
-                json!({"operation":"describe", "source":self.source,"include_variables":true,"include_action_locations":true}),
+                json!({"operation":"describe", "source":self.source,"include_variables":true,"include_fairness_groups":true,"include_action_locations":true}),
             );
         }
         if self
@@ -443,6 +445,7 @@ mod tests {
         let mut state = AppState::default();
         state.accept_description(Description {
             variables: Vec::new(),
+            fairness_groups: vec![],
             model: "Lock".into(),
             queries: vec![
                 Query {

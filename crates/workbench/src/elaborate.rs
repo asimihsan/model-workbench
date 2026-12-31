@@ -92,14 +92,38 @@ pub(crate) fn describe_batch(
     root: Node<'_>,
     fixed: &mut Vec<bool>,
 ) -> Result<crate::ModelDescription, Diagnostic> {
-    Declarations::read(root)?.describe_bindings(root, |bound| fixed.push(bound))
+    Declarations::read(root)?.describe_bindings(root, |bound, _| fixed.push(bound))
 }
 
 pub(crate) fn describe_with_variables(
     root: Node<'_>,
+    mut groups: Option<&mut Vec<Option<usize>>>,
 ) -> Result<(crate::ModelDescription, Vec<String>), Diagnostic> {
     let declarations = Declarations::read(root)?;
-    let description = declarations.describe(root)?;
+    // Advisory only. Identical inherited scopes and binding expressions
+    // suffice for suggesting a comparison. Equivalent spellings may miss
+    // this shortcut. The actual comparison always runs typed preflight.
+    let mut identities = BTreeMap::new();
+    let description = declarations.describe_bindings(root, |fixed, selected| {
+        if let Some(rows) = &mut groups {
+            rows.push(
+                (fixed && matches!(selected.query_kind, QueryKind::Temporal)).then(|| {
+                    use sha2::{Digest, Sha256};
+                    let bindings: Vec<_> = selected
+                        .binds
+                        .iter()
+                        .map(|(name, value)| (name, value.source_text()))
+                        .collect();
+                    let key = Sha256::digest(
+                        serde_json::to_vec(&(&selected.atoms, bindings))
+                            .expect("scope and expression text serialize"),
+                    );
+                    let next = identities.len();
+                    *identities.entry(key).or_insert(next)
+                }),
+            );
+        }
+    })?;
     let names = declarations
         .variables
         .iter()

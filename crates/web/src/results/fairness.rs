@@ -39,7 +39,20 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
             && s.inputs.observables.is_empty()
             && report["selection"]["scenario"] == s.inputs.scenario
             && report["selection"]["property"] == s.inputs.property
-            && s.choices_for_mode("fairness").is_ok()
+            && s.description.as_ref().is_some_and(|d| {
+                let mut matches = d
+                    .queries
+                    .iter()
+                    .zip(&d.fairness_groups)
+                    .filter(|(q, _)| q.property == s.inputs.property)
+                    .map(|(_, group)| *group);
+                d.queries.len() == d.fairness_groups.len()
+                    && s.choices_for_mode("fairness").is_ok()
+                    && matches
+                        .next()
+                        .flatten()
+                        .is_some_and(|id| matches.all(|g| g == Some(id)))
+            })
     });
     let rows = rules.into_iter().map(|rule| {
         let args=rule.arguments.iter().map(|a|a.value.to_string()).collect::<Vec<_>>().join(", ");

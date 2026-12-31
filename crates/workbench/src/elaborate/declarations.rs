@@ -62,21 +62,22 @@ pub(super) struct Declarations<'a> {
 
 impl<'a> Declarations<'a> {
     pub(super) fn describe(&self, root: Node<'_>) -> Result<crate::ModelDescription, Diagnostic> {
-        self.describe_bindings(root, |_| {})
+        self.describe_bindings(root, |_, _| {})
     }
 
     pub(super) fn describe_bindings(
         &self,
         root: Node<'_>,
-        mut record_fixed: impl FnMut(bool),
+        mut record_fixed: impl FnMut(bool, &SelectedScenario<'_>),
     ) -> Result<crate::ModelDescription, Diagnostic> {
         let queries = self
             .queries
             .iter()
             .map(|query| {
                 let (property, scenario, _) = query_parts(*query);
-                let (description, fixed) = self.query_bindings(word(scenario), word(property))?;
-                record_fixed(fixed);
+                let (description, selected) =
+                    self.query_bindings(word(scenario), word(property))?;
+                record_fixed(selected.binds.len() == self.constants.len(), &selected);
                 Ok(description)
             })
             .collect::<Result<_, Diagnostic>>()?;
@@ -98,10 +99,9 @@ impl<'a> Declarations<'a> {
         &self,
         scenario: &str,
         property: &str,
-    ) -> Result<(crate::QueryDescription, bool), Diagnostic> {
+    ) -> Result<(crate::QueryDescription, SelectedScenario<'a>), Diagnostic> {
         let selected = self.select(scenario, property, None)?;
         // select resolves inherited overrides and rejects unknown binding names.
-        let fixed = selected.binds.len() == self.constants.len();
         Ok((
             crate::QueryDescription {
                 scenario: scenario.to_owned(),
@@ -109,7 +109,7 @@ impl<'a> Declarations<'a> {
                 kind: selected.query_kind.public(),
                 expectation: selected.expectation,
             },
-            fixed,
+            selected,
         ))
     }
 

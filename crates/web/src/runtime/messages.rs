@@ -67,6 +67,9 @@ fn read_description(response: &serde_json::Value) -> Result<Option<Description>,
                     .map_err(|_| "Invalid model description.")?;
             description.variables = Deserialize::deserialize(&response["report"]["variables"])
                 .map_err(|_| "Invalid state variable list.")?;
+            description.fairness_groups =
+                Deserialize::deserialize(&response["report"]["fairness_groups"])
+                    .unwrap_or_default();
             Ok(Some(description))
         }
         Some(false)
