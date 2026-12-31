@@ -53,7 +53,8 @@ pub fn study_discovered_classes<'a>(
 ) -> Result<ClassDiscovery<'a>, Diagnostic> {
     let meter = Meter::new(Some(work_limit));
     let declarations = Elaboration::read(document.tree.root())?;
-    let (selected, candidates) = declarations.select_with_candidates(scenario, property, &meter)?;
+    let (selected, candidates) =
+        declarations.select_with_candidates(scenario, property, &meter, |_, _| false)?;
     discover(
         document,
         scenario,
@@ -230,7 +231,19 @@ pub fn study_safety_selection<'a>(
             None,
         )
     } else {
-        declarations.select_with_candidates(scenario, property, &meter)?
+        // In a small guarded layout, finding interchangeable names alone
+        // can cost more than checking the entire graph. This decision uses
+        // only preparation metadata. Explicit discovery still runs in full.
+        declarations.select_with_candidates(
+            scenario,
+            property,
+            &meter,
+            |(fields, width), ordered| {
+                fields <= 4
+                    && width <= 128
+                    && (!ordered || declarations.small_enum_layout(if fields <= 2 { 3 } else { 2 }))
+            },
+        )?
     };
     let SelectedQuery::Behavior {
         model,

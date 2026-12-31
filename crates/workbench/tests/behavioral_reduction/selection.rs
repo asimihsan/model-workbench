@@ -268,11 +268,16 @@ fn a_nonexchangeable_enum_does_not_send_a_wide_layout_back_to_labeled_search() {
 
 #[test]
 fn unsuccessful_scan_preserves_ordinary_work_and_trace_on_the_remaining_allowance() {
-    let source = SOURCE.replace(
-        "const earlyEnqueue",
-        "enum Spare { A, B } var marker: Spare const earlyEnqueue",
-    );
-    let doc = prepare(&source.replace("init {", "init { marker == A and ")).unwrap();
+    // 31 possible sequences times eight Boolean combinations. This keeps
+    // the unsuccessful discovery path between the two layout thresholds.
+    let source = SOURCE
+        .replace(
+            "const earlyEnqueue",
+            "enum Spare { A, B } var marker: Seq<Spare, 4> const earlyEnqueue",
+        )
+        .replace("init {", "init { marker == [A] and ")
+        .replace("committed := true", "marker := marker committed := true");
+    let doc = prepare(&source).unwrap();
     let scenario = "Speculative";
     let property = "DurablePublication";
     let ClassDiscovery::NoCandidates { work } =
@@ -281,13 +286,11 @@ fn unsuccessful_scan_preserves_ordinary_work_and_trace_on_the_remaining_allowanc
         panic!()
     };
     assert!(work > 0);
-    for limit in [
-        257,
-        258,
-        (work + 183).max(257),
-        (work + 184).max(257),
-        10000,
-    ] {
+    let cost = check(&doc, scenario, property, Some(10000))
+        .unwrap()
+        .stats
+        .work;
+    for limit in [work, work + 1, work + cost - 1, work + cost, 10000] {
         let SafetySelection::Ordinary {
             report,
             reason,

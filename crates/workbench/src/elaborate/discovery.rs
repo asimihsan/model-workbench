@@ -11,11 +11,22 @@ use super::{Diagnostic, Elaboration, SelectedQuery, Selection, lower_selected};
 pub(crate) type Candidates<'a> = Vec<(&'a str, Vec<&'a str>)>;
 
 impl<'a> Elaboration<'a> {
+    // Keep this preparation lookup bounded. Even one three-owner field
+    // can yield a useful class after fixing the initial owner.
+    pub(crate) fn small_enum_layout(&self, max_variants: usize) -> bool {
+        let enums = &self.declarations.enums;
+        enums.len() <= 4
+            && enums
+                .values()
+                .all(|shape| shape.variants.len() <= max_variants)
+    }
+
     pub(crate) fn select_with_candidates(
         &self,
         scenario: &str,
         property: &str,
         meter: &Meter,
+        skip_layout: impl FnOnce((usize, u64), bool) -> bool,
     ) -> Result<(Selection, Option<Candidates<'a>>), Diagnostic> {
         let d = &self.declarations;
         let request = d.select(scenario, property, None)?;
@@ -32,6 +43,9 @@ impl<'a> Elaboration<'a> {
             return Ok((selected, Some(Vec::new())));
         };
         if selected.constants.iter().any(|(_, value)| value.is_none())
+            || model
+                .varying_layout()
+                .is_some_and(|layout| skip_layout(layout, model.has_ordered_field_kinds()))
             || d.enums.is_empty()
             || !model.has_ordered_atom_sorts()
         {

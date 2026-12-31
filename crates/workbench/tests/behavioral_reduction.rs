@@ -691,3 +691,6 @@ mod selection;
 
 #[path = "behavioral_reduction/layout.rs"]
 mod layout;
+
+#[path = "behavioral_reduction/small.rs"]
+mod small;

@@ -135,7 +135,11 @@ proptest::proptest! {
         let ClassDiscovery::NoCandidates{work}=model_workbench::study_discovered_classes(
             &deeper,"S","Safe",100_000
         ).unwrap() else {panic!("nested key accepted")};
-        assert_eq!(work,scan+1);
+        let ClassDiscovery::NoCandidates{work:explicit}=model_workbench::study_discovered_classes(
+            &doc,"S","Safe",100_000
+        ).unwrap() else {panic!("nested key accepted")};
+        assert_eq!(work,explicit+1);
+        assert_eq!(scan,if flags<=3 {0} else {explicit});
         let verified=replay(&doc,&trace,Some(100_000)).unwrap();
         assert_eq!(verified.witness.steps.len(),1);
         assert_eq!(verified.witness.steps[0].action,"send");
@@ -359,8 +363,28 @@ fn retry_backlog_preserves_the_preflight_free_boundary() {
         "../../../../examples/retry-backlog/retry_backlog.model"
     ))
     .unwrap();
-    for (scenario, complete) in [("SharedCapacity", 1443), ("ReservedCapacity", 1453)] {
-        for limit in [complete, complete - 1] {
+    for (scenario, complete, old) in [
+        ("SharedCapacity", 944, 1443),
+        ("ReservedCapacity", 954, 1453),
+    ] {
+        let discover = |limit| {
+            model_workbench::study_discovered_classes(
+                &doc,
+                scenario,
+                "CompletionRequiresAdmission",
+                limit,
+            )
+            .unwrap()
+        };
+        assert!(matches!(
+            discover(498),
+            ClassDiscovery::DiscoveryCutoff { work: 498 }
+        ));
+        assert!(matches!(
+            discover(499),
+            ClassDiscovery::NoCandidates { work: 499 }
+        ));
+        for limit in [complete, complete - 1, old - 1, old] {
             let SafetySelection::Ordinary {
                 report,
                 discovery_work,
@@ -378,14 +402,14 @@ fn retry_backlog_preserves_the_preflight_free_boundary() {
             };
             assert_eq!(
                 report.outcome,
-                if limit == complete {
+                if limit >= complete {
                     Outcome::Holds
                 } else {
                     Outcome::Cutoff
                 }
             );
-            assert!(discovery_work > 0);
-            assert_eq!(report.stats.work, limit);
+            assert_eq!(discovery_work, 0);
+            assert_eq!(report.stats.work, limit.min(complete));
         }
     }
 }

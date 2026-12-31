@@ -936,17 +936,49 @@ trace with a separate allowance of 184. It records this charge in
 `separate_replay_work`. Reduced search includes its own path validation
 in `total_work`. Elapsed check time includes both kinds of verification.
 
-Try `select` on the Medium commands above without supplying groups.
-The experiment scans for exchangeable identities. The checker must
-certify them before searching. If no groups remain, the experiment
-estimates how many fields can vary. With a unique initializer it counts
+Before scanning for interchangeable identities, `select` estimates
+how many state fields can vary. With a unique initializer it counts
 only fields that actions may write. Otherwise it counts every field.
+
+For guarded actions with at most four varying fields and at most
+128 combinations, it skips discovery when unordered fields rule out
+symmetry. For ordered layouts it takes this shortcut only with at most
+four enums of at most two variants each (three variants if at most two
+fields vary). Even three owners can benefit from symmetry when two
+independent flags vary. These are experimental cost estimates.
+
+For example, the first reviewer can endorse a change in just one step.
+
+```sh
+MODEL=examples/approval-recording/approval_recording.model
+for route in labeled select; do
+  "$LAB" class-discovery "$route" "$MODEL" Review NeverFirst 160
+done
+```
+
+Both routes find the same violation at 160 work units. The selector
+reports `small_layout` and spends zero work on discovery. Try 159 to
+observe the cutoff. Use `discover` to study classes explicitly even
+on a small model.
+
+A queue illustrates the risk. Append any of three interchangeable owners
+until a four-place queue fills. The experiment counts one varying field,
+yet it can take 121 values. Ordinary search and `select` need 1,156 units
+to disprove that the queue always has room. Explicit `discover` needs
+885, including validation of the counterexample. The regression
+`one_queue_can_still_benefit_from_explicit_discovery` also checks a
+true invariant that benefits from symmetry.
+
+Try `select` on the Medium commands above without supplying groups.
+Here the selector scans for exchangeable identities. The checker must
+certify them before searching.
 
 Model preparation scans the write lists and uses temporary storage
 proportional to the number of fields. This cost appears in elapsed time
 outside the search work count.
 
-For guarded updates the selector tries projection when more than four
+If no groups remain, the selector tries projection for guarded updates
+when more than four
 fields can vary or their domains admit at least 256 combinations.
 A map can cross this threshold even in a short model. With no groups
 and a relational action, the selector checks ordinarily.
