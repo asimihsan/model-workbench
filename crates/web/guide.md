@@ -525,6 +525,12 @@ The response limit is 64 KiB. The default check summary omits traces. Contrast
 can return trace text and replay can return concrete witness states.
 Oversized responses return `output_limit` in place of the report.
 
+For summaries, the worker computes a digest over the exact request and
+its answer. The page checks that digest before returning the answer.
+A mismatch returns `execution_error`. This catches a reply for the wrong
+scenario or a changed verdict in transit. It cannot verify the worker
+itself. Replay witnesses independently against the original model.
+
 A checked outcome describes only the finite scope in the response.
 A cutoff, diagnostic, output limit, timeout, cancellation or unavailable
 worker gives no definitive conclusion. Contrast status `complete` means

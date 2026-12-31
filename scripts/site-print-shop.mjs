@@ -1,3 +1,4 @@
+import {refreshLessonSummaries} from "./site-lesson-receipts.mjs";
 import assert from "node:assert/strict";
 
 export async function investigatePrintShop(page,expect,origin,mount) {
@@ -39,6 +40,7 @@ export async function investigatePrintShop(page,expect,origin,mount) {
   await expect(preview).toBeHidden();
   await expect(preview.locator("pre")).toHaveText("");
 
+  await page.evaluate(refreshLessonSummaries);
   // Corrupt only the reply delivered to the page after real worker replay.
   await page.evaluate(()=>{
     window.Worker = class extends Worker {

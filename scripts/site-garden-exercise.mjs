@@ -1,3 +1,4 @@
+import {refreshLessonSummaries} from "./site-lesson-receipts.mjs";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 
@@ -81,6 +82,7 @@ export async function investigateGarden(page,expect,origin,mount) {
   await expect(pageOnly).toHaveCount(0);
   await expect(preview.locator("pre")).not.toContainText("violation");
 
+  await page.evaluate(refreshLessonSummaries);
   // Alter only the message returned by the real worker. A valid replay
   // cannot establish different coverage counts or a different scenario.
   await page.evaluate(()=>{

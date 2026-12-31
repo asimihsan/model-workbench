@@ -1,3 +1,4 @@
+import {sealSummary} from "./tool-summary.js";
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
 import { ordinaryPacketLimit, ordinarySummary, usesReceipt, fairnessInspectionMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
@@ -182,7 +183,7 @@ self.onmessage = async ({data}) => {
   try {
     await init();
     const session = new WorkbenchSession();
-    if (data.operation === "resolve_bundle") return send(await resolveBundle(data,session));
+    if (data.operation === "resolve_bundle") return self.postMessage(await sealSummary(data,await resolveBundle(data,session)));
     const sourceHash = await digest(data.source);
     // The local viewer needs only a receipt. Validate the full witness in
     // this worker before applying the cross-document response limit.
@@ -228,7 +229,8 @@ self.onmessage = async ({data}) => {
       return;
     }
     result.source_sha256 = sourceHash;
-    send(result);
+    if (local || shortening || usesReceipt(request)) send(result);
+    else self.postMessage(await sealSummary(request,result));
   } catch {
     self.postMessage({status:"execution_error"});
   }

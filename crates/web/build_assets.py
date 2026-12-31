@@ -66,6 +66,7 @@ def stage_assets(stage: Path) -> None:
         "webmcp.js",
         "tool-worker.js",
         "tool-evidence.js",
+        "tool-summary.js",
         "tool-relaxation.js",
         "tool-reduction.js",
         "diagram.js",

@@ -42,6 +42,7 @@ export async function inspectInbox(page, expect, origin, mount) {
     try {
       await check.click();
       await expect(lab.getByRole("status")).not.toContainText("Checking",{timeout:35000});
+      if (change==="scenario") assert.equal(await page.evaluate(()=>window.inboxSwap.refreshed),true);
       assert.equal(await page.evaluate(()=>window.inboxSwap.count),1);
       await expect(lab.getByRole("status")).toContainText("Unresolved",{timeout:1000});
       await expect(detail).toBeHidden();
@@ -199,6 +200,8 @@ function installRecordingProbe(change) {
   Worker.prototype.postMessage = function(input,...args) {
     if (change === "scenario" && input?.operation === "check_verified" && input.scenario === "Split") {
       window.inboxSwap.count++;
+      this.question = JSON.stringify(input);
+      this.substitution = window.inboxSwap;
       input = {...input,scenario:"Forgotten"};
     } else if (change === "recording" && input?.operation === "check_recording" &&
         JSON.parse(input.recording).steps.length === 7) {

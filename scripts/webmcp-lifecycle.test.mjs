@@ -1,3 +1,4 @@
+import {sealSummary,readSummary} from "../crates/web/public/tool-summary.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { generationMatches, continuationMatches, receiptResult } from "../crates/web/public/tool-evidence.js";
@@ -137,7 +138,7 @@ test("registration and page lifetime own every agent worker", async () => {
   await restored;
   assert.equal(tools.length,2*count);
   const valid = tools[count].execute(request);
-  workers[2].onmessage({data:{status:"declared"}});
+  workers[2].onmessage({data:await sealSummary(workers[2].input,{status:"declared"})});
   assert.equal((await valid).status,"declared");
   assert(workers.every(worker=>worker.stopped));
 });
@@ -463,4 +464,23 @@ test("coverage receipts bind one exact query and never upgrade a cutoff", async 
     row.action += "a";
     assert.deepEqual(await receiptResult(packet(),request),{status:"output_limit"});
   }
+});
+
+test("a summary binds the request and returns the exact checked bytes", async () => {
+  const input = {operation:"check_all",source:"model Test {}",scenarios:["A","B"]};
+  const result = {status:"incomplete",rows:[{status:"cutoff"}]};
+  const packet = await sealSummary(input,structuredClone(result));
+  const reading = readSummary(packet,input);
+  packet.rows[0].status="checked";
+  assert.deepEqual(await reading,result);
+  await assert.rejects(readSummary(packet,input));
+  await assert.rejects(readSummary(result,input));
+  const good = await sealSummary(input,result);
+  for (const change of [{source:input.source+" "},{scenarios:["B","A"]},{operation:"check"}])
+    await assert.rejects(readSummary(good,{...input,...change}));
+  result.note="Å";
+  result.note+="x".repeat(65536-Buffer.byteLength(JSON.stringify(result)));
+  assert.deepEqual(await readSummary(await sealSummary(input,result),input),result);
+  result.note+="x";
+  assert.deepEqual(await readSummary(await sealSummary(input,result),input),{status:"output_limit"});
 });

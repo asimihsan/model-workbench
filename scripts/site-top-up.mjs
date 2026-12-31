@@ -75,6 +75,10 @@ export async function investigateTopUp(page, expect, origin, mount) {
     window.pinTest = {post:Worker.prototype.postMessage};
     Worker.prototype.postMessage = function(input,...args) {
       if (input?.operation === "check_verified") {
+        // Keep the original question for the test digest. The lesson
+        // must independently reject the real pinned result.
+        this.question = JSON.stringify(input);
+        this.substitution = window.pinTest;
         input = {...input,instance:paid.report.instance_artifact};
         this.addEventListener("message",({data})=>{
           window.pinTest.verdict = data.report?.result.verdict;
@@ -86,6 +90,7 @@ export async function investigateTopUp(page, expect, origin, mount) {
   },choices);
   try {
     await run("Could not verify");
+    assert.equal(await page.evaluate(()=>window.pinTest.refreshed),true);
     assert.deepEqual(await page.evaluate(()=>[window.pinTest.verdict,window.pinTest.reason]),
       ["holds","pinned_configuration"]);
     await expect(trace).toBeHidden();

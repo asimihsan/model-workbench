@@ -1,4 +1,4 @@
-import {rejectUnboundLesson} from "./site-lesson-receipts.mjs";
+import {rejectUnboundLesson,refreshLessonSummaries} from "./site-lesson-receipts.mjs";
 import assert from "node:assert/strict";
 export async function investigateBundle(page,expect) {
   await expect(page.locator("#can-you-reuse-a-trace-after-adding-a-release")).toHaveCount(1);
@@ -40,6 +40,7 @@ export async function investigateBundle(page,expect) {
 // A successful replay receipt for the right source can still be paired with
 // the wrong displayed witness. Substitute the opposite action after replay.
 export async function rejectSwappedBundleWitness(page,expect) {
+  await page.evaluate(refreshLessonSummaries);
   const lab = page.locator("#bundle-lab");
   await page.evaluate(()=>{
     window.bundleMutations = 0;

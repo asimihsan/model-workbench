@@ -1,3 +1,4 @@
+import {checkSummary} from "./check-webmcp-summary.mjs";
 import {checkColdReduction} from "./check-webmcp-reduction.mjs";
 // Exercise the browser registration surface against the actual packaged engine.
 import {checkSelectedPin} from "./check-webmcp-pair.mjs";
@@ -51,6 +52,7 @@ try {
   await checkBundle(page,root);
   await checkRecording(page);
   const backup = await readFile(root+"/workbench/examples/backup-upload.model","utf8");
+  await checkSummary(page,source);
   await checkCoverage(page,source,backup);
   const delivery = await readFile(root+"/examples/delivery-policy/order_delivery.model","utf8");
   const garden = await readFile(new URL("../examples/outcome-inventory/garden.model",import.meta.url),"utf8");

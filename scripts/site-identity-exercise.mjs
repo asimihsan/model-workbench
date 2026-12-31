@@ -1,3 +1,4 @@
+import {refreshLessonSummaries} from "./site-lesson-receipts.mjs";
 import { checkReading } from "./site-reading.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -120,6 +121,7 @@ export async function investigateInvitations(page, expect, origin, mount) {
   assert(await lab.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   const preview = page.locator(".page-copy details");
   await expect(preview.locator("pre")).toContainText("presentOld()");
+  await page.evaluate(refreshLessonSummaries);
   // Keep the genuine witness but swap its receipt after it leaves the worker.
   for (const field of ["trace_sha256","work","work_limit","policy","check_work","both_witnesses"]) {
     await page.evaluate(field=>{

@@ -1,3 +1,4 @@
+import {readSummary} from "./tool-summary.js";
 import {receiptResult, usesReceipt} from "./tool-evidence.js";
 // The caller supplies a complete model. No tool receives editor or application state.
 const bytes = new TextEncoder();
@@ -252,10 +253,12 @@ function run(input, signal) {
       worker = new Worker(new URL("./tool-worker.js", import.meta.url), {type:"module"});
       worker.onerror = worker.onmessageerror = failed;
       worker.onmessage = event => {
-        if (!usesReceipt(input)) return finish(event.data);
-        receiptResult(event.data,input).then(finish,failed);
+        const read = usesReceipt(input) ? receiptResult : readSummary;
+        read(event.data,input).then(finish,failed);
       };
-      worker.postMessage(input);
+      // Keep our question independent of adapters that edit the outgoing
+      // message in place, including nested limits and selected bindings.
+      worker.postMessage(structuredClone(input));
     } catch { failed(); }
   });
 }
