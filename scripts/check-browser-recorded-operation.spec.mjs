@@ -239,11 +239,11 @@ test("check raw SQLite observations without uploading a model or a report", asyn
   await expect(panel).toContainText("Reproduced saved report C");
   await expect(panel).toContainText("AtMostOnce in Split");
   await expect(button("Check recording using selected scenario · Safe")).toBeDisabled();
-  await expect(panel).toContainText("Select Split to check this recording.");
+  await expect(panel).toContainText("For a manual check of this recording, select Split.");
   await expect(button("Save recording check")).toBeEnabled();
   await button("Use recorded configuration").click();
   await expect(button("Check recording using selected scenario · Split")).toBeEnabled();
-  await expect(panel).not.toContainText("The current scenario is different.");
+  await expect(panel).not.toContainText("For a manual check");
   await button("Check interrupted capture").click();
   await expect(panel).toContainText("Browser check unresolved at position 2 · capture interrupted");
   await expect(panel).not.toContainText("Reproduced saved report");
@@ -296,7 +296,7 @@ test("raw operation comparison binds the mapping and rejects late results", asyn
   await mapping.setInputFiles(await file("operation.mapping.json"));
   await page.locator("#scenario").selectOption("Safe");
   await expect(check).toBeDisabled();
-  await expect(panel).toContainText("Select Split to check this recording.");
+  await expect(panel).toContainText("For a manual check of this recording, select Split.");
   await page.locator("#scenario").selectOption("Split");
   await expect(check).toBeEnabled();
   // A malformed mapping still exercises the Worker diagnostic and its
@@ -369,4 +369,37 @@ test("a one-unit recording check rejects a substituted complete result",async ({
   await expect(panel).toContainText("recording response changed in transit");
   await expect(panel).not.toContainText("Browser check matched");
   await expect(panel.getByRole("button",{name:"Save recording check"})).toHaveCount(0);
+});
+
+test("Inbox lesson places recording and design controls on screen", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("?example=durable-inbox#recording-heading");
+  const first = page.getByRole("button", {name:"Check A · Safe"});
+  await expect(first).toBeEnabled();
+  // No click, focus or locator scrolling before checking the landing position.
+  await expect(first).toBeInViewport({ratio:1, timeout:3000});
+  await expect(page.locator("#recording-heading")).toBeFocused();
+  await page.getByRole("button",{name:"Check C · Split"}).click();
+  await expect(page.locator("#recording-scenario-hint")).toContainText("manual");
+  await page.getByRole("button",{name:"Use recorded configuration"}).click();
+  await expect(page.locator("#scenario")).toHaveValue("Split");
+  await expect(page.locator("#run")).toBeFocused();
+  await expect(page.locator("#run")).toBeInViewport({ratio:1});
+});
+
+test("Inbox lesson leaves a reader's chosen focus alone during loading", async ({page}) => {
+  let release;
+  const ready = new Promise(resolve => { release = resolve; });
+  await page.route("**/durable_inbox.model", async route => {
+    await ready;
+    await route.continue();
+  });
+  const loading = page.waitForRequest("**/durable_inbox.model");
+  await page.goto("?example=durable-inbox#recording-heading");
+  await loading;
+  const link = page.getByRole("link",{name:"Documentation",exact:true});
+  await link.focus();
+  release();
+  await expect(page.getByRole("button",{name:"Check A · Safe"})).toBeEnabled();
+  await expect(link).toBeFocused();
 });

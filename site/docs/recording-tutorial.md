@@ -3,6 +3,7 @@
 A client retries a charge after the receiver crashes. You see two
 charges for the same request. When did the receiver first depart from
 the design? Could you detect the mistake before the retry?
+[Check all three recordings](#inbox-lab) here, then inspect the commands in Workbench.
 
 ## Investigate a saved run in the browser
 
@@ -26,7 +27,7 @@ match its design even when the customer pays twice?
 
 ### Inspect the commands one at a time
 
-1. {workbench}`Open Durable Inbox <durable-inbox>` and choose **Recording**.
+1. {workbench}`Open Durable Inbox <durable-inbox#recording-heading>`.
    Choose **Check A · Safe**. Workbench runs the recorded commands
    against the model in your browser. Which command first disagrees?
    Compare the observed reply with the expected example.
@@ -88,8 +89,7 @@ checking them against a particular model and scenario.
 | B | {download}`Recording B <inbox-sample/b.recording.json>` | {download}`Report B <inbox-sample/b.check.json>` |
 | C | {download}`Recording C <inbox-sample/c.recording.json>` | {download}`Report C <inbox-sample/c.check.json>` |
 
-To inspect a saved pair, {workbench}`open the inbox model <durable-inbox>`
-and choose **Recording**. Use **Open recording** and **Open recording
+To inspect a saved pair, {workbench}`open the inbox model <durable-inbox#recording-heading>`. Use **Open recording** and **Open recording
 check report**.
 This verifies file associations. **Run check** explores the design.
 To check your own recording, select its scenario, open the recording and

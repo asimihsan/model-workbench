@@ -252,7 +252,7 @@ def workbench_role(
         models: Catalog = json.loads(catalog.read_text())
         known = {model["id"] for model in models["examples"]}
         fragment = ""
-        if identifier in {"fencing#handoff-guide", "print-shop#relaxation-heading"}:
+        if identifier in {"fencing#handoff-guide", "print-shop#relaxation-heading", "durable-inbox#recording-heading"}:
             identifier, fragment = identifier.split("#")
             fragment = "#" + fragment
         if identifier not in known | {

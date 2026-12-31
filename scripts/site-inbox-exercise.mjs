@@ -76,7 +76,9 @@ export async function inspectInbox(page, expect, origin, mount) {
   }
   await download("observation mapping", sample + "mapping.json");
   await article.getByRole("link", {name: "open the inbox model", exact: true}).click();
-  await expect(page).toHaveURL(origin + mount + "workbench/?example=durable-inbox");
+  await expect(page).toHaveURL(origin + mount + "workbench/?example=durable-inbox#recording-heading");
+  await expect(page.getByRole("link",{name:"Return to the recording lesson"})).toHaveAttribute(
+    "href", "../docs/recording-tutorial/#inspect-the-commands-one-at-a-time");
   await expect(page.locator("#run")).toBeEnabled();
   await expect(page.locator("#example")).toHaveValue("durable-inbox");
   await expect(page.locator("#property")).toHaveValue("AtMostOnce");

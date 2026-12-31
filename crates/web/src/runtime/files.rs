@@ -142,13 +142,14 @@ fn load_selection(id: &str, initial: bool) {
     // Only a direct lesson link may override the catalog question. Never
     // reapply its fragment when a reader switches examples later.
     let guided = initial && crate::handoff::requested(id);
-    let scheduling_link = || {
+    let fragment_is = |expected: &str| {
         document().url().is_ok_and(|url| {
             url.split_once('#')
-                .is_some_and(|(_, fragment)| fragment == "relaxation-heading")
+                .is_some_and(|(_, fragment)| fragment == expected)
         })
     };
-    let scheduling = initial && id == "print-shop" && scheduling_link();
+    let scheduling = initial && id == "print-shop" && fragment_is("relaxation-heading");
+    let recording = initial && id == "durable-inbox" && fragment_is("recording-heading");
     let mut selection = None;
     with(|runtime| {
         selection = runtime
@@ -176,7 +177,7 @@ fn load_selection(id: &str, initial: bool) {
                         scenario: example.scenario,
                         property: if guided {
                             crate::handoff::first_property().into()
-                        } else if scheduling && scheduling_link() {
+                        } else if scheduling && fragment_is("relaxation-heading") {
                             "AllOrdersPrinted".into()
                         } else {
                             example.property
@@ -189,6 +190,20 @@ fn load_selection(id: &str, initial: bool) {
                 });
                 if guided {
                     crate::handoff::open_initial();
+                } else if recording {
+                    // Realign the fragment after the source loads, unless
+                    // the reader has already moved elsewhere.
+                    let mut loaded = None;
+                    with(|runtime| loaded = Some(runtime.state.with_untracked(|s| s.revision)));
+                    request_animation_frame(move || {
+                        if loaded.is_some_and(current_revision)
+                            && fragment_is("recording-heading")
+                            && document().active_element() == document().body().map(Into::into)
+                            && window().scroll_y().is_ok_and(|y| y == 0.0)
+                        {
+                            editor::focus("recording-heading");
+                        }
+                    });
                 }
             }
             Ok(_) => with(|runtime| runtime.fail("The bundled model exceeds the source limit.")),

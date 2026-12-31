@@ -392,6 +392,7 @@ fn show_recording(
                                 };
                             }, false);
                             action_error.set(None);
+                            request_animation_frame(|| runtime::editor::focus("run"));
                         }
                         Err(error) => action_error.set(Some(error)),
                     }

@@ -234,6 +234,7 @@ pub(super) fn CheckRecording(
                 <div class="button-row">{CASES.into_iter().map(|case|view!{
                     <button disabled=unavailable on:click=move |_|panel.run(Some(case))>{case.label}</button>
                 }).collect_view()}</div>
+                <a href="../docs/recording-tutorial/#inspect-the-commands-one-at-a-time">"Return to the recording lesson"</a>
             }.into_any()
         }else{
             view!{<a href="?example=durable-inbox#recording-heading" target="_blank" rel="noopener">"Try the recorded deliveries in Durable Inbox (new tab)"</a>}.into_any()
@@ -267,7 +268,7 @@ pub(super) fn CheckRecording(
             </button>
         </div>
         {move ||wrong_scenario.get().map(|name|view!{
-            <p id="recording-scenario-hint">{format!("Select {name} to check this recording. The current scenario is different.")}</p>
+            <p id="recording-scenario-hint">{format!("For a manual check of this recording, select {name}.")}</p>
         })}
         {move ||mapping.with(|s|s.content.as_ref().and_then(|result|match result {
             Err(message)=>Some(message.clone()),
