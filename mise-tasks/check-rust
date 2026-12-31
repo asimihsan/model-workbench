@@ -56,7 +56,5 @@ cargo test --locked -p model-workbench-lab --features checked-induction-study --
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/clippy" cargo clippy --locked \
   -p model-workbench-lab --features behavioral-reduction-study,phase-events --bin model-workbench-lab -- -D warnings
 cargo test --locked -p model-workbench --features behavioral-reduction-study --lib mixed_radix_lift_renames_each_boolean_payload_variant
-cargo test --locked -p model-workbench-lab --features behavioral-reduction-study --bin model-workbench-lab projection::tests
-cargo test --locked -p model-workbench-lab --features behavioral-reduction-study --bin model-workbench-lab transition_reuse::tests
-cargo test --locked -p model-workbench-lab --features behavioral-reduction-study --bin model-workbench-lab payload_audit::tests
+cargo test --locked -p model-workbench-lab --features behavioral-reduction-study --bin model-workbench-lab
 cargo check --locked --offline --target wasm32-unknown-unknown -p model-workbench --lib
