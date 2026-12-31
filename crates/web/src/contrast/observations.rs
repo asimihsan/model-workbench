@@ -20,7 +20,7 @@ pub(super) fn ChooseVariables(state: RwSignal<AppState>) -> impl IntoView {
         <Show when=move || !names().is_empty()>
             <fieldset id="compare-variables">
                 <legend>"Compare state variables"</legend>
-                <p>"Choose up to 16. Each variable costs one work unit per compared state."</p>
+                <p>"Optional. Choose up to 16 variables to follow through both executions. Each variable costs one work unit per compared state."</p>
                 <div>
                     <For each=names key=|name| name.clone() children=move |name| {
                         let label = name.clone();

@@ -217,14 +217,19 @@ check ConvergedWhenQuiescent in fifo
 check ConvergedWhenQuiescent in reorderable
 ```
 
-Place the cursor on the second line. Press **Alt+Enter** or choose
+Click inside `reorderable` on the second line. Press **Alt+Enter** or choose
 **Run ConvergedWhenQuiescent in reorderable** below the editor.
-Expect a violation. Now run the first line the same way. Why does
-the verdict change even though the invariant stays the same?
+Look for **Violation found**. Choose **View witness** and press **Next**
+four times. Expand **Full state** to see the unchanged intent alongside
+the running release. Both messages arrived. Why is the device on V2
+when the operator wants V1?
+
+Choose **Source** and click inside `fifo` on the first line. Run that
+check. Why does the verdict change even though the invariant stays the same?
 
 Each line selects its own delivery policy. With `fifo`, the upgrade
-must arrive before the rollback. Check that the result says **Holds**
-and the scenario is `fifo`. **Ctrl+Enter** (or **⌘+Enter** on Mac)
+must arrive before the rollback. Look for **Holds in this finite scope**
+and the scenario `fifo`. **Ctrl+Enter** (or **⌘+Enter** on Mac)
 runs the toolbar selection, which can differ from the line under the cursor.
 
 Choose **Coverage** below the query controls. Choose **Check

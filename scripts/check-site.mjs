@@ -11,7 +11,7 @@ import { investigateGarden } from "./site-garden-exercise.mjs";
 import { investigatePrintShop } from "./site-print-shop.mjs";
 import { authorStartup } from "./site-startup-exercise.mjs";
 import { compareWorkers } from "./site-retry-exercise.mjs";
-import { discoverWorkspaceChecks, exploreRollbackWorkspace, openWorkspaceModel, rejectStaleWorkspaceTrace } from "./site-rollback-workspace.mjs";
+import { runRollbackDeclarations, discoverWorkspaceChecks, exploreRollbackWorkspace, openWorkspaceModel, rejectStaleWorkspaceTrace } from "./site-rollback-workspace.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
@@ -440,6 +440,8 @@ async function journey(browser,browserName,mount,viewport){
     await noOverflow(page);
     await compareWorkers(page, expect);
     await investigateDelivery(page, expect, origin, mount);
+    await page.goto(origin+mount+"docs/models/rollback/");
+    await runRollbackDeclarations(page, expect);
     await replayEditedLesson(page, origin, mount);
     await page.goto(origin+mount);
     await page.getByRole("link",{name:"Open Rollback in Workbench",exact:true}).click();

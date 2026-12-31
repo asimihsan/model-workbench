@@ -242,3 +242,47 @@ model Notifications {
     await page.close();
   }
 }
+
+// Follow the learner's link and compare the lesson's labels with real results.
+export async function runRollbackDeclarations(page, expect) {
+  const instructions = page.locator("#run-a-check-from-the-source");
+  const policies = [
+    ["reorderable", "violation", "Violation found"],
+    ["fifo", "holds", "Holds in this finite scope"],
+  ];
+  for (const [, , label] of policies) {
+    await expect(instructions.getByText(label, {exact: true})).toBeVisible();
+  }
+  await instructions.getByRole("link", {name: "Open in the workbench"}).click();
+  await expect(page.locator("#run")).toBeEnabled();
+  await expect(page.locator("#compare-variables")).toContainText("Optional. Choose up to 16 variables");
+  for (const [scenario, outcome, label] of policies) {
+    const line = "ConvergedWhenQuiescent in " + scenario;
+    const editor = page.locator(".cm-content");
+    await editor.focus();
+    await page.keyboard.press("Control+End");
+    const declaration = editor.locator(".cm-line").filter({hasText: "check " + line});
+    await declaration.click({position: {x: 80, y: 8}});
+    const action = page.locator("#source-actions button");
+    await expect(action).toHaveText("Run " + line);
+    if (scenario === "reorderable") await page.keyboard.press("Alt+Enter");
+    else await action.click();
+    await expect(page.locator("#scenario")).toHaveValue(scenario);
+    await expect(page.locator("#property")).toHaveValue("ConvergedWhenQuiescent");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", outcome);
+    await expect(page.locator("#verdict")).toHaveText(label);
+    if (scenario === "reorderable") {
+      await page.getByRole("button", {name: "View witness", exact: true}).click();
+      const witness = page.locator(".witness");
+      for (let i = 1; i <= 4; i++) {
+        await witness.getByRole("button", {name: "Next", exact: true}).click();
+        await expect(page.locator("#step-index")).toHaveValue(String(i));
+      }
+      const full = witness.locator("details").filter({hasText: "Full state"}).first();
+      await full.locator("summary").first().click();
+      await expect(full.locator("dl")).toBeVisible();
+      await expect(full).toHaveText(/intent.*V1.*running.*V2/s);
+      await page.getByRole("link", {name: "Source", exact: true}).click();
+    }
+  }
+}
