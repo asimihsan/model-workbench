@@ -108,6 +108,12 @@ fn render(out: &mut impl Write, report: &wire::Report<'_>) -> io::Result<()> {
             writeln!(out)?;
             writeln!(out, "Required state: {}", names(required_state))?;
             writeln!(out, "Omitted state: {}", names(omitted_state))?;
+            if omitted_state.is_empty() && report.request.classes.is_empty() {
+                writeln!(
+                    out,
+                    "This plan keeps every state variable and uses no symmetry classes. Try ordinary checking first."
+                )?;
+            }
             for class in &report.request.classes {
                 writeln!(
                     out,
@@ -147,7 +153,7 @@ fn render(out: &mut impl Write, report: &wire::Report<'_>) -> io::Result<()> {
 
 fn names(values: &[String]) -> String {
     if values.is_empty() {
-        "none".into()
+        "(no variables)".into()
     } else {
         values.join(", ")
     }

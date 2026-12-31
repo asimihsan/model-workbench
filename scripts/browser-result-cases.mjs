@@ -134,6 +134,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(result).toContainText("This plan gives no verdict");
     await expect(result).toContainText("Keep in the state key: seen.");
     await expect(result).toContainText("Leave out of the state key: scratch.");
+    await expect(result).not.toContainText("Try Run check first.");
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await expect(page.locator("#replay")).toBeEnabled();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -155,6 +156,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
     const result=page.locator("#reduction-report");
     await expect(result).toContainText("Keep in the state key: none.");
     await expect(result).toContainText("Leave out of the state key: (no variables).");
+    await expect(result).toContainText("Try Run check first.");
   });
 
   test("reduction planning explains Fair Lock and rejects a substituted plan", async ({page})=>{

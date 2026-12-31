@@ -266,7 +266,11 @@ pub(crate) fn reduction(
             "Reduced search can start. This plan gives no verdict.".into(),
             format!("Keep in the state key: {}.", names(&required_state)),
             format!("Leave out of the state key: {}.", names(&omitted_state)),
-            "Use check --reduce-safety in the CLI with the same scenario and property.".into(),
+            if omitted_state.is_empty() {
+                "This plan keeps every state variable and uses no symmetry classes. Try Run check first.".into()
+            } else {
+                "Use check --reduce-safety in the CLI with the same scenario and property.".into()
+            },
         ],
         Decision::Declined { reason, detail } => {
             let mut lines = vec![format!(

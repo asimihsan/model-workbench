@@ -394,3 +394,56 @@ fn gateway_never_receipts_a_plan_too_large_for_the_protocol_reader() {
     assert_eq!(oversized["error"]["kind"], "cutoff");
     assert!(session.presentation_sha256().is_none());
 }
+
+#[test]
+fn suggest_ordinary_search_only_if_neither_projection_nor_classes_reduce_the_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("peers.model");
+    for (read_scratch, with_class) in [(true, false), (true, true), (false, false)] {
+        let source = if read_scratch {
+            MODEL.replace("peer == peer", "peer == peer and scratch == scratch")
+        } else {
+            MODEL.to_owned()
+        };
+        fs::write(&path, source).unwrap();
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_model-workbench"));
+        cmd.arg("inspect-property").arg(&path).args([
+            "--scenario",
+            "Fixed",
+            "--property",
+            "Reflexive",
+            "--explain-search",
+        ]);
+        if with_class {
+            cmd.args(["--symmetry-class", "Peer=B,C"]);
+        }
+        let output = cmd.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains("Reduced search can start"), "{text}");
+        assert_eq!(
+            text.contains("Try ordinary checking first."),
+            read_scratch && !with_class,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn empty_state_lists_cannot_be_mistaken_for_a_variable_named_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bare.model");
+    fs::write(&path, "model Bare { var none: Bool init { true } invariant Same = none == none scenario S {} check Same in S }").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+        .arg("inspect-property")
+        .arg(&path)
+        .args(["--scenario", "S", "--property", "Same", "--explain-search"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.contains("Required state: none\nOmitted state: (no variables)"),
+        "{text}"
+    );
+}
