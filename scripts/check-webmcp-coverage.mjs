@@ -6,7 +6,7 @@ export async function checkCoverage(page, source, backup) {
     const worker = await route.fetch();
     const script = await worker.text();
     const anchor = "const reply = JSON.parse(raw);";
-    if (!script.includes(anchor)) throw Error("Missing coverage response");
+    if (script.split(anchor).length!==2) throw Error("Expected one coverage response site");
     await route.fulfill({response:worker,body:script.replace(anchor,anchor+`
       const report = reply.report;
       if (request.operation === "invariant_coverage") {

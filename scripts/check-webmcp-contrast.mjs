@@ -75,7 +75,7 @@ export async function checkFairnessTransport(page,source) {
     const response = await route.fetch();
     const script = await response.text();
     const call = "const raw = session.execute(JSON.stringify(request));";
-    assert(script.includes(call));
+    assert.equal(script.split(call).length,2,"Expected one engine call site");
     await route.fulfill({response,body:script.replace(call,`
       let raw = session.execute(JSON.stringify(request));
       const packet = JSON.parse(raw);
@@ -119,7 +119,7 @@ export async function checkInspectionPin(page,source) {
     const response = await route.fetch();
     const script = await response.text();
     const call = "const raw = session.execute(JSON.stringify(request));";
-    assert(script.includes(call));
+    assert.equal(script.split(call).length,2,"Expected one engine call site");
     await route.fulfill({response,body:script.replace(call,`
       const sent = {...request};
       if (sent.operation === "inspect_fairness") {

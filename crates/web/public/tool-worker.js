@@ -147,14 +147,23 @@ async function resolveBundle({entry,bundle}, session) {
   return {status:"resolved",entry,bundle_sha256,source_sha256:await digest(report.source),report};
 }
 
+// Check the original response before selecting fields for any tool,
+// whether the check runs alone or as a row of a larger investigation.
+async function engineReply(session,request) {
+  const raw = session.execute(JSON.stringify(request));
+  const reply = JSON.parse(raw);
+  const receipt = usesReceipt(request);
+  if (reply.ok && (request.include_fairness_groups || request.include_reduction_choices || request.operation === "inspect_fairness" ||
+      request.operation === "contrast" || request.operation === "check_verified" || receipt) &&
+      session.presentation_sha256() !== await digest(raw)) throw Error();
+  return {raw,reply,receipt};
+}
+
 // Reuse one parsed document and the same evidence checks as individual calls.
 // Never return a successful prefix if the full answer would exceed the wire cap.
 async function checkBatch({operation,source,solver,work_limit,scenarios,properties,property}, sourceHash, session) {
   const execute = async request => {
-    const raw = session.execute(JSON.stringify(request));
-    const reply = JSON.parse(raw);
-    if (request.operation === "check_verified" && reply.ok &&
-        session.presentation_sha256() !== await digest(raw)) throw Error();
+    const {reply} = await engineReply(session,request);
     return summarize(request,reply,sourceHash,session);
   };
   if (operation === "compare_scenarios") {
@@ -227,12 +236,7 @@ self.onmessage = async ({data}) => {
     if (request.operation === "check_all" || request.operation === "compare_scenarios") {
       result = await checkBatch(request,sourceHash,session);
     } else {
-      const raw = session.execute(JSON.stringify(request));
-      const reply = JSON.parse(raw);
-      const receipt = usesReceipt(request);
-      if (reply.ok && (request.include_fairness_groups || request.include_reduction_choices || request.operation === "inspect_fairness" ||
-          request.operation === "contrast" || request.operation === "check_verified" || receipt) &&
-          session.presentation_sha256() !== await digest(raw)) throw Error();
+      const {raw,reply,receipt} = await engineReply(session,request);
       if (reply.ok && receipt) {
         const packet = {raw,presentation_sha256:session.presentation_sha256()};
         // Structured clone transfers raw JSON as a string. Serializing the
