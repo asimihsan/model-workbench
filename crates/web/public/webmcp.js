@@ -53,7 +53,7 @@ const fields = {
       description:"Behavior only. Choose declared state variables from describe to compare over the aligned prefix."},
     state:{type:"integer",minimum:0,maximum:4294967295,description:"Optional state in the baseline trace. Zero is the initial state."}},
   replay: {source, trace, work_limit, explain_fairness:{type:"boolean",
-    description:"Include bounded loop fairness observations. Finite replays return null fairness."}},
+    description:"Include loop fairness and the steps that disable each shown action. Finite replays return null fairness."}},
   replay_diagram: {source, trace, work_limit, detail:{type:"string",enum:["explained","full"],
     description:"Defaults to explained. Use full to include scenario bindings and the initial state."}},
   invariant_coverage: {source, scenario:name, property:name, work_limit},

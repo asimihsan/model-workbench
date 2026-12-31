@@ -2,7 +2,7 @@
 use super::*;
 use model_workbench_protocol::{
     contrast::v1::Strength,
-    replay_fairness::{Explanation, Position},
+    replay_fairness::{Disabling, Explanation, Position},
 };
 
 pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyView> {
@@ -19,17 +19,19 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
             .into_any(),
         );
     }
+    let explanation = Explanation::from_report(report)?;
+    let Disabling::Loop { rules: edges } = Disabling::from_report(report, &explanation)?;
     let Explanation::Loop {
         loop_start,
         loop_positions,
         grounded_rules,
         rules,
-    } = Explanation::from_report(report)?;
+    } = explanation;
     let summary = if grounded_rules == 0 {
         "This loop has no fairness obligations.".to_owned()
     } else {
         format!(
-            "Showing {} of {grounded_rules} grounded rules. Enabled means the action can change the state. Counts cover all {loop_positions} loop positions. Links cover the first {}.",
+            "Showing {} of {grounded_rules} grounded rules. Enabled means the action can change the state. Counts cover all {loop_positions} loop positions. Position links cover the first {}. A disabling step takes an action from enabled to disabled. Links show up to four such steps per rule.",
             rules.len(),
             loop_positions.min(128)
         )
@@ -54,7 +56,15 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
                         .is_some_and(|id| matches.all(|g| g == Some(id)))
             })
     });
-    let rows = rules.into_iter().map(|rule| {
+    let rows = rules.into_iter().zip(edges).map(|(rule, edges)| {
+        let disabling = edges.sources.into_iter().take(4).map(|source| {
+            let step = source + 1;
+            let name = report["witness"]["steps"][source]["action"].as_str().unwrap_or("?");
+            view!{<button on:click=move |_|{
+                runtime::select_step(step);
+                request_animation_frame(move ||runtime::editor::focus("selected-step"));
+            }>{format!("Disabled by step {step} · {name}")}</button>}
+        }).collect_view();
         let args=rule.arguments.iter().map(|a|a.value.to_string()).collect::<Vec<_>>().join(", ");
         let kind=match rule.strength {Strength::Weak=>"Weak",Strength::Strong=>"Strong"};
         let reason=if rule.satisfied_count>0 {
@@ -77,7 +87,7 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
             <li>
                 <strong>{format!("{kind} · {}({args})",rule.action)}</strong>
                 <p>{format!("Enabled at {} positions. Satisfied by {} pairs. {reason}",rule.enabled_count,rule.satisfied_count)}</p>
-                <div class="step-navigation loop-jumps">{links}</div>
+                <div class="step-navigation loop-jumps">{links}{disabling}</div>
             </li>
         }
     }).collect_view();

@@ -139,3 +139,89 @@ impl Explanation {
         Some(result)
     }
 }
+
+/// Absolute zero-based sources. The corresponding step number is source + 1.
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DisablingRow {
+    pub count: usize,
+    pub sources: Vec<usize>,
+}
+
+/// One row per shown fairness rule in the original grounding order.
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+#[serde(tag = "kind", deny_unknown_fields)]
+pub enum Disabling {
+    #[serde(rename = "replay_disabling_v1")]
+    Loop { rules: Vec<DisablingRow> },
+}
+
+impl Disabling {
+    /// Check all observable transitions, including the closing pair. Beyond
+    /// the position sample, only replay can certify the remaining sources.
+    pub fn from_report(report: &serde_json::Value, explanation: &Explanation) -> Option<Self> {
+        let raw = report.get("disabling_edges")?;
+        let result = Self::deserialize(raw).ok()?;
+        let Self::Loop { rules: rows } = &result;
+        let Explanation::Loop {
+            loop_start,
+            loop_positions,
+            rules,
+            ..
+        } = explanation;
+        let steps = report["witness"]["steps"].as_array()?;
+        if rows.len() != rules.len()
+            || *loop_positions == 0
+            || loop_start.checked_add(*loop_positions)? != steps.len()
+            || serde_json::to_value(&result).ok()? != *raw
+        {
+            return None;
+        }
+        for (row, rule) in rows.iter().zip(rules) {
+            let disabled = loop_positions.checked_sub(rule.enabled_count)?;
+            if !rule.consistent(*loop_positions)
+                || row.count > disabled.min(rule.enabled_count)
+                || (row.count == 0 && disabled != 0 && rule.enabled_count != 0)
+                || row.sources.len() != row.count.min(128)
+                || row
+                    .sources
+                    .windows(2)
+                    .any(|p| p[1] <= p[0].saturating_add(1))
+                || (row.sources.first() == Some(loop_start)
+                    && row.sources.last() == Some(&(steps.len() - 1)))
+            {
+                return None;
+            }
+            let position = |offset: usize| rule.positions.get(offset).copied();
+            for &source in &row.sources {
+                let offset = source.checked_sub(*loop_start)?;
+                if source >= steps.len()
+                    || position(offset) == Some(Position::Disabled)
+                    || position((offset + 1) % loop_positions)
+                        .is_some_and(|p| p != Position::Disabled)
+                {
+                    return None;
+                }
+                let before = if source == 0 {
+                    &report["witness"]["initial"]
+                } else {
+                    &steps[source - 1]["destination"]
+                };
+                if *before == steps[source]["destination"] {
+                    return None;
+                }
+            }
+            for (offset, current) in rule.positions.iter().enumerate() {
+                if *current != Position::Disabled
+                    && position((offset + 1) % loop_positions) == Some(Position::Disabled)
+                    && row.sources.binary_search(&(loop_start + offset)).is_err()
+                {
+                    return None;
+                }
+            }
+        }
+        Some(result)
+    }
+}

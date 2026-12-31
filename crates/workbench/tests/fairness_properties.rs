@@ -310,6 +310,20 @@ fn check_graph(graph: Graph) -> CheckReport {
         };
         let transitions =
             replay_with_fairness_transitions(&document, &bytes, &options(replay_work)).unwrap();
+        let input = serde_json::json!({
+            "operation":"replay", "source":source, "trace":std::str::from_utf8(&bytes).unwrap(),
+            "explain_fairness":true, "work_limit":replay_work.to_string()
+        });
+        let response: serde_json::Value =
+            serde_json::from_str(&model_workbench::wire::execute_json(&input.to_string())).unwrap();
+        let rows = response["report"]["disabling_edges"]["rules"]
+            .as_array()
+            .unwrap();
+        assert_eq!(rows.len(), transitions.disabling_edges.len());
+        for (actual, expected) in rows.iter().zip(&transitions.disabling_edges) {
+            assert_eq!(actual["count"], expected.count);
+            assert_eq!(actual["sources"], serde_json::json!(expected.sources));
+        }
         let observed = transitions.replay;
         assert_eq!(
             observed.fairness,

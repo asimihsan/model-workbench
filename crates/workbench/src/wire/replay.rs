@@ -3,7 +3,9 @@ use super::{Session, limit, selection};
 use crate::{
     Diagnostic, DiagnosticKind, MermaidOptions, ReplayOptions, WitnessDiagramInput, WitnessEnding,
 };
-use model_workbench_protocol::replay_fairness::{Explanation, Position, Rule};
+use model_workbench_protocol::replay_fairness::{
+    Disabling, DisablingRow, Explanation, Position, Rule,
+};
 use model_workbench_protocol::{WorkUnits, diagram::Diagram};
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
@@ -22,6 +24,11 @@ impl Session {
             return false;
         };
         let storage = self.storage;
+        if report.get("disabling_edges").is_some()
+            && (report.get("fairness").is_none() || report["lasso"].is_null())
+        {
+            return false;
+        }
         if let Some(evidence) = report.get("fairness") {
             // A trace contains no grounding inventory. Even a consistent empty
             // list must match the explanation produced by this exact replay.
@@ -35,7 +42,10 @@ impl Session {
                 if !evidence.is_null() {
                     return false;
                 }
-            } else if Explanation::from_report(&report).is_none() {
+            } else if Explanation::from_report(&report)
+                .and_then(|rules| Disabling::from_report(&report, &rules))
+                .is_none()
+            {
                 return false;
             }
         }
@@ -69,8 +79,22 @@ pub(super) fn execute(
         View::Steps {
             explain_fairness: true,
         } => {
-            let observed = crate::replay_with_fairness(document, trace.as_bytes(), &options)?;
-            (observed.report, Some(observed.fairness.map(explain)))
+            let observed =
+                crate::replay_with_fairness_transitions(document, trace.as_bytes(), &options)?;
+            let details = observed.replay.fairness.map(|rules| {
+                let edges = Disabling::Loop {
+                    rules: observed
+                        .disabling_edges
+                        .into_iter()
+                        .map(|row| DisablingRow {
+                            count: row.count,
+                            sources: row.sources,
+                        })
+                        .collect(),
+                };
+                (explain(rules), edges)
+            });
+            (observed.replay.report, Some(details))
         }
         _ => (
             crate::replay_with_options(document, trace.as_bytes(), &options)?,
@@ -85,7 +109,12 @@ pub(super) fn execute(
                 "lasso": report.lasso, "work": report.work.to_string()
             });
             if let Some(fairness) = explanation {
-                result["fairness"] = json!(fairness);
+                if let Some((rules, edges)) = fairness {
+                    result["fairness"] = json!(rules);
+                    result["disabling_edges"] = json!(edges);
+                } else {
+                    result["fairness"] = Json::Null;
+                }
             }
             Ok(result)
         }

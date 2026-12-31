@@ -77,3 +77,67 @@ fn action_identity_and_repeated_sources_constrain_the_sample() {
     data["witness"]["steps"][1]["destination"] = data["witness"]["steps"][2]["destination"].clone();
     assert!(Explanation::from_report(&data).is_none());
 }
+
+fn disabling_report(positions: &[u8]) -> Value {
+    let mut data = report(positions, false);
+    let sources = positions
+        .iter()
+        .zip(positions.iter().cycle().skip(1))
+        .enumerate()
+        .filter_map(|(i, (&from, &to))| (from != 0 && to == 0).then_some(i + 1))
+        .collect::<Vec<_>>();
+    data["disabling_edges"] = json!({"kind":"replay_disabling_v1","rules":[{"count":sources.len(),"sources":sources.iter().take(128).collect::<Vec<_>>()}]});
+    data
+}
+
+fn valid_edges(data: &Value) -> bool {
+    Explanation::from_report(data)
+        .and_then(|rules| {
+            model_workbench_protocol::replay_fairness::Disabling::from_report(data, &rules)
+        })
+        .is_some()
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+    #[test]
+    fn include_the_closing_pair_and_all_satisfying_sources(mut positions in prop::collection::vec(0u8..3,2..32)) {
+        positions[0]=0;
+        let mut data=disabling_report(&positions);
+        prop_assert!(valid_edges(&data));
+        let row=&mut data["disabling_edges"]["rules"][0];
+        if row["count"]==0 {
+            *row=json!({"count":1,"sources":[1]});
+        } else {
+            row["sources"][0]=json!(1);
+        }
+        prop_assert!(!valid_edges(&data));
+    }
+}
+
+#[test]
+fn absolute_sources_extend_beyond_the_position_sample_but_only_128_are_retained() {
+    for n in [128, 129, 256, 258] {
+        let positions = (0..n)
+            .map(|i| if i % 2 == 0 { 0 } else { 2 })
+            .collect::<Vec<_>>();
+        let mut data = disabling_report(&positions);
+        assert!(valid_edges(&data));
+        let row = &mut data["disabling_edges"]["rules"][0];
+        assert_eq!(row["count"], n / 2);
+        assert_eq!(row["sources"].as_array().unwrap().len(), 128.min(n / 2));
+        row["sources"].as_array_mut().unwrap().pop();
+        assert!(!valid_edges(&data));
+    }
+    let mut data = disabling_report(&[0, 2, 0, 1]);
+    for wrong in [
+        json!([0, 4]),
+        json!([2, 2]),
+        json!([2, 3]),
+        json!([2, 5]),
+        json!([4, 2]),
+    ] {
+        data["disabling_edges"]["rules"][0]["sources"] = wrong;
+        assert!(!valid_edges(&data));
+    }
+}

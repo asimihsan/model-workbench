@@ -349,9 +349,26 @@ fn replay_explains_weak_fairness_without_changing_the_budget_or_witness() {
                 ..
             } = Explanation::from_report(&detailed["report"]).unwrap();
             assert_eq!(grounded_rules, 4);
+            let edges = &detailed["report"]["disabling_edges"];
+            assert_eq!(edges["kind"], "replay_disabling_v1");
+            let index = rules
+                .iter()
+                .position(|r| r.action == "acquire" && r.satisfied_count == 0)
+                .unwrap();
+            assert_eq!(edges["rules"][index], json!({"count":2,"sources":[2,5]}));
+            for replacement in [None, Some(json!([])), Some(json!([1]))] {
+                let mut changed = detailed["report"].clone();
+                if let Some(value) = replacement {
+                    changed["disabling_edges"]["rules"][index]["sources"] = value;
+                } else {
+                    changed.as_object_mut().unwrap().remove("disabling_edges");
+                }
+                assert!(!session.matches_replay_evidence(source, trace, &changed.to_string()));
+            }
             let mut forged = detailed["report"].clone();
             forged["fairness"]["grounded_rules"] = json!(0);
             forged["fairness"]["rules"] = json!([]);
+            forged["disabling_edges"]["rules"] = json!([]);
             assert!(Explanation::from_report(&forged).is_some());
             assert!(!session.matches_replay_evidence(source, trace, &forged.to_string()));
             let waiting = rules
@@ -362,6 +379,12 @@ fn replay_explains_weak_fairness_without_changing_the_budget_or_witness() {
         }
         session.execute_json("{}");
         assert!(!session.matches_replay_evidence(source, trace, &detailed["report"].to_string()));
+        if property == "NoStarvation" {
+            detailed["report"]
+                .as_object_mut()
+                .unwrap()
+                .remove("disabling_edges");
+        }
         let evidence = detailed["report"]
             .as_object_mut()
             .unwrap()

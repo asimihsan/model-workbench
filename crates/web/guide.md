@@ -134,6 +134,11 @@ rule with zero satisfying pairs and some enabled positions. Follow
 **Enabled at state** and **Disabled at state**. Who holds the lock
 when the waiting client loses its chance?
 
+Choose **Disabled by step 3** on the waiting client’s rule. The selected
+step shows Bob acquiring the lock. Return to state 2 to see the free lock.
+Step 6 repeats the change. Weak fairness allows this pattern to continue
+because Alice cannot acquire the lock while Bob holds it.
+
 Weak fairness requires a turn only if the action stays enabled.
 Strong fairness also covers repeated opportunities. A validated replay
 confirms the violation in `Weak`. It explains one execution.
@@ -293,6 +298,13 @@ agent.
   per rule. Counts cover the entire loop. A `satisfied` pair also
   counts as enabled and can carry a different action label.
   Position zero starts at `loop_start`.
+  For a loop, `report.disabling_edges` has kind `replay_disabling_v1`.
+  Its `rules` rows follow the same order as the fairness rules. Each
+  `count` includes every transition from enabled to disabled, including
+  the closing transition. The first 128 `sources` are absolute state
+  indices. Source 2 means step 3. The viewer links the first four per
+  rule. An action can disable itself by succeeding. These observations
+  alone do not explain which guard failed.
 - `model_workbench_replay_diagram` takes `source`, `trace` and `work_limit`.
   Set `detail` to `full` for the starting state and scenario bindings.
   Omit it or use `explained` for the shorter diagram.

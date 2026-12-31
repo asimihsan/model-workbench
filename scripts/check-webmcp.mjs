@@ -161,6 +161,12 @@ try {
     const fairness = await invoke("contrast",fairPair);
     const fairReplay = await invoke("replay",{...replay,source:fair,trace:fairness.report.baseline.replay.trace,explain_fairness:true});
     const rules = fairReplay.report.fairness.rules;
+    const edges = fairReplay.report.disabling_edges;
+    const waiting = rules.findIndex(r=>r.action==="acquire" && r.satisfied_count===0);
+    if (edges.kind!=="replay_disabling_v1" || edges.rules.length!==4 ||
+        edges.rules[waiting].count!==2 || JSON.stringify(edges.rules[waiting].sources)!=="[2,5]") {
+      throw Error("Missing Fair Lock disabling transitions");
+    }
     if (rules.length !== 4 || !rules.some(rule=>rule.action==="acquire" && rule.strength==="weak" &&
         rule.enabled_count>0 && rule.satisfied_count===0 && rule.positions.includes("disabled"))) throw Error("Missing intermittent acquisition");
     if ((await invoke("replay",{...replay,explain_fairness:true})).report.fairness!==null) throw Error("Finite fairness claim");

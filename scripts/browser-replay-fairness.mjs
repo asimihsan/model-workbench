@@ -62,6 +62,12 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await expect(waiting).toContainText("Disabled at state 3");
     await expect(panel.locator("li").filter({hasText:"release(bob)"})).toContainText("Satisfied by step 4");
     expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    for (const step of [3,6]) {
+      await waiting.getByRole("button",{name:"Disabled by step "+step+" · acquire",exact:true}).click();
+      await expect(page.locator("#step-index")).toHaveValue(String(step));
+      await expect(page.locator("#selected-step")).toBeFocused();
+      await expect(page.locator("#selected-step")).toContainText("bob");
+    }
     for (const label of ["Enabled at state","Disabled at state","Satisfied by step"]) {
       const link = (label.startsWith("Satisfied") ? panel : waiting).getByRole("button",{name:new RegExp(label)}).first();
       const index = (await link.innerText()).split(" ").at(-1);
