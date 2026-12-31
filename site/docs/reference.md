@@ -1251,6 +1251,11 @@ includes the source and trace SHA-256 digests, selection, step count,
 lasso details when present, replay work and Mermaid source. The drawing
 labels the execution as replayed. It makes no claim about other executions.
 
+The browser checks the response digest again before showing a diagram,
+offering a download or returning it through WebMCP. A changed response
+makes the diagram unavailable. Keep the original trace and replay it to
+verify the execution. A digest alone cannot establish who produced it.
+
 The optional `detail` string selects the presentation. The default,
 `"explained"`, shows each action and what changed. Set `"full"` to
 include scenario bindings and the entire initial state as well.

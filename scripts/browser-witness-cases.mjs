@@ -69,37 +69,46 @@ export function registerWitnessCases({test, expect, ready, run}) {
     expect(results[2].status).toBe("output_limit");
   });
 
-  test("a substituted shorter trace cannot be downloaded or returned by the tool", async ({page}) => {
-    await page.route("**/tool-worker.js",async route=>{
-      const worker=await route.fetch();
-      await route.fulfill({response:worker,body:(await worker.text())+`
-        const sendPacket=self.postMessage.bind(self);
-        let original;
-        self.addEventListener("message",e=>{ original=e.data.trace; });
-        self.postMessage=packet=>{
-          const response=packet.raw ? JSON.parse(packet.raw) : packet;
-          if(response.report?.outcome?.status==="shortened"){
-            response.report.outcome.trace=original;
-            if(packet.raw) packet.raw=JSON.stringify(response);
-          }
-          sendPacket(packet);
-        };
-      `});
+  for (const diagram of [false, true]) {
+    const artifact = diagram ? "diagram" : "shorter trace";
+    test(`a substituted ${artifact} cannot be downloaded or returned by the tool`, async ({page}) => {
+      await page.route("**/tool-worker.js",async route=>{
+        const worker=await route.fetch();
+        await route.fulfill({response:worker,body:(await worker.text())+`
+          const sendPacket=self.postMessage.bind(self);
+          let original;
+          self.addEventListener("message",e=>{ original=e.data.trace; });
+          self.postMessage=packet=>{
+            const response=packet.raw ? JSON.parse(packet.raw) : packet;
+            if(response.report?.kind==="replay_diagram_v1"){
+              response.report.mermaid=response.report.mermaid.replace("replayed ", "replayed WrongClaim ");
+              if(packet.raw) packet.raw=JSON.stringify(response);
+            }
+            if(response.report?.outcome?.status==="shortened"){
+              response.report.outcome.trace=original;
+              if(packet.raw) packet.raw=JSON.stringify(response);
+            }
+            sendPacket(packet);
+          };
+        `});
+      });
+      await ready(page,"/nested/workbench/?example=fair-lock");
+      await run(page,"violation");
+      await page.locator(diagram ? "#draw-replay" : "#shorten-loop").click();
+      await expect.soft(page.locator(".replay-diagram")).toContainText(
+        diagram ? "Diagram unavailable" : "Loop shortening unavailable",{timeout:5000});
+      await expect.soft(page.locator(".replay-diagram iframe, .replay-diagram pre")).toHaveCount(0,{timeout:500});
+      await expect.soft(page.getByRole("button",{name:diagram ? "Save Mermaid" : "Save shorter trace"})).toHaveCount(0,{timeout:500});
+      const result=await page.evaluate(async operation=>{
+        const {executeTool}=await import("./webmcp.js");
+        const source=await (await fetch("./examples/fair-lock/fair_lock.model")).text();
+        const work_limit="5000000";
+        const checked=await executeTool("check_verified",{source,scenario:"Weak",property:"NoStarvation",solver:"auto",work_limit});
+        return executeTool(operation,{source,trace:checked.report.trace,work_limit});
+      },diagram ? "replay_diagram" : "shorten_loop");
+      expect(result).toEqual({status:"execution_error"});
     });
-    await ready(page,"/nested/workbench/?example=fair-lock");
-    await run(page,"violation");
-    await page.locator("#shorten-loop").click();
-    await expect(page.locator(".replay-diagram")).toContainText("Loop shortening unavailable",{timeout:5000});
-    await expect(page.getByRole("button",{name:"Save shorter trace"})).toHaveCount(0);
-    const result=await page.evaluate(async()=>{
-      const {executeTool}=await import("./webmcp.js");
-      const source=await (await fetch("./examples/fair-lock/fair_lock.model")).text();
-      const work_limit="5000000";
-      const checked=await executeTool("check_verified",{source,scenario:"Weak",property:"NoStarvation",solver:"auto",work_limit});
-      return executeTool("shorten_loop",{source,trace:checked.report.trace,work_limit});
-    });
-    expect(result).toEqual({status:"execution_error"});
-  });
+  }
 
   test("late sticky navigation measurement keeps the focused lease guide readable", async ({page}) => {
     await page.setViewportSize({width:390,height:844});

@@ -517,7 +517,7 @@ export const ordinaryPacketLimit = 65536 + 320;
 // the original response bytes instead of a summarized tool result.
 export function usesReceipt({operation,include_trace,include_instance}) {
   if (operation === "check") return include_trace === true || include_instance === true;
-  return ["shorten_loop","compare_fairness","relax_fairness","inspect_reduction",
+  return ["replay_diagram","shorten_loop","compare_fairness","relax_fairness","inspect_reduction",
     "check_reduced_safety","check_recording"].includes(operation);
 }
 
@@ -558,6 +558,15 @@ export async function receiptResult(packet, request, local = false) {
     }
     if (request.include_trace && !await ordinaryTraceMatches(report,source_sha256,digest)) throw Error();
     if (request.include_instance && !await ordinaryInstanceMatches(report,source_sha256,digest)) throw Error();
+    return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
+  }
+  if (request.operation === "replay_diagram") {
+    const source_sha256 = await digest(request.source);
+    if (ok !== true || !sameJson(Object.keys(reply).sort(),["ok","report"]) ||
+        encoder.encode(raw).length + 64 > 65536 ||
+        !diagramMatches(report,request.trace,source_sha256,await digest(request.trace),
+          request.work_limit,request.detail)) throw Error();
+    const result = {status:"replayed_diagram",report,source_sha256};
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};
   }
   if (request.operation === "check_recording") {

@@ -1,4 +1,4 @@
-import {shorteningResult} from "./tool-evidence.js";
+import {receiptResult, shorteningResult} from "./tool-evidence.js";
 // One transient worker per explicit request. Never let a detached result
 // publish into its replacement or retain a running worker after edits.
 const active = new WeakMap();
@@ -105,9 +105,11 @@ export function draw(host, source, trace, work_limit, operation = "replay_diagra
     worker.onmessage = async ({data}) => {
       worker.terminate();
       if (!current()) return;
-      if (shorten) {
+      if (shorten || render) {
         try {
-          data = await shorteningResult(data,{source,trace,work_limit},true);
+          data = render
+            ? await receiptResult(data,{operation,source,trace,work_limit,detail})
+            : await shorteningResult(data,{source,trace,work_limit},true);
         } catch { return unavailable(); }
         if (!current()) return;
       }

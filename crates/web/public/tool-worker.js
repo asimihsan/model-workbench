@@ -1,6 +1,6 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { ordinaryPacketLimit, ordinarySummary, usesReceipt, fairnessInspectionMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
+import { ordinaryPacketLimit, ordinarySummary, usesReceipt, fairnessInspectionMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 
@@ -116,13 +116,6 @@ async function summarize(request, response, sourceHash, session, local = false) 
     const status = request.command.kind === "choices" ? report.completeness : report.outcome;
     return {status, report};
   }
-  if (request.operation === "replay_diagram") {
-    const serialized = JSON.stringify(report);
-    if (encoder.encode(serialized).length > 65536) return {status:"output_limit"};
-    if (!diagramMatches(report, request.trace, sourceHash, await digest(request.trace), request.work_limit, request.detail) ||
-        !session.matches_diagram(request.source,serialized)) throw Error();
-    return {status:"replayed_diagram",report};
-  }
   if (request.operation === "replay") {
     const serialized = JSON.stringify(report);
     if (!local && encoder.encode(serialized).length > 65536) return {status:"output_limit"};
@@ -224,6 +217,8 @@ self.onmessage = async ({data}) => {
         // The receiver enforces 64 KiB on the actual exported answer.
         const packetLimit = request.operation === "check" ? ordinaryPacketLimit : 65536;
         if (shortening || encoder.encode(raw).length + packet.presentation_sha256.length <= packetLimit) {
+          if (request.operation === "replay_diagram" &&
+              !session.matches_diagram(request.source,JSON.stringify(reply.report))) throw Error();
           self.postMessage(packet);
         } else {
           self.postMessage({status:"output_limit"});

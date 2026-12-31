@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {diagramMatches} from "../crates/web/public/tool-evidence.js";
+import {diagramMatches,receiptResult,usesReceipt} from "../crates/web/public/tool-evidence.js";
 
 test("diagram transport preserves complete steps, closing note and loop grounding", () => {
   const selection = {model:"Queue",scenario:"Idle",property:"Service",scope:{}};
@@ -38,4 +38,37 @@ test("the closing note can wrap immediately after replayed", () => {
       work:"3",steps:0,lasso:null,mermaid:`---\ntitle: "Queue: ${property} in Idle"\n---\nsequenceDiagram\n    participant p0 as Queue\n    Note over p0: replayed${separator}${property}\n`};
     assert(diagramMatches(report,trace,"s","t","3"), String(length));
   }
+});
+
+test("the last diagram hop binds both inputs and the displayed bytes", async () => {
+  const {createHash} = await import("node:crypto");
+  const digest = text => createHash("sha256").update(text).digest("hex");
+  const source = "model Queue {}";
+  const source_sha256 = digest(source);
+  const selection = {model:"Queue",scenario:"Idle",property:"Service",scope:{}};
+  const trace = JSON.stringify({payload:{...selection,source_sha256,witness:{steps:[]}}});
+  const request = {operation:"replay_diagram",source,trace,work_limit:"3"};
+  assert(usesReceipt(request));
+  const report = {kind:"replay_diagram_v1",source_sha256,trace_sha256:digest(trace),selection,
+    work:"3",steps:0,lasso:null,mermaid:'---\ntitle: "Queue: Service in Idle"\n---\nsequenceDiagram\n    participant p0 as Queue\n    Note over p0: replayed Service\n'};
+  const packet = () => {
+    const raw = JSON.stringify({ok:true,report});
+    return {raw,presentation_sha256:digest(raw)};
+  };
+  const valid = packet();
+  const result = await receiptResult(valid,request);
+  assert.deepEqual(result,{status:"replayed_diagram",report,source_sha256});
+  await assert.rejects(receiptResult(result,request));
+  for (const change of [{source:source+" "},{trace:trace+" "},{work_limit:"2"},{detail:"full"}])
+    await assert.rejects(receiptResult(valid,{...request,...change}));
+  for (const label of ["WrongClaim","Å","👋"])
+    await assert.rejects(receiptResult({...valid,raw:valid.raw.replace("replayed Service","replayed "+label)},request));
+
+  // Count UTF-8 bytes of the public response, including its outer metadata.
+  selection.scope.Team = ["Å"];
+  const size = Buffer.byteLength(JSON.stringify({status:"replayed_diagram",report,source_sha256}));
+  selection.scope.Team[0] += "x".repeat(65536-size);
+  assert.equal(Buffer.byteLength(JSON.stringify(await receiptResult(packet(),request))),65536);
+  selection.scope.Team[0] += "x";
+  assert.deepEqual(await receiptResult(packet(),request),{status:"output_limit"});
 });
