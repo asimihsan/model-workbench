@@ -158,6 +158,7 @@ with `mise run schemas:generate -- OUTPUT.json FORMAT`.
 | Report | Rust reader | Schema format |
 | --- | --- | --- |
 | Fairness | `fairness::v1::Report::decode` | `fairness-v1` |
+| Single fairness changes | `fairness::relaxation::Report::decode` | `fairness-relaxation-v1` |
 | Distinguishing schedule | `contrast::distinguish::Report::decode` | `distinguishing-schedule-v1` |
 | Distinguishing lasso | `contrast::distinguish_temporal::Report::decode` | `distinguishing-lasso-v1` |
 | Single contrast | `contrast::v1::Report::decode` | `contrast-v1` |
@@ -174,6 +175,34 @@ After replay with `explain_fairness`, use `replay-fairness-v1` for
 on a repeating execution. A finite replay returns null fairness and omits
 the transitions. Schema validation checks the shape of these fields.
 Replay the trace against the model to establish which actions were enabled.
+
+### Check one scheduling assumption at a time
+
+Pass the [Print Shop model](models/print-shop.md) as `source` to the
+native or WebAssembly JSON gateway. Set `operation` to `relax_fairness`,
+`scenario` to `RoutineInspection`, `property` to `AllOrdersPrinted` and
+`work_limit` to the string `"5000000"`. To pin a configuration, pass the
+saved instance as a string in `instance`. Otherwise omit that field.
+
+Validate `report.relaxation` with `fairness-relaxation-v1`. Inspection
+has its own allowance of 5,000,000 work units. The checker uses the
+same configuration for the baseline and every edit. It weakens each
+labeled strong rule and drops each labeled rule, always starting from
+the original source. The limit of 64 rows includes the baseline.
+
+In Print Shop, dropping `BellHandling` preserves progress. Dropping
+`Warmup` or `LedgerInspection` gives a violation. The report says
+nothing about removing two rules together.
+
+Read `comparison` and `evidence` separately. The last check can finish
+just as the shared allowance runs out, leaving a violation with no
+verified replay. A verified row identifies the exact edited source and
+trace by their SHA-256 digests. To get the files, run the Print Shop
+command with `--trace-dir`. Match both digests and replay the trace
+against its paired model. Decoding the report alone cannot verify a
+counterexample.
+
+### Inspect the guards on a repeating trace
 
 For a repeating trace, the engine accepts an optional decimal string
 `guard_work_limit` alongside `explain_fairness: true`. Validate

@@ -44,7 +44,7 @@ fn scenario(ordinal: usize, name: &str) -> wire::Scenario<'_> {
     }
 }
 
-fn diagnostic(error: &Diagnostic) -> DiagnosticReport<'static> {
+pub(super) fn diagnostic(error: &Diagnostic) -> DiagnosticReport<'static> {
     DiagnosticReport {
         kind: error.kind,
         message: error.message.clone().into(),

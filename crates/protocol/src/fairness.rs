@@ -1,4 +1,5 @@
 //! Portable fields of the fairness comparison report.
+pub mod relaxation;
 
 pub mod v1 {
     mod report;

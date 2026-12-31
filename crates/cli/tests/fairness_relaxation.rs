@@ -199,6 +199,19 @@ fn relax_rejects_the_graph_reuse_policy() {
 #[test]
 fn bundled_print_shop_identifies_which_assumptions_progress_needs() {
     const PRINT_SHOP: &str = include_str!("../../../examples/print-shop/print_shop.model");
+    use sha2::{Digest, Sha256};
+    let digest = |bytes: &[u8]| {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    let receipt = gateway(5_000_000);
+    assert_eq!(receipt["source_sha256"], digest(PRINT_SHOP.as_bytes()));
+    assert_eq!(
+        receipt["rows"][0]["assessment"]["result"]["verdict"],
+        "holds"
+    );
     let original = prepare(PRINT_SHOP).unwrap();
     let fixture = tempfile::tempdir().unwrap();
     let model = fixture.path().join("print.model");
@@ -247,6 +260,10 @@ fn bundled_print_shop_identifies_which_assumptions_progress_needs() {
         ),
     ] {
         let line = lines[row];
+        let item = &receipt["rows"][row - 1];
+        assert_eq!(item["edit"]["label"], label);
+        assert_eq!(item["assessment"]["result"]["verdict"], verdict);
+        assert!(line.contains(&format!(" work={} ", item["work"].as_str().unwrap())));
         assert!(
             line.contains(&format!("operation=drop label={label} ")),
             "{line}"
@@ -265,6 +282,14 @@ fn bundled_print_shop_identifies_which_assumptions_progress_needs() {
             let source = fs::read_to_string(evidence.join(format!("{ordinal}.model"))).unwrap();
             let trace = fs::read(evidence.join(format!("{ordinal}.trace.json"))).unwrap();
             assert_eq!(source, drop.source);
+            assert_eq!(
+                item["assessment"]["source_sha256"],
+                digest(source.as_bytes())
+            );
+            assert_eq!(
+                item["assessment"]["result"]["replay"]["trace_sha256"],
+                digest(&trace)
+            );
             let derived = prepare(&source).unwrap();
             assert!(model_workbench::replay(&original, &trace, None).is_err());
             let checked = model_workbench::replay(&derived, &trace, None).unwrap();
@@ -273,4 +298,191 @@ fn bundled_print_shop_identifies_which_assumptions_progress_needs() {
         }
     }
     assert!(lines[5].contains("comparison=complete evidence=complete"));
+}
+
+fn gateway(limit: u64) -> serde_json::Value {
+    let request = serde_json::json!({
+        "operation":"relax_fairness",
+        "source":include_str!("../../../examples/print-shop/print_shop.model"),
+        "scenario":"RoutineInspection", "property":"AllOrdersPrinted", "work_limit":limit.to_string()
+    });
+    let output = model_workbench::wire::execute_json(&request.to_string());
+    let mut value: serde_json::Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(value["report"]["kind"], "fairness_relaxation_v1", "{value}");
+    let report = value["report"]["relaxation"].take();
+    let decoded = model_workbench_protocol::fairness::relaxation::Report::decode(
+        &serde_json::to_vec(&report).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), report);
+    report
+}
+
+#[test]
+fn relaxation_receipts_preserve_replay_boundaries_and_reject_mutations() {
+    use model_workbench_protocol::fairness::relaxation::Report;
+    use serde_json::json;
+    let schema =
+        serde_json::from_str(include_str!("../../../schemas/fairness-relaxation-v1.json")).unwrap();
+    jsonschema::draft202012::meta::validate(&schema).unwrap();
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let full = gateway(5_000_000);
+    let cost = |value: &serde_json::Value| value.as_str().unwrap().parse::<u64>().unwrap();
+    let total = cost(&full["check_work"]) + cost(&full["verified_replay_work"]);
+    let exact = gateway(total);
+    assert_eq!(exact["remaining"], "0");
+    assert_eq!(exact["rows"], full["rows"]);
+    let short = gateway(total - 1);
+    assert_eq!(short["comparison"], "complete");
+    assert_eq!(short["evidence"], "partial");
+    assert_eq!(
+        short["rows"][3]["assessment"]["result"]["replay"]["status"],
+        "failed"
+    );
+    let early = gateway(1);
+    assert_eq!(early["comparison"], "partial");
+    let zero = gateway(0);
+    assert_eq!(zero["comparison"], "partial");
+    assert!(
+        zero["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["assessment"]["status"] == "unstarted")
+    );
+    for value in [&full, &exact, &short, &zero] {
+        validator.validate(value).unwrap();
+    }
+    let mut accepted = Vec::new();
+    for (pointer, total) in [
+        (
+            "/rows/1/assessment/result/replay/verified_work",
+            "verified_replay_work",
+        ),
+        ("/rows/0/work", "check_work"),
+    ] {
+        let mut free = full.clone();
+        let saved = cost(full.pointer(pointer).unwrap());
+        *free.pointer_mut(pointer).unwrap() = json!("0");
+        free[total] = json!((cost(&full[total]) - saved).to_string());
+        free["remaining"] = json!((cost(&full["remaining"]) + saved).to_string());
+        if Report::decode(&serde_json::to_vec(&free).unwrap()).is_ok() {
+            accepted.push(pointer);
+        }
+    }
+    for (pointer, bad) in [
+        (
+            "/rows/0/assessment/trigger_coverage/responses/0/no_trigger",
+            json!(u64::MAX.to_string()),
+        ),
+        (
+            "/rows/1/assessment/trigger_coverage/exhaustive",
+            json!(true),
+        ),
+        (
+            "/rows/1/assessment/trigger_coverage/initialized_instances",
+            json!("2"),
+        ),
+        (
+            "/rows/1/assessment/trigger_coverage/responses/0/pending_seeds",
+            json!("0"),
+        ),
+        ("/rows/1/assessment/trigger_coverage/responses", json!([])),
+        (
+            "/rows/0/assessment/trigger_coverage",
+            json!({"status":"not_applicable"}),
+        ),
+        ("/rows/1/edit/unchanged_grounded_obligations", json!(true)),
+        (
+            "/rows/3/assessment/source_sha256",
+            full["rows"][1]["assessment"]["source_sha256"].clone(),
+        ),
+        (
+            "/rows/3/assessment/result/replay/trace_sha256",
+            full["rows"][1]["assessment"]["result"]["replay"]["trace_sha256"].clone(),
+        ),
+        ("/rules/0", json!(["Warmup", "weak"])),
+        ("/rows/2/edit/label", json!("Warmup")),
+        (
+            "/rows/1/assessment/source_sha256",
+            full["source_sha256"].clone(),
+        ),
+        ("/verified_replay_work", json!("0")),
+        ("/work_limit", json!("18446744073709551616")),
+        (
+            "/rows/1/assessment/result/replay/verified_work",
+            json!("18446744073709551615"),
+        ),
+        ("/combinations_tested", json!(true)),
+        ("/rows/2/assessment/result/verdict", json!("violation")),
+    ] {
+        let mut altered = full.clone();
+        *altered.pointer_mut(pointer).unwrap() = bad;
+        if Report::decode(&serde_json::to_vec(&altered).unwrap()).is_ok() {
+            accepted.push(pointer);
+        }
+    }
+    assert!(accepted.is_empty(), "accepted altered fields {accepted:?}");
+    let duplicate = format!(r#"{{"remaining":"0",{}"#, &full.to_string()[1..]);
+    assert!(Report::decode(duplicate.as_bytes()).is_err());
+}
+
+#[test]
+fn a_fair_loop_cannot_disappear_when_the_same_rule_is_dropped() {
+    use model_workbench_protocol::fairness::relaxation::Report;
+    use serde_json::json;
+    let request = json!({
+        "operation":"relax_fairness","work_limit":"100000",
+        "scenario":"Original","property":"Progress",
+        "source":r"model Delivery {
+            var done: Bool
+            init { not done }
+            action finish() when not done { done := true }
+            temporal Progress = always(true implies eventually(done))
+            scenario Original { assume Finish: strong_fair(finish()) }
+            check Progress in Original
+        }"
+    });
+    let output = model_workbench::wire::execute_json(&request.to_string());
+    let value: serde_json::Value = serde_json::from_str(&output).unwrap();
+    let report = &value["report"]["relaxation"];
+    let valid = |r: &serde_json::Value| Report::decode(&serde_json::to_vec(r).unwrap()).is_ok();
+    assert!(valid(report), "{output}");
+    assert_eq!(
+        report["rows"][1]["assessment"]["result"]["verdict"],
+        "holds"
+    );
+    assert_eq!(
+        report["rows"][2]["assessment"]["result"]["verdict"],
+        "violation"
+    );
+    let mut reversed = report.clone();
+    for field in ["assessment", "work"] {
+        reversed["rows"][1][field] = report["rows"][2][field].clone();
+        reversed["rows"][2][field] = report["rows"][1][field].clone();
+    }
+    assert!(!valid(&reversed));
+    let mut inconsistent = report.clone();
+    inconsistent["rows"][1]["edit"]["unchanged_grounded_obligations"] = json!(true);
+    assert!(!valid(&inconsistent));
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_cases(12))]
+    #[test]
+    fn partial_walks_never_change_a_completed_verdict(fraction in 0_u64..=1000) {
+        let full=gateway(5_000_000);
+        let required=5_000_000-full["remaining"].as_str().unwrap().parse::<u64>().unwrap();
+        let partial=gateway(required*fraction/1000);
+        for (index,row) in partial["rows"].as_array().unwrap().iter().enumerate() {
+            let original=&full["rows"][index];
+            proptest::prop_assert_eq!(&row["edit"], &original["edit"]);
+            let verdict=&row["assessment"]["result"]["verdict"];
+            if verdict=="holds" || verdict=="violation" {
+                proptest::prop_assert_eq!(verdict, &original["assessment"]["result"]["verdict"]);
+                proptest::prop_assert_eq!(&row["work"],&original["work"]);
+                proptest::prop_assert_eq!(&row["assessment"]["source_sha256"],&original["assessment"]["source_sha256"]);
+            }
+        }
+    }
 }

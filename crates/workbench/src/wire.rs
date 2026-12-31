@@ -17,6 +17,7 @@ mod recording_check;
 #[cfg(feature = "model-session-study")]
 mod recording_response;
 pub use legacy::{legacy_result, temporal_phase};
+mod relaxation;
 mod replay;
 mod session;
 mod shortening;
@@ -48,6 +49,13 @@ enum Request {
         work_limit: crate::WorkUnits,
         #[serde(default = "reuse_by_default")]
         reuse_graph: bool,
+    },
+    RelaxFairness {
+        source: String,
+        scenario: String,
+        property: String,
+        instance: Option<String>,
+        work_limit: crate::WorkUnits,
     },
     InspectFairness {
         source: String,
@@ -245,6 +253,7 @@ impl Session {
                     Some(
                         "fairness_assumptions_v1"
                             | "fairness_comparison_v1"
+                            | "fairness_relaxation_v1"
                             | "invariant_coverage_v1"
                             | "pending_coverage_v1"
                             | "replay_diagram_v1"
@@ -311,7 +320,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
     }
     if matches!(
         json["operation"].as_str(),
-        Some("inspect_fairness" | "compare_fairness")
+        Some("inspect_fairness" | "compare_fairness" | "relax_fairness")
     ) && json.get("instance").is_some_and(|v| !v.is_string())
     {
         return Err(bad(
@@ -359,6 +368,19 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                 ..Default::default()
             },
             reuse_graph,
+        ),
+        Request::RelaxFairness {
+            source,
+            scenario,
+            property,
+            instance,
+            work_limit,
+        } => relaxation::execute(
+            session.document(&source)?,
+            &scenario,
+            &property,
+            instance.as_deref(),
+            work_limit.0,
         ),
         Request::InspectFairness {
             source,
