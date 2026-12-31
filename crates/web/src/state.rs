@@ -160,7 +160,7 @@ impl Inputs {
             let mut request = json!({"operation":operation,"source":self.source,"scenario":self.scenario,
                 "property":self.property,"work_limit":self.work_limit});
             if let Some(pin) = &self.pin {
-                request["instance"] = json!(pin.text);
+                request["instance"] = json!(pin.text.as_str());
             }
             return Ok(request);
         }
@@ -550,6 +550,25 @@ mod tests {
                 assert!(state.evidence(field).is_none());
             }
         }
+    }
+
+    #[test]
+    fn fairness_inspection_preserves_pin_bytes_and_rejects_stale_source() {
+        let mut inputs = Inputs {
+            scenario: "S".into(),
+            property: "P".into(),
+            ..Inputs::default()
+        };
+        let inspect = |inputs: &Inputs| inputs.request("inspect_fairness", None);
+        assert!(inspect(&inputs).unwrap().get("instance").is_none());
+        let text = " { }\r\n";
+        inputs.pin = Some(Artifact {
+            text: Arc::new(text.into()),
+            source_at_load: inputs.source.clone(),
+        });
+        assert_eq!(inspect(&inputs).unwrap()["instance"], text);
+        inputs.source = "edited".into();
+        assert!(inspect(&inputs).is_err());
     }
 
     #[test]
