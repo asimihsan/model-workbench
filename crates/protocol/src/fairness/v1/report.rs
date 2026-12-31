@@ -328,7 +328,7 @@ fn valid_settings(settings: &[RequestedScenario<'_>]) -> bool {
     let Some(first) = settings.first().and_then(|s| s.coordinates.as_deref()) else {
         return false;
     };
-    (1..=64).contains(&first.len())
+    first.len() <= 64
         && settings.iter().all(|s| {
             s.coordinates.as_deref().is_some_and(|point| {
                 point.len() == first.len()

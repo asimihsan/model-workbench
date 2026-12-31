@@ -48,3 +48,12 @@ proptest! {
         prop_assert!(!accepted(&two(&a,&b,"Weak")));
     }
 }
+
+#[test]
+fn the_empty_vector_is_a_valid_singleton_coordinate() {
+    let mut single = settings_report();
+    single["request"]["scenarios"][0]["coordinates"] = json!([]);
+    single["rows"][0]["setting"]["coordinates"] = json!([]);
+    assert!(accepted(&single));
+    assert!(!accepted(&two(&[], &[], "Weak")));
+}
