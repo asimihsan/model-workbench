@@ -161,7 +161,8 @@ forget?
    then return to the same step. The resource has lost the information
    it needs to enforce its promise.
 3. Open **Compare two scenarios**, choose `Safe` and select `stored`.
-   Choose **Compare scenarios**, then **First difference**. Both
+   Choose **Compare scenarios**, then **View comparison** beside it.
+   Select **First difference** in the results. Both
    resources ran `restart()`. Why does one still reject Alice’s write?
 4. Choose **Inspect assignment to stored**. The baseline resets the
    fence to `Zero`. Under `Safe`, the same assignment keeps `Two`.

@@ -78,10 +78,15 @@ export function registerComparisonSource({test,expect,ready,alterComparison}) {
     await expect(value("acknowledged")).toHaveText("Two");
     await page.getByRole("button",{name:"Show assignment to stored"}).click();
     await page.keyboard.press("Alt+Enter");
+    await expect(page.locator("#selected-step")).toBeFocused();
     await page.locator("#compare-heading").click();
     await page.locator("#contrast-alternative").selectOption("Safe");
     await page.locator("#compare-variables").getByRole("button",{name:"stored",exact:true}).click();
     await page.locator("#run-contrast").click();
+    const result = page.getByRole("button",{name:"View comparison",exact:true});
+    await expect(result).toBeInViewport({timeout:4000});
+    await result.click();
+    await expect(page.locator("#check-evidence")).toBeFocused();
     await page.getByRole("button",{name:"First difference",exact:true}).click();
     await page.getByRole("button",{name:"Inspect assignment to stored"}).click();
     await page.getByRole("button",{name:"Back to comparison state 5"}).click();
