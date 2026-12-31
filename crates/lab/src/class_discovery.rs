@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Matched, single-process observations for explicit and inferred classes.
-//! Both arms use membership indexing and request original-model replay.
+//! The matched class arms use membership indexing and original-model replay.
 use model_workbench::{
-    BindingStrategy, ClassDiscovery, Outcome, ProjectionOutcome, ReducedCheckOptions,
-    ReducedSafetyCheck, check_reduced_safety_with_options, prepare, study_discovered_classes,
+    BindingStrategy, ClassDiscovery, OrdinaryReason, Outcome, ProjectionOutcome,
+    ReducedCheckOptions, ReducedSafetyCheck, SafetyGoal, SafetySelection, check_reduced_safety,
+    check_reduced_safety_with_options, encode_trace, prepare, replay, study_discovered_classes,
+    study_safety_selection,
 };
 use serde::Serialize;
 use std::{fs, time::Instant};
@@ -27,6 +29,15 @@ struct Sample<'a> {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum ResultKind {
+    Ordinary {
+        reason: &'static str,
+        outcome: &'static str,
+        labeled_states: String,
+        named_edges: String,
+        trace_sha256: Option<String>,
+        // Ordinary replay has a separate allowance and is outside total_work.
+        separate_replay_work: Option<String>,
+    },
     NoCandidates,
     DiscoveryCutoff,
     ScreeningCutoff {
@@ -71,11 +82,46 @@ fn checked(check: ReducedSafetyCheck) -> Result<ResultKind, String> {
     })
 }
 
+type Observation<'a> = (Vec<(&'a str, Vec<&'a str>)>, u64, u64, ResultKind);
+
+fn discovered(result: ClassDiscovery<'_>) -> Result<Observation<'_>, String> {
+    Ok(match result {
+        ClassDiscovery::NoCandidates { work } => (vec![], work, work, ResultKind::NoCandidates),
+        ClassDiscovery::DiscoveryCutoff { work } => {
+            (vec![], work, work, ResultKind::DiscoveryCutoff)
+        }
+        ClassDiscovery::ScreeningCutoff { work, phase } => (
+            vec![],
+            work,
+            work,
+            ResultKind::ScreeningCutoff {
+                phase: crate::projection::projection_cutoff(phase),
+            },
+        ),
+        ClassDiscovery::LiftingDeclined {
+            proposed,
+            discovery_work,
+            work,
+            ..
+        } => (proposed, discovery_work, work, ResultKind::LiftingDeclined),
+        ClassDiscovery::Attempt {
+            proposed,
+            discovery_work,
+            check,
+        } => (
+            proposed,
+            discovery_work,
+            check.projection.stats.work,
+            checked(*check)?,
+        ),
+    })
+}
+
 pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
     let args: Vec<_> = args.collect();
     let [mode, path, scenario, property, limit, groups @ ..] = args.as_slice() else {
         return Err(
-            "class-discovery discover|explicit MODEL SCENARIO PROPERTY LIMIT [SORT:A,B ...]".into(),
+            "class-discovery discover|explicit|select|labeled|project MODEL SCENARIO PROPERTY LIMIT [SORT:A,B ...]".into(),
         );
     };
     if crate::heap::allocator() != "system" {
@@ -86,38 +132,77 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
     let doc = prepare(&source).map_err(|e| e.to_string())?;
     let start = Instant::now();
     let (proposed, scan, work, result) = match (mode.as_str(), groups.is_empty()) {
-        ("discover", true) => match study_discovered_classes(&doc, scenario, property, limit)
-            .map_err(|e| e.to_string())?
-        {
-            ClassDiscovery::NoCandidates { work } => (vec![], work, work, ResultKind::NoCandidates),
-            ClassDiscovery::DiscoveryCutoff { work } => {
-                (vec![], work, work, ResultKind::DiscoveryCutoff)
+        ("discover", true) => discovered(
+            study_discovered_classes(&doc, scenario, property, limit).map_err(|e| e.to_string())?,
+        )?,
+        ("project", true) => {
+            let check = check_reduced_safety(&doc, scenario, property, &[], limit, true)
+                .map_err(|e| e.to_string())?;
+            (vec![], 0, check.projection.stats.work, checked(check)?)
+        }
+        ("select" | "labeled", true) => {
+            let goal = if mode == "labeled" {
+                SafetyGoal::Labeled
+            } else {
+                SafetyGoal::Verdict
+            };
+            match study_safety_selection(&doc, scenario, property, limit, goal)
+                .map_err(|e| e.to_string())?
+            {
+                SafetySelection::Classes(result) => discovered(result)?,
+                SafetySelection::Projection {
+                    discovery_work,
+                    check,
+                } => (
+                    vec![],
+                    discovery_work,
+                    check.projection.stats.work,
+                    checked(*check)?,
+                ),
+                SafetySelection::Ordinary {
+                    reason,
+                    discovery_work,
+                    report,
+                } => {
+                    let reason = match reason {
+                        OrdinaryReason::Labeled => "labeled",
+                        OrdinaryReason::SmallLayout => "small_layout",
+                        OrdinaryReason::NoClass => "no_class",
+                    };
+                    let outcome = match report.outcome {
+                        Outcome::Holds => "holds",
+                        Outcome::Violation => "violation",
+                        Outcome::Cutoff => "cutoff",
+                        _ => return Err("expected ordinary fixed safety outcome".into()),
+                    };
+                    let (trace_sha256, separate_replay_work) =
+                        if report.outcome == Outcome::Violation {
+                            let trace = encode_trace(&report).map_err(|e| e.to_string())?;
+                            let verified =
+                                replay(&doc, &trace, Some(limit)).map_err(|e| e.to_string())?;
+                            (
+                                Some(crate::identity::digest(&trace)),
+                                Some(verified.work.to_string()),
+                            )
+                        } else {
+                            (None, None)
+                        };
+                    (
+                        vec![],
+                        discovery_work,
+                        report.stats.work,
+                        ResultKind::Ordinary {
+                            reason,
+                            outcome,
+                            labeled_states: report.stats.states.to_string(),
+                            named_edges: report.stats.named_edges.to_string(),
+                            trace_sha256,
+                            separate_replay_work,
+                        },
+                    )
+                }
             }
-            ClassDiscovery::ScreeningCutoff { work, phase } => (
-                vec![],
-                work,
-                work,
-                ResultKind::ScreeningCutoff {
-                    phase: crate::projection::projection_cutoff(phase),
-                },
-            ),
-            ClassDiscovery::LiftingDeclined {
-                proposed,
-                discovery_work,
-                work,
-                ..
-            } => (proposed, discovery_work, work, ResultKind::LiftingDeclined),
-            ClassDiscovery::Attempt {
-                proposed,
-                discovery_work,
-                check,
-            } => (
-                proposed,
-                discovery_work,
-                check.projection.stats.work,
-                checked(*check)?,
-            ),
-        },
+        }
         ("explicit", false) => {
             let classes = crate::projection::parse_classes(groups)?;
             let requested = classes
@@ -146,7 +231,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
         return Err("invalid discovery work accounting".into());
     }
     serde_json::to_string(&Sample {
-        schema: "model-workbench-lab/class-discovery/v1",
+        schema: if matches!(mode.as_str(), "discover" | "explicit") {
+            "model-workbench-lab/class-discovery/v1"
+        } else {
+            "model-workbench-lab/safety-selection/v1"
+        },
         revision: env!("WORKBENCH_BUILD_REVISION"),
         source_sha256: doc.source_sha256(),
         scenario,
@@ -166,6 +255,56 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn selector_preserves_the_early_outbox_violation_and_reports_replay_separately() {
+        if crate::heap::allocator() != "system" {
+            return;
+        }
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/transactional-outbox/inductive_outbox.model"
+        );
+        let observe = |mode: &str, limit: &str| -> Value {
+            let args = [mode, path, "Speculative", "DurablePublication", limit];
+            serde_json::from_str(&run(args.into_iter().map(str::to_owned)).unwrap()).unwrap()
+        };
+        let selected = observe("select", "184");
+        assert_eq!(
+            selected["schema"],
+            "model-workbench-lab/safety-selection/v1"
+        );
+        assert_eq!(selected["result"]["kind"], "ordinary");
+        assert_eq!(selected["result"]["reason"], "small_layout");
+        assert_eq!(selected["total_work"], "184");
+        assert_eq!(selected["result"]["outcome"], "violation");
+        assert!(
+            selected["result"]["separate_replay_work"]
+                .as_str()
+                .unwrap()
+                .parse::<u64>()
+                .unwrap()
+                > 0
+        );
+        assert_eq!(
+            selected["result"]["trace_sha256"].as_str().unwrap().len(),
+            64
+        );
+        assert!(selected["result"].get("representatives").is_none());
+        let labeled = observe("labeled", "184");
+        assert_eq!(labeled["result"]["reason"], "labeled");
+        assert_eq!(
+            selected["result"]["trace_sha256"],
+            labeled["result"]["trace_sha256"]
+        );
+        let interrupted = observe("select", "183");
+        assert_eq!(interrupted["result"]["outcome"], "cutoff");
+        assert!(interrupted["result"]["trace_sha256"].is_null());
+        let projected = observe("project", "184");
+        assert_eq!(projected["result"]["outcome"], "cutoff");
+        assert_eq!(projected["result"]["cutoff"], "traversal");
+        assert!(projected["result"].get("labeled_states").is_none());
+    }
 
     #[test]
     fn matched_receipt_separates_scan_from_search() {
@@ -191,6 +330,10 @@ mod tests {
         let first = observe("discover", 5_000_000, &[]).unwrap();
         let work = |key: &str| first[key].as_str().unwrap().parse::<u64>().unwrap();
         let scan = work("discovery_work");
+        let selected = observe("select", 5_000_000, &[]).unwrap();
+        for field in ["result", "proposed", "discovery_work", "total_work"] {
+            assert_eq!(selected[field], first[field]);
+        }
         assert!(scan > 0);
         assert_eq!(
             first["proposed"],

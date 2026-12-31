@@ -906,3 +906,34 @@ The Lab timer starts after model preparation and includes processing the
 selected groups and hashing any trace. Use fresh process timings for
 end-to-end comparisons. A trace digest identifies bytes. The digest alone
 cannot establish that a trace is valid.
+
+### Try the safety selector
+
+Which check fits a small work allowance? These Lab commands use the
+transactional outbox. A relay sends an entry before its transaction
+commits. Look for the two actions that expose the defect.
+
+```sh
+MODEL=examples/transactional-outbox/inductive_outbox.model
+for route in labeled project select; do
+  "$LAB" class-discovery "$route" "$MODEL" Speculative DurablePublication 184
+done
+```
+
+The ordinary check and the selector both find the violation at 184
+units. Projection alone runs out of work. The Lab verifies the ordinary
+trace with a separate allowance of 184. It records this charge in
+`separate_replay_work`. Reduced search includes its own path validation
+in `total_work`. Elapsed check time includes both kinds of verification.
+
+Try `select` on the Medium commands above without supplying groups.
+The experiment scans for exchangeable identities. The checker must
+certify them before searching. If no groups remain, the experiment
+tries projection for more than four state variables and ordinary
+checking otherwise. This threshold needs further measurement. Choosing
+`labeled` skips discovery entirely. A cutoff or refusal ends the run.
+
+Read `labeled_states` only for ordinary checks and `representatives` only
+for reduced checks. The three experimental modes emit
+`model-workbench-lab/safety-selection/v1`. The existing `discover` and
+`explicit` modes retain their original format. None changes the CLI default.
