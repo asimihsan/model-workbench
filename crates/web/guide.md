@@ -122,7 +122,13 @@ replay a saved file instead.
 
 ### Why can a waiting client starve?
 
-Choose **Fair Lock**. Check `NoStarvation` in `Weak`. Beside the repeating
+Choose **Fair Lock** and select `NoStarvation` in `Weak`.
+Under **Coverage**, choose **Inspect fairness assumptions**.
+Each client has two weak obligations, to acquire and to release.
+Does a waiting client get a turn if the lock keeps becoming available
+and someone else keeps taking it? Inspection alone cannot tell you.
+
+Run the check. Beside the repeating
 execution, choose **Replay and explain fairness**. Find the `acquire`
 rule with zero satisfying pairs and some enabled positions. Follow
 **Enabled at state** and **Disabled at state**. Who holds the lock

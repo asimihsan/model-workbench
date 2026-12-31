@@ -262,6 +262,22 @@ pub(super) fn receive(text: &str) {
             recording_response::accept(runtime, receiver, &operation, response);
             return;
         }
+        if operation == "inspect_fairness" {
+            let result = crate::inspection::assumptions(
+                &response,
+                &current.inputs,
+                matches_presentation(&message),
+            );
+            runtime.state.update(|state| {
+                state.busy = false;
+                state.status = match &result {
+                    Ok(_) => "Fairness assumptions available under Coverage.".into(),
+                    Err(message) => message.clone(),
+                };
+                state.assumptions = Some(result.into());
+            });
+            return;
+        }
         if operation == "inspect_property" {
             let result = crate::inspection::read(&response, &current.inputs);
             runtime.state.update(|state| {

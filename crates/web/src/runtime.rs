@@ -246,6 +246,7 @@ pub fn cancel() {
                 || matches!(
                     pending.operation.as_str(),
                     "inspect_property"
+                        | "inspect_fairness"
                         | "group"
                         | "contrast"
                         | "contrast_detail"
@@ -431,6 +432,11 @@ impl Runtime {
             _ => snapshot.inputs.request(operation, trace.as_deref())?,
         };
         self.dispatch(operation, request, snapshot, |state| {
+            if operation == "inspect_fairness" {
+                state.assumptions = None;
+                state.status = "Inspecting fairness assumptions…".into();
+                return;
+            }
             if operation == "inspect_property" {
                 state.inspection = None;
                 state.status = "Inspecting property dependencies…".into();

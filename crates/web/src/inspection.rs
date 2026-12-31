@@ -111,3 +111,91 @@ pub(crate) fn read(response: &Value, inputs: &Inputs) -> Result<Inspection, Stri
     ));
     Ok(Inspection { lines, complete })
 }
+
+pub(crate) fn assumptions(
+    response: &Value,
+    inputs: &Inputs,
+    receipt: bool,
+) -> Result<Vec<String>, String> {
+    use model_workbench_protocol::{contrast::v1::Strength, fairness::v1::Inspection as Rules};
+    let invalid = "The fairness assumptions do not match this request.";
+    if response["ok"] == false && response.get("report").is_none() {
+        return Err(if response["error"]["kind"] == "cutoff" {
+            "Inspection incomplete. Increase the work limit or reduce the scope.".into()
+        } else {
+            response["error"]["message"]
+                .as_str()
+                .unwrap_or(invalid)
+                .to_owned()
+        });
+    }
+    if !receipt || response["ok"] != true || response.get("error").is_some() {
+        return Err(invalid.into());
+    }
+    let Rules::Assumptions {
+        source_sha256,
+        scenario,
+        property,
+        work_limit,
+        pin_sha256,
+        assumptions,
+    } = Rules::deserialize(&response["report"]).map_err(|_| invalid)?;
+    if source_sha256 != sha256(inputs.source.as_bytes())
+        || scenario != inputs.scenario
+        || property != inputs.property
+        || work_limit.0.to_string() != inputs.work_limit
+        || assumptions.work.0 > work_limit.0
+        || !assumptions.has_consistent_grounding()
+        || pin_sha256 != inputs.pin.as_ref().map(|pin| sha256(pin.text.as_bytes()))
+    {
+        return Err(invalid.into());
+    }
+    if let Some(pin) = &inputs.pin {
+        let payload = crate::verified_report::configuration_payload(&pin.text, &source_sha256)
+            .ok_or(invalid)?;
+        if payload.instance != *assumptions.instance {
+            return Err(invalid.into());
+        }
+    }
+    let mut lines = vec![format!(
+        "{property} in {scenario} · {} directives · {} distinct obligations · {} work units",
+        assumptions.groups.len(),
+        assumptions.obligations.len(),
+        assumptions.work.0
+    )];
+    if !assumptions.groups.is_empty() {
+        lines.push("Weak fairness requires continuous eligibility. Strong fairness also covers repeated opportunities.".into());
+    }
+    let mut remaining = 32;
+    for group in &assumptions.groups {
+        if remaining == 0 {
+            lines.push("More directives omitted.".into());
+            break;
+        }
+        let strength = match group.strength {
+            Strength::Weak => "Weak",
+            Strength::Strong => "Strong",
+        };
+        let origin = group.label.as_ref().map_or_else(
+            || group.declaring_scenario.to_string(),
+            |label| format!("{} · {label}", group.declaring_scenario),
+        );
+        if group.obligation_indices.is_empty() {
+            lines.push(format!(
+                "{origin} · {strength} · No obligations for this scope."
+            ));
+            remaining -= 1;
+        }
+        for &index in group.obligation_indices.iter() {
+            if remaining == 0 {
+                lines.push("More groundings omitted.".into());
+                return Ok(lines);
+            }
+            let call =
+                crate::state::grounded_call(&serde_json::json!(assumptions.obligations[index]));
+            lines.push(format!("{origin} · {strength} · {call}"));
+            remaining -= 1;
+        }
+    }
+    Ok(lines)
+}

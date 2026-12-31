@@ -156,6 +156,14 @@ impl Inputs {
         if !self.pin_compatible() {
             return Err("The pinned configuration belongs to an earlier editor source. Clear it or reopen a compatible artifact.".into());
         }
+        if operation == "inspect_fairness" {
+            let mut request = json!({"operation":operation,"source":self.source,"scenario":self.scenario,
+                "property":self.property,"work_limit":self.work_limit});
+            if let Some(pin) = &self.pin {
+                request["instance"] = json!(pin.text);
+            }
+            return Ok(request);
+        }
         if matches!(operation, "invariant_coverage" | "pending_coverage") {
             if self.solver == Some(SolverMode::Owned) {
                 return Err("Coverage requires exhaustive checking. Select Automatic or Require exhaustive.".into());
@@ -234,6 +242,8 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub inspection: Option<Arc<Result<crate::inspection::Inspection, String>>>,
     #[cfg(target_arch = "wasm32")]
+    pub assumptions: Option<Arc<Result<Vec<String>, String>>>,
+    #[cfg(target_arch = "wasm32")]
     pub pending_error: Option<String>,
     #[cfg(target_arch = "wasm32")]
     pub pending_coverage: Option<Arc<model_workbench_protocol::quality::live::PendingReport>>,
@@ -273,6 +283,8 @@ impl Default for AppState {
             #[cfg(target_arch = "wasm32")]
             inspection: None,
             #[cfg(target_arch = "wasm32")]
+            assumptions: None,
+            #[cfg(target_arch = "wasm32")]
             pending_error: None,
             #[cfg(target_arch = "wasm32")]
             pending_coverage: None,
@@ -307,6 +319,7 @@ impl AppState {
             self.pending_coverage = None;
             self.pending_error = None;
             self.inspection = None;
+            self.assumptions = None;
         }
         self.revision = self
             .revision

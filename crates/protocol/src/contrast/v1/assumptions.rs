@@ -74,7 +74,9 @@ pub(super) fn coherent(assumptions: Option<&Assumptions<'_>>, stage: &Stage) -> 
 }
 
 impl Assumptions<'_> {
-    pub(crate) fn has_consistent_grounding(&self) -> bool {
+    /// Check references, strengths and distinct obligations. This cannot
+    /// establish correspondence to the model or its transition graph.
+    pub fn has_consistent_grounding(&self) -> bool {
         let mut identities = BTreeSet::new();
         if self
             .obligations

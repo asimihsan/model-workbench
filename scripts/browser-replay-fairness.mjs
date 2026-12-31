@@ -1,4 +1,35 @@
 export function registerFairnessCases({test, expect, ready, example, run}) {
+  test("inspect fairness before search, preserve a witness and distinguish cutoff", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page);
+    await example(page,"fair-lock");
+    const inspect = page.getByRole("button",{name:"Inspect fairness assumptions",exact:true});
+    const report = page.locator("#assumption-report");
+    await inspect.click({timeout:3500});
+    await expect(report).toContainText("4 distinct obligations");
+    await expect(report).toContainText("Weak · acquire(alice)");
+    await expect(page.locator("#verdict")).toHaveCount(0);
+    await run(page,"violation");
+    await page.locator("#step-index").fill("3");
+    await page.locator("#step-index").press("Tab");
+    await inspect.click();
+    await expect(report).toContainText("Weak · release(bob)");
+    await expect(page.locator("#step-index")).toHaveValue("3");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await page.locator("#scenario").selectOption("Strong");
+    await expect(report).toHaveCount(0);
+    await page.locator("#property").selectOption("NoStarvation");
+    await inspect.click();
+    await expect(report).toContainText("Strong · acquire(alice)");
+    await expect(report).toContainText("Weak · release(alice)");
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("0");
+    await expect(report).toHaveCount(0);
+    await inspect.click();
+    await expect(report).toContainText("Inspection incomplete");
+    await expect(report).not.toContainText("distinct obligations");
+  });
+
   test("Fair Lock explains intermittent eligibility and links back to the replay", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page);
