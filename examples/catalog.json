@@ -1908,6 +1908,54 @@
           }
         ]
       }
+    },
+    {
+      "id": "review-receipt",
+      "expected_outcome": "holds",
+      "title": "Review receipt",
+      "source": "examples/authorization-scale/approval_membership_control.model",
+      "scenario": "Review",
+      "property": "RecordedMatchesEndorsement",
+      "description": "Check that a saved receipt names the reviewer and channel that earned it.",
+      "guide": {
+        "purpose": "Can we treat two reviewers as interchangeable while keeping the author separate? Check whether a saved receipt preserves both parts of an endorsement.",
+        "state": [
+          "The reviewer and channel describe the endorsement. A second pair describes the receipt. Author marks an empty reviewer slot in either pair."
+        ],
+        "actions": [
+          "endorse chooses one of two reviewers and one of two channels. saveReceipt copies that choice once."
+        ],
+        "assumptions": [
+          "The author cannot endorse. Each change has at most one endorsement and one receipt."
+        ],
+        "scenarios": [
+          {
+            "name": "Review",
+            "explanation": "Start with neither an endorsement nor a receipt."
+          }
+        ],
+        "properties": [
+          {
+            "name": "RecordedMatchesEndorsement",
+            "explanation": "A written receipt must match the endorsement. An unwritten receipt satisfies this invariant too."
+          }
+        ],
+        "outcomes": {
+          "exhausted": "Every reachable written receipt agrees with the endorsement.",
+          "found": "Inspect the reviewer and channel before and after saving the receipt.",
+          "cutoff": "More work is needed to rule out a mismatched receipt."
+        },
+        "nonclaims": [
+          "The invariant allows a receipt to remain unwritten forever. It gives no delivery guarantee."
+        ],
+        "references": [
+          {
+            "title": "Certified safety reduction",
+            "url": "https://modelworkbench.dev/docs/reference/#certified-safety-reduction",
+            "context": "Read the eligibility rules for grouping interchangeable reviewers."
+          }
+        ]
+      }
     }
   ]
 }

@@ -25,6 +25,8 @@ export function registerReductionCases({test, expect, ready, run}) {
     await groups.getByLabel("Reviewer33",{exact:true}).check();
     await expect(page.locator("#run-reduction")).toBeEnabled();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.locator("#plan-reduction").click();
+    await expect(page.locator("#reduction-report")).toContainText("enum with more than 32 values");
     await groups.getByText("Previous identities").click();
     await expect(groups.getByLabel("Reviewer0",{exact:true})).toBeChecked();
     await groups.getByText("Clear all groups").click();
@@ -61,6 +63,41 @@ export function registerReductionCases({test, expect, ready, run}) {
     await page.getByRole("button",{name:"Refresh choices",exact:true}).click();
     await expect(groups).toHaveCount(0);
     await expect(page.locator("#reduction-report")).toHaveCount(0);
+  });
+
+  test("reduced safety teaches which review identities can trade places",async ({page})=>{
+    await ready(page,"/?example=review-receipt");
+    await expect(page.locator("#property")).toHaveValue("RecordedMatchesEndorsement");
+    const report=page.locator("#reduction-report");
+    const groups=page.locator("#identity-groups");
+    const choose=name=>groups.getByRole("checkbox",{name,exact:true}).check();
+    const plan=page.locator("#plan-reduction");
+    const check=page.locator("#run-reduction");
+    await check.click();
+    await expect(report).toContainText("9 representatives");
+    await groups.locator("summary").click();
+    await choose("FirstReviewer");
+    await choose("SecondReviewer");
+    await plan.click();
+    const receipt="Certified Reviewer group: FirstReviewer, SecondReviewer.";
+    await expect(report).toContainText(receipt);
+    await check.click();
+    await expect(report).toContainText("5 representatives");
+    await expect(report).toContainText(receipt);
+    await choose("Author");
+    await plan.click();
+    await expect(report).toContainText("could not certify");
+    await expect(report).not.toContainText("Certified Reviewer group");
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText("model Signatures { enum Person { Author, A, B } var signed: Set<Person> init { signed == {Author} } action retain() when true { signed := signed } invariant Signed = Author in signed scenario S {} check Signed in S }");
+    await expect(page.locator("#property")).toHaveValue("Signed");
+    if (!await groups.getByRole("checkbox",{name:"A",exact:true}).isVisible()) await groups.locator("summary").click();
+    await choose("A");
+    await choose("B");
+    await plan.click();
+    await expect(report).toContainText("Clear the groups to try projection alone");
+    await expect(report).not.toContainText("Certified Person group");
   });
 
   test("reduced safety distinguishes a proposed identity swap from a certified one",async ({page})=>{

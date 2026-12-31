@@ -53,12 +53,34 @@ failure. Choose **Replay reduced counterexample** to open those steps
 in the main results area. Only replay replaces the current result.
 
 Each check has its own work allowance. A cutoff leaves the question open.
-The browser groups states by the variables the property needs. To propose a symmetry, open **Group
-interchangeable identities**. Choose two or more names from one enum.
-For example, two reviewers might play identical roles while the author
-must stay separate. Select only the reviewers. Choose **Plan reduced
-search** to see whether Workbench can certify the swaps. Clear the
-checkboxes to keep all identities separate.
+
+### Which reviewers can trade places?
+
+Open {workbench}`Review receipt <review-receipt>`. An author needs a
+reviewer to endorse a change. A receipt must name the same reviewer and
+channel as the endorsement. Can you swap the reviewers without changing
+the answer?
+
+1. Under **Coverage**, choose **Run reduced check**. Expect nine
+   representatives. There is one initial state and four possible endorsements,
+   each with or without a receipt.
+2. Expand **Group interchangeable identities**. Select `FirstReviewer`
+   and `SecondReviewer` under `Reviewer`. Choose **Plan reduced search**.
+   Look for the certified group. Planning checks the swap without testing
+   the invariant.
+3. Choose **Run reduced check** again. The invariant still holds. Expect
+   five representatives because each channel now needs only one reviewer
+   choice, before and after saving.
+4. Include `Author` and plan again. Workbench declines the swap. The author
+   marks an empty slot and cannot endorse a change. Clear the checkboxes
+   to explore the identities separately.
+
+An unsupported state layout is a different reason to decline. A set of
+signers such as `Set<Person>` has no defined order. If your design allows
+several signers, keep the set and use **Run check**. Replacing it with
+one reviewer would change the question.
+
+### Inspect a larger model from the CLI
 
 You need to check an authorization policy in a model with several users
 and roles. First ask Workbench whether it can group interchangeable

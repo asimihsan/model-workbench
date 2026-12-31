@@ -214,7 +214,7 @@ pub(crate) fn reduction(
     inputs: &Inputs,
     intact: bool,
 ) -> Result<Reduction, String> {
-    use model_workbench_protocol::reduction_plan::{Decision, Phase, Report};
+    use model_workbench_protocol::reduction_plan::{Decision, Decline, Phase, Report};
     let invalid = if execute {
         "The reduced check does not match this request."
     } else {
@@ -274,6 +274,7 @@ pub(crate) fn reduction(
     {
         return Err(invalid.into());
     }
+    let certified = matches!(report.decision, Decision::Ready { .. });
     let mut lines = match report.decision {
         Decision::Ready {
             required_state,
@@ -296,6 +297,9 @@ pub(crate) fn reduction(
             if let Some(detail) = detail {
                 lines.push(detail.into_owned());
             }
+            if matches!(reason, Decline::SymmetryLayout) {
+                lines.push("For example, ordered symmetry does not support set fields or grouping identities from an enum with more than 32 values. Clear the groups to try projection alone.".into());
+            }
             lines.push("Use Run check for ordinary exploration.".into());
             lines
         }
@@ -316,6 +320,11 @@ pub(crate) fn reduction(
             diagnostic.message
         )],
     };
+    if certified {
+        for (sort, members) in groups {
+            lines.push(format!("Certified {sort} group: {}.", members.join(", ")));
+        }
+    }
     lines.push(format!(
         "Planning used {} of {} work units.",
         report.work.0, request.work_limit.0
@@ -352,6 +361,10 @@ fn reduced_run(
         return None;
     };
     let label = format!("{} in {}", req.property, req.scenario);
+    let group_status = match &result.verdict {
+        Verdict::Holds | Verdict::Violation { .. } => "Certified",
+        Verdict::Cutoff { .. } => "Proposed",
+    };
     let first = match result.verdict {
         Verdict::Holds => format!("{label} holds. Reduced search completed."),
         Verdict::Violation { replayed_steps } => format!(
@@ -381,7 +394,10 @@ fn reduced_run(
         ),
     ];
     for (sort, members) in groups {
-        lines.push(format!("Proposed {sort} group: {}.", members.join(", ")));
+        lines.push(format!(
+            "{group_status} {sort} group: {}.",
+            members.join(", ")
+        ));
     }
     if let Some(ArtifactPublication::Failed { diagnostic }) = report.trace {
         lines.push(format!(

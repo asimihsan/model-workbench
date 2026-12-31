@@ -1036,6 +1036,13 @@ from the same enum. You can request one class per enum. A class of
 all classes. Workbench checks each swap before using symmetry. If it
 cannot certify the reduction, the command declines the request.
 
+Ordered symmetry also checks the state representation. A direct
+enum field can hold the reviewer in the [review receipt example](models/review-receipt.md).
+A state variable of type `Set<Person>` prevents this strategy even when
+the reviewers play identical roles. Each enum you group can have at most
+32 values, even if you select just two. Omit the symmetry class to try
+projection alone.
+
 The result counts representative states and generated named edges.
 Add `--json` for the `model-workbench/reduced-safety-check/v1` schema.
 A resource cutoff identifies the phase that did not complete. Use
