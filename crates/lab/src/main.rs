@@ -5,6 +5,8 @@ mod batch_baseline;
 #[cfg(feature = "shared-safety-study")]
 mod batch_fixed;
 mod buffers;
+#[cfg(feature = "behavioral-reduction-study")]
+mod class_discovery;
 mod heap;
 mod identity;
 #[cfg(feature = "checked-induction-study")]
@@ -170,6 +172,11 @@ fn run() -> Result<(), String> {
     #[cfg(feature = "shared-safety-study")]
     if command == "batch-fixed" {
         println!("{}", batch_fixed::run(arguments)?);
+        return Ok(());
+    }
+    #[cfg(feature = "behavioral-reduction-study")]
+    if command == "class-discovery" {
+        println!("{}", class_discovery::run(arguments)?);
         return Ok(());
     }
     #[cfg(feature = "behavioral-reduction-study")]
