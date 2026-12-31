@@ -70,7 +70,15 @@ export async function investigatePrintShop(page,expect,origin,mount) {
   await page.getByRole("link",{name:"Open the scheduling check in Print Shop"}).click();
   await expect(page.locator("#scenario")).toHaveValue("RoutineInspection");
   await expect(page.locator("#property")).toHaveValue("AllOrdersPrinted");
-  await page.getByRole("link",{name:"Scheduling rules",exact:true}).click();
+  const nav = page.locator(".investigation-links");
+  await nav.getByRole("link",{name:"Scheduling rules",exact:true}).press("Enter");
+  // Check before the button click can scroll a hidden destination into view.
+  const heading = page.locator("#relaxation-heading");
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  const top = await heading.evaluate(el=>el.getBoundingClientRect().top);
+  const bottom = await nav.evaluate(el=>el.getBoundingClientRect().bottom);
+  expect(top).toBeGreaterThanOrEqual(bottom);
   await page.locator("#relax-fairness").click();
   await expect(page.locator("#relaxation-results")).toContainText("Drop BellHandling · holds in this scope");
   // The lesson fragment must not change subsequent catalog selections.
