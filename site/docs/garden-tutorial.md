@@ -59,6 +59,24 @@ Would a restart after the acknowledgement test whether the server
 loses an accepted order before replying? Identify the obligation, then
 ask which restarts occurred while the service still owed a reply.
 
+Try this distinction on a delivery service.
+{workbench}`Open the order model <order-delivery>`. Select `ScheduledRetry`
+and `DeliveredAfterAcceptance`. Choose **Coverage**, then **Check coverage**
+under **Response coverage**. The promise starts at acceptance and ends at
+delivery. This model can forget an order. It has no restart action.
+
+Find `attempt`. Three observed transitions start while delivery is due.
+Only one delivers the parcel. Does that mean the other two lose it?
+The check stopped early, so treat these counts as observations. They
+are neither probabilities nor a complete list of possible histories.
+
+Choose **Run check**, then **View witness**, **Go to trigger** and
+**List alternatives**. Compare the `RetryQueued` and `Forgotten` outcomes
+of `attempt`. Which still gives the worker a chance to help?
+Choose `Forgotten` and **Replay continuation failure**.
+[Compare scheduling rules](models/order-delivery.md)
+to see which promise a worker can keep.
+
 Download the {download}`original model <garden.model>` and the
 {download}`late storm model <late-hail.model>` to repeat the
 [command-line investigation](how-to.md#garden-cli).

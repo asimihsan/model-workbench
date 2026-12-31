@@ -12,7 +12,9 @@ accepts it. An order that stays at `Placed` never starts that obligation.
 ## Revisit the point where the order was lost
 
 1. {workbench}`Open Order delivery and retries <order-delivery>`.
-   Choose `BestEffort` and `DeliveredAfterAcceptance`, then **Run check**.
+   For this first experiment, switch the scenario to `BestEffort`.
+   Check that the property is `DeliveredAfterAcceptance`, then choose
+   **Run check**.
 2. Set **State** to `1`, just after acceptance. Choose **List alternatives**.
    Look for three outcomes of `attempt` and **Wait in this state**.
 3. Choose the `attempt` that sets the status to `RetryQueued`. Can the
@@ -58,6 +60,14 @@ for the whole design.</p>
 Keep the scheduling rule and remove the option to forget the order.
 Predict the result, select `NeverForget` and choose **Run check**.
 Which two ways can the store now fulfill the promise?
+
+Choose **Coverage**, then **Check coverage** under **Response coverage**.
+Compare the `attempt` row with the same row under `ScheduledRetry`.
+In `NeverForget` the search completes. Both attempts start while the
+store owes delivery. One delivers immediately. The other queues the
+parcel, so the worker still owes a retry. The `retry` row records the
+remaining way to fulfill the promise. These rows count transitions
+across executions. They do not describe one parcel taking both paths.
 
 ```{raw} html
 <details><summary>Check the repaired design</summary>

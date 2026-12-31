@@ -7,6 +7,8 @@ export async function investigateDelivery(page, expect, origin, mount) {
   await page.locator("article").getByRole("link", {name: "Order delivery and retries", exact: true}).click();
   await expect(page).toHaveURL(origin + mount + "docs/models/order-delivery/");
   const lesson = page.url();
+  const transfer = page.locator("article").getByRole("link",{name:"Open the order model",exact:true});
+
   await expect(page.locator("article details[open]")).toHaveCount(0);
   const answer = page.getByText("Check your reasoning about the worker");
   await expect(answer.locator("..").locator("p")).toBeHidden();
@@ -24,14 +26,39 @@ export async function investigateDelivery(page, expect, origin, mount) {
     await expect(page.locator("#transport-status")).toContainText("continuation failure");
   }
   for (const scenario of ["BestEffort", "ScheduledRetry", "NeverForget"]) {
+    if (scenario === "ScheduledRetry") {
+      await page.goto(origin + mount + "docs/garden-tutorial/");
+      await expect(page.locator("article").getByRole("link",{name:"Compare scheduling rules",exact:true})).toHaveAttribute("href",/models\/order-delivery\/$/);
+      await transfer.click();
+      await expect(page.locator("#example")).toHaveValue("order-delivery");
+      await expect(page.locator("#property")).toHaveValue("DeliveredAfterAcceptance");
+    }
     await page.locator("#scenario").selectOption(scenario);
     await expect(branch).toHaveCount(0);
+    if (scenario !== "BestEffort") {
+      await page.getByRole("link",{name:"Coverage",exact:true}).click();
+      await expect(page.locator("#branch-coverage-heading")).toHaveText("Response coverage");
+      await page.locator("#run-coverage").click();
+      const report=page.locator("#pending-results");
+      await expect(report.locator("h3")).toHaveText("DeliveredAfterAcceptance in "+scenario);
+      // The first attempt can deliver or queue. Only ScheduledRetry can forget.
+      const canForget=scenario==="ScheduledRetry";
+      const count=canForget ? 3 : 2;
+      await expect(report).toContainText(canForget ? "Violation. Exploration stopped early." : "Holds. Exploration complete.");
+      await expect(report.locator("li").filter({hasText:"attempt"})).toContainText(
+        "Named edges "+count+" · While pending "+count+" · Resolved 1");
+      await expect(report.locator("li").filter({hasText:"retry"})).toContainText(
+        "Named edges 1 · While pending 1 · Resolved 1");
+    }
     await page.locator("#run").click();
     if (scenario === "NeverForget") {
       await expect(verdict).toHaveAttribute("data-outcome", "holds");
       break;
     }
     await expect(verdict).toHaveAttribute("data-outcome", "violation");
+    if (scenario === "ScheduledRetry") {
+      await page.getByRole("button",{name:"View witness",exact:true}).click();
+    }
     const step = page.locator("#step-index");
     const loop = page.locator("#lasso");
     await loop.getByRole("button", {name: "Go to loop start"}).click();
