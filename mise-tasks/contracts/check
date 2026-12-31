@@ -20,3 +20,10 @@ run_exporter generate "$temporary/first"
 run_exporter generate "$temporary/second"
 run_exporter check schemas --generated "$temporary/first"
 diff -r -- "$temporary/first" "$temporary/second"
+node --test crates/web/bridge/contracts/project-schema.test.mjs
+run_exporter study-batch-fixture "$temporary/study.json"
+for copy in first second; do
+  node crates/web/bridge/contracts/project-retained.mjs \
+    schemas "$temporary/$copy/manifest.json" "$temporary/study.json" "$temporary/projected-$copy"
+done
+diff -r -- "$temporary/projected-first" "$temporary/projected-second"

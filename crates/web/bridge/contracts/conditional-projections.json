@@ -1,0 +1,236 @@
+{
+  "check-v2": {
+    "/allOf/0/if": [
+      "required",
+      "object"
+    ],
+    "/allOf/0/then/else": [
+      "object"
+    ],
+    "/allOf/0/then/else/properties/trace": [
+      "object"
+    ],
+    "/allOf/0/then/if": [
+      "object"
+    ],
+    "/allOf/0/then/if/properties/result": [
+      "object"
+    ],
+    "/allOf/0/then/if/properties/result/properties/evidence": [
+      "object"
+    ],
+    "/allOf/0/then/then": [
+      "object"
+    ],
+    "/allOf/0/then/then/properties/trace": [
+      "object"
+    ],
+    "/allOf/1/if": [
+      "required",
+      "object"
+    ],
+    "/allOf/1/then/else": [
+      "object"
+    ],
+    "/allOf/1/then/else/properties/configuration": [
+      "object"
+    ],
+    "/allOf/1/then/if": [
+      "object"
+    ],
+    "/allOf/1/then/if/properties/result": [
+      "object"
+    ],
+    "/allOf/1/then/then": [
+      "object"
+    ],
+    "/allOf/1/then/then/properties/configuration": [
+      "object"
+    ],
+    "/allOf/2/allOf/0/if": [
+      "object"
+    ],
+    "/allOf/2/allOf/0/if/properties/request": [
+      "required",
+      "object"
+    ],
+    "/allOf/2/allOf/0/then": [
+      "object"
+    ],
+    "/allOf/2/allOf/0/then/if": [
+      "object"
+    ],
+    "/allOf/2/allOf/0/then/not": [
+      "required",
+      "object"
+    ],
+    "/allOf/2/allOf/0/then/properties/request": [
+      "object"
+    ],
+    "/allOf/2/allOf/0/then/then": [
+      "object"
+    ],
+    "/allOf/2/allOf/0/then/then/properties/request": [
+      "object"
+    ],
+    "/allOf/2/allOf/0/then/then/properties/request/properties/pinned": [
+      "object"
+    ],
+    "/allOf/2/allOf/0/then/then/properties/result": [
+      "object"
+    ],
+    "/allOf/2/allOf/0/then/then/properties/result/properties/evidence": [
+      "object"
+    ],
+    "/allOf/2/allOf/0/then/then/properties/result/properties/solver": [
+      "object"
+    ],
+    "/allOf/2/allOf/1/if/anyOf/0": [
+      "object"
+    ],
+    "/allOf/2/allOf/1/if/anyOf/0/properties/result": [
+      "object"
+    ],
+    "/allOf/2/allOf/1/if/anyOf/0/properties/result/properties/solver": [
+      "object"
+    ],
+    "/allOf/2/allOf/1/if/anyOf/1": [
+      "object"
+    ],
+    "/allOf/2/allOf/1/if/anyOf/1/properties/result": [
+      "object"
+    ],
+    "/allOf/2/allOf/1/if/anyOf/1/properties/result/properties/evidence": [
+      "object"
+    ],
+    "/allOf/2/allOf/1/then": [
+      "object"
+    ],
+    "/allOf/2/allOf/1/then/properties/request": [
+      "required",
+      "object"
+    ],
+    "/if": [
+      "object"
+    ],
+    "/not": [
+      "required",
+      "object"
+    ],
+    "/then": [
+      "required",
+      "object"
+    ],
+    "/then/anyOf/0": [
+      "object"
+    ],
+    "/then/anyOf/0/properties/proof": [
+      "object"
+    ],
+    "/then/anyOf/0/properties/result": [
+      "object"
+    ],
+    "/then/anyOf/0/properties/result/properties/evidence": [
+      "object"
+    ],
+    "/then/anyOf/0/properties/result/properties/evidence/properties/basis": [
+      "object"
+    ],
+    "/then/anyOf/1": [
+      "object"
+    ],
+    "/then/anyOf/1/properties/proof": [
+      "object"
+    ],
+    "/then/anyOf/1/properties/result": [
+      "object"
+    ],
+    "/then/anyOf/1/properties/result/properties/evidence": [
+      "object"
+    ],
+    "/then/anyOf/1/properties/result/properties/evidence/properties/basis": [
+      "object"
+    ]
+  },
+  "check-all-v2": {
+    "/$defs/Row/allOf/0/if": [
+      "required",
+      "object"
+    ],
+    "/$defs/Row/allOf/0/then/else": [
+      "object"
+    ],
+    "/$defs/Row/allOf/0/then/else/properties/trace": [
+      "object"
+    ],
+    "/$defs/Row/allOf/0/then/if": [
+      "object"
+    ],
+    "/$defs/Row/allOf/0/then/if/properties/result": [
+      "object"
+    ],
+    "/$defs/Row/allOf/0/then/if/properties/result/properties/evidence": [
+      "object"
+    ],
+    "/$defs/Row/allOf/0/then/then": [
+      "object"
+    ],
+    "/$defs/Row/allOf/0/then/then/properties/trace": [
+      "object"
+    ],
+    "/$defs/Row/not": [
+      "required",
+      "object"
+    ],
+    "/allOf/0/else": [
+      "object"
+    ],
+    "/allOf/0/else/properties/rows": [
+      "array"
+    ],
+    "/allOf/0/else/properties/rows/items/not": [
+      "required",
+      "object"
+    ],
+    "/allOf/0/if": [
+      "object"
+    ],
+    "/allOf/0/if/properties/request": [
+      "object"
+    ],
+    "/allOf/0/then": [
+      "object"
+    ],
+    "/allOf/0/then/properties/rows": [
+      "array"
+    ],
+    "/allOf/0/then/properties/rows/items": [
+      "required",
+      "object"
+    ],
+    "/allOf/1/else": [
+      "object"
+    ],
+    "/allOf/1/else/properties/request": [
+      "object"
+    ],
+    "/allOf/1/if": [
+      "object"
+    ],
+    "/allOf/1/then": [
+      "object"
+    ],
+    "/allOf/1/then/properties/request": [
+      "object"
+    ],
+    "/if": [
+      "object"
+    ],
+    "/then": [
+      "object"
+    ],
+    "/then/properties/rows": [
+      "array"
+    ]
+  }
+}

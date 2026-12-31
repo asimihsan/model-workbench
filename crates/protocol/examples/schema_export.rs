@@ -37,6 +37,8 @@ enum Operation {
     Generate { output: PathBuf },
     /// Export the host-only fairness selection fixture.
     FairnessFixture { output: PathBuf },
+    /// Export the concrete study safety batch used by the browser bindings pilot.
+    StudyBatchFixture { output: PathBuf },
     /// Check one raw fairness fixture per line from stdin.
     CheckFairnessFixture,
     /// Check the retained schemas and optionally a complete generated directory.
@@ -145,6 +147,15 @@ fn execute(operation: Operation) -> Result<(), Box<dyn Error>> {
         }
         Operation::FairnessFixture { output } => {
             publish(&output, &fairness_selection::bytes()?)?;
+        }
+        Operation::StudyBatchFixture { output } => {
+            let schema = schemars::generate::SchemaSettings::draft2020_12()
+                .for_serialize()
+                .into_generator()
+                .into_root_schema_for::<model_workbench_protocol::check::v2::StudyBatchReport<'static>>();
+            let mut bytes = serde_json::to_vec_pretty(&schema)?;
+            bytes.push(b'\n');
+            publish(&output, &bytes)?;
         }
         Operation::CheckFairnessFixture => {
             fairness_selection::check_raw(io::stdin().lock(), io::stdout().lock())?;
