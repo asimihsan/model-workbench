@@ -183,9 +183,17 @@ fn operation_request(state: &AppState, operation: &str) -> Result<serde_json::Va
     if operation == "compare_fairness" {
         return crate::progress_comparison::request(state);
     }
-    state
+    let mut request = state
         .inputs
-        .request(operation, state.evidence("trace").as_deref())
+        .request(operation, state.evidence("trace").as_deref())?;
+    if matches!(operation, "inspect_reduction" | "check_reduced_safety") {
+        if let Some(error) = crate::quality::classes::issue(state) {
+            return Err(error);
+        }
+        request["request"]["classes"] =
+            serde_json::json!(crate::quality::classes::request(&state.proposals));
+    }
+    Ok(request)
 }
 
 fn start_operation(operation: &str, reveal_loop: bool) {
@@ -428,7 +436,15 @@ impl Runtime {
             // another declaration or configuration.
             let ordering = (!source_changed && !state.axes.is_empty())
                 .then(|| (state.inputs.clone(), std::mem::take(&mut state.axes)));
+            let previous = (!source_changed && !state.proposals.is_empty())
+                .then(|| (state.inputs.clone(), std::mem::take(&mut state.proposals)));
             state.edit_inputs(source_changed, change);
+            if let Some((mut before, groups)) = previous {
+                before.work_limit.clone_from(&state.inputs.work_limit);
+                if before == state.inputs {
+                    state.proposals = groups;
+                }
+            }
             if let Some((mut before, axes)) = ordering {
                 before.work_limit.clone_from(&state.inputs.work_limit);
                 if before == state.inputs {

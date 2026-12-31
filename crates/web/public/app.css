@@ -153,3 +153,7 @@ select { padding-block: 0; }
 #scheduling-pair,#scheduling-choices{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
 #scheduling-choices button,#scheduling-pair button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #transport-status{min-width:0;overflow-wrap:anywhere}
+#identity-groups{min-width:0;overflow-wrap:anywhere}
+#identity-groups fieldset{min-width:0;display:flex;flex-wrap:wrap;gap:.6rem}
+#identity-groups label{display:flex;align-items:center;gap:.4rem;min-height:2rem}
+#identity-groups input{width:auto}

@@ -1,5 +1,6 @@
 //! Explore the current invariant and inspect saved coverage separately.
 
+pub(crate) mod classes;
 mod ranking;
 use leptos::prelude::*;
 
@@ -30,6 +31,7 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
     };
     let is_temporal = Memo::new(move |_| selected("temporal"));
     let temporal = move || is_temporal.get();
+    let invariant = Memo::new(move |_| selected("invariant"));
     let eligible = move || temporal() || selected("invariant");
     view! {
         <section class="artifacts" aria-labelledby="branch-coverage-heading">
@@ -89,13 +91,15 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                     view!{<ul id="dependency-report">{lines.into_iter().map(|line|view!{<li>{line}</li>}).collect_view()}</ul>}
                 }))}
             </div>
-            {move || selected("invariant").then(||view!{
+            {move || invariant.get().then(||view!{
                 <div class="artifact-intro">
                   <h3 id="reduction-heading">"Which state can the search leave out?"</h3>
-                  <p>"Plan to see which variables matter, or run the reduced check directly. Each uses the current work limit separately. Both keep identities separate and preserve your current witness."</p>
-                  <div class="button-row"><button id="plan-reduction" disabled=move || state.with(|s|s.busy || s.inputs.pin.is_some())
+                  <p>"Plan to see which variables matter, or run the reduced check directly. Each uses the current work limit separately. Both preserve your current witness."</p>
+                  <classes::Groups state=state/>
+                  <p role="status">{move ||state.with(classes::issue)}</p>
+                  <div class="button-row"><button id="plan-reduction" disabled=move || state.with(|s|s.busy || s.inputs.pin.is_some() || classes::issue(s).is_some())
                     on:click=move |_|runtime::run_operation("inspect_reduction")>"Plan reduced search"</button>
-                  <button id="run-reduction" disabled=move ||state.with(|s|s.busy||s.inputs.pin.is_some())
+                  <button id="run-reduction" disabled=move ||state.with(|s|s.busy||s.inputs.pin.is_some()||classes::issue(s).is_some())
                     on:click=move |_|runtime::run_operation("check_reduced_safety")>"Run reduced check"</button></div>
                   {move || state.with(|s|s.inputs.pin.is_some()).then(||view!{<p>"Clear the configuration pin to inspect this scenario."</p>})}
                   {move || state.with(|s|s.reduction.as_deref().map(|result|view!{

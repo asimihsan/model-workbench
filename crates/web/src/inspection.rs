@@ -209,6 +209,7 @@ pub(crate) struct Reduction {
 /// Keep planning and checking separate even when both replies are genuine.
 pub(crate) fn reduction(
     execute: bool,
+    groups: &model_workbench_protocol::Scope,
     response: &Value,
     inputs: &Inputs,
     intact: bool,
@@ -259,7 +260,7 @@ pub(crate) fn reduction(
         return Err(invalid.into());
     }
     if execute {
-        return reduced_run(&response["report"], inputs).ok_or_else(|| invalid.to_owned());
+        return reduced_run(&response["report"], inputs, groups).ok_or_else(|| invalid.to_owned());
     }
     let report = Report::decode(&serde_json::to_vec(&response["report"]).map_err(|_| invalid)?)
         .map_err(|_| invalid)?;
@@ -268,7 +269,7 @@ pub(crate) fn reduction(
         || request.scenario != inputs.scenario
         || request.property != inputs.property
         || request.work_limit.0.to_string() != inputs.work_limit
-        || !request.classes.is_empty()
+        || !crate::quality::classes::matches(groups, &request.classes)
         || request.analysis_work_limit.is_some()
     {
         return Err(invalid.into());
@@ -281,7 +282,7 @@ pub(crate) fn reduction(
             "Reduced search can start. This plan gives no verdict.".into(),
             format!("Keep in the state key: {}.", names(&required_state)),
             format!("Leave out of the state key: {}.", names(&omitted_state)),
-            if omitted_state.is_empty() {
+            if omitted_state.is_empty() && groups.is_empty() {
                 "This plan keeps every state variable and uses no symmetry classes. Try Run check first.".into()
             } else {
                 "Choose Run reduced check to test the invariant with this state key.".into()
@@ -322,7 +323,11 @@ pub(crate) fn reduction(
     Ok(Reduction { lines, trace: None })
 }
 
-fn reduced_run(raw: &Value, inputs: &Inputs) -> Option<Reduction> {
+fn reduced_run(
+    raw: &Value,
+    inputs: &Inputs,
+    groups: &model_workbench_protocol::Scope,
+) -> Option<Reduction> {
     use model_workbench_protocol::{
         check::v2::ArtifactPublication,
         reduced_safety::{Check, Cutoff, Verdict, portable::Run},
@@ -334,8 +339,10 @@ fn reduced_run(raw: &Value, inputs: &Inputs) -> Option<Reduction> {
         || req.scenario != inputs.scenario
         || req.property != inputs.property
         || req.work_limit.0.to_string() != inputs.work_limit
-        || !req.classes.is_empty()
-        || req.binding_strategy.is_some()
+        || !crate::quality::classes::matches(groups, &req.classes)
+        || req.binding_strategy
+            != (!groups.is_empty())
+                .then_some(model_workbench_protocol::reduced_safety::BindingStrategy::Membership)
         || req.empty_cache_limits.is_some()
         || req.analysis_work_limit.is_some()
     {
@@ -373,6 +380,9 @@ fn reduced_run(raw: &Value, inputs: &Inputs) -> Option<Reduction> {
             result.work.used.0, req.work_limit.0, result.work.analysis.0, result.work.replay.0
         ),
     ];
+    for (sort, members) in groups {
+        lines.push(format!("Proposed {sort} group: {}.", members.join(", ")));
+    }
     if let Some(ArtifactPublication::Failed { diagnostic }) = report.trace {
         lines.push(format!(
             "Could not export the verified trace. {}",

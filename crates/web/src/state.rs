@@ -114,7 +114,7 @@ impl Inputs {
         }
         if operation == "describe" {
             return Ok(
-                json!({"operation":"describe", "source":self.source,"include_variables":true,"include_fairness_groups":true,"include_action_locations":true}),
+                json!({"operation":"describe", "source":self.source,"include_reduction_choices":true,"include_variables":true,"include_fairness_groups":true,"include_action_locations":true}),
             );
         }
         if self
@@ -261,6 +261,10 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub coverage_status: String,
     #[cfg(target_arch = "wasm32")]
+    pub reduction_choices: Arc<model_workbench_protocol::Scope>,
+    #[cfg(target_arch = "wasm32")]
+    pub proposals: model_workbench_protocol::Scope,
+    #[cfg(target_arch = "wasm32")]
     pub reduction: Option<Arc<crate::inspection::Reduction>>,
     #[cfg(target_arch = "wasm32")]
     pub inspection: Option<Arc<Result<crate::inspection::Inspection, String>>>,
@@ -310,6 +314,10 @@ impl Default for AppState {
             #[cfg(target_arch = "wasm32")]
             coverage_status: String::new(),
             #[cfg(target_arch = "wasm32")]
+            reduction_choices: Arc::default(),
+            #[cfg(target_arch = "wasm32")]
+            proposals: Default::default(),
+            #[cfg(target_arch = "wasm32")]
             reduction: None,
             #[cfg(target_arch = "wasm32")]
             inspection: None,
@@ -357,6 +365,7 @@ impl AppState {
             self.pending_error = None;
             self.inspection = None;
             self.reduction = None;
+            self.proposals.clear();
             self.axes.clear();
             self.comparison_lines = None;
             self.relaxations = None;

@@ -1,6 +1,47 @@
 import { readFileSync } from "node:fs";
 
 export function registerReductionCases({test, expect, ready, run}) {
+  test("reduced safety distinguishes a proposed identity swap from a certified one",async ({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await ready(page,"/?example=rollback");
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText("model Peers { enum Peer { A, B, C } var p: Peer init { p == A } action pick(x: Peer) when true { p := x } invariant Same = p == p invariant NeverA = p != A scenario S {} check Same in S check NeverA in S }");
+    await expect(page.locator("#property")).toHaveValue("Same");
+    const groups=page.locator("#identity-groups");
+    const box=name=>groups.getByRole("checkbox",{name,exact:true});
+    const report=page.locator("#reduction-report");
+    const plan=page.locator("#plan-reduction");
+    const check=page.locator("#run-reduction");
+    await groups.locator("summary").click();
+    await box("B").press("Space");
+    await expect(box("B")).toBeFocused();
+    await expect(check).toBeDisabled();
+    await box("A").check();
+    await plan.click();
+    await expect(report).toContainText("Reduced search unavailable");
+    await box("A").uncheck();
+    await expect(report).toHaveCount(0);
+    await box("C").check();
+    await plan.click();
+    await expect(report).toContainText("Reduced search can start");
+    await expect(report).not.toContainText("no symmetry classes");
+    await check.click();
+    await expect(report).toContainText("Same in S holds.");
+    await expect(report).toContainText("2 representatives");
+    await expect(report).toContainText("Peer group: B, C");
+    await page.locator("#property").selectOption("NeverA");
+    await expect(box("C")).not.toBeChecked();
+    await box("C").check();
+    await box("B").check();
+    await check.click();
+    await expect(report).toContainText("NeverA in S failed.");
+    await expect(report).toContainText("Peer group: B, C");
+    await page.locator("#replay-reduced").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+
   test("reduced safety replays its own bytes without an ordinary witness and stops one unit short", async ({page})=>{
     await page.route("**/pkg/engine-worker.js",async route=>{
       const response=await route.fetch();

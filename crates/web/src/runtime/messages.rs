@@ -351,6 +351,7 @@ pub(super) fn receive(text: &str) {
         ) {
             let result = crate::inspection::reduction(
                 operation == "check_reduced_safety",
+                &current.proposals,
                 &response,
                 &current.inputs,
                 matches_presentation(&message),
@@ -495,6 +496,12 @@ pub(super) fn receive(text: &str) {
                 let retained = state.restore_comparison(&description.variables, indexed);
                 if !indexed {
                     state.group = None;
+                }
+                let choices=matches_presentation(&message).then(||Deserialize::deserialize(&response["report"]["reduction_choices"]).ok()).flatten().unwrap_or_default();
+                if *state.reduction_choices!=choices {
+                    state.reduction_choices=std::sync::Arc::new(choices);
+                    state.proposals.clear();
+                    state.reduction=None;
                 }
                 state.accept_description(description);
                 // Ranks belong to the exact list of names, even when the

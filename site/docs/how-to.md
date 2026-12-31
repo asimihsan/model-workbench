@@ -53,8 +53,12 @@ failure. Choose **Replay reduced counterexample** to open those steps
 in the main results area. Only replay replaces the current result.
 
 Each check has its own work allowance. A cutoff leaves the question open.
-The browser groups states by the variables the property needs. The CLI
-can also group interchangeable identities.
+The browser groups states by the variables the property needs. To propose a symmetry, open **Group
+interchangeable identities**. Choose two or more names from one enum.
+For example, two reviewers might play identical roles while the author
+must stay separate. Select only the reviewers. Choose **Plan reduced
+search** to see whether Workbench can certify the swaps. Clear the
+checkboxes to keep all identities separate.
 
 You need to check an authorization policy in a model with several users
 and roles. First ask Workbench whether it can group interchangeable
