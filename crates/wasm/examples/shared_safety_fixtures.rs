@@ -92,7 +92,31 @@ fn main() {
         }
     }
     assert!(observed_cutoff && replayed > 0);
+    let fencing = include_str!("../../../examples/fencing/fencing.model");
+    for solver in ["auto", "exhaustive"] {
+        let group = add(
+            json!({"operation":"study_safety_batch","source":fencing,"solver":solver,
+            "share_safety":true,"filters":{"scenarios":["Safe"],
+            "properties":["NoStaleWrites","GrantBlocksFirstOldWrite"]}}),
+        );
+        assert_eq!(group["report"]["shared_groups"], "1", "{group}");
+        for (i, property) in ["NoStaleWrites", "GrantBlocksFirstOldWrite"]
+            .into_iter()
+            .enumerate()
+        {
+            let single = add(
+                json!({"operation":"check_verified","source":fencing,"solver":solver,
+                "scenario":"Safe","property":property}),
+            );
+            assert_eq!(single["ok"], true, "{single}");
+            let row = &group["report"]["rows"][i];
+            assert_eq!(row["check"]["result"], single["report"]["result"]);
+            assert_eq!(row["trace"]["artifact"], single["report"]["trace"]);
+        }
+    }
     for (field, bad) in [
+        ("solver", json!({"auto":null})),
+        ("solver", json!(null)),
         ("work_limit", json!("01")),
         ("work_limit", json!(1)),
         ("work_limit", json!("18446744073709551615")),

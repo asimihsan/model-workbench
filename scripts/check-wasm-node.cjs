@@ -8,7 +8,12 @@ const session = new binding.WorkbenchSession();
 for (const [index, fixture] of fixtures.entries()) {
   const actual = JSON.parse(binding.execute(fixture.request));
   assert.deepStrictEqual(actual, fixture.expected, `WASM/native parity case ${index}`);
-  assert.deepStrictEqual(JSON.parse(session.execute(fixture.request)), actual,
+  const bytes = session.execute(fixture.request);
+  if (actual.report?.kind === 'study_safety_batch_v1' || !actual.ok) {
+    const digest = actual.ok ? require('node:crypto').createHash('sha256').update(bytes).digest('hex') : undefined;
+    assert.equal(session.presentation_sha256(), digest, `batch receipt case ${index}`);
+  }
+  assert.deepStrictEqual(JSON.parse(bytes), actual,
     `prepared session parity case ${index}`);
   if (actual.ok && actual.report.kind === 'check') {
     for (const value of Object.values(actual.report.stats)) {

@@ -32,6 +32,14 @@ example that distinguishes FIFO delivery from membership in a queue.
 | JSON/WASM with branch observation | `invariant_coverage`, `pending_coverage` |
 | Experimental shared safety build | `study_safety_batch` |
 
+In the experimental shared safety build, `study_safety_batch` accepts up to
+eight declared checks. Omitting `solver` preserves exhaustive checking.
+Use `"solver": "auto"` for a group of state or transition invariants.
+Explicit `"owned"` is unsupported. Each check keeps its own work allowance
+and solver selection. Set `share_safety` to true to request shared traversal.
+The `shared_groups` count reports how many groups used it. A count of zero
+means the checks ran independently.
+
 `describe` returns source-ordered **scenario/property/kind associations**, not independent name lists, each with the outcome its `expect` clause declares, when it has one. It validates declarations without searching or claiming full expression type validation. A selected check performs semantic elaboration.
 
 For runnable workflows, see the [task guides](how-to.md). The [report format index](report-formats.md) lists the CLI schemas and their result fields.

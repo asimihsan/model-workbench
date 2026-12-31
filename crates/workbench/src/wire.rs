@@ -138,6 +138,8 @@ enum Request {
         source: String,
         filters: model_workbench_protocol::check::v2::BatchFilters,
         share_safety: bool,
+        #[serde(default = "study_batch::default_solver")]
+        solver: model_workbench_protocol::check::v2::SolverMode,
         work_limit: Option<String>,
     },
     CheckPinned {
@@ -281,6 +283,7 @@ impl Session {
                     result["report"]["kind"].as_str(),
                     Some(
                         "verified_check"
+                            | "study_safety_batch_v1"
                             | "check_trace_v1"
                             | "check_artifacts_v1"
                             | "fairness_assumptions_v1"
@@ -383,8 +386,13 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
         ));
     }
     #[cfg(feature = "shared-safety-study")]
-    if json["operation"] == "study_safety_batch" && !json["filters"].is_object() {
-        return Err(bad("safety batch filters must be a JSON record"));
+    if json["operation"] == "study_safety_batch" {
+        if !json["filters"].is_object() {
+            return Err(bad("safety batch filters must be a JSON record"));
+        }
+        if json.get("solver").is_some_and(|solver| !solver.is_string()) {
+            return Err(bad("safety batch solver must be a string"));
+        }
     }
     #[cfg(feature = "behavioral-reduction-study")]
     if matches!(
@@ -600,6 +608,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             source,
             filters,
             share_safety,
+            solver,
             work_limit,
         } => {
             let document = session.document(&source)?;
@@ -608,7 +617,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                 work_limit: limit(work_limit)?,
                 ..CheckOptions::default()
             };
-            study_batch::execute(document, options, filters, share_safety)
+            study_batch::execute(document, options, filters, share_safety, solver)
         }
         Request::CheckPinned {
             source,

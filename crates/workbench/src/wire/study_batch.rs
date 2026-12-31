@@ -3,8 +3,9 @@
 use model_workbench_protocol::{
     WorkUnits,
     check::v2::{
-        BatchFilters, Check, DiagnosticReport, QueryDescription, STUDY_BATCH_MAX_ROWS, Span,
-        StudyBatchKind, StudyBatchReport, StudyBatchRow, StudyBatchTrace,
+        BatchFilters, Check, DiagnosticReport, QueryDescription, STUDY_BATCH_MAX_ROWS,
+        SolverMode as RequestedSolver, Span, StudyBatchKind, StudyBatchReport, StudyBatchRow,
+        StudyBatchTrace,
     },
 };
 use serde_json::Value as Json;
@@ -19,11 +20,17 @@ const MAX_WORK_PER_QUERY: u64 = 500_000_000;
 const MAX_BATCH_WORK: u64 = 1_000_000_000;
 const MAX_BATCH_ROW_BYTES: usize = 8 * 1024 * 1024;
 
+// Preserve the original study protocol for callers that omit the solver.
+pub(super) fn default_solver() -> RequestedSolver {
+    RequestedSolver::Exhaustive
+}
+
 pub(super) fn execute(
     document: &Document,
     options: CheckOptions,
     filters: BatchFilters,
     share_safety: bool,
+    requested: RequestedSolver,
 ) -> Result<Json, Diagnostic> {
     let work_limit = options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
     let plan = BatchCheckPlan::prepare(
@@ -31,7 +38,15 @@ pub(super) fn execute(
         filters,
         BatchCheckOptions {
             check: options,
-            solver: Some(SolverMode::Exhaustive),
+            solver: Some(match requested {
+                RequestedSolver::Auto => SolverMode::Auto,
+                RequestedSolver::Exhaustive => SolverMode::Exhaustive,
+                RequestedSolver::Owned => {
+                    return Err(super::bad(
+                        "shared safety does not support explicit owned solving",
+                    ));
+                }
+            }),
             share_safety,
             ..Default::default()
         },
@@ -41,6 +56,20 @@ pub(super) fn execute(
         return Err(super::bad(format!(
             "select 1 to {STUDY_BATCH_MAX_ROWS} declared checks for the safety batch study"
         )));
+    }
+    // Automatic grouping targets behavioral safety only. Rows carry the
+    // typed result and trace, without a separately encoded instance file.
+    if requested == RequestedSolver::Auto
+        && (0..count).any(|index| {
+            !matches!(
+                plan.query(index).map(|query| query.kind),
+                Some(crate::QueryKind::Invariant | crate::QueryKind::TransitionInvariant)
+            )
+        })
+    {
+        return Err(super::bad(
+            "automatic safety batches require only behavioral invariants",
+        ));
     }
     if work_limit > MAX_WORK_PER_QUERY || work_limit * count as u64 > MAX_BATCH_WORK {
         return Err(super::bad(format!(
