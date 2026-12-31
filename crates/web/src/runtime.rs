@@ -56,6 +56,7 @@ struct Pending {
     inputs: Inputs,
     operation: String,
     replay_trace_sha256: Option<String>,
+    selected_edit: Option<(u8, String)>,
     explain_fairness: bool,
     reveal_loop: bool,
     group: Option<group::Run>,
@@ -226,6 +227,30 @@ fn start_operation(operation: &str, reveal_loop: bool) {
             return;
         }
         if let Err(message) = runtime.send_with_loop(operation, None, reveal_loop) {
+            runtime.fail(&message);
+        }
+    });
+}
+pub fn collect_edit(index: u8) {
+    with(|runtime| {
+        let state = runtime.state.get_untracked();
+        if state.busy
+            || !state
+                .relaxations
+                .as_ref()
+                .is_some_and(|r| r.choices.iter().any(|(i, _)| *i == index))
+        {
+            return;
+        }
+        let Ok(mut request) = operation_request(&state, "relax_fairness") else {
+            return;
+        };
+        request["evidence_row"] = serde_json::json!(index);
+        if let Err(message) = runtime.dispatch("relax_fairness", request, state, |app| {
+            app.relaxations = None;
+            app.status =
+                "Rechecking the original comparison and collecting one verified replay…".into();
+        }) {
             runtime.fail(&message);
         }
     });
@@ -550,7 +575,24 @@ impl Runtime {
             revision: snapshot.revision.to_string(),
             request: request.to_string(),
         };
+        let selected_edit =
+            if operation == "relax_fairness" && request.get("evidence_row").is_some() {
+                let index = serde_json::from_value::<u8>(request["evidence_row"].clone())
+                    .map_err(|_| "Invalid scheduling row.")?;
+                Some((
+                    index,
+                    snapshot
+                        .relaxations
+                        .as_ref()
+                        .ok_or("Run scheduling checks first.")?
+                        .identity
+                        .clone(),
+                ))
+            } else {
+                None
+            };
         self.pending = Some(Pending {
+            selected_edit,
             id: id.clone(),
             revision: snapshot.revision,
             inputs: snapshot.inputs,

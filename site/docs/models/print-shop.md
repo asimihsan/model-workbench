@@ -32,7 +32,12 @@ Look for a rule you can drop while the guarantee still holds. Each check
 starts from the same baseline. The results don't tell you whether you can
 drop several rules together.
 
-To keep the counterexamples, build the CLI from the repository root with
+Choose **Show failure · Drop LedgerInspection**. Workbench reruns the
+comparison and shows the missed bell in the replay. Choose **Save
+matching source** and **Save matching trace**. Keep the files together.
+The trace belongs to the edited model. Your original source stays open.
+
+To save all the counterexamples at once, build the CLI from the repository root with
 `cargo build --release -p model-workbench-cli`. Run the relaxation
 experiment on the bundled model using a fresh evidence directory.
 

@@ -1,3 +1,6 @@
+import {readFileSync} from "node:fs";
+import {createHash} from "node:crypto";
+
 export function registerRelaxationCases({test, expect, ready, example, run}) {
   test("single fairness changes distinguish Print Shop guarantees and an incomplete replay",async({page})=>{
     await page.setViewportSize({width:390,height:844});
@@ -15,15 +18,44 @@ export function registerRelaxationCases({test, expect, ready, example, run}) {
     await expect(results).toContainText("Drop BellHandling · holds in this scope");
     await expect(results).toContainText("Drop LedgerInspection · violation · replay verified");
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
+    const ledger=page.getByRole("button",{name:"Show failure · Drop LedgerInspection"});
+    await ledger.click();
+    const pair=page.locator("#scheduling-pair");
+    await expect(pair).toBeFocused();
+    await expect(pair).toContainText("orderPoster → finishWarmup → missBell → loop starts → stay in this state → repeat the loop");
+    const download=async name=>{
+      const saved=page.waitForEvent("download");
+      await pair.getByRole("button",{name}).click();
+      const file=await saved;
+      return [file.suggestedFilename(),readFileSync(await file.path(),"utf8")];
+    };
+    const [modelName,source]=await download("Save matching source");
+    const [traceName,trace]=await download("Save matching trace");
+    const prefix="scheduling-"+createHash("sha256").update(trace).digest("hex").slice(0,12);
+    expect(modelName).toBe(prefix+".model");
+    expect(traceName).toBe(prefix+".trace.json");
+    expect(source).not.toContain("assume LedgerInspection:");
+    expect(source).toContain("assume BellHandling:");
+    expect(JSON.parse(trace).payload.source_sha256).toBe(createHash("sha256").update(source).digest("hex"));
+    const replay=await page.evaluate(async({source,trace})=>{
+      const {executeTool}=await import("./webmcp.js");
+      return (await executeTool("replay",{source,trace,work_limit:"5000000"})).status;
+    },{source,trace});
+    expect(replay).toBe("valid_replay");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
     await page.locator(".advanced summary").click();
     // Pay for all checks and the first replay, leaving too little work for the last.
     const charges=await results.getByText(/Inspection used/).textContent();
     const match=/Checks used (\d+) and verified replays used (\d+)/.exec(charges);
     await page.locator("#work-limit").fill(String(Number(match[1])+Number(match[2])-1));
     await expect(results).toHaveCount(0);
+    await expect(pair).toHaveCount(0);
     await action.click();
     await expect(results).toContainText("checks complete · replay incomplete");
     await expect(results).toContainText("Drop LedgerInspection · violation · replay incomplete");
+    await expect(ledger).toHaveCount(0);
+    await page.getByRole("button",{name:"Show failure · Drop Warmup"}).click();
+    await expect(pair).toContainText("orderPoster → loop starts");
     await page.locator("#work-limit").fill("0");
     await action.click();
     await expect(results).toContainText("checks incomplete · replay none requested");
@@ -43,6 +75,8 @@ export function registerRelaxationCases({test, expect, ready, example, run}) {
     await expect(results).toContainText("No labeled assumptions");
     await expect(results).toContainText("Unlabeled assumptions left in place: 2");
     await expect(results).toContainText("Baseline · violation · replay verified");
+    await page.getByRole("button",{name:"Show failure · Baseline"}).click();
+    await expect(page.locator("#scheduling-pair")).toContainText("repeat the loop");
     await expect(page.locator("#step-index")).toHaveValue("3");
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
   });

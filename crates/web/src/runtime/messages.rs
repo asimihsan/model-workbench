@@ -152,6 +152,7 @@ pub(super) fn receive(text: &str) {
             }
         };
         let operation = pending.operation.clone();
+        let selected_edit = pending.selected_edit.clone();
         let reveal_loop = pending.reveal_loop;
         if let Some(trace_sha256) = &pending.replay_trace_sha256
             && response["ok"] != false
@@ -274,13 +275,20 @@ pub(super) fn receive(text: &str) {
             return;
         }
         if operation == "relax_fairness" {
-            let lines =
-                crate::relaxation::read(&response, &current.inputs, matches_presentation(&message))
-                    .unwrap_or_else(|message| vec![message]);
+            let results = crate::relaxation::read(
+                &response,
+                &current.inputs,
+                matches_presentation(&message),
+                selected_edit,
+            )
+            .unwrap_or_else(|message| crate::relaxation::Results {
+                lines: vec![message],
+                ..Default::default()
+            });
             runtime.state.update(|state| {
                 state.busy = false;
-                state.status = lines[0].clone();
-                state.relaxations = Some(lines.into());
+                state.status = results.lines[0].clone();
+                state.relaxations = Some(results.into());
             });
             request_animation_frame(move || {
                 let doc = document();
@@ -288,7 +296,11 @@ pub(super) fn receive(text: &str) {
                 if active == doc.body().map(Into::into)
                     || active.is_some_and(|e| e.id() == "relax-fairness")
                 {
-                    editor::focus("relaxation-results");
+                    editor::focus(if doc.get_element_by_id("scheduling-pair").is_some() {
+                        "scheduling-pair"
+                    } else {
+                        "relaxation-results"
+                    });
                 }
             });
             return;

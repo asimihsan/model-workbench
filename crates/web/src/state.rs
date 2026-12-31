@@ -247,7 +247,7 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub comparison_lines: Option<Arc<Vec<crate::progress_comparison::Line>>>,
     #[cfg(target_arch = "wasm32")]
-    pub relaxations: Option<Arc<Vec<String>>>,
+    pub relaxations: Option<Arc<crate::relaxation::Results>>,
     #[cfg(target_arch = "wasm32")]
     pub assumptions: Option<Arc<Result<Vec<String>, String>>>,
     #[cfg(target_arch = "wasm32")]

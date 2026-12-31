@@ -1,12 +1,33 @@
 //! Read single scheduling changes alongside the original witness.
 use crate::{artifact_digest::sha256, state::Inputs};
 use model_workbench_protocol::fairness::{
-    relaxation::{Edit, Replay, Report, ResultRow, Verdict},
+    relaxation::{Artifact, Edit, Replay, Report, ResultRow, SelectedEvidence, Verdict},
     v1::Completion,
 };
 use serde_json::Value;
 
-pub fn read(response: &Value, inputs: &Inputs, receipt: bool) -> Result<Vec<String>, String> {
+#[derive(Debug, Default)]
+pub struct Results {
+    pub identity: String,
+    pub lines: Vec<String>,
+    pub choices: Vec<(u8, String)>,
+    pub pair: Option<Pair>,
+}
+
+#[derive(Debug)]
+pub struct Pair {
+    pub name: String,
+    pub source: String,
+    pub trace: String,
+    pub steps: String,
+}
+
+pub fn read(
+    response: &Value,
+    inputs: &Inputs,
+    receipt: bool,
+    requested: Option<(u8, String)>,
+) -> Result<Results, String> {
     let invalid = "The scheduling report did not match this query. Run it again.";
     if response["ok"] == false && response.get("report").is_none() {
         return Err(response["error"]["message"]
@@ -22,7 +43,25 @@ pub fn read(response: &Value, inputs: &Inputs, receipt: bool) -> Result<Vec<Stri
     {
         return Err(invalid.into());
     }
-    let report = Report::decode(outer["relaxation"].to_string().as_bytes()).map_err(|_| invalid)?;
+    let encoded = outer["relaxation"].to_string();
+    let identity = sha256(encoded.as_bytes());
+    let report = Report::decode(encoded.as_bytes()).map_err(|_| invalid)?;
+    let mut results = Results {
+        identity,
+        ..Default::default()
+    };
+    let selected = match (requested, outer.get("selected_evidence")) {
+        (None, None) => None,
+        (Some((index, expected)), Some(value)) if expected == results.identity => {
+            let selection =
+                SelectedEvidence::decode(value.to_string().as_bytes()).map_err(|_| invalid)?;
+            if index != selection.ordinal {
+                return Err(invalid.into());
+            }
+            Some(selection)
+        }
+        _ => return Err(invalid.into()),
+    };
     if report.source_sha256 != sha256(inputs.source.as_bytes())
         || report.scenario != inputs.scenario
         || report.property != inputs.property
@@ -85,6 +124,39 @@ pub fn read(response: &Value, inputs: &Inputs, receipt: bool) -> Result<Vec<Stri
                 unchanged_grounded_obligations,
             } => (format!("Drop {label}"), unchanged_grounded_obligations),
         };
+        if let ResultRow::Checked {
+            source_sha256,
+            result:
+                Verdict::Violation {
+                    replay: Replay::Verified { trace_sha256, .. },
+                },
+            ..
+        } = &row.assessment
+        {
+            let ordinal = u8::try_from(row.ordinal).map_err(|_| invalid)?;
+            results.choices.push((ordinal, name.clone()));
+            if let Some(selection) = &selected
+                && selection.ordinal == ordinal
+            {
+                match &selection.artifact {
+                    Artifact::SizeLimit {} => lines.push(format!(
+                        "{name} · pair exceeds 2 MiB. Use the CLI with --trace-dir."
+                    )),
+                    Artifact::Pair { source, trace }
+                        if sha256(source.as_bytes()) == *source_sha256
+                            && sha256(trace.as_bytes()) == *trace_sha256 =>
+                    {
+                        results.pair = Some(Pair {
+                            name: name.clone(),
+                            source: source.clone(),
+                            trace: trace.clone(),
+                            steps: steps(trace).ok_or(invalid)?,
+                        });
+                    }
+                    _ => return Err(invalid.into()),
+                }
+            }
+        }
         let trigger_note = match &row.assessment {
             ResultRow::Checked {
                 result: Verdict::Holds {},
@@ -137,5 +209,78 @@ pub fn read(response: &Value, inputs: &Inputs, receipt: bool) -> Result<Vec<Stri
         lines.push(format!("{name} · {outcome}{same}{trigger_note}"));
     }
     lines.push(format!("Inspection used {} of {} units separately. Checks used {} and verified replays used {} of {} shared units.",report.inspection_work.0,report.inspection_limit.0,report.check_work.0,report.verified_replay_work.0,report.work_limit.0));
-    Ok(lines)
+    if let Some(selection) = selected
+        && !results.choices.iter().any(|(i, _)| *i == selection.ordinal)
+    {
+        return Err(invalid.into());
+    }
+    results.lines = lines;
+    Ok(results)
+}
+
+// The digest binds these labels to the exact engine-generated trace.
+fn steps(trace: &str) -> Option<String> {
+    let raw: Value = serde_json::from_str(trace).ok()?;
+    let payload = &raw["payload"];
+    let steps = payload["witness"]["steps"].as_array()?;
+    let start = usize::try_from(payload["lasso"]["loop_start"].as_u64()?).ok()?;
+    if start >= steps.len() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for (index, step) in steps.iter().take(32).enumerate() {
+        if index == start {
+            parts.push("loop starts");
+        }
+        let action = step["action"].as_str()?;
+        parts.push(if action == "@stutter" {
+            "stay in this state"
+        } else {
+            action
+        });
+    }
+    if steps.len() > 32 {
+        parts.push("… see the saved trace for the rest");
+    } else {
+        parts.push("repeat the loop");
+    }
+    Some(parts.join(" → "))
+}
+
+pub fn panel(results: std::sync::Arc<Results>) -> impl leptos::IntoView {
+    use leptos::prelude::*;
+    let failure = RwSignal::new(false);
+    let choices=results.choices.iter().map(|(ordinal,name)|{
+        let index=*ordinal;
+        view!{<button on:click=move |_| crate::runtime::collect_edit(index)>{format!("Show failure · {name}")}</button>}
+    }).collect_view();
+    let pair=results.pair.as_ref().map(|pair|{
+        let source=results.clone();
+        let trace=results.clone();
+        let prefix=format!("scheduling-{}",&sha256(pair.trace.as_bytes())[..12]);
+        let model_file=format!("{prefix}.model");
+        let trace_file=format!("{prefix}.trace.json");
+        view!{
+            <div id="scheduling-pair" tabindex="-1">
+                <h4>{format!("Replayed failure · {}",pair.name)}</h4>
+                <p>{pair.steps.clone()}</p>
+                <p>"Save both files. Replay this trace against the matching source. Your editor and current witness stay unchanged."</p>
+                <div class="button-row">
+                    <button on:click=move |_| if let Some(pair)=&source.pair {
+                        failure.set(crate::bridge::download(&model_file,&pair.source).is_err());
+                    }>"Save matching source"</button>
+                    <button on:click=move |_| if let Some(pair)=&trace.pair {
+                        failure.set(crate::bridge::download(&trace_file,&pair.trace).is_err());
+                    }>"Save matching trace"</button>
+                </div>
+                {move ||failure.get().then_some("Could not start the download. Try again.")}
+            </div>
+        }
+    });
+    view! {
+        <ul id="relaxation-results" tabindex="-1" aria-labelledby="relaxation-heading">{results.lines.iter().map(|line|view!{<li>{line.clone()}</li>}).collect_view()}</ul>
+        {(!results.choices.is_empty()).then_some("Showing a failure reruns the comparison with the same work limit.")}
+        <div class="button-row" id="scheduling-choices">{choices}</div>
+        {pair}
+    }
 }
