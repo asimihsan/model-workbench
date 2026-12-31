@@ -12,7 +12,7 @@ const inventory = [
   ["Check", "Check", "check", "storage, witnesses and diagrams"],
   ["Contrast", "Contrast", "contrast", ""],
   ["Replay", "Replay", "replay", ""],
-  ["", "ShortenLoop", "", "loop shortening"],
+  ["", "ShortenLoop", "shorten_loop", ""],
   ["", "ReplayDiagram", "replay_diagram", "custom diagram styles"],
   ["VerifiedCheck OwnedCheck ReplayProof", "CheckVerified CheckPinned", "check_verified", "proof files and independent proof replay"],
   ["Quality", "InvariantCoverage", "invariant_coverage", "manifest expectations and trigger coverage"],

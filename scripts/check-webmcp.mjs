@@ -32,7 +32,7 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(17);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(18);
   await checkPolicy(page,source,await readFile(root+"/examples/pip/packages.model","utf8"));
   await checkBatch(page,source);
   await checkFairnessHints(page,fair);
@@ -168,6 +168,21 @@ try {
         guardCutoff.report.guards.edges[0].evidence.status !== "cutoff" ||
         full.report.guards.exhausted || full.report.work !== fairReplay.report.work ||
         Object.hasOwn(fairReplay.report,"guards")) throw Error("Guard work changed replay");
+    const originalLoop = JSON.parse(fairness.report.baseline.replay.trace);
+    const loopSteps = originalLoop.payload.witness.steps;
+    const one = loopSteps.length;
+    loopSteps.push(...loopSteps.slice(originalLoop.payload.lasso.loop_start));
+    originalLoop.sha256 = new Uint8Array(await crypto.subtle.digest("SHA-256",
+      new TextEncoder().encode(JSON.stringify(originalLoop.payload)))).toHex();
+    const doubled = {...replay,source:fair,trace:JSON.stringify(originalLoop)};
+    const shorter = await invoke("shorten_loop",doubled);
+    if (shorter.status !== "shortened" || shorter.report.outcome.retained_steps!==one ||
+        shorter.report.outcome.original_steps!==loopSteps.length) throw Error("Wrong shortened loop");
+    const again = {...doubled,trace:shorter.report.outcome.trace};
+    if ((await invoke("replay",again)).status!=="valid_replay" ||
+        (await invoke("shorten_loop",again)).status!=="unchanged" ||
+        (await invoke("shorten_loop",{...doubled,work_limit:"0"})).status!=="cutoff" ||
+        (await invoke("shorten_loop",replay)).status!=="diagnostic") throw Error("Incorrect loop evidence");
     const rules = fairReplay.report.fairness.rules;
     const edges = fairReplay.report.disabling_edges;
     const waiting = rules.findIndex(r=>r.action==="acquire" && r.satisfied_count===0);

@@ -70,6 +70,7 @@ const fields = {
     mapping:{type:"string",minLength:1,maxLength:65536,description:"Exact observation or operation mapping JSON text. Preserve the original bytes."},
     recording:{type:"string",minLength:1,maxLength:262144,description:"Exact normalized recording JSON text including its configuration and property."}},
   check_all:{source, solver, work_limit, scenarios:batchNames, properties:batchNames},
+  shorten_loop:{source, trace, work_limit},
   resolve_bundle:{
     entry:{type:"string",maxLength:64,pattern:"^[A-Za-z0-9_-]+$",description:"ID of the model to resolve."},
     bundle:{type:"string",minLength:1,maxLength:2097152,description:"Exact model-workbench/source-bundle/v1 JSON text, up to 2 MiB."}
@@ -88,6 +89,7 @@ const descriptions = {
   describe:"List state variables and declared scenario and property pairs for a supplied finite model. Does not check the design or validate all expressions.",
   check:"Check one supplied model and exact declared pair with ordinary exhaustive checking. A cutoff is inconclusive. Returns a summary without witness or trace.",
   contrast:"Compare two scenarios for one property. Supply baseline_trace to replay a specific failure instead of searching for one. Optional state selects a baseline position. Use observables in behavior mode to track variable differences before a blocked call. Inspect assessment for the baseline path and alternative.result for the independent verdict. Blocking one path does not establish safety. Includes replayable trace text when available.",
+  shorten_loop:"Remove exact copies of a repeated temporal loop under a shared work limit. Only shortened returns a replacement trace, after independent strict replay. Unchanged does not establish global minimality. Cutoff names the interrupted phase.",
   replay:"Strictly replay a trace against its original model. A valid replay confirms this execution only. Use explain_fairness with an optional separate guard_work_limit to diagnose disabling steps. Incomplete diagnoses do not change replay validity.",
   replay_diagram:"Strictly replay a supplied trace and return Mermaid sequence diagram text. A diagram describes this execution only. Keep the original trace for replay.",
   check_verified:"Check one supplied scenario and property with explicit solver selection. Prefer auto. Inspect report.result.verdict, solver and evidence. A cutoff is inconclusive. Optionally supply an instance to restrict the claim to one configuration. Replay report.trace separately.",

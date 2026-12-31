@@ -316,6 +316,14 @@ agent.
   Each edge names its zero-based rule and source. A false guard can
   include a half-open UTF-8 byte span. Check `exhausted` before using
   the result. A diagnostic cutoff leaves a valid replay intact.
+- `model_workbench_shorten_loop` takes `source`, `trace` and `work_limit`.
+  Use it for temporal traces with repeated copies of the same loop.
+  Only `shortened` returns a replacement in `report.outcome.trace`.
+  Each step must match, including its arguments and destination.
+  `unchanged` means this loop contains no exact repetition.
+  `cutoff` names the interrupted phase in `report.outcome.phase`.
+  Both replays and the repetition scan share the work allowance.
+  The agent response limit is 64 KiB.
 - `model_workbench_replay_diagram` takes `source`, `trace` and `work_limit`.
   Set `detail` to `full` for the starting state and scenario bindings.
   Omit it or use `explained` for the shorter diagram.
