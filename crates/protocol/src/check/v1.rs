@@ -32,6 +32,7 @@ pub enum Verdict {
 pub enum Progress {
     InvariantCutoff {
         completed_instances: WorkUnits,
+        #[serde(deserialize_with = "Deserialize::deserialize")]
         active: Option<ActiveProgress>,
     },
     TemporalCutoff {
@@ -48,6 +49,7 @@ pub struct ActiveProgress {
     pub predicate_checked: WorkUnits,
     pub fully_expanded: WorkUnits,
     pub waiting: WorkUnits,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub partial_source: Option<PartialSource>,
     pub recent_checked_layers: Vec<Layer>,
 }
@@ -71,13 +73,17 @@ pub struct Layer {
 pub struct CheckResult<'a> {
     pub selection: Cow<'a, SelectionInfo>,
     pub verdict: Verdict,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub expectation: Option<Verdict>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub judgement: Option<Judgement>,
     pub generation: GenerationEngine,
     pub coverage: Coverage,
     pub execution: ExecutionInfo,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub instance: Option<Cow<'a, Instance>>,
     pub has_witness: bool,
     pub stats: CheckStatistics,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub progress: Option<Progress>,
 }

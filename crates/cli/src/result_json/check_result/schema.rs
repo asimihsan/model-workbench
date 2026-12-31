@@ -69,6 +69,15 @@ fn legacy_result_schema_accepts_command_output_and_rejects_contract_drift() {
     };
     for row in rows {
         round_trip(&row["result"]);
+        for key in ["expectation", "judgement", "instance", "progress"] {
+            let mut missing = row["result"].clone();
+            assert!(missing.as_object_mut().unwrap().remove(key).is_some());
+            assert!(!validator.is_valid(&missing));
+            assert!(
+                serde_json::from_value::<CheckResult<'static>>(missing).is_err(),
+                "missing {key}"
+            );
+        }
         validator
             .validate(&row["result"])
             .unwrap_or_else(|error| panic!("{error}: {row}"));
