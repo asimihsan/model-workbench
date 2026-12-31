@@ -39,6 +39,16 @@ pub fn derive_fairness_relaxation(
     label: &str,
     relaxation: FairnessRelaxation,
 ) -> Result<DerivedFairnessModel, Diagnostic> {
+    prepare_relaxation(document, scenario, property, label, relaxation).map(|(model, _)| model)
+}
+
+pub(crate) fn prepare_relaxation(
+    document: &Document,
+    scenario: &str,
+    property: &str,
+    label: &str,
+    relaxation: FairnessRelaxation,
+) -> Result<(DerivedFairnessModel, Document), Diagnostic> {
     let (selected, sources) = Elaboration::read(document.tree.root())?
         .select_with_fairness_sources(scenario, property)?;
     let SelectedQuery::Temporal { .. } = &selected.plan else {
@@ -80,9 +90,12 @@ pub fn derive_fairness_relaxation(
         property,
         crate::StorageMode::Auto,
     )?;
-    Ok(DerivedFairnessModel {
-        source: derived,
-        declaring_scenario: source.scenario.to_owned(),
-        original_span,
-    })
+    Ok((
+        DerivedFairnessModel {
+            source: derived,
+            declaring_scenario: source.scenario.to_owned(),
+            original_span,
+        },
+        prepared,
+    ))
 }

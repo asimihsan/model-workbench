@@ -17,6 +17,7 @@ mod fairness_assumptions;
 mod fairness_budget;
 mod fairness_minimality;
 mod fairness_relaxation;
+mod fairness_walk;
 mod mermaid;
 mod options;
 mod quality;
@@ -85,6 +86,10 @@ pub use fairness_minimality::{
 };
 pub use fairness_relaxation::{
     DerivedFairnessModel, FairnessRelaxation, derive_fairness_relaxation,
+};
+pub use fairness_walk::{
+    RelaxationChange, RelaxationEvent, RelaxationReplay, RelaxationResult, RelaxationSummary,
+    visit_fairness_relaxations,
 };
 #[cfg(feature = "behavioral-reduction-study")]
 pub use model_workbench_core::{

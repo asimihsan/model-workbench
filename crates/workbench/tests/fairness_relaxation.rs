@@ -223,3 +223,135 @@ fn inspect_groups(source: &str) -> Vec<(Option<String>, Vec<model_workbench::Fai
         })
         .collect()
 }
+
+// In this machine toggle may keep delivery intermittently enabled forever.
+// One remaining strong delivery rule suffices, however many weak copies exist.
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(8))]
+    #[test]
+    fn streamed_rows_are_independent_edits_with_exact_replay(
+        strengths in prop::collection::vec(any::<bool>(), 1..4),
+    ) {
+        use model_workbench::{RelaxationEvent, RelaxationReplay, RelaxationResult, visit_fairness_relaxations};
+        let rules: Vec<_> = strengths.iter().enumerate().map(|(i, strong)| {
+            let kind = if *strong { "strong" } else { "weak" };
+            format!("assume R{i}: {kind}_fair(deliver(alice))")
+        }).collect();
+        let original = MODEL.replace(DIRECTIVE, &rules.join("\n    "));
+        let prepared = prepare(&original).unwrap();
+        let strong = strengths.iter().filter(|s| **s).count();
+        let weak = strengths.len() - strong;
+        let mut expected = vec![(None, original.clone(), strong)];
+        for (i, rule) in rules.iter().enumerate() {
+            let left = strong - usize::from(strengths[i]);
+            if strengths[i] {
+                expected.push((Some((format!("R{i}"), FairnessRelaxation::Weaken, left > 0 && weak > 0)),
+                    original.replace(rule, &rule.replace("strong", "weak")), left));
+            }
+            let retained = if strengths[i] { left > 0 } else { weak > 1 };
+            expected.push((Some((format!("R{i}"), FairnessRelaxation::Drop, retained)),
+                original.replace(rule, " "), left));
+        }
+        let mut seen = 0;
+        let mut work = 0;
+        let mut verified = 0;
+        let limit = 5_000_000;
+        let summary = visit_fairness_relaxations(&prepared, "Child", "Progress", None, limit, limit, |event| {
+            let RelaxationEvent::Row {ordinal, change, result, work: charge} = event else { return Ok(()) };
+            assert_eq!(ordinal, seen);
+            seen += 1;
+            work += charge;
+            let (edit, model, remaining) = &expected[ordinal];
+            assert_eq!(&change.map(|c| (c.label.to_owned(), c.operation, c.unchanged)), edit);
+            let RelaxationResult::Checked {outcome, replay: evidence, source, ..} = result else { panic!("expected completed check") };
+            assert_eq!(source, model);
+            if *remaining > 0 {
+                assert_eq!(outcome, Outcome::Holds);
+                assert!(evidence.is_none());
+            } else {
+                assert_eq!(outcome, Outcome::Violation);
+                let Some(RelaxationReplay::Verified(trace)) = evidence else { panic!("expected strict replay") };
+                let fresh = replay(&prepare(model).unwrap(), &trace.bytes, Some(trace.work)).unwrap();
+                assert_eq!(fresh.work, trace.work);
+                verified += fresh.work;
+            }
+            Ok(())
+        }).unwrap();
+        prop_assert_eq!(seen, expected.len());
+        prop_assert!(!summary.comparison_partial && !summary.replay_incomplete);
+        prop_assert_eq!((summary.check_work, summary.verified_replay_work), (work, verified));
+        prop_assert_eq!(summary.remaining, limit - work - verified);
+    }
+}
+
+#[test]
+fn opposite_pins_change_the_weakened_result_and_a_visitor_can_stop_before_drop() {
+    use model_workbench::{
+        Binding, Diagnostic, Instance, RelaxationEvent, RelaxationReplay, RelaxationResult, Value,
+        visit_fairness_relaxations,
+    };
+    let source = MODEL
+        .replace("var ready", "const required: Bool\n  var ready")
+        .replace("true implies", "required implies");
+    let document = prepare(&source).unwrap();
+    for required in [false, true] {
+        let pin = Instance {
+            scope: [("Client".into(), vec!["alice".into()])].into(),
+            bindings: vec![Binding {
+                name: "required".into(),
+                value: Value::Bool(required),
+            }],
+        };
+        let mut rows = Vec::new();
+        let error = visit_fairness_relaxations(
+            &document,
+            "Child",
+            "Progress",
+            Some(&pin),
+            100_000,
+            100_000,
+            |event| {
+                let RelaxationEvent::Row {
+                    ordinal, result, ..
+                } = event
+                else {
+                    return Ok(());
+                };
+                rows.push(ordinal);
+                let RelaxationResult::Checked {
+                    outcome,
+                    replay: evidence,
+                    source,
+                    ..
+                } = result
+                else {
+                    panic!("expected a completed row")
+                };
+                if ordinal == 1 && required {
+                    assert_eq!(outcome, Outcome::Violation);
+                    let Some(RelaxationReplay::Verified(trace)) = evidence else {
+                        panic!("expected strict replay")
+                    };
+                    assert_eq!(
+                        replay(&prepare(source).unwrap(), &trace.bytes, None)?.instance,
+                        pin
+                    );
+                } else {
+                    assert_eq!(outcome, Outcome::Holds);
+                    assert!(evidence.is_none());
+                }
+                if ordinal == 1 {
+                    return Err(Diagnostic {
+                        kind: DiagnosticKind::Input,
+                        message: "stop after weaken".into(),
+                        span: None,
+                    });
+                }
+                Ok(())
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.message, "stop after weaken");
+        assert_eq!(rows, [0, 1]);
+    }
+}
