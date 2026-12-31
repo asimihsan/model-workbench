@@ -379,3 +379,21 @@ test("reduction planning binds the model, classes, budgets and partition without
       ...["10","100"].map(work=>({work,decision:{status:"cutoff",phase:"dependency_analysis"}}))
   ]) await assert.rejects(receiptResult(await packet(change),request));
 });
+
+test("recording evidence binds the work allowance and exact recording, model and mapping",async ()=>{
+  const digest=async text=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))).toHex();
+  const request={operation:"check_recording",source:"fixture",mapping:"{}",recording:"[]",
+    scenario:"Safe",mapping_kind:"observation",work_limit:"2559"};
+  const report={schema:"model-workbench/recording-check/v1",source_sha256:await digest(request.source),
+    mapping_sha256:await digest(request.mapping),recording_sha256:await digest(request.recording),
+    scenario:"Safe",work:"2559",work_limit:"2559",result:{status:"matched"}};
+  const raw=JSON.stringify({ok:true,report});
+  const packet={raw,presentation_sha256:await digest(raw)};
+  assert.equal((await receiptResult(packet,request)).status,"matched");
+  for(const change of [{work_limit:"1"},{source:"fixture "},{scenario:"Split"},
+      {mapping:"{} "},{recording:"[] "},{mapping_kind:"operation"}]){
+    await assert.rejects(receiptResult(packet,{...request,...change}));
+  }
+  const changed=JSON.stringify({ok:true,report:{...report,work:"1",work_limit:"1"}});
+  await assert.rejects(receiptResult({...packet,raw:changed},{...request,work_limit:"1"}));
+});

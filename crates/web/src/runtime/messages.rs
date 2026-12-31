@@ -271,7 +271,8 @@ pub(super) fn receive(text: &str) {
             .take()
             .and_then(|pending| pending.recording_receiver);
         if let Some(receiver) = recording_receiver {
-            recording_response::accept(runtime, receiver, &operation, response);
+            let intact = operation != "check_recording" || matches_presentation(&message);
+            recording_response::accept(runtime, receiver, &operation, response, intact);
             return;
         }
         if operation == "relax_fairness" {

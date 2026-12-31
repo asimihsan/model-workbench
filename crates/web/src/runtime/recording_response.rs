@@ -51,8 +51,11 @@ pub(super) fn accept(
     receiver: Receiver,
     operation: &str,
     mut response: Value,
+    intact: bool,
 ) {
-    let result = if response["ok"] == true {
+    let result = if response["ok"] == true && !intact {
+        Err("The recording response changed in transit. Run the check again.".into())
+    } else if response["ok"] == true {
         Ok(response["report"].take())
     } else if response["error"]["kind"] == "cutoff" && operation != "check_recording" {
         Err("Work limit reached before the model path investigation could complete.".into())

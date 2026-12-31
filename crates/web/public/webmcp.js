@@ -250,7 +250,7 @@ function run(input, signal) {
       worker = new Worker(new URL("./tool-worker.js", import.meta.url), {type:"module"});
       worker.onerror = worker.onmessageerror = failed;
       worker.onmessage = event => {
-        if (!["shorten_loop","compare_fairness","relax_fairness","inspect_reduction","check_reduced_safety"].includes(input.operation)) return finish(event.data);
+        if (!["shorten_loop","compare_fairness","relax_fairness","inspect_reduction","check_reduced_safety","check_recording"].includes(input.operation)) return finish(event.data);
         receiptResult(event.data,input).then(finish,failed);
       };
       worker.postMessage(input);

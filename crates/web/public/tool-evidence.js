@@ -472,6 +472,21 @@ export async function receiptResult(packet, request, local = false) {
       presentation_sha256 !== await digest(raw)) throw Error();
   const reply = JSON.parse(raw);
   const {ok,report} = reply;
+  if (request.operation === "check_recording") {
+    const source_sha256 = await digest(request.source);
+    const schema = request.mapping_kind === "operation"
+      ? "model-workbench/operation-recording-check/v1" : "model-workbench/recording-check/v1";
+    // The engine checked the full report before issuing the receipt.
+    if (ok !== true || encoder.encode(raw).length + 64 > 65536 ||
+        report.schema !== schema || report.source_sha256 !== source_sha256 ||
+        report.scenario !== request.scenario || report.work_limit !== request.work_limit ||
+        !paid(report.work, request.work_limit) ||
+        report.mapping_sha256 !== await digest(request.mapping) ||
+        report.recording_sha256 !== await digest(request.recording) ||
+        !["matched","mismatch","unresolved"].includes(report.result.status)) throw Error();
+    const result = {status:report.result.status,report,source_sha256};
+    return encoder.encode(JSON.stringify(result)).length<=65536 ? result : {status:"output_limit"};
+  }
   if (request.operation === "check_reduced_safety") {
     if (!sameJson(Object.keys(reply).sort(),["ok","report"]) || ok!==true ||
         encoder.encode(raw).length+64>65536) throw Error();

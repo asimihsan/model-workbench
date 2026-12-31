@@ -19,7 +19,18 @@ fn request(recording: &str, limit: u64) -> Value {
 }
 
 fn run(input: &Value) -> Value {
-    serde_json::from_str(&model_workbench::wire::execute_json(&input.to_string())).unwrap()
+    use sha2::{Digest, Sha256};
+    let mut session = model_workbench::wire::Session::default();
+    let bytes = session.execute_json(&input.to_string());
+    let answer: Value = serde_json::from_str(&bytes).unwrap();
+    let expected = (answer["ok"] == true).then(|| {
+        Sha256::digest(bytes.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    });
+    assert_eq!(session.presentation_sha256(), expected);
+    answer
 }
 
 #[test]

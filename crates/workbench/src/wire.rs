@@ -287,7 +287,14 @@ impl Session {
                 ) || (result["report"]["kind"] == "description"
                     && (result["report"].get("fairness_groups").is_some()
                         || result["report"].get("reduction_choices").is_some()))
-                    || result["report"]["schema"] == "model-workbench/reduction-plan/v1"
+                    || matches!(
+                        result["report"]["schema"].as_str(),
+                        Some(
+                            "model-workbench/reduction-plan/v1"
+                                | "model-workbench/recording-check/v1"
+                                | "model-workbench/operation-recording-check/v1"
+                        )
+                    )
                     || result["report"]["kind"] == "contrast"
                     || (result["report"]["kind"] == "replay"
                         && result["report"].get("fairness").is_some())

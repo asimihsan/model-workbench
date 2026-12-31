@@ -316,7 +316,13 @@ test("a changed work charge cannot reproduce a saved Inbox report", async ({page
     const script=await worker.text();
     const call="const response = session.execute(request.request);";
     expect(script).toContain(call);
-    await route.fulfill({response:worker,body:script.replace(call,`
+    // Keep transport internally consistent to isolate the independent saved report check.
+    const altered = script.replace("presentation_sha256: session.presentation_sha256()", `
+      presentation_sha256: Array.from(new Uint8Array(await crypto.subtle.digest(
+        "SHA-256",new TextEncoder().encode(response))),b=>b.toString(16).padStart(2,"0")).join("")
+    `);
+    expect(altered).not.toEqual(script);
+    await route.fulfill({response:worker,body:altered.replace(call,`
       let response = session.execute(request.request);
       const output = JSON.parse(response);
       if (output.ok && JSON.parse(request.request).operation === "check_recording") {
@@ -329,6 +335,38 @@ test("a changed work charge cannot reproduce a saved Inbox report", async ({page
   const panel=page.getByRole("region",{name:"Implementation recording"});
   await panel.getByRole("button",{name:"Check B · Safe"}).click();
   await expect(panel).toContainText("differs from saved report B");
+  await expect(panel).not.toContainText("Browser check matched");
+  await expect(panel.getByRole("button",{name:"Save recording check"})).toHaveCount(0);
+});
+
+test("a one-unit recording check rejects a substituted complete result",async ({page})=>{
+  await page.route("**/pkg/engine-worker.js",async route=>{
+    const worker=await route.fetch();
+    const call="const response = session.execute(request.request);";
+    const body=(await worker.text()).replace(call,`
+      const input=JSON.parse(request.request);
+      let response=session.execute(request.request);
+      if(input.operation==="check_recording" && input.work_limit==="1"){
+        const full=JSON.parse(session.execute(JSON.stringify({...input,work_limit:"5000000"})));
+        full.report.work_limit=full.report.work="1";
+        response=JSON.stringify(full);
+      }
+    `);
+    expect(body).toContain("full.report.work_limit");
+    await route.fulfill({response:worker,body});
+  });
+  await page.goto("?example=durable-inbox");
+  const panel=page.getByRole("region",{name:"Implementation recording"});
+  await page.locator(".advanced summary").click();
+  const limit=page.locator("#work-limit");
+  await limit.fill("5000001");
+  const run=panel.getByRole("button",{name:"Check B · Safe"});
+  await run.click();
+  await expect(panel).toContainText("Browser check matched 7 commands");
+  await expect(panel).toContainText("Different work limit");
+  await limit.fill("1");
+  await run.click();
+  await expect(panel).toContainText("recording response changed in transit");
   await expect(panel).not.toContainText("Browser check matched");
   await expect(panel.getByRole("button",{name:"Save recording check"})).toHaveCount(0);
 });

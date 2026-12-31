@@ -103,17 +103,6 @@ async function summarize(request, response, sourceHash, session, local = false) 
         report.work_limit !== request.work_limit || !session.matches_coverage(request.source,serialized)) throw Error();
     return {status:report.verdict === "cutoff" ? "cutoff" : "checked",report};
   }
-  if (request.operation === "check_recording") {
-    const schema = request.mapping_kind === "operation"
-      ? "model-workbench/operation-recording-check/v1" : "model-workbench/recording-check/v1";
-    // The engine checks the complete saved-report contract before returning it.
-    if (report.schema !== schema || report.source_sha256 !== sourceHash ||
-        report.scenario !== request.scenario || report.work_limit !== request.work_limit ||
-        report.mapping_sha256 !== await digest(request.mapping) ||
-        report.recording_sha256 !== await digest(request.recording) ||
-        !["matched","mismatch","unresolved"].includes(report.result.status)) throw Error();
-    return {status:report.result.status,report};
-  }
   if (request.operation === "recording_response" || request.operation === "recording_continuation") {
     const model = report.outcome?.status === "fair_failure"
       ? JSON.parse(session.execute(JSON.stringify({operation:"describe",source:request.source}))).report.description.model
@@ -238,7 +227,7 @@ self.onmessage = async ({data}) => {
     } else {
       const raw = session.execute(JSON.stringify(request));
       const reply = JSON.parse(raw);
-      const receipt = ["shorten_loop","compare_fairness","relax_fairness","inspect_reduction","check_reduced_safety"].includes(request.operation);
+      const receipt = ["shorten_loop","compare_fairness","relax_fairness","inspect_reduction","check_reduced_safety","check_recording"].includes(request.operation);
       if (reply.ok && (request.include_fairness_groups || request.include_reduction_choices || request.operation === "inspect_fairness" ||
           request.operation === "contrast" || receipt) &&
           session.presentation_sha256() !== await digest(raw)) throw Error();
