@@ -52,6 +52,15 @@ changed inputs. A diagnostic or a selection larger than 64 KiB makes
 that comparison unavailable. The list shows up to eight changes per
 scenario and counts any others. Long values may be omitted.
 
+When **Share exploration across compatible safety checks** is available,
+Workbench can visit the same graph once for up to eight consecutive safety
+checks in one scenario. Each check keeps its own verdict and work limit.
+The status counts groups handled by the shared checker. A group can
+reach its work limit during setup before visiting any transitions. Zero
+means the checks ran independently. If the combined evidence exceeds the 8 MiB
+limit, clear the checkbox and run the group again. A work cutoff still
+leaves the corresponding question unresolved.
+
 Groups use the open source and run up to 32 checks in declaration order,
 each with its own work limit of up to 5,000,000. Clear any pinned configuration
 and canonical keys and leave generation and execution on Automatic.

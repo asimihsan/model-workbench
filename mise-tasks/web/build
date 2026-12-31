@@ -8,16 +8,20 @@ if (( $# > 1 )); then
   echo 'Usage: mise run web:build -- [--without-owned-solver|--owned-solver]' >&2
   exit 2
 fi
-features=(--features model-workbench-wasm/owned-structural-solver)
 case "${1-}" in
   "") distribution="$PWD/target/web" ;;
   --without-owned-solver)
-    features=()
     distribution="$PWD/target/web-without-owned-solver" ;;
   # Keep the original explicit build path for existing consumers.
   --owned-solver) distribution="$PWD/target/web-owned-solver" ;;
   *) echo "Unknown browser build option: $1" >&2; exit 2 ;;
 esac
+# Both sides must support the same bounded safety request. Structural solver
+# availability remains independent of the group optimization.
+features=(--features model-workbench-wasm/shared-safety-study,model-workbench-web/shared-safety-study)
+if [[ ${1-} != --without-owned-solver ]]; then
+  features+=(--features model-workbench-wasm/owned-structural-solver)
+fi
 mise run web:setup
 cargo build --locked --release --target wasm32-unknown-unknown -p model-workbench-web -p model-workbench-wasm "${features[@]}"
 stage=$(mktemp -d "$PWD/target/web-stage.XXXXXX")

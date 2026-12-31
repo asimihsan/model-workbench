@@ -6,6 +6,95 @@ export function registerGroupCases({test, expect, ready, example, advance, sourc
     await panel.locator("summary").click();
     return panel;
   }
+  test("group of checks rejects an equal-length replacement from another scenario",async({page})=>{
+    await page.addInitScript(()=>{
+      const send=Worker.prototype.postMessage;
+      let replaced=false;
+      Worker.prototype.postMessage=function(packet,...rest){
+        if (!replaced && typeof packet==="string"){
+          const envelope=JSON.parse(packet);
+          const request=JSON.parse(envelope.request);
+          if(request.operation==="study_safety_batch"){
+            replaced=true;
+            request.filters.scenarios=["LeaseOnly"];
+            envelope.request=JSON.stringify(request);
+            packet=JSON.stringify(envelope);
+          }
+        }
+        return send.call(this,packet,...rest);
+      };
+    });
+    await ready(page);
+    await openSource(page,source("fencing").split("  check NoStaleWrites in Safe")[0]+`
+  check NoStaleWrites in Safe
+  check Defined in Safe
+  check NoStaleWrites in LeaseOnly
+  check Defined in LeaseOnly
+}`);
+    await expect(page.locator("#scenario option[value=LeaseOnly]")).toHaveCount(1);
+    const panel=page.locator("#group-checks");
+    await panel.locator("summary").click();
+    const button=panel.getByText("All declared checks");
+    await button.click();
+    await expect(page.locator("#transport-status")).toContainText("Invalid or incomplete safety group");
+    await expect(panel.locator("li")).toHaveCount(0);
+    await button.click();
+    await expect(panel.locator("li")).toContainText(["Holds","Holds","Violation found","Holds"]);
+  });
+  test("group of checks shares Fencing safety, opts out and replays a violation", async({page})=>{
+    await page.addInitScript(()=>{
+      window.groupRequests=[];
+      const send=Worker.prototype.postMessage;
+      Worker.prototype.postMessage=function(packet,...rest){
+        if(typeof packet==="string"){
+          const {request}=JSON.parse(packet);
+          if(typeof request==="string"){
+            const {operation}=JSON.parse(request);
+            if(["check_verified","study_safety_batch"].includes(operation))window.groupRequests.push(operation);
+          }
+        }
+        return send.call(this,packet,...rest);
+      };
+    });
+    const takeRequests=()=>page.evaluate(()=>window.groupRequests.splice(0));
+    await ready(page);
+    const model = source("fencing").split("  check NoStaleWrites in Safe")[0] + `
+  find reachable NewOwnerWrote in Safe expect found
+  check NoStaleWrites in Safe expect holds
+  check GrantBlocksFirstOldWrite in Safe expect violation
+  check Defined in Safe expect holds
+  check NoStaleWrites in LeaseOnly expect violation
+  check Defined in LeaseOnly expect holds
+}`;
+    await openSource(page,model);
+    await expect(page.locator("#scenario option[value=LeaseOnly]")).toHaveCount(1);
+    const panel=page.locator("#group-checks");
+    await panel.locator("summary").click();
+    const share=panel.getByLabel("Share exploration across compatible safety checks");
+    const button=panel.getByText("All declared checks");
+    const rows=panel.locator("li");
+    const status=page.locator("#transport-status");
+    await expect(share).toBeChecked();
+    await takeRequests();
+    await button.click();
+    await expect(rows).toHaveCount(6);
+    await expect(status).toContainText("Shared safety groups: 2");
+    await expect(rows).toContainText(["Reachable state found","Holds","Violation found","Holds","Violation found","Holds"]);
+    expect(await takeRequests()).toEqual(["check_verified","study_safety_batch","study_safety_batch"]);
+    const findings=await rows.allTextContents();
+    await share.uncheck();
+    await button.click();
+    await expect(status).toHaveText("Received 6 results. Review each outcome below.");
+    await expect(rows).toHaveText(findings);
+    expect(await takeRequests()).toEqual(Array(6).fill("check_verified"));
+    await share.check();
+    await button.click();
+    await expect(status).toContainText("Shared safety groups: 2");
+    await rows.nth(2).getByRole("button").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+    await page.locator("#replay").click();
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","valid_replay");
+  });
   test("group of checks preserves declaration order, selection and concrete replay", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     const panel = await open(page);

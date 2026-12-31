@@ -4,6 +4,8 @@ use crate::state::{GroupRow as Row, Query};
 use std::sync::Arc;
 
 pub(super) struct Run {
+    share: bool,
+    shared_groups: usize,
     queries: Vec<Query>,
     rows: Vec<Row>,
     baseline: Option<crate::group_inputs::Baseline>,
@@ -15,7 +17,7 @@ enum Scope {
     Property,
 }
 
-fn start(scope: Scope) {
+fn start(scope: Scope, share: bool) {
     with(|runtime| {
         let snapshot = runtime.state.get_untracked();
         if snapshot.busy {
@@ -72,6 +74,8 @@ fn start(scope: Scope) {
         }
         runtime.debounce.take();
         Run {
+            share,
+            shared_groups: 0,
             baseline: (matches!(scope, Scope::Property) && queries.len() > 1)
                 .then(Default::default),
             queries,
@@ -84,7 +88,7 @@ fn start(scope: Scope) {
 impl Run {
     fn chunk(&self, inputs: &Inputs) -> &[Query] {
         let start = self.rows.len();
-        let count = if cfg!(feature = "shared-safety-study") {
+        let count = if self.share {
             crate::shared_group::prefix(&self.queries, start, inputs)
         } else {
             1
@@ -109,6 +113,10 @@ impl Run {
                     "Received {} results. Review each outcome below.",
                     self.rows.len()
                 );
+                if self.share {
+                    s.status
+                        .push_str(&format!(" Shared safety groups: {}.", self.shared_groups));
+                }
                 s.group = Some(Arc::new(self.rows));
             });
             return;
@@ -131,13 +139,23 @@ impl Run {
         } else {
             request
         };
-        let status = format!(
-            "Checking {} of {} · {} · {}",
-            self.rows.len() + 1,
-            self.queries.len(),
-            inputs.scenario,
-            inputs.property
-        );
+        let status = if chunk.len() > 1 {
+            format!(
+                "Checking {}–{} of {} · {}",
+                self.rows.len() + 1,
+                self.rows.len() + chunk.len(),
+                self.queries.len(),
+                inputs.scenario
+            )
+        } else {
+            format!(
+                "Checking {} of {} · {} · {}",
+                self.rows.len() + 1,
+                self.queries.len(),
+                inputs.scenario,
+                inputs.property
+            )
+        };
         match runtime.dispatch("group", request, snapshot, |s| s.status = status) {
             Err(error) => runtime.fail(&error),
             Ok(()) => runtime.pending.as_mut().expect("dispatched group").group = Some(self),
@@ -204,7 +222,7 @@ pub(super) fn accept(runtime: &mut Runtime, run: Option<Run>, response: serde_js
             let kind: String = kind.chars().take(32).collect();
             runtime.state.update(|s| {
                 s.busy = false;
-                s.status = format!("Group unresolved ({kind}). {reason} No results published.");
+                s.status = format!("Group unresolved ({kind}). {reason} No results published. Turn off sharing to run checks individually.");
             });
             return;
         }
@@ -212,6 +230,9 @@ pub(super) fn accept(runtime: &mut Runtime, run: Option<Run>, response: serde_js
             runtime.fail("Invalid or incomplete safety group. Discarded all group results.");
             return;
         };
+        if response["report"]["shared_groups"] == "1" {
+            run.shared_groups += 1;
+        }
         replies
     } else {
         vec![response]
@@ -242,15 +263,22 @@ pub(super) fn accept(runtime: &mut Runtime, run: Option<Run>, response: serde_js
 
 #[component]
 pub(crate) fn GroupChecks(state: RwSignal<AppState>) -> impl IntoView {
+    let share = RwSignal::new(cfg!(feature = "shared-safety-study"));
     let disabled = move || state.with(|s| s.busy || s.description.is_none());
     view! {
         <details id="group-checks">
             <summary>"Run a group of checks"</summary>
             <p>"Run up to 32 declared checks in order. Each gets the selected work limit (maximum 5,000,000). Cancel discards the group. Rerun one check to replace the list with its evidence."</p>
+            {cfg!(feature="shared-safety-study").then(||view!{
+                <label class="share-safety"><input type="checkbox" id="share-safety" disabled=disabled
+                    prop:checked=move ||share.get() on:change=move |ev|share.set(event_target_checked(&ev))/>
+                    "Share exploration across compatible safety checks"
+                </label>
+            })}
             <div class="button-row">
-                <button disabled=disabled on:click=move |_|start(Scope::All)>"All declared checks"</button>
-                <button disabled=disabled on:click=move |_|start(Scope::Scenario)>"This scenario"</button>
-                <button disabled=disabled on:click=move |_|start(Scope::Property)>"This property across scenarios"</button>
+                <button disabled=disabled on:click=move |_|start(Scope::All,share.get_untracked())>"All declared checks"</button>
+                <button disabled=disabled on:click=move |_|start(Scope::Scenario,share.get_untracked())>"This scenario"</button>
+                <button disabled=disabled on:click=move |_|start(Scope::Property,share.get_untracked())>"This property across scenarios"</button>
             </div>
             {move || state.with(|s|s.group.clone()).map(|rows|view!{
                 <ol>{rows.iter().map(|row|{
