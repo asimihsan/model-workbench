@@ -17,7 +17,7 @@ export async function readArticle(link) {
 }
 
 const bar = document.querySelector(".page-copy");
-const lesson = document.querySelector("#rollback-lesson, #fence-lab, #bundle-lab, #fare-lab, #invitation-lab, #inbox-lab, #garden-lab, #print-lab");
+const lesson = document.querySelector("#rollback-lesson, #fence-lab, #bundle-lab, #fare-lab, #invitation-lab, #rust-lab, #inbox-lab, #garden-lab, #print-lab");
 if (bar) {
   const button = bar.querySelector("button");
   const status = bar.querySelector('[role="status"]');
@@ -111,6 +111,7 @@ if (lesson) {
     else if (lesson.id === "bundle-lab") await import("./bundle.js");
     else if (lesson.id === "invitation-lab") await import("./invitation.js");
     else if (lesson.id === "fare-lab") await import("./top-up.js");
+    else if (lesson.id === "rust-lab") await import("./rust-inbox.js");
     else if (lesson.id === "inbox-lab") await import("./inbox.js");
     else if (lesson.id === "garden-lab") await import("./garden.js");
     else if (lesson.id === "print-lab") await import("./print-shop.js");

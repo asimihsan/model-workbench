@@ -497,3 +497,23 @@ fn same_process_retry_and_new_post_restart_work_are_legal() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn lesson_captures_match_both_workers() -> TestResult {
+    let harness = Harness::prepare()?;
+    let commands: Vec<Command> = serde_json::from_str(MINIMIZED)?;
+    for worker in [Worker::Volatile, Worker::Repaired] {
+        let capture = harness.capture(&commands, worker, None)?;
+        let published = match worker {
+            Worker::Volatile => include_str!("../regressions/rust-inbox-volatile-v1.json"),
+            Worker::Repaired => include_str!("../regressions/rust-inbox-repaired-v1.json"),
+        };
+        assert_eq!(serde_json::to_string(&capture)?, published.trim_end());
+        let report = harness.check(published.as_bytes(), &commands, worker, LIMIT)?;
+        match worker {
+            Worker::Volatile => assert!(duplicate_failure(&report, 5, "Never")),
+            Worker::Repaired => require_match(&report, 5),
+        }
+    }
+    Ok(())
+}

@@ -6,7 +6,7 @@ import { checkMarkdown } from "./site-markdown.mjs";
 import { investigateBackup } from "./site-backup-exercise.mjs";
 import { investigateDelivery } from "./site-delivery-exercise.mjs";
 import { investigateFence, investigateInvitations } from "./site-identity-exercise.mjs";
-import { inspectInbox } from "./site-inbox-exercise.mjs";
+import { compareRustWorkers, inspectInbox } from "./site-inbox-exercise.mjs";
 import { investigateGarden } from "./site-garden-exercise.mjs";
 import { investigatePrintShop } from "./site-print-shop.mjs";
 import { authorStartup } from "./site-startup-exercise.mjs";
@@ -494,6 +494,7 @@ async function journey(browser,browserName,mount,viewport){
     await investigateTopUp(page, expect, origin, mount);
     await investigateGarden(page, expect, origin, mount);
     await investigatePrintShop(page, expect, origin, mount);
+    await compareRustWorkers(page, expect, origin, mount);
     await inspectInbox(page, expect, origin, mount);
     await investigateInvitations(page, expect, origin, mount);
     await imagesLoaded(page,1);

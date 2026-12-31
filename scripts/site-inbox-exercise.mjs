@@ -151,3 +151,71 @@ export async function inspectInbox(page, expect, origin, mount) {
   await page.locator("#replay").click();
   await expect(page.locator("#verdict")).toHaveAttribute("data-outcome", "valid_replay");
 }
+
+export async function compareRustWorkers(page, expect, origin, mount) {
+  await page.goto(origin+mount+"docs/rust-conformance-tutorial/");
+  const lab = page.locator("#rust-lab");
+  const run = lab.getByRole("button",{name:"Check both workers"});
+  const status = lab.getByRole("status");
+  const result = lab.locator("#rust-result");
+  const preview = page.locator(".guided-copy details");
+  await run.evaluate(button=>{button.click(); document.querySelector("#rust-stop").click();});
+  await expect(status).toHaveText("Cancelled.");
+  await expect(run).toBeFocused();
+  await lab.locator("select").selectOption("3");
+  await run.press("Enter");
+  await expect(result).toBeVisible({timeout:30000});
+  await expect(result).toBeFocused();
+  await expect(status).toContainText("retry");
+  await expect(result.locator("li")).toHaveText([
+    "submit · Never / Never","deliver · Once / Once","crash · Once / Once",
+    "restart · Once / Once","deliver · Repeated / Once"
+  ]);
+  await expect(preview.locator("pre")).toContainText("Safe first disagrees at command 5");
+  assert(await lab.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await lab.locator("select").selectOption("5");
+  await expect(preview).toBeHidden();
+  await expect(result).toBeHidden();
+  for (const target of ["matched","mismatch"]) {
+    await page.evaluate(target=>{
+      window.rustProbe = {original:Worker, changes:0};
+      window.Worker = class extends Worker {
+        constructor(...args) {
+          super(...args);
+          this.addEventListener("message",({data})=>{
+            if (data.status!==target) return;
+            const result = data.report.result;
+            if (target==="matched") result.path.steps[0].action="anotherAction";
+            else result.observed.arguments[0].value.value.name="Second";
+            window.rustProbe.changes++;
+          });
+        }
+      };
+    },target);
+    try {
+      await run.click();
+      await expect(run).toBeEnabled({timeout:35000});
+      assert.equal(await page.evaluate(()=>window.rustProbe.changes),1);
+      await expect(status).toContainText("Could not verify",{timeout:500});
+      await expect(result).toBeHidden();
+      await expect(preview).toBeHidden();
+    } finally {
+      await page.evaluate(()=>{window.Worker=window.rustProbe.original;delete window.rustProbe;});
+    }
+  }
+  await run.evaluate(button=>{
+    button.click();
+    document.querySelector("article a[download]").focus();
+  });
+  await expect(result).toBeVisible({timeout:30000});
+  await expect(page.locator("article a[download]").first()).toBeFocused();
+  await expect(status).toContainText("prediction matches");
+  const altered = "**/rust-inbox-repaired-v1.json";
+  await page.route(altered,route=>route.fulfill({contentType:"application/json",body:"{}"}));
+  try {
+    await run.click();
+    await expect(status).toContainText("Could not verify");
+    await expect(result).toBeHidden();
+    await expect(preview).toBeHidden();
+  } finally { await page.unroute(altered); }
+}

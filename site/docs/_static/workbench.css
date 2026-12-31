@@ -81,7 +81,7 @@ table { font-size: .94rem; }
 .page-copy pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 #inbox-lab, #fence-lab, #bundle-lab { margin-block: 1rem; }
-#print-lab button, #garden-lab button, #invitation-lab button, #inbox-lab button, #fence-lab button, #bundle-lab button, #fare-lab button {
+#print-lab button, #garden-lab button, #invitation-lab button, #rust-lab button, #inbox-lab button, #fence-lab button, #bundle-lab button, #fare-lab button {
   font: inherit; color: inherit; background: transparent; border-radius: .4rem;
   border: 1px solid currentColor; padding: .5rem .75rem; text-align: left; cursor: pointer;
 }
@@ -108,5 +108,5 @@ article img[src$="/ddia_0906.png"] {
   display: block; box-sizing: border-box; width: 100%; margin: .5rem 0 1rem;
   font: .95rem/1.45 monospace; padding: .6rem; resize: vertical;
 }
-#inbox-lab #inbox-run, #fare-lab #fare-check { background: #115b59; color: white; }
+#rust-lab #rust-run, #inbox-lab #inbox-run, #fare-lab #fare-check { background: #115b59; color: white; }
 #fare-lab pre { white-space: pre-wrap; overflow-wrap: anywhere; }

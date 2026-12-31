@@ -111,6 +111,11 @@ def render_docs(destination: Path) -> None:
         shutil.copyfile(
             ROOT / "examples/durable-inbox/durable_inbox.model", source / "durable_inbox.model"
         )
+        rust_example = ROOT / "examples/rust-conformance"
+        shutil.copyfile(rust_example / "mapping.json", source / "rust-effects.json")
+        for worker in ("volatile", "repaired"):
+            name = f"rust-inbox-{worker}-v1.json"
+            shutil.copyfile(rust_example / "regressions" / name, source / name)
         for name in (
             "review-inventory-v1.json",
             "review-inventory-v2.json",

@@ -57,6 +57,14 @@ def article_markdown(article: Tag) -> str:
                 "html.parser",
             )
         )
+    rust = article.select_one("#rust-lab")
+    if rust:
+        rust.replace_with(
+            BeautifulSoup(
+                '<p><a href="#compare-the-two-workers">Check both workers</a> against the same model.</p>',
+                "html.parser",
+            )
+        )
     inbox = article.select_one("#inbox-lab")
     if inbox:
         inbox.replace_with(

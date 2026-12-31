@@ -4,8 +4,7 @@ A worker accepts a payment, crashes and forgets which requests it
 already processed. The effect log survives. When can you first tell
 that something went wrong if you can read only replies and the log?
 
-Open `examples/rust-conformance/regressions/minimized.json`. Follow
-request `First` through these five commands on paper.
+Follow request `First` through the five commands in the saved regression.
 
 1. Submit the request.
 2. Deliver it.
@@ -17,6 +16,40 @@ Predict the number of effects after each command. Try again with
 a worker that keeps its duplicate markers across restarts. Both
 workers reply `accepted` to every command in this schedule. Would
 checking only the replies catch a second charge?
+
+## Compare the two workers
+
+Choose the first command where you expect the logs to differ. Workbench
+checks both recordings against the same `Safe` design in your browser.
+The recordings come from the Rust test below. The browser runs the
+model checker. It does not run Cargo or start a payment service.
+
+```{raw} html
+<section id="rust-lab" aria-label="Compare Rust inbox recordings" hidden>
+<label>First different effect count
+<select id="rust-guess">
+<option value="">Make a prediction</option>
+<option value="1">1 · Submit</option>
+<option value="2">2 · Deliver</option>
+<option value="3">3 · Crash</option>
+<option value="4">4 · Restart</option>
+<option value="5">5 · Retry</option>
+<option value="never">No difference</option>
+</select></label>
+<button type="button" id="rust-run">Check both workers</button>
+<button type="button" id="rust-stop" hidden>Cancel</button>
+<p role="status"></p>
+<div tabindex="-1" id="rust-result" hidden></div>
+</section>
+```
+
+Inspect the inputs for yourself. Both the {download}`faulty worker
+<rust-inbox-volatile-v1.json>` and the {download}`repaired worker
+<rust-inbox-repaired-v1.json>` use the same {download}`model
+<durable_inbox.model>` and {download}`observation mapping
+<rust-effects.json>`. The mapping exposes effects but leaves the
+duplicate markers hidden. Why can a worker lose a marker before
+you see any difference?
 
 ## Run the regression
 
