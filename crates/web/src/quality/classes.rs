@@ -103,7 +103,7 @@ pub(super) fn Groups(state: RwSignal<AppState>) -> impl IntoView {
                 <div class="button-row">
                     <button disabled=move ||offset.get()==0 on:click=move |_|offset.update(|n|*n=n.saturating_sub(PAGE))>"Previous identities"</button>
                     <span role="status">{move ||format!("{}–{} of {total}",offset.get()+1,(offset.get()+PAGE).min(total))}</span>
-                    <button disabled=move ||offset.get()+PAGE>=total on:click=move |_|offset.update(|n|if *n+PAGE<total{*n+=PAGE})>"Next identities"</button>
+                    <button disabled=move ||{offset.get()+PAGE>=total} on:click=move |_|offset.update(|n|if *n+PAGE<total{*n+=PAGE})>"Next identities"</button>
                 </div>
               })}
               {move || open.get().then(||window(&choices,offset.get()).map(|(sort,members)|fieldset(state,sort,members)).collect_view())}
