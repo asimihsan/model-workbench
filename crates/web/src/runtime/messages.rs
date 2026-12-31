@@ -20,6 +20,7 @@ fn validate_replay_receipt(
     trace_sha256: &str,
     allowance: &str,
     explain_fairness: bool,
+    reveal_loop: bool,
     message: &WorkerResponse,
 ) -> Result<(), &'static str> {
     let invalid = "The Worker returned invalid replay evidence.";
@@ -28,6 +29,12 @@ fn validate_replay_receipt(
     }
     let report = &response["report"];
     if explain_fairness && (report.get("fairness").is_none() || !matches_presentation(message)) {
+        return Err(invalid);
+    }
+    let expected = reveal_loop && !report["lasso"].is_null();
+    if report.get("guards").is_some() != expected
+        || (expected && report["guards"]["work_limit"] != GUARD_LIMIT.to_string())
+    {
         return Err(invalid);
     }
     let receipt = ReplayReceipt::deserialize(report).map_err(|_| invalid)?;
@@ -151,6 +158,7 @@ pub(super) fn receive(text: &str) {
                 trace_sha256,
                 &pending.inputs.work_limit,
                 pending.explain_fairness,
+                reveal_loop,
                 &message,
             )
         {

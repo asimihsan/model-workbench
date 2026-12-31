@@ -171,6 +171,7 @@ pub fn change_input(change: impl FnOnce(&mut AppState), source_changed: bool) {
 pub fn refresh_choices() {
     run_operation("describe");
 }
+pub(crate) const GUARD_LIMIT: u64 = 100_000;
 pub fn explain_loop() {
     start_operation("replay", true);
 }
@@ -218,10 +219,8 @@ fn start_operation(operation: &str, reveal_loop: bool) {
             });
             return;
         }
-        if let Err(message) = runtime.send(operation, None) {
+        if let Err(message) = runtime.send_with_loop(operation, None, reveal_loop) {
             runtime.fail(&message);
-        } else if let Some(pending) = runtime.pending.as_mut() {
-            pending.reveal_loop = reveal_loop;
         }
     });
 }
@@ -418,6 +417,14 @@ impl Runtime {
         Ok(())
     }
     fn send(&mut self, operation: &str, detail: Option<u32>) -> Result<(), String> {
+        self.send_with_loop(operation, detail, false)
+    }
+    fn send_with_loop(
+        &mut self,
+        operation: &str,
+        detail: Option<u32>,
+        reveal_loop: bool,
+    ) -> Result<(), String> {
         if self.pending.is_some() {
             self.stop_worker();
         }
@@ -435,11 +442,14 @@ impl Runtime {
             "replay_alternative" => Some("alternative"),
             _ => None,
         };
-        let request = match (detail, replay_side) {
+        let mut request = match (detail, replay_side) {
             (Some(index), _) => snapshot.contrast_detail_request(index)?,
             (_, Some(side)) => snapshot.contrast_replay_request(side)?,
             _ => snapshot.inputs.request(operation, trace.as_deref())?,
         };
+        if reveal_loop {
+            request["guard_work_limit"] = serde_json::json!(GUARD_LIMIT.to_string());
+        }
         self.dispatch(operation, request, snapshot, |state| {
             if operation == "inspect_fairness" {
                 state.assumptions = None;
@@ -519,7 +529,7 @@ impl Runtime {
             inputs: snapshot.inputs,
             operation: operation.into(),
             replay_trace_sha256,
-            reveal_loop: false,
+            reveal_loop: request.get("guard_work_limit").is_some(),
             explain_fairness: request["explain_fairness"] == true,
             group: None,
             recording_receiver: None,

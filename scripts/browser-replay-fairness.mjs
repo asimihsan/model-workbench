@@ -66,6 +66,10 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await expect(waiting).toHaveCount(1);
     await expect(waiting).toContainText("Weak · acquire(alice)");
     await expect(waiting).toContainText("Enabled at state 1");
+    await expect(panel).toContainText("of 100000 additional work units");
+    await expect(waiting).toContainText("After step 3 · The action relation allows no change of state.");
+    await expect(waiting).toContainText("After step 6 · The action relation allows no change of state.");
+    await expect(panel).toContainText("Guard is false · phase[c] == Critical");
     await expect(waiting).toContainText("Disabled at state 3");
     await expect(panel.locator("li").filter({hasText:"release(bob)"})).toContainText("Satisfied by step 4");
     expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);

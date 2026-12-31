@@ -25,7 +25,7 @@ const recorded = {
 };
 const batchNames = {type:"array",items:name,minItems:1,maxItems:32,uniqueItems:true};
 const optional = {
-  replay:["explain_fairness"],
+  replay:["explain_fairness","guard_work_limit"],
   replay_diagram:["detail"],
   check:["generation","execution","canonical_keys"],
   check_all:["scenarios","properties"],
@@ -52,7 +52,7 @@ const fields = {
     observables:{type:"array",items:name,minItems:1,maxItems:16,uniqueItems:true,
       description:"Behavior only. Choose declared state variables from describe to compare over the aligned prefix."},
     state:{type:"integer",minimum:0,maximum:4294967295,description:"Optional state in the baseline trace. Zero is the initial state."}},
-  replay: {source, trace, work_limit, explain_fairness:{type:"boolean",
+  replay: {source, trace, work_limit, guard_work_limit:work_limit, explain_fairness:{type:"boolean",
     description:"Include loop fairness and the steps that disable each shown action. Finite replays return null fairness."}},
   replay_diagram: {source, trace, work_limit, detail:{type:"string",enum:["explained","full"],
     description:"Defaults to explained. Use full to include scenario bindings and the initial state."}},
@@ -88,7 +88,7 @@ const descriptions = {
   describe:"List state variables and declared scenario and property pairs for a supplied finite model. Does not check the design or validate all expressions.",
   check:"Check one supplied model and exact declared pair with ordinary exhaustive checking. A cutoff is inconclusive. Returns a summary without witness or trace.",
   contrast:"Compare two scenarios for one property. Supply baseline_trace to replay a specific failure instead of searching for one. Optional state selects a baseline position. Use observables in behavior mode to track variable differences before a blocked call. Inspect assessment for the baseline path and alternative.result for the independent verdict. Blocking one path does not establish safety. Includes replayable trace text when available.",
-  replay:"Strictly replay a trace against its original model. A valid replay confirms this execution only. Returns the selection, witness and trace digest.",
+  replay:"Strictly replay a trace against its original model. A valid replay confirms this execution only. Use explain_fairness with an optional separate guard_work_limit to diagnose disabling steps. Incomplete diagnoses do not change replay validity.",
   replay_diagram:"Strictly replay a supplied trace and return Mermaid sequence diagram text. A diagram describes this execution only. Keep the original trace for replay.",
   check_verified:"Check one supplied scenario and property with explicit solver selection. Prefer auto. Inspect report.result.verdict, solver and evidence. A cutoff is inconclusive. Optionally supply an instance to restrict the claim to one configuration. Replay report.trace separately.",
   pending_coverage:"For a single temporal response clause, count named edges and those taken while a response was due. Pending and discharging counts are per obligation. Only exhaustive reports establish absence. This does not establish fairness.",
@@ -99,6 +99,7 @@ function request(operation, args) {
   const entries = Object.entries(fields[operation]);
   if (!args || typeof args !== "object" || Array.isArray(args) ||
       Object.keys(args).some(key => !Object.hasOwn(fields[operation],key))) return;
+  if (operation === "replay" && Object.hasOwn(args,"guard_work_limit") && args.explain_fairness !== true) return;
   const input = {operation};
   for (const [key, spec] of entries) {
     if (!Object.hasOwn(args,key)) {

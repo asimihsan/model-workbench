@@ -20,7 +20,20 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
         );
     }
     let explanation = Explanation::from_report(report)?;
-    let Disabling::Loop { rules: edges } = Disabling::from_report(report, &explanation)?;
+    let disabling = Disabling::from_report(report, &explanation)?;
+    let guards = if let Some(raw) = report.get("guards") {
+        Some(state.with_untracked(|s| {
+            model_workbench_protocol::replay_guards::Guards::read(
+                raw,
+                &disabling,
+                &s.inputs.source,
+                runtime::GUARD_LIMIT,
+            )
+        })?)
+    } else {
+        None
+    };
+    let Disabling::Loop { rules: edges } = disabling;
     let Explanation::Loop {
         loop_start,
         loop_positions,
@@ -56,7 +69,39 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
                         .is_some_and(|id| matches.all(|g| g == Some(id)))
             })
     });
+    let coverage = guards.as_ref().map(|g| {
+        format!(
+            "Guard diagnosis used {} of {} additional work units. {}",
+            g.work.0,
+            g.work_limit.0,
+            if g.exhausted {
+                "Diagnosis stopped at its work limit. Replay remains valid."
+            } else {
+                ""
+            }
+        )
+    });
+    let mut details = guards.iter().flat_map(|g| g.edges.iter());
     let rows = rules.into_iter().zip(edges).map(|(rule, edges)| {
+        let diagnostics=details.by_ref().take(edges.sources.len()).enumerate().filter_map(|(index,edge)|{
+            if index>=4{return None;}
+            use model_workbench_protocol::replay_guards::Evidence;
+            let reason=match &edge.evidence {
+                Evidence::FalseGuard{span}=>state.with_untracked(|s|{
+                    span.clone().and_then(|range|s.inputs.source.get(range)).map(|text|{
+                        let mut chars=text.chars();
+                        let excerpt:String=chars.by_ref().take(120).collect();
+                        let suffix=if chars.next().is_some(){"…"}else{""};
+                        format!("Guard is false · {excerpt}{suffix}")
+                    }).unwrap_or_else(||"Guard is false.".into())
+                }),
+                Evidence::RelationWithoutChangingSuccessor=>"The action relation allows no change of state.".into(),
+                Evidence::UnchangedUpdate=>"The update would leave the state unchanged.".into(),
+                Evidence::Cutoff=>"The diagnostic work limit was reached.".into(),
+                Evidence::Unavailable=>"The reason is unavailable.".into(),
+            };
+            Some(view!{<p>{format!("After step {} · {reason}",edge.source+1)}</p>})
+        }).collect_view();
         let disabling = edges.sources.into_iter().take(4).map(|source| {
             let step = source + 1;
             let name = report["witness"]["steps"][source]["action"].as_str().unwrap_or("?");
@@ -87,7 +132,7 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
             <li>
                 <strong>{format!("{kind} · {}({args})",rule.action)}</strong>
                 <p>{format!("Enabled at {} positions. Satisfied by {} pairs. {reason}",rule.enabled_count,rule.satisfied_count)}</p>
-                <div class="step-navigation loop-jumps">{links}{disabling}</div>
+                <div class="step-navigation loop-jumps">{links}{disabling}</div>{diagnostics}
             </li>
         }
     }).collect_view();
@@ -95,7 +140,7 @@ pub(super) fn panel(report: &Report, state: RwSignal<AppState>) -> Option<AnyVie
         view! {
             <section id="replay-fairness" aria-labelledby="fairness-title">
                 <h4 id="fairness-title" tabindex="-1">"Why this loop is fair"</h4>
-                <p>{summary}</p>
+                <p>{summary}</p>{coverage.map(|text|view!{<p>{text}</p>})}
                 {compare.then(|| view!{
                     <button id="compare-fairness" on:click=move |_| {
                         if state.with_untracked(|s| s.inputs.contrast_mode != "fairness") {

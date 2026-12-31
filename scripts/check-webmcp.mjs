@@ -160,9 +160,20 @@ try {
     const fairPair = {...pair,source:fair,mode:"fairness",baseline:"Weak",alternative:"Strong",property:"NoStarvation"};
     const fairness = await invoke("contrast",fairPair);
     const fairReplay = await invoke("replay",{...replay,source:fair,trace:fairness.report.baseline.replay.trace,explain_fairness:true});
+    const diagnose = guard_work_limit => invoke("replay",{...replay,source:fair,
+      trace:fairness.report.baseline.replay.trace,explain_fairness:true,guard_work_limit});
+    const stopped = await diagnose("0");
+    const full = await diagnose("100000");
+    if (stopped.status !== "valid_replay" || !stopped.report.guards.exhausted ||
+        stopped.report.guards.edges[0].evidence.status !== "cutoff" ||
+        full.report.guards.exhausted || full.report.work !== fairReplay.report.work ||
+        Object.hasOwn(fairReplay.report,"guards")) throw Error("Guard work changed replay");
     const rules = fairReplay.report.fairness.rules;
     const edges = fairReplay.report.disabling_edges;
     const waiting = rules.findIndex(r=>r.action==="acquire" && r.satisfied_count===0);
+    const lost = full.report.guards.edges.filter(edge => edge.rule===waiting);
+    if (lost.length!==2 || lost.some(({source,evidence},i)=>source!==[2,5][i] ||
+        evidence.status!=="relation_without_changing_successor")) throw Error("Incorrect acquisition diagnosis");
     if (edges.kind!=="replay_disabling_v1" || edges.rules.length!==4 ||
         edges.rules[waiting].count!==2 || JSON.stringify(edges.rules[waiting].sources)!=="[2,5]") {
       throw Error("Missing Fair Lock disabling transitions");

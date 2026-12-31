@@ -134,6 +134,12 @@ rule with zero satisfying pairs and some enabled positions. Follow
 **Enabled at state** and **Disabled at state**. Who holds the lock
 when the waiting client loses its chance?
 
+The explanation spends up to 100,000 additional work units on diagnosis.
+After Bob acquires the lock, Alice’s acquisition has no state-changing
+successor. The model uses a relation for acquisition, so the result
+does not identify a specific false guard. Release uses a guarded update.
+Look for its false condition after a release.
+
 Choose **Disabled by step 3** on the waiting client’s rule. The selected
 step shows Bob acquiring the lock. Return to state 2 to see the free lock.
 Step 6 repeats the change. Weak fairness allows this pattern to continue
@@ -305,6 +311,11 @@ agent.
   indices. Source 2 means step 3. The viewer links the first four per
   rule. An action can disable itself by succeeding. These observations
   alone do not explain which guard failed.
+  Add `guard_work_limit` as a separate decimal string from `"0"` to
+  `"5000000"` to diagnose those steps. Read `report.guards` on loops.
+  Each edge names its zero-based rule and source. A false guard can
+  include a half-open UTF-8 byte span. Check `exhausted` before using
+  the result. A diagnostic cutoff leaves a valid replay intact.
 - `model_workbench_replay_diagram` takes `source`, `trace` and `work_limit`.
   Set `detail` to `full` for the starting state and scenario bindings.
   Omit it or use `explained` for the shorter diagram.

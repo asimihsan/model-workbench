@@ -130,7 +130,10 @@ async function summarize(request, response, sourceHash, session, local = false) 
   if (request.operation === "replay") {
     const serialized = JSON.stringify(report);
     if (!local && encoder.encode(serialized).length > 65536) return {status:"output_limit"};
-    if (Object.hasOwn(report,"fairness") !== (request.explain_fairness === true) ||
+    const guards = request.guard_work_limit !== undefined && report.lasso != null;
+    if (Object.hasOwn(report,"guards") !== guards ||
+        (guards && report.guards?.work_limit !== request.guard_work_limit) ||
+        Object.hasOwn(report,"fairness") !== (request.explain_fairness === true) ||
         !replayMatches(report, request.trace, sourceHash, await digest(request.trace), request.work_limit) ||
         !session.matches_replay_evidence(request.source,request.trace,serialized)) throw Error();
     return {status:"valid_replay", work_limit:request.work_limit, report};
