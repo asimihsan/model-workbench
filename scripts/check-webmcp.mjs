@@ -161,6 +161,9 @@ try {
     {
       const plan={source:"model Peers { enum Peer { A, B, C } var p: Peer var spare: Bool init { not spare } action pick(x: Peer) when true { p := x spare := not spare } invariant Same = p == p invariant NeverA = p != A scenario S {} check Same in S check NeverA in S }",
         scenario:"S",property:"Same",work_limit:"5000000",classes:[{sort:"Peer",members:["A","B"]}]};
+      const choices=await invoke("describe",{source:plan.source,include_reduction_choices:true});
+      if(JSON.stringify(choices.reduction_choices)!=='{"Peer":["A","B","C"]}' ||
+          "reduction_choices" in await invoke("describe",{source:plan.source})) throw Error("Wrong reduction inventory");
       for (const input of [args,plan]) {
         if ((await invoke("check_reduced_safety",input)).status!=="holds") throw Error("Expected reduced safety");
       }

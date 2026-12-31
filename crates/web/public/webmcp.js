@@ -30,7 +30,7 @@ const optional = {
   replay_diagram:["detail"],
   check:["generation","execution","canonical_keys"],
   check_all:["scenarios","properties"],
-  describe:["include_action_locations","include_fairness_groups"],
+  describe:["include_action_locations","include_fairness_groups","include_reduction_choices"],
   check_verified:["instance"],
   inspect_fairness:["instance"],
   check_reduced_safety:["classes","analysis_work_limit"],
@@ -45,7 +45,9 @@ const reduction = {source,scenario:name,property:name,work_limit,analysis_work_l
       required:["sort","members"],properties:{sort:name,members:{type:"array",items:name,
         minItems:2,maxItems:17,uniqueItems:true}}}}};
 const fields = {
-  describe: {source, include_fairness_groups:{type:"boolean",
+  describe: {source, include_reduction_choices:{type:"boolean",
+    description:"List enums with at least two payload-free variants, in declaration order within each enum. Use inspect_reduction to check a proposed group."},
+    include_fairness_groups:{type:"boolean",
     description:"Suggest fairness comparison candidates by matching fixed scope and binding expressions. Compare IDs only for the same property in one reply."},
     include_action_locations:{type:"boolean",
     description:"Include editor-locations/v2 with half-open UTF-8 declaration, guard and assignment spans. Omit for compact output."}},

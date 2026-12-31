@@ -44,6 +44,14 @@ async function summarize(request, response, sourceHash, session, local = false) 
       declared.queries = indices.map(i=>queries[i]);
       declared.selection = {scenarios,properties,indices,missing_combinations:String(missing)};
     }
+    if (request.include_reduction_choices) {
+      const choices=report.reduction_choices;
+      if (!choices || typeof choices!=="object" || Array.isArray(choices) ||
+          !Object.entries(choices).every(([sort,members])=>sort && Array.isArray(members) &&
+            members.length>=2 && members.every(m=>typeof m==="string" && m) &&
+            new Set(members).size===members.length)) throw Error();
+      declared.reduction_choices=choices;
+    }
     if (request.include_fairness_groups) {
       const groups = report.fairness_groups;
       if (!Array.isArray(groups) || groups.length !== queries.length ||
@@ -231,7 +239,7 @@ self.onmessage = async ({data}) => {
       const raw = session.execute(JSON.stringify(request));
       const reply = JSON.parse(raw);
       const receipt = ["shorten_loop","compare_fairness","relax_fairness","inspect_reduction","check_reduced_safety"].includes(request.operation);
-      if (reply.ok && (request.include_fairness_groups || request.operation === "inspect_fairness" ||
+      if (reply.ok && (request.include_fairness_groups || request.include_reduction_choices || request.operation === "inspect_fairness" ||
           request.operation === "contrast" || receipt) &&
           session.presentation_sha256() !== await digest(raw)) throw Error();
       if (reply.ok && receipt) {

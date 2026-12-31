@@ -321,3 +321,25 @@ fn changed_inventories_cannot_borrow_a_valid_digest_or_another_document() {
     assert!(!session.matches_action_locations(other, &rows.to_string()));
     assert!(!session.matches_action_locations(source, &valid));
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+    #[test]
+    fn reduction_choices_preserve_only_source_variants_without_payloads(
+        count in 1..21usize, position in 0..21usize
+    ) {
+        let names: Vec<_> = (0..count).map(|i| format!("Peer{i}")).collect();
+        let mut variants=names.clone();
+        variants.insert(position % (count+1), "Attached(Bool)".to_owned());
+        let source=format!("model Directory {{ enum Peer {{ {} }} enum Packet {{ NoneHere, ForPeer(Peer) }} var p: Peer init {{ true }} invariant Same = p == p scenario S {{}} check Same in S }}",variants.join(", "));
+        let mut input=json!({"operation":"describe","source":source});
+        let legacy:Value=serde_json::from_str(&execute_json(&input.to_string())).unwrap();
+        prop_assert_eq!(legacy["ok"].as_bool(),Some(true),"{}",legacy);
+        input["include_reduction_choices"]=json!(true);
+        let mut reply:Value=serde_json::from_str(&execute_json(&input.to_string())).unwrap();
+        prop_assert_eq!(reply["ok"].as_bool(),Some(true),"{}",reply);
+        let choices=reply["report"].as_object_mut().unwrap().remove("reduction_choices");
+        prop_assert_eq!(choices,Some(if count<2 {json!({})} else {json!({"Peer":names})}));
+        prop_assert_eq!(reply,legacy);
+    }
+}

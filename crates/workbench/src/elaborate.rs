@@ -100,8 +100,24 @@ pub(crate) fn describe_batch(
 pub(crate) fn describe_with_variables(
     root: Node<'_>,
     mut groups: Option<&mut Vec<Option<usize>>>,
+    choices: Option<&mut model_workbench_protocol::Scope>,
 ) -> Result<(crate::ModelDescription, Vec<String>), Diagnostic> {
     let declarations = Declarations::read(root)?;
+    // Source-level choices for proposing one group per enum. Do not
+    // enumerate flattened payloads or infer that any swap is valid.
+    if let Some(choices) = choices {
+        for (&sort, shape) in &declarations.enums {
+            let members: Vec<_> = shape
+                .variants
+                .iter()
+                .filter(|variant| variant.fields.is_empty())
+                .map(|variant| variant.name.to_owned())
+                .collect();
+            if members.len() >= 2 {
+                choices.insert(sort.to_owned(), members);
+            }
+        }
+    }
     // Advisory only. Identical inherited scopes and binding expressions
     // suffice for suggesting a comparison. Equivalent spellings may miss
     // this shortcut. The actual comparison always runs typed preflight.

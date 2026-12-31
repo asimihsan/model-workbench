@@ -225,6 +225,11 @@ agent.
   what happened. The tool returns `output_limit` if the reply exceeds
   64 KiB. Omit the option to request the compact inventory again.
   Description does not validate every expression.
+  Set `include_reduction_choices` to `true` for a `reduction_choices`
+  object. Each key names an enum with at least two variants that carry
+  no payload. The list contains those variants in declaration order.
+  Ask `model_workbench_inspect_reduction` whether the selected property
+  and model allow a proposed group to exchange identities.
   Set `include_fairness_groups` to `true` for a `fairness_groups` array
   aligned with `queries`. For Fair Lock, the two `NoStarvation` rows share
   a group. Try a fairness contrast between them. Equal numbers suggest

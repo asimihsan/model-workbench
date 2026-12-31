@@ -99,6 +99,8 @@ enum Request {
         #[serde(default)]
         include_fairness_groups: bool,
         #[serde(default)]
+        include_reduction_choices: bool,
+        #[serde(default)]
         include_locations: bool,
         #[serde(default)]
         include_action_locations: bool,
@@ -283,7 +285,8 @@ impl Session {
                             | "reduced_safety_v1"
                     )
                 ) || (result["report"]["kind"] == "description"
-                    && result["report"].get("fairness_groups").is_some())
+                    && (result["report"].get("fairness_groups").is_some()
+                        || result["report"].get("reduction_choices").is_some()))
                     || result["report"]["schema"] == "model-workbench/reduction-plan/v1"
                     || result["report"]["kind"] == "contrast"
                     || (result["report"]["kind"] == "replay"
@@ -487,22 +490,29 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             source,
             include_variables,
             include_fairness_groups,
+            include_reduction_choices,
             include_locations,
             include_action_locations,
             filters,
         } => {
             let document = session.document(&source)?;
             let mut groups = include_fairness_groups.then(Vec::new);
-            let (description, variables) = if include_variables || include_fairness_groups {
-                let (description, variables) = crate::elaborate::describe_with_variables(
-                    document.tree.root(),
-                    groups.as_mut(),
-                )?;
-                (description, include_variables.then_some(variables))
-            } else {
-                (crate::describe(document)?, None)
-            };
+            let mut choices = include_reduction_choices.then(model_workbench_protocol::Scope::new);
+            let (description, variables) =
+                if include_variables || include_fairness_groups || include_reduction_choices {
+                    let (description, variables) = crate::elaborate::describe_with_variables(
+                        document.tree.root(),
+                        groups.as_mut(),
+                        choices.as_mut(),
+                    )?;
+                    (description, include_variables.then_some(variables))
+                } else {
+                    (crate::describe(document)?, None)
+                };
             let mut report = json!({"kind":"description","description":description});
+            if let Some(choices) = choices {
+                report["reduction_choices"] = json!(choices);
+            }
             if let Some(groups) = groups {
                 report["fairness_groups"] = json!(groups);
             }
