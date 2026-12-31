@@ -33,6 +33,14 @@ def article_markdown(article: Tag) -> str:
             "html.parser",
         )
         lesson.replace_with(explanation)
+    print_shop = article.select_one("#print-lab")
+    if print_shop:
+        print_shop.replace_with(
+            BeautifulSoup(
+                '<p><a href="#print-assumptions">Test the three scheduling rules</a> and replay both stuck orders.</p>',
+                "html.parser",
+            )
+        )
     garden = article.select_one("#garden-lab")
     if garden:
         garden.replace_with(

@@ -3,10 +3,26 @@
 ```{workbench-examples} print-shop
 ```
 
+(print-assumptions)=
 ## Drop one assumption at a time
 
-If the printer can check the ledger, does the bell still need to ring?
-{workbench}`Open Print Shop <print-shop>`. Choose `RoutineInspection` and
+If the printer can inspect the ledger, must we also assume fair bell
+handling? Predict which scheduling rule you can remove while every
+order still prints. Then test your prediction. The shop takes up to
+two orders, a poster and a map, and can lose power once.
+
+```{raw} html
+<section id="print-lab" aria-label="Test scheduling rules in Print Shop" hidden>
+  <div class="fence-controls">
+    <button type="button" id="print-run">Test the three scheduling rules</button>
+    <button type="button" id="print-stop" hidden>Cancel</button>
+    <span role="status"></span>
+  </div>
+  <ul id="print-detail" aria-label="Checked changes and replayed steps" tabindex="-1" hidden></ul>
+</section>
+```
+
+To try a different design, {workbench}`open Print Shop <print-shop>`. Choose `RoutineInspection` and
 `AllOrdersPrinted`. Under **Coverage**, choose **Test one assumption at a time**.
 Look for a rule you can drop while the guarantee still holds. Each check
 starts from the same baseline. The results don't tell you whether you can

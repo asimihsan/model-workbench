@@ -17,7 +17,7 @@ export async function readArticle(link) {
 }
 
 const bar = document.querySelector(".page-copy");
-const lesson = document.querySelector("#rollback-lesson, #fence-lab, #bundle-lab, #fare-lab, #invitation-lab, #inbox-lab, #garden-lab");
+const lesson = document.querySelector("#rollback-lesson, #fence-lab, #bundle-lab, #fare-lab, #invitation-lab, #inbox-lab, #garden-lab, #print-lab");
 if (bar) {
   const button = bar.querySelector("button");
   const status = bar.querySelector('[role="status"]');
@@ -113,6 +113,7 @@ if (lesson) {
     else if (lesson.id === "fare-lab") await import("./top-up.js");
     else if (lesson.id === "inbox-lab") await import("./inbox.js");
     else if (lesson.id === "garden-lab") await import("./garden.js");
+    else if (lesson.id === "print-lab") await import("./print-shop.js");
     else await import("./fencing.js");
   } catch (error) {
     lesson.hidden = true;

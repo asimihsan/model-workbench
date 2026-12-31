@@ -8,6 +8,7 @@ import { investigateDelivery } from "./site-delivery-exercise.mjs";
 import { investigateFence, investigateInvitations } from "./site-identity-exercise.mjs";
 import { inspectInbox } from "./site-inbox-exercise.mjs";
 import { investigateGarden } from "./site-garden-exercise.mjs";
+import { investigatePrintShop } from "./site-print-shop.mjs";
 import { authorStartup } from "./site-startup-exercise.mjs";
 import { compareWorkers } from "./site-retry-exercise.mjs";
 import { discoverWorkspaceChecks, exploreRollbackWorkspace, openWorkspaceModel, rejectStaleWorkspaceTrace } from "./site-rollback-workspace.mjs";
@@ -492,6 +493,7 @@ async function journey(browser,browserName,mount,viewport){
     await investigateBackup(page, expect, origin, mount);
     await investigateTopUp(page, expect, origin, mount);
     await investigateGarden(page, expect, origin, mount);
+    await investigatePrintShop(page, expect, origin, mount);
     await inspectInbox(page, expect, origin, mount);
     await investigateInvitations(page, expect, origin, mount);
     await imagesLoaded(page,1);
