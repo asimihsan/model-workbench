@@ -20,7 +20,7 @@ const inventory = [
   ["", "InspectReduction", "inspect_reduction", ""],
   ["", "PendingCoverage", "pending_coverage", "multiple response clauses"],
   ["CheckAll VerifiedBatch", "", "check_all", "scheduling and sharing"],
-  ["ReducedBatch ReducedCheck", "StudySafetyBatch", "", "shared study and certified reduction"],
+  ["ReducedBatch ReducedCheck", "StudySafetyBatch CheckReducedSafety", "", "shared study and certified reduction"],
   ["", "InspectFairness", "inspect_fairness", ""],
   ["Fairness", "CompareFairness", "compare_fairness", ""],
   ["", "RelaxFairness", "relax_fairness", "pairs exceeding the tool output limit"],

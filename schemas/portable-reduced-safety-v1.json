@@ -1,0 +1,644 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Run",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "$ref": "#/$defs/Version"
+    },
+    "report": {
+      "$ref": "#/$defs/Report"
+    },
+    "trace": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "report"
+  ],
+  "$defs": {
+    "AtomClass": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sort": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sort",
+        "members"
+      ]
+    },
+    "BindingCounts": {
+      "type": "object",
+      "properties": {
+        "enumerate": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "membership": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "prefix": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enumerate",
+        "prefix",
+        "membership"
+      ]
+    },
+    "BindingExecution": {
+      "type": "object",
+      "properties": {
+        "candidates": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "planned_actions": {
+          "$ref": "#/$defs/BindingCounts"
+        },
+        "prefix_rejections": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "started_groups": {
+          "$ref": "#/$defs/BindingCounts"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "planned_actions",
+        "started_groups",
+        "candidates",
+        "prefix_rejections"
+      ]
+    },
+    "BindingStrategy": {
+      "type": "string",
+      "enum": [
+        "prefix",
+        "membership"
+      ]
+    },
+    "Check": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "$ref": "#/$defs/ResultEvidence"
+            },
+            "status": {
+              "type": "string",
+              "const": "checked"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "diagnostic": {
+              "$ref": "#/$defs/DiagnosticReport"
+            },
+            "status": {
+              "type": "string",
+              "const": "error"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "diagnostic"
+          ]
+        }
+      ]
+    },
+    "Cutoff": {
+      "type": "string",
+      "enum": [
+        "planning",
+        "dependency_analysis",
+        "traversal",
+        "retention",
+        "replay"
+      ]
+    },
+    "DiagnosticKind": {
+      "type": "string",
+      "enum": [
+        "input",
+        "unsupported",
+        "evaluation",
+        "cutoff",
+        "no_instance",
+        "no_initial_state",
+        "invalid_replay"
+      ]
+    },
+    "DiagnosticReport": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/DiagnosticKind"
+        },
+        "message": {
+          "type": "string"
+        },
+        "span": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "message"
+      ]
+    },
+    "EmptyCacheExecution": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "not_planned"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "analysis_limit"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "charged_work": {
+              "$ref": "#/$defs/WorkUnits"
+            },
+            "eligible_actions": {
+              "$ref": "#/$defs/WorkUnits"
+            },
+            "hits": {
+              "$ref": "#/$defs/WorkUnits"
+            },
+            "retained_keys": {
+              "$ref": "#/$defs/WorkUnits"
+            },
+            "retained_ordinals": {
+              "$ref": "#/$defs/WorkUnits"
+            },
+            "retention_limited_groups": {
+              "$ref": "#/$defs/WorkUnits"
+            },
+            "status": {
+              "type": "string",
+              "const": "ready"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "eligible_actions",
+            "retention_limited_groups",
+            "hits",
+            "charged_work",
+            "retained_keys",
+            "retained_ordinals"
+          ]
+        }
+      ]
+    },
+    "EmptyCacheLimits": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "ordinals": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "keys",
+        "ordinals"
+      ]
+    },
+    "Engine": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "Expectation": {
+      "oneOf": [
+        {
+          "description": "`check I in S expect holds`, for an invariant or temporal property.",
+          "type": "string",
+          "const": "holds"
+        },
+        {
+          "description": "`check I in S expect violation`.",
+          "type": "string",
+          "const": "violation"
+        },
+        {
+          "description": "`find reachable P in S expect found`.",
+          "type": "string",
+          "const": "found"
+        },
+        {
+          "description": "`find reachable P in S expect unreachable`.",
+          "type": "string",
+          "const": "unreachable"
+        },
+        {
+          "description": "`find instance P in S expect found`.",
+          "type": "string",
+          "const": "instance_found"
+        },
+        {
+          "description": "`find instance P in S expect not_found`.",
+          "type": "string",
+          "const": "instance_not_found"
+        }
+      ]
+    },
+    "Judgement": {
+      "type": "string",
+      "enum": [
+        "met",
+        "unmet",
+        "unresolved"
+      ]
+    },
+    "Publication": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "status": {
+              "type": "string",
+              "const": "saved"
+            }
+          },
+          "required": [
+            "status",
+            "sha256"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "diagnostic": {
+              "$ref": "#/$defs/DiagnosticReport"
+            },
+            "status": {
+              "type": "string",
+              "const": "failed"
+            }
+          },
+          "required": [
+            "status",
+            "diagnostic"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "const": "unavailable"
+            }
+          },
+          "required": [
+            "status"
+          ]
+        }
+      ]
+    },
+    "Report": {
+      "type": "object",
+      "properties": {
+        "binding_execution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BindingExecution"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "check": {
+          "$ref": "#/$defs/Check"
+        },
+        "empty_cache_execution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmptyCacheExecution"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "engine": {
+          "$ref": "#/$defs/Engine"
+        },
+        "request": {
+          "$ref": "#/$defs/Request"
+        },
+        "schema": {
+          "$ref": "#/$defs/Schema"
+        },
+        "source_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trace": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Publication"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "engine",
+        "request",
+        "check"
+      ]
+    },
+    "Request": {
+      "type": "object",
+      "properties": {
+        "analysis_work_limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkUnits"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "binding_strategy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BindingStrategy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "classes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AtomClass"
+          }
+        },
+        "empty_cache_limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmptyCacheLimits"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "property": {
+          "type": "string"
+        },
+        "scenario": {
+          "type": "string"
+        },
+        "trace_requested": {
+          "type": "boolean"
+        },
+        "work_limit": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "scenario",
+        "property",
+        "work_limit",
+        "classes",
+        "trace_requested"
+      ]
+    },
+    "ResultEvidence": {
+      "type": "object",
+      "properties": {
+        "expectation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Expectation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_named_edges": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "judgement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Judgement"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "representatives": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "verdict": {
+          "$ref": "#/$defs/Verdict"
+        },
+        "work": {
+          "$ref": "#/$defs/Work"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "representatives",
+        "generated_named_edges",
+        "work"
+      ]
+    },
+    "Schema": {
+      "type": "string",
+      "enum": [
+        "model-workbench/reduced-safety-check/v1"
+      ]
+    },
+    "Span": {
+      "type": "object",
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "start": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ]
+    },
+    "Verdict": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "holds"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "violation"
+            },
+            "replayed_steps": {
+              "$ref": "#/$defs/WorkUnits"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "replayed_steps"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cutoff"
+            },
+            "reason": {
+              "$ref": "#/$defs/Cutoff"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "Version": {
+      "type": "string",
+      "enum": [
+        "reduced_safety_v1"
+      ]
+    },
+    "Work": {
+      "type": "object",
+      "properties": {
+        "analysis": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "replay": {
+          "$ref": "#/$defs/WorkUnits"
+        },
+        "used": {
+          "$ref": "#/$defs/WorkUnits"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "used",
+        "analysis",
+        "replay"
+      ]
+    },
+    "WorkUnits": {
+      "description": "A canonical unsigned 64-bit integer encoded as a decimal string.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,18}|18446744073709551615|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0-0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0-0][0-9]{1}|1844674407370955161[0-4][0-9]{0})(?![\\s\\S])"
+    }
+  }
+}

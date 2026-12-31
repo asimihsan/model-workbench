@@ -20,6 +20,8 @@ pub use legacy::{legacy_result, temporal_phase};
 #[cfg(feature = "behavioral-reduction-study")]
 mod reduced_evidence;
 #[cfg(feature = "behavioral-reduction-study")]
+mod reduced_run;
+#[cfg(feature = "behavioral-reduction-study")]
 pub use reduced_evidence::ReducedEvidence;
 #[cfg(feature = "behavioral-reduction-study")]
 mod reduction;
@@ -73,6 +75,11 @@ enum Request {
         property: String,
         instance: Option<String>,
         work_limit: crate::WorkUnits,
+    },
+    #[cfg(feature = "behavioral-reduction-study")]
+    CheckReducedSafety {
+        source: String,
+        request: model_workbench_protocol::reduction_plan::Request<'static>,
     },
     #[cfg(feature = "behavioral-reduction-study")]
     InspectReduction {
@@ -273,6 +280,7 @@ impl Session {
                             | "pending_coverage_v1"
                             | "replay_diagram_v1"
                             | "loop_shortening_v1"
+                            | "reduced_safety_v1"
                     )
                 ) || (result["report"]["kind"] == "description"
                     && result["report"].get("fairness_groups").is_some())
@@ -361,14 +369,16 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
         return Err(bad("safety batch filters must be a JSON record"));
     }
     #[cfg(feature = "behavioral-reduction-study")]
-    if json["operation"] == "inspect_reduction"
-        && (!json["request"].is_object()
-            || json["request"]["classes"]
-                .as_array()
-                .is_none_or(|items| items.iter().any(|item| !item.is_object()))
-            || json["request"]
-                .get("analysis_work_limit")
-                .is_some_and(|limit| !limit.is_string()))
+    if matches!(
+        json["operation"].as_str(),
+        Some("inspect_reduction" | "check_reduced_safety")
+    ) && (!json["request"].is_object()
+        || json["request"]["classes"]
+            .as_array()
+            .is_none_or(|items| items.iter().any(|item| !item.is_object()))
+        || json["request"]
+            .get("analysis_work_limit")
+            .is_some_and(|limit| !limit.is_string()))
     {
         return Err(bad(
             "expected a reduction request with class records and decimal limits",
@@ -450,6 +460,10 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                     assumptions: contrast_assumptions(&inspection),
                 }
             ))
+        }
+        #[cfg(feature = "behavioral-reduction-study")]
+        Request::CheckReducedSafety { source, request } => {
+            reduced_run::execute(session.document(&source)?, request)
         }
         #[cfg(feature = "behavioral-reduction-study")]
         Request::InspectReduction { source, request } => {

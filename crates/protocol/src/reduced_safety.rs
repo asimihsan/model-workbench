@@ -10,6 +10,7 @@ use crate::check::v2::{
 use crate::{WorkUnits, configuration::valid_digest};
 
 mod cache;
+pub mod portable;
 pub use cache::{EmptyCacheExecution, EmptyCacheLimits};
 pub(crate) use cache::{consistent_cache, valid_cache_request};
 

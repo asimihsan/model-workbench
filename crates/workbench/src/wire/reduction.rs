@@ -10,32 +10,16 @@ pub(super) fn inspect(
     document: &Document,
     request: wire::Request<'static>,
 ) -> Result<Value, Diagnostic> {
-    // Bound allocation of the planner's borrowed class tables even for
-    // non-invariants, where analysis would decline before checking classes.
-    if request.classes.len() > 16 || request.classes.iter().any(|group| group.members.len() > 17) {
-        return Err(super::bad(
-            "reduction inspection supports up to 16 classes of at most 17 members",
-        ));
-    }
-    let members: Vec<Vec<_>> = request
-        .classes
-        .iter()
-        .map(|class| class.members.iter().map(|member| member.as_ref()).collect())
-        .collect();
-    let groups: Vec<_> = request
-        .classes
-        .iter()
-        .zip(&members)
-        .map(|(class, values)| (class.sort.as_ref(), values.as_slice()))
-        .collect();
-    let plan = inspect_reduced_safety_with_analysis_limit(
-        document,
-        &request.scenario,
-        &request.property,
-        &groups,
-        request.work_limit.0,
-        request.analysis_work_limit.map(|limit| limit.0),
-    )?;
+    let plan = with_groups(&request, |groups| {
+        inspect_reduced_safety_with_analysis_limit(
+            document,
+            &request.scenario,
+            &request.property,
+            groups,
+            request.work_limit.0,
+            request.analysis_work_limit.map(|limit| limit.0),
+        )
+    })?;
     let report = wire::Report {
         schema: wire::Schema::V1,
         engine: Engine {
@@ -109,4 +93,29 @@ fn wire_decline(reason: ReductionDecline) -> wire::Decline {
         ReductionDecline::SymmetryLift => wire::Decline::SymmetryLift,
         ReductionDecline::SymmetryCertificate => wire::Decline::SymmetryCertificate,
     }
+}
+
+pub(super) fn with_groups<R>(
+    request: &wire::Request<'_>,
+    run: impl FnOnce(&[(&str, &[&str])]) -> Result<R, Diagnostic>,
+) -> Result<R, Diagnostic> {
+    // Bound allocation of the planner's borrowed class tables even for
+    // non-invariants, where analysis would decline before checking classes.
+    if request.classes.len() > 16 || request.classes.iter().any(|group| group.members.len() > 17) {
+        return Err(super::bad(
+            "reduction supports up to 16 classes of at most 17 members",
+        ));
+    }
+    let members: Vec<Vec<_>> = request
+        .classes
+        .iter()
+        .map(|class| class.members.iter().map(|member| member.as_ref()).collect())
+        .collect();
+    let groups: Vec<_> = request
+        .classes
+        .iter()
+        .zip(&members)
+        .map(|(class, values)| (class.sort.as_ref(), values.as_slice()))
+        .collect();
+    run(&groups)
 }

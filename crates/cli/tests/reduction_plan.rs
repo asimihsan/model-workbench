@@ -447,3 +447,6 @@ fn empty_state_lists_cannot_be_mistaken_for_a_variable_named_none() {
         "{text}"
     );
 }
+
+#[path = "reduction_plan/portable.rs"]
+mod portable;

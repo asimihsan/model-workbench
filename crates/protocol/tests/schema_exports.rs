@@ -193,6 +193,11 @@ fn published_schemas_match_the_checked_in_artifacts() {
             include_bytes!("../../../schemas/replay-disabling-v1.json"),
         ),
         (
+            "portable-reduced-safety-v1",
+            reference_schema::<model_workbench_protocol::reduced_safety::portable::Run<'static>>(),
+            include_bytes!("../../../schemas/portable-reduced-safety-v1.json"),
+        ),
+        (
             "loop-shortening-v1",
             reference_schema::<model_workbench_protocol::shortening::Report>(),
             include_bytes!("../../../schemas/loop-shortening-v1.json"),
@@ -519,6 +524,15 @@ fn write_fairness_relaxation_schema() {
 fn write_fairness_evidence_schema() {
     export(
         reference_schema::<fairness::relaxation::SelectedEvidence>(),
+        false,
+    );
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_portable_reduced_safety_schema() {
+    export(
+        reference_schema::<model_workbench_protocol::reduced_safety::portable::Run<'static>>(),
         false,
     );
 }
