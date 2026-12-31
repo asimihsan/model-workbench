@@ -40,7 +40,9 @@ and solver selection. Set `share_safety` to true to request shared traversal.
 The `shared_groups` count reports groups accepted by the shared checker,
 including those that reach a limit during setup. Zero means the checks ran
 independently. Clear **Share exploration across compatible safety checks**
-to run each check separately. Set `include_instances` to true to request
+to run each check separately.
+
+Set `include_instances` to true to request
 the saved configuration as `instance_artifact` on rows with an instance.
 The default omits the file. Its bytes count toward the 8 MiB row budget
 across the group. If the encoded rows exceed that budget, the wire returns
