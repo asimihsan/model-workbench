@@ -150,7 +150,7 @@ pub fn read(
                             name: name.clone(),
                             source: source.clone(),
                             trace: trace.clone(),
-                            steps: steps(trace).ok_or(invalid)?,
+                            steps: steps(trace, source_sha256, inputs).ok_or(invalid)?,
                         });
                     }
                     _ => return Err(invalid.into()),
@@ -219,9 +219,15 @@ pub fn read(
 }
 
 // The digest binds these labels to the exact engine-generated trace.
-fn steps(trace: &str) -> Option<String> {
+fn steps(trace: &str, source_sha256: &str, inputs: &Inputs) -> Option<String> {
     let raw: Value = serde_json::from_str(trace).ok()?;
     let payload = &raw["payload"];
+    if payload["source_sha256"] != source_sha256
+        || payload["scenario"] != inputs.scenario
+        || payload["property"] != inputs.property
+    {
+        return None;
+    }
     let steps = payload["witness"]["steps"].as_array()?;
     let start = usize::try_from(payload["lasso"]["loop_start"].as_u64()?).ok()?;
     if start >= steps.len() {

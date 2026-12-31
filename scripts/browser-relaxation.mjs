@@ -64,6 +64,51 @@ export function registerRelaxationCases({test, expect, ready, example, run}) {
     await expect(results).toHaveCount(0);
   });
 
+  test("single fairness changes reject a trace exchanged between edited models",async({page})=>{
+    // Simulate a producer pairing the Warmup trace with the ledger rule
+    // in both the initial receipt and the repeated walk.
+    await page.addInitScript(()=>{
+      const descriptor=Object.getOwnPropertyDescriptor(Worker.prototype,"onmessage");
+      Object.defineProperty(Worker.prototype,"onmessage",{
+        ...descriptor,set(listener){
+          if(!listener) return descriptor.set.call(this,listener);
+          descriptor.set.call(this,async function(event){
+            const message=JSON.parse(event.data);
+            const reply=message.type==="result" && JSON.parse(message.response);
+            if(reply?.report?.kind==="fairness_relaxation_v1"){
+              const report=reply.report;
+              const rows=report.relaxation.rows;
+              const a=rows[1].assessment,b=rows[3].assessment;
+              [a.source_sha256,b.source_sha256]=[b.source_sha256,a.source_sha256];
+              if(report.selected_evidence){
+                const pair=report.selected_evidence.artifact;
+                pair.source=window.ledgerSource;
+                window.exchanged=true;
+              }
+              message.response=JSON.stringify(reply);
+              message.presentation_sha256=Array.from(new Uint8Array(await crypto.subtle.digest(
+                "SHA-256",new TextEncoder().encode(message.response))),b=>b.toString(16).padStart(2,"0")).join("");
+              return listener.call(this,new MessageEvent("message",{data:JSON.stringify(message)}));
+            }
+            listener.call(this,event);
+          });
+        }
+      });
+    });
+    await ready(page);
+    await example(page,"print-shop");
+    await page.locator("#property").selectOption("AllOrdersPrinted");
+    await page.evaluate(async()=>{
+      const source=await (await fetch("./examples/print-shop/print_shop.model")).text();
+      window.ledgerSource=source.replace(/assume LedgerInspection:.*/," ");
+    });
+    await page.locator("#relax-fairness").click();
+    await page.getByRole("button",{name:"Show failure · Drop Warmup"}).click();
+    await expect(page.locator("#relaxation-results")).toContainText("did not match this query");
+    expect(await page.evaluate(()=>window.exchanged)).toBe(true);
+    await expect(page.locator("#scheduling-pair")).toHaveCount(0);
+  });
+
   test("single fairness changes keep a witness and explain an unlabeled baseline",async({page})=>{
     await ready(page);
     await example(page,"fair-lock");
