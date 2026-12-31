@@ -911,7 +911,9 @@ cannot establish that a trace is valid.
 
 Which check fits a small work allowance? These Lab commands use the
 transactional outbox. A relay sends an entry before its transaction
-commits. Look for the two actions that expose the defect.
+commits. The `stage` action queues the entry and `relay` sends it.
+Compare the trace digests and replay charges for the two checks that
+find this violation.
 
 ```sh
 MODEL=examples/transactional-outbox/inductive_outbox.model
@@ -921,6 +923,7 @@ done
 ```
 
 The ordinary check and the selector both find the violation at 184
+units. Their `trace_sha256` values match, and each replay takes 90
 units. Projection alone runs out of work. The Lab verifies the ordinary
 trace with a separate allowance of 184. It records this charge in
 `separate_replay_work`. Reduced search includes its own path validation
