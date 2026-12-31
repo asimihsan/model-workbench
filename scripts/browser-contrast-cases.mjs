@@ -373,6 +373,12 @@ export function registerContrastCases({ test, expect, ready, example, openSource
         await expect(page.locator("#contrast-state-alternative")).toContainText("did not reach");
         await page.locator("#contrast-next-state").click();
         await expect(page.locator("#contrast-position")).toHaveText("State 4 of 4");
+        await page.getByRole("button",{name:"Inspect baseline guard for deliver"}).click({timeout:3500});
+        await expect.poll(()=>page.evaluate(()=>window.getSelection().toString()))
+          .toBe("queueCanTake(pending, id, order == Fifo)");
+        await page.keyboard.press("Alt+Enter");
+        await expect(page.locator("#contrast-state-detail")).toBeFocused();
+        await expect(page.locator("#contrast-position")).toHaveText("State 4 of 4");
         await page.getByRole("button",{name:"Inspect assignment to running"}).click({timeout:3500});
         await page.keyboard.press("Alt+Enter");
         await expect(page.locator("#contrast-state-detail")).toBeFocused({timeout:3000});

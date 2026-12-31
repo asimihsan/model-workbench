@@ -82,6 +82,12 @@ can run. Under FIFO, the rollback cannot skip the upgrade ahead of it.
 Press **Alt+Enter** to return to the blocked call. The comparison stays
 at state 2. Editing the model clears these links until you compare again.
 
+Choose **Next** twice to inspect state 4 of the original execution.
+**Inspect baseline guard for deliver** selects the same rule. This time
+**Alt+Enter** returns to the upgrade at state 4. The original execution
+delivered both commands. FIFO blocked the rollback at call 3, so there
+is no corresponding FIFO state 4.
+
 On the invariant declaration, check coverage in the named toolbar scenario.
 This runs a separate investigation. Clear a configuration pin before using
 source actions. After editing, wait for the model to be ready again.

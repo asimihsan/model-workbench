@@ -194,6 +194,9 @@ pub(crate) fn comparison_links(state: RwSignal<AppState>) -> Option<impl IntoVie
         format!("Inspect baseline action {name}"),
         declaration,
     )];
+    if let Some(guard) = site.guard {
+        buttons.push(button(format!("Inspect baseline guard for {name}"), guard));
+    }
     for (variable, span) in site.writes.iter().take(8) {
         buttons.push(button(format!("Inspect assignment to {variable}"), *span));
     }

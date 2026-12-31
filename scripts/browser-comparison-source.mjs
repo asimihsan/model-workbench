@@ -23,6 +23,10 @@ export function registerComparisonSource({test,expect,ready,alterComparison}) {
     await expect(page.locator("#contrast-incoming-call")).toHaveText("restart()");
     const links=page.locator("#comparison-source");
     const original=await page.evaluate(()=>window.messagesSent);
+    await links.getByRole("button",{name:"Inspect baseline guard for restart"}).click({timeout:3500});
+    await expect.poll(()=>page.evaluate(()=>window.getSelection().toString())).toBe("not restarted");
+    await page.keyboard.press("Alt+Enter");
+    await expect(page.locator("#contrast-state-detail")).toBeFocused();
     await links.getByRole("button",{name:"Inspect assignment to stored"}).click({timeout:3500});
     await expect.poll(()=>page.evaluate(()=>window.getSelection().toString()))
       .toBe("stored := if policy == VolatileFence then Zero else stored");
