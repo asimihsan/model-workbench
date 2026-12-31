@@ -26,6 +26,41 @@ async fn fetch_text(path: &str) -> Result<String, String> {
         .as_string()
         .ok_or("Expected UTF-8 text".into())
 }
+
+// Only fixed lesson identifiers may select a model outside the regular catalog.
+fn lesson_example(id: &str) -> Option<crate::state::Example> {
+    let (title, scenario, property, description) = match id {
+        "startup-pair" => (
+            "Startup · two services",
+            "Pair",
+            "Ready",
+            "Can the API start before its database? After your repair, check Serving to see if the API can still start.",
+        ),
+        "invitation-reissue" => (
+            "Invitation reissue",
+            "AccountMatch",
+            "OnlyPresentedPending",
+            "Can a replacement invitation make a revoked link work again?",
+        ),
+        "delivery-policy" => (
+            "Delivery · compare repairs",
+            "Fifo",
+            "Delivered",
+            "Compare Fifo with Bypass and BypassAndLoss. Does excluding one failed execution guarantee delivery?",
+        ),
+        _ => return None,
+    };
+    Some(crate::state::Example {
+        id: id.into(),
+        title: title.into(),
+        source: format!("examples/{id}.model"),
+        scenario: scenario.into(),
+        property: property.into(),
+        description: description.into(),
+        guide: None,
+    })
+}
+
 pub(super) fn load_catalog() {
     spawn_local(async {
         let result = async {
@@ -73,28 +108,8 @@ pub(super) fn load_catalog() {
                         });
                     }
                 }
-                if requested == "startup-pair" {
-                    catalog.examples.push(crate::state::Example {
-                        id: requested.clone(),
-                        title: "Startup · two services".into(),
-                        source: "examples/startup-pair.model".into(),
-                        scenario: "Pair".into(),
-                        property: "Ready".into(),
-                        description: "Can the API start before its database? After your repair, check Serving to see if the API can still start.".into(),
-                        guide: None,
-                    });
-                }
-                if requested == "invitation-reissue" {
-                    catalog.examples.push(crate::state::Example {
-                        id: requested.clone(),
-                        title: "Invitation reissue".into(),
-                        source: "examples/invitation-reissue.model".into(),
-                        scenario: "AccountMatch".into(),
-                        property: "OnlyPresentedPending".into(),
-                        description: "Can a replacement invitation make a revoked link work again?"
-                            .into(),
-                        guide: None,
-                    });
+                if let Some(exercise) = lesson_example(&requested) {
+                    catalog.examples.push(exercise);
                 }
                 let initial = catalog
                     .examples

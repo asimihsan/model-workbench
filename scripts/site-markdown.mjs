@@ -40,6 +40,9 @@ export async function checkMarkdown(root, origin) {
       if (file === "docs/how-to/index.md") {
         assert(body.includes("[Run the shared release exercise](./#can-you-reuse-a-trace-after-adding-a-release)"));
       }
+      if (file === "docs/delivery-policy-tutorial/index.md") {
+        assert(body.includes("[Open the delivery comparison](../../workbench/?example=delivery-policy)"));
+      }
       if (file === "docs/tutorial/index.md") {
         assert(body.includes("[Open the two-service exercise](../../workbench/?example=startup-pair)"));
       }

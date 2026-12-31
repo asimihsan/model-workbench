@@ -10,10 +10,9 @@ It does not simulate a queue or check every FIFO implementation.
 
 ## Compare the repairs in your browser
 
-1. Download the {download}`delivery model <delivery.model>`.
-   In the {workbench}`browser workbench`, choose **Open model** and
-   select that file.
-2. Select `Fifo` and `Delivered`. Expand **Compare two scenarios**.
+1. {workbench}`Open the delivery comparison <delivery-policy>`.
+   The editor starts with `Fifo` and `Delivered` selected.
+2. Expand **Compare two scenarios**.
    Choose **Behavior** and `Bypass`, then **Compare scenarios**.
 3. Read what happened to the original execution. Then find the separate
    verdict for `Bypass`. What would each result tell a reviewer?
@@ -38,6 +37,7 @@ the unfinished question open.</p>
 </details>
 ```
 
+You can download the {download}`delivery model <delivery.model>` for offline use.
 The browser computes a fresh baseline for each comparison. To share one
 exact execution across both comparisons, follow the terminal steps below.
 

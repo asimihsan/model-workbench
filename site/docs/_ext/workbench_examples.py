@@ -262,6 +262,7 @@ def workbench_role(
             "backup-reconnect",
             "invitation-reissue",
             "startup-pair",
+            "delivery-policy",
         }:
             raise ValueError(f"Unknown Workbench example {identifier!r} in {env.docname}")
         target += "?example=" + identifier + fragment

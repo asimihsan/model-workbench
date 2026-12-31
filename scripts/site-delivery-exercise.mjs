@@ -12,8 +12,8 @@ export async function investigateDelivery(page, expect, origin, mount) {
   await expect(answer.locator("..").locator("p")).toBeHidden();
   await answer.press("Enter");
   await expect(answer.locator("..").locator("p")).toBeVisible();
-  await page.locator("article").getByRole("link", {name: "Open Model Workbench", exact: true}).click();
-  await page.locator("#example").selectOption("order-delivery");
+  await page.locator("article").getByRole("link", {name: "Open Order delivery and retries", exact: true}).click();
+  await expect(page.locator("#example")).toHaveValue("order-delivery");
   await expect(page.locator("#property")).toHaveValue("DeliveredAfterAcceptance");
   const verdict = page.locator("#verdict");
   const branch = page.locator("#continuation-verdict");
@@ -62,18 +62,22 @@ export async function investigateDelivery(page, expect, origin, mount) {
 
 async function compareRepairs(page, expect) {
   const article = page.locator("article");
-  const pending = page.waitForEvent("download");
-  await article.getByRole("link", {name: "delivery model", exact: true}).click();
-  const file = await pending;
-  const buffer = await fs.readFile(await file.path());
-  assert.equal(file.suggestedFilename(), "delivery.model");
-  assert.deepEqual(buffer, await fs.readFile(new URL("../examples/delivery-policy/delivery.model", import.meta.url)));
-  await article.getByRole("link", {name: "browser workbench"}).click();
+  const lesson = page.url();
+  const link = article.getByRole("link", {name: "Open the delivery comparison", exact: true});
+  await expect(link).toBeVisible();
+  const url = new URL("../../workbench/?example=delivery-policy", lesson);
+  const [loaded] = await Promise.all([
+    page.waitForResponse(new URL("examples/delivery-policy.model", url).href, {timeout: 15000}),
+    link.click(),
+  ]);
+  await expect(page).toHaveURL(url.href);
   await expect(page.locator("#run")).toBeEnabled();
-  await page.locator("#source-file").setInputFiles({name: "delivery.model", buffer, mimeType: "text/plain"});
+  await expect(page.locator("#example")).toHaveValue("delivery-policy");
+  const source = await fs.readFile(new URL("../examples/delivery-policy/delivery.model", import.meta.url));
+  assert.deepEqual(await loaded.body(), source);
   await expect(page.locator(".cm-content")).toContainText("model DeliveryProjections");
-  await page.locator("#scenario").selectOption("Fifo");
-  await page.locator("#property").selectOption("Delivered");
+  await expect(page.locator("#scenario")).toHaveValue("Fifo");
+  await expect(page.locator("#property")).toHaveValue("Delivered");
   await page.getByText("Compare two scenarios", {exact: true}).click();
   await page.locator("#contrast-mode").selectOption({label: "Behavior"});
   for (const [alternative, result] of [["Bypass", "holds in this finite scope"], ["BypassAndLoss", "violation found"]]) {
@@ -99,4 +103,10 @@ async function compareRepairs(page, expect) {
   await step.press("Tab");
   await expect(page.locator("#selected-step")).toContainText("1. lose()");
   await expect(page.locator(".witness > .bindings")).toContainText("Lost");
+  await page.goto(lesson);
+  const pending = page.waitForEvent("download");
+  await article.getByRole("link", {name: "delivery model", exact: true}).click();
+  const file = await pending;
+  assert.equal(file.suggestedFilename(), "delivery.model");
+  assert.deepEqual(await fs.readFile(await file.path()), source);
 }

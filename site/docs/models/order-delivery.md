@@ -11,7 +11,7 @@ accepts it. An order that stays at `Placed` never starts that obligation.
 
 ## Revisit the point where the order was lost
 
-1. {workbench}`Open Model Workbench` and select **Order delivery and retries**.
+1. {workbench}`Open Order delivery and retries <order-delivery>`.
    Choose `BestEffort` and `DeliveredAfterAcceptance`, then **Run check**.
 2. Set **State** to `1`, just after acceptance. Choose **List alternatives**.
    Look for three outcomes of `attempt` and **Wait in this state**.
