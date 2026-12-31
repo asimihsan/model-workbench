@@ -10,6 +10,22 @@ pub mod v1 {
 
     use crate::{WorkUnits, check::v2::DiagnosticReport};
 
+    /// One configuration's grounded directives. Inspection does not run a check.
+    #[derive(Debug, Serialize, Deserialize)]
+    #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
+    #[serde(tag = "kind", deny_unknown_fields)]
+    pub enum Inspection<'a> {
+        #[serde(rename = "fairness_assumptions_v1")]
+        Assumptions {
+            source_sha256: Cow<'a, str>,
+            pin_sha256: Option<String>,
+            scenario: Cow<'a, str>,
+            property: Cow<'a, str>,
+            work_limit: WorkUnits,
+            assumptions: crate::contrast::v1::Assumptions<'a>,
+        },
+    }
+
     /// The row's replay assessment, separate from the check verdict and the
     /// result of writing a trace. It describes a claim made by the producer.
     #[derive(Debug, Serialize, Deserialize)]

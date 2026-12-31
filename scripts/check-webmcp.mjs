@@ -8,7 +8,7 @@ import {createHash} from "node:crypto";
 import {createRequire} from "node:module";
 import {resolve} from "node:path";
 import {readFile} from "node:fs/promises";
-import {checkBlockedCalls,checkFairnessHints,checkFairnessTransport} from "./check-webmcp-contrast.mjs";
+import {checkInspectionPin,checkBlockedCalls,checkFairnessHints,checkFairnessTransport} from "./check-webmcp-contrast.mjs";
 import {diagramMatches,replayMatches} from "../crates/web/public/tool-evidence.js";
 import {checkBundle} from "./check-webmcp-bundle.mjs";
 import {serveSite} from "./site-server.mjs";
@@ -32,10 +32,11 @@ try {
   await page.locator("#source-file").setInputFiles({name:"canary.model",mimeType:"text/plain",
     buffer:Buffer.from("// EDITOR_ONLY\n"+source)});
   await expect(page.locator(".cm-content")).toContainText("EDITOR_ONLY");
-  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(16);
+  await expect.poll(() => page.evaluate(async () => (await document.modelContext.getTools()).length)).toBe(17);
   await checkPolicy(page,source,await readFile(root+"/examples/pip/packages.model","utf8"));
   await checkBatch(page,source);
   await checkFairnessHints(page,fair);
+  await checkInspectionPin(page,fair);
   await checkFairnessTransport(page,fair);
   await checkBundle(page,root);
   await checkRecording(page);
@@ -74,6 +75,16 @@ try {
     }
     const args = {source,scenario:"fifo",property:"ConvergedWhenQuiescent",work_limit:"5000000"};
     const order = {source:delivery,scenario:"ScheduledRetry",property:"DeliveredAfterAcceptance",work_limit:"5000000"};
+    const inspect = {source:fair,scenario:"Strong",property:"NoStarvation",work_limit:"5000000"};
+    const assumptionReply = await invoke("inspect_fairness",inspect);
+    const {groups,obligations,work} = assumptionReply.report.assumptions;
+    if (assumptionReply.status !== "inspected" || groups.length !== 2 || obligations.length !== 4 ||
+        obligations.map(o=>o.strength+":"+o.action).join() !==
+          "weak:release,weak:release,strong:acquire,strong:acquire" ||
+        JSON.stringify(groups.map(g=>g.obligation_indices)) !== "[[0,1],[2,3]]") throw Error("Incorrect grounded assumptions");
+    if ((await invoke("inspect_fairness",{...inspect,work_limit:work})).status !== "inspected" ||
+        (await invoke("inspect_fairness",{...inspect,work_limit:String(Number(work)-1)})).kind !== "cutoff" ||
+        (await invoke("inspect_fairness",args)).kind !== "unsupported") throw Error("Unverified assumption scope");
     const dependencies = await invoke("inspect_property",args);
     const impact = dependencies.report.influence;
     if (dependencies.status !== "inspected" || !impact.upstream_state.includes("pending") ||
@@ -83,6 +94,8 @@ try {
     if ((await invoke("inspect_property",{...args,work_limit:"0"})).status !== "cutoff" ||
         (await invoke("inspect_property",order)).status !== "unknown") throw Error("Overstated influence");
     const original = await invoke("check_verified",{...order,solver:"auto"});
+    const inspectedPin = await invoke("inspect_fairness",{...order,instance:original.report.instance_artifact});
+    if (inspectedPin.status !== "inspected") throw Error("Missing pinned assumptions");
     const branch = {...order,instance:original.report.instance_artifact,trace:original.report.trace,through:1};
     const list = await invoke("continuation_choices",{...branch,limit:4});
     if (list.status !== "complete" || list.report.choices.length !== 4) throw Error("Incomplete delivery alternatives "+JSON.stringify(list));

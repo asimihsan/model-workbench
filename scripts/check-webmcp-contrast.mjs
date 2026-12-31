@@ -82,6 +82,9 @@ export async function checkFairnessTransport(page,source) {
       if (request.operation === "describe" && packet.report?.fairness_groups?.[4] === 0) {
         packet.report.fairness_groups[4] = 1;
         raw = JSON.stringify(packet);
+      } else if (request.operation === "inspect_fairness" && packet.report?.assumptions) {
+        packet.report.assumptions.groups[0].declaring_scenario = "Weak";
+        raw = JSON.stringify(packet);
       } else if (packet.report?.assessment?.fairness?.rejected?.[0]?.enabled_count === 4) {
         packet.report.assessment.fairness.rejected[0].enabled_count = 3;
         raw = JSON.stringify(packet);
@@ -98,11 +101,65 @@ export async function checkFairnessTransport(page,source) {
         return (typeof reply==="string" ? JSON.parse(reply) : reply).status;
       }
       return [await status("describe",{include_fairness_groups:true}),
+        await status("inspect_fairness",{scenario:"Strong",property:"NoStarvation",work_limit:"5000000"}),
         await status("contrast",{mode:"fairness",baseline:"Weak",alternative:"Strong",
           property:"NoStarvation",work_limit:"5000000"})];
     },source);
-    assert.deepEqual(statuses,["execution_error","execution_error"]);
+    assert.deepEqual(statuses,["execution_error","execution_error","execution_error"]);
   } finally {
     await page.unroute(url,change);
+  }
+}
+
+// A valid engine response for another request still has a valid receipt.
+// Simulate dropping, inserting or rewriting a pin at the engine boundary.
+export async function checkInspectionPin(page,source) {
+  const url = "**/tool-worker.js";
+  const alter = async route => {
+    const response = await route.fetch();
+    const script = await response.text();
+    const call = "const raw = session.execute(JSON.stringify(request));";
+    assert(script.includes(call));
+    await route.fulfill({response,body:script.replace(call,`
+      const sent = {...request};
+      if (sent.operation === "inspect_fairness") {
+        if (sent.instance === undefined) {
+          const result = JSON.parse(session.execute(JSON.stringify({
+            operation:"check_verified",source:sent.source,scenario:"Weak",property:"NoStarvation",
+            solver:"auto",options:{work_limit:"5000000"}
+          })));
+          sent.instance = result.report.instance_artifact;
+        } else if (sent.instance.startsWith(" ")) {
+          sent.instance = sent.instance.trim();
+        } else {
+          delete sent.instance;
+        }
+      }
+      const raw = session.execute(JSON.stringify(sent));
+      if (!JSON.parse(raw).ok) return send({status:"invalid_control"});
+    `)});
+  };
+  const pin = await page.evaluate(async source=>{
+    const api = document.modelContext;
+    const tool = (await api.getTools()).find(t=>t.name==="model_workbench_check_verified");
+    const reply = await api.executeTool(tool,{source,scenario:"Weak",property:"NoStarvation",solver:"auto",work_limit:"5000000"});
+    return (typeof reply==="string" ? JSON.parse(reply) : reply).report.instance_artifact;
+  },source);
+  assert.equal(typeof pin,"string");
+  await page.route(url,alter);
+  try {
+    const statuses = await page.evaluate(async ({source,pin})=>{
+      const api = document.modelContext;
+      const tool = (await api.getTools()).find(t=>t.name==="model_workbench_inspect_fairness");
+      const results=[];
+      for (const args of [{},{instance:pin},{instance:" "+pin}]) {
+        const reply=await api.executeTool(tool,{source,scenario:"Weak",property:"NoStarvation",work_limit:"5000000",...args});
+        results.push((typeof reply==="string" ? JSON.parse(reply) : reply).status);
+      }
+      return results;
+    },{source,pin});
+    assert.deepEqual(statuses,Array(3).fill("execution_error"));
+  } finally {
+    await page.unroute(url,alter);
   }
 }

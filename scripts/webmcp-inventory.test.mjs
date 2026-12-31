@@ -19,7 +19,7 @@ const inventory = [
   ["", "PendingCoverage", "pending_coverage", "multiple response clauses"],
   ["CheckAll VerifiedBatch", "", "check_all", "scheduling and sharing"],
   ["ReducedBatch ReducedCheck", "StudySafetyBatch", "", "shared study and certified reduction"],
-  ["Fairness", "", "", "fairness analysis"],
+  ["Fairness", "InspectFairness", "inspect_fairness", "comparison, relaxation and minimality"],
   ["", "Continuation", "continuation_choices", ""],
   ["", "", "continuation_check", ""],
   ["CheckRecording", "CheckRecording", "check_recording", ""],

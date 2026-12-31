@@ -28,7 +28,7 @@ test("registration and page lifetime own every agent worker", async () => {
   const tools = [];
   await install({registerTool: tool => tools.push(tool), waitForToolsUntil: ready => {restored = ready;}});
   const [describe,check,contrast,replay,diagram,coverage,pendingCoverage,verified] = tools;
-  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_property","recording_response","recording_continuation","check_recording","check_all","resolve_bundle"].map(n=>"model_workbench_"+n));
+  assert.deepEqual(tools.map(tool=>tool.name),["describe","check","contrast","replay","replay_diagram","invariant_coverage","pending_coverage","check_verified","continuation_choices","continuation_check","inspect_fairness","inspect_property","recording_response","recording_continuation","check_recording","check_all","resolve_bundle"].map(n=>"model_workbench_"+n));
   assert.deepEqual(check.inputSchema.required,["source","scenario","property","work_limit"]);
   assert.deepEqual(check.inputSchema.properties.generation.enum,["auto","generic","structured","projected"]);
   assert.deepEqual(check.inputSchema.properties.execution.enum,["auto","enumerate"]);
@@ -117,8 +117,8 @@ test("registration and page lifetime own every agent worker", async () => {
   assert.equal((await describe.execute(request)).status,"unavailable");
   window.dispatchEvent(Object.assign(new Event("pageshow"), {persisted:true}));
   await restored;
-  assert.equal(tools.length,32);
-  const valid = tools[16].execute(request);
+  assert.equal(tools.length,34);
+  const valid = tools[17].execute(request);
   workers[2].onmessage({data:{status:"declared"}});
   assert.equal((await valid).status,"declared");
   assert(workers.every(worker=>worker.stopped));

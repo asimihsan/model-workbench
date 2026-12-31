@@ -31,6 +31,7 @@ const optional = {
   check_all:["scenarios","properties"],
   describe:["include_action_locations","include_fairness_groups"],
   check_verified:["instance"],
+  inspect_fairness:["instance"],
   contrast:["instance","baseline_trace","state","observables"]
 };
 const required = (operation,key) => !optional[operation]?.includes(key);
@@ -60,6 +61,7 @@ const fields = {
   check_verified: {source, scenario:name, property:name, work_limit, solver, instance},
   continuation_choices:{...branch,limit:{type:"integer",minimum:1,maximum:64}},
   continuation_check:{...branch,selected},
+  inspect_fairness:{source, scenario:name, property:name, work_limit, instance},
   inspect_property:{source, scenario:name, property:name, work_limit},
   recording_response:recorded,
   recording_continuation:{...recorded,trigger:{type:"integer",minimum:0,maximum:256,
@@ -74,6 +76,7 @@ const fields = {
   }
 };
 const descriptions = {
+  inspect_fairness:"List the weak and strong fairness obligations of one declared temporal query. Include a pinned instance if constants are free. Groups show the declaring scenario, source byte span and obligation indices. Inspection checks no executions and gives no progress verdict.",
   check_all:"Run 1 to 32 declared checks in source order, optionally intersecting scenarios and properties lists. Every name must match. Review selection.missing_combinations for undeclared pairs. Use the same solver and a work_limit per query. At most 5000000 total requested work. Prefer auto. Inspect each row's status and report.result.verdict. Checked includes violations. Incomplete means a per-check diagnostic or cutoff occurred. Declaration errors return diagnostic without rows. Replay individual traces separately.",
   check_recording:"Compare recorded commands, replies and observed fields with one supplied model and mapping. Matched explains this run only. Mismatch identifies the first incompatible prefix. Unresolved is inconclusive. Pass JSON.stringify(report) from a match to recording_response.",
   recording_response:"Replay one matched model path and observe a response property. Null responded_at means pending at the end of the observed prefix. A cutoff leaves gaps. This does not validate the recording mapping or prove eventual progress.",

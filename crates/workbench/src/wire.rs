@@ -33,6 +33,13 @@ enum Request {
         entry: String,
         bundle: Json,
     },
+    InspectFairness {
+        source: String,
+        scenario: String,
+        property: String,
+        instance: Option<String>,
+        work_limit: crate::WorkUnits,
+    },
     InspectProperty {
         source: String,
         scenario: String,
@@ -213,7 +220,12 @@ impl Session {
             Ok(()) => {
                 if matches!(
                     result["report"]["kind"].as_str(),
-                    Some("invariant_coverage_v1" | "pending_coverage_v1" | "replay_diagram_v1")
+                    Some(
+                        "fairness_assumptions_v1"
+                            | "invariant_coverage_v1"
+                            | "pending_coverage_v1"
+                            | "replay_diagram_v1"
+                    )
                 ) || (result["report"]["kind"] == "description"
                     && result["report"].get("fairness_groups").is_some())
                     || result["report"]["kind"] == "contrast"
@@ -263,6 +275,13 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             "continuation command and selected step must use JSON records",
         ));
     }
+    if json["operation"] == "inspect_fairness"
+        && json.get("instance").is_some_and(|v| !v.is_string())
+    {
+        return Err(bad(
+            "a supplied fairness instance must be an artifact string",
+        ));
+    }
     if json["operation"] == "check_verified"
         && json
             .get("instance")
@@ -283,6 +302,39 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
         Request::ResolveBundle { entry, bundle } => {
             let model = crate::BundleManifest::from_json(bundle)?.resolve(&entry)?;
             Ok(json!({"kind": "resolved_bundle", "source": model.source()}))
+        }
+        Request::InspectFairness {
+            source,
+            scenario,
+            property,
+            instance,
+            work_limit,
+        } => {
+            let document = session.document(&source)?;
+            use sha2::{Digest, Sha256};
+            let pin = instance
+                .as_deref()
+                .map(|text| crate::decode_instance(document, text.as_bytes()))
+                .transpose()?;
+            let inspection = crate::inspect_fairness_assumptions(
+                document,
+                &scenario,
+                &property,
+                pin.as_ref(),
+                Some(work_limit.0),
+            )?;
+            Ok(json!(
+                model_workbench_protocol::fairness::v1::Inspection::Assumptions {
+                    source_sha256: inspection.source_sha256.as_str().into(),
+                    pin_sha256: instance
+                        .as_ref()
+                        .map(|text| crate::lower_hex(&Sha256::digest(text.as_bytes()))),
+                    scenario: scenario.into(),
+                    property: property.into(),
+                    work_limit,
+                    assumptions: contrast_assumptions(&inspection),
+                }
+            ))
         }
         Request::InspectProperty {
             source,

@@ -407,7 +407,65 @@ proptest! {
             prop_assert_eq!(error.kind, DiagnosticKind::Cutoff);
         }
         let exact = inspect_fairness_assumptions(&document, "Child", "Progress", None, Some(report.work)).unwrap();
+        let request = serde_json::json!({"operation":"inspect_fairness","source":scenario,
+            "scenario":"Child","property":"Progress","work_limit":report.work.to_string()});
+        let reply: serde_json::Value = serde_json::from_str(&model_workbench::wire::execute_json(&request.to_string())).unwrap();
+        let groups = reply["report"]["assumptions"]["groups"].as_array().unwrap();
+        let indices: Vec<_> = groups.iter().flat_map(|group| group["obligation_indices"].as_array().unwrap())
+            .map(|v| v.as_u64().unwrap() as usize).collect();
+        prop_assert_eq!(indices.len(), replay.rules.len());
+        for (index, rule) in indices.into_iter().zip(&replay.rules) {
+            let actual = &reply["report"]["assumptions"]["obligations"][index];
+            prop_assert_eq!(&actual["action"], &rule.action);
+            prop_assert_eq!(&actual["arguments"], &serde_json::json!(rule.arguments));
+            prop_assert_eq!(&actual["strength"], if rule.kind == FairnessKind::Strong {"strong"} else {"weak"});
+        }
         prop_assert_eq!(report, exact);
         prop_assert_eq!(encode_trace(&check(&document, "Child", "Progress", None).unwrap()).unwrap(), trace);
     }
+}
+
+#[test]
+fn wire_inspection_preserves_grounding_and_rejects_partial_answers() {
+    use serde_json::{Value as Json, json};
+    let mut session = model_workbench::wire::Session::default();
+    let source = MODEL.replace('\n', "\r\n");
+    let mut input = json!({"operation":"inspect_fairness","source":source,
+        "scenario":"Child","property":"Progress","work_limit":"5000000"});
+    let mut inspect = |input: &Json| -> Json {
+        let raw = session.execute_json(&input.to_string());
+        let reply: Json = serde_json::from_str(&raw).unwrap();
+        assert_eq!(session.presentation_sha256().is_some(), reply["ok"] == true);
+        reply
+    };
+    let reply = inspect(&input);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let report = &reply["report"];
+    assert_eq!(report["kind"], "fairness_assumptions_v1");
+    let groups = &report["assumptions"]["groups"];
+    assert_eq!(groups[0]["declaring_scenario"], "Base");
+    assert_eq!(groups[1]["obligation_indices"], json!([]));
+    assert_eq!(groups[2]["obligation_indices"], json!([0, 0]));
+    let span = &groups[0]["span"];
+    let byte = |key: &str| span[key].as_str().unwrap().parse::<usize>().unwrap();
+    assert_eq!(
+        &source[byte("start")..byte("end")],
+        "assume all c in Client: weak_fair(deliver(c))"
+    );
+    let work: u64 = report["assumptions"]["work"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    input["work_limit"] = json!(work.to_string());
+    assert_eq!(
+        inspect(&input)["report"]["assumptions"],
+        report["assumptions"]
+    );
+    input["work_limit"] = json!((work - 1).to_string());
+    let cutoff = inspect(&input);
+    assert_eq!(cutoff["error"]["kind"], "cutoff");
+    assert!(cutoff.get("report").is_none());
+    input["instance"] = Json::Null;
+    assert_eq!(inspect(&input)["error"]["kind"], "input");
 }

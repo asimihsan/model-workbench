@@ -1,6 +1,6 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { generationMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
+import { fairnessInspectionMatches, generationMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
@@ -60,6 +60,11 @@ async function summarize(request, response, sourceHash, session, local = false) 
       declared.locations = locations;
     }
     return declared;
+  }
+  if (request.operation === "inspect_fairness") {
+    const pin = request.instance === undefined ? null : await digest(request.instance);
+    if (report?.pin_sha256 !== pin || !fairnessInspectionMatches(request,report,sourceHash)) throw Error();
+    return {status:"inspected",report};
   }
   if (request.operation === "inspect_property") {
     const serialized = JSON.stringify(report);
@@ -220,7 +225,7 @@ self.onmessage = async ({data}) => {
     } else {
       const raw = session.execute(JSON.stringify(request));
       const reply = JSON.parse(raw);
-      if (reply.ok && (request.include_fairness_groups ||
+      if (reply.ok && (request.include_fairness_groups || request.operation === "inspect_fairness" ||
           request.operation === "contrast") &&
           session.presentation_sha256() !== await digest(raw)) throw Error();
       result = await summarize(request,reply,sourceHash,session,local);

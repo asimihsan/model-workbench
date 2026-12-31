@@ -331,6 +331,20 @@ agent.
   `fair_failure`, pass `report.outcome.trace` to `model_workbench_replay`.
   The failure shows a possible future in the model. The recording alone
   cannot tell you whether the application will take that path.
+- `model_workbench_inspect_fairness` takes `source`, `scenario`, `property`
+  and `work_limit`. Supply the exact `instance` artifact if constants are free.
+  For Fair Lock, inspect `NoStarvation` in `Strong`. Look in
+  `report.assumptions` for two groups and four obligations. Each client
+  has a weak release rule and a strong acquisition rule. In `Weak`,
+  the acquisition rules are weak too. Which assumption changes whether
+  a waiting client can starve? Use a fairness contrast to check.
+  An `inspected` reply has kind `fairness_assumptions_v1`.
+  `report.pin_sha256` identifies the exact instance bytes or is null
+  when the model fixes the configuration and you omit the pin. Each group
+  names the declaring scenario and a half-open UTF-8 byte span in the
+  input. Its zero-based `obligation_indices` can repeat or be empty.
+  A cutoff returns a diagnostic without a report. Inspection checks the
+  configuration and grounds the rules. It explores no transitions.
 - `model_workbench_inspect_property` takes `source`, `scenario`, `property`
   and `work_limit`. For Rollback, inspect `ConvergedWhenQuiescent` in
   `fifo`. The condition reads the pending queue through a helper.
