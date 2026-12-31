@@ -482,6 +482,8 @@ proptest::proptest! {
     }
 }
 
+#[path = "fairness_relaxation/inspection_budget.rs"]
+mod inspection_budget;
 #[path = "fairness_relaxation/selected.rs"]
 mod selected;
 
