@@ -255,7 +255,8 @@ test("a selected fairness pair binds both artifacts to its row and respects the 
   const encode=s=>new TextEncoder().encode(s);
   const digest=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",encode(s))).toHex();
   const request={operation:"relax_fairness",source:"fixture",scenario:"S",property:"Progress",work_limit:"2",evidence_row:0};
-  const artifact={status:"pair",source:request.source,trace:"é\"\n"};
+  const artifact={status:"pair",source:request.source,trace:JSON.stringify({payload:{
+    scenario:"S",property:"Progress",source_sha256:await digest(request.source),note:"é\"\n"}})};
   const replay={status:"verified",verified_work:"1",trace_sha256:await digest(artifact.trace)};
   const source_sha256=await digest(request.source);
   const row={ordinal:0,edit:{operation:"baseline"},work:"1",assessment:{status:"checked",source_sha256,
@@ -277,10 +278,10 @@ test("a selected fairness pair binds both artifacts to its row and respects the 
   for(const substitute of [{source:"other"},{trace:"other"},{status:"unresolved"},{extra:true}]) {
     await assert.rejects(receiptResult(await packet({ordinal:0,artifact:{...artifact,...substitute}}),request));
   }
-  artifact.trace+="a".repeat(65536-encode(JSON.stringify(full)).length);
+  artifact.trace+=" ".repeat(65536-encode(JSON.stringify(full)).length);
   replay.trace_sha256=await digest(artifact.trace);
   assert.equal(encode(JSON.stringify(await receiptResult(await packet(),request))).length,65536);
-  artifact.trace+="a";
+  artifact.trace+=" ";
   replay.trace_sha256=await digest(artifact.trace);
   assert.deepEqual(await receiptResult(await packet(),request),{status:"output_limit"});
 });
@@ -289,25 +290,27 @@ test("recomputed receipts cannot swap scheduling rows or return unusable text",a
   const digest=async s=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))).toHex();
   const request={operation:"relax_fairness",source:"baseline",scenario:"S",property:"P",work_limit:"5",evidence_row:1};
   const sources=["baseline","warmup �","ledger"];
+  const traces=await Promise.all(sources.map(async source=>JSON.stringify({payload:{
+    source_sha256:await digest(source),scenario:"S",property:"P"}})));
   const rows=await Promise.all(sources.map(async(source,ordinal)=>({
     ordinal,work:"1",edit:ordinal ? {operation:"drop",label:String(ordinal)} : {operation:"baseline"},
     assessment:{status:"checked",source_sha256:await digest(source),
       result:ordinal ? {verdict:"violation",replay:{status:"verified",verified_work:"1",
-        trace_sha256:await digest("trace "+ordinal)}} : {verdict:"holds"}}
+        trace_sha256:await digest(traces[ordinal])}} : {verdict:"holds"}}
   })));
   const relaxation={schema:"model-workbench/fairness-relaxation/v1",source_sha256:rows[0].assessment.source_sha256,
     pin_sha256:null,scenario:"S",property:"P",work_limit:"5",inspection_limit:"5000000",inspection_work:"2",
     rules:["1","2"].map(label=>({label,strength:"weak"})),remaining:"0",check_work:"3",verified_replay_work:"2",
     combinations_tested:false,comparison:"complete",evidence:"complete",rows};
   const original={ok:true,report:{kind:"fairness_relaxation_v1",relaxation,
-    selected_evidence:{ordinal:1,artifact:{status:"pair",source:sources[1],trace:"trace 1"}}}};
+    selected_evidence:{ordinal:1,artifact:{status:"pair",source:sources[1],trace:traces[1]}}}};
   async function read(value){
     const raw=JSON.stringify(value);
     return receiptResult({raw,presentation_sha256:await digest(raw)},request);
   }
   assert.equal((await read(original)).status,"compared");
   const accepted=[];
-  for(const fault of ["source","trace","both","surrogate","error","stale"]){
+  for(const fault of ["source","trace","both","surrogate","error","stale","swap","scenario","property"]){
     const changed=structuredClone(original);
     const {selected_evidence:{artifact},relaxation:r}=changed.report;
     const assessment=r.rows[1].assessment;
@@ -317,7 +320,18 @@ test("recomputed receipts cannot swap scheduling rows or return unusable text",a
     }
     if(fault==="trace" || fault==="both"){
       assessment.result.replay=r.rows[2].assessment.result.replay;
-      artifact.trace="trace 2";
+      artifact.trace=traces[2];
+    }
+    if(fault==="swap") {
+      const other=r.rows[2].assessment.result;
+      [assessment.result.replay,other.replay]=[other.replay,assessment.result.replay];
+      artifact.trace=traces[2];
+    }
+    if(fault==="scenario" || fault==="property"){
+      const trace=JSON.parse(artifact.trace);
+      trace.payload[fault]="Other";
+      artifact.trace=JSON.stringify(trace);
+      assessment.result.replay.trace_sha256=await digest(artifact.trace);
     }
     if(fault==="surrogate") artifact.source="warmup \ud800";
     if(fault==="error") changed.error={message:"failed"};

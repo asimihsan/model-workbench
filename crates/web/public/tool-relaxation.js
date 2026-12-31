@@ -90,6 +90,10 @@ async function verifySelection(report, ordinal, digest) {
         /[\uD800-\uDFFF]/u.test(source) || /[\uD800-\uDFFF]/u.test(trace) ||
         await digest(source) !== assessment.source_sha256 ||
         await digest(trace) !== result.replay.trace_sha256) throw Error();
+    const {payload} = JSON.parse(trace);
+    if (payload.source_sha256 !== assessment.source_sha256 ||
+        payload.scenario !== report.relaxation.scenario ||
+        payload.property !== report.relaxation.property) throw Error();
     return;
   }
   if (artifact.status !== expected || Object.keys(artifact).length !== 1) throw Error();
