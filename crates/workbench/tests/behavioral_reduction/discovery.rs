@@ -347,3 +347,117 @@ fn receipt_discovery_preserves_a_wrong_channel_failure_and_exact_cutoffs() {
         }
     }
 }
+
+#[test]
+fn a_retained_payload_does_not_displace_an_independent_class() {
+    use model_workbench::{
+        ReducedCheckOptions, ReductionDecision, ReductionDecline,
+        check_reduced_safety_with_options, inspect_reduced_safety,
+    };
+    use model_workbench_core::BindingStrategy;
+    let source = super::authorization(true).replace("U0, U1, U2 }", "U0, U1, U2, U3 }");
+    let doc = prepare(&source).unwrap();
+    let (scenario, property) = ("JointPromotion", "NoUnexpectedAdmin");
+    let roles = ("Role", &["Viewer", "Role2"][..]);
+    let users = ("User", &["U2", "U3"][..]);
+    let limit = 50_000_000;
+    let full = inspect_reduced_safety(&doc, scenario, property, &[roles, users], limit).unwrap();
+    assert!(matches!(
+        full.decision,
+        ReductionDecision::Declined {
+            reason: ReductionDecline::SymmetryLift,
+            ..
+        }
+    ));
+    let discover = |limit| study_discovered_classes(&doc, scenario, property, limit).unwrap();
+    let ClassDiscovery::Attempt {
+        proposed,
+        discovery_work,
+        check,
+    } = discover(limit)
+    else {
+        panic!("no search")
+    };
+    assert_eq!(proposed, [("Role", vec!["Viewer", "Role2"])]);
+    assert_eq!(check.outcome().unwrap(), Outcome::Violation);
+    let verified = replay(
+        &doc,
+        check.trace.as_ref().unwrap().as_ref().unwrap(),
+        Some(1_000_000),
+    )
+    .unwrap();
+    assert_eq!(
+        verified
+            .witness
+            .steps
+            .iter()
+            .map(|step| step.action.as_str())
+            .collect::<Vec<_>>(),
+        ["issue", "accept", "delegate", "review", "promote"]
+    );
+    let explicit = check_reduced_safety_with_options(
+        &doc,
+        scenario,
+        property,
+        &[roles],
+        ReducedCheckOptions {
+            work_limit: limit,
+            include_trace: true,
+            analysis_work_limit: None,
+            bindings: BindingStrategy::Membership,
+            empty_cache: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(check.trace, explicit.trace);
+    let total = check.projection.stats.work;
+    assert_eq!(total, explicit.projection.stats.work + discovery_work);
+    assert!(matches!(
+        discover(discovery_work - 1),
+        ClassDiscovery::ScreeningCutoff {
+            phase: model_workbench::ProjectionCutoff::Planning,
+            ..
+        }
+    ));
+    let ClassDiscovery::Attempt { check: short, .. } = discover(total - 1) else {
+        panic!("lost search")
+    };
+    assert_eq!(short.outcome().unwrap(), Outcome::Cutoff);
+    assert!(short.trace.is_none());
+}
+
+#[test]
+fn screening_drops_the_first_unusable_group_and_never_searches_an_empty_list() {
+    for keep_second in [true, false] {
+        let source = format!(
+            "model Tags {{
+            enum Actor {{ Alice, Bob }}
+            enum Zone {{ East, West }}
+            enum Tag {{ Missing, Present(Actor{}) }}
+            var actor: Actor
+            var zone: Zone
+            var tag: Tag
+            init {{ true }}
+            invariant Defined = actor == actor and zone == zone and tag == tag
+            scenario S {{}}
+            check Defined in S
+        }}",
+            if keep_second { "" } else { ", Zone" }
+        );
+        let doc = prepare(&source).unwrap();
+        let result = study_discovered_classes(&doc, "S", "Defined", 5_000_000).unwrap();
+        if keep_second {
+            let ClassDiscovery::Attempt {
+                proposed, check, ..
+            } = result
+            else {
+                panic!("expected zone")
+            };
+            assert_eq!(proposed, [("Zone", vec!["East", "West"])]);
+            assert_eq!(check.outcome().unwrap(), Outcome::Holds);
+            assert_eq!(check.projection.stats.states, 6);
+        } else {
+            assert!(matches!(result,ClassDiscovery::NoCandidates{work} if work>0));
+        }
+    }
+}

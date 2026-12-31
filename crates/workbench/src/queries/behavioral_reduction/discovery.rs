@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-use model_workbench_core::{BindingStrategy, Meter, Query};
+use model_workbench_core::{
+    BindingStrategy, Meter, ProjectionCutoff, Query, ReductionDecline, ReductionPlanOutcome,
+};
 
 use super::{ReducedSafetyCheck, counterexample::finish_check, payload_lifting_cutoff};
 use crate::elaborate::{Elaboration, SelectedQuery, with_class_partitions};
@@ -12,6 +14,8 @@ pub enum ClassDiscovery<'a> {
     NoCandidates { work: u64 },
     /// The scan exhausted the allowance. Discard any partial classes.
     DiscoveryCutoff { work: u64 },
+    /// A per-group eligibility check stopped before traversal.
+    ScreeningCutoff { work: u64, phase: ProjectionCutoff },
     /// A proposed exchange could not be lifted to the lowered domains.
     /// Total work includes discovery.
     LiftingDeclined {
@@ -37,6 +41,9 @@ pub enum ClassDiscovery<'a> {
 /// This heuristic considers unmentioned nullary variants in directly used
 /// enums of at most 32 atoms. It tries one class per sort in sorted order,
 /// with at most 16 adjacent exchanges in total. It can miss valid classes.
+/// With multiple proposals, inspect each group before the search. A swap
+/// can also rename a retained payload, making that group unusable even
+/// when another group is independent. Screening work is part of discovery.
 /// Invalid models and unsupported query kinds return diagnostics.
 pub fn study_discovered_classes<'a>(
     document: &'a Document,
@@ -58,9 +65,57 @@ pub fn study_discovered_classes<'a>(
         return Err(super::unsupported());
     }
     let work = meter.work();
-    let Some(proposed) = candidates else {
+    let Some(mut proposed) = candidates else {
         return Ok(ClassDiscovery::DiscoveryCutoff { work });
     };
+    if proposed.len() > 1 {
+        let mut kept = Vec::new();
+        for (sort, members) in &proposed {
+            let inspection = with_class_partitions(
+                &declarations,
+                model,
+                &[(*sort, members.as_slice())],
+                &meter,
+                |partitions, lifts| {
+                    model
+                        .inspect_fixed_projected_ordered_classes(query, partitions, lifts, &meter)
+                        .outcome
+                },
+            );
+            match inspection {
+                Ok(ReductionPlanOutcome::Declined(ReductionDecline::SymmetryLift)) => continue,
+                Ok(ReductionPlanOutcome::Cutoff(phase)) => {
+                    return Ok(ClassDiscovery::ScreeningCutoff {
+                        work: meter.work(),
+                        phase,
+                    });
+                }
+                Err(error) if error.kind == DiagnosticKind::Cutoff => {
+                    return Ok(ClassDiscovery::ScreeningCutoff {
+                        work: meter.work(),
+                        phase: ProjectionCutoff::Planning,
+                    });
+                }
+                Err(detail) if detail.kind == DiagnosticKind::Unsupported => {
+                    return Ok(ClassDiscovery::LiftingDeclined {
+                        proposed,
+                        discovery_work: work,
+                        work: meter.work(),
+                        detail,
+                    });
+                }
+                Err(error) => return Err(error),
+                Ok(ReductionPlanOutcome::Ready { .. }) => kept.push((*sort, members.clone())),
+                // Keep other refusals and model errors on the normal path.
+                Ok(_) => {
+                    kept = proposed.clone();
+                    break;
+                }
+            }
+        }
+        proposed = kept;
+    }
+    let work = meter.work();
     if proposed.is_empty() {
         return Ok(ClassDiscovery::NoCandidates { work });
     }

@@ -29,6 +29,9 @@ struct Sample<'a> {
 enum ResultKind {
     NoCandidates,
     DiscoveryCutoff,
+    ScreeningCutoff {
+        phase: &'static str,
+    },
     LiftingDeclined,
     Unsupported,
     Checked {
@@ -90,6 +93,14 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
             ClassDiscovery::DiscoveryCutoff { work } => {
                 (vec![], work, work, ResultKind::DiscoveryCutoff)
             }
+            ClassDiscovery::ScreeningCutoff { work, phase } => (
+                vec![],
+                work,
+                work,
+                ResultKind::ScreeningCutoff {
+                    phase: crate::projection::projection_cutoff(phase),
+                },
+            ),
             ClassDiscovery::LiftingDeclined {
                 proposed,
                 discovery_work,
@@ -198,6 +209,17 @@ mod tests {
                 auto["result"]["outcome"],
                 if delta == 0 { "holds" } else { "cutoff" }
             );
+            for path in ["/total_work", "/result/analysis_work"] {
+                let amount = |row: &Value| {
+                    row.pointer(path)
+                        .unwrap()
+                        .as_str()
+                        .unwrap()
+                        .parse::<u64>()
+                        .unwrap()
+                };
+                assert_eq!(amount(&auto), amount(&matched) + scan);
+            }
             for key in [
                 "outcome",
                 "cutoff",

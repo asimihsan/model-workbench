@@ -872,3 +872,37 @@ A single duration is only a local observation.
 The Rust study can miss valid groups. A declined proposal or a cutoff
 gives no safety guarantee. Ordinary CLI checks still require explicit
 flags for this reduction.
+
+### Compare inferred groups with explicit groups
+
+Use the same release-mode Lab binary for both checks. Run these commands
+from the repository root.
+
+```sh
+cargo build --locked --release -p model-workbench-lab --features behavioral-reduction-study
+LAB=target/release/model-workbench-lab
+python3 examples/authorization-scale/generate.py medium > authorization-medium.model
+"$LAB" class-discovery discover authorization-medium.model JointPromotion NoUnexpectedAdmin 500000000
+"$LAB" class-discovery explicit authorization-medium.model JointPromotion NoUnexpectedAdmin 500000000 Role:Viewer,Role2,Role3
+```
+
+The failure requires a delegation and a review. Swapping users would also
+change the identities stored in those endorsements. The ordered key cannot
+use that swap while it keeps the endorsements. Swapping ordinary roles still
+works. Both commands should report a violation with the same trace digest.
+
+When discovery proposes several groups, Workbench inspects them separately
+before searching. It drops a group if the planner cannot lift its swaps
+to the retained state. The checker certifies the remaining groups together
+before visiting any states. A screening cutoff ends the experiment.
+
+Compare the proposed groups, representative counts, named edges, replay
+work and trace digest. Discovery work includes screening and forms part
+of both analysis and total work. Subtract it once from the total to compare
+the same traversal. Near a cutoff, compare both commands at the same limit
+first. Discovery can consume work that explicit checking spends on search.
+
+The Lab timer starts after model preparation and includes processing the
+selected groups and hashing any trace. Use fresh process timings for
+end-to-end comparisons. A trace digest identifies bytes. The digest alone
+cannot establish that a trace is valid.
