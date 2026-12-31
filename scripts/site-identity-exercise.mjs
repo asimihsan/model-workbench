@@ -102,8 +102,8 @@ export async function investigateInvitations(page, expect, origin, mount) {
   await expect(lab.getByRole("status")).toContainText("Four traces replayed",{timeout:35000});
   await expect(detail).toBeFocused();
   await expect(detail.locator("li")).toHaveCount(8);
-  const share = lab.getByRole("button", {name:"Preview results for sharing"});
-  await share.click();
+  const share = page.locator("#invitation-lab + .guided-copy summary");
+  await share.press("Enter");
   await expect(page.locator(".page-copy summary")).toBeFocused();
   await expect(page.getByRole("button",{name:"Copy with guided results"})).toBeInViewport({ratio:1});
   for (let n = 1; n <= 8; n++) {

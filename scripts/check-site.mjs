@@ -104,7 +104,7 @@ async function rollbackLesson(page) {
   await expect(run).toBeHidden();
   await preview.locator("summary").click();
   await preview.getByRole("button").click();
-  await expect(page.locator(".page-copy [role=status]")).toHaveText("Copied with guided results.");
+  await expect(preview.locator("[aria-live]")).toHaveText("Copied with guided results.");
   const observed = await page.evaluate(() => window.copied);
   assert(observed.startsWith(markdown));
   const extra = observed.slice(markdown.length);

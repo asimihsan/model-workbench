@@ -48,9 +48,28 @@ export async function investigateGarden(page,expect,origin,mount) {
   await expect(detail).toContainText("hailFalls → fetchTools → repeat the dry state forever");
   await expect(preview.locator("pre")).toContainText("Hail at any time · violation");
   assert(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  const share = page.locator("#garden-lab + .guided-copy summary");
+  await share.press("Enter");
+  await expect(share).toBeFocused();
+  const include = preview.getByRole("button",{name:"Copy with guided results"});
+  await expect(include).toBeEnabled();
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
+    writeText:async ()=>{throw Error("No clipboard");}
+  }}));
+  await include.press("Enter");
+  const manual = preview.getByRole("textbox");
+  await expect(manual).toBeFocused();
+  await expect(manual).toHaveValue(/Hail at any time · violation/);
+  await expect(share).toBeInViewport();
+  const plain = page.getByRole("button",{name:"Copy to Markdown",exact:true});
+  await plain.press("Enter");
+  const pageOnly = page.getByRole("textbox",{name:"Markdown for manual copying"});
+  await expect(pageOnly).toBeFocused();
+  await expect(pageOnly).not.toHaveValue(/Hail at any time · violation/);
   await lab.locator("#garden-cutoff").press("Enter");
   await expect(status).toContainText("work limit",{timeout:35000});
   await expect(detail).toContainText("remains unresolved");
+  await expect(pageOnly).toHaveCount(0);
   await expect(preview.locator("pre")).not.toContainText("violation");
 
   // Alter only the message returned by the real worker. A valid replay

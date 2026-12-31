@@ -74,6 +74,9 @@ table { font-size: .94rem; }
 .page-copy textarea, .page-copy details { width: 100%; min-width: 0; }
 .page-copy textarea { height: 12rem; }
 .page-copy summary { cursor: pointer; }
+.guided-copy:has(details[hidden]) { display: none; }
+.guided-copy summary { color: var(--color-brand-primary); font-weight: bold; }
+.guided-copy [aria-live] { display: block; }
 .page-copy pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 #inbox-lab, #fence-lab, #bundle-lab { margin-block: 1rem; }

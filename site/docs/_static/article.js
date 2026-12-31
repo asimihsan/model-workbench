@@ -30,7 +30,7 @@ if (bar) {
   let text, summary = "", generation = 0, failure = "";
   if (lesson) {
     const note = document.createElement("small");
-    note.textContent = "Copy the published page. Guided results are optional. Edits, workspace runs and raw traces stay out of the copy.";
+    note.textContent = "Copy to Markdown includes only the published page. To add results, use Preview guided results beside the exercise.";
     bar.append(note);
   }
   const results = document.createElement("details");
@@ -40,25 +40,23 @@ if (bar) {
   const include = document.createElement("button");
   include.type = "button";
   include.textContent = "Copy with guided results";
-  results.append(label, include, preview);
+  const feedback = document.createElement("span");
+  feedback.setAttribute("aria-live","polite");
+  const note = document.createElement("p");
+  note.textContent = "Copy the page and the results shown here. Edits, workspace runs and raw traces stay out of the copy.";
+  results.append(label, note, include, feedback, preview);
   results.hidden = true;
-  bar.append(results);
-
-  const share = document.createElement("button");
-  share.type = "button";
-  share.hidden = true;
-  share.textContent = "Preview results for sharing";
-  share.onclick = () => {
-    if (!summary) return;
-    results.open = true;
-    label.focus({preventScroll:true});
-    label.scrollIntoView({block:"center"});
-  };
-  lesson?.append(share);
+  if (lesson) {
+    const local = document.createElement("div");
+    local.className = "page-copy guided-copy";
+    local.append(results);
+    lesson.after(local);
+  }
 
   function clear() {
     generation++;
     status.textContent = failure;
+    feedback.textContent = failure;
     fallback.hidden = true;
     fallback.value = "";
   }
@@ -66,23 +64,25 @@ if (bar) {
     clear();
     summary = event.detail;
     preview.textContent = summary;
-    share.hidden = results.hidden = !summary;
+    results.hidden = !summary;
     results.open = false;
   });
   async function copy(extra) {
     clear();
     const current = generation;
     const payload = text + extra;
+    const message = extra ? feedback : status;
     try {
       await navigator.clipboard.writeText(payload);
-      if (current === generation) status.textContent = extra ? "Copied with guided results." : "Markdown copied.";
+      if (current === generation) message.textContent = extra ? "Copied with guided results." : "Markdown copied.";
     } catch {
       if (current !== generation) return;
+      message.after(fallback);
       fallback.value = payload;
       fallback.hidden = false;
       fallback.focus();
       fallback.select();
-      status.textContent = "Clipboard unavailable. Copy the selected text.";
+      message.textContent = "Clipboard unavailable. Copy the selected text.";
     }
   }
   button.hidden = false;
@@ -93,7 +93,7 @@ if (bar) {
     include.onclick = () => copy(summary);
     button.disabled = include.disabled = false;
   }).catch(() => {
-    status.textContent = failure = "Could not verify this copy. Reload or open View Markdown.";
+    feedback.textContent = status.textContent = failure = "Could not verify this copy. Reload or open View Markdown.";
   });
 }
 
