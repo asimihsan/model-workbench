@@ -6,6 +6,9 @@
   here. Reproduce an out-of-order upgrade and test a repair. No installation needed.
 - **Can I trust a passing check?** [Compare two retry workers](retry-backlog-tutorial.md).
   Find out whether either worker ever finishes a request.
+- **Can a larger queue hide duplicate requests?**
+  [Test a third queue slot](built-in-functions.md#retry-window)
+  and step through a retry.
 - **When does a safeguard take effect?** [Investigate a delayed write](fencing.md)
   and identify which promise must survive a restart.
 - **Does the implementation match the design?** [Investigate a retry after a crash](recording-tutorial.md)

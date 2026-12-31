@@ -141,6 +141,7 @@ The Boolean guard skips the call to `head` on an empty sequence. Use
 `queueHasRoom` before `append` and `queueCanTake` before `removeFirst`
 when an action models delivery from a bounded queue.
 
+(retry-window)=
 ### Can a retry hide behind another request?
 
 A worker keeps the oldest request in the queue until it finishes.

@@ -11,6 +11,9 @@ finish? In [Rollback](models/rollback.md), you checked what could happen
 after both commands arrived. Here you will check whether something has
 to happen at all.
 
+Looking for duplicate requests instead? [Test a third queue slot](built-in-functions.md#retry-window)
+to see whether the same request can wait in two places at once.
+
 (compare-workers)=
 ## Would you deploy either worker?
 

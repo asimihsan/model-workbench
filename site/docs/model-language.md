@@ -145,6 +145,9 @@ records which notice can leave the queue first. A sequence such as
 `[Older, Newer, Older]` also distinguishes repeated occurrences. A single variable
 suffices to remember the version on display.
 
+[Test a third queue slot](built-in-functions.md#retry-window)
+to see how a duplicate can escape a check written for two slots.
+
 The two-slot sequence bounds storage. `policyCap` sets a separate
 admission policy. In a smaller scenario it allows only one waiting
 notice, even though the sequence can hold two.

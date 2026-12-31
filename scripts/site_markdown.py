@@ -37,7 +37,7 @@ def article_markdown(article: Tag) -> str:
     if retry:
         retry.replace_with(
             BeautifulSoup(
-                '<p><a href="#can-a-retry-hide-behind-another-request">Run the retry exercise</a> and inspect the queue after each step.</p>',
+                '<p><a href="#retry-window">Run the retry exercise</a> and inspect the queue after each step.</p>',
                 "html.parser",
             )
         )

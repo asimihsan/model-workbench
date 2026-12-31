@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 
 export async function investigateRetry(page, expect, origin, mount) {
-  await page.goto(origin+mount+"docs/built-in-functions/#can-a-retry-hide-behind-another-request");
+  const start = origin+mount+"docs/";
+  const target = start+"built-in-functions/#retry-window";
+  await page.goto(start);
+  await page.locator("article").getByRole("link",{name:"Test a third queue slot",exact:true}).click();
+  await expect(page).toHaveURL(target);
   const lab = page.locator("#retry-lab");
   const run = lab.getByRole("button",{name:"Check both retry policies"});
   const detail = lab.locator("#retry-result");
