@@ -129,9 +129,14 @@ rule with zero satisfying pairs and some enabled positions. Follow
 when the waiting client loses its chance?
 
 Weak fairness requires a turn only if the action stays enabled.
-Strong fairness also covers repeated opportunities. Check the same
-property in `Strong` to test that change across the whole modeled scope.
-The replay alone explains one execution.
+Strong fairness also covers repeated opportunities. A validated replay
+confirms the violation in `Weak`. It explains one execution.
+
+Choose **Compare fairness assumptions**, select `Strong`, then choose
+**Compare scenarios**. The comparison runs a fresh baseline check.
+Look for two answers. Which rule excludes the loop? Does the separate
+check of `Strong` rule out starvation throughout this finite scope?
+Use **Back to original witness** to return to the step you selected.
 
 ### Draw an execution
 
