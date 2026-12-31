@@ -17,7 +17,10 @@ export function registerReductionCases({test, expect, ready, run}) {
     await expect(page.locator("#run-reduction")).toBeDisabled();
     await expect(page.locator("#group-issue")).toContainText(sort);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await groups.getByText("Next identities").click();
+    const next=groups.getByRole("button",{name:"Next identities",exact:true});
+    await expect(next).toBeEnabled();
+    await next.click();
+    await expect(next).toBeDisabled();
     await expect(groups.getByRole("checkbox")).toHaveCount(2);
     await groups.getByLabel("Reviewer33",{exact:true}).check();
     await expect(page.locator("#run-reduction")).toBeEnabled();
