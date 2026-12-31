@@ -31,7 +31,31 @@ pub(crate) fn read(
     inputs: &Inputs,
     declared: Option<Expectation>,
 ) -> Option<Value> {
-    if report["kind"] != "verified_check" || !inputs.matches_canonical_keys(report) {
+    project(report, inputs, declared, false)
+}
+
+// A group row is a summary only. It cannot be saved or used as a pin.
+// Rerunning the individual check produces a separately verified artifact.
+pub(crate) fn summary(
+    report: &Value,
+    inputs: &Inputs,
+    declared: Option<Expectation>,
+) -> Option<Value> {
+    project(report, inputs, declared, true)
+}
+
+fn project(
+    report: &Value,
+    inputs: &Inputs,
+    declared: Option<Expectation>,
+    summary: bool,
+) -> Option<Value> {
+    let kind = if summary {
+        "group_summary"
+    } else {
+        "verified_check"
+    };
+    if report["kind"] != kind || !inputs.matches_canonical_keys(report) {
         return None;
     }
     let result = CheckResultV2::decode(&serde_json::to_vec(&report["result"]).ok()?).ok()?;
@@ -64,13 +88,24 @@ pub(crate) fn read(
         }
     }
     let trace = nullable_string(report.get("trace")?)?;
-    let instance_artifact = nullable_string(report.get("instance_artifact")?)?;
-    match (result.instance.as_deref(), instance_artifact) {
-        (Some(expected), Some(artifact))
-            if &configuration(artifact, &result, true)? == expected => {}
-        (None, None) => {}
-        _ => return None,
-    }
+    let instance_artifact = if summary {
+        if inputs.pin.is_some()
+            || report.get("instance_artifact").is_some()
+            || result.solver.selected != SolverEngine::Exhaustive
+        {
+            return None;
+        }
+        None
+    } else {
+        let instance_artifact = nullable_string(report.get("instance_artifact")?)?;
+        match (result.instance.as_deref(), instance_artifact) {
+            (Some(expected), Some(artifact))
+                if &configuration(artifact, &result, true)? == expected => {}
+            (None, None) => {}
+            _ => return None,
+        }
+        instance_artifact
+    };
     let (engine, coverage, stats, witness, lasso, assurance) = match &result.evidence {
         Evidence::Exhaustive {
             generation,

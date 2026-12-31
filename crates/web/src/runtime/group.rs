@@ -1,4 +1,4 @@
-//! Run one verified request at a time. Publish only a complete set of summaries.
+//! Run one bounded request at a time. Publish only a complete set of summaries.
 use super::*;
 use crate::state::{GroupRow as Row, Query};
 use std::sync::Arc;
@@ -82,6 +82,16 @@ fn start(scope: Scope) {
 }
 
 impl Run {
+    fn chunk(&self, inputs: &Inputs) -> &[Query] {
+        let start = self.rows.len();
+        let count = if cfg!(feature = "shared-safety-study") {
+            crate::shared_group::prefix(&self.queries, start, inputs)
+        } else {
+            1
+        };
+        &self.queries[start..start + count]
+    }
+
     fn inputs(&self, snapshot: &AppState) -> Inputs {
         let q = &self.queries[self.rows.len()];
         Inputs {
@@ -115,6 +125,12 @@ impl Run {
                 return;
             }
         };
+        let chunk = self.chunk(&inputs);
+        let request = if chunk.len() > 1 {
+            crate::shared_group::request(chunk, &inputs)
+        } else {
+            request
+        };
         let status = format!(
             "Checking {} of {} · {} · {}",
             self.rows.len() + 1,
@@ -128,7 +144,12 @@ impl Run {
         }
     }
 
-    fn label(&self, runtime: &Runtime, response: &serde_json::Value) -> Option<String> {
+    fn label(
+        &self,
+        runtime: &Runtime,
+        response: &serde_json::Value,
+        summary: bool,
+    ) -> Option<String> {
         match response["ok"].as_bool()? {
             false if response.get("report").is_none() && response["error"]["kind"].is_string() => {
                 Some(format!(
@@ -139,7 +160,12 @@ impl Run {
             true if response.get("error").is_none() => {
                 let snapshot = runtime.state.get_untracked();
                 let inputs = self.inputs(&snapshot);
-                let report = crate::verified_report::read(
+                let project = if summary {
+                    crate::verified_report::summary
+                } else {
+                    crate::verified_report::read
+                };
+                let report = project(
                     &response["report"],
                     &inputs,
                     self.queries[self.rows.len()].expectation,
@@ -165,25 +191,52 @@ pub(super) fn accept(runtime: &mut Runtime, run: Option<Run>, response: serde_js
         runtime.fail("Missing group request.");
         return;
     };
-    let Some(label) = run.label(runtime, &response) else {
-        runtime.fail("Invalid group response. Discarded all group results.");
-        return;
+    let snapshot = runtime.state.get_untracked();
+    let chunk = run.chunk(&snapshot.inputs);
+    let summary = chunk.len() > 1;
+    let replies = if summary {
+        if response["ok"] == false
+            && response.get("report").is_none()
+            && let Some(reason) = response["error"]["message"].as_str()
+            && let Some(kind) = response["error"]["kind"].as_str()
+        {
+            let reason: String = reason.chars().take(512).collect();
+            let kind: String = kind.chars().take(32).collect();
+            runtime.state.update(|s| {
+                s.busy = false;
+                s.status = format!("Group unresolved ({kind}). {reason} No results published.");
+            });
+            return;
+        }
+        let Some(replies) = crate::shared_group::replies(&response, chunk, &snapshot.inputs) else {
+            runtime.fail("Invalid or incomplete safety group. Discarded all group results.");
+            return;
+        };
+        replies
+    } else {
+        vec![response]
     };
-    let changes = run
-        .baseline
-        .as_mut()
-        .map(|baseline| {
-            baseline.describe(
-                run.rows.is_empty(),
-                response["report"]["result"].get("selection"),
-            )
-        })
-        .unwrap_or_default();
-    run.rows.push(Row {
-        changes,
-        query: run.queries[run.rows.len()].clone(),
-        label,
-    });
+    for response in replies {
+        let Some(label) = run.label(runtime, &response, summary) else {
+            runtime.fail("Invalid group response. Discarded all group results.");
+            return;
+        };
+        let changes = run
+            .baseline
+            .as_mut()
+            .map(|baseline| {
+                baseline.describe(
+                    run.rows.is_empty(),
+                    response["report"]["result"].get("selection"),
+                )
+            })
+            .unwrap_or_default();
+        run.rows.push(Row {
+            changes,
+            query: run.queries[run.rows.len()].clone(),
+            label,
+        });
+    }
     run.next(runtime);
 }
 

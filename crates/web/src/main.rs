@@ -10,6 +10,8 @@ mod guide;
 mod quality_report;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod recording_report;
+#[cfg(any(target_arch = "wasm32", test))]
+mod shared_group;
 mod state;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod verified_report;
