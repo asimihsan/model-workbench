@@ -164,7 +164,9 @@ impl Report<'static> {
         let request = &report.header.request;
         let settings = request.mode == Mode::Settings;
         let valid_row_count = if report.summary.is_some() {
-            report.rows.len() == request.scenarios.len()
+            !report.rows.is_empty()
+                && report.rows.len() == request.scenarios.len()
+                && (!settings || valid_settings(&request.scenarios))
         } else {
             report.header.diagnostic.is_some() && report.rows.is_empty()
         };
@@ -317,6 +319,25 @@ impl Row<'_> {
     }
 }
 
+// A diagnostic can echo a rejected input. Only a comparison with a
+// summary makes claims about a finite universe of coordinate vectors.
+fn valid_settings(settings: &[RequestedScenario<'_>]) -> bool {
+    use std::collections::BTreeSet;
+    let mut names = BTreeSet::new();
+    let mut points = BTreeSet::new();
+    let Some(first) = settings.first().and_then(|s| s.coordinates.as_deref()) else {
+        return false;
+    };
+    (1..=64).contains(&first.len())
+        && settings.iter().all(|s| {
+            s.coordinates.as_deref().is_some_and(|point| {
+                point.len() == first.len()
+                    && points.insert(point)
+                    && names.insert(s.identity.scenario.as_ref())
+            })
+        })
+}
+
 impl Setting<'_> {
     fn coherent(&self, row: &Row<'_>, rows: &[Row<'_>]) -> bool {
         let lower = |candidate: &&Row<'_>| {
@@ -365,7 +386,7 @@ mod tests {
 
     use super::*;
 
-    fn settings_report() -> Value {
+    pub(super) fn settings_report() -> Value {
         json!({
             "schema": "model-workbench/fairness/v1",
             "engine": {"version": "0.1.0", "revision": null},
@@ -527,3 +548,6 @@ mod tests {
         assert!(Report::decode(&serde_json::to_vec(&report).unwrap()).is_ok());
     }
 }
+
+#[cfg(test)]
+mod universe;
