@@ -56,7 +56,7 @@ globalThis.WorkbenchEditor = {
           return true;
         } },
       ])),
-      EditorView.contentAttributes.of({ "aria-label": "Model source", "spellcheck": "false" }),
+      EditorView.contentAttributes.of({ "aria-label": "Model source", "aria-describedby": "source-hint", "spellcheck": "false" }),
       EditorView.updateListener.of((update) => {
         if (update.selectionSet && !update.docChanged && !entry.suppress) {
           reportSelection(update.state);

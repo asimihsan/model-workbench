@@ -448,6 +448,12 @@ export function registerEditorCases({test, expect, ready, openSource, source}) {
     await page.setViewportSize({width:1280,height:900});
     await countMessages(page);
     await ready(page,"/?example=rollback");
+    const hint=page.locator(".source-hint");
+    await expect(hint).toBeVisible();
+    await expect(page.locator(".source-hint + #source-editor")).toBeVisible();
+    const shortcuts="Alt + Enter uses the source action at the cursor. ⌘/Ctrl + Enter runs the toolbar check.";
+    await expect(hint).toHaveText(shortcuts);
+    await expect(page.locator(".cm-content")).toHaveAccessibleDescription(shortcuts,{timeout:3000});
     const before=await page.evaluate(()=>window.sent.length);
     const action=page.locator("#source-actions button");
     const variable=page.locator(".cm-line").filter({hasText:"var running:"});
