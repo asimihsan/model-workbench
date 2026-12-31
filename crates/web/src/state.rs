@@ -157,7 +157,7 @@ impl Inputs {
         if !self.pin_compatible() {
             return Err("The pinned configuration belongs to an earlier editor source. Clear it or reopen a compatible artifact.".into());
         }
-        if operation == "inspect_fairness" {
+        if matches!(operation, "inspect_fairness" | "relax_fairness") {
             let mut request = json!({"operation":operation,"source":self.source,"scenario":self.scenario,
                 "property":self.property,"work_limit":self.work_limit});
             if let Some(pin) = &self.pin {
@@ -247,6 +247,8 @@ pub struct AppState {
     #[cfg(target_arch = "wasm32")]
     pub comparison_lines: Option<Arc<Vec<crate::progress_comparison::Line>>>,
     #[cfg(target_arch = "wasm32")]
+    pub relaxations: Option<Arc<Vec<String>>>,
+    #[cfg(target_arch = "wasm32")]
     pub assumptions: Option<Arc<Result<Vec<String>, String>>>,
     #[cfg(target_arch = "wasm32")]
     pub pending_error: Option<String>,
@@ -292,6 +294,8 @@ impl Default for AppState {
             #[cfg(target_arch = "wasm32")]
             comparison_lines: None,
             #[cfg(target_arch = "wasm32")]
+            relaxations: None,
+            #[cfg(target_arch = "wasm32")]
             assumptions: None,
             #[cfg(target_arch = "wasm32")]
             pending_error: None,
@@ -330,6 +334,7 @@ impl AppState {
             self.inspection = None;
             self.axes.clear();
             self.comparison_lines = None;
+            self.relaxations = None;
             self.assumptions = None;
         }
         self.revision = self

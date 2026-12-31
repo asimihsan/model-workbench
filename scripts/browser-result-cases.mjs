@@ -1,3 +1,4 @@
+import { registerRelaxationCases } from "./browser-relaxation.mjs";
 import { registerFairnessCases } from "./browser-replay-fairness.mjs";
 import { registerPolicyCases } from "./browser-policy-cases.mjs";
 import { registerChoiceCases } from "./browser-choice-cases.mjs";
@@ -389,6 +390,7 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(page.locator("#evidence-interpretation")).toContainText("question remains open");
   });
 
+  registerRelaxationCases({test, expect, ready, example, run});
   registerFairnessCases({test, expect, ready, example, run});
 
   test("verified solver cancellation clears pending evidence and replaces the worker", async ({page}) => {

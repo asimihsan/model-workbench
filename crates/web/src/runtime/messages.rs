@@ -273,6 +273,26 @@ pub(super) fn receive(text: &str) {
             recording_response::accept(runtime, receiver, &operation, response);
             return;
         }
+        if operation == "relax_fairness" {
+            let lines =
+                crate::relaxation::read(&response, &current.inputs, matches_presentation(&message))
+                    .unwrap_or_else(|message| vec![message]);
+            runtime.state.update(|state| {
+                state.busy = false;
+                state.status = lines[0].clone();
+                state.relaxations = Some(lines.into());
+            });
+            request_animation_frame(move || {
+                let doc = document();
+                let active = doc.active_element();
+                if active == doc.body().map(Into::into)
+                    || active.is_some_and(|e| e.id() == "relax-fairness")
+                {
+                    editor::focus("relaxation-results");
+                }
+            });
+            return;
+        }
         if operation == "compare_fairness" {
             let result = crate::progress_comparison::read(
                 &response,

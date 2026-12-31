@@ -1,0 +1,95 @@
+export function registerRelaxationCases({test, expect, ready, example, run}) {
+  test("single fairness changes distinguish Print Shop guarantees and an incomplete replay",async({page})=>{
+    await page.setViewportSize({width:390,height:844});
+    await ready(page);
+    await example(page,"print-shop");
+    await page.locator("#scenario").selectOption("RoutineInspection");
+    await page.locator("#property").selectOption("AllOrdersPrinted");
+    await run(page,"holds");
+    const action=page.getByRole("button",{name:"Test one assumption at a time"});
+    const results=page.locator("#relaxation-results");
+    await action.click();
+    await expect(results).toBeFocused();
+    await expect(results).toContainText("checks complete · replay complete");
+    await expect(results).toContainText("Drop Warmup · violation · replay verified");
+    await expect(results).toContainText("Drop BellHandling · holds in this scope");
+    await expect(results).toContainText("Drop LedgerInspection · violation · replay verified");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
+    await page.locator(".advanced summary").click();
+    // Pay for all checks and the first replay, leaving too little work for the last.
+    const charges=await results.getByText(/Inspection used/).textContent();
+    const match=/Checks used (\d+) and verified replays used (\d+)/.exec(charges);
+    await page.locator("#work-limit").fill(String(Number(match[1])+Number(match[2])-1));
+    await expect(results).toHaveCount(0);
+    await action.click();
+    await expect(results).toContainText("checks complete · replay incomplete");
+    await expect(results).toContainText("Drop LedgerInspection · violation · replay incomplete");
+    await page.locator("#work-limit").fill("0");
+    await action.click();
+    await expect(results).toContainText("checks incomplete · replay none requested");
+    await expect(results).toContainText("Drop Warmup · not started");
+    await page.locator("#scenario").selectOption("ReadThrough");
+    await expect(results).toHaveCount(0);
+  });
+
+  test("single fairness changes keep a witness and explain an unlabeled baseline",async({page})=>{
+    await ready(page);
+    await example(page,"fair-lock");
+    await run(page,"violation");
+    await page.locator("#step-index").fill("3");
+    await page.locator("#step-index").press("Tab");
+    await page.locator("#relax-fairness").click();
+    const results=page.locator("#relaxation-results");
+    await expect(results).toContainText("No labeled assumptions");
+    await expect(results).toContainText("Unlabeled assumptions left in place: 2");
+    await expect(results).toContainText("Baseline · violation · replay verified");
+    await expect(page.locator("#step-index")).toHaveValue("3");
+    await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
+  });
+
+  test("single fairness changes flag vacuity and reject a previous allowance",async({page})=>{
+    await page.addInitScript(()=>{
+      const descriptor=Object.getOwnPropertyDescriptor(Worker.prototype,"onmessage");
+      Object.defineProperty(Worker.prototype,"onmessage",{
+        ...descriptor,set(listener){
+          if(!listener) return descriptor.set.call(this,listener);
+          descriptor.set.call(this,function(event){
+            const message=JSON.parse(event.data);
+            if(message.type==="result" && JSON.parse(message.response).report?.kind==="fairness_relaxation_v1"){
+              if(window.previousRelaxation){
+                for (const key of ["response","presentation_sha256"]) message[key]=window.previousRelaxation[key];
+                return listener.call(this,new MessageEvent("message",{data:JSON.stringify(message)}));
+              }
+              window.previousRelaxation=message;
+            }
+            listener.call(this,event);
+          });
+        }
+      });
+    });
+    await ready(page);
+    const source=`model Delivery {
+      var done: Bool
+      init { not done }
+      action finish() when not done { done := true }
+      temporal Progress = always(false implies eventually(done))
+      scenario Original { assume Finish: strong_fair(finish()) }
+      check Progress in Original
+    }`;
+    await page.locator("#source-file").setInputFiles({name:"untriggered.model",mimeType:"text/plain",buffer:Buffer.from(source)});
+    await expect(page.locator("#scenario")).toHaveValue("Original");
+    const results=page.locator("#relaxation-results");
+    const action=page.locator("#relax-fairness");
+    await action.evaluate(button=>{
+      button.click();
+      document.querySelector("#property").focus();
+    });
+    await expect(results).toContainText("Weaken Finish to weak fairness · holds in this scope · no trigger observed");
+    await expect(page.locator("#property")).toBeFocused();
+    await page.locator(".advanced summary").click();
+    await page.locator("#work-limit").fill("1");
+    await action.click();
+    await expect(results).toContainText("did not match");
+    await expect(results).not.toContainText("holds");
+  });
+}

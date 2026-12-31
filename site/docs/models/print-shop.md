@@ -5,7 +5,14 @@
 
 ## Drop one assumption at a time
 
-From the repository root, build the CLI with
+If the printer can check the ledger, does the bell still need to ring?
+{workbench}`Open Print Shop <print-shop>`. Choose `RoutineInspection` and
+`AllOrdersPrinted`. Under **Coverage**, choose **Test one assumption at a time**.
+Look for a rule you can drop while the guarantee still holds. Each check
+starts from the same baseline. The results don't tell you whether you can
+drop several rules together.
+
+To keep the counterexamples, build the CLI from the repository root with
 `cargo build --release -p model-workbench-cli`. Run the relaxation
 experiment on the bundled model using a fresh evidence directory.
 

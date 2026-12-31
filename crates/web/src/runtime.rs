@@ -261,6 +261,7 @@ pub fn cancel() {
                     pending.operation.as_str(),
                     "inspect_property"
                         | "compare_fairness"
+                        | "relax_fairness"
                         | "inspect_fairness"
                         | "group"
                         | "contrast"
@@ -470,6 +471,11 @@ impl Runtime {
             if operation == "compare_fairness" {
                 state.comparison_lines = None;
                 state.status = "Checking progress across scenarios…".into();
+                return;
+            }
+            if operation == "relax_fairness" {
+                state.relaxations = None;
+                state.status = "Testing one scheduling change at a time…".into();
                 return;
             }
             if operation == "inspect_fairness" {

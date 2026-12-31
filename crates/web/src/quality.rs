@@ -56,6 +56,13 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                     };
                     view!{<ul id="assumption-report">{lines.into_iter().map(|line|view!{<li>{line}</li>}).collect_view()}</ul>}
                 }))}
+                <h3 id="relaxation-heading">"Which assumptions does progress need?"</h3>
+                <p id="relaxation-scope">"Start from the current scenario. Drop each labeled rule separately and try weak fairness for each strong rule. This leaves your source unchanged. No combinations are tested. Checks and replay share your work limit. Inspection has a separate limit of 5,000,000 units."</p>
+                <button id="relax-fairness" aria-describedby="relaxation-scope" disabled=move || state.with(|s|s.busy || !s.inputs.pin_compatible())
+                    on:click=move |_|runtime::run_operation("relax_fairness")>"Test one assumption at a time"</button>
+                {move || state.with(|s|s.relaxations.as_deref().map(|lines|view! {
+                    <ul id="relaxation-results" tabindex="-1" aria-labelledby="relaxation-heading">{lines.iter().map(|line|view!{<li>{line.clone()}</li>}).collect_view()}</ul>
+                }))}
                 <h3 id="progress-heading" tabindex="-1">"Which scenarios guarantee progress?"</h3>
                 <p id="progress-scope">{move || state.with(|s|match crate::progress_comparison::names(s){
                     Ok(names)=>format!("Compare {} in source order for {}. This shortcut matches scope and fixed bindings. It uses exhaustive defaults and the current pin, ignoring structural search settings. Checks and replay share the work limit.", names.join(", "), s.inputs.property),
