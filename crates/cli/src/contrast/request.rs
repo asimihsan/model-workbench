@@ -74,6 +74,9 @@ pub(crate) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Request,
             Some("--diagram-style") if diagram_style.is_none() => {
                 diagram_style = Some(args::required(&mut args, "--diagram-style")?.into());
             }
+            Some(flag) if caption.is_none() && flag.starts_with("--caption=") => {
+                caption = Some(flag["--caption=".len()..].to_owned());
+            }
             Some("--caption") if caption.is_none() => {
                 caption = Some(args::text(&mut args, "--caption")?);
             }

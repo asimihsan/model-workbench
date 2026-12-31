@@ -42,7 +42,7 @@ const TOPICS: &[Topic] = &[
             #[cfg(feature = "behavioral-reduction-study")]
             "Membership indexing accepts --empty-cache-limits KEYS,ORDINALS for bounded reuse.",
             "--mermaid PATH writes a witness diagram. --diagram-style FILE supplies project terms and labels.",
-            "--lane ACTION=FROM:TO assigns participants and can repeat. --caption TEXT sets the title.",
+            "--lane ACTION=FROM:TO assigns participants and can repeat. --caption TEXT sets the title. Use --caption=TEXT for a flag-like title.",
             "--diagram-detail explained|full selects state detail.",
         ],
     },
@@ -55,7 +55,7 @@ const TOPICS: &[Topic] = &[
         notes: &[
             "Distinguish mode takes a single alternative. It gives the shortest verified distinguishing schedule within the supported fragment.",
             "Distinguish-temporal mode searches bounded prefixes and loops for a verified distinction on a response property.",
-            "Single-alternative behavior contrast also accepts --diagram-style, --lane and --caption.",
+            "Single-alternative behavior contrast also accepts --diagram-style, --lane and --caption. Use --caption=TEXT for a flag-like title.",
         ],
     },
     Topic {
@@ -167,7 +167,7 @@ const TOPICS: &[Topic] = &[
         notes: &[
             "Replay requires the exact model source and verifies the saved execution.",
             "--mermaid PATH writes a witness diagram. --diagram-style FILE supplies project terms and labels.",
-            "--lane ACTION=FROM:TO assigns participants and can repeat. --caption TEXT sets the title.",
+            "--lane ACTION=FROM:TO assigns participants and can repeat. --caption TEXT sets the title. Use --caption=TEXT for a flag-like title.",
             "--diagram-detail explained|full selects state detail.",
         ],
     },

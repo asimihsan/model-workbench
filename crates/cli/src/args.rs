@@ -345,6 +345,9 @@ pub(crate) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Dia
             Some("--diagram-style") if style.is_none() => {
                 style = Some(required(&mut args, "--diagram-style")?.into());
             }
+            Some(flag) if caption.is_none() && flag.starts_with("--caption=") => {
+                caption = Some(flag["--caption=".len()..].to_owned());
+            }
             Some("--caption") if caption.is_none() => {
                 caption = Some(text(&mut args, "--caption")?);
             }
@@ -766,6 +769,7 @@ pub(crate) fn required(
     name: &str,
 ) -> Result<OsString, Diagnostic> {
     args.next()
+        .filter(|value| !value.as_encoded_bytes().starts_with(b"--") && value != "-h")
         .ok_or_else(|| input(format!("missing value for {name}")))
 }
 
