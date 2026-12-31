@@ -159,6 +159,14 @@ impl CheckedTemplate {
         Ok(study)
     }
 
+    /// Whether the sort occurs and fits the ordered partition width limit.
+    /// This alone does not certify the state layout or any exchange.
+    pub fn fits_ordered_axis(&self, sort: &str) -> bool {
+        self.scope
+            .get(sort)
+            .is_some_and(|&width| width <= super::MAX_AXIS)
+    }
+
     /// Whether this sort occurs in the checked template.
     pub fn has_ordered_atom_sort(&self, sort: &str) -> bool {
         self.scope.contains_key(sort)

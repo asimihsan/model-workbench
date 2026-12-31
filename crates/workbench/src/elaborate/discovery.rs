@@ -64,7 +64,7 @@ impl<'a> Elaboration<'a> {
             let mut remaining = 16;
             for (&sort, shape) in &d.enums {
                 meter.charge()?;
-                if shape.atoms.len() > 256 || !model.has_ordered_atom_sort(sort) {
+                if !model.fits_ordered_axis(sort) {
                     continue;
                 }
                 let mut class = Vec::new();

@@ -35,7 +35,7 @@ pub enum ClassDiscovery<'a> {
 /// certification, indexed traversal and replay. Never retry a declined search.
 ///
 /// This heuristic considers unmentioned nullary variants in directly used
-/// enums of at most 256 atoms. It tries one class per sort in sorted order,
+/// enums of at most 32 atoms. It tries one class per sort in sorted order,
 /// with at most 16 adjacent exchanges in total. It can miss valid classes.
 /// Invalid models and unsupported query kinds return diagnostics.
 pub fn study_discovered_classes<'a>(

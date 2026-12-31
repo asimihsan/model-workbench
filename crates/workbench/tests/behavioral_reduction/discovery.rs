@@ -231,3 +231,119 @@ fn a_proposal_does_not_authorize_a_relational_action() {
     assert_eq!(check.projection.stats.states, 0);
     assert!(check.trace.is_none());
 }
+
+fn check_axis_boundary(width: usize) {
+    // Every pair is initial. Only one axis fits the 16-exchange allowance.
+    // Above 32, the first sort cannot be an ordered axis at all.
+    let names = (0..width).map(|i| format!("R{i}")).collect::<Vec<_>>();
+    let source = format!(
+        "model Assignment {{
+            enum Role {{ {} }}
+            enum Zone {{ East, West }}
+            var role: Role
+            var zone: Zone
+            init {{ true }}
+            invariant Defined = role == role and zone == zone
+            scenario S {{}}
+            check Defined in S
+        }}",
+        names.join(", ")
+    );
+    let doc = prepare(&source).unwrap();
+    let ClassDiscovery::Attempt {
+        proposed, check, ..
+    } = study_discovered_classes(&doc, "S", "Defined", 5_000_000).unwrap()
+    else {
+        panic!("expected a usable class at width {width}");
+    };
+    let representatives = if width <= 32 {
+        assert_eq!(proposed[0].0, "Role");
+        assert_eq!(proposed[0].1, names[..17]);
+        (width - 16) * 2
+    } else {
+        assert_eq!(proposed, [("Zone", vec!["East", "West"])]);
+        width
+    };
+    assert_eq!(check.outcome().unwrap(), Outcome::Holds);
+    assert_eq!(check.projection.stats.states, representatives);
+}
+
+#[test]
+fn oversized_sort_cannot_displace_a_usable_class() {
+    for width in 17..=40 {
+        check_axis_boundary(width);
+    }
+}
+
+#[test]
+fn width_counts_payload_values_even_when_only_two_variants_can_be_swapped() {
+    let doc = prepare(
+        "model Payload {
+        enum Role { Guest, Member, Custom(Bool, Bool, Bool, Bool, Bool) }
+        var role: Role
+        init { true }
+        invariant Defined = role == role
+        scenario S {}
+        check Defined in S
+    }",
+    )
+    .unwrap();
+    // Three constructors, but 2 + 2^5 distinct atoms.
+    assert!(matches!(
+        study_discovered_classes(&doc, "S", "Defined", 5_000_000).unwrap(),
+        ClassDiscovery::NoCandidates { .. }
+    ));
+}
+
+#[test]
+fn receipt_discovery_preserves_a_wrong_channel_failure_and_exact_cutoffs() {
+    let original =
+        include_str!("../../../../examples/authorization-scale/approval_membership_control.model");
+    let broken = original.replace("recordedChannel := channel", "recordedChannel := Overview");
+    for (source, expected) in [
+        (original, Outcome::Holds),
+        (broken.as_str(), Outcome::Violation),
+    ] {
+        let doc = prepare(source).unwrap();
+        let property = "RecordedMatchesEndorsement";
+        let ordinary = model_workbench::check(&doc, "Review", property, Some(5_000_000)).unwrap();
+        assert_eq!(ordinary.outcome, expected);
+        let discover = |limit| {
+            let ClassDiscovery::Attempt {
+                proposed, check, ..
+            } = study_discovered_classes(&doc, "Review", property, limit).unwrap()
+            else {
+                panic!("expected reviewers")
+            };
+            assert_eq!(
+                proposed,
+                [("Reviewer", vec!["FirstReviewer", "SecondReviewer"])]
+            );
+            check
+        };
+        let result = discover(5_000_000);
+        assert_eq!(result.outcome().unwrap(), expected);
+        let cost = result.projection.stats.work;
+        let exact = discover(cost);
+        assert_eq!(exact.outcome().unwrap(), expected);
+        assert_eq!(exact.trace, result.trace);
+        let short = discover(cost - 1);
+        assert_eq!(short.outcome().unwrap(), Outcome::Cutoff);
+        assert!(short.trace.is_none());
+        if expected == Outcome::Holds {
+            assert_eq!(
+                (ordinary.stats.states, result.projection.stats.states),
+                (9, 5)
+            );
+        } else {
+            let replayed = replay(&doc, &result.trace.unwrap().unwrap(), Some(5_000_000)).unwrap();
+            let actions = replayed
+                .witness
+                .steps
+                .iter()
+                .map(|step| step.action.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(actions, ["endorse", "saveReceipt"]);
+        }
+    }
+}

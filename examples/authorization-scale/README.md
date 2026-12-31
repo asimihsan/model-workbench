@@ -858,6 +858,11 @@ distinguish Administrator. A separate reachability query refers to Viewer,
 but this safety check never calls that predicate. This leaves U2 and U3
 as one candidate group and Viewer, Role2 and Role3 as another.
 
+Discovery skips any sort above the ordered partition limit of 32 atoms.
+For example, a model with 33 roles can still group two zones. The role
+field keeps its original labels. The limit applies to the whole sort,
+even when only a few members would trade places.
+
 Workbench checks each proposed exchange before using it. The test expects
 4,145 representatives and 18,695 generated edges within 500 million work
 units, including discovery. The printed duration starts after parsing
