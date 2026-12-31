@@ -53,6 +53,7 @@ export async function investigateGarden(page,expect,origin,mount) {
   await expect(share).toBeFocused();
   const include = preview.getByRole("button",{name:"Copy with guided results"});
   await expect(include).toBeEnabled();
+  await expect(include).toBeInViewport({ratio:1});
   await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
     writeText:async ()=>{throw Error("No clipboard");}
   }}));

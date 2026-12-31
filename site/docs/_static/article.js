@@ -45,6 +45,9 @@ if (bar) {
   const note = document.createElement("p");
   note.textContent = "Copy the page and the results shown here. Edits, workspace runs and raw traces stay out of the copy.";
   results.append(label, note, include, feedback, preview);
+  results.addEventListener("toggle", () => {
+    if (results.open && !results.hidden) include.scrollIntoView({block:"nearest"});
+  });
   results.hidden = true;
   if (lesson) {
     const local = document.createElement("div");
