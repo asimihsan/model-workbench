@@ -216,3 +216,51 @@ fn an_omitted_disabling_transition_still_requires_a_changing_pair() {
     assert!(Explanation::from_report(&data).is_some());
     assert!(!valid_edges(&data));
 }
+
+fn compatible_diagnoses(cases: &[usize]) -> bool {
+    use model_workbench_protocol::{
+        replay_fairness::{Disabling, DisablingRow},
+        replay_guards::Guards,
+    };
+    let disabling = Disabling::Loop {
+        rules: vec![DisablingRow {
+            count: cases.len(),
+            sources: (0..cases.len()).map(|i| 2 * i).collect(),
+        }],
+    };
+    let kinds = [
+        json!({"status":"relation_without_changing_successor"}),
+        json!({"status":"false_guard","span":null}),
+        json!({"status":"unchanged_update"}),
+        json!({"status":"unavailable"}),
+    ];
+    let edges = cases
+        .iter()
+        .enumerate()
+        .map(|(i, &kind)| {
+            json!({
+                "source":2*i,"rule":0,"evidence":kinds[kind]
+            })
+        })
+        .collect::<Vec<_>>();
+    let raw = json!({"kind":"replay_guards_v1","work":"100","work_limit":"1000","unstarted":0,"exhausted":false,"edges":edges});
+    Guards::read(&raw, &disabling, "", 1000).is_some()
+}
+
+#[test]
+fn a_false_guard_cannot_be_followed_by_a_relation_for_the_same_rule() {
+    assert!(!compatible_diagnoses(&[1, 0]));
+    assert!(!compatible_diagnoses(&[0, 3, 2]));
+    assert!(compatible_diagnoses(&[1, 3, 2]));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+    #[test]
+    fn one_grounded_action_cannot_switch_between_relation_and_update(
+        cases in prop::collection::vec(0usize..4,1..9)
+    ) {
+        let mixed=cases.contains(&0) && (cases.contains(&1)||cases.contains(&2));
+        prop_assert_eq!(compatible_diagnoses(&cases),!mixed);
+    }
+}

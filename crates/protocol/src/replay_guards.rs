@@ -71,6 +71,9 @@ impl Guards {
             return None;
         }
         let mut minimum = 0;
+        // Rows are contiguous. Keep the last established action category
+        // across unavailable diagnoses without retaining a per-edge map.
+        let mut previous = None;
         for (i, edge) in result.edges.iter().enumerate() {
             if expected.next()? != (edge.rule, edge.source) {
                 return None;
@@ -88,6 +91,13 @@ impl Guards {
                 }
                 _ if last_at_limit => return None,
                 _ => {}
+            }
+            if !matches!(edge.evidence, Evidence::Unavailable) {
+                let relation = matches!(edge.evidence, Evidence::RelationWithoutChangingSuccessor);
+                if previous == Some((edge.rule, !relation)) {
+                    return None;
+                }
+                previous = Some((edge.rule, relation));
             }
             // Every completed edge pays for dispatch and binding decode
             // before any additional value- or action-specific work.
