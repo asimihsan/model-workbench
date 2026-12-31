@@ -115,12 +115,17 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await page.locator("#compare-progress").click();
     const select = page.getByRole("button",{name:"Select Weak in Query"});
     await expect(select).toBeEnabled();
+    await page.locator("#relax-fairness").click();
+    const failure=page.getByRole("button",{name:"Show failure · Baseline"});
+    await expect(failure).toBeEnabled();
     await page.getByRole("button",{name:"Inspect fairness assumptions"}).click();
     await page.waitForFunction(() => window.finishInspection !== undefined);
     await expect(select).toBeDisabled({timeout:2000});
+    await expect(failure).toBeDisabled({timeout:2000});
     await page.evaluate(() => window.finishInspection());
     await expect(page.locator("#assumption-report")).toContainText("4 distinct obligations");
     await expect(select).toBeEnabled();
+    await expect(failure).toBeEnabled();
     await select.evaluate(button => {
       button.click();
       document.querySelector("#property").focus();

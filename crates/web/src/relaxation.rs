@@ -247,12 +247,12 @@ fn steps(trace: &str) -> Option<String> {
     Some(parts.join(" → "))
 }
 
-pub fn panel(results: std::sync::Arc<Results>) -> impl leptos::IntoView {
+pub fn panel(results: std::sync::Arc<Results>, busy: bool) -> impl leptos::IntoView {
     use leptos::prelude::*;
     let failure = RwSignal::new(false);
     let choices=results.choices.iter().map(|(ordinal,name)|{
         let index=*ordinal;
-        view!{<button on:click=move |_| crate::runtime::collect_edit(index)>{format!("Show failure · {name}")}</button>}
+        view!{<button disabled=busy on:click=move |_| crate::runtime::collect_edit(index)>{format!("Show failure · {name}")}</button>}
     }).collect_view();
     let pair=results.pair.as_ref().map(|pair|{
         let source=results.clone();
