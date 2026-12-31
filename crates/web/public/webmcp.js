@@ -6,7 +6,20 @@ const validText = (value, max) => typeof value === "string" && value.length <= m
   value.trim() !== "" && !/[\uD800-\uDFFF]/u.test(value) && bytes.encode(value).length <= max;
 const source = {type:"string", minLength:1, maxLength:262144, description:"Complete UTF-8 model, up to 262144 bytes."};
 const name = {type:"string", minLength:1, maxLength:65536};
-const work_limit = {type:"string", pattern:"^(0|[1-9][0-9]{0,6})$", description:"Decimal work allowance from 0 through 5000000."};
+const workLimitCap = "5000000";
+const workLimitPattern = boundedDecimal(workLimitCap);
+const work_limit = {type:"string", pattern:workLimitPattern.source, description:`Decimal work allowance from 0 through ${workLimitCap}.`};
+
+function boundedDecimal(maximum) {
+  const alternatives = ["0", `[1-9][0-9]{0,${maximum.length-2}}`];
+  for (let i = 0; i < maximum.length; i++) {
+    const first = i === 0 ? 1 : 0;
+    const last = Number(maximum[i]) - 1;
+    if (last < first) continue;
+    alternatives.push(`${maximum.slice(0,i)}[${first}-${last}][0-9]{${maximum.length-i-1}}`);
+  }
+  return new RegExp(`^(?:${[...alternatives,maximum].join("|")})(?![\\s\\S])`);
+}
 const trace = {type:"string", minLength:1, maxLength:1048576, description:"Exact Workbench trace JSON text, up to 1 MiB. Do not reserialize."};
 const mappingKind = {type:"string",enum:["observation","operation"]};
 const mode = {type:"string", enum:["behavior","fairness"]};
@@ -144,8 +157,7 @@ function request(operation, args) {
     }
     const value = args[key];
     if (spec === work_limit) {
-      if (typeof value !== "string" || !new RegExp(work_limit.pattern).test(value) ||
-          Number(value) > 5000000) return;
+      if (typeof value !== "string" || !workLimitPattern.test(value)) return;
     } else if (key === "classes") {
       if (!Array.isArray(value) || value.length>16) return;
       const sorts = new Set();

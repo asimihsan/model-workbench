@@ -64,3 +64,36 @@ test("each CLI and browser dispatch variant has a tool or an explicit gap", asyn
   assert.deepEqual(names(2), Array.from(guide.matchAll(/^- `model_workbench_(\w+)`/gm), m=>m[1]).sort());
   for (const [,,tool,gap] of inventory) assert(tool || gap);
 });
+
+test("registered decimal budgets match request admission at the work cap", async () => {
+  globalThis.window = new EventTarget();
+  const tools = new Map();
+  await install({registerTool: tool => tools.set(tool.name, tool)});
+  const query = {source:"model Test {}",scenario:"A",property:"B"};
+  const signal = AbortSignal.abort();
+  const previousWorker = globalThis.Worker;
+  let workers = 0;
+  globalThis.Worker = class { constructor() { workers++; } };
+  try {
+    for (const [name, key, args] of [
+      ["check","work_limit",query],
+      ["replay","guard_work_limit",{source:query.source,trace:"{}",work_limit:"1",explain_fairness:true}],
+      ["inspect_reduction","analysis_work_limit",{...query,work_limit:"1"}],
+    ]) {
+      const tool = tools.get("model_workbench_"+name);
+      const pattern = new RegExp(tool.inputSchema.properties[key].pattern);
+      for (const value of ["0","1","999999","1000000","4999999","5000000","5000001",
+          "9999999","50000000","00","5\n","5\r","5\u2028","+1","-1",1]) {
+        const accepted = typeof value === "string" && /^(?:0|[1-9][0-9]*)(?![\s\S])/.test(value)
+          && Number(value) <= 5000000;
+        const label = `${name} ${key} ${JSON.stringify(value)}`;
+        assert.equal(typeof value === "string" && pattern.test(value), accepted, label);
+        const result = await tool.execute({...args,[key]:value},{signal});
+        assert.equal(result.status, accepted ? "cancelled" : "invalid_input", label);
+      }
+    }
+    assert.equal(workers,0);
+  } finally {
+    globalThis.Worker = previousWorker;
+  }
+});
