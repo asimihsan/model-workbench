@@ -205,3 +205,14 @@ fn truncated_counts_match_independent_enumeration_of_short_endings() {
         }
     }
 }
+
+#[test]
+fn an_omitted_disabling_transition_still_requires_a_changing_pair() {
+    let positions = (0..258).map(|i| (i % 2) as u8).collect::<Vec<_>>();
+    let mut data = disabling_report(&positions);
+    assert!(valid_edges(&data));
+    let steps = &mut data["witness"]["steps"];
+    steps[257]["destination"] = steps[258]["destination"].clone();
+    assert!(Explanation::from_report(&data).is_some());
+    assert!(!valid_edges(&data));
+}

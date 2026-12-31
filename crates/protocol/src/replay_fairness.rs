@@ -162,7 +162,13 @@ impl DisablingRow {
     // A loop's enabled bit falls from one to zero exactly at a disabling
     // source. Between consecutive falls it can rise at most once. Compute
     // the range of enabled totals without expanding the unobserved suffix.
-    fn compatible_tail(&self, rule: &Rule, start: usize, end: usize) -> bool {
+    fn compatible_tail(
+        &self,
+        rule: &Rule,
+        start: usize,
+        end: usize,
+        changing: impl Fn(usize) -> bool,
+    ) -> bool {
         let enabled = |p: &Position| usize::from(*p != Position::Disabled);
         let Some((last, prefix)) = rule.positions.split_last() else {
             return false;
@@ -175,7 +181,7 @@ impl DisablingRow {
             // This segment ends enabled. If it starts enabled, every bit
             // must be one. Otherwise it has a nonempty run of each bit.
             let length = source + 1 - cursor;
-            if first == 0 && length < 2 {
+            if first == 0 && !(cursor..source).any(&changing) {
                 return false;
             }
             low += if first == 1 { length } else { 1 };
@@ -192,6 +198,17 @@ impl DisablingRow {
         let ones = remaining + last;
         let zeros = remaining + 1 - first;
         if ones + zeros > length || ones + zeros == 0 {
+            return false;
+        }
+        // Each switch between enabled and disabled needs a changing
+        // witness pair. Stuttering cannot create a missing opportunity.
+        let switches = ones + zeros - 1;
+        if (cursor..end)
+            .filter(|&i| changing(i))
+            .take(switches)
+            .count()
+            < switches
+        {
             return false;
         }
         low += if zeros == 0 { length } else { ones };
@@ -221,6 +238,14 @@ impl Disabling {
         {
             return None;
         }
+        let changing = |source: usize| {
+            let before = if source == 0 {
+                &report["witness"]["initial"]
+            } else {
+                &steps[source - 1]["destination"]
+            };
+            *before != steps[source]["destination"]
+        };
         for (row, rule) in rows.iter().zip(rules) {
             let disabled = loop_positions.checked_sub(rule.enabled_count)?;
             if !rule.consistent(*loop_positions)
@@ -246,16 +271,11 @@ impl Disabling {
                 {
                     return None;
                 }
-                let before = if source == 0 {
-                    &report["witness"]["initial"]
-                } else {
-                    &steps[source - 1]["destination"]
-                };
-                if *before == steps[source]["destination"] {
+                if !changing(source) {
                     return None;
                 }
             }
-            if !row.compatible_tail(rule, *loop_start, steps.len()) {
+            if !row.compatible_tail(rule, *loop_start, steps.len(), changing) {
                 return None;
             }
             for (offset, current) in rule.positions.iter().enumerate() {
