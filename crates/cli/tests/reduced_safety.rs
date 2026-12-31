@@ -470,3 +470,6 @@ fn durable_inbox_preserves_both_guarantees_across_every_crash_policy() {
         }
     }
 }
+
+#[path = "reduced_safety/selection.rs"]
+mod selection;
