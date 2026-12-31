@@ -82,6 +82,7 @@ fn main() {
             }));
             assert_eq!(single["ok"], true, "{single}");
             assert_eq!(row["check"]["result"], single["report"]["result"]);
+            assert!(row.get("instance_artifact").is_none());
             observed_cutoff |= row["check"]["result"]["verdict"] == "cutoff";
             if let Some(trace) = row["trace"]["artifact"].as_str() {
                 assert_eq!(trace, single["report"]["trace"]);
@@ -95,7 +96,7 @@ fn main() {
     let fencing = include_str!("../../../examples/fencing/fencing.model");
     for solver in ["auto", "exhaustive"] {
         let group = add(
-            json!({"operation":"study_safety_batch","source":fencing,"solver":solver,
+            json!({"operation":"study_safety_batch","source":fencing,"solver":solver,"include_instances":true,
             "share_safety":true,"filters":{"scenarios":["Safe"],
             "properties":["NoStaleWrites","GrantBlocksFirstOldWrite"]}}),
         );
@@ -112,11 +113,32 @@ fn main() {
             let row = &group["report"]["rows"][i];
             assert_eq!(row["check"]["result"], single["report"]["result"]);
             assert_eq!(row["trace"]["artifact"], single["report"]["trace"]);
+            assert_eq!(
+                row["instance_artifact"],
+                single["report"]["instance_artifact"]
+            );
+            if i == 1 {
+                assert!(row["instance_artifact"].is_string());
+                let pinned = add(
+                    json!({"operation":"check_verified","source":fencing,"solver":solver,
+                   "scenario":"Safe","property":property,"instance":row["instance_artifact"]}),
+                );
+                assert_eq!(
+                    pinned["report"]["result"]["solver"]["reason"],
+                    "pinned_configuration"
+                );
+                assert_eq!(
+                    pinned["report"]["pin_sha256"],
+                    "547c0a7122a0476ad16ccbf0087eebae863503c22275274ec38685fad1e70998"
+                );
+                assert_eq!(pinned["report"]["result"]["verdict"], "violation");
+            }
         }
     }
     for (field, bad) in [
         ("solver", json!({"auto":null})),
         ("solver", json!(null)),
+        ("include_instances", json!("true")),
         ("work_limit", json!("01")),
         ("work_limit", json!(1)),
         ("work_limit", json!("18446744073709551615")),

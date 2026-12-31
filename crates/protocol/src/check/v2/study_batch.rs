@@ -34,6 +34,9 @@ pub struct StudyBatchReport<'a, Row = StudyBatchRow<'a>> {
 pub struct StudyBatchRow<'a> {
     pub query: QueryDescription<'a>,
     pub check: Check<'a>,
+    /// Exact saved configuration for a caller requesting reusable evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance_artifact: Option<String>,
     pub trace: Option<StudyBatchTrace<'a>>,
 }
 

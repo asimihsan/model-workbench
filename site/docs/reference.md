@@ -40,7 +40,10 @@ and solver selection. Set `share_safety` to true to request shared traversal.
 The `shared_groups` count reports groups accepted by the shared checker,
 including those that reach a limit during setup. Zero means the checks ran
 independently. Clear **Share exploration across compatible safety checks**
-to run each check separately.
+to run each check separately. Set `include_instances` to true to request
+the saved configuration as `instance_artifact` on rows with an instance.
+The default omits the file. Its bytes count toward the 8 MiB row budget
+across the group.
 
 `describe` returns source-ordered **scenario/property/kind associations**, not independent name lists, each with the outcome its `expect` clause declares, when it has one. It validates declarations without searching or claiming full expression type validation. A selected check performs semantic elaboration.
 

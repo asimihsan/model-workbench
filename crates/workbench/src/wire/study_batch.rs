@@ -31,6 +31,7 @@ pub(super) fn execute(
     filters: BatchFilters,
     share_safety: bool,
     requested: RequestedSolver,
+    include_instances: bool,
 ) -> Result<Json, Diagnostic> {
     let work_limit = options.work_limit.unwrap_or(DEFAULT_WORK_LIMIT);
     let plan = BatchCheckPlan::prepare(
@@ -57,8 +58,7 @@ pub(super) fn execute(
             "select 1 to {STUDY_BATCH_MAX_ROWS} declared checks for the safety batch study"
         )));
     }
-    // Automatic grouping targets behavioral safety only. Rows carry the
-    // typed result and trace, without a separately encoded instance file.
+    // Automatic grouping targets behavioral safety only.
     if requested == RequestedSolver::Auto
         && (0..count).any(|index| {
             !matches!(
@@ -81,6 +81,15 @@ pub(super) fn execute(
     let mut rows = Vec::with_capacity(count);
     let mut remaining = MAX_BATCH_ROW_BYTES;
     for (query, result) in results.by_ref() {
+        let mut instance_artifact = None;
+        let result = result.and_then(|report| {
+            if include_instances && report.instance().is_some() {
+                let bytes = crate::encode_solver_instance(&report)?;
+                instance_artifact =
+                    Some(String::from_utf8(bytes).expect("configuration JSON is UTF-8"));
+            }
+            Ok(report)
+        });
         let (check, trace) = match &result {
             Ok(report) => {
                 let trace = match &report.evidence {
@@ -118,6 +127,7 @@ pub(super) fn execute(
                 expectation: query.expectation.map(Into::into),
             },
             check,
+            instance_artifact,
             trace,
         };
         let mut bytes = BoundedRow {

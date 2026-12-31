@@ -138,6 +138,8 @@ enum Request {
         source: String,
         filters: model_workbench_protocol::check::v2::BatchFilters,
         share_safety: bool,
+        #[serde(default)]
+        include_instances: bool,
         #[serde(default = "study_batch::default_solver")]
         solver: model_workbench_protocol::check::v2::SolverMode,
         work_limit: Option<String>,
@@ -608,6 +610,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
             source,
             filters,
             share_safety,
+            include_instances,
             solver,
             work_limit,
         } => {
@@ -617,7 +620,14 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                 work_limit: limit(work_limit)?,
                 ..CheckOptions::default()
             };
-            study_batch::execute(document, options, filters, share_safety, solver)
+            study_batch::execute(
+                document,
+                options,
+                filters,
+                share_safety,
+                solver,
+                include_instances,
+            )
         }
         Request::CheckPinned {
             source,
