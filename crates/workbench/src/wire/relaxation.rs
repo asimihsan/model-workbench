@@ -89,7 +89,7 @@ pub(super) fn execute(
     property: &str,
     instance: Option<&str>,
     limit: u64,
-    evidence_row: Option<u8>,
+    evidence_row: Option<EvidenceOrdinal>,
 ) -> Result<Value, Diagnostic> {
     let pin = instance
         .map(|text| crate::decode_instance(document, text.as_bytes()))
@@ -134,7 +134,7 @@ pub(super) fn execute(
                     result,
                 } => {
                     if let Some(selected) = evidence.as_mut()
-                        && usize::from(selected.ordinal) == ordinal
+                        && usize::from(selected.ordinal.get()) == ordinal
                     {
                         selected.artifact = artifact(&result)?;
                     }

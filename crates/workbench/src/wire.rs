@@ -1,6 +1,7 @@
 //! Stable JSON gateway shared by native callers and thin WASM bindings.
 //! All semantic `u64` quantities use decimal strings, including work limits.
 use crate::{CanonicalRows, CheckOptions, Diagnostic, DiagnosticKind, GenerationMode};
+use model_workbench_protocol::fairness::relaxation::{EvidenceOrdinal, supplied_evidence_ordinal};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 use std::io::{self, Write};
@@ -64,8 +65,8 @@ enum Request {
         reuse_graph: bool,
     },
     RelaxFairness {
-        #[serde(default, deserialize_with = "supplied_row")]
-        evidence_row: Option<u8>,
+        #[serde(default, deserialize_with = "supplied_evidence_ordinal")]
+        evidence_row: Option<EvidenceOrdinal>,
         source: String,
         scenario: String,
         property: String,
@@ -284,10 +285,6 @@ impl Session {
 }
 fn reuse_by_default() -> bool {
     true
-}
-
-fn supplied_row<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
-    model_workbench_protocol::fairness::relaxation::evidence_ordinal(d).map(Some)
 }
 
 fn supplied_coordinates<'de, D: serde::Deserializer<'de>>(

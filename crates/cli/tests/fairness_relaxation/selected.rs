@@ -90,3 +90,38 @@ fn a_baseline_violation_exports_the_unmodified_model_and_trace() {
     let trace = pair["artifact"]["trace"].as_str().unwrap();
     model_workbench::replay(&prepare(&source).unwrap(), trace.as_bytes(), None).unwrap();
 }
+
+#[test]
+fn gateway_validates_raw_selected_evidence_ordinals() {
+    use serde_json::{Value, json};
+    let base = json!({
+        "operation":"relax_fairness", "source":MODEL, "scenario":"S",
+        "property":"Progress", "work_limit":"0",
+    })
+    .to_string();
+    let run = |field: &str| -> Value {
+        let request = format!(
+            "{},\"evidence_row\":{field}}}",
+            base.strip_suffix('}').unwrap()
+        );
+        serde_json::from_str(&model_workbench::wire::execute_json(&request)).unwrap()
+    };
+    assert_eq!(run("63")["report"]["selected_evidence"]["ordinal"], 63);
+    for (field, reason) in [
+        ("null", "invalid request:"),
+        ("1.0", "invalid type: floating point"),
+        ("1e0", "invalid type: floating point"),
+        ("-0", "invalid type: floating point"),
+        ("1.00000000000000001", "invalid type: floating point"),
+        ("1,\"evidence_row\":2", "duplicate JSON key"),
+        (
+            "64",
+            "invalid request: evidence_row must be between 0 and 63",
+        ),
+    ] {
+        let response = run(field);
+        assert_eq!(response["ok"], false, "{field}: {response}");
+        let message = response["error"]["message"].as_str().unwrap();
+        assert!(message.contains(reason), "{field}: {message}");
+    }
+}

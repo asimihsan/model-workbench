@@ -7,6 +7,9 @@ use crate::{
 use serde::{Deserialize, Serialize, de::Error};
 use std::collections::BTreeSet;
 
+mod ordinal;
+pub use ordinal::{EvidenceOrdinal, supplied_evidence_ordinal};
+
 #[derive(Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 pub enum Schema {
@@ -370,9 +373,7 @@ pub fn schema() -> schemars::Schema {
 #[cfg_attr(feature = "report-schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SelectedEvidence {
-    #[serde(deserialize_with = "evidence_ordinal")]
-    #[cfg_attr(feature = "report-schema", schemars(range(max = 63)))]
-    pub ordinal: u8,
+    pub ordinal: EvidenceOrdinal,
     pub artifact: Artifact,
 }
 
@@ -386,15 +387,6 @@ pub enum Artifact {
     NoViolation {},
     ReplayUnavailable {},
     SizeLimit {},
-}
-
-/// Shared by selected evidence and the optional gateway request field.
-pub fn evidence_ordinal<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
-    let row = u8::deserialize(d)?;
-    if row >= 64 {
-        return Err(D::Error::custom("evidence_row must be between 0 and 63"));
-    }
-    Ok(row)
 }
 
 pub const PAIR_BYTES: usize = 2 * 1024 * 1024;

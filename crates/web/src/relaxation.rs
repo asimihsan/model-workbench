@@ -55,7 +55,7 @@ pub fn read(
         (Some((index, expected)), Some(value)) if expected == results.identity => {
             let selection =
                 SelectedEvidence::decode(value.to_string().as_bytes()).map_err(|_| invalid)?;
-            if index != selection.ordinal {
+            if index != selection.ordinal.get() {
                 return Err(invalid.into());
             }
             Some(selection)
@@ -137,7 +137,7 @@ pub fn read(
             let ordinal = u8::try_from(row.ordinal).map_err(|_| invalid)?;
             results.choices.push((ordinal, name.clone()));
             if let Some(selection) = &selected
-                && selection.ordinal == ordinal
+                && selection.ordinal.get() == ordinal
             {
                 match &selection.artifact {
                     Artifact::SizeLimit {} => lines.push(format!(
@@ -211,7 +211,10 @@ pub fn read(
     }
     lines.push(format!("Inspection used {} of {} units separately. Checks used {} and verified replays used {} of {} shared units.",report.inspection_work.0,report.inspection_limit.0,report.check_work.0,report.verified_replay_work.0,report.work_limit.0));
     if let Some(selection) = selected
-        && !results.choices.iter().any(|(i, _)| *i == selection.ordinal)
+        && !results
+            .choices
+            .iter()
+            .any(|(i, _)| *i == selection.ordinal.get())
     {
         return Err(invalid.into());
     }
