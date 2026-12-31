@@ -123,7 +123,9 @@ export async function checkInspectionPin(page,source) {
     await route.fulfill({response,body:script.replace(call,`
       const sent = {...request};
       if (sent.operation === "inspect_fairness") {
-        if (sent.instance === undefined) {
+        if (sent.work_limit === "4999999") {
+          sent.scenario = "MissingControl";
+        } else if (sent.instance === undefined) {
           const result = JSON.parse(session.execute(JSON.stringify({
             operation:"check_verified",source:sent.source,scenario:"Weak",property:"NoStarvation",
             solver:"auto",options:{work_limit:"5000000"}
@@ -136,7 +138,6 @@ export async function checkInspectionPin(page,source) {
         }
       }
       const raw = session.execute(JSON.stringify(sent));
-      if (!JSON.parse(raw).ok) return send({status:"invalid_control"});
     `)});
   };
   const pin = await page.evaluate(async source=>{
@@ -152,13 +153,15 @@ export async function checkInspectionPin(page,source) {
       const api = document.modelContext;
       const tool = (await api.getTools()).find(t=>t.name==="model_workbench_inspect_fairness");
       const results=[];
-      for (const args of [{},{instance:pin},{instance:" "+pin}]) {
+      for (const args of [{},{instance:pin},{instance:" "+pin},{work_limit:"4999999"}]) {
         const reply=await api.executeTool(tool,{source,scenario:"Weak",property:"NoStarvation",work_limit:"5000000",...args});
         results.push((typeof reply==="string" ? JSON.parse(reply) : reply).status);
       }
       return results;
     },{source,pin});
-    assert.deepEqual(statuses,Array(3).fill("execution_error"));
+    // Invalid control requests must surface a diagnostic. They cannot
+    // count as a successful rejection of a genuine mismatched pin.
+    assert.deepEqual(statuses,["execution_error","execution_error","execution_error","diagnostic"]);
   } finally {
     await page.unroute(url,alter);
   }
