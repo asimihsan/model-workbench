@@ -483,6 +483,7 @@ export async function receiptResult(packet, request, local = false) {
         check.status!=="checked") throw Error();
     // The application already loads this module. Reuse its protocol reader
     // without mounting another UI or copying the evaluator into this realm.
+    if (!await globalThis.WorkbenchUiReady) throw Error();
     const ui=await import("./pkg/ui.js");
     if (!ui.valid_reduced_receipt(raw)) throw Error();
     const status=check.result.verdict.kind;

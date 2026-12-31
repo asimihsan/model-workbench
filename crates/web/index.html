@@ -11,6 +11,9 @@
 </head>
 <body>
   <script>
+    // Tools can be discovered while the application is still starting.
+    let finishWorkbenchStartup;
+    window.WorkbenchUiReady = new Promise(resolve => { finishWorkbenchStartup = resolve; });
     if (window === window.top && typeof document.modelContext?.registerTool === "function") {
       const registration = import("./webmcp.js")
         .then(module => module.install(document.modelContext))
@@ -35,6 +38,7 @@
       };
       const { default: init } = await import("./pkg/ui.js");
       await init();
+      finishWorkbenchStartup(true);
       // Link wrapping depends on available width, fonts and the current result.
       const navigation = document.querySelector(".investigation-links");
       if (navigation && window.ResizeObserver) {
@@ -54,6 +58,7 @@
         }).observe(navigation);
       }
     } catch (error) {
+      finishWorkbenchStartup(false);
       const loading = document.getElementById("loading");
       if (loading) loading.textContent = `Could not start the workbench: ${String(error)}`;
       console.error(error);

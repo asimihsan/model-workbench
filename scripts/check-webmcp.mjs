@@ -1,3 +1,4 @@
+import {checkColdReduction} from "./check-webmcp-reduction.mjs";
 // Exercise the browser registration surface against the actual packaged engine.
 import {checkSelectedPin} from "./check-webmcp-pair.mjs";
 import {checkCoverage} from "./check-webmcp-coverage.mjs";
@@ -31,6 +32,7 @@ const fair = await readFile(root+"/examples/fair-lock/fair_lock.model","utf8");
 const {server,origin} = await serveSite(root);
 const browser = await chromium.launch({args:["--enable-features=WebMCP"]});
 try {
+  await checkColdReduction(browser,origin,source);
   const page = await browser.newPage();
   const requests = [];
   page.on("request", r => requests.push([r.method(),r.url()]));
