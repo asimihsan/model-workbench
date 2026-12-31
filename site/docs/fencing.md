@@ -151,9 +151,9 @@ A shortest lease-only failure takes five actions: expire Alice's lease, grant Bo
 A shortest volatile-fence failure takes six actions. It places a resource restart after acknowledgement and before the delayed old write is delivered. Restart clears the resource fence, so token checking alone now accepts a request that the persistent observer still identifies as stale.
 
 In the workbench, check `NoStaleWrites` in `VolatileFence`.
-Choose **Verify by replay** to validate the recorded steps. Use **Next**
-to move through them. Stop at `restart()`. Which value did the resource
-forget?
+Choose **Verify by replay** to validate the recorded steps. Enter `5`
+in **State** and leave the field to jump to `restart()`, or use **Next**
+to follow each step. Which value did the resource forget?
 
 1. Find `stored` under **Changed values**. It went from `Two` to `Zero`.
    Open **Full state** to confirm that `acknowledged` still reads `Two`.

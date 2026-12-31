@@ -286,12 +286,12 @@ fn Witness(
         <div class="step-navigation"><button disabled=selected==0 on:click=move |_|runtime::select_step(selected.saturating_sub(1))>"Previous"</button><label>"State"<input id="step-index" type="number" min="0" max=count.to_string() prop:value=selected.to_string() on:change=move |event|{if let Ok(index)=event_target_value(&event).parse::<usize>(){runtime::select_step(index.min(count));}} /></label><span>{format!("of {count}")}</span><button disabled=selected==count on:click=move |_|runtime::select_step((selected+1).min(count))>"Next"</button></div>
         <ol class="step-list" start=start.to_string()>{(start..end).map(|index|{let label=if index==0{"Initial".into()}else{action_label(&steps[index-1])};view!{<li><button class:active=index==selected on:click=move |_|runtime::select_step(index)>{format!("{index}. {label}")}</button></li>}}).collect_view()}</ol>
         <h4 id="selected-step" tabindex="-1">{caption}</h4>
-        {links}
         {(selected>0).then(|| if changed.is_empty() {
             view!{<p class="muted">"No state values changed."</p>}.into_any()
         } else {
             view!{<p class="muted">"Changed values · before → after"</p><dl class="bindings" id="witness-changes">{changes}</dl>}.into_any()
         })}
+        {links}
         <details open=expand on:toggle=remember><summary>"Full state"</summary><Bindings values=current /></details>
         <Continuations state=state />
     </section> }.into_any()

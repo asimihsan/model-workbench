@@ -96,6 +96,11 @@ export function registerComparisonSource({test,expect,ready,alterComparison}) {
     await expect(page.locator("#selected-step")).toHaveText("5. restart()");
     await next.click();
     await expect(page.locator("#selected-step")).toHaveText("6. deliver(c=Alice)");
+    // Measure before Playwright can scroll to any lower control.
+    const changes = page.locator("#witness-changes");
+    const stale = changes.locator("dt").filter({hasText:"stale"}).locator("+ dd");
+    await expect(stale).toHaveText("false → true");
+    await expect(stale).toBeInViewport({ratio:1,timeout:2500});
     await full.locator("summary").first().click();
     await expect(value("applied")).toHaveText("One");
     await expect(value("stale")).toHaveText("true");
