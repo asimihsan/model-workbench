@@ -19,6 +19,7 @@ pub mod reduced_safety;
 pub mod reduced_safety_batch;
 pub mod reduction_plan;
 pub mod refinement;
+pub mod replay_fairness;
 pub mod review;
 mod row_stream;
 pub mod rule_subsets;
