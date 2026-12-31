@@ -161,9 +161,14 @@ forget?
    then return to the same step. The resource has lost the information
    it needs to enforce its promise.
 3. Open **Compare two scenarios**, choose `Safe` and select `stored`.
-   Choose **Compare scenarios**. Find the first difference, then use
-   **Back to original witness** to revisit the restart.
-4. Advance to `deliver(Alice)`. Check `applied` and `stale`.
+   Choose **Compare scenarios**, then **First difference**. Both
+   resources ran `restart()`. Why does one still reject Alice’s write?
+4. Choose **Inspect assignment to stored**. The baseline resets the
+   fence to `Zero`. Under `Safe`, the same assignment keeps `Two`.
+   Choose **Back to comparison state 5** and check both values in
+   the table. The policies disagree before Alice’s write arrives.
+5. Choose **Back to original witness** and advance to `deliver(Alice)`.
+   Check `applied` and `stale`.
    The delayed write passes the check against `Zero` even though the
    resource already acknowledged `Two`.
 
