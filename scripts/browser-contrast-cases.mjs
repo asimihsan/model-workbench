@@ -1,3 +1,4 @@
+import {registerComparisonSource} from "./browser-comparison-source.mjs";
 import { registerEditorCases } from "./browser-editor-cases.mjs";
 // The UI sends comparison, detail, and replay through the real Worker.
 import { readFileSync } from "node:fs";
@@ -6,6 +7,7 @@ const deliveryModel = new URL("../examples/delivery-policy/delivery.model", impo
 const sessionReadsModel = new URL("../examples/session-reads/session_reads.model", import.meta.url);
 
 export function registerContrastCases({ test, expect, ready, example, openSource, source }) {
+  registerComparisonSource({test,expect,ready,alterComparison});
   test("Compare explains separate backup models without replacing the current evidence", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await ready(page, "/?example=backup-upload");

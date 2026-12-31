@@ -57,14 +57,18 @@ pub(super) fn ContrastSteps(state: RwSignal<AppState>) -> impl IntoView {
                         <button disabled=disabled on:click=move |_| runtime::select_contrast_state(index)>{label}</button>
                     }).collect_view()}
                 </div>
-                {detail.map(|detail| view! { <SelectedState detail=detail position=position /> })}
+                {detail.map(|detail| view! { <SelectedState app_state=state detail=detail position=position /> })}
             </section>
         }.into_any()
     }} }
 }
 
 #[component]
-fn SelectedState(detail: Value, position: Vec<String>) -> impl IntoView {
+fn SelectedState(
+    app_state: RwSignal<AppState>,
+    detail: Value,
+    position: Vec<String>,
+) -> impl IntoView {
     let state = detail["state"].to_string();
     let incoming = &detail["incoming_call"];
     let call = incoming["action"]
@@ -87,6 +91,7 @@ fn SelectedState(detail: Value, position: Vec<String>) -> impl IntoView {
         <div id="contrast-state-detail" tabindex="-1">
             <h4>{format!("State {state}")}</h4>
             {call.map(|label| view! { <p id="contrast-incoming-call">{label}</p> })}
+            {runtime::editor::comparison_links(app_state)}
             {(detail["incoming_call_omitted"] == true).then(|| view! { <p>"The incoming call exceeds the display limit."</p> })}
             {(!position.is_empty()).then(|| view! {
                 <ul id="contrast-loop-position">

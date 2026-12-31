@@ -152,20 +152,89 @@ pub(crate) fn blocked_link(state: RwSignal<AppState>) -> Option<impl IntoView + 
     })
 }
 
+fn incoming(app: &AppState) -> Option<(&str, &Arc<Value>)> {
+    if app.busy || app.stale() || app.selected_step == 0 {
+        return None;
+    }
+    app.contrast_trace("baseline")?;
+    let response = app.contrast_detail.as_ref()?;
+    let detail = &response["report"]["selected_state"];
+    if detail["state"] != app.selected_step || detail["incoming_call_omitted"] == true {
+        return None;
+    }
+    let name = detail["incoming_call"]["action"].as_str()?;
+    (name != model_workbench_protocol::STUTTER_ACTION).then_some((name, response))
+}
+
+pub(crate) fn comparison_links(state: RwSignal<AppState>) -> Option<impl IntoView + use<>> {
+    let app = state.get_untracked();
+    let (name, detail) = incoming(&app)?;
+    let rows = expect_context::<Context>().rows.get_untracked();
+    let (site, declaration) = rows.iter().find_map(|row| match &row.action {
+        Action::Transition(site) if site.name == name => Some((site, row.name)),
+        _ => None,
+    })?;
+    let button = |label: String, span: Span| {
+        let detail = detail.clone();
+        view! { <button on:click=move |_| with(|runtime| {
+            let app = runtime.state.get_untracked();
+            if incoming(&app).is_some_and(|(_, current)| Arc::ptr_eq(current, &detail))
+                && let Some(editor) = runtime.editor {
+                let _ = bridge::focus_span(editor, &app.inputs.source, span.start.into(), span.end.into());
+            }
+        })>{label}</button> }
+    };
+    let mut buttons = vec![button(
+        format!("Inspect baseline action {name}"),
+        declaration,
+    )];
+    for (variable, span) in site.writes.iter().take(8) {
+        buttons.push(button(format!("Inspect assignment to {variable}"), *span));
+    }
+    Some(view! {
+        <div id="comparison-source">
+            <div class="step-navigation">{buttons}</div>
+            {(!site.writes.is_empty()).then_some("These assignments belong to the baseline action. An assignment can leave a value unchanged.")}
+            {(site.writes.len()>8).then_some(" Open the action to see the remaining assignments.")}
+        </div>
+    })
+}
+
 pub(super) fn occurrences(site: Arc<Transition>, state: RwSignal<AppState>) -> impl IntoView {
     let app = state.get();
-    if let Some((name, call)) = blocked(&app)
-        && name == site.name
-        && let Some(response) = app.response.clone()
-    {
-        return view! {
-            <button on:click=move |_| {
-                if state.with_untracked(|app| current_block(app, &response)) {
-                    focus("contrast-blocked");
+    if app.contrast_trace("baseline").is_some() && !app.busy {
+        let mut links = Vec::new();
+        if let Some((name, call)) = blocked(&app)
+            && name == site.name
+            && let Some(response) = app.response.clone()
+        {
+            links.push(
+                view! {
+                    <button on:click=move |_| {
+                        if state.with_untracked(|app| current_block(app, &response)) {
+                            focus("contrast-blocked");
+                        }
+                    }>{format!("Back to blocked call {call}")}</button>
                 }
-            }>{format!("Back to blocked call {call}")}</button>
+                .into_any(),
+            );
         }
-        .into_any();
+        if let Some((name, detail)) = incoming(&app)
+            && name == site.name
+        {
+            let detail = detail.clone();
+            links.push(view! {
+                <button on:click=move |_| {
+                    if state.with_untracked(|app| incoming(app).is_some_and(|(_, current)| Arc::ptr_eq(current, &detail))) {
+                        focus("contrast-state-detail");
+                    }
+                }>{format!("Back to comparison state {}",app.selected_step)}</button>
+            }.into_any());
+        }
+        if links.is_empty() {
+            links.push(view! {<span>"Select a comparison state reached by this action to follow it back."</span>}.into_any());
+        }
+        return links.into_any();
     }
     let Some(steps) = steps(&app) else {
         return view! {<span>"Run a check or replay to follow this action in a witness."</span>}

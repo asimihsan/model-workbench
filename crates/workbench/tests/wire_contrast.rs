@@ -8,13 +8,7 @@ fn request(session: &mut Session, request: &Value) -> Value {
     serde_json::from_str(&session.execute_json(&request.to_string())).unwrap()
 }
 
-#[test]
-fn fairness_contrast_retains_both_verdicts_and_rejects_stale_trace() {
-    let mut session = Session::default();
-    let mut input = json!({
-        "operation": "contrast", "mode": "fairness", "source": FAIR_LOCK,
-        "baseline": "Weak", "alternative": "Strong", "property": "NoStarvation",
-    });
+fn checked_contrast(session: &mut Session, input: &Value) -> Value {
     use sha2::{Digest, Sha256};
     let bytes = session.execute_json(&input.to_string());
     use std::fmt::Write as _;
@@ -24,6 +18,17 @@ fn fairness_contrast_retains_both_verdicts_and_rejects_stale_trace() {
     }
     assert_eq!(session.presentation_sha256(), Some(digest));
     let response: Value = serde_json::from_str(&bytes).unwrap();
+    response
+}
+
+#[test]
+fn fairness_contrast_retains_both_verdicts_and_rejects_stale_trace() {
+    let mut session = Session::default();
+    let mut input = json!({
+        "operation": "contrast", "mode": "fairness", "source": FAIR_LOCK,
+        "baseline": "Weak", "alternative": "Strong", "property": "NoStarvation",
+    });
+    let response = checked_contrast(&mut session, &input);
     assert_eq!(response["ok"], true, "{response}");
     let report = &response["report"];
     assert_eq!(report["status"], "complete");
@@ -82,7 +87,7 @@ fn selected_state_reports_the_last_aligned_prefix_without_inventing_a_destinatio
         "baseline": "A", "alternative": "B", "property": "Safe",
         "state": 1,
     });
-    let result = request(&mut session, &input);
+    let result = checked_contrast(&mut session, &input);
     let report = &result["report"];
     let selected = &report["selected_state"];
     assert_eq!(selected["state"], 1);

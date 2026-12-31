@@ -221,7 +221,7 @@ self.onmessage = async ({data}) => {
       const raw = session.execute(JSON.stringify(request));
       const reply = JSON.parse(raw);
       if (reply.ok && (request.include_fairness_groups ||
-          (request.operation === "contrast" && request.mode === "fairness")) &&
+          request.operation === "contrast") &&
           session.presentation_sha256() !== await digest(raw)) throw Error();
       result = await summarize(request,reply,sourceHash,session,local);
     }

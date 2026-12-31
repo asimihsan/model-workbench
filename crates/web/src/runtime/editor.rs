@@ -33,7 +33,7 @@ impl CoverageLink {
     }
 }
 
-pub(crate) use trace::{blocked_link, trace_links};
+pub(crate) use trace::{blocked_link, comparison_links, trace_links};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Context {

@@ -167,7 +167,7 @@ pub(super) fn receive(text: &str) {
             let step = (operation == "contrast_detail").then_some(current.selected_step);
             if !diagnostic
                 && (!successful
-                    || (pending.inputs.contrast_mode == "fairness"
+                    || ((step.is_some() || pending.inputs.contrast_mode == "fairness")
                         && !matches_presentation(&message))
                     || !pending
                         .inputs
