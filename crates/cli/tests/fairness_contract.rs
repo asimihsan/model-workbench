@@ -135,3 +135,65 @@ fn a_false_guard_has_an_explicit_nullable_location() {
     assert!(!validator.is_valid(&raw));
     assert!(serde_json::from_value::<Guards>(raw).is_err());
 }
+
+#[test]
+fn a_stopped_fairness_phase_cannot_resume_at_a_later_row() {
+    let run = |limit: u64, exit: i32| {
+        let output = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .args([
+                "fairness",
+                "examples/transactional-outbox/outbox.model",
+                "--property",
+                "EventuallyFulfilled",
+                "--scenario",
+                "WeakRelay",
+                "--scenario",
+                "UnscheduledConsumer",
+                "--scenario",
+                "ScheduledRelay",
+                "--work-limit",
+                &limit.to_string(),
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(exit), "{output:?}");
+        Report::decode(&output.stdout).unwrap();
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let full = run(100_000, 0);
+    let units = |value: &Value| value.as_str().unwrap().parse::<u64>().unwrap();
+    let checks = units(&full["summary"]["check_work"]);
+    let mut numeric = full.clone();
+    numeric["rows"][0]["result"]["stats"]["work"] = units(&full["rows"][0]["work"]).into();
+    assert!(Report::decode(&serde_json::to_vec(&numeric).unwrap()).is_err());
+    let mut underpaid = full.clone();
+    underpaid["rows"][0]["work"] = (units(&full["rows"][0]["work"]) - 1).to_string().into();
+    underpaid["summary"]["check_work"] = (checks - 1).to_string().into();
+    assert!(Report::decode(&serde_json::to_vec(&underpaid).unwrap()).is_err());
+    let first = units(&full["rows"][0]["evidence"]["verified_work"]);
+    let second = units(&full["rows"][1]["evidence"]["verified_work"]);
+    for remaining in [first, first + second - 1] {
+        let mut partial = run(checks + remaining, 3);
+        assert_eq!(partial["summary"]["comparison"], "complete");
+        assert_eq!(partial["summary"]["evidence"], "partial");
+        assert_eq!(partial["rows"][0]["evidence"]["status"], "verified");
+        let (one, two) = partial["rows"].as_array_mut().unwrap().split_at_mut(1);
+        std::mem::swap(&mut one[0]["evidence"], &mut two[0]["evidence"]);
+        assert!(
+            Report::decode(&serde_json::to_vec(&partial).unwrap()).is_err(),
+            "replay resumed after stop"
+        );
+    }
+    run(checks + first + second, 0);
+    let mut interrupted = run(units(&full["rows"][0]["work"]) + 1, 3);
+    let (started, suffix) = interrupted["rows"].as_array_mut().unwrap().split_at_mut(2);
+    for field in ["status", "work", "result", "diagnostic", "trigger_coverage"] {
+        std::mem::swap(&mut started[1][field], &mut suffix[0][field]);
+    }
+    assert!(
+        Report::decode(&serde_json::to_vec(&interrupted).unwrap()).is_err(),
+        "check resumed after stop"
+    );
+}

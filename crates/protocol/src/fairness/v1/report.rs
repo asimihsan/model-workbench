@@ -242,18 +242,35 @@ impl Summary<'_> {
         if checks > limit.0 || replays > limit.0 - checks {
             return false;
         }
+        let mut checks_closed = false;
+        let mut replays_closed = false;
         for row in rows {
+            if checks_closed && row.status != RowStatus::Unstarted {
+                return false;
+            }
+            checks_closed = !matches!(row.verdict(), Some("holds" | "violation"));
             if let Some(WorkUnits(work)) = row.work {
+                if let Some(stats) = row.result.as_ref().and_then(|r| r.get("stats"))
+                    && WorkUnits::deserialize(&stats["work"]).ok() != row.work
+                {
+                    return false;
+                }
                 let Some(left) = checks.checked_sub(work) else {
                     return false;
                 };
                 checks = left;
             }
-            if let Some(ReplayEvidence::Verified { verified_work, .. }) = &row.evidence {
-                let Some(left) = replays.checked_sub(verified_work.0) else {
-                    return false;
-                };
-                replays = left;
+            match &row.evidence {
+                None => {}
+                Some(ReplayEvidence::Unstarted { .. }) => replays_closed = true,
+                Some(_) if replays_closed => return false,
+                Some(ReplayEvidence::Diagnostic { .. }) => replays_closed = true,
+                Some(ReplayEvidence::Verified { verified_work, .. }) => {
+                    let Some(left) = replays.checked_sub(verified_work.0) else {
+                        return false;
+                    };
+                    replays = left;
+                }
             }
         }
         checks == 0 && replays == 0

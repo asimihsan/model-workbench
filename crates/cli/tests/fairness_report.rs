@@ -434,7 +434,9 @@ fn fairness_json_distinguishes_early_cutoff_replay_and_trace_publication() {
         let limit_text = limit.to_string();
         let budget = [&args[..], &["--work-limit", &limit_text]].concat();
         let text = run(&budget, exit);
-        let result: Value = from_str(&run(&[&budget[..], &["--json"]].concat(), exit)).unwrap();
+        let json = run(&[&budget[..], &["--json"]].concat(), exit);
+        model_workbench_protocol::fairness::v1::Report::decode(json.as_bytes()).unwrap();
+        let result: Value = from_str(&json).unwrap();
         assert_eq!(result["summary"]["comparison"], comparison);
         if limit != spent - 1 {
             assert_eq!(result["summary"]["evidence"], evidence);
