@@ -281,9 +281,19 @@ pub(super) fn receive(text: &str) {
             );
             runtime.state.update(|state| {
                 state.busy = false;
-                let lines = result.unwrap_or_else(|error| vec![error]);
-                state.status = lines[0].clone();
+                let lines = result
+                    .unwrap_or_else(|error| vec![crate::progress_comparison::Line::note(error)]);
+                state.status = lines[0].text.clone();
                 state.comparison_lines = Some(lines.into());
+            });
+            request_animation_frame(move || {
+                let doc = document();
+                let active = doc.active_element();
+                if active == doc.body().map(Into::into)
+                    || active.is_some_and(|e| e.id() == "compare-progress")
+                {
+                    editor::focus("progress-comparison");
+                }
             });
             return;
         }

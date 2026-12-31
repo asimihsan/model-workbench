@@ -54,15 +54,18 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                     };
                     view!{<ul id="assumption-report">{lines.into_iter().map(|line|view!{<li>{line}</li>}).collect_view()}</ul>}
                 }))}
-                <h3>"Which scenarios guarantee progress?"</h3>
+                <h3 id="progress-heading" tabindex="-1">"Which scenarios guarantee progress?"</h3>
                 <p id="progress-scope">{move || state.with(|s|match crate::progress_comparison::names(s){
                     Ok(names)=>format!("Compare {} in source order for {}. This shortcut matches scope and fixed bindings. It uses exhaustive defaults and the current pin, ignoring structural search settings. Checks and replay share the work limit.", names.join(", "), s.inputs.property),
                     Err(message)=>message.into(),
                 })}</p>
-                <button aria-describedby="progress-scope" disabled=move || state.with(|s|s.busy || !s.inputs.pin_compatible() || crate::progress_comparison::names(s).is_err())
+                <button id="compare-progress" aria-describedby="progress-scope" disabled=move || state.with(|s|s.busy || !s.inputs.pin_compatible() || crate::progress_comparison::names(s).is_err())
                     on:click=move |_|runtime::run_operation("compare_fairness")>"Check progress across scenarios"</button>
                 {move || state.with(|s|s.comparison_lines.as_deref().map(|lines|view!{
-                    <ul id="progress-comparison">{lines.iter().cloned().map(|line|view!{<li>{line}</li>}).collect_view()}</ul>
+                    <ul id="progress-comparison" tabindex="-1" aria-labelledby="progress-heading">{lines.iter().map(|line|{
+                        let action=line.violation.as_ref().map(|name|progress_action(s,name));
+                        view!{<li>{line.text.clone()}{action}</li>}
+                    }).collect_view()}</ul>
                 }))}
             })}
             <div class="artifact-intro">
@@ -214,4 +217,29 @@ fn pending_results(
         <ul>{rows}</ul>
         <p>"Pending counts include each outstanding obligation on an edge. Resolved counts those that the action fulfilled. Seeing an action here does not guarantee that a fair execution takes it."</p>
     </section>}
+}
+
+fn progress_action(state: &AppState, name: &str) -> AnyView {
+    let open = !state.stale()
+        && state.response.as_ref().is_some_and(|response| {
+            let report = &response["report"];
+            response["ok"] == true
+                && !report["witness"].is_null()
+                && report["selection"]["scenario"] == name
+                && report["selection"]["property"] == state.inputs.property
+        });
+    if open {
+        return view!{<p><a href="#witness-heading">{format!("View open witness for {name}")}</a></p>}.into_any();
+    }
+    let name = name.to_owned();
+    let label = format!("Select {name} in Query");
+    view! {<p>
+        <button on:click=move |_|{
+            let selected=name.clone();
+            runtime::change_input(move |state|state.select_scenario(selected),false);
+            request_animation_frame(||runtime::editor::focus("run"));
+        }>{label}</button>
+        " Choose Run check, then View witness to inspect a fresh execution."
+    </p>}
+    .into_any()
 }

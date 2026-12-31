@@ -1,4 +1,28 @@
 export function registerFairnessCases({test, expect, ready, example, run}) {
+  test("ordered fairness routes a fresh phone investigation to the violating scenario", async ({page}) => {
+    await page.setViewportSize({width:390,height:844});
+    await ready(page);
+    await example(page,"fair-lock");
+    await page.locator("#scenario").selectOption("Strong");
+    await page.locator("#property").selectOption("NoStarvation");
+    await page.locator("#compare-heading").click();
+    await page.locator('#compare-panel a[href="#progress-heading"]').click();
+    await expect(page.locator("#progress-heading")).toBeInViewport();
+    await page.locator("#compare-progress").click();
+    const report = page.locator("#progress-comparison");
+    await expect(report).toBeFocused();
+    await expect(report).toContainText("A guarantee can still hold");
+    await expect(report.getByText(/Strong · holds in this scope/)).toBeInViewport();
+    await report.getByRole("button",{name:"Select Weak in Query"}).click();
+    await expect(page.locator("#run")).toBeFocused();
+    await expect(page.locator("#scenario")).toHaveValue("Weak");
+    await expect(page.locator("#property")).toHaveValue("NoStarvation");
+    await expect(page.locator("#verdict")).toHaveCount(0);
+    await run(page,"violation");
+    await page.getByRole("button",{name:"View witness",exact:true}).click();
+    await expect(page.locator("#witness-heading")).toBeInViewport();
+  });
+
   test("ordered fairness preserves the witness and rejects a genuine reply from another budget", async ({page}) => {
     await page.setViewportSize({width:390,height:844});
     await page.addInitScript(() => {
@@ -33,6 +57,10 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await compare.click();
     await expect(report).toContainText("Weak · violation · replay verified");
     await expect(report).toContainText("Strong · holds");
+    await expect(report).toBeFocused();
+    await expect(report.getByText(/Strong · holds in this scope/)).toBeInViewport();
+    await report.getByRole("link",{name:"View open witness for Weak"}).click();
+    await expect(page.locator("#witness-heading")).toBeInViewport();
     await expect(page.locator("#step-index")).toHaveValue("3");
     await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","violation");
     await page.locator(".advanced summary").click();

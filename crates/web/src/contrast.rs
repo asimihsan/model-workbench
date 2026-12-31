@@ -17,6 +17,9 @@ pub(crate) fn ContrastControls(state: RwSignal<AppState>) -> impl IntoView {
     view! {
         <details id="compare-panel" class="contrast-controls">
             <summary id="compare-heading">"Compare two scenarios"</summary>
+            {move || state.with(|s|crate::progress_comparison::names(s).is_ok()).then(||view!{
+                <p><a href="#progress-heading">"Check progress across scenarios under Coverage"</a></p>
+            })}
             <div class="option-grid">
                 <label>"Comparison mode"
                     <select id="contrast-mode"

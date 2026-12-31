@@ -43,7 +43,22 @@ pub fn request(state: &AppState) -> Result<Value, String> {
     Ok(request)
 }
 
-pub fn read(response: &Value, state: &AppState, receipt: bool) -> Result<Vec<String>, String> {
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub text: String,
+    pub violation: Option<String>,
+}
+
+impl Line {
+    pub fn note(text: String) -> Self {
+        Self {
+            text,
+            violation: None,
+        }
+    }
+}
+
+pub fn read(response: &Value, state: &AppState, receipt: bool) -> Result<Vec<Line>, String> {
     let invalid = "The comparison did not match the current request. Run it again.";
     if response["ok"] == false && response.get("report").is_none() {
         return Err(response["error"]["message"]
@@ -97,14 +112,19 @@ pub fn read(response: &Value, state: &AppState, receipt: bool) -> Result<Vec<Str
             "incomplete"
         }
     };
-    let mut lines = vec![format!(
+    let mut lines = vec![Line::note(format!(
         "Checks {} · {} work units. Replay phase {} · {} verified work units.",
         complete(summary.comparison),
         summary.check_work.0,
         complete(summary.evidence),
         summary.verified_replay_work.0
-    )];
+    ))];
+    let mut waiting = false;
     for row in report.rows {
+        let violation = row
+            .evidence
+            .is_some()
+            .then(|| row.identity.scenario.to_string());
         let mut outcome = match row.status {
             RowStatus::Unstarted => "not started".to_owned(),
             RowStatus::Diagnostic => {
@@ -114,7 +134,7 @@ pub fn read(response: &Value, state: &AppState, receipt: bool) -> Result<Vec<Str
                 let check: CheckResult<'static> =
                     serde_json::from_value(row.result.ok_or(invalid)?).map_err(|_| invalid)?;
                 match check.verdict {
-                    Verdict::Holds => "holds".into(),
+                    Verdict::Holds => "holds in this scope".into(),
                     Verdict::Cutoff => "inconclusive · work limit reached".into(),
                     Verdict::Violation => match row.evidence.ok_or(invalid)? {
                         ReplayEvidence::Verified { .. } => "violation · replay verified".into(),
@@ -134,6 +154,7 @@ pub fn read(response: &Value, state: &AppState, receipt: bool) -> Result<Vec<Str
         }) = row.trigger_coverage
         {
             for (i, r) in responses.iter().enumerate() {
+                waiting |= r.pending.0 > 0;
                 outcome.push_str(&format!(
                     " · response {}{} bindings: {} immediate only, {} pending at least once, {} with no observed trigger",
                     i + 1,
@@ -144,10 +165,16 @@ pub fn read(response: &Value, state: &AppState, receipt: bool) -> Result<Vec<Str
                 ));
             }
         }
-        lines.push(format!("{} · {outcome}", row.identity.scenario));
+        lines.push(Line {
+            text: format!("{} · {outcome}", row.identity.scenario),
+            violation,
+        });
+    }
+    if waiting {
+        lines.push(Line::note("Pending at least once means a response was owed in a reachable state. A guarantee can still hold if every admitted execution eventually supplies that response.".into()));
     }
     if let Some(first) = summary.sufficient {
-        lines.push(format!("{} is the first listed scenario observed to hold. This does not establish the weakest sufficient assumptions.",first.scenario));
+        lines.push(Line::note(format!("{} is the first listed scenario observed to hold. This does not establish the weakest sufficient assumptions.",first.scenario)));
     }
     Ok(lines)
 }
