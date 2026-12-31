@@ -219,7 +219,8 @@ impl Report<'static> {
                         })
                     )
                 });
-            if summary.sufficient.as_ref() != sufficient.map(|row| &row.identity)
+            if !summary.accounts_for(&report.rows, request.work_limit)
+                || summary.sufficient.as_ref() != sufficient.map(|row| &row.identity)
                 || (summary.comparison == Completion::Complete) != complete
                 || (summary.evidence == Completion::Complete) != evidence_complete
             {
@@ -229,6 +230,33 @@ impl Report<'static> {
             }
         }
         Ok(report)
+    }
+}
+
+impl Summary<'_> {
+    fn accounts_for(&self, rows: &[Row<'_>], limit: WorkUnits) -> bool {
+        // Failed replays have no verified charge. Never infer that the
+        // unreported remainder is available for another attempt.
+        let mut checks = self.check_work.0;
+        let mut replays = self.verified_replay_work.0;
+        if checks > limit.0 || replays > limit.0 - checks {
+            return false;
+        }
+        for row in rows {
+            if let Some(WorkUnits(work)) = row.work {
+                let Some(left) = checks.checked_sub(work) else {
+                    return false;
+                };
+                checks = left;
+            }
+            if let Some(ReplayEvidence::Verified { verified_work, .. }) = &row.evidence {
+                let Some(left) = replays.checked_sub(verified_work.0) else {
+                    return false;
+                };
+                replays = left;
+            }
+        }
+        checks == 0 && replays == 0
     }
 }
 
@@ -353,6 +381,9 @@ mod tests {
     fn rejects_misleading_fairness_envelopes() {
         let valid = settings_report();
         for (pointer, replacement) in [
+            ("/summary/check_work", json!("9")),
+            ("/summary/verified_replay_work", json!("1")),
+            ("/request/work_limit", json!("9")),
             ("/rows/0/ordinal", json!(1)),
             ("/rows/0/setting/coordinates", json!([0])),
             ("/rows/0/status", json!("unstarted")),
@@ -402,6 +433,33 @@ mod tests {
         assert!(Report::decode(&serde_json::to_vec(&violation).unwrap()).is_ok());
     }
 
+    proptest::proptest! {
+        #![proptest_config(proptest::test_runner::Config::with_cases(64))]
+        #[test]
+        fn check_and_replay_share_one_limit(
+            check in 1..=u64::MAX, replay in 1..=u64::MAX,
+        ) {
+            let mut report = settings_report();
+            let total = u128::from(check) + u128::from(replay);
+            report["rows"][0]["work"] = json!(check.to_string());
+            report["rows"][0]["result"]["verdict"] = json!("violation");
+            report["rows"][0]["setting"]["minimality"] = json!("violates");
+            report["rows"][0]["evidence"] = json!({
+                "status":"verified","verified_work":replay.to_string(),
+                "trace":{"status":"not_requested"}
+            });
+            report["summary"]["sufficient"] = Value::Null;
+            report["summary"]["check_work"] = json!(check.to_string());
+            report["summary"]["verified_replay_work"] = json!(replay.to_string());
+            for bound in [total, total - 1, u128::from(u64::MAX)] {
+                let limit = bound.min(u128::from(u64::MAX));
+                report["request"]["work_limit"] = json!(limit.to_string());
+                let bytes = serde_json::to_vec(&report).unwrap();
+                proptest::prop_assert_eq!(Report::decode(&bytes).is_ok(), total <= limit);
+            }
+        }
+    }
+
     #[test]
     fn a_dominance_predecessor_must_hold_at_strictly_lower_coordinates() {
         let mut report = settings_report();
@@ -415,6 +473,7 @@ mod tests {
         lower["scenario"] = json!("Weak");
         lower["setting"]["coordinates"] = json!([0]);
         report["rows"].as_array_mut().unwrap().push(lower);
+        report["summary"]["check_work"] = json!("20");
         report["rows"][0]["setting"]["minimality"] = json!("dominated");
         report["rows"][0]["setting"]["predecessor"] = later_lower;
         assert!(Report::decode(&serde_json::to_vec(&report).unwrap()).is_ok());
