@@ -296,3 +296,94 @@ proptest! {
         }
     }
 }
+
+#[test]
+#[cfg(not(target_family = "wasm"))]
+fn final_replay_requires_its_last_unit_at_every_worker_count() {
+    // All eight cells have the same search and replay costs. At the exact
+    // limit every worker can run. One unit below it, the last replay cannot.
+    let document = prepare(
+        r"model Delivery {
+        const audit: Bool
+        var sent: Bool
+        init { not sent }
+        action send() when not sent { sent := true }
+        invariant A = not sent
+        invariant B = not sent
+        invariant C = not sent
+        invariant D = not sent
+        scenario Base { bind audit = false }
+        check A in Base
+        check B in Base
+        check C in Base
+        check D in Base
+    }",
+    )
+    .unwrap();
+    let run = |jobs, total_work_limit, cell_work_limit| {
+        sweep_rule_parameter_with_jobs(
+            &document,
+            &["Base"],
+            &["A", "B", "C", "D"],
+            &[],
+            "audit",
+            &["true"],
+            RuleSensitivityExecution {
+                limits: RuleSensitivityOptions {
+                    total_work_limit,
+                    cell_work_limit,
+                    pairs: false,
+                },
+                jobs: NonZeroUsize::new(jobs).unwrap(),
+            },
+        )
+        .unwrap()
+    };
+    let full = run(1, 100_000, 10_000);
+    let costs: Vec<_> = full
+        .rows
+        .iter()
+        .flat_map(|row| &row.cells)
+        .map(|cell| {
+            let RuleSensitivityEvidence::Verified { work, .. } = cell.evidence else {
+                panic!("expected a replayed violation")
+            };
+            assert!(work > 0);
+            cell.check.as_ref().unwrap().work + work
+        })
+        .collect();
+    assert_eq!(costs.len(), 8);
+    let cap = costs[0];
+    assert_eq!(costs, [cap; 8]);
+    let exact = 8 * cap;
+    for total in [exact - 1, exact, exact + 1] {
+        let reference = run(1, total, cap);
+        assert_eq!(reference.charged_work, total.min(exact));
+        let mut cells = reference.rows.iter().flat_map(|row| &row.cells);
+        for _ in 0..7 {
+            assert!(matches!(
+                cells.next().unwrap().evidence,
+                RuleSensitivityEvidence::Verified { .. }
+            ));
+        }
+        let last = cells.next().unwrap();
+        if total < exact {
+            assert!(matches!(
+                last.evidence,
+                RuleSensitivityEvidence::Incomplete { .. }
+            ));
+        } else {
+            assert!(matches!(
+                last.evidence,
+                RuleSensitivityEvidence::Verified { .. }
+            ));
+        }
+        for jobs in 2..=8 {
+            assert_eq!(
+                format!("{:?}", run(jobs, total, cap)),
+                format!("{reference:?}"),
+                "jobs={jobs}, total={total}"
+            );
+        }
+    }
+}
