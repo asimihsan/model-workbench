@@ -403,3 +403,16 @@ test("Inbox lesson leaves a reader's chosen focus alone during loading", async (
   await expect(page.getByRole("button",{name:"Check A · Safe"})).toBeEnabled();
   await expect(link).toBeFocused();
 });
+
+test("Inbox lesson respects navigation immediately after configuring a check", async ({page}) => {
+  await page.goto("?example=durable-inbox#recording-heading");
+  await page.getByRole("button",{name:"Check C · Split"}).click();
+  const link = page.getByRole("link",{name:"Documentation",exact:true});
+  await page.getByRole("button",{name:"Use recorded configuration"}).evaluate(async button => {
+    button.click();
+    document.querySelector('a[href="../docs/"]').focus();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expect(page.locator("#scenario")).toHaveValue("Split");
+  await expect(link).toBeFocused({timeout:1000});
+});
