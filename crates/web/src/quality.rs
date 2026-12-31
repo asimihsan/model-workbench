@@ -41,6 +41,8 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
             {move || state.with(|s| s.live_coverage.as_ref().map(|report| live_results(report, &s.inputs.source)))}
 
             {move || temporal().then(||view!{
+                {move || state.with(|s|s.pending_error.clone().map(|message|view!{<p>{message}</p>}))}
+                {move || state.with(|s|s.pending_coverage.as_deref().map(pending_results))}
                 <h3>"Which actions must get a turn?"</h3>
                 <p>"Read the selected scenario’s fairness rules, including inherited assumptions. This uses the current configuration and work limit. It does not check progress."</p>
                 <button disabled=move || state.with(|s|s.busy || !s.inputs.pin_compatible())
@@ -52,8 +54,6 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                     };
                     view!{<ul id="assumption-report">{lines.into_iter().map(|line|view!{<li>{line}</li>}).collect_view()}</ul>}
                 }))}
-                {move || state.with(|s|s.pending_error.clone().map(|message|view!{<p>{message}</p>}))}
-                {move || state.with(|s|s.pending_coverage.as_deref().map(pending_results))}
             })}
             <div class="artifact-intro">
                 <h3>"What can affect this property?"</h3>

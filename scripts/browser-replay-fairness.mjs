@@ -8,6 +8,23 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await inspect.click({timeout:3500});
     await expect(report).toContainText("4 distinct obligations");
     await expect(report).toContainText("Weak · acquire(alice)");
+    await page.locator("#run-coverage").click();
+    const pending = page.locator("#pending-results");
+    await expect(pending).toBeVisible();
+    await expect(report).toContainText("Weak · acquire(alice)");
+    expect(await pending.evaluate(el => Boolean(el.compareDocumentPosition(
+      document.querySelector("#assumption-report")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    await inspect.click();
+    await expect(report).toContainText("continuously enabled");
+    await expect(pending).toBeVisible();
+    expect(await report.evaluate(el => {
+      const item = document.createElement("li");
+      item.textContent = "longAction".repeat(11);
+      el.append(item);
+      const fits = el.scrollWidth <= el.clientWidth;
+      item.remove();
+      return fits;
+    })).toBe(true);
     await expect(page.locator("#verdict")).toHaveCount(0);
     await run(page,"violation");
     await page.locator("#step-index").fill("3");

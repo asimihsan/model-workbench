@@ -164,7 +164,7 @@ pub(crate) fn assumptions(
         assumptions.work.0
     )];
     if !assumptions.groups.is_empty() {
-        lines.push("Weak fairness requires continuous eligibility. Strong fairness also covers repeated opportunities.".into());
+        lines.push("Weak fairness rules out ignoring a continuously enabled action forever. Strong fairness also covers actions enabled infinitely often.".into());
     }
     let mut remaining = 32;
     for group in &assumptions.groups {
