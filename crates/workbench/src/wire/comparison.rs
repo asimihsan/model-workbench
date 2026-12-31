@@ -55,9 +55,31 @@ fn diagnostic(error: &Diagnostic) -> DiagnosticReport<'static> {
     }
 }
 
+fn setting<'a>(
+    label: crate::FairnessMinimality,
+    coordinates: &'a [u8],
+    names: &'a [String],
+) -> wire::Setting<'a> {
+    use crate::FairnessMinimality as M;
+    use wire::Minimality as W;
+    let (minimality, predecessor) = match label {
+        M::Minimal => (W::MinimalAmongListed, None),
+        M::Dominated { predecessor } => (W::Dominated, Some(predecessor)),
+        M::UnresolvedPredecessor { predecessor } => (W::UnresolvedPredecessor, Some(predecessor)),
+        M::Violates => (W::Violates, None),
+        M::Unresolved => (W::Unresolved, None),
+    };
+    wire::Setting {
+        coordinates: Cow::Borrowed(coordinates),
+        minimality,
+        predecessor: predecessor.map(|i| scenario(i, &names[i])),
+    }
+}
+
 pub(super) fn execute(
     document: &Document,
     names: &[String],
+    coordinates: Option<&[Vec<u8>]>,
     property: &str,
     artifact: Option<&str>,
     options: CheckOptions,
@@ -67,18 +89,52 @@ pub(super) fn execute(
     let pin = artifact
         .map(|text| crate::decode_instance(document, text.as_bytes()))
         .transpose()?;
-    let scenarios: Vec<_> = names.iter().map(String::as_str).collect();
-    let comparison = if reuse_graph {
-        crate::compare_fairness_reusing_graph(
-            document,
-            property,
-            &scenarios,
-            pin.as_ref(),
-            &options,
-        )?
-        .0
+    let (comparison, settings) = if let Some(points) = coordinates {
+        if points.len() != names.len() {
+            return Err(super::bad("supply one coordinate vector per scenario"));
+        }
+        let settings: Vec<_> = names
+            .iter()
+            .zip(points)
+            .map(|(name, point)| crate::FairnessSetting {
+                scenario: name,
+                coordinates: point,
+            })
+            .collect();
+        let report = if reuse_graph {
+            crate::compare_fairness_minimality_reusing_graph(
+                document,
+                property,
+                &settings,
+                pin.as_ref(),
+                &options,
+            )?
+            .0
+        } else {
+            crate::compare_fairness_minimality(
+                document,
+                property,
+                &settings,
+                pin.as_ref(),
+                &options,
+            )?
+        };
+        (report.comparison, Some(report.minimality))
     } else {
-        crate::compare_fairness(document, property, &scenarios, pin.as_ref(), &options)?
+        let scenarios: Vec<_> = names.iter().map(String::as_str).collect();
+        let result = if reuse_graph {
+            crate::compare_fairness_reusing_graph(
+                document,
+                property,
+                &scenarios,
+                pin.as_ref(),
+                &options,
+            )?
+            .0
+        } else {
+            crate::compare_fairness(document, property, &scenarios, pin.as_ref(), &options)?
+        };
+        (result, None)
     };
     let mut budget = FairnessBudget::new(limit);
     budget.charge_checks(comparison.work)?;
@@ -97,7 +153,10 @@ pub(super) fn execute(
             trigger_coverage: check.map(|c| trigger_coverage(&c.trigger_coverage)),
             result: None,
             diagnostic: None,
-            setting: None,
+            setting: settings
+                .as_ref()
+                .zip(coordinates)
+                .map(|(labels, points)| setting(labels[ordinal], &points[ordinal], names)),
             evidence: None,
         };
         match check.map(|c| &c.result) {
@@ -145,15 +204,19 @@ pub(super) fn execute(
             source_sha256: Some(document.source_sha256().into()),
             request: wire::Request {
                 property: property.into(),
-                mode: wire::Mode::Scenarios,
-                order: None,
-                universe: None,
+                mode: if settings.is_some() {
+                    wire::Mode::Settings
+                } else {
+                    wire::Mode::Scenarios
+                },
+                order: settings.as_ref().map(|_| wire::Order::CallerCoordinates),
+                universe: settings.as_ref().map(|_| wire::Universe::Listed),
                 scenarios: names
                     .iter()
                     .enumerate()
                     .map(|(i, name)| wire::RequestedScenario {
                         identity: scenario(i, name),
-                        coordinates: None,
+                        coordinates: coordinates.map(|points| Cow::Borrowed(points[i].as_slice())),
                     })
                     .collect(),
                 instance_requested: pin.is_some(),

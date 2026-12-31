@@ -41,6 +41,8 @@ enum Request {
     CompareFairness {
         source: String,
         scenarios: Vec<String>,
+        #[serde(default, deserialize_with = "supplied_coordinates")]
+        coordinates: Option<Vec<Vec<u8>>>,
         property: String,
         instance: Option<String>,
         work_limit: crate::WorkUnits,
@@ -271,6 +273,12 @@ fn reuse_by_default() -> bool {
     true
 }
 
+fn supplied_coordinates<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<Vec<u8>>>, D::Error> {
+    Vec::<Vec<u8>>::deserialize(d).map(Some)
+}
+
 fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
     if request.len() > WIRE_BYTE_LIMIT {
         return Err(Diagnostic::new(
@@ -334,6 +342,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
         Request::CompareFairness {
             source,
             scenarios,
+            coordinates,
             property,
             instance,
             work_limit,
@@ -341,6 +350,7 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
         } => comparison::execute(
             session.document(&source)?,
             &scenarios,
+            coordinates.as_deref(),
             &property,
             instance.as_deref(),
             CheckOptions {

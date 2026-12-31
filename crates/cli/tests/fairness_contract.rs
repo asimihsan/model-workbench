@@ -316,3 +316,75 @@ fn ordered_fairness_binds_the_exact_pin_and_rejects_a_conflicting_one() {
     assert_eq!(rejected["ok"], false);
     assert!(session.presentation_sha256().is_none());
 }
+
+#[test]
+fn listed_settings_use_the_same_partial_order_and_budget_on_the_wire() {
+    use serde_json::json;
+    let source = include_str!("../../../examples/fair-lock/fair_lock.model");
+    let mut request = json!({"operation":"compare_fairness","source":source,
+        "property":"NoStarvation","scenarios":["Strong","Weak"],"coordinates":[[1,1],[0,1]],"work_limit":"100000"});
+    let run = |v: &Value| {
+        serde_json::from_str::<Value>(&model_workbench::wire::execute_json(&v.to_string())).unwrap()
+    };
+    let complete = run(&request);
+    let first = complete["report"]["comparison"]["rows"][0]["work"]
+        .as_str()
+        .unwrap()
+        .parse::<u64>()
+        .unwrap();
+    for (limit, label) in [
+        (0, "unresolved"),
+        (first - 1, "unresolved"),
+        (first, "unresolved_predecessor"),
+        (100000, "minimal_among_listed"),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_model-workbench"))
+            .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .args([
+                "fairness",
+                "examples/fair-lock/fair_lock.model",
+                "--property",
+                "NoStarvation",
+                "--setting",
+                "Strong=1,1",
+                "--setting",
+                "Weak=0,1",
+                "--work-limit",
+                &limit.to_string(),
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(if limit == 100000 { 0 } else { 3 }));
+        let mut expected = serde_json::from_slice::<Value>(&out.stdout).unwrap();
+        for reuse in [true, false] {
+            request["work_limit"] = limit.to_string().into();
+            request["reuse_graph"] = reuse.into();
+            let reply = run(&request);
+            let actual = &reply["report"]["comparison"];
+            Report::decode(&serde_json::to_vec(actual).unwrap()).unwrap();
+            assert_eq!(actual["rows"][0]["setting"]["minimality"], label);
+            expected["request"]["reuse_graph"] = reuse.into();
+            if actual["engine"]["revision"].is_null() {
+                expected["engine"]["revision"] = Value::Null;
+            }
+            assert_eq!(actual, &expected);
+        }
+    }
+    request["work_limit"] = json!("0");
+    for invalid in [
+        Value::Null,
+        json!([]),
+        json!([[0]]),
+        json!([[0], [0]]),
+        json!([[0], [0, 0]]),
+        json!([[0], [256]]),
+        json!([vec![0; 65], vec![1; 65]]),
+    ] {
+        request["coordinates"] = invalid;
+        assert_eq!(run(&request)["ok"], false, "{request}");
+    }
+    request["scenarios"] = json!(["Strong"]);
+    request["coordinates"] = json!([[]]);
+    assert_eq!(run(&request)["ok"], true);
+}
