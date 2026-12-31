@@ -384,3 +384,17 @@ fn reduced_run(raw: &Value, inputs: &Inputs) -> Option<Reduction> {
         trace: run.trace.map(Into::into),
     })
 }
+
+/// Check the final WebMCP hop with the same typed reader as the visible
+/// report. This reads only the supplied bytes and never touches the editor.
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn valid_reduced_receipt(raw: &str) -> bool {
+    use model_workbench_protocol::{reduced_safety::portable::Run, strict_json::Strict};
+    if raw.len() > 65_536 {
+        return false;
+    }
+    let Ok(Strict(reply)) = serde_json::from_str(raw) else {
+        return false;
+    };
+    Run::read(&reply["report"], sha256).is_some()
+}

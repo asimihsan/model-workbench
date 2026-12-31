@@ -1,4 +1,4 @@
-import {reductionStatus,reducedStatus} from "./tool-reduction.js";
+import {reductionStatus} from "./tool-reduction.js";
 import {relaxationResult} from "./tool-relaxation.js";
 // Check identities and completeness at the transport boundary. The engine
 // alone establishes whether an execution satisfies the source semantics.
@@ -476,7 +476,16 @@ export async function receiptResult(packet, request, local = false) {
     if (!sameJson(Object.keys(reply).sort(),["ok","report"]) || ok!==true ||
         encoder.encode(raw).length+64>65536) throw Error();
     const source_sha256 = await digest(request.source);
-    const status = await reducedStatus(report,request.request,source_sha256,digest,paid,sameJson);
+    const expected={...request.request,trace_requested:true};
+    if (expected.classes.length) expected.binding_strategy="membership";
+    const check=report.report.check;
+    if (report.report.source_sha256!==source_sha256 || !sameJson(expected,report.report.request) ||
+        check.status!=="checked") throw Error();
+    // The application already loads this module. Reuse its protocol reader
+    // without mounting another UI or copying the evaluator into this realm.
+    const ui=await import("./pkg/ui.js");
+    if (!ui.valid_reduced_receipt(raw)) throw Error();
+    const status=check.result.verdict.kind;
     const result = {status,report,source_sha256};
     return encoder.encode(JSON.stringify(result)).length<=65536 ? result : {status:"output_limit"};
   }

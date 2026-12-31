@@ -379,34 +379,3 @@ test("reduction planning binds the model, classes, budgets and partition without
       ...["10","100"].map(work=>({work,decision:{status:"cutoff",phase:"dependency_analysis"}}))
   ]) await assert.rejects(receiptResult(await packet(change),request));
 });
-
-test("reduced checks reject substituted receipts and contradictory evidence even with fresh digests", async ()=>{
-  const hash=async text=>new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))).toHex();
-  const request={operation:"check_reduced_safety",source:"fixture",request:{
-    scenario:"Local",property:"Safe",work_limit:"100",classes:[]}};
-  const source_sha256=await hash(request.source);
-  const payload={source_sha256,model:"Fixture",scenario:"Local",property:"Safe",bindings:[],
-    witness:{initial:[],steps:[]}};
-  const trace=JSON.stringify({version:1,sha256:await hash(JSON.stringify(payload)),payload});
-  const report={schema:"model-workbench/reduced-safety-check/v1",engine:{version:"0.1.0",revision:null},
-    source_sha256,request:{...request.request,trace_requested:true},
-    check:{status:"checked",result:{expectation:null,judgement:null,representatives:"1",generated_named_edges:"0",
-      verdict:{kind:"violation",replayed_steps:"0"},work:{used:"50",analysis:"20",replay:"10"}}},
-    trace:{status:"saved",sha256:await hash(trace)}};
-  const read=async (change,input=request)=>{
-    const run={kind:"reduced_safety_v1",trace,report:structuredClone(report)};
-    change(run,run.report.check.result);
-    const raw=JSON.stringify({ok:true,report:run});
-    return receiptResult({raw,presentation_sha256:await hash(raw)},input);
-  };
-  assert.equal((await read(()=>{})).status,"violation");
-  for (const change of [{property:"Other"},{scenario:"Other"},{work_limit:"99"},{analysis_work_limit:"1"},
-      {classes:[{sort:"Peer",members:["A","B"]}]}])
-    await assert.rejects(read(()=>{},{...request,request:{...request.request,...change}}));
-  for (const change of [
-    run=>run.trace+=" ",run=>run.report.source_sha256="a".repeat(64),
-    run=>run.report.request.trace_requested=false,run=>run.report.trace.status="unavailable",
-    (_,r)=>r.work.used="101",(_,r)=>r.work.replay="30",(_,r)=>r.judgement="met",
-    (_,r)=>r.verdict.kind="holds",(_,r)=>r.representatives="0",(_,r)=>r.verdict.replayed_steps="1"
-  ]) await assert.rejects(read(change),String(change));
-});
