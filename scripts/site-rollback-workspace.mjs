@@ -255,14 +255,31 @@ export async function runRollbackDeclarations(page, expect) {
   }
   await instructions.getByRole("link", {name: "Open in the workbench"}).click();
   await expect(page.locator("#run")).toBeEnabled();
-  await expect(page.locator("#compare-variables")).toContainText("Optional. Choose up to 16 variables");
+  await page.locator("#compare-heading").click();
+  const hint = page.locator("#compare-variables p").filter({hasText: "Optional. Choose up to 16 variables"});
+  await expect(hint).toBeVisible();
+  await page.locator("#compare-heading").click();
   for (const [scenario, outcome, label] of policies) {
     const line = "ConvergedWhenQuiescent in " + scenario;
     const editor = page.locator(".cm-content");
     await editor.focus();
     await page.keyboard.press("Control+End");
     const declaration = editor.locator(".cm-line").filter({hasText: "check " + line});
-    await declaration.click({position: {x: 80, y: 8}});
+    // A phone may wrap the scenario onto the next visual line.
+    const position = await declaration.evaluate((row, name) => {
+      const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      for (let node = text.nextNode(); node; node = text.nextNode()) {
+        const start = node.data.indexOf(name);
+        if (start < 0) continue;
+        const token = document.createRange();
+        token.setStart(node, start);
+        token.setEnd(node, start + name.length);
+        const rect = token.getClientRects()[0], line = row.getBoundingClientRect();
+        return {x: rect.left - line.left + rect.width / 2, y: rect.top - line.top + rect.height / 2};
+      }
+      throw new Error("Missing scenario in declaration: " + name);
+    }, scenario);
+    await declaration.click({position});
     const action = page.locator("#source-actions button");
     await expect(action).toHaveText("Run " + line);
     if (scenario === "reorderable") await page.keyboard.press("Alt+Enter");
