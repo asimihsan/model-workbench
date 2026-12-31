@@ -167,6 +167,14 @@ with `mise run schemas:generate -- OUTPUT.json FORMAT`.
 | Refinement report | `refinement::Report::decode` | `refinement-v1` |
 | Refinement mapping | `refinement::MappingDocument::decode` | `refinement-mapping-v1` |
 
+For the browser and WebMCP, select the field before validating it.
+Use `fairness-assumptions-v1` for the inspection's `report`.
+After replay with `explain_fairness`, use `replay-fairness-v1` for
+`report.fairness` and `replay-disabling-v1` for `report.disabling_edges`
+on a repeating execution. A finite replay returns null fairness and omits
+the transitions. Schema validation checks the shape of these fields.
+Replay the trace against the model to establish which actions were enabled.
+
 The refinement reader checks counts, source digest formats, and
 failure prefix shapes. Replay against the original two models
 with `replay-refinement` to verify the claimed failure.

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Disabling",
+  "description": "One row per shown fairness rule in the original grounding order.",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "replay_disabling_v1"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DisablingRow"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "rules"
+      ]
+    }
+  ],
+  "$defs": {
+    "DisablingRow": {
+      "description": "Absolute zero-based sources. The corresponding step number is source + 1.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "sources"
+      ]
+    }
+  }
+}

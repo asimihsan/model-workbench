@@ -101,7 +101,7 @@ fn write_quality_report_schema() {
 
 #[test]
 fn published_schemas_match_the_checked_in_artifacts() {
-    let schemas: [(&str, Schema, &[u8]); 18] = [
+    let schemas: [(&str, Schema, &[u8]); 21] = [
         (
             "recording",
             reference_schema::<ExternalRecording>(),
@@ -176,6 +176,21 @@ fn published_schemas_match_the_checked_in_artifacts() {
             "contrast-batch-v1",
             contrast::v1::batch_schema(),
             include_bytes!("../../../schemas/contrast-batch-v1.json"),
+        ),
+        (
+            "fairness-assumptions-v1",
+            reference_schema::<fairness::v1::Inspection>(),
+            include_bytes!("../../../schemas/fairness-assumptions-v1.json"),
+        ),
+        (
+            "replay-fairness-v1",
+            reference_schema::<model_workbench_protocol::replay_fairness::Explanation>(),
+            include_bytes!("../../../schemas/replay-fairness-v1.json"),
+        ),
+        (
+            "replay-disabling-v1",
+            reference_schema::<model_workbench_protocol::replay_fairness::Disabling>(),
+            include_bytes!("../../../schemas/replay-disabling-v1.json"),
         ),
         (
             "fairness-v1",
@@ -432,4 +447,28 @@ fn write_review_scoped_schema() {
 #[ignore = "schema export via Mise"]
 fn write_review_verification_schema() {
     export(reference_schema::<Verification>(), false);
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_fairness_assumptions_schema() {
+    export(reference_schema::<fairness::v1::Inspection>(), false);
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_replay_fairness_schema() {
+    export(
+        reference_schema::<model_workbench_protocol::replay_fairness::Explanation>(),
+        false,
+    );
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_replay_disabling_schema() {
+    export(
+        reference_schema::<model_workbench_protocol::replay_fairness::Disabling>(),
+        false,
+    );
 }

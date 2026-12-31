@@ -52,3 +52,49 @@ fn native_fairness_reports_match_the_portable_reader_and_schema() {
         assert_eq!(serde_json::to_value(decoded).unwrap(), raw);
     }
 }
+
+#[test]
+fn browser_fairness_outputs_validate_separately_and_reject_wrong_shapes() {
+    use model_workbench::wire::execute_json;
+    use serde_json::json;
+    const SOURCE: &str = include_str!("../../../examples/fair-lock/fair_lock.model");
+    fn report(request: Value) -> Value {
+        let mut result: Value = serde_json::from_str(&execute_json(&request.to_string())).unwrap();
+        assert_eq!(result["ok"], true, "{result}");
+        result["report"].take()
+    }
+    let inspected = report(json!({"operation":"inspect_fairness","work_limit":"5000000","source":SOURCE,
+        "scenario":"Weak","property":"NoStarvation"}));
+    let checked = report(json!({"operation":"check_verified","source":SOURCE,
+        "scenario":"Weak","property":"NoStarvation","solver":"auto"}));
+    let replay = report(json!({"operation":"replay","source":SOURCE,
+        "trace":checked["trace"],"explain_fairness":true}));
+    for (schema, actual, field) in [
+        (
+            include_str!("../../../schemas/fairness-assumptions-v1.json"),
+            &inspected,
+            "scenario",
+        ),
+        (
+            include_str!("../../../schemas/replay-fairness-v1.json"),
+            &replay["fairness"],
+            "loop_positions",
+        ),
+        (
+            include_str!("../../../schemas/replay-disabling-v1.json"),
+            &replay["disabling_edges"],
+            "rules",
+        ),
+    ] {
+        let schema: Value = serde_json::from_str(schema).unwrap();
+        jsonschema::draft202012::meta::validate(&schema).unwrap();
+        let validator = jsonschema::draft202012::new(&schema).unwrap();
+        validator.validate(actual).unwrap();
+        let mut altered = actual.clone();
+        altered.as_object_mut().unwrap().remove(field);
+        assert!(!validator.is_valid(&altered));
+        let mut altered = actual.clone();
+        altered["kind"] = json!("unrecognized");
+        assert!(!validator.is_valid(&altered));
+    }
+}
