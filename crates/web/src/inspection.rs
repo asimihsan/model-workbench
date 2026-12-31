@@ -15,7 +15,7 @@ pub(crate) struct Inspection {
 
 fn names(list: &[String]) -> String {
     if list.is_empty() {
-        "none".into()
+        "(no variables)".into()
     } else {
         list.join(", ")
     }
@@ -230,25 +230,43 @@ pub(crate) fn reduction(
     {
         return Err(invalid.into());
     }
-    let mut lines=match report.decision {
-        Decision::Ready{required_state,omitted_state}=>vec![
+    let mut lines = match report.decision {
+        Decision::Ready {
+            required_state,
+            omitted_state,
+        } => vec![
             "Reduced search can start. This plan gives no verdict.".into(),
-            format!("Keep in the state key: {}.",names(&required_state)),
-            format!("Leave out of the state key: {}.",names(&omitted_state)),
-            "To run this plan, use check --reduce-safety in the CLI with the same scenario and property.".into(),
+            format!("Keep in the state key: {}.", names(&required_state)),
+            format!("Leave out of the state key: {}.", names(&omitted_state)),
+            "Use check --reduce-safety in the CLI with the same scenario and property.".into(),
         ],
-        Decision::Declined{reason,detail}=>{
-            let mut lines=vec![format!("Reduced search unavailable · {}.",reason.description())];
-            if let Some(detail)=detail{lines.push(detail.into_owned());}
+        Decision::Declined { reason, detail } => {
+            let mut lines = vec![format!(
+                "Reduced search unavailable · {}.",
+                reason.description()
+            )];
+            if let Some(detail) = detail {
+                lines.push(detail.into_owned());
+            }
             lines.push("Use Run check for ordinary exploration.".into());
             lines
         }
-        Decision::Cutoff{phase}=>{
-            let stage=match phase{Phase::Planning=>"planning", Phase::DependencyAnalysis=>"dependency analysis"};
-            vec![format!("Eligibility unresolved. The work limit stopped {stage}.")]
+        Decision::Cutoff {
+            phase: Phase::Planning,
+        } => vec!["Eligibility unresolved. The work limit stopped planning.".into()],
+        Decision::Cutoff {
+            phase: Phase::DependencyAnalysis,
+        } => vec![
+            "Eligibility unresolved. Dependency analysis reached its separate limit.".into(),
+            "Use --analysis-work-limit in the CLI to change the analysis allowance.".into(),
+        ],
+        Decision::NoAdmissibleConfiguration => {
+            vec!["No configuration satisfies the scenario facts.".into()]
         }
-        Decision::NoAdmissibleConfiguration=>vec!["No configuration satisfies the scenario facts.".into()],
-        Decision::Error{diagnostic}=>vec![format!("Could not plan this search. {}",diagnostic.message)],
+        Decision::Error { diagnostic } => vec![format!(
+            "Could not plan this search. {}",
+            diagnostic.message
+        )],
     };
     lines.push(format!(
         "Planning used {} of {} work units.",

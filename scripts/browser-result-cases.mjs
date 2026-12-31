@@ -145,6 +145,18 @@ export function registerResultCases({test, expect, ready, example, run}) {
     await expect(result).not.toContainText("can start");
   });
 
+  test("reduction planning distinguishes a variable named none from an empty list",async ({page})=>{
+    await ready(page,"/?example=rollback");
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.insertText("model Bare { var none: Bool init { true } invariant Same = none == none scenario S {} check Same in S }");
+    await expect(page.locator("#property")).toHaveValue("Same");
+    await page.locator("#plan-reduction").click();
+    const result=page.locator("#reduction-report");
+    await expect(result).toContainText("Keep in the state key: none.");
+    await expect(result).toContainText("Leave out of the state key: (no variables).");
+  });
+
   test("reduction planning explains Fair Lock and rejects a substituted plan", async ({page})=>{
     await page.context().route("**/pkg/engine-worker.js",async route=>{
       const response=await route.fetch();
