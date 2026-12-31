@@ -491,3 +491,34 @@ fn a_replayable_finite_violation_cannot_pay_for_temporal_evidence() {
     let temporal = check_exact(&document, "Base", None, None);
     assert!(budget.recheck(&document, &temporal).unwrap().is_none());
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+    #[test]
+    fn two_passing_alternatives_stay_minimal_in_any_probe_order(
+        priority in any::<[u8;4]>(), reuse in any::<bool>(),
+    ) {
+        // Base permits stuttering forever. Either fairness strength forces delivery.
+        // Duplicate is higher in the caller's order, despite repeating Weak's rule.
+        let mut order=[0usize,1,2,3];
+        order.sort_by_key(|&i|priority[i]);
+        let points=[[0,0],[1,0],[0,1],[1,1]];
+        let request=serde_json::json!({
+            "operation":"compare_fairness","source":MODEL,"property":"Progress",
+            "scenarios":order.map(|i|SCENARIOS[i]),"coordinates":order.map(|i|points[i]),
+            "work_limit":"100000","reuse_graph":reuse
+        });
+        let reply:serde_json::Value=serde_json::from_str(&model_workbench::wire::execute_json(&request.to_string())).unwrap();
+        let report=&reply["report"]["comparison"];
+        model_workbench_protocol::fairness::v1::Report::decode(&serde_json::to_vec(report).unwrap()).unwrap();
+        let first=order.iter().position(|&i|i==1 || i==2).unwrap();
+        for (position,index) in order.into_iter().enumerate(){
+            let setting=&report["rows"][position]["setting"];
+            prop_assert_eq!(&setting["minimality"],["violates","minimal_among_listed","minimal_among_listed","dominated"][index]);
+            if index==3{
+                prop_assert_eq!(setting["predecessor"]["ordinal"].as_u64(),Some(first as u64));
+                prop_assert_eq!(&setting["predecessor"]["scenario"],SCENARIOS[order[first]]);
+            }
+        }
+    }
+}
