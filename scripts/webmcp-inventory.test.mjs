@@ -21,7 +21,7 @@ const inventory = [
   ["CheckAll VerifiedBatch", "", "check_all", "scheduling and sharing"],
   ["ReducedBatch ReducedCheck", "StudySafetyBatch", "", "shared study and certified reduction"],
   ["", "InspectFairness", "inspect_fairness", ""],
-  ["Fairness", "CompareFairness", "compare_fairness", "relaxation and minimality"],
+  ["Fairness", "CompareFairness", "compare_fairness", "labelled relaxation"],
   ["", "Continuation", "continuation_choices", ""],
   ["", "", "continuation_check", ""],
   ["CheckRecording", "CheckRecording", "check_recording", ""],

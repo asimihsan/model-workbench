@@ -87,6 +87,15 @@ try {
       const partial=await invoke("compare_fairness",{...matrix,reuse_graph:false,work_limit:summary.check_work});
       if(partial.status!=="incomplete" || partial.report.comparison.summary.comparison!=="complete" ||
           partial.report.comparison.rows[0].evidence.status!=="unstarted") throw Error("Invented replay");
+      const ranked=await invoke("compare_fairness",{...matrix,coordinates:[[0,1],[1,0],[1,1]]});
+      if (ranked.report.comparison.rows.map(r=>r.setting.minimality).join()!=="violates,violates,minimal_among_listed")
+        throw Error("Incorrect listed minima");
+      const reversed={source:fair,property:"NoStarvation",scenarios:["Strong","Weak"],coordinates:[[1],[0]],work_limit:"100000"};
+      const full=await invoke("compare_fairness",reversed);
+      const prefix=await invoke("compare_fairness",{...reversed,work_limit:full.report.comparison.rows[0].work});
+      const setting=prefix.report.comparison.rows[0].setting;
+      if (setting.minimality!=="unresolved_predecessor" || setting.predecessor.ordinal!==1)
+        throw Error("Unstarted predecessor cannot establish minimality");
       const repeated=await invoke("compare_fairness",{...matrix,scenarios:["WeakRelay","WeakRelay"]});
       if(repeated.report.comparison.rows[1].ordinal!==1) throw Error("Collapsed repeated scenario");
       if((await invoke("compare_fairness",{...matrix,scenarios:["WeakRelay","SplitWrite"]})).status!=="diagnostic")

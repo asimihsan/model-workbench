@@ -385,6 +385,12 @@ agent.
   violations. An `incomplete` reply can contain a complete comparison
   with insufficient work to replay a violation. Check both statuses in
   `report.comparison.summary`. The first listed hold need not be minimal.
+  For Fair Lock, compare `NoStarvation` with `scenarios: ["Strong","Weak"]`
+  and `coordinates: [[1],[0]]`. Inspect `rows[0].setting.minimality`.
+  Strong is minimal among these settings only after Weak fails. If the
+  budget ends after checking Strong, Weak remains an unresolved predecessor.
+  The coordinates express your ordering. They cannot establish whether
+  one assumption implies another.
 - `model_workbench_inspect_fairness` takes `source`, `scenario`, `property`
   and `work_limit`. Supply the exact `instance` artifact if constants are free.
   For Fair Lock, inspect `NoStarvation` in `Strong`. Look in

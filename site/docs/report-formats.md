@@ -199,6 +199,18 @@ Use row ordinals because names can repeat. For example, compare
 property. The last holds. The first listed hold need not use the weakest
 assumptions. Check trigger coverage to see whether a response was owed.
 
+To compare settings, add `coordinates` in the same order as `scenarios`.
+Supply one distinct vector per distinct scenario. Each vector has the
+same length, up to 64 integers from 0 to 255. Only a singleton can use
+an empty vector. For example, `[[0,1],[1,0],[1,1]]` places both first
+settings below the third. Neither of the first two is below the other.
+
+Read `rows[i].setting.minimality` and `predecessor`. A lower setting that
+holds establishes dominance. If no lower setting holds but a lower check
+remains unresolved, minimality is unresolved too. The order comes from
+the caller and applies only to the listed settings. Omit `coordinates`
+for an ordered comparison that permits repeated scenario names.
+
 Read `summary.comparison` and `summary.evidence` separately. Searches run
 first. Strict replay shares the remaining allowance across violations.
 A search can finish with too little work left to replay its witness.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { generationMatches, continuationMatches } from "../crates/web/public/tool-evidence.js";
+import { generationMatches, continuationMatches, receiptResult } from "../crates/web/public/tool-evidence.js";
 import { install } from "../crates/web/public/webmcp.js";
 
 test("registration and page lifetime own every agent worker", async () => {
@@ -43,7 +43,10 @@ test("registration and page lifetime own every agent worker", async () => {
   const count = tools.length;
   const comparison = tools.find(t=>t.name==="model_workbench_compare_fairness");
   for (const bad of [{scenarios:[]},{scenarios:Array(65).fill("X")},{scenarios:[" "]},
-      {scenarios:[1]},{instance:null},{reuse_graph:"true"},{work_limit:"5000001"}]) {
+      {scenarios:[1]},{coordinates:null},{coordinates:[]},{coordinates:[[0.5]]},
+      {coordinates:[[-1]]},{coordinates:[[256]]},{coordinates:[Array(65).fill(0)]},
+      {scenarios:["X","Y"],coordinates:[[0],[0]]},{scenarios:["X","Y"],coordinates:[[0],[1,2]]},
+      {scenarios:["X","X"],coordinates:[[0],[1]]},{instance:null},{reuse_graph:"true"},{work_limit:"5000001"}]) {
     assert.equal((await comparison.execute({...request,property:"P",scenarios:["X"],work_limit:"1",...bad})).status,"invalid_input");
   }
   const batch = tools.find(t=>t.name==="model_workbench_check_all");
@@ -188,4 +191,22 @@ test("only a cutoff before exploration can lack a requested structured generator
       assert(!generationMatches("structured",{...early,stats:{...stats,[key]:changed}}));
     }
   }
+});
+
+test("a matching receipt from another coordinate order cannot answer the current query", async () => {
+  const digest = async text => new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text))).toHex();
+  const request = {operation:"compare_fairness",source:"fixture",property:"Progress",
+    scenarios:["Weak","Strong"],coordinates:[[0],[1]],work_limit:"10"};
+  const scenarios = request.scenarios.map((scenario,ordinal)=>({scenario,ordinal,coordinates:[ordinal]}));
+  const raw = JSON.stringify({ok:true,report:{kind:"fairness_comparison_v1",pin_sha256:null,comparison:{
+    source_sha256:await digest(request.source),schema:"model-workbench/fairness/v1",
+    request:{mode:"settings",order:"caller_coordinates",universe:"listed",scenarios,property:"Progress",
+      instance_requested:false,reuse_graph:true,work_limit:"10"},
+    rows:scenarios.map(({scenario,ordinal,coordinates})=>({scenario,ordinal,setting:{coordinates}})),
+    summary:{comparison:"complete",evidence:"complete"}
+  }}});
+  const packet = {raw,presentation_sha256:await digest(raw)};
+  assert.equal((await receiptResult(packet,request)).status,"compared");
+  await assert.rejects(receiptResult(packet,{...request,coordinates:[[1],[0]]}));
+  await assert.rejects(receiptResult(packet,{...request,coordinates:undefined}));
 });

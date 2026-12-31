@@ -33,7 +33,7 @@ const optional = {
   describe:["include_action_locations","include_fairness_groups"],
   check_verified:["instance"],
   inspect_fairness:["instance"],
-  compare_fairness:["instance","reuse_graph"],
+  compare_fairness:["instance","reuse_graph","coordinates"],
   contrast:["instance","baseline_trace","state","observables"]
 };
 const required = (operation,key) => !optional[operation]?.includes(key);
@@ -76,6 +76,9 @@ const fields = {
   compare_fairness:{source,property:name,work_limit,instance,
     scenarios:{type:"array",items:name,minItems:1,maxItems:64,
       description:"Declared scenarios in probe order. Repeats are distinct rows."},
+    coordinates:{type:"array",minItems:1,maxItems:64,uniqueItems:true,
+      items:{type:"array",maxItems:64,items:{type:"integer",minimum:0,maximum:255}},
+      description:"Optional one distinct equal-length vector per distinct scenario. Smaller or equal on every axis and smaller on at least one means lower. Minimality covers listed settings only."},
     reuse_graph:{type:"boolean",description:"Reuse compatible complete graphs by default. Logical charges are unchanged."}},
   resolve_bundle:{
     entry:{type:"string",maxLength:64,pattern:"^[A-Za-z0-9_-]+$",description:"ID of the model to resolve."},
@@ -119,6 +122,16 @@ function request(operation, args) {
     if (spec === work_limit) {
       if (typeof value !== "string" || !new RegExp(work_limit.pattern).test(value) ||
           Number(value) > 5000000) return;
+    } else if (key === "coordinates") {
+      if (!Array.isArray(value) || value.length !== input.scenarios.length ||
+          new Set(input.scenarios).size !== value.length ||
+          !Array.from(value).every(point=>Array.isArray(point) && point.length <= 64 &&
+            point.length === value[0].length && Array.from(point).every(axis=>
+              Number.isInteger(axis) && axis >= 0 && axis <= 255))) return;
+      const points = value.map(point=>[...point]);
+      if (new Set(points.map(point=>point.join(","))).size !== points.length) return;
+      input.coordinates = points;
+      continue;
     } else if (spec.type === "array") {
       if ((key === "observables" && args.mode !== "behavior") || !Array.isArray(value) || value.length < spec.minItems ||
           value.length > spec.maxItems || (spec.uniqueItems && new Set(value).size !== value.length) ||
