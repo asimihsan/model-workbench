@@ -78,7 +78,7 @@ queue to shrink never exposes an equal pair.
 `OnePendingCopy` asks whether removing the first copy leaves another
 copy anywhere in the queue. The membership guard matters because
 `removeFirst` would fail for an absent request. The counterexample
-takes three steps. In KeepPosition, the timer still fires. The
+takes three steps. In KeepPosition, the timer can still fire. The
 `retryCurrent` action leaves the existing entry in place and
 `OnePendingCopy` holds.
 
