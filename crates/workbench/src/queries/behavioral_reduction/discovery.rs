@@ -184,7 +184,6 @@ pub enum SafetyGoal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrdinaryReason {
     Labeled,
-    SmallBudget,
     SmallLayout,
     NoClass,
 }
@@ -220,8 +219,6 @@ pub fn study_safety_selection<'a>(
     let meter = Meter::new(Some(work_limit));
     let direct = if goal == SafetyGoal::Labeled {
         Some(OrdinaryReason::Labeled)
-    } else if work_limit <= 256 {
-        Some(OrdinaryReason::SmallBudget)
     } else {
         None
     };

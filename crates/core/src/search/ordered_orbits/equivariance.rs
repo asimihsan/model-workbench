@@ -167,6 +167,11 @@ impl CheckedTemplate {
             .is_some_and(|&width| width <= super::MAX_AXIS)
     }
 
+    /// A template without atom sorts cannot admit an atom exchange.
+    pub fn has_ordered_atom_sorts(&self) -> bool {
+        !self.scope.is_empty()
+    }
+
     /// Whether this sort occurs in the checked template.
     pub fn has_ordered_atom_sort(&self, sort: &str) -> bool {
         self.scope.contains_key(sort)

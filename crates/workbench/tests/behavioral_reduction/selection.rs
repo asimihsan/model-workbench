@@ -49,14 +49,7 @@ fn preserve_first_failure_at_the_original_limit() {
         else {
             panic!("expected ordinary")
         };
-        assert_eq!(
-            reason,
-            if limit <= 256 {
-                OrdinaryReason::SmallBudget
-            } else {
-                OrdinaryReason::SmallLayout
-            }
-        );
+        assert_eq!(reason, OrdinaryReason::SmallLayout);
         assert_eq!(discovery_work, 0);
         assert_eq!(report.stats.work, limit.min(184));
         if limit < 184 {
@@ -200,12 +193,12 @@ proptest::proptest! {
 }
 
 #[test]
-fn an_unrelated_enum_does_not_send_a_wide_layout_back_to_labeled_search() {
+fn a_nonexchangeable_enum_does_not_send_a_wide_layout_back_to_labeled_search() {
     let source = outbox(16, true).replace(
         "const earlyEnqueue",
-        "enum Spare { A, B } const earlyEnqueue",
+        "enum Spare { A, B } var marker: Spare const earlyEnqueue",
     );
-    let doc = prepare(&source).unwrap();
+    let doc = prepare(&source.replace("init {", "init { marker == A and ")).unwrap();
     let run = |limit| {
         study_safety_selection(&doc, "Atomic", "DurableQueue", limit, SafetyGoal::Verdict).unwrap()
     };
@@ -214,7 +207,7 @@ fn an_unrelated_enum_does_not_send_a_wide_layout_back_to_labeled_search() {
         discovery_work,
     } = run(1_000_000)
     else {
-        panic!("unused enum displaced projection")
+        panic!("nonexchangeable enum displaced projection")
     };
     assert_eq!(check.outcome().unwrap(), Outcome::Holds);
 
@@ -277,9 +270,9 @@ fn an_unrelated_enum_does_not_send_a_wide_layout_back_to_labeled_search() {
 fn unsuccessful_scan_preserves_ordinary_work_and_trace_on_the_remaining_allowance() {
     let source = SOURCE.replace(
         "const earlyEnqueue",
-        "enum Spare { A, B } const earlyEnqueue",
+        "enum Spare { A, B } var marker: Spare const earlyEnqueue",
     );
-    let doc = prepare(&source).unwrap();
+    let doc = prepare(&source.replace("init {", "init { marker == A and ")).unwrap();
     let scenario = "Speculative";
     let property = "DurablePublication";
     let ClassDiscovery::NoCandidates { work } =
@@ -320,5 +313,88 @@ fn unsuccessful_scan_preserves_ordinary_work_and_trace_on_the_remaining_allowanc
                 encode_trace(&expected).unwrap()
             );
         }
+    }
+}
+
+#[test]
+fn class_refusal_never_changes_to_an_ordinary_verdict() {
+    let doc = prepare(
+        "model Peers {
+        enum Peer { First, Second }
+        var owner: Peer
+        init { true }
+        action assign(p: Peer) where { owner' == p }
+        invariant Safe = owner == owner
+        scenario S {}
+        check Safe in S
+    }",
+    )
+    .unwrap();
+    let run = |goal| study_safety_selection(&doc, "S", "Safe", 100_000, goal).unwrap();
+    let SafetySelection::Classes(ClassDiscovery::Attempt { check: attempt, .. }) =
+        run(SafetyGoal::Verdict)
+    else {
+        panic!("lost refusal")
+    };
+    assert_eq!(
+        attempt.projection.outcome,
+        model_workbench::ProjectionOutcome::Unsupported
+    );
+    assert_eq!(attempt.projection.stats.states, 0);
+    assert!(attempt.trace.is_none());
+    let expected = check(&doc, "S", "Safe", Some(100_000)).unwrap();
+    let SafetySelection::Ordinary {
+        report,
+        discovery_work: 0,
+        reason: OrdinaryReason::Labeled,
+    } = run(SafetyGoal::Labeled)
+    else {
+        panic!("lost labeled request")
+    };
+    assert_eq!(report.outcome, Outcome::Holds);
+    assert_eq!(report.coverage, expected.coverage);
+    assert_eq!(report.stats, expected.stats);
+    assert_eq!(report.stats.states, 2);
+}
+
+#[test]
+fn neither_branch_accepts_an_unbound_query() {
+    let doc = prepare(&SOURCE.replace("bind earlyEnqueue = true", "")).unwrap();
+    for goal in [SafetyGoal::Labeled, SafetyGoal::Verdict] {
+        for limit in [256, 257] {
+            let error =
+                study_safety_selection(&doc, "Speculative", "DurablePublication", limit, goal)
+                    .unwrap_err();
+            assert_eq!(error.kind, model_workbench::DiagnosticKind::Unsupported);
+        }
+    }
+}
+
+#[test]
+fn increasing_the_allowance_cannot_displace_the_outbox_failure_with_unused_sorts() {
+    let spare = (0..258)
+        .map(|i| format!("enum Extra{i} {{ Left{i}, Right{i} }}\n"))
+        .collect::<String>();
+    let source = SOURCE.replace("const earlyEnqueue", &format!("{spare}const earlyEnqueue"));
+    let doc = prepare(&source).unwrap();
+    for limit in [256, 257] {
+        let observed = study_safety_selection(
+            &doc,
+            "Speculative",
+            "DurablePublication",
+            limit,
+            SafetyGoal::Verdict,
+        )
+        .unwrap();
+        let SafetySelection::Ordinary {
+            report,
+            discovery_work: 0,
+            ..
+        } = observed
+        else {
+            panic!("unused sorts displaced the early violation at {limit}: {observed:?}")
+        };
+        assert_eq!(report.outcome, Outcome::Violation);
+        assert_eq!(report.stats.work, 184);
     }
 }

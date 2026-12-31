@@ -31,7 +31,10 @@ impl<'a> Elaboration<'a> {
         else {
             return Ok((selected, Some(Vec::new())));
         };
-        if selected.constants.iter().any(|(_, value)| value.is_none()) || d.enums.is_empty() {
+        if selected.constants.iter().any(|(_, value)| value.is_none())
+            || d.enums.is_empty()
+            || !model.has_ordered_atom_sorts()
+        {
             return Ok((selected, Some(Vec::new())));
         }
         let roots = d
