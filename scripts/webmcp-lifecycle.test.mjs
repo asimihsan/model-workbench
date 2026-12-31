@@ -209,4 +209,12 @@ test("a matching receipt from another coordinate order cannot answer the current
   assert.equal((await receiptResult(packet,request)).status,"compared");
   await assert.rejects(receiptResult(packet,{...request,coordinates:[[1],[0]]}));
   await assert.rejects(receiptResult(packet,{...request,coordinates:undefined}));
+  // A new digest covers the changed packet. The input and row must each
+  // independently identify the coordinates supplied to this invocation.
+  for (const mutate of [report=>report.request.scenarios[1],report=>report.rows[1].setting]) {
+    const changed = JSON.parse(raw);
+    mutate(changed.report.comparison).coordinates = [2];
+    const revised = JSON.stringify(changed);
+    await assert.rejects(receiptResult({raw:revised,presentation_sha256:await digest(revised)},request));
+  }
 });
