@@ -19,8 +19,7 @@ function tracePayload(trace) {
   return payload;
 }
 
-function replayIdentity(report, trace, sourceHash, traceHash, limit) {
-  const payload = tracePayload(trace);
+function replayIdentity(report, payload, sourceHash, traceHash, limit) {
   return report.trace_sha256 === traceHash &&
     payload.source_sha256 === sourceHash && typeof payload.scenario === "string" &&
     typeof payload.property === "string" && selectionMatches(report.selection,payload) &&
@@ -65,22 +64,33 @@ function completeDiagram(text, steps, lasso) {
   return count === steps.length && closed === !!lasso;
 }
 
-export function diagramMatches(report, trace, sourceHash, traceHash, limit, detail = "explained") {
-  if (report.kind !== "replay_diagram_v1" || report.source_sha256 !== sourceHash ||
-      !replayIdentity(report,trace,sourceHash,traceHash,limit)) return false;
-  const payload = tracePayload(trace);
-  const steps = payload.witness?.steps;
-  return Array.isArray(steps) && report.steps === steps.length && report.steps <= 128 &&
-    sameJson(report.lasso, payload.lasso ?? null) &&
-    completeDiagram(report.mermaid,steps,report.lasso) &&
+// The receiver binds the exact output to both input hashes and the selected view.
+// Keep the potentially large witness and loop comparison in the worker.
+function diagramReceiptMatches(report, sourceHash, traceHash, limit, detail = "explained") {
+  return report.kind === "replay_diagram_v1" && report.source_sha256 === sourceHash &&
+    report.trace_sha256 === traceHash && paid(report.work,limit) &&
+    Number.isSafeInteger(report.steps) && report.steps >= 0 && report.steps <= 128 &&
+    typeof report.mermaid === "string" && new TextEncoder().encode(report.mermaid).length <= 48 * 1024 &&
     ["explained","full"].includes(detail) &&
     /^    Note over p\d+(?:,p\d+)?: initial(?:<br\/>|$)/m.test(report.mermaid) === (detail === "full");
 }
 
+export function diagramMatches(report, trace, sourceHash, traceHash, limit, detail) {
+  if (!diagramReceiptMatches(report,sourceHash,traceHash,limit,detail)) return false;
+  const payload = tracePayload(trace);
+  const steps = payload.witness?.steps;
+  return replayIdentity(report,payload,sourceHash,traceHash,limit) &&
+    Array.isArray(steps) && report.steps === steps.length &&
+    sameJson(report.lasso, payload.lasso ?? null) &&
+    completeDiagram(report.mermaid,steps,report.lasso);
+}
+
 export function replayMatches(report, trace, sourceHash, traceHash, limit) {
-  return report.kind === "replay" && replayIdentity(report,trace,sourceHash,traceHash,limit) &&
+  if (report.kind !== "replay") return false;
+  const payload = tracePayload(trace);
+  return replayIdentity(report,payload,sourceHash,traceHash,limit) &&
     Array.isArray(report.witness?.initial) && Array.isArray(report.witness.steps) &&
-    report.witness.steps.length === tracePayload(trace).witness?.steps?.length;
+    report.witness.steps.length === payload.witness?.steps?.length;
 }
 
 const outcomes = new Set(["holds","violation","found","unreachable","instance_found","instance_not_found","cutoff"]);
@@ -564,7 +574,7 @@ export async function receiptResult(packet, request, local = false) {
     const source_sha256 = await digest(request.source);
     if (ok !== true || !sameJson(Object.keys(reply).sort(),["ok","report"]) ||
         encoder.encode(raw).length + 64 > 65536 ||
-        !diagramMatches(report,request.trace,source_sha256,await digest(request.trace),
+        !diagramReceiptMatches(report,source_sha256,await digest(request.trace),
           request.work_limit,request.detail)) throw Error();
     const result = {status:"replayed_diagram",report,source_sha256};
     return encoder.encode(JSON.stringify(result)).length <= 65536 ? result : {status:"output_limit"};

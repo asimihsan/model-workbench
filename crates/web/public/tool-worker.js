@@ -1,6 +1,6 @@
 // One call per Worker. Compact the engine reply before crossing into the document.
 import init, { WorkbenchSession } from "./pkg/engine.js";
-import { ordinaryPacketLimit, ordinarySummary, usesReceipt, fairnessInspectionMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, replayMatches } from "./tool-evidence.js";
+import { ordinaryPacketLimit, ordinarySummary, usesReceipt, fairnessInspectionMatches, recordingMatches, bundleMatches, continuationMatches, contrastMatches, diagramMatches, replayMatches } from "./tool-evidence.js";
 
 const encoder = new TextEncoder();
 
@@ -218,7 +218,9 @@ self.onmessage = async ({data}) => {
         const packetLimit = request.operation === "check" ? ordinaryPacketLimit : 65536;
         if (shortening || encoder.encode(raw).length + packet.presentation_sha256.length <= packetLimit) {
           if (request.operation === "replay_diagram" &&
-              !session.matches_diagram(request.source,JSON.stringify(reply.report))) throw Error();
+              (!session.matches_diagram(request.source,JSON.stringify(reply.report)) ||
+               !diagramMatches(reply.report,request.trace,sourceHash,await digest(request.trace),
+                 request.work_limit,request.detail))) throw Error();
           self.postMessage(packet);
         } else {
           self.postMessage({status:"output_limit"});
