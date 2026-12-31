@@ -97,6 +97,46 @@ fn repeated_fair_work_replays_after_shortening_and_at_exact_budgets() {
     assert_eq!(retained.witness, original.witness);
     assert_eq!(retained.lasso, original.lasso);
     let exact = shortened.work;
+    let wire = |trace: &[u8], limit: u64| {
+        use model_workbench_protocol::shortening::Report;
+        use serde_json::{Value, json};
+        use sha2::{Digest, Sha256};
+        use std::fmt::Write;
+        let hash = |bytes: &[u8]| {
+            let mut result = String::new();
+            for byte in Sha256::digest(bytes) {
+                write!(result, "{byte:02x}").unwrap();
+            }
+            result
+        };
+        let mut session = model_workbench::wire::Session::default();
+        let input = json!({"operation":"shorten_loop","source":SOURCE,"trace":std::str::from_utf8(trace).unwrap(),"work_limit":limit.to_string()});
+        let raw = session.execute_json(&input.to_string());
+        assert_eq!(session.presentation_sha256(), Some(hash(raw.as_bytes())));
+        let response: Value = serde_json::from_str(&raw).unwrap();
+        let report = &response["report"];
+
+        let read = |r: &Value| Report::read(r, &hash(SOURCE.as_bytes()), &hash(trace), limit);
+        assert!(read(report).is_some(), "{report}");
+        for field in ["source_sha256", "trace_sha256", "work_limit"] {
+            let mut bad = report.clone();
+            bad[field] = json!("0");
+            if bad != *report {
+                assert!(read(&bad).is_none());
+            }
+        }
+        if report["outcome"]["status"] == "shortened" {
+            let mut bad = report.clone();
+            bad["outcome"]["retained_steps"] = report["outcome"]["original_steps"].clone();
+            assert!(read(&bad).is_none());
+        }
+        report["outcome"].clone()
+    };
+    assert_eq!(wire(&single, exact)["status"], "unchanged");
+    let output = wire(&repeated, exact);
+    assert_eq!(output["status"], "shortened");
+    assert_eq!(output["trace"].as_str().unwrap().as_bytes(), single);
+    assert_eq!(output["loop_start"], start);
     eprintln!(
         "original_steps={original_steps} retained_steps={} original_replay_work={} retained_replay_work={} total_work={exact} elapsed_us={}",
         retained.witness.steps.len(),
@@ -113,6 +153,17 @@ fn repeated_fair_work_replays_after_shortening_and_at_exact_budgets() {
         (full.work, Phase::RepetitionScan),
         (exact - 1, Phase::RetainedReplay),
     ] {
+        let output = wire(&repeated, limit);
+        assert_eq!(output["status"], "cutoff");
+        assert_eq!(
+            output["phase"],
+            match phase {
+                Phase::OriginalReplay => "original_replay",
+                Phase::RepetitionScan => "repetition_scan",
+                Phase::RetainedReplay => "retained_replay",
+            }
+        );
+        assert!(output.get("trace").is_none());
         let actual = run(&repeated, Some(limit));
         assert!(matches!(actual.outcome,Outcome::Cutoff(at) if at==phase));
         assert!(actual.work <= limit);

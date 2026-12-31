@@ -15,6 +15,7 @@ mod recording_check;
 mod recording_response;
 mod replay;
 mod session;
+mod shortening;
 #[cfg(feature = "shared-safety-study")]
 mod study_batch;
 mod verified_check;
@@ -153,6 +154,11 @@ enum Request {
         trigger: u32,
         work_limit: Option<String>,
     },
+    ShortenLoop {
+        source: String,
+        trace: String,
+        work_limit: crate::WorkUnits,
+    },
     ReplayDiagram {
         #[serde(default)]
         detail: crate::DiagramDetail,
@@ -226,6 +232,7 @@ impl Session {
                             | "invariant_coverage_v1"
                             | "pending_coverage_v1"
                             | "replay_diagram_v1"
+                            | "loop_shortening_v1"
                     )
                 ) || (result["report"]["kind"] == "description"
                     && result["report"].get("fairness_groups").is_some())
@@ -611,6 +618,11 @@ fn execute(request: &str, session: &mut Session) -> Result<Json, Diagnostic> {
                 guard_work_limit,
             },
         ),
+        Request::ShortenLoop {
+            source,
+            trace,
+            work_limit,
+        } => shortening::execute(session, &source, &trace, work_limit),
         Request::ReplayDiagram {
             detail,
             source,

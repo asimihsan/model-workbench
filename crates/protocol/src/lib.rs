@@ -25,6 +25,7 @@ pub mod review;
 mod row_stream;
 pub mod rule_subsets;
 pub mod sensitivity;
+pub mod shortening;
 pub mod skill;
 #[doc(hidden)]
 pub mod strict_json;

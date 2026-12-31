@@ -193,6 +193,11 @@ fn published_schemas_match_the_checked_in_artifacts() {
             include_bytes!("../../../schemas/replay-disabling-v1.json"),
         ),
         (
+            "loop-shortening-v1",
+            reference_schema::<model_workbench_protocol::shortening::Report>(),
+            include_bytes!("../../../schemas/loop-shortening-v1.json"),
+        ),
+        (
             "replay-guards-v1",
             model_workbench_protocol::replay_guards::schema(),
             include_bytes!("../../../schemas/replay-guards-v1.json"),
@@ -482,4 +487,13 @@ fn write_replay_disabling_schema() {
 #[ignore = "schema export via Mise"]
 fn write_replay_guards_schema() {
     export(model_workbench_protocol::replay_guards::schema(), false);
+}
+
+#[test]
+#[ignore = "schema export via Mise"]
+fn write_loop_shortening_schema() {
+    export(
+        reference_schema::<model_workbench_protocol::shortening::Report>(),
+        false,
+    );
 }

@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Report",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "$ref": "#/$defs/Version"
+    },
+    "outcome": {
+      "$ref": "#/$defs/Outcome"
+    },
+    "source_sha256": {
+      "type": "string"
+    },
+    "trace_sha256": {
+      "type": "string"
+    },
+    "work": {
+      "$ref": "#/$defs/WorkUnits"
+    },
+    "work_limit": {
+      "$ref": "#/$defs/WorkUnits"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "kind",
+    "source_sha256",
+    "trace_sha256",
+    "work_limit",
+    "work",
+    "outcome"
+  ],
+  "$defs": {
+    "Outcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "original_steps": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "status": {
+              "type": "string",
+              "const": "unchanged"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "original_steps"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "loop_start": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "original_steps": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "retained_steps": {
+              "type": "integer",
+              "format": "uint",
+              "minimum": 0
+            },
+            "status": {
+              "type": "string",
+              "const": "shortened"
+            },
+            "trace": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "original_steps",
+            "retained_steps",
+            "loop_start",
+            "trace"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "phase": {
+              "$ref": "#/$defs/Phase"
+            },
+            "status": {
+              "type": "string",
+              "const": "cutoff"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "phase"
+          ]
+        }
+      ]
+    },
+    "Phase": {
+      "type": "string",
+      "enum": [
+        "original_replay",
+        "repetition_scan",
+        "retained_replay"
+      ]
+    },
+    "Version": {
+      "type": "string",
+      "enum": [
+        "loop_shortening_v1"
+      ]
+    },
+    "WorkUnits": {
+      "description": "A canonical unsigned 64-bit integer encoded as a decimal string.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,18}|18446744073709551615|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0-0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0-0][0-9]{1}|1844674407370955161[0-4][0-9]{0})(?![\\s\\S])"
+    }
+  }
+}

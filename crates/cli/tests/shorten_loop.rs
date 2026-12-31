@@ -47,6 +47,33 @@ fn shortening_publishes_new_verified_trace_and_protects_the_original() {
             .contains("status=shortened")
     );
     let bytes = fs::read(&output).unwrap();
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../../schemas/loop-shortening-v1.json")).unwrap();
+    jsonschema::draft202012::meta::validate(&schema).unwrap();
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    for (trace, limit, expected) in [
+        (&repeated, "5000000", "shortened"),
+        (&bytes, "5000000", "unchanged"),
+        (&repeated, "0", "cutoff"),
+    ] {
+        let request = serde_json::json!({"operation":"shorten_loop","source":SOURCE,"trace":std::str::from_utf8(trace).unwrap(),"work_limit":limit});
+        let mut response: serde_json::Value =
+            serde_json::from_str(&model_workbench::wire::execute_json(&request.to_string()))
+                .unwrap();
+        let report = &mut response["report"];
+        validator.validate(report).unwrap();
+        assert_eq!(report["outcome"]["status"], expected);
+        if expected == "shortened" {
+            assert_eq!(
+                report["outcome"]["trace"].as_str().unwrap().as_bytes(),
+                bytes
+            );
+            report["outcome"].as_object_mut().unwrap().remove("trace");
+        } else {
+            report["outcome"]["trace"] = serde_json::json!("unexpected");
+        }
+        assert!(!validator.is_valid(report));
+    }
     let checked = model_workbench::replay(&document, &bytes, None).unwrap();
     assert_eq!(checked.lasso, report.lasso);
     assert!(checked.witness.steps.len() < report.witness.unwrap().steps.len());

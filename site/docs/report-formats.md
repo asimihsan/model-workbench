@@ -184,6 +184,14 @@ no changing successor can also disable an action. A cutoff leaves the
 replay intact. Check `exhausted` and `unstarted` before interpreting
 missing details. Finite traces omit this report.
 
+The `shorten_loop` operation takes `source`, the original `trace` string
+and a decimal `work_limit`. Validate the report with `loop-shortening-v1`.
+Its two digests identify the input bytes. Only `shortened` carries a new
+trace. `unchanged` means the replayed loop has no exact repetition.
+A `cutoff` names the interrupted phase and gives no replacement.
+The work limit covers both strict replays and the scan for repetition.
+The result makes no claim about shorter paths elsewhere in the model.
+
 The refinement reader checks counts, source digest formats, and
 failure prefix shapes. Replay against the original two models
 with `replay-refinement` to verify the claimed failure.
