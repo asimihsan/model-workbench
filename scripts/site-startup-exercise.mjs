@@ -3,15 +3,21 @@ import fs from "node:fs/promises";
 
 export async function authorStartup(page, expect) {
   const article = page.locator("article");
-  const pending = page.waitForEvent("download");
-  await article.getByRole("link", {name: "the two-service model"}).click();
-  const file = await pending;
-  const buffer = await fs.readFile(await file.path());
-  assert.deepEqual(buffer, await fs.readFile(new URL("../site/docs/startup-pair.model", import.meta.url)));
-  const source = buffer.toString("utf8").replaceAll("\r\n", "\n");
-  await article.getByRole("link", {name: "browser workbench", exact: true}).click();
+  const lesson = page.url();
+  const link = article.getByRole("link", {name: "Open the two-service exercise", exact: true});
+  await expect(link).toBeVisible();
+  const url = new URL("../../workbench/?example=startup-pair", lesson);
+  const [loaded] = await Promise.all([
+    page.waitForResponse(new URL("examples/startup-pair.model", url).href, {timeout: 15000}),
+    link.click(),
+  ]);
+  await expect(page).toHaveURL(url.href);
   await expect(page.locator("#run")).toBeEnabled();
-  await page.locator("#source-file").setInputFiles({name: "startup-pair.model", buffer, mimeType: "text/plain"});
+  await expect(page.locator("#scenario")).toHaveValue("Pair");
+  await expect(page.locator("#property")).toHaveValue("Ready");
+  const buffer = await fs.readFile(new URL("../site/docs/startup-pair.model", import.meta.url));
+  assert.deepEqual(await loaded.body(), buffer);
+  const source = buffer.toString("utf8").replaceAll("\r\n", "\n");
   const editor = page.locator(".cm-content");
   await expect(editor).toContainText("model StartupPair");
   async function edit(text) {
@@ -46,4 +52,9 @@ export async function authorStartup(page, expect) {
   await edit(repaired.replace("  scenario Pair", "  invariant Reverse = Database in running implies Api in running\n  scenario Pair")
     .replace("  check Ready in Pair", "  check Ready in Pair\n  check Reverse in Pair"));
   await check("Reverse", "violation", "startDatabase");
+  // Verify the optional offline copy independently after the entire exercise.
+  await page.goto(lesson);
+  const pending = page.waitForEvent("download");
+  await article.getByRole("link", {name: "the two-service model", exact: true}).click();
+  assert.deepEqual(await fs.readFile(await (await pending).path()), buffer);
 }

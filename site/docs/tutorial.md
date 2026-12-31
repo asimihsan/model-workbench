@@ -10,21 +10,20 @@ start first?
 Draw one arrow from Api to Database. It means “needs”. Keep that
 requirement fixed while you change how the API starts.
 
-Download {download}`the two-service model <startup-pair.model>`.
-In the {workbench}`browser workbench`, choose **Open model** and select
-the file. Both services start out stopped. Each action adds a service
-to the set called `running`. The condition after `when` is its guard.
-The action can run only when its guard is true.
+{workbench}`Open the two-service exercise <startup-pair>` in a new tab
+to keep these instructions handy. The editor opens with the model,
+scenario `Pair` and invariant `Ready` selected. You can also download
+{download}`the two-service model <startup-pair.model>` for offline use.
 
-If a configuration from another model is still pinned, an explanation
-appears beside **Run check**. Choose **Clear previous configuration**
-there before running the check.
+Both services start out stopped. Each action adds a service to the set
+called `running`. The condition after `when` is its guard.
+The action can run only when its guard is true.
 
 ```{literalinclude} startup-pair.model
 :language: text
 ```
 
-1. Choose `Pair` and `Ready`, then **Run check**. Set **State** to `1`.
+1. Choose **Run check**. Set **State** to `1`.
    Which service is missing? Replay the failure before editing the model.
 2. In the editor, change the guard of `startApi()` to require its
    database. Keep the existing condition that prevents a second start.

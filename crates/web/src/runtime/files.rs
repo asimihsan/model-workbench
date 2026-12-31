@@ -73,6 +73,17 @@ pub(super) fn load_catalog() {
                         });
                     }
                 }
+                if requested == "startup-pair" {
+                    catalog.examples.push(crate::state::Example {
+                        id: requested.clone(),
+                        title: "Startup · two services".into(),
+                        source: "examples/startup-pair.model".into(),
+                        scenario: "Pair".into(),
+                        property: "Ready".into(),
+                        description: "Can the API start before its database? After your repair, check Serving to see if the API can still start.".into(),
+                        guide: None,
+                    });
+                }
                 if requested == "invitation-reissue" {
                     catalog.examples.push(crate::state::Example {
                         id: requested.clone(),

@@ -32,7 +32,7 @@ def stage_assets(stage: Path) -> None:
         root / "examples/authorization-scale/invitation_reissue.model",
         stage / "examples/invitation-reissue.model",
     )
-    for model in ("backup-upload.model", "backup-reconnect.model"):
+    for model in ("backup-upload.model", "backup-reconnect.model", "startup-pair.model"):
         shutil.copyfile(root / "site/docs" / model, stage / "examples" / model)
     shutil.copyfile(root / "examples/catalog.json", stage / "examples/catalog.json")
     for entry in catalog["examples"]:
