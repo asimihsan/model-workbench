@@ -243,6 +243,10 @@ impl Expr {
                 _ => return Err(mismatch),
             },
             Head(seq) | Append(seq, _, _) | RemoveFirst(seq, _) => {
+                #[cfg(feature = "behavioral-reduction-study")]
+                if let Some(typing) = cx.typing {
+                    typing.partial_queue_op.set(true);
+                }
                 let sort = seq.sort(cx)?;
                 let Sort::Seq(item, cap) = &sort else {
                     return Err(mismatch);

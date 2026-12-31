@@ -57,3 +57,31 @@ The ordinary check explores 31 states. The symmetry study uses seven
 representatives. Changing the removed record to a different stage or
 identity can make removal fail, so the certificate checks that the guard
 establishes membership for the same record.
+
+## Does the guarantee survive a third slot?
+
+A worker starts the oldest request and leaves it in the queue until
+delivery. A timer fires while another request waits. Should the timer
+append the oldest request again or retry it in place?
+
+```sh
+model=examples/ordered-request-queue/retry_window.model
+model-workbench check "$model" --all
+```
+
+Read the first two results together. In Requeue, submit A, submit B
+and time out A. The queue now contains `[A, B, A]`. The old test
+`pending != [r, r]` holds for every request because the queue has
+three entries. Delivering A leaves `[B, A]`, so even waiting for the
+queue to shrink never exposes an equal pair.
+
+`OnePendingCopy` asks whether removing the first copy leaves another
+copy anywhere in the queue. The membership guard matters because
+`removeFirst` would fail for an absent request. The counterexample
+takes three steps. In KeepPosition, the timer still fires. The
+`retryCurrent` action leaves the existing entry in place and
+`OnePendingCopy` holds.
+
+The final two checks show how to guard a read of the front and an
+append. The model covers four identities and three slots. It says
+nothing about how often a worker applies an effect after delivery.

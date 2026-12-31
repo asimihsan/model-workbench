@@ -54,7 +54,7 @@ pub fn study_discovered_classes<'a>(
     let meter = Meter::new(Some(work_limit));
     let declarations = Elaboration::read(document.tree.root())?;
     let (selected, candidates) =
-        declarations.select_with_candidates(scenario, property, &meter, |_, _| false)?;
+        declarations.select_with_candidates(scenario, property, &meter, false, |_, _| false)?;
     discover(
         document,
         scenario,
@@ -186,6 +186,7 @@ pub enum SafetyGoal {
 pub enum OrdinaryReason {
     Labeled,
     SmallLayout,
+    PartialQueueQuery,
     FullKey,
     RelationalAction,
     NoClass,
@@ -238,6 +239,7 @@ pub fn study_safety_selection<'a>(
             scenario,
             property,
             &meter,
+            true,
             |(fields, width), ordered| {
                 fields <= 4
                     && width <= 128
@@ -257,6 +259,10 @@ pub fn study_safety_selection<'a>(
     }
     let reason = if let Some(reason) = direct {
         reason
+    } else if selected.partial_queue_query {
+        // Totality analysis rejects these operations in the predicate,
+        // even behind a guard. Never retry after a certificate refusal.
+        OrdinaryReason::PartialQueueQuery
     } else {
         let work = match discover(
             document,

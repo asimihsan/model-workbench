@@ -169,6 +169,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<String, String> {
                         OrdinaryReason::RelationalAction => "relational_action",
                         OrdinaryReason::Labeled => "labeled",
                         OrdinaryReason::SmallLayout => "small_layout",
+                        OrdinaryReason::PartialQueueQuery => "partial_queue_query",
                         OrdinaryReason::NoClass => "no_class",
                     };
                     let outcome = match report.outcome {

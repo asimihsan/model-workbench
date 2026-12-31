@@ -26,6 +26,7 @@ impl<'a> Elaboration<'a> {
         scenario: &str,
         property: &str,
         meter: &Meter,
+        skip_partial_queries: bool,
         skip_layout: impl FnOnce((usize, u64), bool) -> bool,
     ) -> Result<(Selection, Option<Candidates<'a>>), Diagnostic> {
         let d = &self.declarations;
@@ -42,7 +43,8 @@ impl<'a> Elaboration<'a> {
         else {
             return Ok((selected, Some(Vec::new())));
         };
-        if selected.constants.iter().any(|(_, value)| value.is_none())
+        if (skip_partial_queries && selected.partial_queue_query)
+            || selected.constants.iter().any(|(_, value)| value.is_none())
             || model
                 .varying_layout()
                 .is_some_and(|layout| skip_layout(layout, model.has_ordered_field_kinds()))

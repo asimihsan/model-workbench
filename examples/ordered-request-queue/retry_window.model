@@ -1,0 +1,44 @@
+// The oldest request is still in the queue while its worker runs.
+// A timer can retry that request once a second request is waiting.
+model RetryWindow {
+  enum Request { A, B, C, D }
+  const retryInPlace: Bool
+  var pending: Seq<Request, 3>
+
+  init { pending == [] }
+
+  action submit(r: Request) when queueHasRoom(pending) and not contains(pending, r) {
+    pending := append(pending, r)
+  }
+
+  action timeout(r: Request) when length(pending) == 2 and queueCanTake(pending, r, true)
+    and queueHasRoom(pending) and not retryInPlace {
+    pending := append(pending, r)
+  }
+
+  // Retrying execution does not require a second queue entry.
+  action retryCurrent(r: Request) when length(pending) == 2 and queueCanTake(pending, r, true)
+    and retryInPlace {
+    pending := pending
+  }
+
+  action deliver(r: Request) when queueCanTake(pending, r, true) {
+    pending := removeFirst(pending, r)
+  }
+
+  invariant NoEqualPair = all r in Request: pending != [r, r]
+  invariant OnePendingCopy = all r in Request:
+    contains(pending, r) implies not contains(removeFirst(pending, r), r)
+  invariant FrontIsPending = pending != [] implies contains(pending, head(pending))
+  invariant AppendFits = all r in Request:
+    queueHasRoom(pending) implies length(append(pending, r)) < 4
+
+  scenario Requeue { bind retryInPlace = false }
+  scenario KeepPosition { bind retryInPlace = true }
+
+  check NoEqualPair in Requeue expect holds
+  check OnePendingCopy in Requeue expect violation
+  check OnePendingCopy in KeepPosition expect holds
+  check FrontIsPending in Requeue expect holds
+  check AppendFits in Requeue expect holds
+}

@@ -449,6 +449,16 @@ impl CheckedTemplate {
         self.execution.info()
     }
 
+    /// Type-check the query and report whether its expression (including
+    /// helper bodies) uses head, append or removeFirst. This is a planning
+    /// hint only. Absence does not certify totality or symmetry.
+    #[cfg(feature = "behavioral-reduction-study")]
+    pub fn check_query_for_partial_queue_ops(&self, query: &Query) -> Result<bool, Diagnostic> {
+        let typing = StaticTypeBudget::new();
+        self.check_query_with_typing(query, None, &typing)?;
+        Ok(typing.partial_queue_op.get())
+    }
+
     pub fn check_query(&self, query: &Query) -> Result<(), Diagnostic> {
         self.check_query_metered(query, None)
     }

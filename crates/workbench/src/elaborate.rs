@@ -39,6 +39,8 @@ use expressions::{Lowerer, Phase};
 use types::Ty;
 
 pub(crate) struct Selection {
+    #[cfg(feature = "behavioral-reduction-study")]
+    pub partial_queue_query: bool,
     pub model_name: String,
     pub plan: SelectedQuery,
     pub atoms: BTreeMap<String, Vec<String>>,
@@ -369,6 +371,8 @@ fn lower_selected_inner(
             .check_query(&predicate)
             .map_err(|error| typing_error(property_body, "invalid structural query", error))?;
         return Ok(Selection {
+            #[cfg(feature = "behavioral-reduction-study")]
+            partial_queue_query: false,
             model_name,
             plan: SelectedQuery::Structural {
                 model: Box::new(model),
@@ -456,6 +460,8 @@ fn lower_selected_inner(
     }
     .check_with_storage(storage)
     .map_err(|error| typing_error(root, "invalid finite model", error))?;
+    #[cfg(feature = "behavioral-reduction-study")]
+    let mut partial_queue_query = false;
     let plan = match query_kind {
         QueryKind::Temporal => {
             let (query, response_binders) = temporal::lower(
@@ -504,6 +510,13 @@ fn lower_selected_inner(
                 QueryKind::TransitionInvariant => core::Query::TransitionInvariant(property_expr),
                 _ => unreachable!("selected behavioral query kind"),
             };
+            #[cfg(feature = "behavioral-reduction-study")]
+            {
+                partial_queue_query = model
+                    .check_query_for_partial_queue_ops(&query)
+                    .map_err(|error| typing_error(property_body, "invalid query", error))?;
+            }
+            #[cfg(not(feature = "behavioral-reduction-study"))]
             model
                 .check_query(&query)
                 .map_err(|error| typing_error(property_body, "invalid query", error))?;
@@ -517,6 +530,8 @@ fn lower_selected_inner(
         }
     };
     Ok(Selection {
+        #[cfg(feature = "behavioral-reduction-study")]
+        partial_queue_query,
         model_name,
         plan,
         variables: lower.variables.into_iter().map(|(name, _)| name).collect(),

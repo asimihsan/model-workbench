@@ -988,6 +988,14 @@ distinguish every state. The selector chooses ordinary search before
 visiting any states and reports `full_key`. In this case `discovery_work`
 includes the entire planning cost. An incomplete plan ends the check.
 
+The experimental selector also checks the typed invariant and its
+helpers for `head`, `append` and `removeFirst`. Even behind a guard,
+these operations fall outside the current totality proof for predicates.
+The selector reports `partial_queue_query` and starts ordinary search
+without a discovery charge. Guarded writes in actions have a separate
+certificate. Compare the [retry timer](../ordered-request-queue/README.md#does-the-guarantee-survive-a-third-slot)
+checks for an example. Explicit discovery still reports its own refusals.
+
 These are experimental thresholds. Guard conditions may prevent most
 combinations, and a violation may appear early. Choosing `labeled` skips
 discovery entirely. A cutoff or refusal ends the run.

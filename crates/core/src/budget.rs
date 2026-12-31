@@ -190,6 +190,8 @@ impl Meter {
 
 /// Bound recursive type checks over shared expression bodies before evaluation.
 pub(crate) struct StaticTypeBudget {
+    #[cfg(feature = "behavioral-reduction-study")]
+    pub(crate) partial_queue_op: Cell<bool>,
     work: Meter,
     depth: Cell<usize>,
     #[cfg(all(
@@ -211,6 +213,8 @@ impl StaticTypeBudget {
     pub fn new() -> Self {
         Self {
             work: Meter::new(Some(Self::WORK_LIMIT)),
+            #[cfg(feature = "behavioral-reduction-study")]
+            partial_queue_op: Cell::new(false),
             depth: Cell::new(0),
             #[cfg(all(
                 feature = "branch-observation-study",
