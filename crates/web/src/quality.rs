@@ -57,7 +57,7 @@ pub(crate) fn CoveragePanel(state: RwSignal<AppState>) -> impl IntoView {
                     view!{<ul id="assumption-report">{lines.into_iter().map(|line|view!{<li>{line}</li>}).collect_view()}</ul>}
                 }))}
                 <h3 id="relaxation-heading">"Which assumptions does progress need?"</h3>
-                <p id="relaxation-scope">"Start from the current scenario. Drop each labeled rule separately and try weak fairness for each strong rule. This leaves your source unchanged. No combinations are tested. Checks and replay share your work limit. Inspection has a separate limit of 5,000,000 units."</p>
+                <p id="relaxation-scope">"Use the current scenario and pin with exhaustive defaults. Structural search settings do not apply. Drop each labeled rule separately and try weak fairness for each labeled strong rule. This leaves your source unchanged. No combinations are tested. Checks and replay share your work limit. Inspection has a separate limit of 5,000,000 units."</p>
                 <button id="relax-fairness" aria-describedby="relaxation-scope" disabled=move || state.with(|s|s.busy || !s.inputs.pin_compatible())
                     on:click=move |_|runtime::run_operation("relax_fairness")>"Test one assumption at a time"</button>
                 {move || state.with(|s|s.relaxations.as_deref().map(|lines|view! {

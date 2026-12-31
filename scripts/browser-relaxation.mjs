@@ -68,12 +68,14 @@ export function registerRelaxationCases({test, expect, ready, example, run}) {
       });
     });
     await ready(page);
+    await page.setViewportSize({width:390,height:844});
+    const label="Long".repeat(38);
     const source=`model Delivery {
       var done: Bool
       init { not done }
       action finish() when not done { done := true }
       temporal Progress = always(false implies eventually(done))
-      scenario Original { assume Finish: strong_fair(finish()) }
+      scenario Original { assume ${label}: strong_fair(finish()) }
       check Progress in Original
     }`;
     await page.locator("#source-file").setInputFiles({name:"untriggered.model",mimeType:"text/plain",buffer:Buffer.from(source)});
@@ -84,7 +86,8 @@ export function registerRelaxationCases({test, expect, ready, example, run}) {
       button.click();
       document.querySelector("#property").focus();
     });
-    await expect(results).toContainText("Weaken Finish to weak fairness · holds in this scope · no trigger observed");
+    await expect(results).toContainText("Weaken "+label+" to weak fairness · holds in this scope · no trigger observed");
+    expect(await results.evaluate(list=>list.scrollWidth<=list.clientWidth)).toBe(true);
     await expect(page.locator("#property")).toBeFocused();
     await page.locator(".advanced summary").click();
     await page.locator("#work-limit").fill("1");
