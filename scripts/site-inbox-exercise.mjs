@@ -99,7 +99,7 @@ export async function inspectInbox(page, expect, origin, mount) {
     assert.deepEqual(buffer, await fs.readFile(new URL("../" + source, import.meta.url)));
     return {name, buffer, mimeType};
   }
-  const model = await download("inbox model", "examples/durable-inbox/durable_inbox.model", "text/plain");
+  await download("inbox model", "examples/durable-inbox/durable_inbox.model", "text/plain");
   const sample = "site/docs/inbox-sample/";
   const pairs = [];
   for (const id of ["a", "b", "c"]) {
@@ -108,17 +108,23 @@ export async function inspectInbox(page, expect, origin, mount) {
     pairs.push({recording, report});
   }
   await download("observation mapping", sample + "mapping.json");
-  await article.getByRole("link", {name: "browser workbench", exact: true}).click();
+  await article.getByRole("link", {name: "open the inbox model", exact: true}).click();
+  await expect(page).toHaveURL(origin + mount + "workbench/?example=durable-inbox");
   await expect(page.locator("#run")).toBeEnabled();
-  await page.locator("#source-file").setInputFiles(model);
+  await expect(page.locator("#example")).toHaveValue("durable-inbox");
   await expect(page.locator("#property")).toHaveValue("AtMostOnce");
   const panel = page.getByRole("region", {name: "Implementation recording"});
   const next = panel.getByRole("button", {name: "Next observation"});
+  for (const [name, scenario] of [["A","Safe"], ["B","Safe"], ["C","Split"]]) {
+    await panel.getByRole("button", {name: "Check " + name + " · " + scenario}).click();
+    await expect(panel).toContainText("Reproduced saved report " + name);
+  }
   async function load(index, message) {
     await page.locator("#conformance-recording-file").setInputFiles(pairs[index].recording);
     if (index) await expect(panel).toContainText("does not match the selected recording");
     await page.locator("#recording-check-file").setInputFiles(pairs[index].report);
     await expect(panel).toContainText(message);
+    await expect(panel).not.toContainText("Reproduced saved report");
   }
   await load(0, "Saved check found a mismatch at command 2");
   await expect(panel).toContainText("Observed reply · effect_committed");

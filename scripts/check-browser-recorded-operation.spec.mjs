@@ -221,6 +221,7 @@ test("check raw SQLite observations without uploading a model or a report", asyn
   await expect(button("Check A · Safe")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(panel).toContainText("Browser check found a mismatch at command 2");
+  await expect(panel).toContainText("Reproduced saved report A");
   await expect(panel).toContainText("Observed reply · effect_committed");
   await expect(panel).toContainText("Expected reply · applied");
   const pending = page.waitForEvent("download");
@@ -232,8 +233,10 @@ test("check raw SQLite observations without uploading a model or a report", asyn
   expect(await read(saved)).toEqual(historical);
   await button("Check B · Safe").click();
   await expect(panel).toContainText("Browser check matched 7 commands");
+  await expect(panel).toContainText("Reproduced saved report B");
   await button("Check C · Split").click();
   await expect(panel).toContainText("Browser check matched 5 commands");
+  await expect(panel).toContainText("Reproduced saved report C");
   await expect(panel).toContainText("AtMostOnce in Split");
   await expect(button("Check recording using selected scenario · Safe")).toBeDisabled();
   await expect(panel).toContainText("Select Split to check this recording.");
@@ -243,11 +246,14 @@ test("check raw SQLite observations without uploading a model or a report", asyn
   await expect(panel).not.toContainText("The current scenario is different.");
   await button("Check interrupted capture").click();
   await expect(panel).toContainText("Browser check unresolved at position 2 · capture interrupted");
+  await expect(panel).not.toContainText("Reproduced saved report");
   await page.locator(".advanced summary").click();
   await page.locator("#work-limit").fill("1");
   await button("Check B · Safe").click();
   await expect(panel).toContainText("verification limit reached");
   await expect(panel).not.toContainText("Browser check matched");
+  await expect(panel).toContainText("Different work limit");
+  await expect(panel).not.toContainText("Reproduced saved report");
   expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
 });
 
@@ -302,4 +308,27 @@ test("raw operation comparison binds the mapping and rejects late results", asyn
   await expect(diagnostic).toBeVisible();
   await page.locator("#conformance-recording-file").setInputFiles(await file("atomic.recording.json"));
   await expect(diagnostic).toHaveCount(0);
+});
+
+test("a changed work charge cannot reproduce a saved Inbox report", async ({page})=>{
+  await page.route("**/pkg/engine-worker.js", async route=>{
+    const worker=await route.fetch();
+    const script=await worker.text();
+    const call="const response = session.execute(request.request);";
+    expect(script).toContain(call);
+    await route.fulfill({response:worker,body:script.replace(call,`
+      let response = session.execute(request.request);
+      const output = JSON.parse(response);
+      if (output.ok && JSON.parse(request.request).operation === "check_recording") {
+        output.report.work = String(Number(output.report.work) + 1);
+        response = JSON.stringify(output);
+      }
+    `)});
+  });
+  await page.goto("?example=durable-inbox");
+  const panel=page.getByRole("region",{name:"Implementation recording"});
+  await panel.getByRole("button",{name:"Check B · Safe"}).click();
+  await expect(panel).toContainText("differs from saved report B");
+  await expect(panel).not.toContainText("Browser check matched");
+  await expect(panel.getByRole("button",{name:"Save recording check"})).toHaveCount(0);
 });

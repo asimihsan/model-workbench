@@ -1,5 +1,5 @@
 //! Match raw observations in the Worker. Imports and runs share one evidence viewer.
-use super::{FileSlot, LoadedPair, RecordingInvestigation, load};
+use super::{FileSlot, LoadedPair, Origin, RecordingInvestigation, load};
 use crate::{
     artifact_digest::sha256,
     bridge,
@@ -13,30 +13,70 @@ use std::sync::Arc;
 
 const INBOX: &str = include_str!("../../../../examples/durable-inbox/durable_inbox.model");
 const MAPPING: &str = include_str!("../../../../site/docs/inbox-sample/mapping.json");
-const CASES: [(&str, &str, &str); 4] = [
-    (
-        "Check A · Safe",
-        "Safe",
-        include_str!("../../../../site/docs/inbox-sample/a.recording.json"),
-    ),
-    (
-        "Check B · Safe",
-        "Safe",
-        include_str!("../../../../site/docs/inbox-sample/b.recording.json"),
-    ),
-    (
-        "Check C · Split",
-        "Split",
-        include_str!("../../../../site/docs/inbox-sample/c.recording.json"),
-    ),
-    (
-        "Check interrupted capture",
-        "Safe",
-        include_str!(
+#[derive(Clone, Copy)]
+struct Sample {
+    label: &'static str,
+    scenario: &'static str,
+    recording: &'static str,
+    reference: Option<(&'static str, &'static str)>,
+}
+
+const CASES: [Sample; 4] = [
+    Sample {
+        label: "Check A · Safe",
+        scenario: "Safe",
+        recording: include_str!("../../../../site/docs/inbox-sample/a.recording.json"),
+        reference: Some((
+            "A",
+            include_str!("../../../../site/docs/inbox-sample/a.check.json"),
+        )),
+    },
+    Sample {
+        label: "Check B · Safe",
+        scenario: "Safe",
+        recording: include_str!("../../../../site/docs/inbox-sample/b.recording.json"),
+        reference: Some((
+            "B",
+            include_str!("../../../../site/docs/inbox-sample/b.check.json"),
+        )),
+    },
+    Sample {
+        label: "Check C · Split",
+        scenario: "Split",
+        recording: include_str!("../../../../site/docs/inbox-sample/c.recording.json"),
+        reference: Some((
+            "C",
+            include_str!("../../../../site/docs/inbox-sample/c.check.json"),
+        )),
+    },
+    Sample {
+        label: "Check interrupted capture",
+        scenario: "Safe",
+        recording: include_str!(
             "../../../../examples/durable-inbox/recordings/observation_timeout.recording.json"
         ),
-    ),
+        reference: None,
+    },
 ];
+
+// Compare the entire parsed report only after the ordinary recording and
+// request checks. An uploaded report never establishes a fresh result.
+fn compare(sample: Option<Sample>, report: &Value) -> Result<Origin, String> {
+    let Some((name, text)) = sample.and_then(|case| case.reference) else {
+        return Ok(Origin::Browser);
+    };
+    let saved: Value =
+        serde_json::from_str(text).map_err(|_| format!("Cannot read saved report {name}."))?;
+    if saved["work_limit"] != report["work_limit"] {
+        return Ok(Origin::OtherLimit);
+    }
+    if *report != saved {
+        return Err(format!(
+            "The browser result differs from saved report {name} at the same work limit."
+        ));
+    }
+    Ok(Origin::Reproduced(name))
+}
 
 type Slot = RwSignal<FileSlot>;
 
@@ -55,7 +95,7 @@ fn replace(slot: Slot, value: Option<&str>) {
             .checked_add(1)
             .expect("recording sequence exhausted");
         s.content = value.map(|text| Ok(Arc::from(text)));
-        s.checked_here = false;
+        s.origin = Origin::Imported;
     });
 }
 
@@ -70,7 +110,7 @@ struct Panel {
 }
 
 impl Panel {
-    fn run(self, sample: Option<(&str, &str)>) {
+    fn run(self, sample: Option<Sample>) {
         let snapshot = self.state.get_untracked();
         if snapshot.busy
             || snapshot.description.is_none()
@@ -80,12 +120,12 @@ impl Panel {
         }
         let inputs = snapshot.inputs;
         let mut scenario = inputs.scenario;
-        if let Some((name, text)) = sample {
+        if let Some(case) = sample {
             if inputs.source != INBOX {
                 return;
             }
-            scenario = name.into();
-            replace(self.recording, Some(text));
+            scenario = case.scenario.into();
+            replace(self.recording, Some(case.recording));
             replace(self.mapping, Some(MAPPING));
             self.operation.set(false);
         }
@@ -130,7 +170,7 @@ impl Panel {
                             "The result belongs to another scenario, mapping or work limit.".into(),
                         );
                     }
-                    Ok(Arc::<str>::from(text))
+                    Ok((Arc::<str>::from(text), compare(sample, &report)?))
                 });
                 let acceptance = if checked.is_ok() {
                     Acceptance::Recording
@@ -138,8 +178,10 @@ impl Panel {
                     Acceptance::Invalid
                 };
                 self.report.update(|s| {
-                    s.checked_here = true;
-                    s.content = Some(checked);
+                    s.origin = checked
+                        .as_ref()
+                        .map_or(Origin::Browser, |(_, origin)| *origin);
+                    s.content = Some(checked.map(|(text, _)| text));
                 });
                 acceptance
             },
@@ -182,8 +224,8 @@ pub(super) fn CheckRecording(
         {move || if inbox.get(){
             view!{
                 <p>"A charge and its marker should survive a restart together. Compare the recorded deliveries with each design."</p>
-                <div class="button-row">{CASES.into_iter().map(|(label,scenario,text)|view!{
-                    <button disabled=unavailable on:click=move |_|panel.run(Some((scenario,text)))>{label}</button>
+                <div class="button-row">{CASES.into_iter().map(|case|view!{
+                    <button disabled=unavailable on:click=move |_|panel.run(Some(case))>{case.label}</button>
                 }).collect_view()}</div>
             }.into_any()
         }else{

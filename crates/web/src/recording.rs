@@ -20,10 +20,19 @@ use crate::{
     state::{AppState, Inputs},
 };
 
+#[derive(Clone, Copy, Default)]
+enum Origin {
+    #[default]
+    Imported,
+    Browser,
+    Reproduced(&'static str),
+    OtherLimit,
+}
+
 #[derive(Clone, Default)]
 struct FileSlot {
     ticket: u64,
-    checked_here: bool,
+    origin: Origin,
     content: Option<Result<Arc<str>, String>>,
 }
 
@@ -54,7 +63,7 @@ fn load(file: web_sys::File, limit: usize, slot: RwSignal<FileSlot>) {
     });
     slot.set(FileSlot {
         ticket,
-        checked_here: false,
+        origin: Origin::Imported,
         content: None,
     });
     spawn_local(async move {
@@ -127,7 +136,7 @@ pub(crate) fn RecordingPanel(state: RwSignal<AppState>) -> impl IntoView {
                         on:change=move |ev| {
                             let input=event_target::<web_sys::HtmlInputElement>(&ev);
                             if let Some(file) = input.files().and_then(|files| files.get(0)) {
-                                if report.with_untracked(|s|s.checked_here) {
+                                if report.with_untracked(|s|!matches!(s.origin, Origin::Imported)) {
                                     check::clear_report(report);
                                 }
                                 load(file, RECORDING_LIMIT, recording);
@@ -221,7 +230,17 @@ fn show_recording(
             format!("Saved check unresolved at position {step} · {reason}")
         }
     };
-    let live = pair.report.with_untracked(|s| s.checked_here);
+    let origin = pair.report.with_untracked(|s| s.origin);
+    let live = !matches!(origin, Origin::Imported);
+    let comparison = match origin {
+        Origin::Reproduced(name) => Some(format!(
+            "Reproduced saved report {name}, including the recorded work."
+        )),
+        Origin::OtherLimit => {
+            Some("Different work limit. No comparison with the saved report.".into())
+        }
+        Origin::Imported | Origin::Browser => None,
+    };
     let label = if live {
         label.replacen("Saved check", "Browser check", 1)
     } else {
@@ -337,6 +356,7 @@ fn show_recording(
     view! {
         <h3>{property}</h3>
         <p role="status">{label}</p>
+        {comparison.map(|text| view! {<p>{text}</p>})}
         {live.then(||view!{<button on:click=move |_|check::download(pair,action_error)>"Save recording check"</button>})}
         <p title=mapping_digest>{identity}</p>
         <div class="step-navigation">

@@ -65,11 +65,19 @@ unknown. Why would counting this run as a match hide a potential defect?
 
 ### Save and independently check the observations
 
-Choose **Check A · Safe** again, then **Save recording check**.
-Compare the first mismatch in your fresh result with Report A below.
+Choose **Check A · Safe** again. With the default work limit, look for
+**Reproduced saved report A**. The browser ran the check and compared
+every field with the saved result, including the work count. Why does
+reproducing this report still mean the receiver disagreed with its design?
 
-Download the {download}`inbox model <durable_inbox.model>` and the
-recording and report for each case below. The files come from
+The same comparison runs for B and C. If you change the work limit,
+Workbench shows the fresh result without comparing it with the saved
+report. Choose **Save recording check** to keep your own copy.
+
+### Optional files for independent review
+
+For offline review, download the {download}`inbox model <durable_inbox.model>`
+and the recording and report for the case you want. The files come from
 [the same tested revision](https://github.com/asimihsan/model-workbench/commit/14b2657a8f9f26082d1e61023cf5c0fce5162d46).
 A recording contains observations. A report contains the result of
 checking them against a particular model and scenario.
@@ -80,8 +88,9 @@ checking them against a particular model and scenario.
 | B | {download}`Recording B <inbox-sample/b.recording.json>` | {download}`Report B <inbox-sample/b.check.json>` |
 | C | {download}`Recording C <inbox-sample/c.recording.json>` | {download}`Report C <inbox-sample/c.check.json>` |
 
-In the {workbench}`browser workbench`, use **Open model**, **Open
-recording** and **Open recording check report** to inspect a saved pair.
+To inspect a saved pair, {workbench}`open the inbox model <durable-inbox>`
+and choose **Recording**. Use **Open recording** and **Open recording
+check report**.
 This verifies file associations. **Run check** explores the design.
 To check your own recording, select its scenario, open the recording and
 choose **Open mapping**. Select **Observation** for one action per command
