@@ -891,6 +891,9 @@ change the identities stored in those endorsements. The ordered key cannot
 use that swap while it keeps the endorsements. Swapping ordinary roles still
 works. Both commands should report a violation with the same trace digest.
 
+Before trying a group, discovery checks whether the state can form an
+ordered key. A set or map anywhere in the state rules out that key,
+even inside an empty sequence. This check consumes discovery work.
 When discovery proposes several groups, Workbench inspects them separately
 before searching. It drops a group if the planner cannot lift its swaps
 to the retained state. The checker certifies the remaining groups together
@@ -940,3 +943,18 @@ Read `labeled_states` only for ordinary checks and `representatives` only
 for reduced checks. The three experimental modes emit
 `model-workbench-lab/safety-selection/v1`. The existing `discover` and
 `explicit` modes retain their original format. None changes the CLI default.
+
+Try a model that needs sets and a map to track repeated requests.
+
+```sh
+MODEL=examples/durable-inbox/durable_inbox.model
+for policy in Safe Split; do
+  "$LAB" class-discovery select "$MODEL" "$policy" AtMostOnce 100000
+done
+```
+
+Both requests have the same type, but the inbox tracks their effects
+in unordered collections. Discovery rules out the ordered key before
+search. Both checks use projection with no proposed groups. The atomic
+policy holds. The split write permits a repeated effect. Look for a
+trace digest and replay work on that second result.

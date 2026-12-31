@@ -688,3 +688,6 @@ mod discovery;
 
 #[path = "behavioral_reduction/selection.rs"]
 mod selection;
+
+#[path = "behavioral_reduction/layout.rs"]
+mod layout;

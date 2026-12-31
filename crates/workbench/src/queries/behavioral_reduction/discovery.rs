@@ -88,6 +88,22 @@ fn discover<'a>(
     let Some(mut proposed) = candidates else {
         return Ok(ClassDiscovery::DiscoveryCutoff { work });
     };
+    // With no axes, Core checks only the state layout. Sets and maps
+    // cannot form an ordered key, even when projection omits those slots.
+    // Discard unusable proposals before lifting or starting any search.
+    if !proposed.is_empty() {
+        match model.ordered_orbit_plan(&[], meter) {
+            Err(model_workbench_core::Diagnostic::WorkLimit) => {
+                return Ok(ClassDiscovery::DiscoveryCutoff { work: meter.work() });
+            }
+            Err(model_workbench_core::Diagnostic::InvalidRead) => {
+                return Ok(ClassDiscovery::NoCandidates { work: meter.work() });
+            }
+            // Leave other failures to the actual certificate and its diagnostics.
+            _ => {}
+        }
+    }
+    let work = meter.work();
     if proposed.len() > 1 {
         let mut kept = Vec::new();
         for (sort, members) in &proposed {
