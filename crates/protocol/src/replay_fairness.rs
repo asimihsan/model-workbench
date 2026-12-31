@@ -158,6 +158,48 @@ pub enum Disabling {
     Loop { rules: Vec<DisablingRow> },
 }
 
+impl DisablingRow {
+    // A loop's enabled bit falls from one to zero exactly at a disabling
+    // source. Between consecutive falls it can rise at most once. Compute
+    // the range of enabled totals without expanding the unobserved suffix.
+    fn compatible_tail(&self, rule: &Rule, start: usize, end: usize) -> bool {
+        let enabled = |p: &Position| usize::from(*p != Position::Disabled);
+        let Some((last, prefix)) = rule.positions.split_last() else {
+            return false;
+        };
+        let mut cursor = start + prefix.len();
+        let mut first = enabled(last);
+        let mut low: usize = prefix.iter().map(enabled).sum();
+        let mut high = low;
+        for &source in self.sources.iter().filter(|&&i| i >= start + prefix.len()) {
+            // This segment ends enabled. If it starts enabled, every bit
+            // must be one. Otherwise it has a nonempty run of each bit.
+            let length = source + 1 - cursor;
+            if first == 0 && length < 2 {
+                return false;
+            }
+            low += if first == 1 { length } else { 1 };
+            high += length - (1 - first);
+            cursor = source + 1;
+            first = 0;
+        }
+
+        // Include a copy of the loop entry as the final endpoint. Each
+        // unlisted fall needs a run of ones followed by a run of zeros.
+        let last = enabled(&rule.positions[0]);
+        let length = end + 1 - cursor;
+        let remaining = self.count - self.sources.len();
+        let ones = remaining + last;
+        let zeros = remaining + 1 - first;
+        if ones + zeros > length || ones + zeros == 0 {
+            return false;
+        }
+        low += if zeros == 0 { length } else { ones };
+        high += if ones == 0 { 0 } else { length - zeros };
+        (low..=high).contains(&(rule.enabled_count + last))
+    }
+}
+
 impl Disabling {
     /// Check all observable transitions, including the closing pair. Beyond
     /// the position sample, only replay can certify the remaining sources.
@@ -212,6 +254,9 @@ impl Disabling {
                 if *before == steps[source]["destination"] {
                     return None;
                 }
+            }
+            if !row.compatible_tail(rule, *loop_start, steps.len()) {
+                return None;
             }
             for (offset, current) in rule.positions.iter().enumerate() {
                 if *current != Position::Disabled

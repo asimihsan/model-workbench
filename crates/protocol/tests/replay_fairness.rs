@@ -141,3 +141,67 @@ fn absolute_sources_extend_beyond_the_position_sample_but_only_128_are_retained(
         assert!(!valid_edges(&data));
     }
 }
+
+#[test]
+fn omitted_falls_need_space_after_the_last_retained_source() {
+    let positions = (0..258)
+        .map(|i| if i % 2 == 0 { 0 } else { 2 })
+        .collect::<Vec<_>>();
+    let mut data = disabling_report(&positions);
+    data["disabling_edges"]["rules"][0]["sources"][127] = json!(258);
+    assert!(!valid_edges(&data));
+}
+
+#[test]
+fn the_only_unseen_position_cannot_spend_an_already_observed_enabled_count() {
+    let mut positions = vec![1; 129];
+    positions[0] = 0;
+    positions[128] = 0;
+    let mut data = disabling_report(&positions);
+    assert!(valid_edges(&data));
+    data["disabling_edges"]["rules"][0]["sources"] = json!([129]);
+    assert!(!valid_edges(&data));
+}
+
+#[test]
+fn truncated_counts_match_independent_enumeration_of_short_endings() {
+    use std::collections::BTreeSet;
+    for first in [0, 1] {
+        for last in [0, 1] {
+            let mut positions = vec![0; 132];
+            positions[0] = first;
+            positions[127] = last;
+            let mut possible = BTreeSet::new();
+            for mask in 0..16 {
+                for i in 0..4 {
+                    positions[128 + i] = (mask >> i) & 1;
+                }
+                let enabled = positions.iter().filter(|&&x| x != 0).count();
+                let mut cycle = positions.clone();
+                cycle.push(first);
+                let edges = cycle
+                    .windows(2)
+                    .enumerate()
+                    .filter(|(_, pair)| *pair == [1, 0])
+                    .map(|(offset, _)| offset + 1)
+                    .collect::<Vec<_>>();
+                possible.insert((enabled, edges));
+            }
+            let mut data = disabling_report(&positions);
+            for enabled in 0..=6 {
+                data["fairness"]["rules"][0]["enabled_count"] = json!(enabled);
+                for mask in 0..32 {
+                    let mut edges = if first == 1 { vec![1] } else { vec![] };
+                    edges.extend((0..5).filter(|i| mask & (1 << i) != 0).map(|i| 128 + i));
+                    data["disabling_edges"]["rules"][0] =
+                        json!({"count":edges.len(),"sources":edges});
+                    assert_eq!(
+                        valid_edges(&data),
+                        possible.contains(&(enabled, edges)),
+                        "first={first} last={last} mask={mask} enabled={enabled}"
+                    );
+                }
+            }
+        }
+    }
+}

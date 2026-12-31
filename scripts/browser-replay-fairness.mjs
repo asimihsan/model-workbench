@@ -197,6 +197,10 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
             Object.assign(report.fairness, {grounded_rules:0,rules:[]});
           } else if (input.work_limit === "1000007") {
             delete report.fairness;
+          } else if (input.work_limit === "1000008") {
+            delete report.disabling_edges;
+          } else if (input.work_limit === "1000009") {
+            report.disabling_edges.rules.find(row=>row.count===2).sources[0]=1;
           }
           response = JSON.stringify(envelope);
         }
@@ -223,7 +227,7 @@ export function registerFairnessCases({test, expect, ready, example, run}) {
     await allowance.fill("1000000");
     await expect(page.locator("#stale-result")).toBeVisible();
 
-    for (const limit of ["1000001", "1000002", "1000003", "1000004", "1000005", "1000006", "1000007"]) {
+    for (const limit of ["1000001", "1000002", "1000003", "1000004", "1000005", "1000006", "1000007", "1000008", "1000009"]) {
       await allowance.fill(limit);
       await page.locator("#replay").click();
       await expect(page.locator("#engine-error")).toContainText("invalid replay evidence");
