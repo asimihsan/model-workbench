@@ -2,10 +2,29 @@
 export function registerChoiceCases({test, expect, run}) {
   test("malformed declaration envelopes cannot replace a verified result", async ({page})=>{
     await page.addInitScript(()=>{
+      window.retryEvents = [];
       window.Worker = class extends Worker {
+        postMessage(text,...rest) {
+          if (window.observeRetry && typeof text === "string") {
+            const {id,request} = JSON.parse(text);
+            if (JSON.parse(request).operation === "describe") {
+              window.retryId = id;
+              window.retryEvents.push("posted");
+            }
+          }
+          return super.postMessage(text,...rest);
+        }
         set onmessage(handler) {
           super.onmessage = handler && (event=>{
             const packet = JSON.parse(event.data);
+            if (window.observeRetry && (packet.type === "ready" || packet.id === window.retryId)) {
+              window.retryEvents.push(packet.type);
+              if (packet.type === "result") {
+                window.observeRetry = false;
+                window.resumeRetry = () => handler(event);
+                return;
+              }
+            }
             if (window.damage && packet.type === "result") {
               const result = JSON.parse(packet.response);
               if (result.report?.description) {
@@ -34,8 +53,31 @@ export function registerChoiceCases({test, expect, run}) {
       const retry = page.getByRole("button",{name:"Retry loading choices"});
       await expect(retry).toBeVisible({timeout:3000});
       await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
+      // Separate worker startup from UI recovery. Hold the genuine reply
+      // so even a fast worker exercises the interval with a pending retry.
+      await page.evaluate(()=>{
+        window.retryEvents = [];
+        window.retryId = null;
+        window.observeRetry = true;
+      });
       await retry.click();
-      await expect(page.locator("#run")).toBeEnabled();
+      const progress = () => page.evaluate(()=>({
+        events:window.retryEvents,
+        status:document.querySelector("#transport-status")?.textContent,
+        held:typeof window.resumeRetry === "function"
+      }));
+      // Allow the worker's own 30-second watchdog to report a lost read.
+      await expect.poll(progress,{timeout:32000,message:"Retry after "+mutation})
+        .toMatchObject({held:true});
+      expect((await progress()).events.filter(e=>e!=="ready")).toEqual(["posted","started","result"]);
+      await expect(page.locator("#run")).toBeDisabled();
+      await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
+      await page.evaluate(()=>{
+        const resume = window.resumeRetry;
+        delete window.resumeRetry;
+        resume();
+      });
+      await expect(page.locator("#run")).toBeEnabled({timeout:3000});
       await expect(retry).toHaveCount(0);
       await expect(page.locator("#verdict")).toHaveAttribute("data-outcome","holds");
     }
